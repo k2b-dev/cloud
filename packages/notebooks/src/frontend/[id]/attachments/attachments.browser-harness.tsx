@@ -1,8 +1,9 @@
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import type { Attachment } from "../_components/editor/attachments-client";
+import { listingContext } from "../_components/sidebar/listing-context";
+import ListingWorkspace from "../ListingWorkspace.island";
 import { NOTES_NOW, notesContext, sampleNotes } from "../notes/notes-list.fixture";
-import AttachmentsScreen from "./AttachmentsScreen";
 
 /**
  * The attachments page for a browser test, rendered as the server would for its address: `?search=` filters the
@@ -82,28 +83,45 @@ const uploads = Array.from({ length: 30 }, (_, index) => {
     return at <= end && at > end - DAY;
   }).length;
 });
-const found = all.filter((attachment) => attachment.filename.toLowerCase().includes(search.toLowerCase()));
+const type = new URLSearchParams(location.search).get("type");
+const fileType = type === "pdf" || type === "image" || type === "sheet" ? type : undefined;
+const found = all
+  .map((file, index) => ({ ...file, source: index === 0 ? { id: "N00000", title: "Tourenplanung KW 48" } : null }))
+  .filter(
+    (file) =>
+      (!fileType ||
+        (fileType === "image"
+          ? file.kind === "image"
+          : fileType === "pdf"
+            ? file.mimeType === "application/pdf"
+            : /\.(xlsx|csv)$/.test(file.filename))) &&
+      (file.filename.toLowerCase().includes(search.toLowerCase()) || file.source?.title.toLowerCase().includes(search.toLowerCase())),
+  );
 const shown = found.slice(0, PER_PAGE);
 
 render(
   () => (
     <LocaleProvider locale="de">
-      <AttachmentsScreen
-        ctx={{ ...notesContext(sampleNotes()), attachmentCount: all.length }}
-        attachments={shown}
-        total={found.length}
-        figures={{
-          days: uploads,
-          count: all.length,
-          bytes: all.reduce((sum, attachment) => sum + attachment.sizeBytes, 0),
-          added: uploads.reduce((sum, value) => sum + value, 0),
+      <ListingWorkspace
+        ctx={listingContext({ ...notesContext(sampleNotes()), attachmentCount: all.length })}
+        listing={{
+          kind: "attachments",
+          attachments: shown,
+          total: found.length,
+          figures: {
+            days: uploads,
+            count: all.length,
+            bytes: all.reduce((sum, attachment) => sum + attachment.sizeBytes, 0),
+            added: uploads.reduce((sum, value) => sum + value, 0),
+          },
+          fileType: fileType,
+          search: search,
+          page: 1,
+          pages: Math.max(1, Math.ceil(found.length / PER_PAGE)),
+          baseHref: "/app/notebooks/Lager1/attachments",
+          graphBack: `${location.pathname}${location.search}`,
+          now: NOTES_NOW,
         }}
-        search={search}
-        page={1}
-        pages={Math.max(1, Math.ceil(found.length / PER_PAGE))}
-        baseHref="/app/notebooks/Lager1/attachments"
-        graphBack={`${location.pathname}${location.search}`}
-        now={NOTES_NOW}
       />
     </LocaleProvider>
   ),

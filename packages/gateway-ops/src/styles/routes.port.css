@@ -216,82 +216,6 @@
   width: 280px;
   max-width: 60%;
 }
-.gw-ro-tbl {
-  width: 100%;
-  table-layout: fixed;
-  border-collapse: separate;
-  border-spacing: 0;
-  font-size: 13px;
-}
-.gw-ro-tbl th {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--k2-n50);
-  text-align: left;
-  font-weight: 500;
-  font-size: 12px;
-  color: var(--k2-n500);
-  height: 34px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--k2-line);
-  white-space: nowrap;
-}
-.gw-ro-tbl td {
-  height: 44px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--k2-line-subtle);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--k2-n800);
-}
-.gw-ro-tbl td + td,
-.gw-ro-tbl th + th {
-  box-shadow: inset 1px 0 0 var(--k2-line-subtle);
-}
-.gw-ro-tbl tbody tr:last-child td {
-  border-bottom: 0;
-}
-.gw-ro-tbl td:first-child,
-.gw-ro-tbl th:first-child {
-  padding-left: 24px;
-}
-.gw-ro-tbl td:last-child,
-.gw-ro-tbl th:last-child {
-  padding-right: 24px;
-}
-.gw-ro-tbl tbody tr:hover td {
-  background: var(--k2-n50);
-}
-.gw-ro-tbl .gw-ro-col-app {
-  width: 32%;
-}
-.gw-ro-tbl .gw-ro-col-num {
-  width: 112px;
-}
-.gw-ro-num {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.gw-ro-prefix {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.gw-ro-prefix:hover {
-  text-decoration: underline;
-}
-.gw-ro-cellnm {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-.gw-ro-cellnm > span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
 .gw-ro-bad {
   color: var(--k2-bad);
   font-weight: 500;
@@ -305,54 +229,6 @@
   color: var(--k2-n500);
   border-top: 1px solid var(--k2-line-subtle);
 }
-.gw-ro-rows {
-  display: none;
-  flex-direction: column;
-  padding: 0 16px;
-}
-.gw-ro-r {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 60px;
-  border-top: 1px solid var(--k2-line-subtle);
-  padding: 8px 0;
-}
-.gw-ro-rows > li:first-child > .gw-ro-r {
-  border-top: 0;
-}
-.gw-ro-r-main {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-}
-.gw-ro-r-main .gw-mono {
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--k2-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.gw-ro-r-meta {
-  color: var(--k2-n500);
-  font-size: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.gw-ro-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12px;
-  color: var(--k2-bad);
-  font-weight: 500;
-  flex: none;
-}
-
 /* the requests by app: a share bar each, in the app's colour */
 .gw-ro-cshead {
   display: flex;
@@ -457,9 +333,6 @@
   }
   .gw-ro-hide-p {
     display: none !important;
-  }
-  .gw-ro-rows {
-    display: flex;
   }
   .gw-ro-source {
     padding: 12px 16px 16px;

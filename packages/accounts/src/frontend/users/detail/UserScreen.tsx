@@ -6,8 +6,10 @@ import {
   Canvas,
   type ConfirmOptions,
   Dialog,
+  Digest,
   Empty,
   Failed,
+  Illustration,
   Mark,
   Menu,
   type MenuEntry,
@@ -393,7 +395,7 @@ export default function UserScreen(props: Props) {
     );
   };
   const addAction = () => ({ label: r().addToGroups, icon: "users-plus", onClick: () => setDialog({ kind: "groups" }) });
-  const noGroups = () => <Empty icon="users-group" text={t().noGroupMemberships} action={addAction()} />;
+  const noGroups = () => <Empty illustration={<Illustration name="folder" />} text={t().noGroupMemberships} inlineAction={addAction()} />;
 
   const groups = () => (
     <Show when={groupsData()}>
@@ -467,10 +469,10 @@ export default function UserScreen(props: Props) {
           >
             <Switch>
               <Match when={data().signInDevices === null}>
-                <Failed text={t().devicesUnavailable} onRetry={() => void showChanges()} />
+                <Failed illustration={<Illustration name="error" />} text={t().devicesUnavailable} onRetry={() => void showChanges()} />
               </Match>
               <Match when={data().signInDevices?.length === 0}>
-                <Empty icon="device-mobile" text={t().noPairedDevices} />
+                <Empty illustration={<Illustration name="welcome" />} text={t().noPairedDevices} />
               </Match>
               <Match when={data().signInDevices}>
                 {(list) => (
@@ -525,10 +527,10 @@ export default function UserScreen(props: Props) {
             </Show>
             <Switch>
               <Match when={data().appDevices === null}>
-                <Failed text={t().appDevicesUnavailable} onRetry={() => void showChanges()} />
+                <Failed illustration={<Illustration name="error" />} text={t().appDevicesUnavailable} onRetry={() => void showChanges()} />
               </Match>
               <Match when={data().appDevices?.length === 0}>
-                <Empty icon="device-mobile" text={t().cloudAppEmpty} />
+                <Empty illustration={<Illustration name="welcome" />} text={t().cloudAppEmpty} />
               </Match>
               <Match when={data().appDevices}>
                 {(list) => (
@@ -765,26 +767,21 @@ export default function UserScreen(props: Props) {
                         </a>
                       </Show>
                     </h3>
-                    <Show when={data().activity} fallback={<p class="ar-empty">{r().activityFailed}</p>}>
+                    <Show when={data().activity} fallback={<Failed text={r().activityFailed} onRetry={() => void showChanges()} />}>
                       {(entries) => (
                         <Show when={entries().length > 0} fallback={<p class="ar-empty">{r().noActivity}</p>}>
-                          <ol class="ar-tl">
-                            <For each={entries()}>
-                              {(entry) => (
-                                <li class="ar-tli">
-                                  <span>
-                                    <Avatar name={entry.actor} image={entry.actorImage} decorative />
-                                  </span>
-                                  <div>
-                                    <p>
-                                      <b>{entry.actor}</b> {entry.action}
-                                    </p>
-                                    <small>{entry.when}</small>
-                                  </div>
-                                </li>
-                              )}
-                            </For>
-                          </ol>
+                          <Digest
+                            timeline
+                            label={r().activity}
+                            activity={entries().map((entry) => ({
+                              id: entry.id,
+                              person: { name: entry.actor, image: entry.actorImage },
+                              actor: entry.actor,
+                              text: entry.action,
+                              at: entry.at,
+                              time: entry.when,
+                            }))}
+                          />
                         </Show>
                       )}
                     </Show>

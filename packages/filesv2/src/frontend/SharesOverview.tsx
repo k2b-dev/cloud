@@ -6,6 +6,7 @@ import {
   DataTable,
   Format,
   IconButton,
+  Illustration,
   Placeholder,
   prompts,
   StatusBadge,
@@ -101,7 +102,13 @@ export default function SharesOverview(props: {
       <Show
         when={shares().length}
         fallback={
-          <Placeholder class="mx-3 flex-1" variant="panel" icon="ti ti-world-share" title={b().sharesTitle} description={b().noShares} />
+          <Placeholder
+            class="mx-3 flex-1"
+            variant="panel"
+            title={b().sharesTitle}
+            description={b().noShares}
+            illustration={<Illustration name="folder" />}
+          />
         }
       >
         <DataTable

@@ -1,38 +1,48 @@
 import type { ApprovalPage } from "@k2b/cloud/contracts/approvals";
 import { swapPage } from "@k2b/ssr/nav";
-import { Bar, Button, Canvas, Chip, Empty, FilterBar, List, Pane, Row, StatusRow, Text } from "@k2b/ui/v2";
+import {
+  Bar,
+  Button,
+  Canvas,
+  Empty,
+  Facts,
+  FilterBar,
+  Illustration,
+  Inline,
+  Input,
+  List,
+  Pane,
+  RecordHead,
+  Row,
+  Section,
+  SegmentedControl,
+  StatusRow,
+  Tabs,
+  Text,
+} from "@k2b/ui/v2";
 import type { ListQueryState } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, For, Show } from "solid-js";
+import AccountHistory, { outcomeChip } from "./AccountHistory";
 import AccountWorkspace, { useAccountMessages } from "./AccountWorkspace";
 import type { AccountUserView } from "./account-view";
-import { type ActivityKind, activityPageHref, activityQueryFor, kindOfState } from "./activity-query";
+import type { ActivityRow } from "./activity-labels";
+import { ACCOUNT_ACTIVITY_PATH, type ActivityKind, activityParams, activityQueryFor } from "./activity-query";
 import PendingApprovals from "./PendingApprovals";
 
-/** One entry of the deliveries or the sign-in activity, as the server formatted it: words, not codes. */
-export type ActivityRow = {
-  id: string;
-  time: string;
-  title: string;
-  href: string | null;
-  /** Where it came from: the app and kind of a notification, the context of a sign-in. */
-  source: string;
-  state: { label: string; tone?: "ok" | "warn" | "bad" };
-  /** Why it failed, in words; nothing for an entry that went through or still waits. */
-  detail: string | null;
-  /** What the entry is about: the app of a notification, the kind of thing of an account event. */
-  mark: { icon: string; color?: string };
-};
+type ActivityItem = ActivityRow & { day: string; profile?: boolean };
 
 export type ActivityScreenProps = {
   user: AccountUserView;
+  entry?: string;
+  find: string;
   /** The address's filter, in the fields of its kind. */
   state: ListQueryState;
   /** What the kind of the address shows: the open approvals, or the entries of a page. */
   content:
-    | { kind: "open"; app?: string; approvals: ApprovalPage }
+    | { kind: "open"; app?: string; approvals: ApprovalPage; all: boolean; rows: ActivityItem[] }
     | {
         kind: Exclude<ActivityKind, "open">;
-        rows: ActivityRow[];
+        rows: ActivityItem[];
         total: number;
         page: number;
         pages: number;
@@ -48,26 +58,40 @@ export type ActivityScreenProps = {
 export default function ActivityScreen(props: ActivityScreenProps) {
   const t = useAccountMessages();
   const [state, setState] = createSignal(props.state);
-  // The bar offers only the filters of the kind it shows.
-  const query = createMemo(() => activityQueryFor(t(), kindOfState(state())));
+  const kind = props.content.kind;
+  const query = activityQueryFor(t(), kind);
   const entries = () => (props.content.kind === "open" ? null : props.content);
   const open = () => (props.content.kind === "open" ? props.content : null);
-  // The count is a fact of the bar; the lead says what needs the person. Open approvals carry none here: their list
-  // names its own open count and keeps it current while the person decides (one page holds only the first ones).
-  const count = () => {
-    const content = props.content;
-    return content.kind === "open"
-      ? undefined
-      : content.kind === "deliveries"
-        ? t().deliveryCount({ count: content.total })
-        : t().activityCount({ count: content.total });
+  const [handled, setHandled] = createSignal(new Set<string>());
+  const waiting = () => Math.max(0, (open()?.approvals.count ?? 0) - handled().size);
+  const params = (page = entries()?.page ?? 1) => activityParams(t(), kind, state(), page, open()?.app);
+  const address = (params: URLSearchParams) => (params.size ? `${ACCOUNT_ACTIVITY_PATH}?${params}` : ACCOUNT_ACTIVITY_PATH);
+  const link = (entry?: string, all = false) => {
+    const next = params();
+    if (all) next.set("list", "all");
+    if (entry) next.set("entry", entry);
+    if (!all && props.find) next.set("find", props.find);
+    return address(next);
   };
-  const countFacts = () => {
-    const value = count();
-    return value ? [{ value }] : [];
-  };
-  // A state is shown where it is an exception; what went as expected carries no chip.
-  const exceptional = (row: ActivityRow) => row.state.tone !== "ok";
+  const rows = createMemo(() => {
+    const word = props.find.trim().toLowerCase();
+    return props.content.rows.filter((row) =>
+      [row.title, row.source, row.outcome?.label ?? t().outcomeAllowed, row.detail, row.day, row.time]
+        .join(" ")
+        .toLowerCase()
+        .includes(word),
+    );
+  });
+  const days = createMemo(() => Array.from(Map.groupBy(rows(), (row) => row.day)));
+  // A stale link must never present the next request as if it were the requested one.
+  const selected = () => (props.entry ? rows().find((row) => row.id === props.entry) : rows()[0]);
+  const approval = () => open()?.approvals.items.find((item) => item.id === selected()?.id);
+  const count = () =>
+    props.content.kind === "open"
+      ? t().openCount({ count: waiting() })
+      : props.content.kind === "deliveries"
+        ? t().deliveryCount({ count: props.content.total })
+        : t().activityCount({ count: props.content.total });
   // The status row stands only for what needs the person: open approvals, or entries that went wrong anywhere in range.
   const needsYou = () => {
     const content = props.content;
@@ -84,101 +108,266 @@ export default function ActivityScreen(props: ActivityScreenProps) {
       ...(content.problems.failed > 0 ? [t().failedAttempts({ count: content.problems.failed })] : []),
     ].join(" · ");
   };
-  const chip = (row: ActivityRow) =>
-    !exceptional(row) ? undefined : row.state.tone ? (
-      <Chip status={row.state.tone}>{row.state.label}</Chip>
-    ) : (
-      <Chip>{row.state.label}</Chip>
-    );
+  const ActivityControls = () => (
+    <div class="me-activity-controls" data-port="">
+      <SegmentedControl
+        compact
+        label={t().activityKind}
+        value={kind === "open" ? "open" : "history"}
+        options={[
+          { label: t().historyLabel, value: "history", href: ACCOUNT_ACTIVITY_PATH + "?kind=sign-ins" },
+          { label: t().openApprovals, value: "open", href: ACCOUNT_ACTIVITY_PATH },
+        ]}
+      />
+      <Show when={!open()?.all}>
+        <div class="me-activity-search">
+          <Input
+            type="search"
+            icon="search"
+            name="find"
+            label={t().filterActivity}
+            placeholder={t().filterActivity}
+            value={props.find}
+            send={{ action: ACCOUNT_ACTIVITY_PATH, params: params(), clearOnEscape: true }}
+          />
+        </div>
+      </Show>
+    </div>
+  );
   return (
-    <AccountWorkspace user={props.user} place="activity">
-      <Pane
-        label={t().activity}
-        scrollKey="account-activity"
-        // the filter row and the statement are the toolbar rows of the column; #4290 joins them to the head as one block
-        status={
-          <>
-            <FilterBar
-              query={query()}
-              state={state()}
-              results={count()}
-              icons={{ kind: "list", status: "send", activityDays: "calendar" }}
-              onChange={(next) => {
-                // a new kind keeps only the filters it has
-                const own = activityQueryFor(t(), kindOfState(next));
-                setState(own.parse(own.serialize(next)).state);
-                // The bar wrote the address; the server reads the kind and its filter from it and renders the entries.
-                void swapPage(activityPageHref(t(), next, 1), { replace: true, scroll: "preserve" });
-              }}
-            />
-
-            {/* with nothing to show the empty state speaks alone, so the lead never says it a second time */}
-            <Show when={needsYou()}>
-              {/* k2b-ui gap: once `FilterBar end` (#4223) shows `results`, the count leaves these facts (said once) */}
-              <StatusRow lead={lead()} facts={countFacts()} />
-            </Show>
-          </>
-        }
-      >
-        <Show when={open()}>
-          {(approvals) => (
-            // k2b-ui gap: the platform's approval list is still v1; it is a drawing in a Canvas until #4200
-            <Canvas label={t().openApprovals}>
-              <PendingApprovals app={approvals().app} initial={approvals().approvals} />
-            </Canvas>
-          )}
-        </Show>
-        <Show when={entries()}>
-          {(list) => (
-            <>
-              <Show when={list().kind === "deliveries"}>
-                <Text muted type="meta">
-                  {t().deliveryMetadataOnly}
-                </Text>
-              </Show>
-              {/* rows, not a table: each entry leads with its mark, nothing is cut at any width, and only an exception
-                  carries a chip and its reason */}
-              <Show
-                when={list().rows.length > 0}
-                fallback={
-                  <Empty icon="clipboard-list" text={list().kind === "deliveries" ? t().noNotificationDeliveries : t().noActivityInRange} />
-                }
-              >
-                <List label={t().activity}>
-                  <For each={list().rows}>
-                    {(row) => (
-                      <Row
-                        mark={row.mark}
-                        // a failure says why first in its second line, then where it came from; the line wraps, so the
-                        // reason is never cut
-                        lines={row.detail ? [row.title, `${row.detail} · ${row.source}`] : [row.title, row.source]}
-                        time={row.time}
-                        marks={chip(row)}
-                        href={row.href ?? undefined}
+    <AccountWorkspace
+      user={props.user}
+      place="activity"
+      detail={!open()?.all && !!(selected() || props.entry)}
+      waiting={open()?.all ? undefined : waiting()}
+    >
+      <Show
+        when={open()?.all && open()}
+        fallback={
+          <Pane.Split>
+            <Pane
+              label={t().activity}
+              scrollKey="account-activity"
+              head={
+                <>
+                  <Canvas label={t().activityKind}>
+                    <ActivityControls />
+                  </Canvas>
+                  <Show
+                    when={entries()}
+                    fallback={
+                      <Bar
+                        start={
+                          <Text type="meta" muted>
+                            {count()}
+                          </Text>
+                        }
+                        end={
+                          <Button variant="text" href={link(undefined, true)}>
+                            {t().allApprovals}
+                          </Button>
+                        }
                       />
-                    )}
-                  </For>
-                </List>
+                    }
+                  >
+                    <Bar
+                      start={
+                        <Tabs
+                          label={t().historyLabel}
+                          items={[
+                            { label: t().signInActivity, current: kind === "sign-ins", href: ACCOUNT_ACTIVITY_PATH + "?kind=sign-ins" },
+                            { label: t().notifications, current: kind === "deliveries", href: ACCOUNT_ACTIVITY_PATH + "?kind=deliveries" },
+                          ]}
+                        />
+                      }
+                    />
+                    <FilterBar
+                      query={query}
+                      state={state()}
+                      results={count()}
+                      icons={{ status: "send", activityDays: "calendar" }}
+                      onChange={(next) => {
+                        setState(next);
+                        void swapPage(address(params(1)), { replace: true, scroll: "preserve" });
+                      }}
+                    />
+                  </Show>
+                </>
+              }
+            >
+              <Show when={needsYou()}>
+                <StatusRow lead={lead()} />
               </Show>
-              <Show when={list().pages > 1}>
+              <Show when={props.find}>
                 <Bar
-                  start={<Text type="meta">{t().pageOf({ page: list().page, pages: list().pages })}</Text>}
-                  end={
-                    <>
-                      <Button icon="chevron-left" href={activityPageHref(t(), state(), list().page - 1)} disabled={list().page <= 1}>
-                        {t().previous}
-                      </Button>
-                      <Button href={activityPageHref(t(), state(), list().page + 1)} disabled={list().page >= list().pages} forward>
-                        {t().next}
-                      </Button>
-                    </>
+                  start={
+                    <Button variant="text" icon="x" href={address(params())}>
+                      {t().all}
+                    </Button>
                   }
                 />
               </Show>
-            </>
-          )}
-        </Show>
-      </Pane>
+              <Show
+                when={rows().length}
+                fallback={
+                  <Empty
+                    illustration={<Illustration name={props.find ? "filter" : "done"} />}
+                    text={
+                      props.find
+                        ? t().noMatchingActivity
+                        : kind === "open"
+                          ? t().noneWaiting
+                          : kind === "deliveries"
+                            ? t().noNotificationDeliveries
+                            : t().noActivityInRange
+                    }
+                  />
+                }
+              >
+                <For each={days()}>
+                  {([day, items]) => (
+                    <Section title={day}>
+                      <Show
+                        when={kind === "open"}
+                        fallback={<AccountHistory rows={items} label={day} current={selected()?.id} href={link} />}
+                      >
+                        <List label={day}>
+                          <For each={items}>
+                            {(row) => (
+                              <Row
+                                mark={{ icon: row.icon, color: row.color }}
+                                lines={[row.title, [row.source, handled().has(row.id) ? t().doneReview : row.outcome?.label].join(" · ")]}
+                                current={row.id === selected()?.id}
+                                time={row.time}
+                                href={link(row.id)}
+                              />
+                            )}
+                          </For>
+                        </List>
+                      </Show>
+                    </Section>
+                  )}
+                </For>
+              </Show>
+              <Show when={entries()}>
+                {(list) => (
+                  <Show when={list().pages > 1}>
+                    <Bar
+                      start={<Text type="meta">{t().pageOf({ page: list().page, pages: list().pages })}</Text>}
+                      end={
+                        <>
+                          <Button icon="chevron-left" href={address(params(list().page - 1))} disabled={list().page <= 1}>
+                            {t().previous}
+                          </Button>
+                          <Button href={address(params(list().page + 1))} disabled={list().page >= list().pages} forward>
+                            {t().next}
+                          </Button>
+                        </>
+                      }
+                    />
+                  </Show>
+                )}
+              </Show>
+            </Pane>
+            <Show
+              when={selected()}
+              fallback={
+                <Show when={props.entry}>
+                  <Pane detail label={t().details} back={{ label: t().activity, href: link() }}>
+                    <Empty illustration={<Illustration name="filter" />} text={t().noLongerAvailable} />
+                  </Pane>
+                </Show>
+              }
+            >
+              {(row) => (
+                <Pane
+                  label={t().details}
+                  detail
+                  detailDefault={!props.entry}
+                  width={{ min: 360, default: 440 }}
+                  back={{ label: t().activity, href: link() }}
+                  head={
+                    <RecordHead
+                      mark={{ icon: row().icon, color: row().color }}
+                      name={row().title}
+                      meta={[row().day, row().time].join(" · ")}
+                    />
+                  }
+                >
+                  <Show
+                    when={approval()}
+                    fallback={
+                      <Section title={t().details}>
+                        <Facts
+                          items={[
+                            { label: t().status, value: outcomeChip(row()) ?? row().outcome?.label ?? t().outcomeAllowed },
+                            { label: t().accountContext, value: row().source },
+                            ...(row().detail ? [{ label: t().details, value: row().detail }] : []),
+                          ]}
+                        />
+                        <Show when={kind === "deliveries"}>
+                          <Text muted type="meta">
+                            {t().deliveryMetadataOnly}
+                          </Text>
+                        </Show>
+                        <Inline wrap>
+                          <Show when={row().href}>
+                            {(href) => (
+                              <Button icon="arrow-up-right" href={href()}>
+                                {t().openSource}
+                              </Button>
+                            )}
+                          </Show>
+                          <Button
+                            variant="text"
+                            href={kind === "deliveries" ? "/me/notifications" : row().profile ? "/me" : "/me/security"}
+                          >
+                            {kind === "deliveries" ? t().changeNotifications : row().profile ? t().openProfile : t().checkSignIn}
+                          </Button>
+                        </Inline>
+                      </Section>
+                    }
+                  >
+                    {(item) => (
+                      <Canvas label={t().openApprovals}>
+                        <PendingApprovals
+                          app={open()?.app}
+                          initial={{ items: [item()], count: 1, nextCursor: null, elsewhere: 0 }}
+                          onSettled={(id) => setHandled((previous) => new Set(previous).add(id))}
+                        />
+                      </Canvas>
+                    )}
+                  </Show>
+                </Pane>
+              )}
+            </Show>
+          </Pane.Split>
+        }
+      >
+        {(all) => (
+          <Pane
+            label={t().openApprovals}
+            head={
+              <Canvas label={t().activityKind}>
+                <ActivityControls />
+              </Canvas>
+            }
+            status={
+              <Bar
+                start={
+                  <Button variant="text" icon="list" href={link()}>
+                    {t().activity}
+                  </Button>
+                }
+              />
+            }
+          >
+            <Canvas label={t().openApprovals}>
+              <PendingApprovals app={all().app} initial={all().approvals} />
+            </Canvas>
+          </Pane>
+        )}
+      </Show>
     </AccountWorkspace>
   );
 }

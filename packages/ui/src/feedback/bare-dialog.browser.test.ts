@@ -12,7 +12,7 @@ const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const entry = resolve(import.meta.dir, "bare-dialog.fixture.ts");
 const fixture = `
 import { createComponent } from "solid-js/web";
-import { dialogCore, prompts, ScrollArea, SettingsModal } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
+import { dialogCore, prompts, ScrollArea } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
 
 const text = (value) => {
   const paragraph = document.createElement("p");
@@ -35,22 +35,16 @@ const tiles = () => {
 };
 
 window.openVariant = {
-  // An application's settings: a settings modal in a frame of fixed height that the content sets itself.
-  settings: () =>
+  // A document reader sets its own height. Its long text scrolls inside the frame.
+  "document reader": () =>
     void prompts.dialog(
-      (close) => {
+      () => {
         const frame = document.createElement("div");
         frame.dataset.content = "";
         frame.style.cssText = "display:flex;height:min(86dvh,40rem);min-height:0;flex-direction:column;overflow:hidden";
-        frame.append(
-          createComponent(SettingsModal, {
-            title: "Settings",
-            onClose: () => close(),
-            get children() {
-              return createComponent(SettingsModal.Tab, { id: "general", title: "General", get children() { return text("Name"); } });
-            },
-          }),
-        );
+        frame.append(createComponent(ScrollArea, {
+          get children() { return Array.from({ length: 60 }, (_, index) => text("Paragraph " + (index + 1))); },
+        }));
         return frame;
       },
       { surface: "bare", header: false, size: "large" },
@@ -135,7 +129,7 @@ describe("@k2b/ui bare dialogs take their content's height in every input mode",
   for (const [condition, options] of Object.entries(conditions)) {
     // A frame without a fixed height takes its content's height. A viewport sized as a percentage of that height
     // depends on itself, and Safari on iPadOS resolves it to 0: the frame collapsed and only the backdrop showed.
-    for (const variant of ["settings", "app grid"]) {
+    for (const variant of ["document reader", "app grid"]) {
       test(`${variant} on ${condition}`, async () => {
         const frame = await open(options, variant);
         expect(frame.coarse).toBe(options.hasTouch === true);

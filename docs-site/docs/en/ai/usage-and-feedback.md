@@ -5,7 +5,7 @@ section: AI
 order: 1065
 description: Inspect AI reference costs, configure Assistant budgets and a background emergency stop, and investigate workflow costs.
 tags: [ai, usage, feedback, administration]
-updated: 2026-11-03
+updated: 2026-12-18
 ---
 
 # Usage and feedback
@@ -16,59 +16,54 @@ administrator. They expose metadata and feedback, not another user's chat conten
 
 ## Configure reference prices
 
-In a model's settings, optionally enter **input** and **output** prices per
-**one million tokens**. Supply both prices or leave both empty. Zero means an
-explicitly free price; missing prices mean unpriced usage. Prices are nonnegative,
-with up to six decimal places and a maximum of 1,000,000 per million tokens.
+Set a model's **input** and **output** prices per million tokens together.
+You can also price cache reads and writes. For transcription, set a price
+per second of audio. Each rate accepts up to six decimal places and a
+maximum of 1,000,000. Zero sets an explicit free price. Leave the prices
+empty to record usage without a reference price.
 
-Choose the shared **Accounting unit** on **Assistant limits → Rules**. The default
-is `EUR`; a fictional unit is also supported. Use the same unit for every model
-price and budget. After the first priced call, the unit cannot change. There is
-no currency conversion or automatic provider price lookup.
+Choose the shared **Accounting unit** on **Assistant limits → Rules**. The
+default is `EUR`. You can use a unit such as credits. The first priced call
+locks this choice. Cloud never converts currencies or looks up market prices.
 
-Reference cost is `(input tokens × input price + output tokens × output price) /
-1,000,000`. Each provider call keeps its price snapshot. A later price change
-therefore affects only new calls. Costs are calculated centrally with decimal
-precision; application authors never calculate charges in individual workflows.
+Each attempt keeps the prices in effect when it started. Nessi calculates the
+reference charge from the token counts or audio duration. Reported cache reads
+and writes are part of the input count. Their rates replace the ordinary input
+rate for those tokens. Missing cache rates use the input rate. Changing a
+price affects future calls only.
 
-**Unpriced models remain unlimited**, even when a user has exhausted a wildcard
-budget or the background emergency stop is active. Active unpriced chat models appear in a warning on
-**Rules**; audio and disabled profiles are excluded. Only enabled chat models with
-a nonzero input or output price can be selected for a new model-specific rule.
-Removing a model's prices makes subsequent calls unlimited; previous costs remain.
-Audio prices are not supported yet: the current transcription response does not
-supply a reliable billable duration. Audio calls remain visible as unpriced.
+An unpriced model can still run when a chat allowance is exhausted or the
+background stop is active. **Rules** lists enabled, unpriced chat models.
+A model-specific allowance needs an enabled chat model with a positive rate.
+Code that starts a personal chat also requires a positive reference price.
 
-These are **reference costs, not a provider invoice**. Coverage is limited to the
-input/output tokens the adapter reports. Cache discounts, separately billed
-cached input, and provider-specific image charges are not reconstructed.
-Gemini's reported output includes thinking tokens; reasoning costs omitted by
-other providers cannot be reconstructed. A direct chat with images uses its
-reported tokens; a separate image-inspection call belongs to background usage.
+A provider can report its own amount and currency. Open a run to see this
+amount separately from the reference charge. Only the reference charge enters
+budgets. The provider may include charges that token counts cannot explain,
+such as image processing. Cloud keeps missing measurements unknown.
 
 ## Read the report
 
-Failed, provider-stopped, and aborted calls retain any usage already reported by
-the provider. The call ledger books each request once; the loop aggregate
-includes the same usage for display and does not book another charge. Repeated
-usage snapshots replace earlier snapshots rather than being added together.
-If an interrupted call reports no usable usage, Cloud records an explicit
-estimate under the existing accounting rules.
+Every call has its own opaque Nessi request ID and a separate Cloud record ID.
+A retry, repair, tool follow-up or summary that reaches the provider gets a
+new record. A refusal before admission makes no charge. Cloud can repeat the
+write for an interrupted settlement without repeating the request. Cloud
+records partial usage even if the request fails or the caller cancels it.
 
-With Nessi 2, snapshots belong to one provider `turnId`: a change from 12 to
-14 input tokens means 14, not 26. Provider turn IDs are opaque and change
-across executor attempts. A resumed invocation reports only its new inference;
-the saved assistant message can still carry the original request's usage.
+The last usage snapshot replaces earlier ones. For example, 12 followed by
+14 input tokens counts as 14. Loop totals describe the conversation and
+never create a second charge. A resumed invocation reports only new usage.
+Saved assistant messages can still carry the original request's usage.
 Cloud reconstructs the durable turn's displayed aggregate from its saved
 requests, including archived messages, and the current invocation. Response
 details therefore remain cumulative after recovery, while the latest request
 and quota ledger retain their individual call measurements. An unmeasured
 final request never borrows a previous request's token count.
 
-
 Use period, user, model profile, actual provider model, and application filters.
-Filters, view, sorting, and pagination are stored in the URL. **Refresh** advances
-the period end; pagination retains it. Models are grouped by profile and actual
+Scroll through each table independently. Links to runs and feedback preserve
+the filters, sort order, reporting period and batch. **Refresh** advances
+the period end. Models are grouped by profile and actual
 provider model so editing a profile does not combine different provider models.
 
 - **Overview** shows reference costs, raw tokens, coverage, a UTC timeline,
@@ -79,9 +74,10 @@ provider model so editing a profile does not combine different provider models.
 - **Feedback** shows current ratings and comments on remaining chat messages.
   Negative share is negative ratings divided by all ratings; coverage is rated
   messages divided by stored assistant messages. Read both alongside the counts.
-- **Errors & runs** lists individual provider attempts. Details show the model,
-  cost, measurement status, task, trace, and workflow/chat references. Workflow
-  references open the existing workflow observability page.
+- **Errors & runs** lists individual attempts. Open a run to see its price,
+  the provider's reported amount, measurement status, cache counts, audio
+  duration, model, task, trace, and chat or workflow. The workflow reference
+  opens its observability page.
 
 Each run keeps fixed Cloud error text (for example
 `AI provider request timed out.`), never the provider message, response body,
@@ -106,20 +102,19 @@ that turn made several calls. It uses the current rating; editing feedback does
 not move the original response to today's period. Switches away compare a chat
 turn's model with the next turn in the same conversation.
 
-Unknown costs appear as **—**, not zero. Totals sum known costs; coverage shows
-what fraction of calls has known costs. Explicit free pricing records zero even
-if token counts are unavailable. Interrupted streams without final usage use a
-labelled estimate based on request text, instructions, tool schemas and streamed
-output (roughly four characters per token). Binary file data is excluded.
-Reported usage takes precedence. Successful calls without usable usage, and
-calls orphaned by a process crash, retain unknown costs. A call records zero
-tokens when the provider did not process it: the request never reached the
-provider because the connection was refused or the host was unknown, or the
-provider refused it before any output with HTTP 4xx, 503, or 529. Other server
-errors, such as a gateway's 502 or 504, a dropped connection, and a timeout keep
-the estimate, because the provider may have processed the request. When a turn
-[retries a transient failure](/en/docs/ai/chat-runtime-and-streaming#transient-provider-failures),
-each attempt is its own call in the report.
+**—** means unknown. Totals add known charges and coverage shows the share
+of calls with a known charge. Explicitly free pricing records zero even if
+the provider omits usage. A refusal known to precede processing costs zero.
+
+When output arrives without measured usage, Nessi can estimate text tokens
+from instructions, tool schemas, request text and the partial response.
+Binary file contents do not enter this estimate. Cloud marks estimates in
+the report. A decision without counts uses its estimated input. For audio,
+Cloud prefers reported seconds. For a PCM WAV file it can also estimate
+duration from complete frames. If neither a measurement nor an estimate is
+available, the cost stays unknown. This can happen after a process crash or
+a dropped connection before any output. See
+[transient provider failures](/en/docs/ai/chat-runtime-and-streaming#transient-provider-failures).
 
 Accounting survives retry/edit truncation and chat deletion. Deleting a user
 clears the user reference; workflow names, application, and version are captured
@@ -173,15 +168,16 @@ enrichment, image inspection, audio,
 workflows and retired routine history are excluded. Switching chat models does not
 refill the shared wildcard allowance.
 
-Admission reserves estimated input and an affordable maximum output atomically
-across workers. The provider receives that output limit; completion replaces
-the reservation with actual reported costs. Estimates and provider-specific
-charges can still differ, so this is not an exact invoice ceiling. An unknown
-priced call blocks a finite budget until reset or the next window. Unlimited and
-disabled budgets do not block on unknown usage.
+Before each attempt, Cloud checks the known charges against every applicable
+limit. A positive balance permits the whole request. At the limit the next
+request stops. A long response or several concurrent requests can exceed the
+limit. Cloud does not hold funds, predict the next cost or shorten a response
+to fit a balance. Model, time, token, and concurrency limits still apply.
+Missing measurements lower coverage and do not by themselves block a call.
 
 **Users** lists accounts with direct-chat activity and their per-model balances.
-Search also finds accounts without usage. The eye button opens a modal with
+Search also finds accounts without usage. Scroll to load 25 more accounts
+with the same filters and reporting period. Open an account to see its
 current allowances, matching grant identities, reset times and manual resets.
 Historical consumption follows the selected report period; current balances
 always follow each rule's current window. Percentages across model rules are
@@ -213,35 +209,26 @@ remains authoritative and rejected submissions preserve the user's draft.
 
 On **Rules**, optionally enable **Background AI emergency stop**. Set a positive
 stop threshold and, optionally, a lower warning threshold in the shared unit.
-It covers combined priced background calls over the **rolling last 24 hours**:
-workflows, internal tasks, image inspection and compaction. It is independent of
-Assistant budgets and is off by default.
+It covers combined priced background calls over the **rolling last 24 hours**,
+including workflows, internal tasks, image inspection, file transcription and
+compaction. It is independent of Assistant budgets and off by default. Live
+dictation has its own [daily minute allowance](/en/docs/ai/live-dictation).
 
-Crossing a threshold creates a durable alert for platform administrators through
-Cloud notifications. Delivery uses existing notification preferences and the
-recovery worker. A stop prevents new priced background calls, while calls already
-running can finish and are still accounted. Reservations prevent parallel workers
-from spending the same remaining estimate. Unknown priced background costs also
-trip the stop rather than appearing free.
+Crossing a threshold creates a durable alert for platform administrators.
+Delivery uses existing notification preferences and the recovery worker.
+A stop blocks new priced background calls. Calls already running can finish
+and all known costs still count. An unknown charge is visible in the report
+and does not trigger a stop by itself.
 
-A budget held by running calls does not trigger the emergency stop. Background
-calls wait, with cancellation support, for up to two minutes for a reservation
-to settle. If the budget remains reserved, the caller can retry; workflow AI uses
-its existing bounded retry policy. A call whose estimated input and one output
-token cannot fit even without pending reservations is rejected without latching
-the stop.
-
-Set **Advanced → Default output limit (tokens)** in the provider dialog to bound
-response length and reservations. Tasks can supply their own output limit.
-Leaving it empty preserves provider defaults; admission uses the provider's
-context window as a conservative bound when no output maximum is known.
+Set **Advanced → Default output limit (tokens)** in the provider dialog to
+bound response length. Tasks can set their own technical output limit.
 
 Once triggered, the stop **stays active until explicitly released**; the next day
 does not automatically restart work. Review Usage, then wait for costs to leave
 the rolling window, raise the threshold, or disable the stop. Save configuration
-changes before choosing **Release stop**. Release is rejected while known costs
-are still at/above the threshold or unknown costs remain in the window. There is
-no bulk restart of failed workflows: an operator decides which work to retry.
+changes before choosing **Release stop**. Release is refused while the known
+cost still reaches the threshold. An operator decides which failed workflows
+to retry.
 Releasing a latched stop advances the configuration revision. Export the
 configuration again before the next CLI update. Unpriced models and direct
 Assistant calls remain unaffected.
@@ -315,6 +302,10 @@ The CLI does not fetch later pages automatically.
 Administrator endpoints:
 
 - `GET /api/admin/core/ai-usage/report` and `/facets`
+- `GET /api/admin/core/ai-usage/report/{table}` reads one of `users`, `models`,
+  `apps`, `workflows`, `launches`, `feedback` or `runs`. Pass the same report
+  filters and `until` with the next `page`. The response contains `table`,
+  `items`, `page`, `perPage` and `total`.
 - `GET /api/admin/core/ai-usage/runs/{chat|background}/{callUuid}`
 - `GET|PUT /api/admin/core/ai-quotas`
 - `GET /api/admin/core/ai-quotas/models`, `/users`, `/balance`, `/report`
@@ -336,29 +327,21 @@ only the caller's allowances and accessible unpriced or free model IDs. Each
 allowance is `{ scope, unlimited, usedPercent, resetsAt }`: `usedPercent` is a
 whole number from 0 to 100 that reaches 100 only when the allowance is used up,
 and is `null` when the allowance is unlimited or its usage cannot be measured.
-A value below 100 does not promise that the next message is admitted: admission
-also rejects a call that the rest of the allowance cannot cover, such as a long
-prompt close to the limit.
+The percentage describes the last reading. A parallel request can exhaust
+the balance before the next dispatch.
 The response carries no amounts, limits, or unit, and omits grant identities and
 inaccessible models. It takes no target-user parameter and uses `no-store`.
 `AiChatQuotaSnapshot` is browser-safe. Amounts stay on the administrator
 endpoints above.
 
-This alpha cut starts a fresh cost ledger and budget configuration. Previous
-credits and token limits are not converted or backfilled. Configure prices and
-cost allowances explicitly; the default remains unlimited.
+Upgrading to Nessi 5 keeps the ledger, price snapshots, allowances, and reset
+history. Older entries lack a request ID and may have no provider charge or
+cache-write count. Cloud leaves those fields empty.
 
 ## Mail conversation summaries
 
-Asking for an AI summary in Mail uses the requesting person's Assistant
-allowance. It applies the same model grants and central accounting as other
-personal AI use. An automation uses background accounting and Mail's
-source and mailbox daily call reservations instead. There is no additional
-Mail cost ledger.
-
-The reader shows only whether the personal allowance is unlimited, the used
-percentage and its reset time. An exhausted allowance rejects the request
-with `mail.summary.allowance_exhausted` before changing the summary. A person
-can request a new AI version of their own edited text. Automatic requests
-skip that text. See [Mail AI daily limits](/en/docs/operations/mail-ai-daily-limits)
-for the operator settings and migration.
+Editing a Mail summary or saving an internal note uses no AI allowance.
+When a Code automation calls `core.ai.generate`, the model call counts
+against the calling account's allowance. See
+[Mail conversation actions](/en/docs/platform/mail-conversation-actions)
+for the write permissions and how Mail protects manual edits.

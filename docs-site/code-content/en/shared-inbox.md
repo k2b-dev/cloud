@@ -15,7 +15,7 @@ tag to its conversation. Teammates can filter by that tag. The message stays in
 its folder.
 
 For a personal example, try the [Monday briefing in Gustav](/en/code/use-cases#get-a-monday-report-in-your-gustav-chat).
-If you already use the CLI, go to the [TypeScript example](#see-it).
+If you already use the CLI, go to the [TypeScript example](#write-the-rule-in-typescript).
 
 ## Prepare the mailbox
 
@@ -73,9 +73,9 @@ Choose **… → Pause automations** to stop new runs. To adjust the rule,
 ask Gustav for a new version. Review its tests and any required approval
 before switching versions.
 
-## See it
+## Write the rule in TypeScript
 
-This is the TypeScript for the same rule. Follow [the CLI walkthrough](/en/code/first-code)
+Follow [the CLI walkthrough](/en/code/first-code)
 to create a mailbox project. Put this in `code.tsx` and replace `Tag042` with
 the ID of your Invoice tag. To find it, replace
 `Invoices` with the name of your mailbox and run the following command.

@@ -1,6 +1,5 @@
 import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { AdminLayout, adminNavigation } from "@k2b/cloud/ssr";
-import { dates } from "@k2b/stdlib";
 import { ssr } from "../config";
 import { requestContext } from "../request-context";
 
@@ -8,10 +7,9 @@ import { localizeMailError } from "../service/error-messages";
 import { countKeptPerDay, listKeptConversations } from "../service/kept-conversations";
 import { publicIds } from "../service/public-resources";
 import MailAdminKeptList, { type MailAdminKeptRow } from "./_components/v2/MailAdminKeptList.island";
+import { ADMIN_PAGE_SIZE, keptRow } from "./admin-rows";
 import { mailAdminSections } from "./admin-sections";
 import { mailKeptAdminMessages } from "./kept-admin-messages";
-
-const PAGE_SIZE = 50;
 
 /** Cloud administration › Mail › Kept on v2: every kept conversation of every mailbox, 50 a page, newest keep first. */
 export default ssr<AuthContext>(async (c) => {
@@ -19,10 +17,10 @@ export default ssr<AuthContext>(async (c) => {
   const { t } = mailKeptAdminMessages.resolve([locale]);
   const dateConfig = getDateConfig(c);
   const context = requestContext(c);
-  const query = (c.req.query("q") ?? "").trim();
+  const query = (c.req.query("q") ?? "").trim().slice(0, 500);
   const cursor = c.req.query("cursor") || null;
   const [result, perDay] = await Promise.all([
-    listKeptConversations(context, { q: query || undefined, cursor: cursor ?? undefined, limit: PAGE_SIZE }),
+    listKeptConversations(context, { q: query || undefined, cursor: cursor ?? undefined, limit: ADMIN_PAGE_SIZE }),
     countKeptPerDay(context, { timeZone: dateConfig.timeZone }),
   ]);
   if (!result.ok && result.error.code === "FORBIDDEN") return ssr.error(c, 403);
@@ -43,30 +41,7 @@ export default ssr<AuthContext>(async (c) => {
     const mailboxId = mailboxIds.get(item.mailboxId);
     const conversationId = conversationIds.get(item.conversationId);
     if (!mailboxId || !conversationId) return [];
-    return [
-      {
-        mailboxId,
-        conversationId,
-        href: `/admin/mail/kept/${mailboxId}/${conversationId}`,
-        mailboxName: item.mailboxName,
-        mailboxDeleted: item.mailboxDeleted,
-        subject: item.subject?.trim() || t.noSubject,
-        sender: item.sender?.name?.trim() || item.sender?.address || t.unknownSender,
-        date: item.lastMessageAt
-          ? {
-              text: dates.formatDate(item.lastMessageAt, dateConfig),
-              title: dates.formatDateTime(item.lastMessageAt, dateConfig),
-              iso: item.lastMessageAt,
-            }
-          : null,
-        keptBy: item.keptBy.displayName,
-        keptSince: {
-          text: dates.formatDate(item.keptAt, dateConfig),
-          title: dates.formatDateTime(item.keptAt, dateConfig),
-          iso: item.keptAt,
-        },
-      },
-    ];
+    return [keptRow({ ...item, mailboxId, conversationId }, locale, dateConfig)];
   });
 
   return () => (
@@ -74,6 +49,7 @@ export default ssr<AuthContext>(async (c) => {
       <MailAdminKeptList
         nav={adminNavigation(c, mailAdminSections(locale, "kept"))}
         rows={rows}
+        dateConfig={dateConfig}
         total={page?.total ?? null}
         // the keeps per day of the last 30 days, oldest first; `null` when the count could not load
         perDay={perDay.ok ? perDay.data.map((day) => day.count) : null}

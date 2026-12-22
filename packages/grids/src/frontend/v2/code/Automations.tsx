@@ -1,5 +1,6 @@
 import type { CodePageData } from "@k2b/cloud/ssr/code-page";
 import CodeProject, { type CodeProjectAccess } from "@k2b/cloud/ssr/code-project";
+import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { Canvas, Notice, Pane, useLocale } from "@k2b/ui/v2";
 import { createMemo, createSignal, Show } from "solid-js";
 import GridsV2Frame, { AUTOMATIONS } from "../_frame/GridsV2Frame";
@@ -64,7 +65,7 @@ export default function Automations(props: AutomationsProps) {
     setFailed(false);
     try {
       await basesApi.installTemplateCode(props.base.id);
-      location.reload();
+      void refreshCurrentPath();
     } catch {
       setFailed(true);
     } finally {

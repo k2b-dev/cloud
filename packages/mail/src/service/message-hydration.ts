@@ -12,6 +12,7 @@ import { bodyReferencedContentIds } from "../content-ids";
 import { newShortId, withShortIdRetry } from "../lib/short-id";
 import { enqueueAttachmentExtractionsForMessage, logAttachmentExtractionEnqueueFailure } from "./attachment-extraction";
 import { indexMessageAttachments } from "./attachment-file-index";
+import { MAIL_STORAGE_UNAVAILABLE, mailWriteBucket } from "./blob-objects";
 import { MAX_IMAP_LITERAL_BYTES } from "./connectors";
 import { isMailReceivedSinceSend, isTimelineMessage, refreshConversationTimeline } from "./conversation-timeline";
 import { deriveConversationWorkState, isAutomaticSubmission } from "./conversation-work-state";
@@ -20,7 +21,12 @@ import { allowedEmailInlineStyles } from "./email-inline-style-policy";
 import { type MailActivityChange, mailLive } from "./live";
 import { assertMailboxTransportFence, type MailboxTransportFence } from "./mailbox-transport-fence";
 import { createBlobReadable, type StoredBlob, storeReadableBlob } from "./message-blobs";
-import { extractMessageProtocolFacts, parseMessageProtocolFacts, readMessageRootHeaders } from "./message-protocol";
+import {
+  extractMessageProtocolFacts,
+  MAX_MESSAGE_HEADER_BYTES,
+  parseMessageProtocolFacts,
+  readMessageRootHeaders,
+} from "./message-protocol";
 import { parseMessageReceiptSource, recordMessageReceipt } from "./message-receipts";
 import { assessMessageSourceSize } from "./message-source-size";
 import { deriveMessageText, MAX_HYDRATION_HTML_LENGTH } from "./message-text-projection";
@@ -317,8 +323,31 @@ const normalizeErrorCode = (error: unknown): string => {
 
 const readableFromText = (value: string): Readable => Readable.from([Buffer.from(value, "utf8")]);
 
-const storeMessageSource = async (messageId: string, source: Readable, expectedSize?: number | null): Promise<StoredBlob> => {
-  const blob = await storeReadableBlob(source);
+const storeMessageSource = async (messageId: string, source: Readable, expectedSize?: number | null, signal?: AbortSignal) => {
+  // Retain at most the header budget and its terminator. For a small message
+  // the same bytes feed the MIME parser and receipt reader after S3 verification.
+  const limit = MAX_MESSAGE_HEADER_BYTES + 4;
+  let prefix: Buffer | undefined;
+  let used = 0;
+  async function* capture() {
+    for await (const chunk of source) {
+      const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+      if (!(bytes instanceof Uint8Array)) throw new TypeError("Invalid message source");
+      if (used < limit) {
+        const take = Math.min(limit - used, bytes.byteLength);
+        if (!prefix || prefix.length < used + take) {
+          const next = Buffer.allocUnsafe(Math.min(limit, Math.max(used + take, (prefix?.length ?? 4096) * 2)));
+          prefix?.copy(next, 0, 0, used);
+          prefix = next;
+        }
+        prefix.set(bytes.subarray(0, take), used);
+        used += take;
+      }
+      yield bytes;
+    }
+  }
+  const input = mailWriteBucket() ? Readable.from(capture(), { highWaterMark: 1 }) : source;
+  const blob = await storeReadableBlob(input, undefined, signal);
   const verdict = assessMessageSourceSize(blob.byteLength, expectedSize);
   if (verdict.kind === "advisory_mismatch") {
     log.warn("Mail message source size differs from the advertised RFC822.SIZE", {
@@ -327,7 +356,7 @@ const storeMessageSource = async (messageId: string, source: Readable, expectedS
       byteLength: verdict.byteLength,
     });
   }
-  return blob;
+  return { blob, prefix: prefix?.subarray(0, used) };
 };
 
 const readReceiptSource = async (blob: StoredBlob): Promise<string | null> => {
@@ -924,7 +953,12 @@ export const hydrateMessageFromSource = async (params: {
         let parseSource: Readable | null = null;
         let parsePipeline: Promise<void> | null = null;
         try {
-          const storedSource = await storeMessageSource(params.messageId, params.source, params.expectedSize);
+          const { blob: storedSource, prefix } = await storeMessageSource(
+            params.messageId,
+            params.source,
+            params.expectedSize,
+            params.signal,
+          );
           processing.sourceBlob = storedSource;
           await sql.begin(async (tx) => {
             const [current] = await tx<{ id: string }[]>`
@@ -938,15 +972,16 @@ export const hydrateMessageFromSource = async (params: {
             if (params.transportFence) await assertMailboxTransportFence(params.transportFence, tx);
           });
 
-          const headers = await readMessageRootHeaders(createBlobReadable(storedSource));
-          parseSource = createBlobReadable(storedSource);
+          const headers = await readMessageRootHeaders(prefix ? Readable.from([prefix]) : createBlobReadable(storedSource));
+          const complete = prefix?.length === storedSource.byteLength ? prefix : undefined;
+          parseSource = complete ? Readable.from([complete]) : createBlobReadable(storedSource);
           parsePipeline = pipeline(parseSource, parser);
           for await (const value of parser as AsyncIterable<AttachmentStream | MessageText>) {
             if (value.type === "attachment") {
               const attachment = value as AttachmentStream & { partId?: string };
               attachmentIndex += 1;
               try {
-                const blob = await storeReadableBlob(attachment.content as Readable, attachment.size || null);
+                const blob = await storeReadableBlob(attachment.content as Readable, attachment.size || null, params.signal);
                 parts.push({
                   partPath: optionalStorableText(attachment.partId) || `attachment-${attachmentIndex}`,
                   contentType: optionalStorableText(attachment.contentType) || "application/octet-stream",
@@ -971,7 +1006,7 @@ export const hydrateMessageFromSource = async (params: {
           plainText = deriveMessageText(plainText, originalHtml);
 
           if (plainText) {
-            const blob = await storeReadableBlob(readableFromText(plainText), Buffer.byteLength(plainText));
+            const blob = await storeReadableBlob(readableFromText(plainText), Buffer.byteLength(plainText), params.signal);
             parts.push({
               partPath: findPartPath(mimeStructure, "text/plain") ?? "normalized-plain",
               contentType: "text/plain",
@@ -985,7 +1020,7 @@ export const hydrateMessageFromSource = async (params: {
             });
           }
           if (originalHtml) {
-            const blob = await storeReadableBlob(readableFromText(originalHtml), Buffer.byteLength(originalHtml));
+            const blob = await storeReadableBlob(readableFromText(originalHtml), Buffer.byteLength(originalHtml), params.signal);
             parts.push({
               partPath: findPartPath(mimeStructure, "text/html") ?? "original-html",
               contentType: "text/html",
@@ -1004,7 +1039,9 @@ export const hydrateMessageFromSource = async (params: {
           const receiptSource =
             protocolFacts.deliveryStatus ||
             /(?:^|;)\s*report-type\s*=\s*["']?disposition-notification\b/iu.test(protocolFacts.contentType ?? "")
-              ? await readReceiptSource(storedSource)
+              ? complete && complete.length <= 2 * 1024 * 1024
+                ? complete.toString("utf8")
+                : await readReceiptSource(storedSource)
               : null;
           const receipt = receiptSource ? storableValue(parseMessageReceiptSource(receiptSource)) : null;
           const sanitized = originalHtml ? sanitizeIncomingMailHtmlWithRemoteImages(originalHtml) : null;
@@ -1156,7 +1193,9 @@ export const hydrateMessageFromSource = async (params: {
     error = sourceError ?? error;
     params.source.destroy();
     // A changed transport, or a JMAP download its own lease or job stopped, leaves the message as it was.
-    const restored = ["MAILBOX_TRANSPORT_CHANGED", JMAP_HYDRATION_INTERRUPTED].includes(normalizeErrorCode(error));
+    const restored = ["MAILBOX_TRANSPORT_CHANGED", JMAP_HYDRATION_INTERRUPTED, MAIL_STORAGE_UNAVAILABLE].includes(
+      normalizeErrorCode(error),
+    );
     if (restored) {
       await sql`
         UPDATE mail.message_contents

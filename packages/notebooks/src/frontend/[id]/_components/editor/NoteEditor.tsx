@@ -16,6 +16,7 @@ import {
   pressMissedEditor,
 } from "@k2b/editor/markdown";
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
+import { listenPopState, navigate, onBeforeLeave, protectUnsavedInput, refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
 import { type DropdownItem, prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
@@ -43,7 +44,13 @@ import { queryBlockMessages } from "../../../lib/editor/query-block-messages";
 import { createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
 import { sectionFolding } from "../../../lib/editor/section-folding";
 import { cellFormattingKeys, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
-import { consumeInitialTitleSelection, handleSoftNoteNavigationRequests, type SoftNavigationResult } from "../../../lib/soft-navigation";
+import { tagBody, taggedCells } from "../../../lib/editor/tag-inline";
+import {
+  consumeInitialTitleSelection,
+  handleSoftNoteNavigationRequests,
+  type SoftNavigationResult,
+  stayOnNotebookPage,
+} from "../../../lib/soft-navigation";
 import { extractTags } from "../../../lib/tag-extract";
 import type { YjsProviderOptions } from "../../../lib/yjs";
 import { applyToYText, changesBetween, rebaseOnto } from "../../../lib/yjs/lazy-collab";
@@ -84,6 +91,7 @@ import {
   TOC_UPDATE_EVENT,
   TOGGLE_RICH_MODE_EVENT,
 } from "../detail/events";
+import { MarginContents } from "../detail/MarginContents";
 import { extractTaskProgress } from "../detail/tasks";
 import type { extractTocFromMarkdown } from "../detail/toc";
 import { followFullWidth } from "../full-width";
@@ -146,8 +154,6 @@ type EditorInstanceProps = {
   canWrite: boolean;
   /** Live dictation is set up and allowed for this person; the toolbar then shows Dictate. */
   liveDictation?: boolean;
-  /** The page half of the tool pill and the phone's round button; the workspace draws them (NotePageControls). */
-  pagePill?: () => JSX.Element;
   /** The note's symbol and cover above its title (look/NoteLook.tsx); the workspace draws it, as it draws the preview's. */
   lookHead?: () => JSX.Element;
   pageSheet?: (comments: { open: number; onOpen: () => void }, writing: () => DropdownItem[]) => JSX.Element;
@@ -221,19 +227,30 @@ export default function NoteEditor(props: NoteEditorProps) {
     currentNoteShortId: () => current().noteId,
     currentHref: () => `${window.location.pathname}${window.location.search}${window.location.hash}`,
     setSource: setRouteSource,
-    pushHistory: (href) => window.history.pushState({}, "", href),
+    pushHistory: (href) => navigate(href, { scroll: "manual", viewTransition: false }),
     showHeading: (noteId, id) => setLinkedHeading(id ? { noteId, id } : null),
   });
 
+  // A page swap owns the next URL, even while the last note request is still in flight.
+  onBeforeLeave(() => navigation.cancel());
+  const [retryHref, setRetryHref] = createSignal<string>();
   const requestNote = async (href: string, abortSignal: AbortSignal): Promise<LoadedNote> => {
-    const res = await apiClient[":id"]["route-state"].$get(
-      {
-        param: { id: props.notebookId },
-        query: { href },
-      },
-      { init: { signal: abortSignal } },
-    );
-    if (!res.ok) throw new Error(`Request failed: ${res.status}`);
+    const res = await apiClient[":id"]["route-state"]
+      .$get(
+        {
+          param: { id: props.notebookId },
+          query: { href },
+        },
+        { init: { signal: abortSignal } },
+      )
+      .catch((error: unknown) => {
+        if (!abortSignal.aborted) setRetryHref(href);
+        throw error;
+      });
+    if (!res.ok) {
+      if (res.status >= 500 && !abortSignal.aborted) setRetryHref(href);
+      throw new Error(`Request failed: ${res.status}`);
+    }
     const payload = await res.json();
     if (payload.kind !== "ok") throw new Error(`Navigation requires document fallback: ${payload.reason}`);
     const { note, detail, href: canonicalHref } = payload.state;
@@ -266,6 +283,8 @@ export default function NoteEditor(props: NoteEditorProps) {
 
   const routeState = query.create<string, LoadedNote>({
     source: routeSource,
+    // Returning to the committed note after an abort or failure needs no server read.
+    enabled: () => resolveSameNotebookNoteTarget(routeSource(), window.location.href, props.notebookId)?.noteShortId !== current().noteId,
     initial: {
       source: initialHref,
       data: {
@@ -314,6 +333,7 @@ export default function NoteEditor(props: NoteEditorProps) {
 
   /** `traversal`: Back or Forward already moved the history, so a cancel has to restore the shown note's address. */
   const navigateSoft = async (href: string, push: boolean, traversal = false): Promise<SoftNavigationResult> => {
+    setRetryHref(undefined);
     const target = resolveSameNotebookNoteTarget(href, window.location.href, props.notebookId);
     const mode = target ? requestedPresentationMode(new URL(target.canonicalHref, window.location.href).searchParams) : undefined;
     const keepsEditor = target && target.noteShortId === current().noteId && (!mode || mode === (props.readOnly ? "readonly" : "write"));
@@ -321,7 +341,7 @@ export default function NoteEditor(props: NoteEditorProps) {
     if (guard && !(await guard.confirmLeave())) {
       if (traversal && window.location.href !== shownHref) {
         // Without a history index, restoring the shown URL with pushState drops forward entries after it.
-        window.history.pushState(window.history.state, "", shownHref);
+        navigate(shownHref, { scroll: "manual", state: window.history.state, viewTransition: false });
         restoringShownHref = true;
         try {
           window.dispatchEvent(new PopStateEvent("popstate", { state: window.history.state }));
@@ -333,18 +353,36 @@ export default function NoteEditor(props: NoteEditorProps) {
     }
     if (!target) return { kind: "fallback" };
     if (props.readOnly) {
-      // Read-only opens another note with a page load; the open note stays, so a link to its heading opens in place.
+      // Read-only opens another note through the shell; the open note stays, so a link to its heading opens in place.
       if (target.noteShortId !== current().noteId || (mode && mode !== "readonly")) return { kind: "fallback" };
     } else if (mode && mode !== "write") return { kind: "fallback" };
+    if (!traversal) stayOnNotebookPage(shownHref);
     if (guard) pendingGuardedNavigations++;
     const result = await navigation.navigate(target, push);
     if (guard) pendingGuardedNavigations--;
+    if (result.kind === "fallback" && retryHref() === target.canonicalHref) {
+      guard?.releaseLeave();
+      setRetryHref(target.canonicalHref + target.hash);
+      if (traversal) navigate(shownHref, { replace: true, scroll: "manual", viewTransition: false });
+      return { kind: "superseded" };
+    }
     if (result.kind === "applied") shownHref = new URL(result.href, window.location.href).href;
     else if (result.kind === "superseded" && pendingGuardedNavigations === 0) guard?.releaseLeave();
     return result;
   };
 
+  // A fresh edit belongs to the note still on screen. Never replace it with a response to an earlier click.
+  let shell: Element | null = null;
+  const keepEditing = () => {
+    if (pendingGuardedNavigations) {
+      navigation.cancel();
+      if (window.location.href !== shownHref) navigate(shownHref, { replace: true, scroll: "manual", viewTransition: false });
+    }
+    stayOnNotebookPage(shownHref, shell);
+  };
+
   onMount(() => {
+    shell = document.querySelector("[data-nav-shell]");
     // Solid creates the editor and removes the preview in the same flush, before the next frame.
     document.getElementById(NOTE_PREVIEW_ID)?.remove();
     const onClick = (event: MouseEvent) => {
@@ -354,18 +392,17 @@ export default function NoteEditor(props: NoteEditorProps) {
       const href = anchor.getAttribute("href") ?? anchor.href;
       const target = resolveSameNotebookNoteTarget(href, window.location.href, props.notebookId);
       if (!target) {
-        // Anchors and non-editor routes still use document navigation, but
-        // must not discard an explicitly selected presentation mode.
+        // Keep an explicitly selected presentation mode on routes handled by the shell.
         const inherited = inheritPresentationMode(href, window.location.href);
         if (inherited !== href) {
           event.preventDefault();
-          window.location.assign(inherited);
+          void swapPage(inherited);
         }
         return;
       }
       event.preventDefault();
       void navigateSoft(href, true).then((result) => {
-        if (result.kind === "fallback") window.location.assign(`${target.canonicalHref}${target.hash}`);
+        if (result.kind === "fallback") void swapPage(`${target.canonicalHref}${target.hash}`);
       });
     };
 
@@ -388,7 +425,7 @@ export default function NoteEditor(props: NoteEditorProps) {
     };
 
     document.addEventListener("click", onClick);
-    window.addEventListener("popstate", onPopState);
+    const stopFollowing = listenPopState(onPopState);
     window.addEventListener(SIDEBAR_FILTER_CHANGED_EVENT, onFilterChanged);
     onCleanup(
       registerSearchNavigation(async ({ href }) => {
@@ -397,7 +434,7 @@ export default function NoteEditor(props: NoteEditorProps) {
         const mode = requestedPresentationMode(new URL(target, window.location.href).searchParams);
         if (noteTarget && !props.readOnly && (!mode || mode === "write")) {
           const result = await navigateSoft(target, true);
-          if (result.kind === "fallback") {
+          if (result.kind === "fallback" || retryHref() === target) {
             // Search reports the failure and the note stays open, so a confirmed leave must not outlive it.
             leaveGuard?.releaseLeave();
             throw new Error("Note navigation failed");
@@ -405,7 +442,7 @@ export default function NoteEditor(props: NoteEditorProps) {
           return true;
         }
         if (target !== href) {
-          window.location.assign(target);
+          void swapPage(target);
           return true;
         }
         return false;
@@ -414,7 +451,7 @@ export default function NoteEditor(props: NoteEditorProps) {
     const offSoftRequests = handleSoftNoteNavigationRequests((href, options) => navigateSoft(href, options.push));
     onCleanup(() => {
       document.removeEventListener("click", onClick);
-      window.removeEventListener("popstate", onPopState);
+      stopFollowing();
       window.removeEventListener(SIDEBAR_FILTER_CHANGED_EVENT, onFilterChanged);
       offSoftRequests();
       navigation.dispose();
@@ -428,9 +465,34 @@ export default function NoteEditor(props: NoteEditorProps) {
           const startPosition = previewPosition;
           previewPosition = null;
           return (
-            <EditorInstance {...note} linkedHeading={linkedHeading} startPosition={startPosition} registerLeaveGuard={registerLeaveGuard} />
+            <EditorInstance
+              {...note}
+              linkedHeading={linkedHeading}
+              startPosition={startPosition}
+              registerLeaveGuard={registerLeaveGuard}
+              keepEditing={keepEditing}
+            />
           );
         }}
+      </Show>
+      <Show when={retryHref()}>
+        {(href) => (
+          <EditorNotice
+            tone="bad"
+            title={t().loadNoteFailed}
+            action={{
+              label: t().retry,
+              onClick: () => {
+                const target = href();
+                void navigateSoft(target, true).then((result) => {
+                  if (result.kind === "fallback") void swapPage(target);
+                });
+              },
+            }}
+          >
+            {t().retryNote}
+          </EditorNotice>
+        )}
       </Show>
       <Show when={showRouteLoading()}>
         <div class="pointer-events-none absolute inset-0 z-30 flex items-start justify-center pt-4" aria-live="polite" aria-busy="true">
@@ -449,6 +511,7 @@ function EditorInstance(
     linkedHeading: Accessor<LinkedHeading | null>;
     startPosition: ReadingPosition | null;
     registerLeaveGuard: (guard: LeaveGuard) => () => void;
+    keepEditing: () => void;
   },
 ) {
   const locale = useLocale();
@@ -515,6 +578,7 @@ function EditorInstance(
   const editorView = editorState.view;
   const tableControls = editorState.controls;
   let openTablePicker = () => {};
+  const decorateNotice = tagBody(props.notebookId);
   const tablePresentation = createNotebookTablePresentation({ ...notebookTableOptions(props.notebookId), locale });
   const comments = createEditorComments({
     notebookId: props.notebookId,
@@ -589,6 +653,7 @@ function EditorInstance(
           )
         )
           return;
+        props.keepEditing();
         startCollaboration();
         structureChanged();
         // The typed words are unsent until the live note confirms them; leaving asks first.
@@ -792,7 +857,7 @@ function EditorInstance(
           tableCellCompletions,
           editor.imageExtension(notebookUrlOptions(props.notebookId)),
           editor.listsExtension(notebookListOptions),
-          editor.infoBlocksExtension(locale()),
+          editor.infoBlocksExtension(locale(), decorateNotice),
           editor.dataBlocksExtension(),
           blockPreviews.extension,
           editor.namedBlocksExtension(),
@@ -1002,7 +1067,8 @@ function EditorInstance(
   };
 
   let disposed = false;
-  let headingLines = extractHeadingLines(baseText);
+  const [headingLines, setHeadingLines] = createSignal(extractHeadingLines(baseText));
+  const [activeSection, setActiveSection] = createSignal<string | null>(null);
   let panelFrame: number | undefined;
   let lastActiveHeading: string | null | undefined;
   let presencePending = false;
@@ -1016,9 +1082,10 @@ function EditorInstance(
       const height = Math.max(0, scrollPort.getBoundingClientRect().top + 8 - view.documentTop);
       const block = view.lineBlockAtHeight(height);
       const line = view.state.doc.lineAt(block.from).number;
-      const id = headingAtLine(headingLines, line)?.id ?? null;
+      const id = headingAtLine(headingLines(), line)?.id ?? null;
       if (id !== lastActiveHeading) {
         lastActiveHeading = id;
+        setActiveSection(id);
         window.dispatchEvent(new CustomEvent<ActiveHeadingEventDetail>(ACTIVE_HEADING_EVENT, { detail: { id } }));
       }
     }
@@ -1026,7 +1093,7 @@ function EditorInstance(
       const detail = presenceLocations(
         participantCursors(awareness, ytext),
         (position) => view.state.doc.lineAt(Math.min(position, view.state.doc.length)).number,
-        headingLines,
+        headingLines(),
       );
       const serialized = JSON.stringify(Object.entries(detail).sort(([a], [b]) => a.localeCompare(b)));
       if (forcePresence || serialized !== lastPresence) {
@@ -1081,7 +1148,7 @@ function EditorInstance(
   // twice would scan a large note twice per debounce tick.)
   const emitDerivedDocState = () => {
     const md = currentText();
-    headingLines = extractHeadingLines(md);
+    setHeadingLines(extractHeadingLines(md));
     schedulePresenceLocations();
     const title = deriveNoteTitle(md);
     if (title !== lastDerivedTitle) {
@@ -1099,7 +1166,7 @@ function EditorInstance(
     }
     // The headings parsed above are the outline too, with each section's tasks and digest for the details; a second parse
     // would double the cost on long notes.
-    window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: outlineSections(md, headingLines) }));
+    window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: outlineSections(md, headingLines()) }));
     window.dispatchEvent(new CustomEvent(TASKS_UPDATE_EVENT, { detail: extractTaskProgress(md) }));
     window.dispatchEvent(new CustomEvent(TAGS_UPDATE_EVENT, { detail: extractTags(md) }));
     window.dispatchEvent(new CustomEvent(ATTACHMENTS_UPDATE_EVENT, { detail: extractAttachmentIds(md) }));
@@ -1393,7 +1460,7 @@ function EditorInstance(
       if (props.readOnly || collabStarted() || event.notebookId !== props.notebookId) return;
       // A note deleted elsewhere before anyone typed here reopens as the server now shows it.
       if (event.type === "note.deleted" && event.noteId === props.noteId) {
-        window.location.reload();
+        void refreshCurrentPath();
         return;
       }
       if (event.type === "note.updated") {
@@ -1410,13 +1477,10 @@ function EditorInstance(
       window.removeEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
       savedTextRequest?.abort();
     });
-    const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (!holdsLeave()) return;
-      event.preventDefault();
-      event.returnValue = "";
-    };
-    window.addEventListener("beforeunload", onBeforeUnload);
-    onCleanup(() => window.removeEventListener("beforeunload", onBeforeUnload));
+    protectUnsavedInput({
+      dirty: () => holdsLeave() || syncEnded.shouldConfirmLeave(),
+      confirm: () => (holdsLeave() ? leaveAfterSent() : syncEnded.confirmLeave()),
+    });
     window.addEventListener(TOC_SCROLL_EVENT, onScrollToHeading);
     window.addEventListener(NAMED_BLOCK_SCROLL_EVENT, onScrollToNamedBlock);
     window.addEventListener(TOGGLE_RICH_MODE_EVENT, onToggleRich);
@@ -1552,7 +1616,7 @@ function EditorInstance(
               boundary: () => undoManager?.stopCapturing(),
               structure: tableStructure,
               tabMovesFocus: () => !tabKeys.indents(),
-              renderCell: tablePresentation.renderCell,
+              renderCell: taggedCells(props.notebookId, tablePresentation.renderCell),
               onCellSelection: publishCellSelection,
             }}
             // Clipboard image files upload through the surface's paste handler; only images without a file need the hint.
@@ -1569,10 +1633,18 @@ function EditorInstance(
             () => commentsHost,
             () => commentsHost?.closest<HTMLElement>(".notebook-document-surface") ?? undefined,
             setCommentsExtent,
+            () => (
+              <MarginContents
+                items={headingLines()}
+                current={activeSection()}
+                onOpen={(id) => {
+                  window.dispatchEvent(new CustomEvent(TOC_SCROLL_EVENT, { detail: { id } }));
+                  editorView()?.focus();
+                }}
+              />
+            ),
           )}
         </div>
-        {/* Room for the floating pills, so the end of the note always scrolls above them. */}
-        <div class="notebook-editor-endgap" aria-hidden="true" />
       </ScrollArea>
       {comments.toolbar(() => scrollPort)}
       {/* Files dropped anywhere on the note's page upload and land at the cursor; while they are dragged, the note's
@@ -1671,9 +1743,8 @@ function EditorInstance(
                 onTablePickerReady={(open) => {
                   openTablePicker = open;
                 }}
-                comments={{ open: comments.openCount(), onOpen: comments.ui.requestList }}
+                comments={{ open: comments.openCount(), onOpen: comments.ui.requestList, start: comments.startFromSelection }}
                 dictation={props.liveDictation ? liveDictationSource : undefined}
-                page={props.pagePill?.()}
                 sheet={(writing) =>
                   props.pageSheet?.(
                     {

@@ -31,7 +31,9 @@ test("Done is a status with a hidden check and its words for assistive technolog
   const html = markup("de");
   expect(html).toContain('data-k2-part="Done"');
   expect(html).toContain('role="status"');
-  expect(html).toMatch(/<span[^>]*class="k2-sign"[^>]*aria-hidden="true"[^>]*><i [^>]*ti-check/);
+  expect(html).toMatch(/<svg[^>]*data-name="done"[^>]*aria-hidden="true"/);
+  expect(html).toContain('<circle class="k2-ill-front"');
+  expect(html).not.toContain("stroke-dasharray");
   expect(html).toMatch(/<span[^>]*class="k2-hidden-text"[^>]*>Nichts zu tun<\/span>/);
   // no visible words, no way out: the hidden words are the only text
   expect(html.replace(/<span[^>]*class="k2-hidden-text"[^>]*>[^<]*<\/span>/, "").replace(/<[^>]*>/g, "")).toBe("");

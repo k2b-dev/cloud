@@ -1,10 +1,10 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
+import { useUiMessages } from "../intl/messages";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
 import { Button } from "./button";
 import { useControlMessages } from "./control-messages";
 import { useField } from "./controls";
-import { useFilterMessages } from "./filter-messages";
 import type { LookupItem } from "./list-query";
 import { type LookupLoad, useLookupSearch } from "./lookup-search";
 import type { MarkProps } from "./marks";
@@ -46,6 +46,8 @@ export type ComboboxProps = {
   name?: string;
   /** A name when the field stands without a `Field`. */
   label?: string;
+  /** Use `plain` inside a surface that already frames the input. The suggestion popup stays the same. */
+  variant?: "plain";
   disabled?: boolean;
 };
 
@@ -65,7 +67,7 @@ export const Combobox = (incoming: ComboboxProps) => {
   const props = safeProps(incoming);
   const field = useField();
   const t = useControlMessages();
-  const words = useFilterMessages();
+  const words = useUiMessages();
   const custom = () => props.allowCustom !== false;
   const limit = () => Math.min(Math.max(props.limit ?? 8, 1), 50);
   const found = useLookupSearch({ load: () => props.load, limit, minChars: () => props.minChars ?? 1 });
@@ -214,6 +216,7 @@ export const Combobox = (incoming: ComboboxProps) => {
         class="k2-input"
         data-k2-part="Combobox"
         data-combobox=""
+        data-variant={props.variant}
         data-invalid={field?.invalid ? "" : undefined}
         data-disabled={props.disabled ? "" : undefined}
       >
@@ -270,15 +273,13 @@ export const Combobox = (incoming: ComboboxProps) => {
         <Show when={slow()}>
           <div class="k2-lookup-skel" data-shown="" aria-hidden="true">
             <span class="k2-skel" />
-            <span class="k2-skel" />
-            <span class="k2-skel" />
           </div>
         </Show>
         <Show when={found.phase() === "error"}>
           <div class="k2-lookup-state">
             {/* the focus goes back to the field, where the edit goes on, before the button leaves with its state */}
             <Failed
-              text={words().loadFailed}
+              text={`${words().error}.`}
               onRetry={() => {
                 input?.focus();
                 found.run(props.value.trim());
@@ -288,7 +289,7 @@ export const Combobox = (incoming: ComboboxProps) => {
         </Show>
         <Show when={found.phase() === "done" && found.items().length === 0}>
           <div class="k2-lookup-state">
-            <Empty icon="search-off" text={words().noMatch({ query: found.loadedFor() })} />
+            <Empty icon="search-off" text={words().noResults} />
           </div>
         </Show>
       </combo.Popup>

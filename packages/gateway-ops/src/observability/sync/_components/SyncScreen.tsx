@@ -1,4 +1,6 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
+import { query as queries } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
   Bar,
@@ -6,6 +8,7 @@ import {
   Chip,
   type Column,
   Facts,
+  Failed,
   FilterBar,
   type NavProps,
   Notice,
@@ -21,6 +24,8 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
 import { ListSearch } from "../../_components/ListSearch";
 import { listHref, type SyncListState, type SyncNatsFacets, syncQuery } from "../../_components/sync-nats-query";
+import { syncApiClient } from "../client";
+import { deadLetterRow, keyOf, STORE_LIMIT, type StoreSelector, type SyncDeadLetterView } from "../dead-letter-row";
 import { syncOpsMessages } from "../ops-messages";
 import { canRetry, type DeadLetterTarget, deleteDeadLetter, retryDeadLetter } from "./dead-letter-actions";
 import RunNow from "./RunNow";
@@ -38,17 +43,6 @@ export type SyncAppView = {
   workers: string;
   drifted: string;
   dropped: string;
-};
-export type SyncDeadLetterView = DeadLetterTarget & {
-  key: string;
-  appName: string;
-  attempts: string;
-  failedAt: string;
-  reason: string;
-  preview: string;
-  /** The list with this store open, and with this entry open. */
-  storeHref: string;
-  href: string;
 };
 export type SyncResourceView = {
   key: string;
@@ -101,7 +95,16 @@ export type SyncScreenProps = {
   apps: SyncAppView[];
   deadLetters: SyncDeadLetterView[];
   /** The store whose retained failures are open, with its paging and the way back to the sample. */
-  store: { label: string; clearHref: string; firstHref: string; nextHref: string | null; error: string | null } | null;
+  store: {
+    selector: StoreSelector;
+    timeZone?: string;
+    label: string;
+    clearHref: string;
+    firstHref: string;
+    cursor: string | null;
+    nextCursor: string | null;
+    error: string | null;
+  } | null;
   resources: SyncResourceView[];
   schedules: SyncScheduleView[];
   /** The dead letter open beside the list, or why it could not be read. */
@@ -117,12 +120,51 @@ export default function SyncScreen(props: SyncScreenProps) {
   const o = () => syncOpsMessages.resolve([locale()]).t;
   const toast = useToast();
   const query = createMemo(() => syncQuery(locale(), props.facets, { app: props.state.filters.app }));
-  const change = (next: SyncListState) => location.replace(listHref(PATH, query().serialize(next)));
-  const search = (text: string) => location.assign(listHref(PATH, query().serialize({ ...props.state, search: text.trim() || undefined })));
+  const change = (next: SyncListState) => void swapPage(listHref(PATH, query().serialize(next)), { replace: true });
+  const search = (text: string) =>
+    void swapPage(listHref(PATH, query().serialize({ ...props.state, search: text.trim() || undefined })), { replace: true });
   // A dead letter that was requeued or deleted leaves the list at once; the next snapshot no longer has it.
   const [gone, setGone] = createSignal<ReadonlySet<string>>(new Set());
-  const deadLetters = () => props.deadLetters.filter((row) => !gone().has(row.key));
-  const keyOf = (target: DeadLetterTarget) => `${target.appId}/${target.kind}/${target.store}/${target.messageId}`;
+  const [denied, setDenied] = createSignal(false);
+  const store = props.store;
+  type Page = { items: SyncDeadLetterView[]; nextCursor: string | null };
+  const source = store?.cursor ?? "";
+  const pages = queries.createInfinite<string, Page, string>({
+    source: () => source,
+    initial: { source, pages: [{ items: props.deadLetters, nextCursor: store?.nextCursor ?? null }] },
+    getNextCursor: (page) => page.nextCursor,
+    loadPage: async (first, { cursor, abortSignal }) => {
+      if (!store) throw new Error(o().pageError);
+      const { appId, kind, store: name } = store.selector;
+      const start = cursor ?? first;
+      const response = await syncApiClient["dead-letters"][":app"][":kind"][":store"].$get(
+        {
+          param: { app: appId, kind, store: name },
+          query: { limit: String(STORE_LIMIT), cursor: start || undefined },
+        },
+        { init: { signal: abortSignal } },
+      );
+      if (!abortSignal.aborted && [401, 403].includes(response.status)) setDenied(true);
+      if (!response.ok) throw new Error(o().pageError);
+      const result = await response.json();
+      if (result.store.name !== name || result.store.kind !== kind || result.nextCursor === start) throw new Error(o().pageError);
+      const params = query().serialize(props.state);
+      if (start) params.set("cursor", start);
+      const context = { timeZone: store.timeZone, locale: locale(), firstDayOfWeek: 1 } as const;
+      const items = result.store.entries.map((entry) => deadLetterRow(entry, { ...store.selector, appName: appId }, context, params));
+      return { items, nextCursor: result.nextCursor };
+    },
+  });
+  const deadLetters = createMemo(() => {
+    const seen = new Set(gone());
+    return pages.pages().flatMap((page) =>
+      page.items.filter((item) => {
+        if (seen.has(item.key)) return false;
+        seen.add(item.key);
+        return true;
+      }),
+    );
+  });
 
   const act = async (target: DeadLetterTarget, deed: "retry" | "delete") => {
     const topic = target.kind === "topic";
@@ -132,13 +174,13 @@ export default function SyncScreen(props: SyncScreenProps) {
       toast(deed === "delete" ? t().syncDeadLetterDeleted : topic ? t().syncReplayed : t().syncRequeued, { status: "ok" });
       setGone(new Set([...gone(), keyOf(target)]));
       // the open entry is gone too: back to the list
-      if (props.entry?.view && keyOf(props.entry.view.target) === keyOf(target)) location.assign(props.entry.closeHref);
+      if (props.entry?.view && keyOf(props.entry.view.target) === keyOf(target)) void swapPage(props.entry.closeHref);
     } catch (error) {
       toast(error instanceof Error ? error.message : t().syncDeleteFailed, { status: "bad" });
     }
   };
 
-  return (
+  const content = () => (
     <AdminWorkspace
       nav={props.nav}
       detail={props.entry ? 440 : undefined}
@@ -156,6 +198,8 @@ export default function SyncScreen(props: SyncScreenProps) {
           status={
             <>
               <FilterBar
+                history="manual"
+                statements="below"
                 search={<ListSearch label={o().resource} href={listHref(PATH, query().serialize(props.state))} onSearch={search} />}
                 query={query()}
                 state={props.state}
@@ -196,7 +240,11 @@ export default function SyncScreen(props: SyncScreenProps) {
             title={t().syncDeadLetters}
             count={deadLetters().length}
             summary={props.store ? `${props.store.label} · ${o().oldest}` : o().overviewLimit}
-            actions={props.store ? [{ label: o().clear, href: props.store.clearHref }] : undefined}
+            actions={
+              props.store
+                ? [{ label: o().clear, href: props.store.clearHref, onNavigate: ({ href }) => swapPage(href, { replace: true }) }]
+                : undefined
+            }
           >
             <Show when={props.store?.error}>
               {(error) => (
@@ -206,8 +254,10 @@ export default function SyncScreen(props: SyncScreenProps) {
               )}
             </Show>
             <Table
+              virtual={{ lines: 2 }}
               label={t().syncDeadLetters}
               rows={deadLetters()}
+              paging={store ? pages : undefined}
               rowKey={(row) => row.key}
               current={props.entry?.view ? keyOf(props.entry.view.target) : undefined}
               open={(row) => ({ href: row.href })}
@@ -240,20 +290,18 @@ export default function SyncScreen(props: SyncScreenProps) {
               ]}
             />
           </Section>
-          <Show when={props.store && (props.store.nextHref || !props.store.error)}>
+          <Show when={store?.cursor}>
             <Bar
-              end={
-                <>
-                  <Button href={props.store?.firstHref}>{o().first}</Button>
-                  <Button href={props.store?.nextHref ?? undefined} disabled={!props.store?.nextHref} forward>
-                    {o().next}
-                  </Button>
-                </>
+              start={
+                <Button icon="chevrons-up" variant="ghost" href={store?.firstHref}>
+                  {o().first}
+                </Button>
               }
             />
           </Show>
           <Section icon="apps" title={t().apps} count={props.apps.length} summary={t().syncAppsHint}>
             <Table
+              virtual={{ lines: 1 }}
               label={t().apps}
               rows={props.apps}
               rowKey={(row) => row.id}
@@ -273,6 +321,7 @@ export default function SyncScreen(props: SyncScreenProps) {
           </Section>
           <Section icon="stack-2" title={t().syncResources} count={props.resources.length} summary={t().syncResourcesHint}>
             <Table
+              virtual={{ lines: 2 }}
               label={t().syncResources}
               rows={props.resources}
               rowKey={(row) => row.key}
@@ -308,6 +357,7 @@ export default function SyncScreen(props: SyncScreenProps) {
           </Section>
           <Section icon="clock-play" title={t().syncSchedules} count={props.schedules.length} summary={t().syncSchedulesHint}>
             <Table
+              virtual={{ lines: 2 }}
               label={t().syncSchedules}
               rows={props.schedules}
               rowKey={(row) => row.key}
@@ -414,5 +464,19 @@ export default function SyncScreen(props: SyncScreenProps) {
         </Show>
       </Pane.Split>
     </AdminWorkspace>
+  );
+  return (
+    <Show
+      when={!denied()}
+      fallback={
+        <AdminWorkspace nav={props.nav}>
+          <Pane label="Sync">
+            <Failed text={t().apiAccessDenied} onRetry={() => void refreshCurrentPath()} />
+          </Pane>
+        </AdminWorkspace>
+      }
+    >
+      {content()}
+    </Show>
   );
 }

@@ -31,6 +31,92 @@ const {
 } = publicUi;
 
 describe("@k2b/ui complete Cloud UI migrations", () => {
+  test("a single native tile replaces the old preview group", async () => {
+    const current = await import("./v2/index");
+    expect(publicUi).not.toHaveProperty("ChoiceTiles");
+    expect(current).not.toHaveProperty("ChoiceTiles");
+    expect(publicUi.CheckboxCard).toBeDefined();
+    expect(current.TileButton).toBeDefined();
+    const html = renderToString(() =>
+      createComponent(current.TileButton, { label: "Details", icon: "files", description: "Den Beleg öffnen", href: "/belege" }),
+    );
+    expect(html).toContain("<a ");
+    expect(html).toContain('href="/belege"');
+    expect(html).toContain('aria-label="Details"');
+    const id = html.match(/aria-describedby="([^"]+)"/)?.[1];
+    expect(id).toBeTruthy();
+    expect(html).toContain(`id="${id}"`);
+    expect(html).toContain("Den Beleg öffnen");
+  });
+
+  test("only the shared SettingsDialog opens settings in a window", async () => {
+    const current = await import("./v2/index");
+    expect(publicUi).not.toHaveProperty("SettingsModal");
+    expect(current).not.toHaveProperty("SettingsModal");
+    expect(publicUi.SettingsPage).toBeDefined();
+    expect(current.SettingsDialog).toBeDefined();
+  });
+
+  test("settings reject unstable or ambiguous category IDs before opening", async () => {
+    const { SettingsDialog, createSettings } = await import("./v2/index");
+    const settings = (...ids: string[]) =>
+      renderToString(() =>
+        createComponent(SettingsDialog, {
+          title: "Application settings",
+          settings: createSettings(),
+          tabs: ids.map((id) => ({ id, label: id, icon: "settings", content: () => id })),
+          onClose: () => {},
+        }),
+      );
+    expect(() => settings("general", "api-keys")).not.toThrow();
+    expect(() => settings("not safe")).toThrow("SettingsDialog tab id must start with a letter");
+    expect(() => settings("general", "general")).toThrow('duplicate id "general"');
+  });
+
+  test("only v2 Steps shows progress, while numbered instructions keep their own component", async () => {
+    const current = await import("./v2/index");
+    expect(publicUi).not.toHaveProperty("ProgressPath");
+    expect(current).not.toHaveProperty("ProgressPath");
+    expect(publicUi.Steps).toBeDefined();
+    expect(publicUi.Steps).not.toBe(current.Steps);
+    const html = renderToString(() =>
+      createComponent(current.Steps, {
+        label: "Delivery of order 418",
+        items: [
+          { label: "Packed", meta: "Nov 7", state: "done" },
+          { label: "In transit", state: "now" },
+          { label: "Delivered", meta: "Expected Nov 9", state: "next" },
+        ],
+      }),
+    );
+    expect(html).toContain('aria-label="Delivery of order 418"');
+    expect([...html.matchAll(/<li [^>]*data-state="([^"]+)"/g)].map((match) => match[1])).toEqual(["done", "now", "next"]);
+    expect(html.match(/aria-current="step"/g)).toHaveLength(1);
+    expect(html).toContain("Nov 7");
+    expect(html).toContain("Expected Nov 9");
+  });
+
+  test("only the shared Digest draws event histories", async () => {
+    const current = await import("./v2/index");
+    for (const name of ["ActivityList", "ActivityCard", "openActivityDialog"]) {
+      expect(publicUi).not.toHaveProperty(name);
+      expect(current).not.toHaveProperty(name);
+    }
+    const html = renderToString(() =>
+      createComponent(current.Digest, {
+        label: "Changes",
+        activity: [
+          { id: "1", text: "Uploaded", time: "15:31", actor: "Ada", detail: () => "Additional files" },
+          { id: "2", text: "Renamed", time: "15:30", href: "/file" },
+        ],
+      }),
+    );
+    expect(html.match(/data-k2-part="Digest.Entry"/g)).toHaveLength(2);
+    expect(html.match(/aria-expanded="false"/g)).toHaveLength(1);
+    expect(html).toContain('href="/file"');
+    expect(html).not.toContain("Additional files");
+  });
+
   test("keeps transient history holders out of the public exports and dialogCore", () => {
     expect(publicUi).not.toHaveProperty("holdDialogHistory");
     expect(Object.keys(publicUi.dialogCore).sort()).toEqual(["close", "isOpen", "open"]);

@@ -3,13 +3,15 @@ import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
-import type { Browser } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { launchBrowser, pageErrors, settled } from "../../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../ui/test/ssr-test-plugin";
 import type { User } from "../../../contracts/shared";
 import type { RuntimeContext } from "../../runtime";
+import { codePageFixture } from "../code-page.fixture";
+import type { CodePageAutomation, CodePageData } from "../data";
 import { codeRightsProvenanceFixture } from "./rights-provenance.fixture";
 
 registerSsrTestPlugin({ dev: true, rootDir: import.meta.dir, componentRoots: [] });
@@ -57,6 +59,8 @@ const server = new Hono<Env>()
             return createComponent(Dynamic, {
               component: "div",
               "data-rights-root": "",
+              // The real project fills a Canvas. The surrounding shell clips its overflow on desktop.
+              style: "width:100%;height:100%;min-height:0",
               children: createComponent(CodeProject, { data: codeRightsProvenanceFixture("de", c.req.query("revoked") === "1") }),
             });
           },
@@ -135,6 +139,18 @@ afterAll(async () => {
   for (const spy of spies) spy.mockRestore();
 });
 
+async function mountProject(page: Page, data: CodePageData) {
+  const dataScript = await page.addScriptTag({
+    type: "application/json",
+    content: JSON.stringify(data),
+  });
+  await dataScript.evaluate((node) => {
+    if (node instanceof HTMLElement) node.id = "rights-data";
+  });
+  await page.addScriptTag({ type: "module", content: browserScript });
+  await page.waitForSelector("[data-rights-root][data-parity]");
+}
+
 for (const width of [390, 1440])
   for (const revoked of [false, true])
     test(`Rights ${width} ${revoked ? "revoked" : "approved"}: canonical evidence survives the first client render in the real shell`, async () => {
@@ -187,15 +203,7 @@ for (const width of [390, 1440])
           expect(gap).toBeLessThanOrEqual(8);
         }
         const serverText = await page.locator(".cp-rx").textContent();
-        const dataScript = await page.addScriptTag({
-          type: "application/json",
-          content: JSON.stringify(codeRightsProvenanceFixture("de", revoked)),
-        });
-        await dataScript.evaluate((node) => {
-          if (node instanceof HTMLElement) node.id = "rights-data";
-        });
-        await page.addScriptTag({ type: "module", content: browserScript });
-        await page.waitForSelector("[data-rights-root][data-parity]");
+        await mountProject(page, codeRightsProvenanceFixture("de", revoked));
         expect(await page.locator(".cp-rx").textContent()).toBe(serverText);
         expect(errors).toEqual([]);
         expect(await page.locator(".cp-rx").count()).toBe(1);
@@ -203,3 +211,94 @@ for (const width of [390, 1440])
         await page.close();
       }
     }, 15_000);
+
+function largeProject(tab: "routes" | "overview"): CodePageData {
+  const project = codePageFixture("routes", "de");
+  if (project.state.kind !== "ready") throw new Error("Missing ready project");
+  const pages = Array.from({ length: 200 }, (_, index): CodePageAutomation => {
+    const path = `/bericht-${index}`;
+    const entrypoint = `route:GET:${path}`;
+    const title = `Bericht ${index}`;
+    return {
+      entrypoint,
+      title,
+      kind: "route",
+      route: { path, method: "GET", public: false, page: true },
+      pageLink: { entrypoint, title, path, href: `/code/c_3mfa${path}`, isRoot: false },
+      lastRun: null,
+      cron: null,
+      isNew: false,
+    };
+  });
+  const actions = Array.from(
+    { length: 200 },
+    (_, index): CodePageAutomation => ({
+      entrypoint: `action${index}`,
+      title: `Aktion ${index}`,
+      kind: "manual",
+      lastRun: null,
+      cron: null,
+      isNew: false,
+    }),
+  );
+  return {
+    ...project,
+    tab,
+    state: {
+      ...project.state,
+      automations: [...pages, ...actions, ...(project.state.automations ?? []).filter((a) => a.route?.method === "POST")],
+    },
+  };
+}
+
+// The spacer spans every column. On narrower screens it must leave no blank columns beside the visible cells.
+async function expectFullWidth(table: Locator) {
+  const size = await table.evaluate((element) => {
+    const row = element.querySelector("tbody tr[data-virtual-key]:not(.cp-routes-grp)")!;
+    return {
+      unused: element.clientWidth - Array.from(row.children).reduce((total, cell) => total + cell.getBoundingClientRect().width, 0),
+      overflow: element.scrollWidth - element.clientWidth,
+    };
+  });
+  expect(Math.abs(size.unused)).toBeLessThanOrEqual(1);
+  expect(size.overflow).toBeLessThanOrEqual(1);
+}
+
+for (const width of [390, 840, 1440]) {
+  for (const tab of ["routes", "overview"] as const) {
+    test(`Code ${tab} at ${width} keeps the last page and action reachable in a large manifest`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: "reduce" });
+      const errors = pageErrors(page);
+      try {
+        await page.route("**/*", (route) => route.fulfill({ status: 503, body: "Fixture: unavailable" }));
+        await page.setContent(documents.get(false)!);
+        await mountProject(page, largeProject(tab));
+        await settled(page);
+        const table = page.locator(tab === "routes" ? ".cp-routes-t" : ".cp-tb:not(.cp-ta)");
+        expect(await table.locator("tbody tr").count()).toBeLessThan(100);
+        await table.evaluate((element) => element.scrollIntoView({ block: "end" }));
+        await settled(page);
+        const link = table.locator('a[href="/code/c_3mfa/bericht-199"]');
+        await link.waitFor({ timeout: 5000 });
+        await link.click({ trial: true, timeout: 5000 });
+        await settled(page);
+        await expectFullWidth(table);
+        if (tab === "routes") {
+          await table.locator('tr[data-entrypoint="route:POST:/zahlung"] button').click({ trial: true, timeout: 5000 });
+          expect(await table.locator('tr[data-entrypoint="route:POST:/zahlung"] .cp-routes-num').allTextContents()).toEqual(["17", "2"]);
+        } else {
+          const actions = page.locator(".cp-ta");
+          await actions.evaluate((element) => element.scrollIntoView({ block: "end" }));
+          await actions.getByText("Aktion 199", { exact: true }).waitFor({ timeout: 5000 });
+          expect(await actions.locator("tbody tr").count()).toBeLessThan(100);
+          await expectFullWidth(actions);
+        }
+        await table.evaluate((element) => element.scrollIntoView({ block: "start" }));
+        await table.locator('a[href="/code/c_3mfa/bericht-0"]').click({ trial: true, timeout: 5000 });
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 30000);
+  }
+}

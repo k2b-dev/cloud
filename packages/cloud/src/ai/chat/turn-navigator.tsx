@@ -1,5 +1,7 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { useLocale } from "@k2b/ui";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import type { AiConversationTimelineEntry } from "../types";
+import { aiChatMessages } from "./messages";
 import { adjacentTimelineEntry, isTimelineRailScrollable } from "./turn-navigator-utils";
 
 type TurnNavigatorProps = {
@@ -10,9 +12,9 @@ type TurnNavigatorProps = {
   onSelect: (entry: AiConversationTimelineEntry) => void;
 };
 
-const countLabel = (count: number, singular: string, plural = `${singular}s`) => `${count} ${count === 1 ? singular : plural}`;
-
 export function TurnNavigator(props: TurnNavigatorProps) {
+  const locale = useLocale();
+  const t = () => aiChatMessages(locale());
   let navRef: HTMLElement | undefined;
   let markerViewportRef: HTMLDivElement | undefined;
   const markerRefs = new Map<number, HTMLButtonElement>();
@@ -69,8 +71,8 @@ export function TurnNavigator(props: TurnNavigatorProps) {
   return (
     <nav
       ref={navRef}
-      aria-label="Conversation turns"
-      class="pointer-events-auto relative block w-8"
+      aria-label={t().jumpInChat}
+      class="pointer-events-auto relative block w-6"
       style={{ height: `${props.height}px` }}
       onMouseEnter={() => setRailHovered(true)}
       onMouseLeave={() => {
@@ -79,34 +81,59 @@ export function TurnNavigator(props: TurnNavigatorProps) {
         wheelDelta = 0;
       }}
       onWheel={handleWheel}
+      onFocusOut={() => setPreviewSeq(null)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && previewSeq() !== null) {
+          event.stopPropagation();
+          setPreviewSeq(null);
+        }
+      }}
     >
       <div
         ref={markerViewportRef}
-        class={`flex h-full w-8 flex-col items-center gap-1 overflow-y-auto py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+        class={`flex h-full w-6 flex-col items-center overflow-y-auto py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
           scrollable() ? "justify-start" : "justify-center"
         }`}
       >
         <For each={props.entries}>
           {(entry) => {
+            let button: HTMLButtonElement;
+            onCleanup(() => {
+              if (markerRefs.get(entry.seq) === button) markerRefs.delete(entry.seq);
+            });
             const active = () => entry.seq === props.activeSeq;
             const loading = () => entry.seq === props.loadingSeq;
             return (
               <button
-                ref={(node) => markerRefs.set(entry.seq, node)}
+                ref={(node) => {
+                  button = node;
+                  markerRefs.set(entry.seq, node);
+                }}
                 type="button"
-                class="group/marker flex h-3 w-8 shrink-0 items-center justify-center focus-ui"
-                aria-label={`${entry.isSteer ? "Steering message" : "User message"}: ${entry.userPreview}`}
+                class="group/marker flex h-6 w-6 shrink-0 items-center justify-center focus-ui"
+                aria-label={`${entry.isSteer ? t().chapterSteering : t().chapterMessage}: ${entry.userPreview}`}
                 aria-current={active() ? "location" : undefined}
                 onMouseEnter={(event) => showPreview(entry, event.currentTarget)}
                 onFocus={(event) => showPreview(entry, event.currentTarget)}
-                onClick={() => props.onSelect(entry)}
+                onClick={() => {
+                  setPreviewSeq(null);
+                  props.onSelect(entry);
+                }}
+                onKeyDown={(event) => {
+                  const direction = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : null;
+                  if (!direction) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  const next = adjacentTimelineEntry(props.entries, entry.seq, direction);
+                  if (next) markerRefs.get(next.seq)?.focus();
+                }}
               >
                 <span
                   class={`block h-0.5 rounded-full transition-[width,background-color] ${
                     loading()
                       ? "w-5 animate-pulse bg-[var(--k2b-ai-accent)]"
                       : active()
-                        ? "w-6 not-dark:bg-zinc-700 dark:bg-zinc-100"
+                        ? "w-5 bg-[var(--k2b-ai-accent)]"
                         : entry.isSteer
                           ? "w-2 not-dark:bg-zinc-300 group-hover/marker:w-4 group-hover/marker:bg-zinc-500 dark:bg-zinc-700 dark:group-hover/marker:bg-zinc-400"
                           : "w-3 not-dark:bg-zinc-300 group-hover/marker:w-5 group-hover/marker:bg-zinc-500 dark:bg-zinc-700 dark:group-hover/marker:bg-zinc-400"
@@ -133,25 +160,25 @@ export function TurnNavigator(props: TurnNavigatorProps) {
                 <Show when={entry().isSteer}>
                   <span class="inline-flex items-center gap-1">
                     <i class="ti ti-route" aria-hidden="true" />
-                    Steered
+                    {t().chapterSteered}
                   </span>
                 </Show>
                 <Show when={entry().inputFileCount > 0}>
                   <span class="inline-flex items-center gap-1">
                     <i class="ti ti-paperclip" aria-hidden="true" />
-                    {countLabel(entry().inputFileCount, "file")}
+                    {t().chapterFiles({ count: entry().inputFileCount })}
                   </span>
                 </Show>
                 <Show when={entry().outputFileCount > 0}>
                   <span class="inline-flex items-center gap-1">
                     <i class="ti ti-file-export" aria-hidden="true" />
-                    {countLabel(entry().outputFileCount, "output file")}
+                    {t().chapterOutputs({ count: entry().outputFileCount })}
                   </span>
                 </Show>
                 <Show when={entry().toolCount > 0}>
                   <span class="inline-flex items-center gap-1">
                     <i class="ti ti-tool" aria-hidden="true" />
-                    {countLabel(entry().toolCount, "tool")}
+                    {t().chapterTools({ count: entry().toolCount })}
                   </span>
                 </Show>
               </div>

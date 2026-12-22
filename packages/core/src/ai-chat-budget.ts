@@ -1,18 +1,13 @@
 import { sql } from "@k2b/cloud";
 import { type AiWakeupBudgetCheck, AiWakeupBudgetError } from "@k2b/cloud/ai";
 import { type AiChatTurnAdmission, AiTurnFailure, markAiWakeupMissed } from "@k2b/cloud/ai/runtime";
-import { accounts, coreSettings, isAccountAllowed, logger } from "@k2b/cloud/services";
+import { accounts, coreSettings, isAccountAllowed } from "@k2b/cloud/services";
 import { isAccountExpired } from "@k2b/cloud/services/account-model";
 import { hasBillableAiPricing } from "@k2b/cloud/shared";
 import { aiWakeupMessages } from "./ai-wakeup-messages";
 import { codeAllowsTrigger } from "./code/admission";
 import { codeChatBudgetMessages } from "./code/chat-budget-messages";
-import {
-  CodeChatBudgetError,
-  checkAutomationChatBudget,
-  reserveCodeChatTurnBudget,
-  settleCodeChatTurnBudget,
-} from "./code/chat-turn-budget";
+import { CodeChatBudgetError, checkAutomationChatBudget, installCodeChatBudget } from "./code/chat-turn-budget";
 import { codeChatModelPolicyRow } from "./code/policy-contracts";
 import { codeSettings } from "./code/settings";
 import { findCode } from "./code/store";
@@ -29,7 +24,7 @@ export const admitCodeChatTurn: AiChatTurnAdmission = async (input) => {
   try {
     await sql.begin(async (db) => {
       // Match the policy -> Code -> run order used by Code's bridge. The turn
-      // fence prevents a stale worker from creating or reusing a reservation.
+      // fence prevents a stale worker from installing limits for another attempt.
       await db`SELECT revision FROM code.policy WHERE singleton FOR SHARE`;
       await db`SELECT id FROM code.codes WHERE id=${origin.codeId} FOR SHARE`;
       const code = await findCode(origin.codeId, db);
@@ -60,15 +55,11 @@ export const admitCodeChatTurn: AiChatTurnAdmission = async (input) => {
           }),
         );
       await requireCodeVersionApproval(code, run.version_id, db, [codeChatModelPolicyRow(input.profile)]);
-      await reserveCodeChatTurnBudget(
-        { turnId: input.turnId, codeId: code.id, ownerUserId: code.owner.userId, profile: input.profile },
-        db,
-        {
-          code: await codeSettings.get("core.code.ai_daily_budget_usd", db),
-          owner: await codeSettings.get("core.code.ai_owner_daily_budget_usd", db),
-          timeZone: (await coreSettings.get<string>("app.timezone", db)) || "UTC",
-        },
-      );
+      await installCodeChatBudget({ turnId: input.turnId, codeId: code.id, ownerUserId: code.owner.userId, profile: input.profile }, db, {
+        code: await codeSettings.get("core.code.ai_daily_budget_usd", db),
+        owner: await codeSettings.get("core.code.ai_owner_daily_budget_usd", db),
+        timeZone: (await coreSettings.get<string>("app.timezone", db)) || "UTC",
+      });
     });
   } catch (error) {
     if (error instanceof CodeChatBudgetError) {
@@ -77,9 +68,7 @@ export const admitCodeChatTurn: AiChatTurnAdmission = async (input) => {
           ? "host_budget_unknown"
           : error.code === "code_ai_budget_changed"
             ? "host_budget_changed"
-            : error.code === "code_ai_budget_settled"
-              ? "host_budget_settled"
-              : "host_budget_limit";
+            : "host_budget_limit";
       throw new AiTurnFailure(
         code,
         error.code,
@@ -90,27 +79,6 @@ export const admitCodeChatTurn: AiChatTurnAdmission = async (input) => {
     throw error;
   }
 };
-
-export async function settleCodeChatTurn(turnId: string): Promise<void> {
-  await sql.begin((db) => settleCodeChatTurnBudget(turnId, db));
-}
-
-/** A missed finalized callback must not keep a successful turn's remainder
- * forever. Round-robin candidates include failed, deleted and aborted turns. */
-export async function sweepCodeChatTurnBudgets(): Promise<void> {
-  const rows = await sql<{ turn_id: string }[]>`SELECT b.turn_id FROM code.chat_turn_budgets b LEFT JOIN ai.turns t ON t.id=b.turn_id
-    WHERE b.settled_at IS NULL AND (t.id IS NULL OR t.status IN ('completed','failed','aborted')) ORDER BY b.created_at,b.turn_id LIMIT 100`;
-  for (const row of rows) {
-    try {
-      await settleCodeChatTurn(row.turn_id);
-    } catch (error) {
-      logger("core:code-chat-budget").warn("Code chat budget settlement failed", {
-        turnId: row.turn_id,
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-  }
-}
 
 const wakeupBudgetLimits = async (db: import("bun").SQL) => ({
   code: await codeSettings.get("core.code.ai_daily_budget_usd", db),
@@ -170,7 +138,7 @@ async function admitWakeupChatTurn(input: Parameters<AiChatTurnAdmission>[0]) {
           AND r.queued_message_id=${send.id}::uuid AND r.key_hash=${send.keyHash} AND r.input_hash=${send.requestHash}
           AND r.origin=(${JSON.stringify(writerOrigin)}::text)::jsonb AND r.turn_trigger=(${JSON.stringify(turnTrigger)}::text)::jsonb`;
       if (!valid) throw new AiWakeupAccessError("Alarm authority is unavailable.");
-      await reserveCodeChatTurnBudget(
+      await installCodeChatBudget(
         { turnId: input.turnId, codeId: `wakeup:${wakeup.id}`, ownerUserId: actor.user.id, profile: input.profile },
         db,
         await wakeupBudgetLimits(db),

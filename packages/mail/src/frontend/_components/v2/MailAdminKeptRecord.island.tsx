@@ -18,6 +18,7 @@ import {
   Failed,
   Field,
   Icon,
+  Illustration,
   Input,
   Mark,
   type MarkProps,
@@ -146,13 +147,17 @@ export default function MailAdminKeptRecord(props: MailAdminKeptRecordProps) {
     if (state === "cancelled" || state === "reconciled_unsent") return { label: t().deliveryNotSent, icon: "circle-minus", tone: "warn" };
     return { label: t().deliveryUnknown, icon: "help-circle", tone: "warn" };
   };
-  const historyVerb = (entry: KeepHistoryEntry): string => {
-    if (entry.action === "mail.conversation.keep") return t().historyKept;
-    if (entry.action === "mail.conversation.keep.release")
-      return entry.outcome === "allowed" ? t().historyReleased : t().historyReleaseDenied;
-    if (entry.action === "mail.conversation.keep.view") return t().historyViewed;
-    if (entry.action === "mail.conversation.keep.export") return t().historyExported;
-    return t().historyOther({ action: entry.action });
+  const historyVerb = ({ action, outcome }: KeepHistoryEntry): string => {
+    const describe = (name: string, done: string) => {
+      if (outcome === "denied") return t().historyDenied({ action: name });
+      if (outcome === "failed") return t().historyFailed({ action: name });
+      return done;
+    };
+    if (action === "mail.conversation.keep") return describe(t().historyKeep, t().historyKept);
+    if (action === "mail.conversation.keep.release") return describe(t().historyRelease, t().historyReleased);
+    if (action === "mail.conversation.keep.view") return describe(t().historyView, t().historyViewed);
+    if (action === "mail.conversation.keep.export") return describe(t().historyExport, t().historyExported);
+    return describe(action, action);
   };
   const messageFacts = (message: KeptMessage): Fact[] => {
     const facts: Fact[] = [];
@@ -174,9 +179,15 @@ export default function MailAdminKeptRecord(props: MailAdminKeptRecordProps) {
           <Pane label={t().tabKept} head={<Bar start={<Text type="lead">{t().tabKept}</Text>} />}>
             <Show
               when={props.missing?.notFound === false ? props.missing.text : undefined}
-              fallback={<Empty icon="lock-off" text={t().detailNotFound} action={{ label: t().backToList, href: LIST_PATH }} />}
+              fallback={
+                <Empty
+                  illustration={<Illustration name="missing" />}
+                  text={t().detailNotFound}
+                  inlineAction={{ label: t().backToList, href: LIST_PATH }}
+                />
+              }
             >
-              {(text) => <Failed text={text()} onRetry={() => void swapPage(location.href)} />}
+              {(text) => <Failed illustration={<Illustration name="error" />} text={text()} onRetry={() => void swapPage(location.href)} />}
             </Show>
           </Pane>
         }
@@ -342,18 +353,19 @@ export default function MailAdminKeptRecord(props: MailAdminKeptRecordProps) {
                     />
                   </Section>
                   <Section icon="history" title={t().history} count={record().history.length || undefined}>
-                    <Show when={record().history.length} fallback={<Empty icon="history" text={t().historyEmpty} />}>
+                    <Show
+                      when={record().history.length}
+                      fallback={<Empty illustration={<Illustration name="folder" />} text={t().historyEmpty} />}
+                    >
                       <Digest
+                        timeline
                         label={t().history}
                         activity={record().history.map((entry) => ({
                           person: { name: entry.actor.label },
-                          text: (
-                            <>
-                              <Text weight="strong">{entry.actor.label}</Text>{" "}
-                              <Text tone={entry.outcome === "allowed" ? undefined : "bad"}>{historyVerb(entry)}</Text>
-                              {entry.reason ? ` · ${t().historyReason({ reason: entry.reason })}` : ""}
-                            </>
-                          ),
+                          actor: entry.actor.label,
+                          text: <Text tone={entry.outcome === "allowed" ? undefined : "bad"}>{historyVerb(entry)}</Text>,
+                          description: entry.reason ? t().historyReason({ reason: entry.reason }) : undefined,
+                          at: entry.at,
                           time: when(entry.at),
                         }))}
                       />

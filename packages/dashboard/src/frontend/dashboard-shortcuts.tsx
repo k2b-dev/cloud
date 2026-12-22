@@ -1,4 +1,4 @@
-import { Button, Choice, Dialog, Field, Input, Select, useLocale } from "@k2b/ui/v2";
+import { Button, Choice, Dialog, Field, IconInput, Input, Select, useLocale } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import {
   DASHBOARD_MAX_HREF_LENGTH,
@@ -29,13 +29,6 @@ export const resolveShortcuts = (shortcuts: readonly DashboardShortcut[], apps: 
 };
 
 /**
- * The person's own places in one quiet line under the greeting: each with its mark and name. While the board is
- * arranged each one carries its ×; "+ Verknüpfung" stands at the end in both modes, so the line keeps its shape.
- */
-// k2b-ui gap: v2 has no icon picker; a link's symbol is chosen from this short list in a Select, by its word.
-const linkIcons = ["link", "world", "file-text", "folder", "calendar", "mail", "table", "chart-bar", "book", "home", "star", "tool"];
-
-/**
  * The dialog that adds a shortcut, an app or a link; `onAdd` gets it without saving it: the board saves it with Done.
  */
 export function ShortcutDialog(props: {
@@ -49,7 +42,7 @@ export function ShortcutDialog(props: {
   const [appId, setAppId] = createSignal(props.apps[0]?.id ?? "");
   const [title, setTitle] = createSignal("");
   const [href, setHref] = createSignal("");
-  const [icon, setIcon] = createSignal("link");
+  const [icon, setIcon] = createSignal("ti ti-link");
   const normalizedHref = () => normalizeDashboardShortcutHref(href());
   const hrefError = () => (!href().trim() || isSafeDashboardShortcutHref(normalizedHref()) ? undefined : t().urlHint);
   const canSubmit = () =>
@@ -59,7 +52,7 @@ export function ShortcutDialog(props: {
     props.onAdd(
       kind() === "app"
         ? { id: crypto.randomUUID(), kind: "app", appId: appId() }
-        : { id: crypto.randomUUID(), kind: "link", title: title().trim(), href: normalizedHref(), icon: `ti ti-${icon()}` },
+        : { id: crypto.randomUUID(), kind: "link", title: title().trim(), href: normalizedHref(), icon: icon() },
     );
     setTitle("");
     setHref("");
@@ -110,7 +103,13 @@ export function ShortcutDialog(props: {
               />
             </Field>
             <Field label={t().icon}>
-              <Select value={icon()} onChange={setIcon} options={linkIcons} />
+              <IconInput
+                clearable={false}
+                value={icon()}
+                onChange={(value) => {
+                  if (value) setIcon(value);
+                }}
+              />
             </Field>
           </>
         }

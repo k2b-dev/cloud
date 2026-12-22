@@ -1,20 +1,33 @@
 import { expect, test } from "bun:test";
 import { LocaleProvider } from "@k2b/ui";
+import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
-import ItemReactions from "../src/frontend/[id]/_components/shared/reactions/ItemReactions.port";
+import { registerSsrTestPlugin } from "../../ui/test/ssr-test-plugin";
 import { createReactionToasts } from "../src/frontend/[id]/_components/shared/reactions/reaction-toasts";
 import { initialReactions } from "./reactions-browser-data";
+
+registerSsrTestPlugin({ dev: true, rootDir: import.meta.dir + "/.." });
+const { default: ItemReactions } = await import("../src/frontend/[id]/_components/shared/reactions/ItemReactions.port");
 
 for (const [locale, label, add] of [
   ["en", "Reactions", "Add reaction"],
   ["de", "Reaktionen", "Reaktion hinzufügen"],
 ] as const) {
   test(`${locale}: the server sends the same chips, counts and add control as the first browser render`, () => {
-    const html = renderToString(() => (
-      <LocaleProvider locale={locale}>
-        <ItemReactions spaceId="Space1" itemId="Item05" reactions={initialReactions} canReact notices={createReactionToasts()} />
-      </LocaleProvider>
-    ));
+    const html = renderToString(() =>
+      createComponent(LocaleProvider, {
+        locale,
+        get children() {
+          return createComponent(ItemReactions, {
+            spaceId: "Space1",
+            itemId: "Item05",
+            reactions: initialReactions,
+            canReact: true,
+            notices: createReactionToasts(),
+          });
+        },
+      }),
+    );
     expect(html).toContain('data-k2-part="Reactions"');
     expect(html).toContain(`aria-label="${label}"`);
     expect(html).toContain(`aria-label="${add}"`);

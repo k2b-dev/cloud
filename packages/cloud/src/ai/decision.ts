@@ -3,23 +3,30 @@ import {
   type DecisionImage,
   type DecisionProvider,
   type DecisionQuestions,
+  type DecisionRequest,
+  type DecisionResult,
+  RequestBlockedError,
+  RequestHookError,
+  type RequestHooks,
   systemOneDecision,
   type TransportReport,
   type Usage,
 } from "@k2b/nessi/ai";
 import { z } from "zod";
 import type { AccessSubject } from "../server";
-import { logger, type TraceContext, trace } from "../services/logging";
+import { type TraceContext, trace } from "../services/logging";
 import type { AiResolvedModelRef } from "../shared/ai-models";
 import { getAiCredential } from "./credentials";
-import { AiBackgroundAdmissionError, AiBackgroundCostError, type AiCallContext, beginAiCall, finishAiCall } from "./inference-calls";
+import { AiBackgroundCostError, type AiCallContext } from "./inference-calls";
 import { AI_IMAGE_INPUT_MAX_BYTES, AI_TURN_ATTACHMENT_MAX_ITEMS, AI_TURN_IMAGE_MAX_TOTAL_BYTES } from "./limits";
 import { aiModelAccess } from "./model-access";
 import { PDF_MAX_PAGES } from "./pdf-render";
 import { PROVIDER_TIMEOUTS } from "./provider";
 import { classifyProviderFailure, recordAiProviderStatus } from "./provider-connections";
 import { AiProviderError } from "./provider-errors";
-import { observeTransport, transportFailed, transportRefused } from "./provider-transport";
+import { modelPricing, readProviderCost } from "./provider-pricing";
+import { observeTransport, transportFailed } from "./provider-transport";
+import { aiRequestFailure, inferenceHooks } from "./quota-provider";
 import { AiQuotaError } from "./quotas";
 import { getAiRequestHeaders } from "./request-headers";
 import { readAiSettingsState } from "./settings";
@@ -55,6 +62,7 @@ export type RunAiDecisionInput<TQuestions extends DecisionQuestions> = {
   usageSubject?: AccessSubject;
   allowedDataBoundaries?: AiDataBoundary[];
   attribution?: AiUsageAttribution;
+  beforeInference?: () => Promise<import("./automation-budget").AiAutomationBudget>;
   appId?: string;
   signal?: AbortSignal;
   traceParent?: TraceContext;
@@ -73,7 +81,13 @@ export type RunAiDecisionResult<TQuestions extends DecisionQuestions> = {
   /** Missing provider measurements are returned as a marked estimate. */
   usage: AiDecisionUsage;
 };
-export type AiResolvedDecisionModel = { profile: AiModelProfile; provider: DecisionProvider };
+type CloudDecisionProvider = Omit<DecisionProvider, "decide"> & {
+  decide<const Q extends DecisionQuestions>(
+    request: DecisionRequest<Q>,
+    hooks?: RequestHooks<DecisionRequest<DecisionQuestions>>,
+  ): Promise<DecisionResult<Q>>;
+};
+export type AiResolvedDecisionModel = { profile: AiModelProfile; provider: CloudDecisionProvider };
 
 type DecisionSelection = Pick<RunAiDecisionInput<DecisionQuestions>, "model" | "usageSubject" | "allowedDataBoundaries" | "signal">;
 const unavailable = () =>
@@ -110,13 +124,21 @@ export const createAiDecisionProvider = (
   apiKey?: string,
   headers?: Record<string, string>,
   callerSignal?: AbortSignal,
-): DecisionProvider => {
+): CloudDecisionProvider => {
   assertProfile(profile, { model: { id: profile.id } });
-  const provider = systemOneDecision(profile.model, { baseURL: profile.baseURL!, apiKey, headers, name: profile.provider });
   return {
-    name: provider.name,
-    model: provider.model,
-    async decide(request) {
+    name: profile.provider,
+    model: profile.model,
+    async decide(request, hooks) {
+      const provider = systemOneDecision(profile.model, {
+        baseURL: profile.baseURL!,
+        apiKey,
+        headers,
+        name: profile.provider,
+        hooks,
+        pricing: modelPricing(profile),
+        readCost: readProviderCost,
+      });
       let transport: TransportReport | undefined;
       try {
         const result = await provider.decide(observeTransport(request, (report) => (transport = report)));
@@ -124,6 +146,7 @@ export const createAiDecisionProvider = (
           await recordAiProviderStatus(profile.providerId, { status: "ok", message: "The provider connection works." });
         return result;
       } catch (error) {
+        if (error instanceof RequestBlockedError || error instanceof RequestHookError) throw aiRequestFailure(error);
         if (!callerSignal?.aborted)
           await recordAiProviderStatus(
             profile.providerId,
@@ -243,14 +266,12 @@ export const runAiDecision = async <const TQuestions extends DecisionQuestions>(
       const startedAt = Date.now();
       const timeout = AbortSignal.timeout(PROVIDER_TIMEOUTS.firstByteMs);
       const signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
-      let transport: TransportReport | undefined;
       let resolved: AiResolvedDecisionModel | undefined;
-      let callId: string | undefined;
-      let requestStartedAt: number | undefined;
+      let attempted = false;
       let usage: AiDecisionUsage | undefined;
       let succeeded = false;
       let failure: unknown;
-      let bookingFailed = false;
+
       try {
         signal.throwIfAborted();
         resolved = await (input.resolveModel?.() ?? resolveAiDecisionModel(input));
@@ -271,79 +292,31 @@ export const runAiDecision = async <const TQuestions extends DecisionQuestions>(
           traceId: span.traceId,
           ...input.attribution,
         };
-        // System One has no output-token cap. Reserve its full configured bound rather than silently reducing it.
-        const call = await beginAiCall(
-          resolved.profile,
-          context,
-          input.images?.length ? contextWindow : inputEstimate,
-          contextWindow,
-          contextWindow,
-        );
-        callId = call.id;
-        if (call.maxOutputTokens !== undefined && call.maxOutputTokens < contextWindow) {
-          usage = { input: 0, output: 0, total: 0 };
-          throw input.usageSubject
-            ? new AiQuotaError("quota_exhausted", "The decision call does not fit in the remaining allowance.")
-            : new AiBackgroundAdmissionError(false);
-        }
-        signal.throwIfAborted();
-        requestStartedAt = Date.now();
+        const hooks = inferenceHooks<DecisionRequest<DecisionQuestions>>(resolved.profile, {
+          ...context,
+          beforeInference: input.beforeInference,
+          callerSignal: input.signal ?? null,
+          decisionInput: inputEstimate,
+          onUsage(value) {
+            attempted = true;
+            usage = value;
+          },
+        });
         const result = await resolved.provider.decide(
-          observeTransport(
-            { state: input.state, questions: input.questions, images: input.images, signal },
-            (report) => (transport = report),
-          ),
+          { state: input.state, questions: input.questions, images: input.images, signal },
+          hooks,
         );
-        const measured =
-          [result.usage.input, result.usage.output].every((n) => Number.isSafeInteger(n) && n >= 0) &&
-          result.usage.input + result.usage.output > 0;
-        const resultUsage: AiDecisionUsage = measured
-          ? result.usage
-          : {
-              input: input.images?.length ? contextWindow : inputEstimate,
-              output: 0,
-              total: input.images?.length ? contextWindow : inputEstimate,
-              estimated: true,
-            };
-        usage = resultUsage;
         signal.throwIfAborted();
         succeeded = true;
-        return { answers: result.answers, model: { id: resolved.profile.id }, usage: resultUsage };
+        return { answers: result.answers, model: { id: resolved.profile.id }, usage: usage ?? result.usage };
       } catch (error) {
         failure = signal.aborted ? new AiProviderError(input.signal?.aborted) : error;
         throw failure;
       } finally {
-        if (callId) {
-          usage ??=
-            transportRefused(transport) || requestStartedAt === undefined
-              ? { input: 0, output: 0, total: 0 }
-              : {
-                  input: input.images?.length ? resolved!.profile.contextWindow! : inputEstimate,
-                  output: 0,
-                  total: input.images?.length ? resolved!.profile.contextWindow! : inputEstimate,
-                  estimated: true,
-                };
-          try {
-            await finishAiCall(callId, usage, input.signal?.aborted && !succeeded ? "aborted" : succeeded ? "ok" : "failed", {
-              error: failure instanceof Error ? failure.message : undefined,
-              cancelled: input.signal?.aborted ?? false,
-              requestStartedAt,
-              headersMs:
-                transport?.headersAt === undefined || requestStartedAt === undefined ? undefined : transport.headersAt - requestStartedAt,
-              firstByteMs:
-                transport?.firstByteAt === undefined || requestStartedAt === undefined
-                  ? undefined
-                  : transport.firstByteAt - requestStartedAt,
-            });
-          } catch {
-            bookingFailed = true;
-            logger("ai:decision").error("AI cost booking failed", { callId, code: "ai_cost_booking_failed" });
-          }
-        }
         if (resolved)
           input.onUsage?.({
             model: { id: resolved.profile.id },
-            usage: bookingFailed ? undefined : (usage ?? { input: 0, output: 0, total: 0 }),
+            usage: attempted ? usage : { input: 0, output: 0, total: 0 },
           });
         await safelyRecordStructuredRun({
           task: input.task,
@@ -355,13 +328,12 @@ export const runAiDecision = async <const TQuestions extends DecisionQuestions>(
           status: succeeded ? "ok" : "failed",
           durationMs: Date.now() - startedAt,
           mode: "decision",
-          attempts: requestStartedAt === undefined ? undefined : 1,
+          attempts: attempted ? 1 : undefined,
           usage,
           errorCode:
             failure instanceof AiDecisionError ||
             failure instanceof AiProviderError ||
             failure instanceof AiQuotaError ||
-            failure instanceof AiBackgroundAdmissionError ||
             failure instanceof AiBackgroundCostError
               ? failure.code
               : failure

@@ -8,6 +8,7 @@ import { migrate as migrateSettings } from "../../../core/src/migrate/core/setti
 import { installLiveOutbox } from "../events/testing";
 import { sql } from "../runtime/clients";
 import { AUTOMATION_TURN_BUDGET } from "./code-authoring-turn";
+import { AiDecisionError } from "./decision";
 import { aiMemories } from "./memories";
 import { learnAiMemoriesFromPrivateChats, listAiMemoryLearningCandidates } from "./memory-learning";
 import { aiMemoryLearningRuns } from "./memory-learning-runs";
@@ -17,6 +18,7 @@ import { aiUserPrefs } from "./prefs";
 import { createAiShortId } from "./short-id";
 import { aiConversations } from "./store";
 import type { RunAiStructuredInput, RunAiStructuredResult } from "./structured";
+import { recordAiStructuredRun } from "./structured-runs";
 import type { AiResolvedModel } from "./types";
 
 const learningTestModel: AiResolvedModel = {
@@ -118,6 +120,7 @@ const proposeLearning =
 
 const learningDeps = () => ({
   resolveModel: async () => learningTestModel,
+  decide: async () => true,
   listCandidates: async () => [],
   listWorkflowPatterns: async () => [],
   monthlyTokenBudget: 1_000_000,
@@ -145,6 +148,138 @@ databaseSuite()("AI memory learning (integration)", () => {
       await sql.close();
     } finally {
       await database?.drop();
+    }
+  });
+
+  test("a negative decision consumes the turn once without starting a learning run", async () => {
+    const userId = await insertLearningUser();
+    try {
+      const candidate = await insertLearningTurn(userId);
+      let decisions = 0;
+      const deps = {
+        ...learningDeps(),
+        listCandidates: async () => [candidate],
+        decide: async () => {
+          decisions++;
+          return false;
+        },
+      };
+      for (let attempt = 0; attempt < 2; attempt++)
+        expect(await learnAiMemoriesFromPrivateChats({ deps })).toMatchObject({ learned: 0, failed: 0, skipped: 1 });
+      expect(decisions).toBe(1);
+      expect((await aiMemoryLearningRuns.list({ userId })).total).toBe(0);
+    } finally {
+      await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+    }
+  });
+
+  test("a failed decision remains retryable and only a positive decision reaches Balanced", async () => {
+    const userId = await insertLearningUser();
+    try {
+      const candidate = await insertLearningTurn(userId);
+      const deps = { ...learningDeps(), listCandidates: async () => [candidate] };
+      expect(
+        await learnAiMemoriesFromPrivateChats({
+          deps: {
+            ...deps,
+            decide: async () => {
+              throw new Error("offline");
+            },
+          },
+        }),
+      ).toMatchObject({ failed: 1 });
+      expect((await aiMemoryLearningRuns.list({ userId })).total).toBe(0);
+      const models: unknown[] = [];
+      const result = await learnAiMemoriesFromPrivateChats({
+        deps: {
+          ...deps,
+          resolveModel: async (model) => {
+            models.push(model);
+            return learningTestModel;
+          },
+          decide: async (_, words) => {
+            expect(words).toEqual(["Always use Accounting for invoice mail."]);
+            return true;
+          },
+        },
+      });
+      expect(models).toEqual([{ class: "balanced" }]);
+      expect(result).toMatchObject({ learned: 1, failed: 0 });
+    } finally {
+      await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+    }
+  });
+
+  test("without a decision model the candidate stays pending without a learning run", async () => {
+    const userId = await insertLearningUser();
+    try {
+      const candidate = await insertLearningTurn(userId);
+      const deps = {
+        ...learningDeps(),
+        listCandidates: async () => [candidate],
+        decide: async () => {
+          throw new AiDecisionError("decision_not_configured", "Unassigned");
+        },
+      };
+      expect(await learnAiMemoriesFromPrivateChats({ deps })).toMatchObject({ skipped: 1, failed: 0 });
+      expect((await listAiMemoryLearningCandidates(100, 1_000_000)).some((item) => item.turnId === candidate.turnId)).toBe(true);
+      expect((await aiMemoryLearningRuns.list({ userId })).total).toBe(0);
+    } finally {
+      await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+    }
+  });
+
+  test("opting out during the decision prevents any evaluation", async () => {
+    const userId = await insertLearningUser();
+    try {
+      const candidate = await insertLearningTurn(userId);
+      const deps = {
+        ...learningDeps(),
+        listCandidates: async () => [candidate],
+        decide: async () => {
+          await aiUserPrefs.update(userId, { memoryLearningEnabled: false });
+          return true;
+        },
+      };
+      expect(await learnAiMemoriesFromPrivateChats({ deps })).toMatchObject({ skipped: 1, failed: 0 });
+      expect((await aiMemoryLearningRuns.list({ userId })).total).toBe(0);
+      expect(await aiMemories.list({ userId })).toEqual([]);
+    } finally {
+      await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+    }
+  });
+
+  test("the decision counts against the monthly limit exactly once, including before the evaluation", async () => {
+    const userId = await insertLearningUser();
+    try {
+      const candidate = await insertLearningTurn(userId);
+      const { readMonthlyAccountedTokens: _read, ...defaults } = learningDeps();
+      const tokens = defaults.monthlyTokenBudget;
+      const deps = {
+        ...defaults,
+        listCandidates: async () => [candidate],
+        decide: async () => {
+          await recordAiStructuredRun({
+            task: "memory-review",
+            appId: "ai",
+            mode: "decision",
+            status: "ok",
+            durationMs: 10,
+            attribution: { userId, turnId: candidate.turnId, conversationId: candidate.conversationId },
+            usage: { input: tokens - 1, output: 1, total: tokens },
+          });
+          return true;
+        },
+      };
+      expect(await learnAiMemoriesFromPrivateChats({ deps })).toMatchObject({ learned: 0, failed: 0 });
+      expect((await aiMemoryLearningRuns.list({ userId })).total).toBe(0);
+      const listed = async (limit: number) =>
+        (await listAiMemoryLearningCandidates(100, limit)).some((item) => item.turnId === candidate.turnId);
+      expect(await listed(tokens)).toBe(false);
+      expect(await listed(tokens + 1)).toBe(true);
+    } finally {
+      await sql`DELETE FROM ai.structured_runs WHERE user_id=${userId}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
     }
   });
 
@@ -294,7 +429,8 @@ databaseSuite()("AI memory learning (integration)", () => {
     try {
       const summary = await learnAiMemoriesFromPrivateChats({
         deps: {
-          resolveModel: async () => ({ profile: { id: "test-model" } }) as AiResolvedModel,
+          resolveModel: async () => learningTestModel,
+          decide: async () => true,
           listCandidates: async () => [
             {
               conversationId: conversation!.id,
@@ -422,7 +558,8 @@ databaseSuite()("AI memory learning (integration)", () => {
 
       let modelCalls = 0;
       const deps = {
-        resolveModel: async () => ({ profile: { id: "test-model" } }) as AiResolvedModel,
+        resolveModel: async () => learningTestModel,
+        decide: async () => true,
         listCandidates: async () => [],
         listWorkflowPatterns: async () => [pattern!],
         monthlyTokenBudget: 1_000_000,
@@ -503,7 +640,8 @@ databaseSuite()("AI memory learning (integration)", () => {
     try {
       const summary = await learnAiMemoriesFromPrivateChats({
         deps: {
-          resolveModel: async () => ({ profile: { id: "test-model" } }) as AiResolvedModel,
+          resolveModel: async () => learningTestModel,
+          decide: async () => true,
           listCandidates: async () => [
             {
               conversationId: conversation!.id,
@@ -590,7 +728,8 @@ databaseSuite()("AI memory learning (integration)", () => {
       let modelCalls = 0;
       const summary = await learnAiMemoriesFromPrivateChats({
         deps: {
-          resolveModel: async () => ({ profile: { id: "test-model" } }) as AiResolvedModel,
+          resolveModel: async () => learningTestModel,
+          decide: async () => true,
           listCandidates: async () => [{ ...chose, projectChat: false, failCount: 0 }],
           listWorkflowPatterns: async () => [],
           monthlyTokenBudget: 1_000_000,
@@ -791,7 +930,7 @@ databaseSuite()("AI memory learning (integration)", () => {
           const runs = await sql<{ status: string; accounted_tokens: number }[]>`
             SELECT status, accounted_tokens FROM ai.memory_learning_runs WHERE user_id = ${userId}::uuid
           `;
-          expect(runs).toEqual([{ status: "skipped", accounted_tokens: 0 }]);
+          expect(runs).toEqual([]);
         }
         expect(calls).toBe(timing.endsWith("during-model") ? 1 : 0);
         expect(await aiMemories.list({ userId })).toEqual([]);
@@ -867,7 +1006,7 @@ databaseSuite()("AI memory learning (integration)", () => {
           const runs = await sql<{ status: string; accounted_tokens: number }[]>`
             SELECT status, accounted_tokens FROM ai.memory_learning_runs WHERE user_id = ${userId}::uuid
           `;
-          expect(runs).toEqual([{ status: "skipped", accounted_tokens: 0 }]);
+          expect(runs).toEqual([]);
         }
         expect(calls).toBe(timing.endsWith("during-model") ? 1 : 0);
         expect(await aiMemories.list({ userId })).toEqual([]);

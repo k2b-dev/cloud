@@ -63,10 +63,12 @@ export const securityProps = (): SecurityScreenProps => ({
   now: NOW,
   recent: [
     {
-      label: "Passkey verwendet",
-      context: "Arbeitslaptop",
-      when: "vor 2 Std.",
-      mark: { icon: "fingerprint", color: "#0d9488" },
+      id: "1",
+      at: "2026-11-24T08:00:00.000Z",
+      title: "Passkey verwendet",
+      source: "Arbeitslaptop",
+      time: "vor 2 Std.",
+      icon: "fingerprint",
       outcome: null,
     },
   ],

@@ -166,7 +166,7 @@ export const startMailV2Server = async (
     // The shell runs once the body is parsed (it appends to it), and before the islands, as the module below waits.
     // The islands load while the fonts load, as on Mail's own page: one after the other cost each test a few hundred
     // ms in WebKit (#5595). The page is ready once both are there and two frames are drawn.
-    return `<!doctype html><html lang="${locale}" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mail v2</title><script>${popupPropertiesScript}</script><script>${foldScript}</script><link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/mail-v2.css"><style>${frame}</style><script defer src="/mail-v2-shell.js"></script></head><body class="k2b-ui app-accent-scope" data-theme="light" style="${appAccentStyle("#0f766e")}">${url.searchParams.has("rail") ? `<div class="v2-rail">${rail()}</div>` : ""}<div class="v2-shell"><main class="k2-ui" data-k2-host-navigation${url.searchParams.has("rail") ? " data-k2-host-search" : ""}>${html}</main></div><script type="module">
+    return `<!doctype html><html lang="${locale}" class="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mail v2</title><script>${popupPropertiesScript}</script><script>${foldScript}</script><link rel="stylesheet" href="/ui/onest.css"><link rel="stylesheet" href="/ui/tabler.css"><link rel="stylesheet" href="/mail-v2.css"><style>${frame}</style><script defer src="/mail-v2-shell.js"></script></head><body class="k2b-ui app-accent-scope" data-theme="light" style="${appAccentStyle("#0f766e")}">${url.searchParams.has("rail") ? `<div class="v2-rail">${rail()}</div>` : ""}<div class="v2-shell" data-nav-shell="mail" data-nav-transition="none" data-nav-scope="/app/mail"><main data-nav-root class="k2-ui" data-k2-host-navigation${url.searchParams.has("rail") ? " data-k2-host-search" : ""}>${html}</main></div><script type="module" data-ssr-assets="/_ssr">
 try {
 document.documentElement.dataset.mailV2Boot="islands";
 if (window.mailV2Hydration) await window.mailV2Hydration;
@@ -175,7 +175,9 @@ await Promise.all(Array.from(document.querySelectorAll('main solid-island'),e=>i
 document.documentElement.dataset.mailV2Boot='fonts';
 await fonts;
 document.documentElement.dataset.mailV2Boot="frame";
-await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+// The app clock can stand still while the browser still lays out the page.
+const frame = globalThis.__pwClock?.builtins?.requestAnimationFrame ?? window.requestAnimationFrame.bind(window);
+await new Promise(resolve=>frame(()=>frame(resolve)));
 document.documentElement.dataset.mailV2Ready='true';
 } catch (error) {
 document.documentElement.dataset.mailV2Error='Mail v2 '+document.documentElement.dataset.mailV2Boot+': '+String(error);

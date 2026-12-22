@@ -172,7 +172,7 @@ and one approved request outweighs a later one that expired. Live
 `message_saved` events carry usage after each model response, before its tools
 finish, without rendering a second copy of the active response.
 
-Nessi 2 stores each server call's replay policy and whether execution started.
+Nessi stores each server call's replay policy and whether execution started.
 Cloud marks an unsafe call as started atomically before running it, under the
 turn's current lease. Parallel sibling starts preserve each other's marks.
 Recovery may execute a call proven not to have started; an unsafe call that
@@ -276,8 +276,22 @@ Those fields remain unchanged through tool-result repair and in the recent
 context retained by compaction. Display and enrichment projections do not
 rewrite that history.
 
-This fidelity does not make every replay valid: Cloud rebuilds the system prompt
-(date, time, plan and memory) and tool list for each turn, and compaction replaces
+Nessi summarizes complete exchanges. Inside a long task it can also cut
+between complete batches of tool calls. The newest batch stays intact. The
+checkpoint refers to the original request and follow-up instructions by
+message sequence. It preserves those instructions on resume and in copies
+without storing temporary file contents a second time. Cloud commits the
+checkpoint and archives its prefix together. Later messages remain active.
+The loop total already includes summary usage. The inference ledger counts
+each provider request once, even if a checkpoint fails.
+
+Cloud puts common rules and response conventions first, followed by tool
+hints in stable name order. Organization rules can interpolate Liquid values
+and keep their precedence. Turn details, the chat ID, the user, and the clock come last.
+The model sees a short budget reminder near the context limit or before the
+last available tool round. The runtime still enforces the limits.
+
+Cloud rebuilds the system prompt and tool list for each turn. Compaction replaces
 older turns with a summary. A provider that binds replayed reasoning to an
 unchanged conversation prefix, such as current Anthropic models on newer
 accounts, can reject a later request.

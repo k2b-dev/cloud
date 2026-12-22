@@ -5,7 +5,7 @@ section: Frontend
 order: 830
 description: Choose the shared shell that matches an application's information structure.
 tags: [shells, workspace, ui]
-updated: 2026-10-17
+updated: 2026-12-21
 ---
 
 # Application shells
@@ -32,7 +32,7 @@ See [Page swaps](/en/docs/frontend/url-state-and-navigation#cloud-page-swaps).
 | Stable list and reader split | `AppWorkspace.MainPane` |
 | Contextual selected item | `AppWorkspace.Detail` |
 | Activity, preview, or composer | `AppWorkspace.BottomDrawer` |
-| Resource settings | `SettingsModal` |
+| Resource settings | [`SettingsDialog`](/en/ui/v2/dialogs-and-overlays#settings-in-one-window) from `@k2b/ui/v2` |
 | Complex editor dialog | `PanelDialog` |
 | Tabular records | `DataPanel` and `DataTable` |
 | Metrics | `StatGrid` and `StatCell` |
@@ -151,7 +151,8 @@ shortcuts, gestures, motion, and sizing.
 
 - Use `prompts.form()` for a small form.
 - Use `prompts.dialog()` for custom compact content.
-- Use `SettingsModal` for tabbed resource settings.
+- Use `SettingsDialog` from `@k2b/ui/v2` for settings with several categories.
+  It opens its own window. Use a page for categories that need their own URL.
 - Use `PanelDialog` for a multi-section editor.
 
 The shared dialog core owns focus trapping, Escape, backdrop, and layering.
@@ -215,9 +216,10 @@ const navigation = createNavigation({
 <WorkspaceNavigationProvider label="Inventory" navigation={navigation} />
 ```
 
-With `entries={40}` the page carries only the first 40 rows and the way to the
-open one for a menu opened before the island runs, and the browser writes no
-snapshot at all: the live island answers the menu itself.
+The server sends a snapshot for a menu opened before the island runs.
+Use `entries={40}` to limit that snapshot to the first 40 rows and the path
+to the open entry. After mount, the menu reads the live navigation directly.
+The browser builds no second snapshot.
 
 A page on `@k2b/ui/v2` puts its sidebar away on phones. Render
 `V2WorkspaceNavigation` once inside the application island with the same groups
@@ -239,11 +241,12 @@ group's single icon button and a submenu stay in the sidebar. A tap opens an
 entry the way the sidebar does: in place through its `onNavigate`, otherwise
 as a page; an entry without a link runs its `onClick`.
 
-The application's search stands among the `Nav`'s `actions`, which the phone
-menu does not list. On the phone, a signed-in person reaches search through the
-shell's bar. On a public page, a signed-out visitor's bar has no search, so
-pass the same search as `search` (a `NavItem` with its `onClick`): the phone
-menu then shows it first for signed-out visitors only.
+For a sidebar action that opens global search within the application, pass
+the same `NavItem` with its `onClick` to `V2WorkspaceNavigation` as `search`.
+On a signed-in phone the bar runs that action when no page search field is
+visible. The person can remove the application chip to search everywhere.
+On a public page a signed-out visitor has no search button in the bar, so
+the action appears first in the phone menu.
 
 When the page works inside one container that the person can switch, such as
 a base or a notebook, pass `switcher` as well: an accessor of the same

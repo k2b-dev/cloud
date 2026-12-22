@@ -1,3 +1,4 @@
+import { documentNavigate } from "@k2b/ssr/nav";
 import { Button, bottomSheetAdaptiveOptions, dialogCore, IconButton, NoticeCard, useLocale } from "@k2b/ui";
 import { createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
 import type { AppAccessRule } from "../contracts/app-access";
@@ -42,7 +43,7 @@ export default function AppAccessEditor(props: AppAccessEditorProps) {
           const url = new URL(window.location.href);
           if (revoked) url.searchParams.set("_cloud_access", "revoked");
           else url.searchParams.delete("_cloud_access");
-          window.location.replace(url.href);
+          documentNavigate(url.href, { replace: true });
         })
       )();
   };

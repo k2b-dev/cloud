@@ -1,3 +1,4 @@
+import { navigate as commitHistory, documentNavigate, listenPopState } from "@k2b/ssr/nav";
 import { prompts, type ToastHandle, toast } from "@k2b/ui";
 import { onCleanup, onMount } from "solid-js";
 import { z } from "zod";
@@ -155,8 +156,7 @@ export default function CodePageFrame(props: {
       host.toggleAttribute("data-scripts", answer.scripts);
       if (document.title.startsWith(previous)) document.title = answer.title + document.title.slice(previous.length);
       if (url && url !== location.pathname + location.search) {
-        if (mode === "push") history.pushState(null, "", url);
-        else history.replaceState(null, "", url);
+        commitHistory(url, { scroll: "manual", replace: mode === "replace", viewTransition: false });
         (host.closest(".code-page-main") ?? document.scrollingElement)?.scrollTo(0, 0);
         wrapper.focus({ preventScroll: true });
       }
@@ -168,8 +168,7 @@ export default function CodePageFrame(props: {
     const openWhole = (url: string, mode: "push" | "replace") => {
       const target = new URL(url, location.origin).href;
       if (target === location.href) location.reload();
-      else if (mode === "replace") location.replace(target);
-      else location.assign(target);
+      else documentNavigate(target, { replace: mode === "replace" });
     };
     /** The label as the card's head row, before the page, as the visitor frame draws it. */
     const labelToHead = () => {
@@ -388,7 +387,7 @@ export default function CodePageFrame(props: {
       connect();
     };
     wrapper.addEventListener("load", attach);
-    window.addEventListener("popstate", returned);
+    const stopFollowing = listenPopState(returned);
     themes.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
     attach();
     onCleanup(() => {
@@ -399,7 +398,7 @@ export default function CodePageFrame(props: {
       wrapper.removeEventListener("load", attach);
       wrapper.contentDocument?.removeEventListener("securitypolicyviolation", blocked);
       frame?.removeEventListener("load", loaded);
-      window.removeEventListener("popstate", returned);
+      stopFollowing();
       for (const notice of notices) notice.dismiss();
     });
   });

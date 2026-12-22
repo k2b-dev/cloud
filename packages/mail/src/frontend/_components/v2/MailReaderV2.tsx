@@ -6,29 +6,35 @@ import {
   Avatar,
   Button,
   Canvas,
-  Chip,
   Dialog,
+  Dot,
+  Facts,
+  Icon,
+  Inline,
   Input,
   Loading,
   Menu,
   Notice,
   Pane,
+  Popover,
   Prose,
-  type RecordFact,
   RecordHead,
   Text,
   usePhone,
   useToast,
+  VisuallyHidden,
 } from "@k2b/ui/v2";
-import { type ComponentProps, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from "solid-js";
+import { type ComponentProps, createEffect, createMemo, createSignal, For, lazy, on, onCleanup, onMount, Show, Suspense } from "solid-js";
 import { apiClient } from "../../../api/client";
 import type { DraftDerivationKind, SenderIdentity } from "../../../contracts";
+import { mailTagSearch } from "../../../search-url";
 import type { ConversationComment } from "../../../service/collaboration";
 import type { MailWorkspaceMessage } from "../../../service/workspace";
 import type { MailboxController } from "../../mail-workspace";
 import { readApiError } from "../api-response";
 import MailMessageBody from "../MailMessageBody";
 import { createMailMessageMenu } from "../MailSenderMessageActions";
+import { getMailAction } from "../mail-actions";
 import { useMailCloudUrl } from "../mail-cloud-id";
 import { deriveReplyRecipients } from "../mail-compose-derivation";
 import { isOutgoingMessage } from "../mail-conversation-history";
@@ -39,8 +45,8 @@ import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
 import { createMailMessageDerive } from "../mail-derive-message";
 import { mailMailboxViewMessages } from "../mail-mailbox-view-messages";
 import { mailMessageMessages } from "../mail-message-messages";
-import { normalizeContentId, referencedContentIds, resolveMessageBodyFormat, resolveMessageColors } from "../mail-message-presentation";
-import { buildMailListHref, mailRouteUrl } from "../mail-navigation";
+import { attachmentPreviewKind, resolveMessageBodyFormat, resolveMessageColors } from "../mail-message-presentation";
+import { buildMailListHref, buildMailSearchHref, mailRouteUrl } from "../mail-navigation";
 import { mailReaderMessages } from "../mail-reader-messages";
 import { mailSecurityFindingPresentation } from "../mail-security-finding";
 import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../mail-sender-identity-status";
@@ -51,15 +57,21 @@ import type { MailLinkItemDialogV2 as LinkDialog } from "./MailLinkItemDialogV2"
 import { createMailV2Reply, type MailV2Session } from "./MailReplyV2";
 import type { MailSummaryDialogV2 as SummaryDialog } from "./MailSummaryDialogV2";
 import MailSummaryV2 from "./MailSummaryV2";
+import { MailTag } from "./MailTag";
 import { copyMailAsText } from "./mail-copy-text-action";
+import { fileHref, messageFiles, replyHistory } from "./mail-thread";
 import { mailV2FileIcon, mailV2FileSize } from "./mail-v2-files";
 import { mailV2SectionEntries } from "./mail-v2-menu";
 import type { MailV2Text } from "./mail-v2-messages";
 import { createMailV2ReaderMenus } from "./mail-v2-reader-menus";
-import { mailV2MessageTime } from "./mail-v2-time";
+import { mailV2MessageTime, mailV2ThreadTime } from "./mail-v2-time";
 
 // The reader's dialogs load when first opened, outside the workspace's eager budget. A load that fails says so with
 // Reload (`importOnDemand`), and the dialog stays away.
+const MailThreadFiles = lazy(async () => {
+  const viewer = await importOnDemand(() => import("./MailThreadFiles"));
+  return { default: viewer?.default ?? (() => null) };
+});
 const MailSummaryDialogV2 = lazy(async () => {
   const loaded = await importOnDemand(() => import("./MailSummaryDialogV2"));
   return { default: loaded?.MailSummaryDialogV2 ?? ((_: ComponentProps<typeof SummaryDialog>) => null) };
@@ -70,19 +82,26 @@ const MailLinkItemDialogV2 = lazy(async () => {
 });
 
 /**
- * The message frame's defaults on v2 (mockup mail.html): reading text in Onest 14/22 (the frame loads Cloud's
- * shared faces, `sharedFontsOrigin`; system-ui stands in until they arrive) in the second text colour (n800), 8 px between
+ * The message frame's defaults on v2: reading text in Onest 14/23.1 (the frame loads Cloud's
+ * shared faces, `sharedFontsOrigin`; system-ui stands in until they arrive) in the main text colour, 8 px between
  * paragraphs and none above the first or after the last, so the attachments follow at the band's own gap. The frame
  * cannot read the page's tokens, so the values stand here; each selector weighs no more than a message's own, which
  * follow and win, so an HTML mail keeps its fonts and spacing.
  */
 const MAIL_V2_FRAME_STYLE =
-  'body { font-family: "Onest", "Onest Fallback", system-ui, sans-serif; font-size: 14px; line-height: 22px; color: #27272a; } ' +
+  'body { font-family: "Onest", "Onest Fallback", system-ui, sans-serif; font-size: 14px; line-height: 23.1px; color: #1b1e24; } ' +
   "p { margin: 0 0 8px; } p:last-child { margin-bottom: 0; }";
 
 /** One message of the open conversation: who wrote it, its text in its own sandboxed frame, its attachments. */
 function MessageV2(props: {
   message: MailWorkspaceMessage;
+  chat: boolean;
+  chatTime: string;
+  marked: boolean;
+  source?: MailWorkspaceMessage;
+  original?: MailWorkspaceMessage;
+  jump: (message: MailWorkspaceMessage) => void;
+  openFile: (href: string) => void;
   mailboxId: string;
   identities: SenderIdentity[];
   controller: MailboxController;
@@ -107,21 +126,52 @@ function MessageV2(props: {
   };
   const linksDisabled = () => props.message.security?.linksDisabled ?? false;
   const sender = () => props.message.from[0];
-  const senderName = () => (outgoing() ? t().you : sender()?.name || sender()?.address || t().unknownSender);
+  const senderName = () =>
+    props.message.writer?.mine ? t().you : props.message.writer?.name || sender()?.name || sender()?.address || t().unknownSender;
   const route = () => {
     const own = new Set(
       props.identities.filter((identity) => identity.status === "verified").map((identity) => identity.fromAddress.trim().toLowerCase()),
     );
-    const recipients = props.message.to.map((address) => address.name || address.address).join(", ") || t().undisclosedRecipients;
-    return !outgoing() && props.message.to.some((recipient) => own.has(recipient.address.trim().toLowerCase()))
-      ? t().toMe
-      : t().toRecipient({ recipients });
+    const recipients = props.message.to.map((recipient) =>
+      !outgoing() && own.has(recipient.address.trim().toLowerCase()) ? props.text.me : recipient.name || recipient.address,
+    );
+    return t().toRecipient({ recipients: recipients.join(", ") || t().undisclosedRecipients });
   };
-  const when = () => mailV2MessageTime(props.message.sentAt ?? props.message.internalDate, props.dateConfig);
+  const envelope = () => {
+    const { from, to, cc } = props.message;
+    return [
+      { label: props.text.fromField, people: from },
+      { label: props.text.to, people: to },
+      { label: "Cc", people: cc },
+    ].flatMap(({ label, people }) =>
+      people.map(({ name, address }) => ({ label, value: name || address, hint: name ? address : undefined, copy: address })),
+    );
+  };
+  const when = () => (props.chat ? props.chatTime : mailV2ThreadTime(props.message.sentAt ?? props.message.internalDate, props.dateConfig));
   // Cloud's origin from the server: the frame's typeface loads from there, the same document in SSR and the browser.
   const cloudUrl = useMailCloudUrl();
   // The message's "…" is v1's message menu (MailSenderMessageActions); "Use as new" joins with the rebuilt reply.
   const c = () => props.controller;
+  const attachmentHref = (id: string) => fileHref(props.mailboxId, props.message.id, id);
+  const attachments = createMemo(() => messageFiles(props.message));
+  const downloadAll = async () => {
+    const files = attachments().map((attachment) => ({
+      name: attachment.filename?.trim() || props.text.attachments,
+      href: attachmentHref(attachment.id),
+      size: attachment.sizeBytes,
+    }));
+    try {
+      const zip = await importOnDemand(() => import("../mail-attachments-zip"));
+      if (zip)
+        await zip.downloadMailAttachments(
+          files,
+          `${props.message.subject.trim() || props.text.attachments}.zip`,
+          new AbortController().signal,
+        );
+    } catch {
+      toast.error(props.text.retry);
+    }
+  };
   const menu = createMailMessageMenu({
     get mailboxId() {
       return props.mailboxId;
@@ -163,6 +213,7 @@ function MessageV2(props: {
     onSplitMessage: (messageId) => c().splitMessage(messageId),
     get otherActions() {
       return [
+        ...(attachments().length > 1 ? [{ label: props.text.downloadAll, icon: "ti ti-download", action: downloadAll }] : []),
         {
           label: props.text.copyAsText,
           icon: "ti ti-clipboard-text",
@@ -175,10 +226,14 @@ function MessageV2(props: {
       const respond = props.onRespond;
       if (!respond) return [];
       const replyAll = deriveReplyRecipients(props.message, "reply_all", props.identities).cc.length > 0;
-      return mailConversationMenuItems({
+      const actions = mailConversationMenuItems({
         t: mailConversationUiMessages.resolve([locale()]).t,
         respond: { replyAll, run: (intent) => respond(intent, props.message) },
       });
+      const original = props.original;
+      return original
+        ? [...actions, { label: props.text.originalReply, icon: "ti ti-arrow-back-up", action: () => respond("reply", original) }]
+        : actions;
     },
   });
   const format = () =>
@@ -188,30 +243,6 @@ function MessageV2(props: {
       Boolean(props.message.sanitizedHtml),
       Boolean(props.message.plainText?.trim()),
     );
-  const attachmentHref = (id: string) => `/api/mail/mailboxes/${props.mailboxId}/messages/${props.message.id}/attachments/${id}`;
-  // Images the text shows in place are part of the text, not attachments of their own.
-  const attachments = () => {
-    const inline = new Set(referencedContentIds(props.message.sanitizedHtml ?? "").map(normalizeContentId));
-    return props.message.attachments.filter((attachment) => !attachment.contentId || !inline.has(normalizeContentId(attachment.contentId)));
-  };
-  const downloadAll = async () => {
-    const files = attachments().map((attachment) => ({
-      name: attachment.filename?.trim() || props.text.attachments,
-      href: attachmentHref(attachment.id),
-      size: attachment.sizeBytes,
-    }));
-    try {
-      const zip = await importOnDemand(() => import("../mail-attachments-zip"));
-      if (zip)
-        await zip.downloadMailAttachments(
-          files,
-          `${props.message.subject.trim() || props.text.attachments}.zip`,
-          new AbortController().signal,
-        );
-    } catch {
-      toast.error(props.text.retry);
-    }
-  };
   // what its delivery or the security check says about it, above its text
   const notices = () =>
     props.message.delivery || flagged() ? (
@@ -250,13 +281,38 @@ function MessageV2(props: {
   return (
     <ReaderMessage
       label={`${senderName()} · ${when()}`}
+      messageId={props.message.id}
+      marked={props.marked}
+      mine={props.message.writer?.mine}
+      reference={
+        <Show when={props.source}>
+          {(source) => (
+            <button type="button" class="mail-reference" onClick={() => props.jump(source())}>
+              <i class="ti ti-arrow-back-up" aria-hidden="true" />
+              <span>
+                <VisuallyHidden>{props.text.jumpToSource} </VisuallyHidden>
+                {source().writer?.mine ? t().you : source().writer?.name || source().from[0]?.name || source().from[0]?.address}
+              </span>
+              <span>{source().preview || source().subject}</span>
+            </button>
+          )}
+        </Show>
+      }
       name={senderName()}
-      face={<Avatar name={senderName()} />}
-      address={outgoing() ? route() : `${sender()?.address ?? ""} · ${route()}`}
+      team={props.message.writer && !props.message.writer.mine ? props.text.team : undefined}
+      destination={props.chat && (props.message.writer || outgoing()) ? route() : undefined}
+      face={<Avatar name={props.message.writer?.name || senderName()} lines={2} soft decorative />}
+      address={
+        <Show when={!props.chat}>
+          <Popover variant="text" title={props.text.envelope} content={<Facts items={envelope()} />}>
+            {route()}
+          </Popover>
+        </Show>
+      }
       time={when()}
       end={
         <>
-          <Show when={props.onReply}>
+          <Show when={!props.chat && props.onReply}>
             {(reply) => <Button variant="ghost" icon="arrow-back-up" label={props.text.reply} onClick={() => reply()()} />}
           </Show>
           {/* its parts keep their headings ("Schreiben", "Darstellung"), in one column */}
@@ -279,6 +335,7 @@ function MessageV2(props: {
               attachments={props.message.attachments}
               remoteContent={props.message.remoteContent}
               linksDisabled={linksDisabled()}
+              onOpenImageSettings={() => void c().openSettings("images")}
               frameStyle={MAIL_V2_FRAME_STYLE}
               sharedFontsOrigin={cloudUrl ?? undefined}
               onSelectionChange={() => undefined}
@@ -294,10 +351,11 @@ function MessageV2(props: {
               name: attachment.filename?.trim() || props.text.attachments,
               size: mailV2FileSize(attachment.sizeBytes, locale()),
               href: attachmentHref(attachment.id),
+              image: props.chat && attachmentPreviewKind(attachment.contentType, attachment.sizeBytes) === "image",
+              open: () => props.openFile(attachmentHref(attachment.id)),
             }))
       }
       attachmentsLabel={props.text.attachments}
-      more={attachments().length > 1 && !linksDisabled() ? { label: props.text.downloadAll, onClick: () => void downloadAll() } : undefined}
     />
   );
 }
@@ -314,16 +372,87 @@ export default function MailReaderV2(props: {
 }) {
   const locale = useLocale();
   const readerText = createMemo(() => mailReaderMessages.resolve([locale()]).t);
+  const conversationText = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);
   const c = () => props.controller;
   const data = () => c().data;
   const item = () => c().selectedListItem();
   const listHref = () => buildMailListHref(mailRouteUrl(c().requestPath()));
   const showToast = useToast();
   let replyPlace: HTMLDivElement | undefined;
-  const answer = (message?: MailWorkspaceMessage) => {
-    reply()?.respond("reply", message);
-    requestAnimationFrame(() => replyPlace?.scrollIntoView({ block: "start" }));
+
+  let thread: HTMLDivElement | undefined;
+  let stream: HTMLDivElement | undefined;
+  let entries: HTMLDivElement | undefined;
+  let outline: HTMLDetailsElement | undefined;
+  const [chat, setChat] = createSignal(false);
+  const [selectedFile, selectFile] = createSignal<string | null>(null);
+  const files = createMemo(() =>
+    data().detailMessages.flatMap((message) =>
+      messageFiles(message).map((file) => ({
+        file,
+        href: fileHref(data().mailbox.id, message.id, file.id),
+        when: mailV2ThreadTime(message.internalDate, props.dateConfig),
+      })),
+    ),
+  );
+  const history = createMemo(() => replyHistory(data().detailMessages));
+  const [marked, mark] = createSignal<string>();
+  let highlight: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(highlight));
+  const jump = (message: MailWorkspaceMessage) => {
+    const node = Array.from(entries?.querySelectorAll<HTMLElement>("[data-letter]") ?? []).find(
+      (element) => element.dataset.letter === message.id,
+    );
+    if (!node) return;
+    node.focus({ preventScroll: true });
+    node.scrollIntoView({ block: "center" });
+    clearTimeout(highlight);
+    mark(message.id);
+    highlight = setTimeout(() => mark(undefined), 1800);
   };
+  const showHistory = () => {
+    if (!outline) return;
+    outline.open = !outline.open;
+    if (outline.open) {
+      outline.scrollIntoView({ block: "center" });
+      outline.querySelector("summary")?.focus({ preventScroll: true });
+    }
+  };
+  const selection = createMemo(() => `${data().mailbox.id}:${data().selectedConversationId ?? ""}:${data().selectedMessageId ?? ""}`);
+  createEffect(
+    on(selection, () => {
+      selectFile(null);
+      if (outline) outline.open = false;
+      setEditing(null);
+    }),
+  );
+  // A chat follows its end while the reader is there. A change to a mail frame or the composer
+  // must not pull someone reading an older message back down.
+  createEffect(
+    on([chat, selection], () => {
+      if (!stream || !entries || !chat()) return;
+      const scroller = stream;
+      let pinned = true;
+      const track = () => {
+        pinned = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 4;
+      };
+      const resize = new ResizeObserver(() => {
+        if (pinned) scroller.scrollTop = scroller.scrollHeight;
+      });
+      resize.observe(entries);
+      resize.observe(scroller);
+      scroller.addEventListener("scroll", track);
+      onCleanup(() => {
+        resize.disconnect();
+        scroller.removeEventListener("scroll", track);
+      });
+    }),
+  );
+  const respond = (intent: MailRespondIntent, message?: MailWorkspaceMessage) => {
+    reply()?.respond(intent, message);
+    if (!chat()) requestAnimationFrame(() => replyPlace?.scrollIntoView({ block: "nearest" }));
+  };
+  const answer = (message?: MailWorkspaceMessage) => respond("reply", message);
   hotkeys.create({
     r: {
       label: props.text.reply,
@@ -364,6 +493,7 @@ export default function MailReaderV2(props: {
     comments: () => data().comments,
     cursor: () => data().commentsCursor,
   });
+  const [column, setColumn] = createSignal<number>();
   // One reply per conversation: another conversation, or another mailbox, starts at rest again.
   const reply = createMemo(
     on(
@@ -371,6 +501,8 @@ export default function MailReaderV2(props: {
       () =>
         data().selectedConversationId
           ? createMailV2Reply({
+              chat,
+              width: () => column() ?? Infinity,
               createNote: notes.create,
               summaryWriter: () => {
                 const state = data().conversationSummary;
@@ -382,8 +514,7 @@ export default function MailReaderV2(props: {
                     param: { mailboxId: target.mailboxId, conversationId },
                     json: { expectedSummaryRevision: target.revision, summary: body },
                   });
-                  if (!response.ok)
-                    throw new Error(await readApiError(response, mailConversationUiMessages.resolve([locale()]).t.updateSummaryFailed));
+                  if (!response.ok) throw new Error(await readApiError(response, conversationText().updateSummaryFailed));
                   await menus.summary.saved(target, await response.json());
                 };
               },
@@ -396,8 +527,29 @@ export default function MailReaderV2(props: {
           : null,
     ),
   );
-  // Newest first, each internal note at the time it was written, as v1's reader with the reply on top.
-  const timeline = createMemo(() => buildMailConversationTimeline(data().detailMessages, notes.notes()).reverse());
+  // Change only the order of the existing entries. Frames and interactive details stay mounted.
+  const ordered = createMemo(() => buildMailConversationTimeline(data().detailMessages, notes.notes()));
+  const timeline = createMemo(() => (chat() ? ordered() : ordered().toReversed()));
+  // The chat groups messages and notes by the mailbox reader's local day. Keep
+  // the timeline keyed by entry so changing the view leaves message frames alive.
+  const day = createMemo(
+    () => new Intl.DateTimeFormat(props.dateConfig.locale, { dateStyle: "medium", timeZone: props.dateConfig.timeZone }),
+  );
+  const time = createMemo(
+    () => new Intl.DateTimeFormat(props.dateConfig.locale, { hour: "2-digit", minute: "2-digit", timeZone: props.dateConfig.timeZone }),
+  );
+  const chatDays = createMemo(() => {
+    if (!chat()) return [];
+    const today = day().format(new Date());
+    let last = "";
+    return timeline().map((entry) => {
+      const current = day().format(new Date(entry.occurredAt));
+      if (current === last) return "";
+      last = current;
+      return current === today ? props.text.today : current;
+    });
+  });
+  const mine = (note: ConversationComment) => note.author.kind === "user" && note.author.id === props.session.currentUserId;
   // A note is edited in a dialog over the reader; the save runs after it closes, a failure offers Retry (v1's).
   const [editing, setEditing] = createSignal<ConversationComment | null>(null);
   const [noteDraft, setNoteDraft] = createSignal("");
@@ -412,24 +564,37 @@ export default function MailReaderV2(props: {
     setEditing(null);
     if (body !== (note.body ?? "").trim()) void notes.save(note, body);
   };
-  const noteActions = (note: ConversationComment): { label: string; onClick: () => void }[] | undefined => {
-    const edit = note.canEdit ? [{ label: readerText().editNote, onClick: () => editNote(note) }] : [];
-    const remove = note.canDelete ? [{ label: readerText().deleteNote, onClick: () => notes.remove(note) }] : [];
-    const actions = [...edit, ...remove];
-    return actions.length === 0 ? undefined : actions;
-  };
+  const noteActions = (note: ConversationComment) =>
+    note.canEdit || note.canDelete ? (
+      <>
+        <Show when={note.canEdit}>
+          <Button variant="ghost" icon="pencil" label={props.text.editNoteTitle} onClick={() => editNote(note)} />
+        </Show>
+        <Show when={note.canDelete}>
+          <Button variant="ghost" icon="trash" label={props.text.deleteNote} onClick={() => notes.remove(note)} />
+        </Show>
+      </>
+    ) : undefined;
   const tags = () => data().conversationLocalTags?.tags ?? item()?.localTags ?? [];
   const assignees = () => data().collaborationState?.assignees ?? [];
-  // who else reads along: the server counts this person too, so they leave out themselves, as v1's head does
   const phone = usePhone();
-  const [wideActions, setWideActions] = createSignal(false);
+  // The list and the sidebar are resizable. Give the subject room in the actual reader column.
+  const compact = () => phone() || (column() ?? Infinity) <= 610;
+  const wideActions = () => !phone() && (column() ?? 0) > 760;
   onMount(() => {
-    const wide = window.matchMedia("(min-width: 100rem)");
-    const update = () => setWideActions(wide.matches);
-    update();
-    wide.addEventListener("change", update);
-    onCleanup(() => wide.removeEventListener("change", update));
+    const reader = thread;
+    if (!reader) return;
+    // The limit is a third of the entire pane, including the header. Measuring
+    // the stream here would make the editor resize in response to its own height.
+    const size = new ResizeObserver(([entry]) => {
+      if (!entry?.contentRect.width) return;
+      setColumn(entry.contentRect.width);
+      reader.style.setProperty("--mail-chat-limit", `${Math.floor(entry.contentRect.height / 3)}px`);
+    });
+    size.observe(reader.closest('[data-k2-part="Pane"]') ?? reader);
+    onCleanup(() => size.disconnect());
   });
+  // The server also counts the person using this reader.
   const readers = () =>
     c()
       .presence()
@@ -440,14 +605,14 @@ export default function MailReaderV2(props: {
     dateConfig: props.dateConfig,
     reply: () => {
       const open = reply();
-      return open?.shown() ? { respond: (intent) => open.respond(intent), canReplyAll: open.canReplyAll } : null;
+      return open?.shown() ? { respond: (intent) => respond(intent), canReplyAll: open.canReplyAll } : null;
     },
     // the facts the phone's head drops (Zuständig, Verknüpft) open "…" there, as the deeds they are
-    phoneFacts: () => {
+    compactFacts: () => {
       const first = assignees()[0];
       const linked = menus.linked();
       return [
-        ...(c().assignment() || first
+        ...(phone() && (c().assignment() || first)
           ? [
               {
                 title: props.text.factAssignee,
@@ -498,136 +663,119 @@ export default function MailReaderV2(props: {
     loadSummaryDialog();
     menus.summary.edit();
   };
-  const run = (actionId: "move" | "junk" | "not_spam" | "trash") => {
-    const open = item();
-    const target = open ? c().actionTargetForItem(open, actionId) : null;
-    if (target) void c().runAction(actionId, { targets: [target] });
+  const flag = () => (c().selectedFlagged() ? "unflag" : "flag");
+  const readAction = () => (c().selectedUnread() ? "mark_read" : "mark_unread");
+  const statusLabel = () =>
+    workStatus() === "done" ? props.text.done_ : workStatus() === "waiting" ? c().sidebarText().waitingForReply : props.text.openView;
+  const toggleDone = () => c().setOpenConversationCompletion(workStatus() === "done" ? "open" : "done");
+  const statusFace = () => (
+    <Inline>
+      <Dot status={workStatus() === "done" ? "ok" : workStatus() === "waiting" ? "warn" : "open"} />
+      <Text>{statusLabel()}</Text>
+    </Inline>
+  );
+  const tagHref = (id: string) => {
+    const search = mailTagSearch(id);
+    return search.ok ? buildMailSearchHref(mailRouteUrl(c().requestPath()), { search: search.value }) : undefined;
   };
-  // what the head's line says: how many messages, with whom, since when (the mockup's .ometa)
-  const meta = () => {
-    const messages = data().detailMessages;
-    const first = messages[0];
-    const other = messages.find((message) => !isOutgoingMessage(message, data().identities))?.from[0];
-    return [
-      props.text.messages({ count: item()?.messageCount ?? messages.length }),
-      ...(other ? [other.name || other.address] : []),
-      ...(first ? [props.text.since({ value: mailV2MessageTime(first.sentAt ?? first.internalDate, props.dateConfig) })] : []),
-    ].join(" · ");
-  };
-  // the head's facts, as the mockup's: where it stands, who has it, what is linked, its tags, who reads along
-  const facts = (): RecordFact[] => {
-    const status = workStatus();
-    const linked = menus.linked();
-    const open = item();
-    return [
-      {
-        label: props.text.factState,
-        status: status === "done" ? "ok" : status === "waiting" ? "warn" : undefined,
-        value: status === "done" ? props.text.done_ : status === "waiting" ? c().sidebarText().waitingForReply : props.text.openView,
-      },
-      ...(c().assignment() || assignees().length > 0
-        ? [
-            {
-              label: props.text.factAssignee,
-              // on the phone it waits in "…"; the head there holds where it stands and its tags
-              wideOnly: true,
-              value: (
-                <Show
-                  when={assignees()[0]}
-                  fallback={
-                    <Button variant="text" icon="user-plus" onClick={() => void c().assignOpenConversation()}>
-                      {props.text.assign}
-                    </Button>
-                  }
-                >
-                  {(first) => (
-                    <Button
-                      variant="text"
-                      avatar={<Avatar name={first().displayName} decorative />}
-                      disabled={!c().assignment()}
-                      onClick={() => void c().assignOpenConversation()}
-                    >
-                      {assignees().length > 1 ? `${first().displayName} +${assignees().length - 1}` : first().displayName}
-                    </Button>
-                  )}
-                </Show>
-              ),
-            },
-          ]
-        : []),
-      ...(linked.length > 0
-        ? [
-            {
-              label: props.text.factLinked,
-              wideOnly: true,
-              value: (
-                // what other apps linked to the conversation: one item opens directly, several in a menu (v1's chip)
-                <Show
-                  when={linked.length === 1 ? linked[0] : null}
-                  fallback={
-                    <Menu
-                      variant="text"
-                      icon="link"
-                      items={linked.map((entry) => ({ label: entry.title, icon: entry.icon.replace(/^ti\s+ti-/, ""), href: entry.href }))}
-                    >
-                      {readerText().linkedCount({ count: linked.length })}
-                    </Menu>
-                  }
-                >
-                  {(only) => (
-                    <Button variant="text" icon={only().icon.replace(/^ti\s+ti-/, "")} href={only().href}>
-                      {only().title}
-                    </Button>
-                  )}
-                </Show>
-              ),
-            },
-          ]
-        : []),
-      ...(tags().length > 0 || (c().canWrite() && open)
-        ? [
-            {
-              label: props.text.factTags,
-              value: (
-                <>
-                  <For each={tags()}>
-                    {(tag) => (
-                      <Chip tag color={tag.color}>
-                        {tag.name}
-                      </Chip>
-                    )}
-                  </For>
-                  <Show when={c().canWrite() && open}>
-                    {(row) => (
-                      <Button variant="ghost" icon="plus" label={props.text.tag} onClick={() => void c().manageConversationTags(row())} />
-                    )}
-                  </Show>
-                </>
-              ),
-            },
-          ]
-        : []),
-    ];
-  };
-
+  const branchName = (message: MailWorkspaceMessage) =>
+    message.writer?.mine
+      ? mailMessageMessages.resolve([locale()]).t.you
+      : message.writer?.name || message.from[0]?.name || message.from[0]?.address || c().t().noSubject;
   return (
     <Pane
       detail
-      // the conversation's tall head scrolls away with the thread and leaves its line: the name, the facts that fit
-      // beside it, the same deeds (cloud-dev/mail-composer-v4 v2)
+      // Only the classic view scrolls the pane. In chat the messages have their own scroller.
       headScrolls
       label={props.text.messageText}
       back={{ label: data().listTitle, href: listHref(), onNavigate: (nav) => c().closeConversation(nav) }}
       head={
         <RecordHead
           name={data().selectedSubject || c().t().noSubject}
-          meta={meta()}
-          facts={facts()}
-          actions={
-            <>
-              {/* who else reads along stands first in the deeds' row, not as a fact of its own (cloud-dev/mail-v3-study v3,
-                  V4): it comes and goes live, at the row's start, so the deeds keep their place and the head its height.
-                  The phone's head keeps only Erledigt and "…". */}
+          compact
+          clampName
+          deeds={
+            <Inline flow="facts">
+              <For each={tags()}>
+                {(tag) => (
+                  <MailTag
+                    tag={tag}
+                    href={tagHref(tag.id)}
+                    remove={
+                      c().canWrite() && item() && !c().structurePending()
+                        ? () => {
+                            const row = item();
+                            if (row) void c().manageConversationTags(row, tag.id);
+                          }
+                        : undefined
+                    }
+                  />
+                )}
+              </For>
+              <Show when={c().canWrite() && item()}>
+                {(row) => (
+                  <Button
+                    variant="text"
+                    icon="plus"
+                    label={props.text.tag}
+                    disabled={c().structurePending()}
+                    onClick={() => void c().manageConversationTags(row())}
+                  >
+                    {props.text.tag}
+                  </Button>
+                )}
+              </Show>
+              <Show when={workStatus()}>
+                <Show when={c().canWrite()} fallback={statusFace()}>
+                  <Menu
+                    variant="text"
+                    name={props.text.factState}
+                    disabled={c().completion.loading()}
+                    items={[
+                      {
+                        label: workStatus() === "done" ? props.text.reopen : props.text.done_,
+                        icon: workStatus() === "done" ? "arrow-back-up" : "check",
+                        onClick: toggleDone,
+                      },
+                    ]}
+                  >
+                    {statusFace()}
+                  </Menu>
+                </Show>
+              </Show>
+              <Show when={!phone() && (c().assignment() || assignees().length)}>
+                <Button
+                  variant="text"
+                  icon={!assignees().length ? "user-plus" : undefined}
+                  avatar={assignees()[0] ? <Avatar name={assignees()[0]!.displayName} soft decorative /> : undefined}
+                  disabled={!c().assignment()}
+                  onClick={() => void c().assignOpenConversation()}
+                >
+                  {(assignees()[0]?.displayName ?? props.text.assign) + (assignees().length > 1 ? ` +${assignees().length - 1}` : "")}
+                </Button>
+              </Show>
+              <Show when={!compact() && menus.linked().length}>
+                <Show
+                  when={menus.linked().length === 1 ? menus.linked()[0] : null}
+                  fallback={
+                    <Menu
+                      variant="text"
+                      icon="link"
+                      items={menus
+                        .linked()
+                        .map((entry) => ({ label: entry.title, icon: entry.icon.replace(/^ti\s+ti-/, ""), href: entry.href }))}
+                    >
+                      {readerText().linkedCount({ count: menus.linked().length })}
+                    </Menu>
+                  }
+                >
+                  {(link) => (
+                    <Button variant="text" icon={link().icon.replace(/^ti\s+ti-/, "")} href={link().href}>
+                      {link().title}
+                    </Button>
+                  )}
+                </Show>
+              </Show>
               <Show when={c().sharedMailbox() && !phone() && readers().length > 0}>
                 <Avatar.Stack
                   people={readers().map((reader) => ({ name: reader.displayName }))}
@@ -639,42 +787,89 @@ export default function MailReaderV2(props: {
                   })}
                 />
               </Show>
-              <Show when={c().canWrite() && workStatus()}>
-                <Button
-                  label={workStatus() === "done" ? props.text.reopen : props.text.done_}
-                  icon={workStatus() === "done" ? "arrow-back-up" : "check"}
-                  onClick={() => c().setOpenConversationCompletion(workStatus() === "done" ? "open" : "done")}
-                  disabled={c().completion.loading()}
-                >
-                  {phone() ? undefined : workStatus() === "done" ? props.text.reopen : props.text.done_}
-                </Button>
-              </Show>
+            </Inline>
+          }
+          actions={
+            <>
               <Show when={c().canWrite() && wideActions()}>
                 <Button
                   variant="ghost"
-                  icon="folder-share"
-                  label={mailActionLabel(c().conversationText(), "move")}
-                  onClick={() => run("move")}
+                  icon={getMailAction(flag()).icon.replace(/^ti ti-/, "")}
+                  label={mailActionLabel(c().conversationText(), flag())}
+                  disabled={c().structureMutationLoading()}
+                  onClick={() => void c().runAction(flag())}
                   wideOnly
                 />
                 <Button
                   variant="ghost"
-                  icon="alert-octagon"
-                  label={mailActionLabel(c().conversationText(), c().selectedInJunk() ? "not_spam" : "junk")}
-                  onClick={() => run(c().selectedInJunk() ? "not_spam" : "junk")}
+                  icon={getMailAction(readAction()).icon.replace(/^ti ti-/, "")}
+                  label={mailActionLabel(c().conversationText(), readAction())}
+                  disabled={c().structureMutationLoading()}
+                  onClick={() => void c().runAction(readAction())}
                   wideOnly
                 />
+                <Show when={(column() ?? 0) > 860}>
+                  <Button
+                    variant="ghost"
+                    icon="folder-share"
+                    label={mailActionLabel(c().conversationText(), "move")}
+                    disabled={c().structureMutationLoading()}
+                    onClick={() => void c().runAction("move")}
+                    wideOnly
+                  />
+                </Show>
               </Show>
-              <Menu
-                icon={menus.reminder() ? "alarm" : "bell"}
-                variant={menus.reminder() ? "secondary" : "ghost"}
-                label={menus.reminder() ? props.text.changeReminder : props.text.remindMe}
-                name={props.text.changeReminder}
-                items={menus.later()}
-              >
-                {menus.reminder() && !phone() ? mailV2MessageTime(menus.reminder()!, props.dateConfig) : undefined}
-              </Menu>
-              <Menu items={menus.more()} columns={3} />
+              <Button
+                variant={chat() ? "secondary" : "ghost"}
+                icon={chat() ? "layout-list" : "messages"}
+                label={chat() ? props.text.classicView : props.text.chatView}
+                onClick={() => setChat((value) => !value)}
+              />
+              <Show when={data().detailMessages.length > 1}>
+                <Button variant="ghost" icon="git-fork" label={props.text.history} onClick={showHistory} />
+              </Show>
+              <Show when={c().canWrite() && workStatus()}>
+                <Button
+                  variant={compact() ? "ghost" : "secondary"}
+                  label={workStatus() === "done" ? props.text.reopen : props.text.done_}
+                  icon={workStatus() === "done" ? "arrow-back-up" : "check"}
+                  onClick={toggleDone}
+                  disabled={c().completion.loading()}
+                >
+                  {compact() ? undefined : workStatus() === "done" ? props.text.reopen : props.text.done_}
+                </Button>
+              </Show>
+              <Show when={!compact()}>
+                <Menu
+                  icon={menus.reminder() ? "alarm" : "bell"}
+                  variant={menus.reminder() ? "secondary" : "ghost"}
+                  label={menus.reminder() ? props.text.changeReminder : props.text.remindMe}
+                  name={props.text.changeReminder}
+                  items={menus.later()}
+                >
+                  {menus.reminder() ? mailV2ThreadTime(menus.reminder()!, props.dateConfig) : undefined}
+                </Menu>
+              </Show>
+              <Show when={files().length}>
+                <Menu
+                  icon={phone() ? undefined : "paperclip"}
+                  variant="ghost"
+                  name={props.text.attachments}
+                  label={`${props.text.attachments} (${files().length})`}
+                  items={files().map(({ file, href, when }) => ({
+                    icon: mailV2FileIcon(file.contentType, file.filename ?? ""),
+                    label: file.filename || props.text.attachments,
+                    meta: `${when} · ${mailV2FileSize(file.sizeBytes, locale())}`,
+                    onClick: () => selectFile(href),
+                  }))}
+                >
+                  <Show when={phone()}>
+                    <Icon name="paperclip" />{" "}
+                  </Show>
+                  {files().length}
+                </Menu>
+              </Show>
+              <Menu items={menus.more(compact())} />
               <Button
                 variant="ghost"
                 icon="x"
@@ -689,126 +884,216 @@ export default function MailReaderV2(props: {
       }
     >
       {/* the thread as the mockup draws it: the reply, the summary, then messages and notes, newest first */}
-      <Canvas label={props.text.messageText} sticky>
-        <div class="mail-rp thread">
+      <Canvas appAccent label={props.text.messageText} sticky={!chat()} height={chat() ? "fill" : undefined}>
+        <div ref={thread} class="mail-rp thread" data-port="mail-thread" data-chat={chat() ? "" : undefined}>
+          <Show when={reply()?.shown() && reply()?.senderMissing()}>
+            <div class="mail-sender-notice">{reply()?.senderNotice()}</div>
+          </Show>
           <Show when={data().detailError}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
           <Show when={reply()?.shown() ? reply() : null}>
-            {(open) => (
-              <div ref={replyPlace} class="reply" role="group" aria-label={open().label()}>
-                <div class="open">{open().box()}</div>
-              </div>
-            )}
+            {(open) => {
+              const start = () => (
+                <div class="mail-start">
+                  <Button variant="primary" icon="arrow-back-up" onClick={() => answer()}>
+                    {props.text.reply}
+                  </Button>
+                  <Button variant="ghost" icon="arrow-forward-up" label={props.text.forward} onClick={() => respond("forward")}>
+                    {phone() ? undefined : props.text.forward}
+                  </Button>
+                  <Button variant="ghost" icon="note" label={open().noteLabel()} onClick={() => open().respond("note")}>
+                    {phone() ? undefined : open().noteLabel()}
+                  </Button>
+                  <Button variant="ghost" icon="arrows-diagonal" label={props.text.openWindow} onClick={() => open().inWindow()} />
+                </div>
+              );
+              return (
+                <div ref={replyPlace} class="reply" role="group" aria-label={open().label()}>
+                  <Show when={!chat() && !open().expanded()}>{start()}</Show>
+                  <div class="open" hidden={!open().expanded() && !chat()}>
+                    {open().box(start)}
+                  </div>
+                </div>
+              );
+            }}
           </Show>
-          {/* the summary in v1's states: its text, being written, failed or limited, with v1's deeds */}
-          <Show when={showsConversationSummary(data().conversationSummary) ? data().conversationSummary : null}>
-            {(summary) => (
-              <MailSummaryV2
-                state={summary()}
-                title={props.text.shortly}
-                stamp={summary().generatedAt ? mailV2MessageTime(summary().generatedAt!, props.dateConfig) : undefined}
-                generating={menus.summaryGenerate.generating()}
-                onGenerate={menus.summaryGenerate.generate}
-                onRemind={c().canWrite() ? menus.remind : undefined}
-                tools={(items) => (
-                  <>
-                    <Show when={c().canWrite()}>
-                      <Button variant="ghost" icon="pencil" label={props.text.edit} onClick={editSummary} />
-                      <Button variant="ghost" icon="trash" label={readerText().delete} onClick={menus.summary.remove} />
-                    </Show>
-                    <Show when={items().length}>
-                      <Menu items={items()} />
-                    </Show>
-                  </>
-                )}
-              >
-                <Prose compact markdown={summary().summary ?? ""} />
-              </MailSummaryV2>
-            )}
-          </Show>
-          <For each={timeline()}>
-            {(entry) =>
-              entry.kind === "message" ? (
-                <MessageV2
-                  message={entry.message}
-                  mailboxId={data().mailbox.id}
-                  identities={data().identities}
-                  controller={c()}
-                  dateConfig={props.dateConfig}
-                  text={props.text}
-                  onReply={c().canWrite() ? () => answer(entry.message) : undefined}
-                  onRespond={reply()?.shown() ? (intent, message) => reply()?.respond(intent, message) : undefined}
-                  onDerive={c().canWrite() && !c().assignedOnly() ? derive.derive : undefined}
-                  onOpenDraft={reply()?.shown() ? (draftId) => reply()?.openDraft(draftId) : undefined}
-                />
-              ) : (
-                <Show
-                  when={!entry.note.deletedAt && entry.note.body !== null}
-                  fallback={
-                    <ReaderNote
-                      gone
-                      title={`${readerText().noteDeletedBy({ name: entry.note.author.displayName })} · ${mailV2MessageTime(entry.note.deletedAt ?? entry.note.createdAt, props.dateConfig)}`}
-                    />
-                  }
-                >
-                  <Show
-                    when={entry.note.summary}
-                    fallback={
-                      <ReaderNote
-                        title={`${props.text.noteBy({ name: entry.note.author.displayName })} · ${mailV2MessageTime(entry.note.createdAt, props.dateConfig)}`}
-                        deeds={noteActions(entry.note)}
-                      >
-                        <Prose compact markdown={entry.note.body ?? ""} />
-                      </ReaderNote>
+          <div class="mail-stream" ref={stream}>
+            <div class="mail-entries" ref={entries}>
+              <Show when={showsConversationSummary(data().conversationSummary) ? data().conversationSummary : null}>
+                {(summary) => (
+                  <MailSummaryV2
+                    state={summary()}
+                    title={props.text.shortly}
+                    stamp={summary().generatedAt ? mailV2ThreadTime(summary().generatedAt!, props.dateConfig) : undefined}
+                    tools={
+                      <Show when={c().canWrite()}>
+                        <Button variant="ghost" icon="pencil" label={conversationText().editSummary} onClick={editSummary} />
+                        <Button variant="ghost" icon="trash" label={conversationText().removeSummary} onClick={menus.summary.remove} />
+                      </Show>
                     }
                   >
-                    {(summary) => (
-                      <div class="brief" role="note" aria-label={props.text.shortly}>
-                        <div class="bh">
-                          <b>
-                            <i class="ti ti-sparkles" aria-hidden="true" />
-                          </b>
-                          <span class="bm">
-                            {[
-                              entry.note.author.displayName,
-                              summary().generatedAt ? mailV2MessageTime(summary().generatedAt!, props.dateConfig) : null,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </span>
-                          <Show when={c().canWrite() && data().conversationSummary}>
-                            <span class="more">
-                              <Button
-                                variant="ghost"
-                                icon="pencil"
-                                label={mailConversationUiMessages.resolve([locale()]).t.reviseSummary}
-                                onClick={() => menus.summary.revise(entry.note.body ?? "")}
-                              />
-                            </span>
-                          </Show>
-                        </div>
-                        <Prose compact markdown={entry.note.body ?? ""} />
-                      </div>
+                    <Prose compact markdown={summary().summary ?? ""} />
+                  </MailSummaryV2>
+                )}
+              </Show>
+              <Show when={data().detailMessages.length > 1}>
+                <details class="mail-history" ref={outline}>
+                  <summary>
+                    <i class="ti ti-git-fork" aria-hidden="true" />
+                    {props.text.history}
+                    <span>
+                      {props.text.emails({ count: data().detailMessages.length })}
+                      {history().branches ? ` · ${props.text.branches({ count: history().branches })}` : ""}
+                    </span>
+                    <i class="ti ti-chevron-down" aria-hidden="true" />
+                  </summary>
+                  <For each={history().rows}>
+                    {(row) => (
+                      <button type="button" onClick={() => jump(row.message)} style={{ "--mail-level": Math.min(row.depth, 5) }}>
+                        <i class={row.depth ? "ti ti-corner-down-right" : "ti ti-mail"} aria-hidden="true" />
+                        <strong>{branchName(row.message)}</strong>
+                        <span>{row.message.preview || row.message.subject}</span>
+                        <time>{mailV2ThreadTime(row.message.internalDate, props.dateConfig)}</time>
+                      </button>
                     )}
-                  </Show>
-                </Show>
-              )
-            }
-          </For>
-          {/* earlier notes come on request, after the oldest message (the timeline is newest first) */}
-          <Show when={notes.earlierError()}>
-            {(error) => (
-              <Notice tone="bad" actions={[{ label: props.text.retry, onClick: () => void notes.loadEarlier() }]}>
-                {error()}
-              </Notice>
-            )}
-          </Show>
-          <Show when={notes.hasEarlier() && !notes.earlierError()}>
-            <button type="button" class="earlier" disabled={notes.loadingEarlier()} onClick={() => void notes.loadEarlier()}>
-              {readerText().earlierNotes}
-            </button>
-          </Show>
+                  </For>
+                </details>
+              </Show>
+              <div class="mail-letters">
+                <For each={timeline()}>
+                  {(entry, index) => (
+                    <>
+                      <Show when={chatDays()[index()]}>{(date) => <div class="mail-day">{date()}</div>}</Show>
+                      {entry.kind === "message" ? (
+                        <MessageV2
+                          message={entry.message}
+                          chat={chat()}
+                          chatTime={time().format(new Date(entry.occurredAt))}
+                          marked={marked() === entry.message.id}
+                          source={!chat() || history().indirect.has(entry.message.id) ? history().parent.get(entry.message.id) : undefined}
+                          original={history().original.get(entry.message.id)}
+                          jump={jump}
+                          openFile={selectFile}
+                          mailboxId={data().mailbox.id}
+                          identities={data().identities}
+                          controller={c()}
+                          dateConfig={props.dateConfig}
+                          text={props.text}
+                          onReply={c().canWrite() ? () => answer(entry.message) : undefined}
+                          onRespond={reply()?.shown() ? (intent, message) => respond(intent, message) : undefined}
+                          onDerive={c().canWrite() && !c().assignedOnly() ? derive.derive : undefined}
+                          onOpenDraft={reply()?.shown() ? (draftId) => reply()?.openDraft(draftId) : undefined}
+                        />
+                      ) : (
+                        <Show
+                          when={!entry.note.deletedAt && entry.note.body !== null}
+                          fallback={
+                            <ReaderNote
+                              gone
+                              title={`${readerText().noteDeletedBy({ name: entry.note.author.displayName })} · ${mailV2ThreadTime(entry.note.deletedAt ?? entry.note.createdAt, props.dateConfig)}`}
+                            />
+                          }
+                        >
+                          <Show
+                            when={entry.note.summary}
+                            fallback={
+                              <Show
+                                when={chat()}
+                                fallback={
+                                  <div class="note" role="note" data-mine={mine(entry.note) ? "" : undefined}>
+                                    <details open>
+                                      <summary class="bh">
+                                        <b>
+                                          <Icon name="note" />
+                                          {props.text.noteTitle}
+                                        </b>
+                                        <span class="bm">{mailV2MessageTime(entry.note.createdAt, props.dateConfig)}</span>
+                                        <Icon name="chevron-up" />
+                                      </summary>
+                                      <div class="bt">
+                                        <Prose compact markdown={entry.note.body ?? ""} />
+                                      </div>
+                                      <div class="by">
+                                        <span>{entry.note.author.displayName}</span>
+                                        <span class="more">{noteActions(entry.note)}</span>
+                                      </div>
+                                    </details>
+                                  </div>
+                                }
+                              >
+                                <ReaderNote
+                                  title={props.text.noteTitle}
+                                  mine={mine(entry.note)}
+                                  by={mine(entry.note) ? mailMessageMessages.resolve([locale()]).t.you : entry.note.author.displayName}
+                                  time={time().format(new Date(entry.occurredAt))}
+                                  face={!mine(entry.note) ? <Avatar name={entry.note.author.displayName} soft decorative /> : undefined}
+                                  actions={noteActions(entry.note)}
+                                >
+                                  <Prose compact markdown={entry.note.body ?? ""} />
+                                </ReaderNote>
+                              </Show>
+                            }
+                          >
+                            {(summary) => (
+                              <div class="brief" role="note" aria-label={props.text.shortly}>
+                                <div class="bh">
+                                  <b>
+                                    <i class="ti ti-notes" aria-hidden="true" />
+                                  </b>
+                                  <span class="bm">
+                                    {[
+                                      entry.note.author.displayName,
+                                      summary().generatedAt ? mailV2ThreadTime(summary().generatedAt!, props.dateConfig) : null,
+                                    ]
+                                      .filter(Boolean)
+                                      .join(" · ")}
+                                  </span>
+                                  <Show when={c().canWrite() && data().conversationSummary}>
+                                    <span class="more">
+                                      <Button
+                                        variant="ghost"
+                                        icon="pencil"
+                                        label={conversationText().reviseSummary}
+                                        onClick={() => menus.summary.revise(entry.note.body ?? "")}
+                                      />
+                                    </span>
+                                  </Show>
+                                </div>
+                                <div class="bt">
+                                  <Prose compact markdown={entry.note.body ?? ""} />
+                                </div>
+                              </div>
+                            )}
+                          </Show>
+                        </Show>
+                      )}
+                    </>
+                  )}
+                </For>
+              </div>
+              {/* earlier notes come on request, after the oldest message (the timeline is newest first) */}
+              <Show when={notes.earlierError()}>
+                {(error) => (
+                  <Notice tone="bad" actions={[{ label: props.text.retry, onClick: () => void notes.loadEarlier() }]}>
+                    {error()}
+                  </Notice>
+                )}
+              </Show>
+              <Show when={notes.hasEarlier() && !notes.earlierError()}>
+                <button type="button" class="earlier" disabled={notes.loadingEarlier()} onClick={() => void notes.loadEarlier()}>
+                  {readerText().earlierNotes}
+                </button>
+              </Show>
+            </div>
+          </div>
         </div>
       </Canvas>
+      <Show when={selectedFile()}>
+        {(href) => (
+          <Suspense fallback={<Loading rows={2} />}>
+            <MailThreadFiles files={files()} selected={href()} select={selectFile} />
+          </Suspense>
+        )}
+      </Show>
       <Dialog
         title={props.text.editNoteTitle}
         open={editing() !== null}

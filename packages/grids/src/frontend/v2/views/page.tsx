@@ -9,6 +9,7 @@ import type { BaseCaller } from "../../../v2/access";
 import { baseCaller } from "../../../v2/access";
 import { getBase, openEngine, type V2Base } from "../../../v2/bases";
 import { people } from "../../../v2/people";
+import { gridsPageContext, tableIdentity } from "../../../v2/resource-context";
 import { readTableViews } from "../../../v2/views";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
@@ -94,9 +95,14 @@ export async function resolveView<E extends AuthContext>(c: Context<E>): Promise
   const kind = wanted === "calendar" && !display.calendar.start ? "table" : wanted;
   const writable = hasPermission(base.data.permission, "write");
   const shown = viewTable(table, engine.data.schema.tables, engine.data.schema.version, writable);
-  // no full-text search: a view's pages show no search field, so `q` filters nothing out of sight; tiles group only by a
-  // choice (a board's columns), a calendar not at all
-  const list = tableQuery(baseId, shown, locale, {}, { search: false, groups: kind === "tiles" ? "choices" : kind !== "calendar" });
+  // Only the table shows a search field. Tiles group by choices, calendars keep their date order.
+  const list = tableQuery(
+    baseId,
+    shown,
+    locale,
+    {},
+    { search: kind === "table", groups: kind === "tiles" ? "choices" : kind !== "calendar" },
+  );
   const viewQuery = view?.config.query ?? "";
   // An address that holds the state (`stand=eigen`, or filters of its own) shows it, also emptied; one that names only
   // the view opens the view's query, and the page then writes that query into the address (ViewScreen). The state keeps
@@ -215,7 +221,14 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
       year: new Date().getFullYear(),
     });
     return () => (
-      <Layout c={c} fullWidth ui="v2" headTitle="page" title={opened.table.label}>
+      <Layout
+        context={gridsPageContext(opened.base.id, tableIdentity(opened.base, opened.table.name))}
+        c={c}
+        fullWidth
+        ui="v2"
+        headTitle="page"
+        title={opened.table.label}
+      >
         <ViewScreen
           {...common}
           views={summaries({ total: page.total, open: page.matching })}
@@ -240,7 +253,14 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
       ...(last && page.rows.length === TILE_PAGE ? { next: cursorOf(query, last) } : {}),
     };
     return () => (
-      <Layout c={c} fullWidth ui="v2" headTitle="page" title={opened.table.label}>
+      <Layout
+        context={gridsPageContext(opened.base.id, tableIdentity(opened.base, opened.table.name))}
+        c={c}
+        fullWidth
+        ui="v2"
+        headTitle="page"
+        title={opened.table.label}
+      >
         <ViewScreen {...common} views={summaries({ total: page.total, open: page.matching })} kind="tiles" tiles={tiles} />
       </Layout>
     );
@@ -264,7 +284,14 @@ export async function viewScreen<E extends AuthContext>(c: Context<E>, opened: O
   const last = page.rows.at(-1);
   const more = last && page.matching > page.rows.length ? { matching: page.matching, next: cursorOf(weekQuery, last) } : undefined;
   return () => (
-    <Layout c={c} fullWidth ui="v2" headTitle="page" title={opened.table.label}>
+    <Layout
+      context={gridsPageContext(opened.base.id, tableIdentity(opened.base, opened.table.name))}
+      c={c}
+      fullWidth
+      ui="v2"
+      headTitle="page"
+      title={opened.table.label}
+    >
       <ViewScreen
         {...common}
         views={summaries({ total: page.total })}

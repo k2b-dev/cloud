@@ -177,7 +177,7 @@ test("a running chat cannot be marked done, a pinned one is not offered it, and 
     conversation("pinned", { pinnedAt: now }),
     conversation("done02", { isDone: true }),
   ]);
-  expect(h.entry("runs01", "Vor dem Abschließen die Antwort stoppen")?.disabled).toBe(true);
+  expect(h.entry("runs01", "Chat als fertig markieren")?.disabled).toBe(true);
   expect(h.entry("pinned", "Chat als fertig markieren")).toBeUndefined();
   expect(h.entry("done02", "Chat wieder öffnen")).toBeDefined();
 });

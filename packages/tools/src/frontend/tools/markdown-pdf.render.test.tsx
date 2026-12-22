@@ -48,8 +48,8 @@ describe("Markdown to PDF tool", () => {
 
     expect(error).toContain("PDF generation failed");
     expect(error).toContain("PDF rendering is not configured.");
-    expect(ready).toContain('title="Generated PDF preview"');
-    expect(ready).toContain('src="https://example.test/preview.pdf"');
+    expect(ready).toContain('role="group" aria-label="Generated PDF preview"');
+    expect(ready).not.toContain("<iframe");
     expect(ready).toContain("Open");
     expect(ready).toContain("Download");
     expect(ready).toContain("PDF generated");

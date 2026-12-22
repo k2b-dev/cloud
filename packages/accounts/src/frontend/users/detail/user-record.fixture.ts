@@ -113,11 +113,17 @@ const sample = (): Full => {
     status: "active",
     lastSignIn: "20.11.2026, 08:00",
     activity: [
-      { actor: "Ada Admin", action: "hat das Konto bearbeitet", when: "Heute, 09:42" },
-      { actor: "Jana Berger", action: "hat ein Mitglied hinzugefügt", when: "Gestern, 16:40" },
-      { actor: "Ada Admin", action: "hat ein Anmeldetoken erstellt", when: "18. Nov. 2026, 11:05" },
-      { actor: "Milan Horvat", action: "hat ein Gerät gekoppelt", when: "12. Sept. 2026, 10:00" },
-      { actor: "Ada Admin", action: "hat das Konto erstellt", when: "1. Sept. 2026, 08:30" },
+      { id: "5", at: "2026-11-20T08:42:00.000Z", actor: "Ada Admin", action: "hat das Konto bearbeitet", when: "Heute, 09:42" },
+      { id: "4", at: "2026-11-19T15:40:00.000Z", actor: "Jana Berger", action: "hat ein Mitglied hinzugefügt", when: "Gestern, 16:40" },
+      {
+        id: "3",
+        at: "2026-11-18T10:05:00.000Z",
+        actor: "Ada Admin",
+        action: "hat ein Anmeldetoken erstellt",
+        when: "18. Nov. 2026, 11:05",
+      },
+      { id: "2", at: "2026-09-12T08:00:00.000Z", actor: "Milan Horvat", action: "hat ein Gerät gekoppelt", when: "12. Sept. 2026, 10:00" },
+      { id: "1", at: "2026-09-01T06:30:00.000Z", actor: "Ada Admin", action: "hat das Konto erstellt", when: "1. Sept. 2026, 08:30" },
     ],
     expires: "31.03.2027",
     facts: [

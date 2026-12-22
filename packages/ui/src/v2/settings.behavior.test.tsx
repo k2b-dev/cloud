@@ -88,3 +88,33 @@ test("a failed permission check blocks the whole save and exposes the conflict",
     dispose();
   });
 });
+
+test("a category removed during verification cannot save through an identical replacement", async () => {
+  await createRoot(async (dispose) => {
+    const settings = createSettings();
+    const writes: string[] = [];
+    const mount = (name: string) =>
+      createRoot((unmount) => {
+        settings.add({
+          changes: () => ["Access changed"],
+          verify: async () => {},
+          discard: () => {},
+          save: async () => {
+            writes.push(name);
+          },
+        });
+        return unmount;
+      });
+    const remove = mount("original");
+    const pending = settings.save();
+    expect(settings.busy()).toBe(true);
+    remove();
+    const removeReplacement = mount("replacement");
+    expect(await pending).toBe(false);
+    expect(writes).toEqual([]);
+    expect(settings.changes()).toEqual(["Access changed"]);
+    removeReplacement();
+    expect(settings.dirty()).toBe(false);
+    dispose();
+  });
+});

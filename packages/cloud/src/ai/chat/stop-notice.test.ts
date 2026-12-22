@@ -10,6 +10,7 @@ const reasons = {
   aborted: true,
   interrupted: true,
   error: true,
+  blocked: true,
 } satisfies Record<AssistantStopReason, boolean>;
 
 test("silent truncation: every non-normal terminal finish reason surfaces on the persisted message", () => {

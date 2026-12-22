@@ -54,7 +54,7 @@ const wideTableDoc = (() => {
 const toolbarButton = (page: Page, name: string) => page.locator(".notebooks-editor-toolbar").getByRole("button", { name, exact: true });
 // Rarer marks stand in the pill's "⋮" (cloud-dev/notebooks-editor-pill v1).
 const moreAction = async (page: Page, name: string) => {
-  await toolbarButton(page, "More").click();
+  await toolbarButton(page, "Insert").click();
   await page.getByRole("menuitem", { name: new RegExp(`^${name}`) }).click();
 };
 const text = (page: Page) => page.evaluate(() => window.noteHarness.text());
@@ -93,6 +93,165 @@ const checkAlignmentGlyphs = async (page: Page) => {
 };
 
 describe("Notebook on the shared text editor", () => {
+  const tagDoc = [
+    "Intro",
+    "",
+    "#alone",
+    "",
+    "#blue #green text #blue #orange",
+    "",
+    "| Product | Tags |",
+    "| --- | --- |",
+    "| Oak | `code #blue` #blue #green |",
+    "",
+    ":::info Workshop",
+    "Keep **this** #blue #green",
+    "And #alone",
+    ":::",
+    "",
+    "End `code #blue #green`",
+    "",
+    "```",
+    "#blue #green",
+    "```",
+  ].join("\n");
+
+  test("tag actions distinguish groups, single tags, code, cells and notices", async () => {
+    const { page, close } = await open({ doc: tagDoc });
+    try {
+      expect(await page.locator(".cm-tag-pill").count()).toBe(10);
+      expect(await page.locator(".cm-tag-add").count()).toBe(4);
+      expect(await page.locator(".cm-tag-remove").count()).toBe(10);
+      expect(await page.locator(".cm-tag-pill").first().getAttribute("href")).toBe("/app/notebooks/Book01/tags/alone");
+      const style = await page
+        .locator(".cm-tag-pill")
+        .first()
+        .evaluate((el) => ({
+          height: el.getBoundingClientRect().height,
+          font: getComputedStyle(el).fontSize,
+          fill: getComputedStyle(el).backgroundColor,
+        }));
+      expect(style.height).toBe(20);
+      expect(style.font).toBe("12px");
+      expect(style.fill).not.toBe("rgba(0, 0, 0, 0)");
+      await page.evaluate(() => window.noteHarness.setReadOnly(true));
+      await page.waitForFunction(() => document.querySelector(".k2b-ste-table")?.getAttribute("data-readonly") === "1");
+      expect(await page.locator(".cm-tag-remove:visible, .cm-tag-add:visible").count()).toBe(0);
+      expect(await page.locator(".cm-tag-pill").count()).toBe(10);
+      await page.evaluate(() => window.noteHarness.setRich(false));
+      await page.locator(".cm-tag-pill").first().waitFor({ state: "detached" });
+      expect(await text(page)).toBe(tagDoc);
+    } finally {
+      await close();
+    }
+  });
+
+  test("tag actions on touch pick an existing tag, never apply a stale choice and honor lost write access", async () => {
+    const doc = "Start\n\n#green #blue\n\nEnd";
+    const { page, close } = await open({ doc, device: { ...phone, viewport: { width: 390, height: 844 }, colorScheme: "dark" } });
+    try {
+      page.setDefaultTimeout(4000);
+      await page.route("**/api/notebooks/*/tags*", (route) => route.fulfill({ json: [{ tag: "oak", count: 1 }] }));
+      const plus = page.locator(".cm-tag-add");
+      const field = page.getByRole("textbox", { name: "Find or create a tag" });
+      await plus.tap();
+      await field.fill("#green");
+      expect(await page.getByRole("status").filter({ hasText: "Already in this group." }).count()).toBe(1);
+      await field.fill("");
+      await page.getByRole("list", { name: "Find or create a tag" }).getByRole("button", { name: "oak" }).tap();
+      expect(await text(page)).toBe(doc.replace("#blue", "#blue #oak"));
+      await page.evaluate(() => window.noteHarness.undo());
+      await plus.tap();
+      await field.fill("stale");
+      await page.evaluate(() => window.noteHarness.peerType("Start", " (peer)"));
+      await field.waitFor({ state: "detached" });
+      expect(await text(page)).toBe(doc.replace("Start", "Start (peer)"));
+      await plus.tap();
+      await field.fill("blocked");
+      await page.evaluate(() => window.noteHarness.setReadOnly(true));
+      await field.waitFor({ state: "detached" });
+      expect(await text(page)).toBe(doc.replace("Start", "Start (peer)"));
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
+  test("tag actions retry failed suggestions and leave the note unchanged until selection", async () => {
+    const { page, close } = await open({ doc: "Start\n\n#green #blue" });
+    try {
+      page.setDefaultTimeout(4000);
+      let requests = 0;
+      await page.route("**/api/notebooks/*/tags*", (route) =>
+        route.fulfill({ json: ++requests === 1 ? {} : [{ tag: "cedar", count: 2 }] }),
+      );
+      await page.locator(".cm-tag-add").click();
+      await page.locator(".nb-tag-picker").getByRole("button", { name: "Retry" }).click();
+      expect(await text(page)).toBe("Start\n\n#green #blue");
+      await page.getByRole("list", { name: "Find or create a tag" }).getByRole("button", { name: "cedar" }).click();
+      expect(await text(page)).toBe("Start\n\n#green #blue #cedar");
+      expect(requests).toBe(2);
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
+  test("tag actions follow edits that join and split groups while typing", async () => {
+    const { page, close } = await open({ doc: "Start\n\n#oak   #wood\n\nEnd" });
+    try {
+      const plus = page.locator(".cm-tag-add");
+      await page.evaluate(() => window.noteHarness.placeCaret("#wood", 5));
+      expect(await plus.count()).toBe(1);
+      await page.evaluate(() => window.noteHarness.placeCaret("#oak", 5));
+      await page.keyboard.type("and");
+      expect(await plus.count()).toBe(0);
+      await page.keyboard.press("Backspace");
+      await page.keyboard.press("Backspace");
+      await page.keyboard.press("Backspace");
+      expect(await plus.count()).toBe(1);
+      await page.keyboard.press("Enter");
+      expect(await plus.count()).toBe(0);
+      expect(await text(page)).toContain("#oak \n#wood");
+    } finally {
+      await close();
+    }
+  });
+
+  for (const [where, selector, group] of [
+    ["paragraph", ".cm-line", "#blue #orange"],
+    ["cell", ".k2b-ste-cell", "#blue #green |"],
+    ["notice", ".cm-notice-card-widget", "#blue #green\nAnd"],
+  ] as const) {
+    test("tag actions in a " + where + " change only the chosen occurrence and undo in one step", async () => {
+      const { page, close } = await open({ doc: tagDoc });
+      try {
+        page.setDefaultTimeout(3000);
+        await page.route("**/api/notebooks/*/tags*", (route) => route.fulfill({ json: [{ tag: "oak", count: 1 }] }));
+        await page.evaluate(() => window.noteHarness.peerType("Intro", " with a peer"));
+        const before = tagDoc.replace("Intro", "Intro with a peer");
+        await waitForText(page, "with a peer");
+        const area = page.locator(selector);
+        await area.getByRole("button", { name: "Remove #blue here" }).last().click();
+        expect(await text(page)).toBe(before.replace(group, group.slice(6)));
+        await page.evaluate(() => window.noteHarness.undo());
+        expect(await text(page)).toBe(before);
+        const plus = area.locator(".cm-tag-add").last();
+        await plus.click();
+        const field = page.getByRole("textbox", { name: "Find or create a tag" });
+        await field.fill("oak");
+        await field.press("Escape");
+        expect(await text(page)).toBe(before);
+        await plus.click();
+        await field.fill("wood/oak");
+        await field.press("Enter");
+        expect(await text(page)).toBe(before.replace(group, group.replace(/(green|orange)/, "$1 #wood/oak")));
+        await page.evaluate(() => window.noteHarness.undo());
+        expect(await text(page)).toBe(before);
+      } finally {
+        await close();
+      }
+    });
+  }
+
   test("edits a formula table directly and keeps evaluated results, captions and unchanged source", async () => {
     const { page, errors, close } = await open();
     try {
@@ -193,7 +352,7 @@ describe("Notebook on the shared text editor", () => {
       await page.keyboard.press("ControlOrMeta+Shift+h");
       await waitForText(page, "| ==Design== |");
       expect(await activeCell(page)).toBe("1,0");
-      await moreAction(page, "Highlight");
+      await toolbarButton(page, "Highlight").click();
       await waitForText(page, "| Design |");
       await page.keyboard.press("ControlOrMeta+e");
       await waitForText(page, "| `Design` |");
@@ -202,6 +361,22 @@ describe("Notebook on the shared text editor", () => {
       await page.keyboard.press("ControlOrMeta+Shift+s");
       await waitForText(page, "| ~~Design~~ |");
       expect(await activeCell(page)).toBe("1,0");
+    } finally {
+      await close();
+    }
+  });
+
+  test("leaving a table cell for the style menu keeps keyboard focus and access to Undo", async () => {
+    const { page, close } = await open();
+    try {
+      await cell(page, 1, 0).click();
+      await toolbarButton(page, "Edit table").waitFor();
+      const style = toolbarButton(page, "Text style: Text");
+      await style.focus();
+      await settled(page);
+      expect(await style.evaluate((button) => button === document.activeElement)).toBe(true);
+      await page.keyboard.press("Enter");
+      await page.getByRole("menuitem", { name: /^Undo/ }).waitFor({ timeout: 2000 });
     } finally {
       await close();
     }
@@ -241,7 +416,7 @@ describe("Notebook on the shared text editor", () => {
       expect(await activeCell(page)).toBe("1,0");
       // Outside the table the old insert path is back.
       await page.evaluate(() => window.noteHarness.placeCaret("After the table.", 0));
-      await toolbarButton(page, "Insert table").waitFor();
+      await toolbarButton(page, "Text style: Text").waitFor();
     } finally {
       await close();
     }
@@ -593,7 +768,7 @@ describe("Notebook on the shared text editor", () => {
       await page.waitForFunction(() => !window.noteHarness.text().includes("**After"));
       await page.evaluate(() => window.noteHarness.placeCaret("After the table.", 0));
       await page.keyboard.press("Shift+End");
-      await moreAction(page, "Strikethrough");
+      await toolbarButton(page, "Strikethrough").click();
       await waitForText(page, "~~After the table.~~");
     } finally {
       await close();
@@ -890,7 +1065,7 @@ describe("Notebook on the shared text editor", () => {
     const { page, close } = await open({ device: { ...phone, viewport: { width: 834, height: 1194 } } });
     try {
       await cell(page, 1, 0).tap();
-      await toolbarButton(page, "Table").tap();
+      await toolbarButton(page, "Edit table").tap();
       const menu = page.locator(".k2b-bottom-sheet-frame:has(.k2b-ste-align-choice)");
       await menu.waitFor();
       await settled(page);
@@ -915,7 +1090,7 @@ describe("Notebook on the shared text editor", () => {
     const { page, close } = await open({ doc, device: { ...phone, viewport: { width: 390, height: 844 } } });
     try {
       await cell(page, 1, 0).tap();
-      await toolbarButton(page, "Table").tap();
+      await toolbarButton(page, "Edit table").tap();
       const heading = page.locator(".k2b-ste-table-sheet-heading");
       await heading.waitFor();
       await settled(page);
@@ -986,7 +1161,7 @@ describe("Notebook on the shared text editor", () => {
     try {
       await settled(page);
       await cell(page, 1, 0).tap();
-      await toolbarButton(page, "Table").tap();
+      await toolbarButton(page, "Edit table").tap();
       const item = page.locator(".k2b-gesture-menu__sheet-menu").getByRole("menuitem", { name: /^Below(?:\s*Enter)?$/ });
       await item.waitFor();
       // Wait for this sheet's geometry before reading its bounds.
@@ -1103,7 +1278,7 @@ describe("Notebook on the shared text editor", () => {
       const { page, errors, close } = await open({ doc: "Intro", device });
       try {
         await page.evaluate(() => window.noteHarness.placeCaret("Intro", 5));
-        await toolbarButton(page, "Insert table").click();
+        await moreAction(page, "Table");
         if (device === desktop) {
           const picker = page.locator(".k2b-ste-size-popover:popover-open");
           await picker.waitFor();
@@ -1187,7 +1362,7 @@ describe("Notebook on the shared text editor", () => {
               }
             } else await suggestion.filter({ visible: true }).click();
           } else {
-            await toolbarButton(page, "More").click();
+            await toolbarButton(page, "Insert").click();
             await page.getByRole("menuitem", { name: "Table", exact: true }).click();
           }
           const picker =
@@ -1277,7 +1452,7 @@ describe("Notebook on the shared text editor", () => {
     const { page, close } = await open({ doc: "Intro", device: { ...phone, viewport: { width: 390, height: 844 } } });
     try {
       await page.evaluate(() => window.noteHarness.placeCaret("Intro", 5));
-      await toolbarButton(page, "Insert table").click();
+      await moreAction(page, "Table");
       await page.getByRole("button", { name: "Insert 3 × 3", exact: true }).waitFor();
       await page.evaluate(() => window.noteHarness.setReadOnly(true));
       await page.getByRole("button", { name: "Insert 3 × 3", exact: true }).click();
@@ -1311,19 +1486,19 @@ test("the caret at a hidden heading marker matches the first letter", async () =
   }
 }, 30_000);
 
-test("toolbar menu shortcuts sit left of single-line actions", async () => {
+test("toolbar menu shortcuts sit next to single-line actions", async () => {
   const { page, close } = await open({ doc: "Messe" });
   try {
-    await toolbarButton(page, "More").click();
+    await toolbarButton(page, "Insert").click();
     await settled(page);
     const geometry = await page.getByRole("menuitem").evaluateAll((items) =>
       items.map((item) => {
-        const left = item.querySelector(".k2b-dropdown__copy > small");
-        const label = item.querySelector(".k2b-dropdown__copy > span")!;
+        const left = item.querySelector(".k2-mi-meta");
+        const label = item.querySelector(".k2-mi-label")!;
         const a = left?.getBoundingClientRect(),
           b = label.getBoundingClientRect();
         return {
-          ordered: !a || a.right <= b.left,
+          ordered: !a || b.right <= a.left,
           hasKeys: !!a,
           delta: a ? Math.abs(a.top + a.height / 2 - b.top - b.height / 2) : 0,
           lines: b.height / parseFloat(getComputedStyle(label).lineHeight),
@@ -1424,10 +1599,31 @@ for (const [name, doc, at, keys, expected] of [
 for (const width of [320, 1280])
   test("local heading folds hide a subtree without editing the shared document at " + width, async () => {
     const doc = "# Plan\n\nBudget\n\n## Team\n\nPeople\n\n# Dates\n\nFriday";
-    const { page, close } = await open({ doc, device: { viewport: { width, height: 740 } } });
+    const { page, close } = await open({ doc, device: { viewport: { width, height: 740 }, hasTouch: width === 320 } });
     try {
       const fold = page.getByRole("button", { name: "Collapse section" }).first();
-      expect((await fold.boundingBox())!.x).toBeGreaterThanOrEqual(0);
+      const heading = page.locator(".note-section-heading").first();
+      const bounds = (await fold.boundingBox())!;
+      expect(bounds.x).toBeGreaterThanOrEqual(0);
+      const box = (await heading.boundingBox())!;
+      expect(Math.abs(bounds.y + bounds.height / 2 - box.y - box.height / 2)).toBeLessThan(1);
+      const opacity = () => fold.evaluate((button) => getComputedStyle(button).opacity);
+      const mouse = await page.evaluate(() => matchMedia("(hover: hover) and (pointer: fine)").matches);
+      if (mouse) {
+        expect(await opacity()).toBe("0");
+        await heading.hover();
+        await settled(page);
+        expect(Number(await opacity())).toBeGreaterThan(0);
+        await fold.hover();
+        await settled(page);
+        expect(await opacity()).toBe("1");
+        expect(await fold.evaluate((button) => getComputedStyle(button).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
+        await page.mouse.move(0, 0);
+        await fold.press("Tab");
+        await page.keyboard.press("Shift+Tab");
+        await settled(page);
+        expect(await opacity()).toBe("1");
+      } else expect(Number(await opacity())).toBeGreaterThan(0);
       await fold.click({ timeout: 3000 });
       await settled(page);
       expect(await page.locator(".cm-content").textContent()).not.toContain("People");

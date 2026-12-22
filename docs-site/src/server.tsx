@@ -5,7 +5,8 @@ import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import { extname, join, normalize, resolve } from "path";
 import fibelConfig from "../fibel.config";
-import HomePage from "./home/HomePage";
+import { operationFragment } from "./api/pages";
+import { renderHome } from "./home/render-home";
 import { siteTheme } from "./site-config";
 import { html, config as ssrConfig } from "./ssr";
 import { linkedChartSnapshot, parseGroupRequest } from "./ui/chart-group-data";
@@ -33,17 +34,23 @@ const contentTypes: Record<string, string> = {
   ".ttf": "font/ttf",
 };
 
-const serveAsset = async (relativePath: string) => {
+const serveAsset = async (relativePath: string, request: Request) => {
   const path = normalize(join(assetsRoot, relativePath));
   if (!path.startsWith(`${assetsRoot}/`)) return new Response("Not found", { status: 404 });
   const file = Bun.file(path);
   if (!(await file.exists())) return new Response("Not found", { status: 404 });
-  return new Response(file, {
-    headers: {
-      "Content-Type": contentTypes[extname(path)] ?? file.type,
-      "Cache-Control": "no-cache",
-    },
-  });
+  // Keep stable asset URLs fresh in development without resending the whole UI kit on every navigation.
+  const tag = `"${file.size}-${file.lastModified}"`;
+  const headers = { "Cache-Control": "no-cache", ETag: `W/${tag}` };
+  const matches = request.headers
+    .get("If-None-Match")
+    ?.split(",")
+    .some((value) => {
+      const candidate = value.trim();
+      return candidate === "*" || candidate.replace(/^W\//, "") === tag;
+    });
+  if (matches) return new Response(null, { status: 304, headers });
+  return new Response(file, { headers: { ...headers, "Content-Type": contentTypes[extname(path)] ?? file.type } });
 };
 
 app.use("*", async (c, next) => {
@@ -71,21 +78,34 @@ app.use("*", async (c, next) => {
 
 app.route("/_ssr", ssrRoutes(ssrConfig));
 app.get("/", (c) => c.redirect("/en", 302));
-app.get("/en", (c) =>
-  html(() => <HomePage theme={themeFromRequest(c.req.raw)} themeCookieName={siteTheme.cookieName} />, {
-    title: "Cloud — the open-source application platform",
-    description: "Shared application building blocks, operated on your infrastructure.",
-    path: "/en",
-    theme: themeFromRequest(c.req.raw),
-  }),
-);
-app.get("/assets/:path{.+}", (c) => serveAsset(c.req.param("path")));
+app.get("/en", (c) => renderHome(fibelApp, c.req.raw));
+// Keep shared API links, including the selected operation, when moving the reference into Apps.
+app.get("/en/api", (c) => c.redirect(`/en/apps/api${new URL(c.req.url).search}`, 308));
+app.get("/en/api.md", (c) => c.redirect(`/en/apps/api.md${new URL(c.req.url).search}`, 308));
+app.get("/en/api/llms.txt", (c) => c.redirect(`/en/apps/llms.txt${new URL(c.req.url).search}`, 308));
+app.get("/en/api/:file", (c) => {
+  const match = /^([a-z0-9-]+)(\.md)?$/.exec(c.req.param("file"));
+  if (!match) return c.notFound();
+  return c.redirect(`/en/apps/${match[1]}/api${match[2] ?? ""}${new URL(c.req.url).search}`, 308);
+});
+app.get("/assets/:path{.+}", (c) => serveAsset(c.req.param("path"), c.req.raw));
+// A link to a configured traffic chart predates the index of chart types.
+app.get("/en/ui/chart", (c, next) => {
+  const url = new URL(c.req.url);
+  return ["state", "compare", "area", "points"].some((key) => url.searchParams.has(key))
+    ? c.redirect(`/en/ui/chart/examples${url.search}`, 302)
+    : next();
+});
+app.get("/api/reference/:id", (c) => {
+  const body = operationFragment(c.req.param("id"), c.req.query("op") ?? "");
+  return body ? c.html(body) : c.notFound();
+});
 app.get("/api/ui/chart-exploration", (c) => {
   const request = parseGroupRequest(new URL(c.req.url));
   if (!request) return c.json({ error: "Invalid chart filters" }, 400);
   return c.json(linkedChartSnapshot(request));
 });
-app.get("/health", (c) => c.json({ status: "ok", surfaces: ["/en", "/en/docs", "/en/ui"] }));
+app.get("/health", (c) => c.json({ status: "ok", surfaces: ["/en", "/en/docs", "/en/ui", "/en/apps/api"] }));
 app.get("/humans.txt", (c) =>
   c.text(`Cloud
 Open-source application platform

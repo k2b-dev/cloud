@@ -17,7 +17,7 @@ import { type OpenAiErrorCode, openAiApiMessages } from "./openai-api-messages";
 import { acquire } from "./openai-api-slots";
 import { personalAiModelPolicy } from "./personal-agent";
 import { PROVIDER_TIMEOUTS } from "./provider";
-import { AiProviderAdmissionError, inferenceProvider } from "./quota-provider";
+import { AiProviderAdmissionError, aiRequestFailure, inferenceProvider } from "./quota-provider";
 import { AiQuotaError } from "./quotas";
 import { resolveAiModel } from "./settings";
 
@@ -87,6 +87,14 @@ type Dependencies = {
   inferenceProvider?: typeof inferenceProvider;
   keepaliveMs?: number;
 };
+
+// Both JSON and SSE need to preserve an admission refusal before sending their first byte.
+function dispatchFailure(c: Context<AuthContext>, cause: unknown) {
+  const error = aiRequestFailure(cause);
+  if (error instanceof AiQuotaError || error instanceof ModelsCredentialRevoked || (error instanceof Error && "aiError" in error))
+    throw error;
+  return errorResponse(c, 502, "upstream_error", "api_error");
+}
 
 export const createAiOpenAiRoutes = (dependencies: Dependencies = {}) => {
   const settings = dependencies.settings ?? coreSettings;
@@ -334,13 +342,7 @@ export const createAiOpenAiRoutes = (dependencies: Dependencies = {}) => {
                 await events.return?.();
               }
             } catch (error) {
-              if (
-                error instanceof AiQuotaError ||
-                error instanceof ModelsCredentialRevoked ||
-                (error instanceof Error && "aiError" in error)
-              )
-                throw error;
-              return errorResponse(c, 502, "upstream_error", "api_error");
+              return dispatchFailure(c, error);
             } finally {
               controller.abort();
             }
@@ -367,9 +369,7 @@ export const createAiOpenAiRoutes = (dependencies: Dependencies = {}) => {
             } finally {
               controller.abort();
             }
-            if (error instanceof AiQuotaError || error instanceof ModelsCredentialRevoked || (error instanceof Error && "aiError" in error))
-              throw error;
-            return errorResponse(c, 502, "upstream_error", "api_error");
+            return dispatchFailure(c, error);
           }
           const streamEvents = events;
           // From here the SSE callback releases the slot when the stream ends.

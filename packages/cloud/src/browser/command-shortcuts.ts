@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { keyboardPlatform } from "@k2b/ui";
 import { COMMANDS_CHANGED, type ContextAwareCommand, collectContextAwareCommands } from "./command-bridge";
 
@@ -27,18 +28,49 @@ export const contextCommandsWithShortcuts = (): ContextAwareCommand[] => {
   }));
 };
 
-const ARROWS = new Set(["arrowup", "arrowdown", "arrowleft", "arrowright"]);
+const AFTER_FOCUS = new Set(["arrowup", "arrowdown", "arrowleft", "arrowright", "enter"]);
+// A browser activates native controls on Enter after keydown bubbles. ARIA controls may do the same.
+const ENTER_OWNER = [
+  "a[href]",
+  "button",
+  "summary",
+  "input",
+  "select",
+  "textarea",
+  "[contenteditable]:not([contenteditable=false])",
+  "dialog[open]",
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+  '[role="button"]',
+  '[role="link"]',
+  '[role="tab"]',
+  '[role="menu"]',
+  '[role^="menuitem"]',
+  '[role="listbox"]',
+  '[role="option"]',
+  '[role="combobox"]',
+  '[role="checkbox"]',
+  '[role="radio"]',
+  '[role="switch"]',
+  '[role="textbox"]',
+  '[role="treeitem"]',
+  '[role="toolbar"] > [role="group"][tabindex]',
+  '[role="gridcell"]',
+].join(",");
 const WITH_DIALOGS = new Set(["cloud.search", "cloud.privacy.now"]);
 
 /**
  * One owner in the Cloud layout; app islands only publish commands. A command
- * on an arrow key comes last: the focused element sees the key first, and a
+ * on Enter or an arrow key comes last: the focused element sees the key first, and a
  * widget that moves with arrow keys, such as a tree that reorders on Alt+↑ or
  * an open list, keeps it by handling it.
  */
 export const attachCommandShortcuts = (run: (command: ContextAwareCommand) => void): (() => void) => {
-  const listener = (event: KeyboardEvent, arrows: boolean) => {
-    if (event.defaultPrevented || event.repeat || event.isComposing || (!isMac() && event.getModifierState("AltGraph"))) return;
+  const listener = (event: KeyboardEvent, afterFocus: boolean) => {
+    const keyName = event.key.toLowerCase();
+    if (AFTER_FOCUS.has(keyName) !== afterFocus) return;
+    if (keyName === "enter" && event.composedPath().some((part) => part instanceof Element && part.matches(ENTER_OWNER))) return;
+    if (event.defaultPrevented || event.repeat || isComposingKey(event) || (!isMac() && event.getModifierState("AltGraph"))) return;
     const target = event.target;
     const editing =
       target instanceof Element &&
@@ -49,9 +81,9 @@ export const attachCommandShortcuts = (run: (command: ContextAwareCommand) => vo
       // Search and the privacy screen work over dialogs too; the privacy screen then covers the dialog.
       if (!WITH_DIALOGS.has(command.id) && dialogOpen) return false;
       const combo = parse(command.shortcut);
-      if (!combo || ARROWS.has(combo.key) !== arrows || (editing && !combo.ctrl && !combo.meta)) return false;
+      if (!combo || (editing && !combo.ctrl && !combo.meta)) return false;
       // Shift+/ reports '?' on common keyboard layouts.
-      const key = event.key === "?" && combo.key === "/" ? "/" : event.key.toLowerCase();
+      const key = event.key === "?" && combo.key === "/" ? "/" : keyName;
       // Punctuation is a character contract: a French keyboard needs Shift for ".", so Shift does not count there.
       const shiftFree = combo.key === "." && !combo.shift;
       const physicalLetter =

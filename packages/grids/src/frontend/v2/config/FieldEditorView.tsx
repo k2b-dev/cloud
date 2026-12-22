@@ -1,3 +1,4 @@
+import { Link, type LinkNavigateEvent } from "@k2b/ssr/nav";
 import { For, type JSX, Show } from "solid-js";
 import type { V2Words } from "../messages";
 
@@ -11,7 +12,7 @@ export type FieldEditorViewProps = {
   /** The field's deeds ("Typ ändern", "Feld löschen") and its close ×, made by the screen. */
   actions: JSX.Element;
   closeHref: string;
-  onClose: (event: MouseEvent) => void;
+  onClose: (navigation: LinkNavigateEvent) => void;
   rows: EditorRow[];
   /** A list's columns, with the open one marked. */
   columns?: {
@@ -45,10 +46,10 @@ const Row = (props: EditorRow) => (
 export default function FieldEditorView(props: FieldEditorViewProps) {
   return (
     <aside class="gv-editor" aria-label={props.name}>
-      <a class="gv-back" href={props.closeHref} onClick={(event) => props.onClose(event)}>
+      <Link class="gv-back" href={props.closeHref} onNavigate={(navigation) => props.onClose(navigation)}>
         <i class="ti ti-chevron-left" aria-hidden="true" />
         {props.t.fields}
-      </a>
+      </Link>
       <h2>
         <span class="gv-mark gv-m28">
           <i class={`ti ti-${props.icon}`} aria-hidden="true" />

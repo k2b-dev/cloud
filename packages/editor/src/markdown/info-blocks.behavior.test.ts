@@ -7,7 +7,7 @@ import { markdownEditorFocused } from "./_lib/cursor-zone-field";
 
 const doc = "Intro\n\n:::warning\nBack up **first**.\n:::\n\nOutro";
 
-const mount = async (anchor: number, source = doc) => {
+const mount = async (anchor: number, source = doc, decorate?: (body: HTMLElement, source: string, from: number) => void) => {
   const dom = createDomTestHarness();
   // @k2b/ui's browser build needs the DOM globals before it loads.
   const { infoBlocksExtension } = await import("./info-blocks");
@@ -17,7 +17,7 @@ const mount = async (anchor: number, source = doc) => {
     state: EditorState.create({
       doc: source,
       selection: { anchor },
-      extensions: [markdownEditorFocused.init(() => true), infoBlocksExtension("de")],
+      extensions: [markdownEditorFocused.init(() => true), infoBlocksExtension("de", decorate)],
     }),
   });
   return {
@@ -45,6 +45,23 @@ describe("editor notice blocks", () => {
     expect(card?.querySelector(".k2b-sr-only")?.textContent).toBe("Warnung: ");
     expect(card?.querySelector(".k2b-notice-card__body")?.innerHTML).toBe("Back up <strong>first</strong>.");
     expect(card?.querySelector(".k2b-notice-card__icon, .k2b-notice-card__title, i")).toBeNull();
+  });
+
+  test("a body decorator receives current source offsets after trimming and edits before the block", async () => {
+    const source = "Intro\n\n:::note Title\n  \n   **first** #tag  \n:::\n\nEnd";
+    using editor = await mount(0, source, (body, raw, from) => {
+      body.dataset.offset = String(from);
+      body.dataset.source = raw;
+    });
+    const check = () => {
+      const body = editor.root.querySelector<HTMLElement>(".k2b-notice-card__body")!;
+      expect(body.querySelector("strong")?.textContent).toBe("first");
+      expect(body.dataset.source).toBe("**first** #tag");
+      expect(Number(body.dataset.offset)).toBe(editor.view.state.doc.toString().indexOf("**first**"));
+    };
+    check();
+    editor.view.dispatch({ changes: { from: 0, insert: "New " } });
+    check();
   });
 
   test("a titled notice shows its title like in the book view", async () => {

@@ -1,42 +1,9 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import { AppWorkspace, Button, InlineGuidance, useLocale } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, on, Show } from "solid-js";
 import { chatMessages } from "../messages";
 import ChatList, { IncompleteUnread } from "./ChatList";
-import { loadSystemChats, type SystemChatPage } from "./system-chats";
-
-/** Shared by the desktop sidebar and phone list; no browser request before hydration. */
-export function createSystemChatList() {
-  const [page, setPage] = createSignal<SystemChatPage>();
-  // "idle" until it starts in the browser, so the server and the first render there show the same
-  const [status, setStatus] = createSignal<"idle" | "loading" | "ready" | "failed">("idle");
-  const [more, setMore] = createSignal(false);
-  let controller: AbortController | undefined;
-  const load = async (append = false) => {
-    controller?.abort();
-    const request = new AbortController();
-    controller = request;
-    setStatus("loading");
-    setMore(append);
-    try {
-      const previous = page();
-      const next = await loadSystemChats(append ? { cursors: previous?.cursors ?? {} } : {}, request.signal);
-      if (request.signal.aborted) return;
-      if (append && previous) {
-        const items = new Map(previous.items.map((item) => [`${item.ref.type}:${item.ref.id}`, item]));
-        for (const item of next.items) items.set(`${item.ref.type}:${item.ref.id}`, item);
-        next.items = [...items.values()];
-      }
-      setPage(next);
-      setStatus("ready");
-    } catch {
-      if (!request.signal.aborted) setStatus("failed");
-    }
-  };
-  onMount(() => void load());
-  onCleanup(() => controller?.abort());
-  return { page, status, more, load };
-}
+import type { createSystemChatList } from "./system-chats";
 
 export default function ChatSystemChats(props: {
   state: ReturnType<typeof createSystemChatList>;

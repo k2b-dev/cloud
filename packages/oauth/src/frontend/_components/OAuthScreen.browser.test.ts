@@ -6,7 +6,7 @@ import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testin
 import type { Browser, BrowserContext, Page } from "playwright";
 import { cloudShellSheets } from "../../../../../scripts/fixtures/cloud-shell-sheets";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
-import { FAKE_SECRET, fixtureClient, NORMAL } from "./oauth-fixture-data";
+import { FAKE_SECRET, fixtureClient, fixtureConnections, NORMAL } from "./oauth-fixture-data";
 
 // OAuth on v2, from invented clients: the screen keeps the v2 layout rules at desktop, tablet and phone width with
 // normal, worst-case and no data; a client opens beside the list, and every deed sends the contract it sent before,
@@ -63,11 +63,12 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const document = (state: string) =>
+const document = (state: string, swap = false, refreshed = false) =>
   `<!doctype html><html lang="de" class="light" data-state="${state}"><head><meta charset="utf-8">` +
   `<meta name="viewport" content="width=device-width, initial-scale=1">${assets.head}` +
   `<style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
-  `<body class="k2b-ui k2-ui" data-k2-host-navigation><div id="root"></div><script src="/harness.js"></script></body></html>`;
+  `<body class="k2b-ui k2-ui" data-k2-host-navigation${swap ? ' data-nav-shell="oauth" data-nav-scope="/admin/oauth"' : ""}>` +
+  `<div id="root" data-nav-root>${refreshed ? "<h1>Aktualisierte Clients</h1>" : ""}</div><script src="/harness.js"></script></body></html>`;
 
 type View = { width: number; height: number; touch: boolean };
 const desktop: View = { width: 1440, height: 900, touch: false };
@@ -75,7 +76,7 @@ const tablet: View = { width: 1024, height: 800, touch: false };
 const phone: View = { width: 390, height: 844, touch: true };
 
 /** How the API answers: requests ("METHOD path") that fail, each only `times` often; `hold` keeps a create waiting. */
-type Answers = { failures?: { request: string; times: number }[]; hold?: Promise<void> };
+type Answers = { swap?: boolean; failures?: { request: string; times: number }[]; hold?: Promise<void> };
 
 const open = async (view: View, address: string, state = "normal", answers: Answers = {}) => {
   const context: BrowserContext = await browser.newContext({
@@ -96,7 +97,11 @@ const open = async (view: View, address: string, state = "normal", answers: Answ
   await context.route("**", async (route) => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort("blockedbyclient");
-    if (url.pathname === "/admin/oauth") return route.fulfill({ contentType: "text/html; charset=utf-8", body: document(state) });
+    if (url.pathname === "/admin/oauth")
+      return route.fulfill({
+        contentType: "text/html; charset=utf-8",
+        body: document(state, answers.swap, !route.request().isNavigationRequest()),
+      });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
     if (await assets.serve(route, url)) return;
     const method = route.request().method();
@@ -125,6 +130,7 @@ const open = async (view: View, address: string, state = "normal", answers: Answ
         return route.fulfill({
           json: {
             clients: [...NORMAL, fixtureClient(90, { name: "Wiki", clientId: "b84e1f27-3d6c-4a95-8e02-7c1f9a4d6b35" })],
+            connections: fixtureConnections(NORMAL),
             pagination: { page: 1, per_page: 50, total: NORMAL.length + 1, total_pages: 1, has_next: false },
           },
         });
@@ -148,14 +154,104 @@ const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
 };
 
-/** The page after a deed sent it on: the harness renders again. */
-const reloaded = (tab: Page) => tab.waitForEvent("load");
+/** Only the in-place response contains this heading. A document load would mount the original screen again. */
+const refreshed = (tab: Page) => tab.getByRole("heading", { name: "Aktualisierte Clients" }).waitFor();
 
 const GRAFANA = "00000000-0000-4000-8000-000000000002";
 const PAPERLESS = "00000000-0000-4000-8000-000000000003";
 const CLAUDE = "00000000-0000-4000-8000-000000000005";
 
 describe("OAuth on v2", () => {
+  const scrollClients = async (tab: Page) => {
+    const first = tab.locator('[data-virtual-index="0"]:visible').first();
+    await first.evaluate((el) => {
+      for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+        if (parent.scrollHeight > parent.clientHeight && /^(auto|scroll)$/.test(getComputedStyle(parent).overflowY)) {
+          parent.scrollTop = parent.scrollHeight;
+          return;
+        }
+      }
+      throw new Error("Missing scroll container");
+    });
+  };
+
+  test("a denied client continuation hides the list and lets the administrator start again", async () => {
+    const { tab, context, errors } = await open(desktop, "/admin/oauth", "worst");
+    try {
+      let reads = 0;
+      await tab.route(`**${API}?**`, (route) => {
+        if (++reads === 1) return route.fulfill({ status: 403 });
+        return route.fulfill({
+          json: {
+            clients: NORMAL,
+            connections: fixtureConnections(NORMAL),
+            pagination: { page: 1, per_page: 50, total: NORMAL.length, total_pages: 1, has_next: false },
+          },
+        });
+      });
+      await scrollClients(tab);
+      await tab.getByText("Die Clientliste ist nicht verfügbar.").waitFor();
+      expect(await tab.locator("[data-virtual-index]").count()).toBe(0);
+      expect(await tab.getByRole("button", { name: "Neuer Client" }).count()).toBe(0);
+      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await tab.getByText("Grafana", { exact: true }).filter({ visible: true }).first().waitFor();
+      expect(reads).toBe(2);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60000);
+
+  for (const view of [desktop, phone]) {
+    test(`client continuation at ${view.width} px keeps search, retry, connections and the detail link`, async () => {
+      const address = "/admin/oauth?search=Standort&page=2";
+      const { tab, context, calls, errors } = await open(view, address, "worst");
+      try {
+        const requests: string[] = [];
+        const last = fixtureClient(301, { name: "Standort Ende", scopes: ["openid", "offline_access"] });
+        await tab.route(`**${API}?**`, (route) => {
+          requests.push(new URL(route.request().url()).search);
+          if (requests.length === 1) return route.fulfill({ status: 503 });
+          return route.fulfill({
+            json: {
+              clients: [last],
+              connections: {
+                [last.clientId]: {
+                  active: 8,
+                  peopleCount: 1,
+                  people: [{ name: "Mira Test" }],
+                  perDay: Array(30).fill(0),
+                  lastUsedAt: "2026-11-25T10:00:00Z",
+                },
+              },
+              pagination: { page: 3, per_page: 50, total: 101, total_pages: 3, has_next: false },
+            },
+          });
+        });
+        expect(calls).toEqual([]);
+        expect(await tab.getByRole("link", { name: "Nächste Seite" }).count()).toBe(0);
+        await scrollClients(tab);
+        await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+        const item = tab.locator('[data-virtual-index="50"]:visible').filter({ hasText: "Standort Ende" });
+        await item.waitFor();
+        if (!view.touch) expect(await item.textContent()).toContain("+7");
+        const expected = { page: "3", per_page: "50", search: "Standort", includeConnections: "true" };
+        expect(requests.map((search) => Object.fromEntries(new URLSearchParams(search)))).toEqual([expected, expected]);
+        expect(await tab.locator("[data-virtual-index]:visible").count()).toBeLessThan(50);
+        const link = tab.getByRole("link", { name: /Standort Ende/ }).first();
+        expect(Object.fromEntries(new URL((await link.getAttribute("href"))!, origin).searchParams)).toEqual({
+          search: "Standort",
+          page: "3",
+          client: last.id,
+        });
+        expect(tab.url()).toBe(origin + address);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60000);
+  }
+
   /** The cases of the screen's v2 rules: each is checked with the outline and the measured layout. */
   const layoutCases: [name: string, state: string, search: string, view: View][] = [
     ["clients-normal-1440", "normal", "", desktop],
@@ -179,6 +275,14 @@ describe("OAuth on v2", () => {
     for (const [name, state, search, view] of cases) {
       const { context, tab, errors } = await open(view, `/admin/oauth${search}`, state);
       try {
+        if (state === "empty") {
+          const image = search ? "search" : "welcome";
+          const empty = tab.locator(".k2-state").filter({ has: tab.locator('.k2-ill[data-name="' + image + '"]') });
+          const action = empty.locator(".k2-state-text .k2-state-inline");
+          await action.waitFor({ state: "visible" });
+          if (search) expect(await action.getAttribute("href")).toBe("/admin/oauth");
+          else expect(await action.innerText()).toBe("einen Client erstellen");
+        }
         const outline = await describeV2Page(tab, "#root");
         expect({ name, problems: outline.includes("Problems (") ? outline : "" }).toEqual({ name, problems: "" });
         const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
@@ -197,7 +301,7 @@ describe("OAuth on v2", () => {
   );
 
   test("a new client needs a name, sends the contract it sent before, then shows its secret once", async () => {
-    const { context, tab, errors, calls, bodies } = await open(desktop, "/admin/oauth");
+    const { context, tab, errors, calls, bodies } = await open(desktop, "/admin/oauth", "normal", { swap: true });
     try {
       await tab.getByRole("button", { name: "Neuer Client" }).first().click();
       const dialog = tab.getByRole("dialog");
@@ -230,7 +334,7 @@ describe("OAuth on v2", () => {
         allowDeviceGrant: false,
       });
       // the secret is not shown again: closing shows the list as it is now
-      await Promise.all([reloaded(tab), secret.getByRole("button", { name: "Schließen" }).first().click()]);
+      await Promise.all([refreshed(tab), secret.getByRole("button", { name: "Schließen" }).first().click()]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -269,7 +373,13 @@ describe("OAuth on v2", () => {
           return route.fulfill({ status: 503, json: {} });
         }
         await paneRetryHold;
-        return route.fulfill({ json: { clients: NORMAL, pagination: { total: NORMAL.length } } });
+        return route.fulfill({
+          json: {
+            clients: NORMAL,
+            connections: fixtureConnections(NORMAL),
+            pagination: { page: 1, per_page: 50, total: NORMAL.length, total_pages: 1, has_next: false },
+          },
+        });
       });
       try {
         expect(calls).toEqual([]);
@@ -440,12 +550,12 @@ describe("OAuth on v2", () => {
   }, 60_000);
 
   test("editing keeps every callback and the chosen users and groups, in one PUT", async () => {
-    const { context, tab, errors, calls, bodies } = await open(desktop, `/admin/oauth?client=${PAPERLESS}`);
+    const { context, tab, errors, calls, bodies } = await open(desktop, `/admin/oauth?client=${PAPERLESS}`, "normal", { swap: true });
     try {
       await tab.getByRole("button", { name: "Bearbeiten" }).click();
       const dialog = tab.getByRole("dialog");
       await dialog.getByRole("textbox", { name: "Beschreibung" }).fill("Belege und Rechnungen");
-      await Promise.all([reloaded(tab), dialog.getByRole("button", { name: "Speichern" }).click()]);
+      await Promise.all([refreshed(tab), dialog.getByRole("button", { name: "Speichern" }).click()]);
       expect(calls).toEqual([`PUT ${API}/${PAPERLESS}`]);
       expect(bodies[0]).toEqual({
         description: "Belege und Rechnungen",

@@ -52,15 +52,7 @@ describe("compression boundaries", () => {
 });
 
 test("every current workspace address mounts a page and keeps its authentication guard", async () => {
-  for (const path of [
-    "/base",
-    "/base/sql",
-    "/base/sql/query",
-    "/base/dashboards",
-    "/base/dashboards/dashboard",
-    "/base/sources/source",
-    "/base/sources",
-  ]) {
+  for (const path of ["/base", "/base/sql", "/base/dashboards", "/base/dashboards/dashboard", "/base/sources/source", "/base/sources"]) {
     const response = await pages.request(path);
     expect(response.status).toBeLessThan(500);
     expect(response.status).not.toBe(404);
@@ -89,6 +81,7 @@ test("the fresh Pulse workspace does not register removed legacy addresses", () 
     "/base/signals/events/old-signal",
     "/base/resources/type/resource",
     "/base/query-reference/old-topic",
+    "/base/sql/query",
   ]) {
     expect(pages.router.match("GET", path)[0].some(([[, route]]) => route.method === "GET")).toBe(false);
   }

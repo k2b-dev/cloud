@@ -1,3 +1,4 @@
+import { replaceUrl, swapPage } from "@k2b/ssr/nav";
 import { toast } from "@k2b/ui";
 import type { CommandOptions } from "../contracts/commands";
 import {
@@ -39,7 +40,7 @@ export const openCommand = async (
   const result = await capabilities.resolveCommand(command, input, parsedOptions, { signal });
   if (signal?.aborted) return false;
   if (!result.ok) throw new Error(result.error.message, { cause: result.error });
-  window.location.assign(result.data.href);
+  void swapPage(result.data.href);
   return true;
 };
 
@@ -57,12 +58,12 @@ export const consumeCommandLink = async (): Promise<void> => {
   try {
     target = readCommand(url);
   } catch {
-    window.history.replaceState(window.history.state, "", clearCommand(url));
+    replaceUrl(clearCommand(url));
     toast.error(messages.commandFailed);
     return;
   }
   if (!target) return;
-  window.history.replaceState(window.history.state, "", clearCommand(url));
+  replaceUrl(clearCommand(url));
   try {
     const handled = requestCommandHandling({ command: target.id, input: target.input, options: target.options });
     if (!handled) {

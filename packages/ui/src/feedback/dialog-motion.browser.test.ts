@@ -7,12 +7,13 @@ import { browserName, launchBrowser } from "../../test/browser";
 // A dialog rises 8 px and fades in over the base time, and on closing its state and focus change at once while the
 // frame sinks 4 px and fades out over the fast time. Transitions, the top layer and `@starting-style` need a real engine.
 const ui = resolve(import.meta.dir, "../..");
-const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
+const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8") + readFileSync(resolve(ui, "dist/v2.css"), "utf8");
 const entry = resolve(import.meta.dir, "dialog-motion.fixture.ts");
 const fixture = `
 import { createComponent, render } from "solid-js/web";
 import { onCleanup } from "solid-js";
-import { dialogCore, Lightbox, panelDialogWorkspaceOptions } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
+import { dialogCore, panelDialogWorkspaceOptions } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
+import { Lightbox } from ${JSON.stringify(resolve(ui, "dist/browser/v2/index.js"))};
 window.results = [];
 window.disposed = 0;
 window.pressed = 0;
@@ -34,7 +35,7 @@ window.lightboxClosed = 0;
 window.openLightbox = () => {
   const host = document.createElement("div");
   document.body.append(host);
-  const dispose = render(() => createComponent(Lightbox, {
+  const dispose = render(() => createComponent(Lightbox, { renderers: null,
     items: [{ name: "Kommode.svg", meta: "SVG", src: picture }],
     index: 0,
     onIndexChange: () => {},
@@ -352,28 +353,32 @@ describe(`${browserName} dialog entrance and exit`, () => {
   test("the Lightbox fades in, and on closing calls onClose and returns focus at once", async () => {
     const page = await load();
     try {
-      await page.evaluate(() => {
-        document.querySelector<HTMLButtonElement>("#opener")!.focus();
-        (window as unknown as MotionWindow).openLightbox();
-      });
-      const opening = await page.evaluate(() => {
-        const lightbox = document.querySelector<HTMLDialogElement>("dialog.k2b-lightbox")!;
-        return {
-          properties: lightbox.getAnimations().map((animation) => (animation as CSSTransition).transitionProperty),
-        };
-      });
-      expect(opening.properties).toContain("opacity");
-      expect(opening.properties).not.toContain("translate");
+      // The frame loads on demand. Read its entrance as soon as it opens, before the next browser round trip.
+      const opening = await page.evaluate(
+        () =>
+          new Promise<string[]>((resolve) => {
+            const watch = new MutationObserver(() => {
+              const viewer = document.querySelector("dialog.k2-lightbox[open]");
+              if (!viewer) return;
+              watch.disconnect();
+              resolve(viewer.getAnimations().flatMap((a) => (a instanceof CSSTransition ? [a.transitionProperty] : [])));
+            });
+            watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["open"] });
+            document.querySelector<HTMLButtonElement>("#opener")!.focus();
+            (window as unknown as MotionWindow).openLightbox();
+          }),
+      );
+      expect(opening).toEqual(["opacity"]);
       await transitionsDone(page);
       await page.keyboard.press("Escape");
       const closing = await page.evaluate(() => ({
         closed: (window as unknown as MotionWindow).lightboxClosed,
-        open: document.querySelector<HTMLDialogElement>("dialog.k2b-lightbox")?.open,
+        open: document.querySelector<HTMLDialogElement>("dialog.k2-lightbox")?.open,
         focusOnOpener: document.activeElement === document.querySelector("#opener"),
       }));
       // The owner learns at once, so it could open the next file right away.
       expect({ closed: closing.closed, focusOnOpener: closing.focusOnOpener }).toEqual({ closed: 1, focusOnOpener: true });
-      expect(await page.evaluate(() => document.querySelector("dialog.k2b-lightbox"))).toBeNull();
+      expect(await page.evaluate(() => document.querySelector("dialog.k2-lightbox"))).toBeNull();
     } finally {
       await page.context().close();
     }

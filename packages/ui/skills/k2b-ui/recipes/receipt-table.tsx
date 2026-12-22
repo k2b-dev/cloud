@@ -1,6 +1,6 @@
 // Recipe: all receipts without tabs. This fictional ledger stands in for a service that filters and
 // sorts the permitted receipts and calculates group totals before returning a page.
-import { listenPopState, navigate } from "@k2b/ssr/nav";
+import { createNavigation, listenPopState, navigate } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import {
   announce,
@@ -206,32 +206,23 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
     };
   });
 
-  // Keep the address of the confirmed first page while the next one is loading.
-  let restoreScroll: (() => void) | undefined;
+  // Commit a new list address only once its first page is ready.
+  const navigation = createNavigation({
+    source: state,
+    setSource: setState,
+    ready,
+    error: () => (ready() ? null : pages.error()),
+    href: (next) => `?${receipts.serialize(next, location.search)}${location.hash}`,
+  });
   const change = (next: State) => {
-    restoreScroll = undefined;
-    setState(next);
+    const previous = state().search;
+    navigation.navigate(next, { replace: !props.initial || !!(previous && next.search && previous !== next.search) });
   };
   const changedQuery = (url: URL) => {
     const next = readView(url.searchParams);
     if (receipts.serialize(next).toString() !== receipts.serialize(state()).toString()) return next;
   };
-  createEffect(
-    on(
-      ready,
-      (loaded) => {
-        if (!loaded) return;
-        restoreScroll?.();
-        restoreScroll = undefined;
-        const previous = changedQuery(new URL(location.href));
-        if (!previous) return;
-        const search = state().search;
-        const replace = !props.initial || !!(previous.search && search && previous.search !== search);
-        navigate(`?${receipts.serialize(state(), location.search)}${location.hash}`, { replace, scroll: "manual", viewTransition: false });
-      },
-      { defer: true },
-    ),
-  );
+  navigation.follow(changedQuery);
   const scrollKey = createUniqueId();
   const [space, setSpace] = createSignal(0);
   const compact = () => space() < 768;
@@ -256,15 +247,7 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
       if (row) (row.closest('[data-k2-part="Table"]') ?? pane)?.scrollTo(0, 2 * row.getBoundingClientRect().height);
     }
     setHash(location.hash);
-    onCleanup(
-      listenPopState(({ url, deferScrollRestore }) => {
-        setHash(url.hash);
-        const next = changedQuery(url);
-        if (!next) return;
-        restoreScroll = deferScrollRestore();
-        setState(next);
-      }),
-    );
+    onCleanup(listenPopState(({ url }) => setHash(url.hash)));
   });
   const back = () => {
     if (history.state?.fromReceipts) return history.back();
@@ -375,8 +358,8 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
           />
         }
       >
-        <Show when={!ready() && pages.error()}>
-          <Failed text="Die Belege konnten nicht geladen werden." onRetry={() => void pages.refresh()} />
+        <Show when={navigation.failed()}>
+          {(failure) => <Failed text="Die Belege konnten nicht geladen werden." onRetry={failure().retry} />}
         </Show>
         <Table
           label="Alle Belege"

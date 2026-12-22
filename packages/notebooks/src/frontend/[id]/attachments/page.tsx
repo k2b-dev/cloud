@@ -20,11 +20,11 @@ import { notebooksPageMessages } from "../../messages";
 import { buildAttachmentsUrl } from "../../params";
 import RememberNotebook from "../_components/RememberNotebook.island";
 import { parseFullWidth, parseNavigationHidden, parseSettings } from "../_components/settings/NotebookSettingsStore";
-import type { NotebookContext } from "../_components/sidebar/types";
+import { LISTING_HEADER, type Listing, type ListingResponse, listingContext } from "../_components/sidebar/listing-context";
 import WorkspaceEventBridge from "../_components/sidebar/WorkspaceEventBridge.island";
+import ListingWorkspace from "../ListingWorkspace.island";
 import { notebookWorkspaceMessages } from "../messages";
-import { loadSidebarWithoutNote, projectNotebook } from "../page-data";
-import AttachmentsScreen from "./AttachmentsScreen.island";
+import { listingFavorites, loadSidebarWithoutNote, projectNotebook } from "../page-data";
 
 const PER_PAGE = 200;
 
@@ -39,9 +39,11 @@ export default ssr<AuthContext>(async (c) => {
   const user = expectUserBackedActor(c);
   const notebookShortId = c.req.param("id")!;
   const search = (c.req.query("search") ?? "").trim();
+  const type = c.req.query("type");
+  const fileType = type === "image" || type === "pdf" || type === "sheet" ? type : undefined;
   const page = parsePage(c.req.query("page"));
 
-  let notebook = await notebooksService.notebook.getByShortId({ shortId: notebookShortId });
+  const notebook = await notebooksService.notebook.getByShortId({ shortId: notebookShortId });
   if (!notebook) return ssr.error(c, 404, { action: { label: "Notebooks", href: "/app/notebooks" } });
   const notebookId = notebook.id;
 
@@ -52,6 +54,8 @@ export default ssr<AuthContext>(async (c) => {
   // Readers only use Book; inline attachment links remain available there.
   if (permission === "read") return c.redirect(`/app/notebooks/${notebook.shortId}?mode=book`);
 
+  c.header("Vary", LISTING_HEADER, { append: true });
+  const paneOnly = c.req.header(LISTING_HEADER) === "1";
   const cookieHeader = c.req.header("Cookie");
   const settings = parseSettings(cookieHeader, notebook.shortId);
 
@@ -59,40 +63,73 @@ export default ssr<AuthContext>(async (c) => {
   //   1. Filtered + paginated attachments for the grid (current page only)
   //   2. The notebook's attachment figures, independent of the active search: the hero (count, uploads per day)
   //      and the sidebar's "Attachments" badge always reflect the notebook's actual size, not the current view.
-  const workspaceCursor = await notebooksService.workspaceEvents.latestCursor({ notebookId });
+  const workspaceCursor = paneOnly ? null : await notebooksService.workspaceEvents.latestCursor({ notebookId });
   const dateConfig = getDateConfig(c);
   const now = new Date();
-  const [snapshotNotebook, paginatedResult, figures, tags, favoriteRows, appUrl] = await Promise.all([
-    notebooksService.notebook.get({ id: notebookId }),
+  const [paginatedResult, figures, shell] = await Promise.all([
     notebooksService.attachment.listPaginated({
       notebookId,
       pagination: { page, perPage: PER_PAGE },
-      filter: { query: search || undefined },
+      filter: { query: search || undefined, type: fileType },
     }),
     notebooksService.figures.attachments({ notebookId, timeZone: getTimeZone(c), now }),
-    notebooksService.tag.listForNotebook({ notebookId }),
-    notebooksService.note.favorites.listIds({ notebookId, userId: user.id }),
-    get<string>("app.url"),
+    paneOnly
+      ? null
+      : Promise.all([
+          notebooksService.notebook.get({ id: notebookId }),
+          notebooksService.tag.listForNotebook({ notebookId }),
+          get<string>("app.url"),
+        ]),
   ]);
+  const totalPages = Math.max(1, Math.ceil(paginatedResult.total / paginatedResult.perPage));
+  const presentationMode = requestedPresentationMode(new URL(c.req.url).searchParams);
+  const baseHref = buildAttachmentsUrl(notebook.shortId, presentationMode);
+
+  const listing = {
+    kind: "attachments",
+    attachments: paginatedResult.items.map((attachment) => ({
+      ...toPublicAttachment(attachment, notebook.shortId),
+      source: attachment.source,
+    })),
+    total: paginatedResult.total,
+    figures,
+    fileType,
+    search,
+    page: paginatedResult.page,
+    pages: totalPages,
+    baseHref,
+    graphBack: c.req.path + new URL(c.req.url).search,
+    now: now.toISOString(),
+  } satisfies Listing;
+  if (!shell) {
+    c.header("Cache-Control", "private, no-store");
+    return c.json({
+      notebookId: notebook.shortId,
+      userId: user.id,
+      permission,
+      dateConfig,
+      presentationMode,
+      title: t.attachments,
+      listing,
+    } satisfies ListingResponse);
+  }
+
+  const [snapshotNotebook, tags, appUrl] = shell;
   if (!snapshotNotebook) return ssr.error(c, 404);
-  notebook = snapshotNotebook;
-  const publicNotebook = projectNotebook(notebook);
+  const publicNotebook = projectNotebook(snapshotNotebook);
   const sidebarFilter = parseSidebarFilter(new URL(c.req.url).searchParams);
   const sidebar = await loadSidebarWithoutNote({
-    notebook,
+    notebook: snapshotNotebook,
     userId: user.id,
     sort: settings.treeSort,
     locale: getLocale(c),
     filter: sidebarFilter,
     permissions,
   });
-  const totalPages = Math.max(1, Math.ceil(paginatedResult.total / paginatedResult.perPage));
-  const presentationMode = requestedPresentationMode(new URL(c.req.url).searchParams);
-  const baseHref = buildAttachmentsUrl(notebook.shortId, presentationMode);
-
-  const ctx: NotebookContext = {
+  const ctx = listingContext({
     notebook: publicNotebook,
     ...sidebar,
+    favoriteNoteIds: await listingFavorites(notebook.id, user.id, sidebar),
     selectedNoteId: null,
     userId: user.id,
     settings,
@@ -100,13 +137,12 @@ export default ssr<AuthContext>(async (c) => {
     fullWidth: parseFullWidth(cookieHeader),
     permission,
     attachmentCount: figures.count,
-    favoriteNoteIds: favoriteRows.map((row) => row.noteId),
     tags,
     workspaceCursor,
     dateConfig,
     sidebarFilter,
     presentationMode,
-  };
+  });
 
   return () => (
     <Layout
@@ -119,24 +155,13 @@ export default ssr<AuthContext>(async (c) => {
       title={[
         { title: t.start, href: "/" },
         { title: t.notebooks },
-        { title: notebook.name, href: `/app/notebooks/${notebook.shortId}` },
+        { title: snapshotNotebook.name, href: `/app/notebooks/${notebook.shortId}` },
         { title: t.attachments },
       ]}
     >
       <RememberNotebook notebookId={notebook.shortId} />
       <WorkspaceEventBridge notebookId={notebook.shortId} appUrl={appUrl} initialCursor={workspaceCursor} />
-      <AttachmentsScreen
-        ctx={ctx}
-        attachments={paginatedResult.items.map((attachment) => toPublicAttachment(attachment, notebook.shortId))}
-        total={paginatedResult.total}
-        figures={figures}
-        search={search}
-        page={paginatedResult.page}
-        pages={totalPages}
-        baseHref={baseHref}
-        graphBack={c.req.path + new URL(c.req.url).search}
-        now={now.toISOString()}
-      />
+      <ListingWorkspace ctx={ctx} listing={listing} />
     </Layout>
   );
 });

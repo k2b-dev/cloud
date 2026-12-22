@@ -15,7 +15,7 @@ import { type DraftContentInput, draftSchema, type MailDraft } from "../contract
 import { newShortId } from "../lib/short-id";
 import { migrate } from "../migrate";
 import { withAuthority } from "../permissions.test-fixture";
-import { grantMailboxAccess } from "./access";
+import { grantMailboxAccess, updateMailboxAccess } from "./access";
 import type { MailRequestContext } from "./auth";
 import { lockDraftDocumentCoverage, mailDraftDocumentLog } from "./draft-document-log";
 import * as revisionBase from "./draft-document-revision";
@@ -42,7 +42,7 @@ suite("one reply draft per conversation", () => {
   let identityShortId: string;
   let accountId: string;
   let userId: string;
-  const grantIds: string[] = [];
+  let gustavGrantId: string;
 
   const cap = (context = owner): CapabilityExecutionContext =>
     withAuthority({
@@ -139,7 +139,7 @@ suite("one reply draft per conversation", () => {
     await sql`DROP INDEX IF EXISTS mail.drafts_one_open_reply_idx`.simple();
     await sql`DELETE FROM mail.schema_migrations WHERE version = 4`;
     // 0.74 had no rule retirement either: no marker 5 and none of its admission fences.
-    await sql`DELETE FROM mail.schema_migrations WHERE (version, name) IN ((5, 'rules_retired'), (6, 'summary_entries'))`;
+    await sql`DELETE FROM mail.schema_migrations WHERE (version, name) IN ((5, 'rules_retired'), (6, 'summary_entries'),(7,'internal_notes'))`;
     await sql`DROP TRIGGER IF EXISTS mail_rules_retired_event ON workflows.event`;
     await sql`DROP TRIGGER IF EXISTS mail_rules_retired_run ON workflows.run`;
     await sql`DROP TRIGGER IF EXISTS mail_rules_retired_replay ON workflows.run`;
@@ -212,20 +212,18 @@ suite("one reply draft per conversation", () => {
       },
       accessSubject: { type: "service_account", serviceAccountId: accountId },
     };
-    grantIds.push(
-      unwrap(
-        await grantMailboxAccess({
-          context: owner,
-          mailboxId,
-          principal: { type: "service_account", serviceAccountId: accountId },
-          permission: "write",
-        }),
-      ).id,
-    );
+    gustavGrantId = unwrap(
+      await grantMailboxAccess({
+        context: owner,
+        mailboxId,
+        principal: { type: "service_account", serviceAccountId: accountId },
+        permission: "write",
+      }),
+    ).id;
   });
   afterAll(async () => {
     const rows = await sql<{ access_id: string }[]>`SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid`;
-    grantIds.push(...rows.map((row) => row.access_id));
+    const grantIds = [gustavGrantId, ...rows.map((row) => row.access_id)];
     await sql`DELETE FROM mail.mailboxes WHERE id = ${mailboxId}::uuid`;
     for (const id of new Set(grantIds)) await sql`DELETE FROM auth.access WHERE id = ${id}::uuid`;
     await sql`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
@@ -430,6 +428,51 @@ suite("one reply draft per conversation", () => {
     );
     expect(adopted.body).toBe("Human edit");
   });
+  test("a reviewed Assistant reply stays with its source and rechecks write access before each save", async () => {
+    const first = await thread();
+    const second = await thread();
+    const reply = (source: typeof first) =>
+      DraftCreateInputSchema.parse({
+        ...input(source),
+        conversationId: source.conversationShortId,
+        sourceMessageId: source.sourceShortId,
+        senderIdentityId: identityShortId,
+      });
+    const createDraft = mailCapabilities.actions["draft.create"];
+    const patch = mailCapabilities.actions["draft.patch"];
+    const initialRequest = cap(gustav);
+    const original = reply(first);
+    unwrap(await createDraft.review(original, initialRequest));
+    const later = reply(second);
+    const saved = unwrap(await createDraft.run(original, initialRequest)).data;
+    const edit = { draftId: saved.id, expectedRevision: saved.revision, patch: { subject: "Revised" } };
+    const editRequest = cap(gustav);
+    const laterRequest = cap(gustav);
+    unwrap(await patch.review(edit, editRequest));
+    unwrap(await createDraft.review(later, laterRequest));
+    const grant = { context: owner, mailboxId, accessId: gustavGrantId };
+    unwrap(await updateMailboxAccess({ ...grant, permission: "read" }));
+    try {
+      expect(await patch.run(edit, editRequest)).toMatchObject({ ok: false, error: { status: 403 } });
+      expect(await createDraft.run(later, laterRequest)).toMatchObject({ ok: false, error: { status: 403 } });
+      const rows = await sql`SELECT d.short_id, d.conversation_id, d.source_message_id, d.revision::int, d.state,
+          EXISTS (SELECT 1 FROM mail.outbox_submissions o WHERE o.draft_id = d.id) AS submitted
+        FROM mail.drafts d WHERE d.conversation_id IN (${first.conversationId}::uuid, ${second.conversationId}::uuid)`;
+      expect([...rows]).toEqual([
+        {
+          short_id: saved.id,
+          conversation_id: first.conversationId,
+          source_message_id: first.sourceMessageId,
+          revision: saved.revision,
+          state: "draft",
+          submitted: false,
+        },
+      ]);
+    } finally {
+      unwrap(await updateMailboxAccess({ ...grant, permission: "write" }));
+    }
+  });
+
   test("REST and capability creation/materialization return the same draft", async () => {
     const source = await thread();
     if (owner.actor.kind !== "user") throw new Error("Missing user");

@@ -1,3 +1,4 @@
+import { swapPage } from "@k2b/ssr/nav";
 import { Button, Dialog, Field, Input, useLocale } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { v2Paths } from "../paths";
@@ -35,7 +36,7 @@ export default function CreateTableDialog(props: CreateTableDialogProps) {
         stale: t().baseChanged,
       });
       // the base's home lists the new table; its fields open from there once the configuration reads stored tables (6b)
-      location.assign(v2Paths.base(props.base.id));
+      void swapPage(v2Paths.base(props.base.id));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : t().tableFailed);
       setSaving(false);

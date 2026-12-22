@@ -1,5 +1,7 @@
 import { liveConnection } from "@k2b/cloud/browser/live";
+import { onBeforeLeave } from "@k2b/ssr/nav";
 import { crypto as cryptoUtils } from "@k2b/stdlib";
+import { toast } from "@k2b/ui";
 import type { Accessor } from "solid-js";
 import { batch, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import { apiClient } from "../../api/client";
@@ -1270,6 +1272,12 @@ export const createMailDraftSession = (options: {
         /* Save reports unavailable device storage. */
       }
     }
+    // A shell swap does not fire beforeunload. Keep this editor until the autosave succeeds or the user closes it.
+    onBeforeLeave((event) => {
+      if (navigationAllowed || isShared() || serializedContent() === lastSavedContent) return;
+      event.preventDefault();
+      void event.restored.then(() => toast.error(t().saveBeforeLeaving, { title: t().draftNotSavedTitle }));
+    });
     const guardUnsaved = (event: BeforeUnloadEvent) => {
       if (navigationAllowed) {
         navigationAllowed = false;

@@ -58,6 +58,10 @@ import {
   HomeProvisioningResultSchema,
   hasSearchFilters,
   searchSort,
+  TagChangeSchema,
+  type TagPage,
+  type TagQuerySchema,
+  tagKey,
 } from "../contracts";
 import { activityRecoveryRecord } from "../data/activity-recovery";
 import { type Binding, type BindingInspection, bindings, type NewBinding } from "../data/bases";
@@ -68,13 +72,14 @@ import { operations, rootLockWait, withRootLock, withUploadLock } from "../data/
 import { entryRef, persistedEntryRefId, resolveEntryRefId, resolveEntryRefIds } from "../data/references";
 import { maintainShareAccess } from "../data/share-access";
 import { shares } from "../data/shares";
+import { entryTags } from "../data/tags";
 import { sameUploadExecution, sameUploadOptions, type Upload, uploadSessionId, uploads } from "../data/uploads";
 import { isMarkdown, MARKDOWN_LIMIT, markdownRevision, TEMPLATE_LIMIT } from "../document-assets";
 import { type DocumentKind, documentExtension, editableExtension } from "../documents";
 import { entryPictureKind } from "../entry-picture";
 import type { MachineOwner } from "../machine-contracts";
 import { isPdfName, pdfBody } from "../pdf-body";
-import { FOLDER_TYPE, parseStableEntryRefId } from "../resource-ref";
+import { FOLDER_TYPE, parseStableEntryRefId, stableEntryRefId } from "../resource-ref";
 import { currentActivityId, fileAction, type Intent, purgeActivity, recoverActivity, type UserFilesCall, uploadAction } from "./activity";
 import { createActivityActions } from "./activity-actions";
 import { createActivityExportService } from "./activity-export";
@@ -86,7 +91,7 @@ import { normalizeSelection, runFileBatch } from "./batches";
 import { type BrowseInput, browsePage } from "./browsing";
 import { discoverEditor, signEditorToken, verifyEditorToken, wopiTimestamp } from "./collabora";
 import { readConfiguration, resetConfiguration, writeConfiguration } from "./configuration";
-import { readerOf } from "./cursor-seal";
+import { openCursor, readerOf, sealCursor } from "./cursor-seal";
 import { documentTemplate } from "./document-template";
 import { FilesError } from "./errors";
 import { fileEntry } from "./file-entry";
@@ -124,7 +129,7 @@ import { createPdfOperation, FilesPdfError } from "./pdf";
 import { permits, type UnixIdentity } from "./posix";
 import { enqueueFilePreview, filePreviewSource } from "./previews";
 import { rootSummary } from "./root-summary";
-import { S3_ROOT } from "./s3-root";
+import { resolveS3Nodes, S3_ROOT } from "./s3-root";
 import { highlight, searchPage, trashHits } from "./search";
 import { createSharingService } from "./sharing";
 import { uploadStreamChunks } from "./stream-chunks";
@@ -1137,14 +1142,25 @@ export function createFilesService(
   }
   async function entryResult(current: Awaited<ReturnType<typeof authorized>>): Promise<EntryResult> {
     await observeContact(current, current.target, { stableId: current.info.stableIds ? current.node.id : undefined });
-    const favorite = await favorites.has(current.state.self.user.id, current.inspection.binding!.id, current.relative);
     const result = fileEntry(current.inspection.summary, current.relative, current.node);
+    const target = tagTarget(current);
+    const [favorite, tags, actions] = await Promise.all([
+      favorites.has(current.state.self.user.id, current.inspection.binding!.id, current.relative),
+      target ? entryTags.labels(target) : undefined,
+      entryActions(current),
+    ]);
     return {
       base: current.inspection.summary,
-      entry: { ...result, actions: await entryActions(current) },
+      entry: { ...result, actions },
+      ...(tags ? { tags } : {}),
       favorite,
       resourceId: await entryRef(current.inspection.summary.id, result),
     };
+  }
+  function tagTarget(current: Awaited<ReturnType<typeof authorized>>) {
+    const base = current.inspection.summary;
+    if (!current.relative || !base.stableIds || !current.node.id || !stableEntryRefId(base.id, current.node.id)) return null;
+    return { baseId: current.inspection.binding!.id, fileId: current.node.id, s3: current.inspection.candidate.root === S3_ROOT };
   }
   /**
    * The authorized entry a file ID names. Path refs decode to their base and path. A stable ref needs a base the
@@ -1816,6 +1832,117 @@ export function createFilesService(
       await recoverActivity({ activityId, config, connect: deps.connect, signal: call.requestAbort });
     },
   });
+  /** One bounded search lookup: resolve refs together, inspect each base once, and check current path access. */
+  async function lookupEntries(
+    call: UserFilesCall,
+    ids: string[],
+    signal?: AbortSignal,
+    scope?: { state: Awaited<ReturnType<typeof context>>; inspections: Map<string, BindingInspection> },
+  ) {
+    const paths = await resolveEntryRefIds(ids);
+    const baseIds = [
+      ...new Set(
+        ids.flatMap((id) => {
+          const ref = parseStableEntryRefId(id) ?? paths.get(id);
+          return ref ? [ref.baseId] : [];
+        }),
+      ),
+    ];
+    if (!baseIds.length) return [];
+    const state = scope?.state ?? (await context(call.actor, undefined, baseIds));
+    const inspections =
+      scope?.inspections ??
+      (await deps.bindings.inspectMany(
+        state.candidates.filter((item) => baseIds.includes(`${item.area}:${item.kind}:${item.identity_id}`)),
+      ));
+    const s3Bases = new Set(state.candidates.filter((c) => c.root === S3_ROOT).map((c) => `${c.area}:${c.kind}:${c.identity_id}`));
+    const s3 = await resolveS3Nodes(
+      ids.flatMap((id) => {
+        const stable = parseStableEntryRefId(id);
+        return stable && s3Bases.has(stable.baseId) ? [stable.fileId] : [];
+      }),
+    );
+    const bases = new Map<string, Awaited<ReturnType<typeof authorizedBase>> | null>();
+    const located: { id: string; base: Awaited<ReturnType<typeof authorizedBase>>; path: string; fileId?: string }[] = [];
+    for (const id of new Set(ids)) {
+      signal?.throwIfAborted();
+      const stable = parseStableEntryRefId(id);
+      const ref = stable ?? paths.get(id);
+      if (!ref) continue;
+      try {
+        if (!bases.has(ref.baseId)) {
+          try {
+            bases.set(
+              ref.baseId,
+              await authorizedBase(call.actor, ref.baseId, state, true, undefined, signal, inspections.get(ref.baseId)),
+            );
+          } catch (error) {
+            if (!unreachable(error)) throw error;
+            bases.set(ref.baseId, null);
+          }
+        }
+        const base = bases.get(ref.baseId);
+        if (!base) continue;
+        let path = paths.get(id)?.path;
+        if (stable) {
+          let node: Node;
+          try {
+            if (base.item.root === S3_ROOT) {
+              const stored = s3.get(stable.fileId);
+              if (!stored) continue;
+              node = stored;
+            } else node = await base.service.resolve(stable.fileId);
+          } catch (error) {
+            if (error instanceof FilegateError && [400, 404, 409].includes(error.status)) continue;
+            throw error;
+          }
+          if (node.root !== base.item.root || !node.path.startsWith(`${base.item.path}/`)) continue;
+          path = node.path.slice(base.item.path.length + 1);
+        }
+        if (path === undefined || path.split("/")[0] === "trash") continue;
+        try {
+          userPath(path);
+        } catch {
+          continue;
+        }
+        located.push({ id, base, path, ...(stable ? { fileId: stable.fileId } : {}) });
+      } catch (error) {
+        if (!unreachable(error)) throw error;
+      }
+    }
+    const readable = await readableStoragePaths(
+      call.actor,
+      located.flatMap(({ id, base, path }) => (base.item.storage ? [{ id, bindingId: base.item.storage.id, path }] : [])),
+      Boolean(state.machine),
+    );
+    // Re-read after the path grants. A move since resolution must never apply a grant for the old path.
+    const fresh = await resolveS3Nodes(located.flatMap((e) => (e.fileId && e.base.item.root === S3_ROOT ? [e.fileId] : [])));
+    const output: { id: string; base: BaseSummary; entry: FileEntry }[] = [];
+    for (const entry of located) {
+      signal?.throwIfAborted();
+      if (entry.base.item.storage && !readable.has(entry.id)) continue;
+      try {
+        // The batch above authorized this exact storage path. Unix bases retain their execution-scoped root.
+        const base = entry.base.item.storage ? { ...entry.base, root: entry.base.service } : entry.base;
+        if (entry.fileId && base.item.root === S3_ROOT) {
+          const node = fresh.get(entry.fileId);
+          if (!node || node.path !== joinPath(base.item.path, entry.path)) continue;
+          const summary = base.inspection.summary;
+          output.push({ id: entry.id, base: summary, entry: fileEntry(summary, entry.path, node) });
+          continue;
+        }
+        const current = await authorizedPath(base, entry.path);
+        if (entry.fileId && current.node.id !== entry.fileId) continue;
+        const summary = current.inspection.summary;
+        const projected = fileEntry(current.relative ? summary : { id: summary.id }, current.relative, current.node);
+        output.push({ id: entry.id, base: summary, entry: { ...projected, name: current.relative ? projected.name : summary.name } });
+      } catch (error) {
+        if (!unreachable(error)) throw error;
+      }
+    }
+    return output;
+  }
+
   return {
     ...lifecycle,
     /** Private history-reader hook: authorize the current item before comparing any stored endpoint. */
@@ -2988,88 +3115,63 @@ export function createFilesService(
       await uploads.finish(row.id, "aborted", null);
     },
     entry: (call: UserFilesCall, input: { baseId: string; path: string }) => entry(call.actor, input),
-    /** One bounded search lookup: resolve refs together, inspect each base once, and check current path access. */
-    async lookupEntries(call: UserFilesCall, ids: string[], signal?: AbortSignal) {
-      const paths = await resolveEntryRefIds(ids);
-      const baseIds = [
-        ...new Set(
-          ids.flatMap((id) => {
-            const ref = parseStableEntryRefId(id) ?? paths.get(id);
-            return ref ? [ref.baseId] : [];
-          }),
-        ),
-      ];
-      if (!baseIds.length) return [];
-      const state = await context(call.actor, undefined, baseIds);
-      const inspections = await deps.bindings.inspectMany(
-        state.candidates.filter((item) => baseIds.includes(`${item.area}:${item.kind}:${item.identity_id}`)),
-      );
-      const bases = new Map<string, Awaited<ReturnType<typeof authorizedBase>> | null>();
-      const located: { id: string; base: Awaited<ReturnType<typeof authorizedBase>>; path: string; fileId?: string }[] = [];
-      for (const id of new Set(ids)) {
-        signal?.throwIfAborted();
-        const stable = parseStableEntryRefId(id);
-        const ref = stable ?? paths.get(id);
-        if (!ref) continue;
-        try {
-          if (!bases.has(ref.baseId)) {
-            try {
-              bases.set(
-                ref.baseId,
-                await authorizedBase(call.actor, ref.baseId, state, true, undefined, signal, inspections.get(ref.baseId)),
-              );
-            } catch (error) {
-              if (!unreachable(error)) throw error;
-              bases.set(ref.baseId, null);
-            }
-          }
-          const base = bases.get(ref.baseId);
-          if (!base) continue;
-          let path = paths.get(id)?.path;
-          if (stable) {
-            let node: Node;
-            try {
-              node = await base.service.resolve(stable.fileId);
-            } catch (error) {
-              if (error instanceof FilegateError && [400, 404, 409].includes(error.status)) continue;
-              throw error;
-            }
-            if (node.root !== base.item.root || !node.path.startsWith(`${base.item.path}/`)) continue;
-            path = node.path.slice(base.item.path.length + 1);
-          }
-          if (path === undefined || path.split("/")[0] === "trash") continue;
-          try {
-            userPath(path);
-          } catch {
-            continue;
-          }
-          located.push({ id, base, path, ...(stable ? { fileId: stable.fileId } : {}) });
-        } catch (error) {
-          if (!unreachable(error)) throw error;
-        }
+    lookupEntries: (call: UserFilesCall, ids: string[], signal?: AbortSignal) => lookupEntries(call, ids, signal),
+    async setTag(
+      call: UserFilesCall,
+      id: string,
+      change: z.infer<typeof TagChangeSchema>,
+      signal?: AbortSignal,
+    ): Promise<{ tags: string[] }> {
+      const parsed = TagChangeSchema.safeParse(change);
+      if (!parsed.success) throw new FilesError("invalid_input");
+      if (!parseStableEntryRefId(id)) throw new FilesError("not_found", 404);
+      const current = await located(call.actor, id, undefined, signal);
+      const target = tagTarget(current);
+      if (!target) throw new FilesError("not_found", 404);
+      if (!(await entryActions(current)).write) throw new FilesError("forbidden", 403);
+      return { tags: await entryTags.change(target, parsed.data.tag, parsed.data.attached) };
+    },
+    async tags(call: UserFilesCall, input: z.infer<typeof TagQuerySchema>, signal?: AbortSignal): Promise<TagPage> {
+      const state = await context(call.actor);
+      const key = input.tag ? tagKey(input.tag) : null;
+      const listing = JSON.stringify(["tags", readerOf(call.accessSubject, state.unix), input.baseId ?? null, key]);
+      const after = input.cursor
+        ? z.object({ base_id: z.string().uuid(), file_id: z.string().uuid() }).safeParse(openCursor(input.cursor, listing))
+        : null;
+      if (after && !after.success) throw new FilesError("invalid_cursor");
+      const inspections = await deps.bindings.inspectMany(state.candidates);
+      const refs = new Map<string, string>();
+      let first: string | null = null;
+      for (const item of state.candidates) {
+        const id = `${item.area}:${item.kind}:${item.identity_id}`;
+        const binding = inspections.get(id)?.bindings.find((b) => b.lifecycle === "active" && sameBinding(b, item));
+        if (!binding) continue;
+        refs.set(binding.id, id);
+        if (input.baseId === id) first = binding.id;
       }
-      const readable = await readableStoragePaths(
-        call.actor,
-        located.flatMap(({ id, base, path }) => (base.item.storage ? [{ id, bindingId: base.item.storage.id, path }] : [])),
-        Boolean(state.machine),
-      );
-      const output: { id: string; base: BaseSummary; entry: FileEntry }[] = [];
-      for (const entry of located) {
-        signal?.throwIfAborted();
-        if (entry.base.item.storage && !readable.has(entry.id)) continue;
-        try {
-          // The batch above authorized this exact storage path. Unix bases retain their execution-scoped root.
-          const base = entry.base.item.storage ? { ...entry.base, root: entry.base.service } : entry.base;
-          const current = await authorizedPath(base, entry.path);
-          if (entry.fileId && current.node.id !== entry.fileId) continue;
-          const summary = current.inspection.summary;
-          const projected = fileEntry(current.relative ? summary : { id: summary.id }, current.relative, current.node);
-          output.push({ id: entry.id, base: summary, entry: { ...projected, name: current.relative ? projected.name : summary.name } });
-        } catch (error) {
-          if (!unreachable(error)) throw error;
-        }
+      signal?.throwIfAborted();
+      const page = await entryTags.page([...refs.keys()], first, key, after?.data ?? null, PAGE_SIZE + 1);
+      const last = page[PAGE_SIZE - 1];
+      const next = last && page.length > PAGE_SIZE ? sealCursor({ base_id: last.base_id, file_id: last.file_id }, listing) : null;
+      const labels = new Map<string, string[]>();
+      for (const row of page.slice(0, PAGE_SIZE)) {
+        const base = refs.get(row.base_id);
+        const id = base && stableEntryRefId(base, row.file_id);
+        if (id) labels.set(id, row.labels);
       }
-      return output;
+      const matches = await lookupEntries(call, [...labels.keys()], signal, { state, inspections });
+      const suggestions = new Map<string, string>();
+      const items: TagPage["items"] = [];
+      for (const { id, base, entry } of matches) {
+        if (!base.stableIds || entry.resourceId !== id) continue;
+        if (key) items.push({ base, entry });
+        else
+          for (const label of labels.get(id) ?? []) {
+            const normalized = tagKey(label);
+            if (!suggestions.has(normalized)) suggestions.set(normalized, label);
+          }
+      }
+      return { items, suggestions: [...suggestions.values()], next };
     },
     /** Canonical discussion presentation uses the same current path authority as API reads. */
     async resourceEntry(call: UserFilesCall, id: string, folder = false, signal?: AbortSignal) {

@@ -196,17 +196,10 @@
   }
 }
 
-.ai-message-list-container {
-  container: ai-message-list / inline-size;
-}
-
-.ai-turn-navigator-shell {
-  display: none;
-}
-
-@container ai-message-list (min-width: 68rem) {
-  .ai-turn-navigator-shell {
-    display: block;
+/* Keep the 24px chapter targets beside the reading column even with the chat context open. */
+@container k2b-chat (width < 56rem) {
+  .ai-message-list-container .k2b-chat-timeline__navigation:has(> .ai-turn-navigator-shell) + .k2b-chat-timeline__content {
+    padding-inline-start: 2rem;
   }
 }
 

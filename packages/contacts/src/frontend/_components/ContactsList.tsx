@@ -1,17 +1,12 @@
-import { Checkbox, IconButtonLink, Placeholder, Tag, useLocale } from "@k2b/ui";
+import { Link, listenPopState } from "@k2b/ssr/nav";
+import { Checkbox, IconButtonLink, Illustration, type IllustrationName, Placeholder, Tag, useLocale } from "@k2b/ui";
 import { createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
 import type { Contact } from "../../service";
 import { resolveContactInitials, resolveContactName } from "../../shared";
 import ContactFavoriteButton from "./ContactFavoriteButton";
 import { createContactFavoriteProjection, listenForContactFavoriteChanges } from "./contacts-favorites";
 import { buildContactDetailHref } from "./contacts-search";
-import {
-  CONTACT_DETAIL_EVENT,
-  type ContactDetailPayload,
-  getSelectedContactFromUrl,
-  setSelectedContactInUrl,
-  shouldHandleContactDetailClick,
-} from "./context";
+import { CONTACT_DETAIL_EVENT, type ContactDetailPayload, getSelectedContactFromUrl, setSelectedContactInUrl } from "./context";
 import { resultsMessages } from "./results-messages";
 
 type Props = {
@@ -21,6 +16,7 @@ type Props = {
   initialSelectedContactId: string | null;
   initialSelectedBookId: string | null;
   emptyTitle?: string;
+  emptyIllustration?: IllustrationName;
   emptyDescription?: string;
   emptyAction?: JSX.Element;
   detailBaseHref: string;
@@ -70,12 +66,12 @@ export default function ContactsList(props: Props) {
     const stopFavoriteChanges = listenForContactFavoriteChanges(favoriteProjection.apply);
 
     window.addEventListener(CONTACT_DETAIL_EVENT, handleDetailEvent);
-    window.addEventListener("popstate", handlePopState);
+    const stopFollowing = listenPopState(handlePopState);
 
     onCleanup(() => {
       stopFavoriteChanges();
       window.removeEventListener(CONTACT_DETAIL_EVENT, handleDetailEvent);
-      window.removeEventListener("popstate", handlePopState);
+      stopFollowing();
     });
   });
 
@@ -101,12 +97,12 @@ export default function ContactsList(props: Props) {
       when={props.contacts.length > 0}
       fallback={
         <Placeholder
-          icon="ti ti-address-book"
           title={props.emptyTitle ?? t().noContacts}
           description={props.emptyDescription ?? t().noContactsInView}
           action={props.emptyAction}
           variant="panel"
           class="h-full min-h-56 justify-center"
+          illustration={<Illustration name={props.emptyIllustration ?? "welcome"} />}
         />
       }
     >
@@ -133,18 +129,13 @@ export default function ContactsList(props: Props) {
                     />
                   </span>
                 </Show>
-                <a
+                <Link
                   href={buildContactDetailHref(props.detailBaseHref, contact.id, contact.bookId)}
-                  class="contacts-list__row flex w-full min-w-0 items-center gap-3 rounded-[var(--ui-radius-control)] py-2.5 pl-3 pr-[3rem] text-left focus-visible:outline-[length:var(--k2b-focus-width)] focus-visible:outline-solid focus-visible:outline-[var(--k2b-focus-ring)] focus-visible:outline-offset-[var(--k2b-focus-offset)] [@media(min-width:640px)]:pr-[7rem]"
-                  classList={{ "pl-10": props.selectionMode, "bg-[var(--ui-app-selected)]": isSelected() }}
+                  class={`contacts-list__row flex w-full min-w-0 items-center gap-3 rounded-[var(--ui-radius-control)] py-2.5 ${props.selectionMode ? "pl-10" : "pl-3"} pr-[3rem] text-left focus-visible:outline-[length:var(--k2b-focus-width)] focus-visible:outline-solid focus-visible:outline-[var(--k2b-focus-ring)] focus-visible:outline-offset-[var(--k2b-focus-offset)] [@media(min-width:640px)]:pr-[7rem]${isSelected() ? " bg-[var(--ui-app-selected)]" : ""}`}
                   aria-label={t().openContact({ name: name() })}
                   aria-current={isSelected() ? "true" : undefined}
                   data-contact-row
-                  onClick={(event) => {
-                    if (!shouldHandleContactDetailClick(event)) return;
-                    event.preventDefault();
-                    selectContact(contact);
-                  }}
+                  onNavigate={() => selectContact(contact)}
                 >
                   <span
                     class="contact-avatar flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold"
@@ -211,7 +202,7 @@ export default function ContactsList(props: Props) {
                       </span>
                     </Show>
                   </span>
-                </a>
+                </Link>
 
                 <span class="contacts-list__actions absolute right-3 top-1/2 z-10 flex -translate-y-1/2 items-center gap-1 sm:right-4">
                   <Show when={phone()}>

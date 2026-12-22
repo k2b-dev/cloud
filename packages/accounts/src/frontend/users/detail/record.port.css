@@ -317,47 +317,6 @@
   color: var(--k2-n500);
 }
 
-/* the history as sentences with the person's face */
-.ar-tl {
-  list-style: none;
-  display: flex;
-  flex-direction: column;
-}
-.ar-tli {
-  position: relative;
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: 10px;
-  padding: 8px 0;
-}
-.ar-tli:not(:last-child)::before {
-  content: "";
-  position: absolute;
-  left: 13.5px;
-  top: 36px;
-  bottom: -6px;
-  width: 1px;
-  background: var(--k2-line);
-}
-.ar-body .ar-tli > span > * {
-  width: 28px;
-  height: 28px;
-}
-.ar-tli p {
-  line-height: 1.45;
-  color: var(--k2-n800);
-}
-.ar-tli p b {
-  font-weight: 600;
-  color: var(--k2-n950);
-}
-.ar-tli small {
-  display: block;
-  margin-top: 1px;
-  font-size: 12px;
-  color: var(--k2-n500);
-}
-
 /* ── phone: facts wrap two by two, the side column stands under the main one ── */
 @media (max-width: 1023px) {
   .ar-head {

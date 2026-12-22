@@ -99,6 +99,8 @@ export default function NotebookSidebarBody(props: {
           <AppWorkspace.SidebarItem
             icon="ti ti-list"
             href={notesHref()}
+            navigation={props.sidebar.onListingNavigate ? "enhanced" : "document"}
+            onNavigate={props.sidebar.onListingNavigate}
             active={props.current === "notes"}
             meta={tree.total() > 0 ? count(tree.total()) : undefined}
           >
@@ -120,6 +122,7 @@ export default function NotebookSidebarBody(props: {
             </AppWorkspace.SidebarItem>
             <Dropdown.Root
               class="notebook-sidebar-tag-menu"
+              lazy
               position="bottom-left"
               label={t().tags}
               openAt={(open) => {
@@ -146,6 +149,8 @@ export default function NotebookSidebarBody(props: {
           <AppWorkspace.SidebarItem
             icon="ti ti-paperclip"
             href={attachmentsHref()}
+            navigation={props.sidebar.onListingNavigate ? "enhanced" : "document"}
+            onNavigate={props.sidebar.onListingNavigate}
             active={props.current === "attachments"}
             meta={attachmentCount() > 0 ? count(attachmentCount()) : undefined}
           >
@@ -239,6 +244,7 @@ export default function NotebookSidebarBody(props: {
                     {(note) => (
                       <AppWorkspace.NavTree.Item
                         id={note.id}
+                        class="notebook-note-row"
                         label={<NoteRowLabel note={note} title={titleOf(note)} emoji={isHomepage(note) ? null : noteEmoji(note.icon)} />}
                         description={<span class="notebook-note-date">{listMeta(note)}</span>}
                         icon={

@@ -7,6 +7,8 @@ import { currentBackup } from "../engine/schema-change";
 import { type BaseStore, GRIDS_QUERY_BYTES, GridsDbError, type Host, type Result, type Statement } from "../engine/store";
 import { tableLifetimes } from "../engine/table-lifetimes";
 import { RSQL_STATEMENT_MS } from "./create-budget";
+import { fileObjects, purgeAttachments } from "./file-objects";
+import { withFileSnapshot } from "./file-snapshot";
 import { TRANSFER_EXPORT_MS } from "./transfer-contracts";
 import type { ContentObject, ContentObjectPage } from "./trash-contracts";
 
@@ -57,11 +59,22 @@ const present = <T extends { ok: boolean; status?: number; error?: { error: stri
 
 /** One base = one namespace the platform places by the base id. */
 class PlatformBase implements BaseStore {
+  readonly objects;
   constructor(
     readonly name: string,
     private readonly db: Database,
     private readonly host: PlatformHost,
-  ) {}
+    signal?: AbortSignal,
+  ) {
+    this.objects = fileObjects(
+      name,
+      async () => {
+        const { storage } = await transport(async () => unwrap(present(await db.overview.get()), "unavailable"));
+        return storage.quota_bytes - storage.used_bytes;
+      },
+      signal,
+    );
+  }
   transaction(statements: Statement[]): Promise<Result[]> {
     return transport(async () => unwrap(present(await this.db.query.transaction(statements)), "unavailable").results as Result[]);
   }
@@ -70,8 +83,17 @@ class PlatformBase implements BaseStore {
       async () => (unwrap(present(await this.db.query.run({ sql, params })), "unavailable") as { data: Record<string, unknown>[] }).data,
     );
   }
-  exportFile() {
-    return transport(async () => new Uint8Array(await unwrap(await this.db.export(), "export").arrayBuffer()));
+  async exportFile() {
+    const { storage } = await transport(async () => unwrap(present(await this.db.overview.get()), "unavailable"));
+    const snapshot = await transport(async () => unwrap(await this.db.export(), "export"));
+    if (!snapshot.body) throw new GridsDbError("No snapshot body.", "export");
+    return withFileSnapshot(
+      snapshot.body,
+      storage.quota_bytes,
+      this.objects,
+      "export",
+      async (file) => new Uint8Array(await file.arrayBuffer()),
+    );
   }
   /** The backup before a destructive schema change, named by the version it comes before. */
   async duplicate(version: string): Promise<BaseStore> {
@@ -101,12 +123,48 @@ export async function baseUsage(id: string): Promise<{ used: number; quota: numb
   return { used: overview.storage.used_bytes, quota: overview.storage.quota_bytes };
 }
 
-/** The bytes a base holds in rsql. */
-export const baseBytes = async (id: string): Promise<number> => (await baseUsage(id)).used;
+/** Retained storage is a logical budget. A generation must fit if restored independently, even when
+ * generations share physical S3 keys. Older layouts already include the bytes in the RSQL overview. */
+async function retainedFileBytes(db: Database) {
+  const result = await transport(async () =>
+    unwrap(
+      present(
+        await db.query.run({
+          sql: "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='grids_file_objects') AS installed",
+        }),
+      ),
+      "unavailable",
+    ),
+  );
+  if (!Array.isArray(result.data) || ![0, 1].includes(result.data[0]?.installed))
+    throw new GridsDbError("Missing attachment inventory.", "unavailable");
+  if (result.data[0].installed === 0) return 0;
+  const rows = await transport(async () =>
+    unwrap(
+      present(
+        await db.query.run({
+          sql: "SELECT coalesce(sum(size),0) AS bytes FROM grids_file_objects WHERE (SELECT value FROM grids_meta WHERE key='files')='4'",
+        }),
+      ),
+      "unavailable",
+    ),
+  );
+  const bytes = Array.isArray(rows.data) ? Number(rows.data[0]?.bytes) : Number.NaN;
+  if (!Number.isSafeInteger(bytes) || bytes < 0) throw new GridsDbError("Missing attachment size.", "unavailable");
+  return bytes;
+}
+
+/** Bytes a backup of this base would reserve. */
+export async function baseBytes(id: string) {
+  const db = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).database(id));
+  const overview = await transport(async () => unwrap(await db.overview.get(), "unavailable"));
+  return overview.storage.used_bytes + (await retainedFileBytes(db));
+}
 
 /** Bases of this app in the installation's shared rsql. `bytes` is a base's storage budget. */
 export class PlatformHost implements Host {
   readonly kind = "platform";
+  readonly externalFiles = true;
   constructor(
     private readonly bytes: () => Promise<number>,
     private readonly signal?: AbortSignal,
@@ -129,7 +187,7 @@ export class PlatformHost implements Host {
       const db = await this.database(name, signal);
       const result = await transport(() => db.overview.get());
       if (!result.ok && result.status === 404 && result.error.error === "namespace_not_found") return 0;
-      return unwrap(result, "unavailable").storage.used_bytes;
+      return unwrap(result, "unavailable").storage.used_bytes + (await retainedFileBytes(db));
     };
     let total = replacing ? Math.max(await used(source), await used(current)) : 0;
     const add = async (name: string) => {
@@ -182,7 +240,7 @@ export class PlatformHost implements Host {
         signal.throwIfAborted();
         const db = await this.database(name, signal);
         const overview = await transport(async () => unwrap(await db.overview.get(), "unavailable"));
-        bytes += overview.storage.used_bytes;
+        bytes += overview.storage.used_bytes + (await retainedFileBytes(db));
         inspected++;
       } catch {
         break;
@@ -197,13 +255,13 @@ export class PlatformHost implements Host {
   }
   /** `signal` ends every request of the store, for work with a deadline of its own. */
   async open(id: string, signal = this.signal): Promise<BaseStore> {
-    return new PlatformBase(id, await this.database(id, signal), this);
+    return new PlatformBase(id, await this.database(id, signal), this, signal);
   }
   async create(id: string): Promise<BaseStore> {
     const db = await this.database(id, this.signal);
     const bytes = await this.bytes();
     await transport(async () => unwrap(await db.create(bytes, GRIDS_RSQL_BUDGETS.statementMs, { ftsSecureDelete: true }), "unavailable"));
-    return new PlatformBase(id, db, this);
+    return new PlatformBase(id, db, this, this.signal);
   }
   /** Only the engine's rebuilt SQLite file reaches this fresh, private object. */
   async importFile(
@@ -211,7 +269,8 @@ export class PlatformHost implements Host {
     file: Uint8Array | ReadableStream<Uint8Array>,
     onSearchRows?: (records: number) => Promise<void>,
   ): Promise<BaseStore> {
-    const body =
+    const maxBytes = await this.bytes();
+    const source =
       file instanceof ReadableStream
         ? file
         : new ReadableStream<Uint8Array>({
@@ -220,6 +279,21 @@ export class PlatformHost implements Host {
               controller.close();
             },
           });
+    return withFileSnapshot(
+      source,
+      maxBytes,
+      fileObjects(id, async () => maxBytes, this.signal),
+      "install",
+      (snapshot) => this.installDatabase(id, snapshot.stream(), onSearchRows),
+      this.signal,
+    );
+  }
+
+  private async installDatabase(
+    id: string,
+    body: ReadableStream<Uint8Array>,
+    onSearchRows?: (records: number) => Promise<void>,
+  ): Promise<BaseStore> {
     try {
       await this.create(id);
       const db = await this.database(id, this.signal);
@@ -526,6 +600,20 @@ export class PlatformHost implements Host {
     if (!result.ok && !(result.status === 404 && result.error.error === "namespace_not_found")) unwrap(present(result), "unavailable");
   }
 
+  /** A complete keyset walk also covers retired generations, in-progress copies and schema backups. */
+  async *attachmentStores(id: string, signal: AbortSignal) {
+    let after: string | undefined;
+    for (;;) {
+      signal.throwIfAborted();
+      const names = await transport(() => connectRsql(GRIDS_RSQL_BUDGETS).objects(id, { after, limit: 100, signal }));
+      for (const name of names) {
+        if (name === id || name.startsWith(`${id}:`)) yield await this.open(name, signal);
+      }
+      if (names.length < 100) return;
+      after = names.at(-1);
+    }
+  }
+
   /** One page of a committed base purge; the directory keeps its intent until every object has gone. */
   async purgePage(id: string, signal: AbortSignal): Promise<boolean> {
     const handle = connectRsql(GRIDS_RSQL_BUDGETS);
@@ -534,6 +622,6 @@ export class PlatformHost implements Host {
     for (const name of copies.slice(0, 20)) await this.remove(name, { backup: false, signal });
     if (copies.length > 20) return false;
     await this.remove(id, { backup: false, signal });
-    return true;
+    return purgeAttachments(id, signal);
   }
 }

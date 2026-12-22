@@ -30,9 +30,19 @@ export class GridsDbError extends Error {
   }
 }
 
+/** An application base holds its private objects outside SQLite. Local portable archives carry the bytes. */
+export interface FileObjects {
+  /** A fresh immutable id in this base. Its snapshots share the same namespace. */
+  put(bytes: Uint8Array | ReadableStream<Uint8Array>, size: number, signal?: AbortSignal): Promise<string>;
+  stream(id: string, size: number, signal?: AbortSignal): ReadableStream<Uint8Array>;
+  /** Remaining budget after the database, before counting object references in the transaction. */
+  available(): Promise<number>;
+}
+
 /** Grids talks to one base through this seam: an atomic transaction plus a few admin calls. */
 export interface BaseStore {
   readonly name: string;
+  readonly objects?: FileObjects;
   transaction(statements: Statement[]): Promise<Result[]>;
   query(sql: string, params?: Statement["params"]): Promise<Record<string, unknown>[]>;
   exportFile(): Promise<Uint8Array>;
@@ -46,6 +56,8 @@ export interface BaseStore {
 /** Where bases live: SQLite in process for tests, rsql in production. */
 export interface Host {
   readonly kind: string;
+  /** Choose and validate the entire schema before allocating the database. */
+  readonly externalFiles?: true;
   create(name: string): Promise<BaseStore>;
   /** Replace a fresh base's database with a file Grids built itself. */
   importFile(name: string, file: Uint8Array): Promise<BaseStore>;

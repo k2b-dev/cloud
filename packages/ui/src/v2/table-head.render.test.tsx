@@ -291,3 +291,10 @@ test("a server-rendered head has a real URL and its destination follows the same
   const fixed = defineListQuery({ key: "fixed", fields: {}, sort: { fixed: { field: "due", direction: "desc", label: "Due date" } } });
   expect(tableOrder({ query: fixed, state: fixed.reset, href: () => "/" }).by("due")).toBeUndefined();
 });
+
+test("history tracks the table viewport only when given its own key", () => {
+  const props: TableProps<Position> = { rows, columns: [{ title: "Article", cell: (row) => row.name }] };
+  expect(markup(props)).not.toContain("data-scroll-preserve");
+  const html = markup({ ...props, sticky: true, scrollKey: "orders-rows" });
+  expect(html.match(/<div class="k2-table-scroll"[^>]*>/)?.[0]).toContain('data-scroll-preserve="orders-rows"');
+});

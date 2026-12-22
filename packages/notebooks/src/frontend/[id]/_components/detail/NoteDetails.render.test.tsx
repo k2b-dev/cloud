@@ -105,8 +105,7 @@ describe("the note's details, direction B, at the first render", () => {
       inspect({ canWrite, mode: canWrite ? "edit" : "read" }, (document) => {
         expect(indexNames(document)).toEqual(["Verlinkt von", "Verweist auf", "Anhänge"]);
         const labels = [...document.querySelectorAll("h3")].map((item) => text(item));
-        expect(labels).toContain("Eigenschaften");
-        expect(labels).toContain("Aktivität");
+        expect(labels.slice(-3)).toEqual(["Eigenschaften", "Versionsverlauf", "Aktivität"]);
         expect(text(document.body)).not.toMatch(/Kommentare|Zugriff|Mehr zu dieser Notiz/);
       });
   });

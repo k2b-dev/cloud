@@ -2,15 +2,15 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { getDateConfig, getLocale } from "@k2b/cloud/server";
 import { AdminLayout, adminNavigation } from "@k2b/cloud/ssr";
 import { hexColor } from "@/frontend/lib/color";
+import { readAdminActivity } from "../admin-activity";
 import { ssr } from "../config";
 import { spacesService } from "../service";
 import { listSpaceAccess } from "../service/access";
-import { resolvePublicId, spacesPublicResources } from "../service/public-resources";
+import { resolvePublicId } from "../service/public-resources";
 import type { AdminSpaceDetail } from "./_components/AdminSpacesScreen";
 import AdminSpacesScreen from "./_components/AdminSpacesScreen.island";
 import { spacesAdminMessages } from "./admin-messages";
 
-const PER_PAGE = 100;
 /** How many access entries the open Space shows; the access section counts them all. */
 const DETAIL_ACCESS = 50;
 
@@ -72,37 +72,15 @@ export default ssr<AuthContext>(async (c) => {
   // List + summary in parallel — summary is a single SQL aggregation across the
   // full filtered set, NOT just the visible page.
   const [spaces, summary, detail] = await Promise.all([
-    spacesService.space.admin.list({ pagination: { page, perPage: PER_PAGE }, filter: { query: search || undefined, view }, now }),
+    readAdminActivity({ page, search, view, now }),
     spacesService.space.admin.summary({ filter: { query: search || undefined }, now }),
     loadDetail(c.req.query("open"), now),
   ]);
-  // the page's Spaces: their open items, their changes, their last change and the first who have access, in one statement
-  const [activity, items] = await Promise.all([
-    spacesService.space.admin.activity({ spaceIds: spaces.items.map((space) => space.id), now }),
-    spacesPublicResources.projectSpaces(spaces.items),
-  ]);
-  const bySpace = new Map(activity.map((entry) => [entry.spaceId, entry]));
-
   return () => (
     <AdminLayout c={c} ui="v2" title={t.spaces}>
       <AdminSpacesScreen
         nav={adminNavigation(c)}
-        rows={items.map((space, index) => {
-          const entry = bySpace.get(spaces.items[index]!.id);
-          return {
-            id: space.id,
-            name: space.name,
-            description: space.description,
-            color: hexColor(space.color),
-            permissionCount: space.permissionCount,
-            openItems: entry?.openItems ?? 0,
-            changes: entry?.changes ?? 0,
-            lastChangeAt: entry?.lastChangeAt ?? null,
-            access: entry?.access ?? [],
-          };
-        })}
-        page={spaces.page}
-        pages={Math.max(1, Math.ceil(spaces.total / spaces.perPage))}
+        initial={spaces}
         search={search}
         view={view}
         summary={{ total: summary.total, orphaned: summary.orphaned, active: summary.active }}

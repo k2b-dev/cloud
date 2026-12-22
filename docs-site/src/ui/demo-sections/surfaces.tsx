@@ -22,6 +22,7 @@ import {
   FilterChip,
   FilterToggle,
   IconButton,
+  Illustration,
   LinkCard,
   MarkdownView,
   MultiSelectInput,
@@ -459,56 +460,89 @@ const page = \`<!doctype html>
   );
 };
 
-const EmptyDemo = () => (
-  <DemoCard
-    id="empty-states"
-    chip={[
-      { kind: "component", name: "Placeholder", from: "@k2b/ui" },
-      { kind: "component", name: "NotFoundState", from: "@k2b/ui" },
-      { kind: "component", name: "Skeleton", from: "@k2b/ui" },
-    ]}
-    description="Empty icons sit in soft chips of the app color; loading, error, and inline icons stay plain. The examples name each non-default layout choice. NotFoundState handles a route-level dead end."
-    code={`import { Button, NotFoundState, Placeholder, Skeleton } from "@k2b/ui";
+const EmptyDemo = () => {
+  const [results, setResults] = createSignal(false);
+  const [available, setAvailable] = createSignal(false);
+  return (
+    <DemoCard
+      id="empty-states"
+      chip={[
+        { kind: "component", name: "Placeholder", from: "@k2b/ui" },
+        { kind: "component", name: "Illustration", from: "@k2b/ui" },
+        { kind: "component", name: "NotFoundState", from: "@k2b/ui" },
+        { kind: "component", name: "Skeleton", from: "@k2b/ui" },
+      ]}
+      description="Give the drawing room in a section or a whole pane. The underlined words clear the search or retry the failed read. A sidebar row needs just one line."
+      code={`import { Illustration, NotFoundState, Placeholder, Skeleton } from "@k2b/ui";
 
 <Placeholder
-  surface="paper"
-  title="No projects"
-  description="Create the first project."
-  icon="ti ti-folder-off"
-  action={<Button size="sm">New project</Button>}
+  state="no-results"
+  illustration={<Illustration name="search" />}
+  title="No projects found"
+  description="Try another name or {action}."
+  inlineAction={{ label: "clear the search", onClick: clearSearch }}
 />
-<Placeholder surface="paper" variant="panel" icon="ti ti-folder-off" title="No projects" description="Create the first project." />
-<Placeholder surface="paper" state="loading" variant="panel" title="Loading projects" description="Fetching the latest projects." />
-<Placeholder surface="paper" state="error" align="left" title="Projects unavailable" description="Reload the page to try again." />
-<NotFoundState code="404" title="Project not found" description="It may have been moved." action={{ label: "All projects", href: "/projects" }} />
-<Placeholder surface="paper" variant="inline" align="left" icon="ti ti-file-text" description="No notes yet" />
+<Placeholder
+  state="error"
+  variant="panel"
+  illustration={<Illustration name="error" />}
+  title="Projects unavailable"
+  description="Your selection is safe. {action}"
+  inlineAction={{ label: "Try again", onClick: reloadProjects }}
+/>
+<NotFoundState code="404" title="Project not found" description="It may have moved." action={{ label: "All projects", href: "/projects" }} />
+<Placeholder variant="inline" align="left" icon="ti ti-file-text" description="No notes yet" />
 <div aria-busy="true"><p role="status">Loading results…</p><Skeleton class="h-10 w-full" /></div>`}
-  >
-    <div class="ui-demo-form-grid">
-      <div aria-busy="true">
-        <p role="status">Loading results…</p>
-        <Skeleton class="h-10 w-full" />
+    >
+      <div class="ui-demo-form-grid">
+        <Show
+          when={results()}
+          fallback={
+            <Placeholder
+              state="no-results"
+              illustration={<Illustration name="search" />}
+              title="No projects found"
+              description="Try another name or {action}."
+              inlineAction={{ label: "clear the search", onClick: () => setResults(true) }}
+            />
+          }
+        >
+          <Button variant="link" onClick={() => setResults(false)}>
+            Show the empty search again
+          </Button>
+        </Show>
+        <Show
+          when={available()}
+          fallback={
+            <Placeholder
+              state="error"
+              variant="panel"
+              illustration={<Illustration name="error" />}
+              title="Projects unavailable"
+              description="Your selection is safe. {action}"
+              inlineAction={{ label: "Try again", onClick: () => setAvailable(true) }}
+            />
+          }
+        >
+          <Button variant="link" onClick={() => setAvailable(false)}>
+            Show the failed read again
+          </Button>
+        </Show>
+        <div aria-busy="true">
+          <p role="status">Loading results…</p>
+          <Skeleton class="h-10 w-full" />
+        </div>
+        <NotFoundState
+          code="404"
+          title="Project not found"
+          description="It may have moved."
+          action={{ label: "All projects", href: "#empty-states" }}
+        />
+        <Placeholder variant="inline" align="left" icon="ti ti-file-text" description="No notes yet" />
       </div>
-      <Placeholder
-        surface="paper"
-        title="No projects"
-        description="Create the first project."
-        icon="ti ti-folder-off"
-        action={<Button size="sm">New project</Button>}
-      />
-      <Placeholder surface="paper" variant="panel" icon="ti ti-folder-off" title="No projects" description="Create the first project." />
-      <Placeholder surface="paper" state="loading" variant="panel" title="Loading projects" description="Fetching the latest projects." />
-      <Placeholder surface="paper" state="error" align="left" title="Projects unavailable" description="Reload the page to try again." />
-      <NotFoundState
-        code="404"
-        title="Project not found"
-        description="It may have been moved."
-        action={{ label: "All projects", href: "#empty-states" }}
-      />
-      <Placeholder surface="paper" variant="inline" align="left" icon="ti ti-file-text" description="No notes yet" />
-    </div>
-  </DemoCard>
-);
+    </DemoCard>
+  );
+};
 
 const SectionKpis = (props: { items: readonly (readonly [string, string, string?])[] }) => (
   <div class="ui-section-demo-kpis">

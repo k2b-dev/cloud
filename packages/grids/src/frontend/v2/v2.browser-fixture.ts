@@ -228,3 +228,31 @@ export const axeViolations = async (tab: Page, include = "[data-k2-canvas]") => 
       .map((found) => `${found.id}: ${found.nodes.map((node) => node.target.join(" ")).join(", ")}`);
   }, include);
 };
+
+/** A short column still has a full-height separator. Mouse and keyboard move the same visible edge. */
+export async function expectResizableColumn(page: Page, selector: string) {
+  await settled(page);
+  const column = page.locator(selector);
+  const grip = page.locator('[data-k2-part="Pane.Split"], [data-k2-part="Seam"]').getByRole("separator").last();
+  expect(await grip.count()).toBe(1);
+  const edge = () => column.evaluate((node) => node.getBoundingClientRect().left);
+  const start = await edge();
+  const seam = await grip.locator("..").boundingBox();
+  expect(Math.abs(seam!.x + seam!.width - start)).toBeLessThan(2);
+  const workspace = await page.locator('[data-k2-part="Workspace"] > [data-k2-column]').filter({ has: column }).boundingBox();
+  expect(seam!.y + seam!.height).toBeGreaterThanOrEqual(workspace!.y + workspace!.height - 1);
+  const center = await grip.boundingBox();
+  const pointer = { x: center!.x + center!.width / 2, y: center!.y + center!.height / 2 };
+  await page.mouse.move(pointer.x, pointer.y);
+  await page.mouse.down();
+  await page.mouse.move(pointer.x - 42, pointer.y, { steps: 4 });
+  await page.mouse.up();
+  await settled(page);
+  expect(Math.round(start - (await edge()))).toBe(42);
+  await grip.press("ArrowRight");
+  await settled(page);
+  expect(Math.round(start - (await edge()))).toBe(34);
+  await grip.press("Enter");
+  await settled(page);
+  expect(await edge()).toBe(start);
+}

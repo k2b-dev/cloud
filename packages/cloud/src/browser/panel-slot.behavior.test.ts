@@ -397,9 +397,27 @@ else {
     expect(h.slot.dataset.resizing).toBeUndefined();
     pointer("pointerdown", 0);
     pointer("pointermove", -32);
-    separator.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    const escape = (init: KeyboardEventInit = {}) => {
+      const key = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init });
+      if (init.keyCode) Object.defineProperty(key, "keyCode", { value: init.keyCode });
+      separator.dispatchEvent(key);
+      return key.defaultPrevented;
+    };
+    // A composing Escape (including Safari's 229) belongs to the input method, even while resizing.
+    for (const init of [{ isComposing: true }, { keyCode: 229 }, { ctrlKey: true }]) {
+      expect(escape(init)).toBe(false);
+      expect(h.slot.dataset.resizing).toBe("true");
+    }
+    expect(escape()).toBe(true);
     expect(h.slot.dataset.resizing).toBeUndefined();
     expect(h.canvas.style.getPropertyValue("--cloud-panel-width-set")).toBe("25rem");
+    pointer("pointerup", -32);
+    expect(escape({ repeat: true })).toBe(false);
+    expect(h.canvas.dataset.panel).toBe("open");
+    expect(document.cookie).toBe("cloud_panel=1:fixture:25");
+    // A separate Escape closes the panel without overwriting the width.
+    expect(escape()).toBe(true);
+    expect(h.slot.dataset.state).toBe("closed");
     expect(document.cookie).toBe("cloud_panel=0:fixture:25");
   });
 
@@ -1567,6 +1585,40 @@ else {
     expect(post.mock.calls.at(-1)?.[0]).toMatchObject({ context: { seq: 2 } });
     b();
     expect(post.mock.calls.at(-1)?.[0]).toMatchObject({ context: { seq: 3, scope: pageContext.scope } });
+  });
+
+  test("the most recent detail wins, a changed place and invalid references clear it", async () => {
+    const { publishPageContext } = await import("./panel");
+    const open = [{ type: "mail.message", id: "one" }];
+    const h = setupCore({ ...pageContext, open });
+    h.open();
+    const post = spyFrame(h);
+    ready(h);
+    const latest = () => {
+      const msg = post.mock.calls.at(-1)?.[0];
+      if (!isPanelContextMessage(msg)) throw new Error("Missing panel context");
+      return msg.context;
+    };
+    expect(latest()?.open).toEqual(open);
+    const next = [
+      { type: "mail.message", id: "two" },
+      { type: "mail.conversation", id: "thread" },
+    ];
+    const dispose = publishPageContext({ open: next });
+    expect(latest()).toMatchObject({ seq: 1, open: next, scope: pageContext.scope });
+    const clear = publishPageContext({ open: [] });
+    expect(latest()?.open).toBeUndefined();
+    clear();
+    expect(latest()?.open).toEqual(next);
+    dispose();
+    expect(latest()?.open).toEqual(open);
+    const foreign = publishPageContext({ open: [{ type: "spaces.item", id: "foreign" }] });
+    expect(latest()?.open).toBeUndefined();
+    foreign();
+    const move = publishPageContext({ scope: { type: "mail.mailbox", id: "another" } });
+    expect(latest()?.open).toBeUndefined();
+    move();
+    expect(latest()?.open).toEqual(open);
   });
 
   test("an overview publisher explicitly clears the server resource scope until disposed", async () => {

@@ -1,0 +1,75 @@
+/** A guide the landing page links to: its title, path below `/en/`, Tabler icon and summary. */
+export type HomeRoute = readonly [title: string, path: string, icon: string, summary: string];
+
+/** Every guide the landing page links to, by index; a test resolves each path to a real page. */
+export const homeRoutes: readonly HomeRoute[] = [
+  ["Cloud overview", "docs/overview", "cloud", "How the platform works"],
+  ["Build your first app", "docs/build/getting-started", "terminal-2", "Create a standalone service with Bun and Hono"],
+  ["Deployment requirements", "docs/operations/deployment-requirements", "server", "Choose services, storage and secrets"],
+  ["Grids", "apps/grids", "table", "Track laptops, serial numbers and assignments"],
+  ["Mail", "apps/mail", "mail", "Work together in a shared inbox"],
+  ["Notebooks", "apps/notebooks", "note", "Write and publish a team handbook"],
+  ["Files", "apps/filesv2", "folders", "Browse files and directories"],
+  ["Your first Code", "code/first-code", "code", "Automate a mailbox with TypeScript"],
+  ["UI components", "ui", "components", "Explore the SolidJS component library"],
+  ["Route policies", "docs/identity/route-policies", "lock", "Decide who can enter a route"],
+  ["Live updates", "docs/automation/live-updates", "activity", "Keep an open page up to date"],
+  ["Application lifecycle", "docs/build/lifecycle", "refresh", "Register a service with the gateway"],
+  ["All applications", "apps", "apps", "Browse the application directory"],
+  ["Platform APIs", "docs/building-blocks", "braces", "Find the right public import"],
+  ["App declaration", "docs/build/define-app", "file-code", "Declare routes and appearance"],
+  ["Deployment readiness", "docs/operations/deployment-readiness", "checklist", "Verify the gateway and application routes"],
+  ["Gateway Ops", "apps/gateway-ops", "activity", "Explore telemetry, routes, logs and jobs"],
+  ["Request middleware", "docs/server/middleware", "adjustments", "Add runtime context and settings to Hono"],
+  ["Jobs and queues", "docs/automation/jobs-and-queues", "repeat", "Run background work with NATS JetStream"],
+  ["Observability", "docs/operations/observability", "chart-line", "Read structured logs and measure request timings"],
+  ["Deployment infrastructure", "docs/operations/deployment-infrastructure", "database", "Plan Postgres, Valkey and NATS storage"],
+  ["Resource permissions", "docs/identity/permission-context", "key", "Check what a signed-in user can do"],
+  ["Islands and hydration", "docs/frontend/islands-and-hydration", "layout", "Render the page and add browser interactions"],
+  ["Mail automation", "docs/platform/mail-code-automations", "mail", "Run Code when a new message arrives"],
+  ["Application dependencies", "docs/operations/deployment-services", "network", "Check feature requirements before deployment"],
+  ["Routes", "docs/build/routing", "route", "Connect an app to the gateway"],
+  ["Code examples", "code/use-cases", "code", "Schedule a weekly report from Spaces"],
+  ["Cloud layout", "docs/frontend/layout-and-navigation", "layout-sidebar", "Use shared navigation and page titles"],
+  ["Spaces", "apps/spaces", "layout-kanban", "Plan tasks and events in a list, board or calendar"],
+  ["Gustav", "apps/assistant", "sparkles", "Ask the Cloud assistant to read and update your work"],
+  ["App capabilities", "docs/platform/capabilities", "plug", "Publish Queries and Actions for apps and AI"],
+  ["Cloud MCP server", "docs/platform/mcp", "plug-connected", "Connect a client to live application tools"],
+  ["Administer Cloud with cld", "docs/operations/cli-administration", "terminal-2", "Check service health and configure settings"],
+  ["CLI modules", "docs/platform/cli-modules", "terminal", "Add your own commands to cld"],
+  ["Tools and approvals", "docs/ai/tools-and-approvals", "shield-check", "Review what Gustav can change"],
+  ["Models and providers", "docs/ai/models-and-providers", "cpu", "Assign AI model classes and data boundaries"],
+  ["Code permissions", "code/control", "key", "Approve operations and grant access"],
+  ["Application events", "docs/platform/app-events", "broadcast", "React to changes across services"],
+  ["Structured logs", "docs/platform/logging", "list-details", "Find activity by request ID and source"],
+  ["Use AI in your app", "docs/ai/structured-and-background-ai", "sparkles", "Generate typed results in a server job"],
+  ["Pulse", "apps/pulse", "activity-heartbeat", "Collect metrics and query them with SQL"],
+  ["Tools", "apps/tools", "tools", "Convert a file, resize an image or inspect a network connection."],
+  ["Dashboard", "apps/dashboard", "layout-dashboard", "Build a personal start page with live widgets from your apps."],
+  ["Contacts", "apps/contacts", "address-book", "Keep contact details and share address books."],
+  ["Venue", "apps/venue", "building", "Publish opening hours, plan shifts and collect visitor feedback."],
+  ["Weather", "apps/weather", "cloud-rain", "See forecasts and radar for saved locations."],
+];
+
+/**
+ * The two feat/code examples. `code` is trusted, highlighted TypeScript markup: `span` keywords, `em` strings,
+ * `b` calls. Each `<i> </i><u>\n  </u>` pair is one optional break: wide editors show the space, narrow ones the break.
+ */
+export const homeExamples = [
+  {
+    label: "Spaces",
+    title: "Tag laptop requests",
+    body: "At 8 am on weekdays, a decision model checks the titles of ten recent open tasks. Spaces adds the Laptop tag to untagged tasks when the model is at least 90% confident they concern a laptop.",
+    path: "docs/reference/spaces-task-mutations#use-actions-from-background-work",
+    linkLabel: "Spaces actions",
+    code: '<span>import</span> { app, core, spaces }<i> </i><u>\n  </u><span>from</span> <em>"@sdk"</em>;\n\n<span>const</span> space = spaces.<b>space</b>(<em>"Spc001"</em>);\n\napp.<b>schedule</b>({\n  name: <em>"triage"</em>,<i> </i><u>\n    </u>cron: <em>"0 8 * * 1-5"</em>,\n  timeZone: <em>"Europe/Berlin"</em>\n}, <span>async</span> () => {\n  <span>const</span> { data: tasks } =<i> </i><u>\n    </u><span>await</span> spaces.task.<b>list</b>({\n    spaceId: space.id,<i> </i><u>\n      </u>status: <em>"active"</em>, limit: 10\n  });\n\n  <span>for</span> (<span>const</span> task <span>of</span> tasks) {\n    <span>if</span> (task.tags.length) <span>continue</span>;\n    <span>const</span> { data } =<i> </i><u>\n      </u><span>await</span> core.ai.<b>decide</b>({\n      task: <em>"it.triage"</em>,\n      state: { title: task.title },\n      questions: {\n        laptop: {\n          type: <em>"noul"</em>,\n          instructions:<i> </i><u>\n            </u><em>"Is this a laptop request?"</em>\n        }\n      }\n    });\n    <span>const</span> match =<i> </i><u>\n      </u>data.answers.laptop;\n    <span>if</span> (match?.type !== <em>"noul"</em>)<i> </i><u>\n      </u><span>continue</span>;\n    <span>if</span> (match.probability < 0.9) <span>continue</span>;\n\n    <span>await</span> space.item.tags.<b>set</b>({\n      itemId: task.id,<i> </i><u>\n        </u>tagIds: [<em>"Tag042"</em>]\n    });\n  }\n});\n\n<span>export</span> <span>default</span> app;',
+  },
+  {
+    label: "Mail",
+    title: "Draft a support reply",
+    body: "When an email arrives, Cloud drafts a reply that sums up the request and asks a follow-up question. Your team can edit the draft in Mail and choose when to send it.",
+    path: "docs/platform/mail-code-automations",
+    linkLabel: "Mail automations",
+    code: '<span>import</span> { app, core, mail, owner }<i> </i><u>\n  </u><span>from</span> <em>"@sdk"</em>;\n\napp.<b>on</b>(<em>"mail.message.received"</em>,<i> </i><u>\n  </u><span>async</span> (event) => {\n  <span>const</span> id = event.subject.id;\n  <span>const</span> request = { id,<i> </i><u>\n    </u>waitForHydration: true };\n  <span>let</span> { data: message } =<i> </i><u>\n    </u><span>await</span> mail.message.<b>read</b>(request);\n  <span>while</span> (message.hydrationStatus<i> </i><u>\n    </u>!== <em>"complete"</em>) {\n    ({ data: message } =<i> </i><u>\n      </u><span>await</span> mail.message.<b>read</b>(request));\n  }\n  <span>const</span> conversationId =<i> </i><u>\n    </u>message.conversationId;\n  <span>if</span> (!conversationId) <span>return</span>;\n  <span>if</span> (!message.text) <span>return</span>;\n\n  <span>const</span> { data: [sender] } =<i> </i><u>\n    </u><span>await</span> owner.identity.<b>list</b>({\n    limit: 1\n  });\n  <span>if</span> (!sender) <span>return</span>;\n\n  <span>const</span> { data } =<i> </i><u>\n    </u><span>await</span> core.ai.<b>generate</b>({\n    task: <em>"support.reply"</em>,\n    prompt: <em>"Reply with a recap "</em> +\n      <em>"and a follow-up question."</em>,\n    input:<i> </i><u>\n      </u>{ text: message.text.<b>slice</b>(0, 4000) },\n    output: { type: <em>"text"</em>,<i> </i><u>\n      </u>maxChars: 600 }\n  });\n  <span>const</span> body = data.output;\n  <span>if</span> (<span>typeof</span> body !== <em>"string"</em>)<i> </i><u>\n    </u><span>return</span>;\n  <span>if</span> (!body.<b>trim</b>()) <span>return</span>;\n\n  <span>await</span> owner.draft.<b>create</b>({\n    intent: <em>"reply"</em>,<i> </i><u>\n      </u>body, conversationId,\n    senderIdentityId: sender.ref.id,\n    sourceMessageId: id,\n    idempotencyKey: <em>"reply:"</em> + id\n  });\n});\n\n<span>export</span> <span>default</span> app;',
+  },
+] as const;

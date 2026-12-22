@@ -30,6 +30,7 @@ const read = (page: Page) =>
         fields: [...row.querySelectorAll(":scope > .k2-field")].map((field) => ({
           box: box(field),
           label: box(field.querySelector(".k2-field-label")!),
+          unit: field.querySelector(".k2-field-optional") ? box(field.querySelector(".k2-field-optional")!) : null,
           control: box(field.querySelector(".k2-input")!),
           message: field.querySelector(".k2-field-message") ? box(field.querySelector(".k2-field-message")!) : null,
           action: field.querySelector(".k2-field-action") ? box(field.querySelector(".k2-field-action")!) : null,
@@ -62,6 +63,24 @@ for (const width of [1024, 390]) {
           await settled(page);
         }
         const rows = await read(page);
+        const note = page.getByRole("textbox", { name: "Beschreibung" });
+        const size = () =>
+          note.evaluate((field) => {
+            const outer = field.parentElement!.getBoundingClientRect();
+            const inner = field.getBoundingClientRect();
+            return { height: outer.height, top: inner.top - outer.top, bottom: outer.bottom - inner.bottom };
+          });
+        const height = width === 390 ? 44 : 36;
+        const inset = (height - 20) / 2;
+        expect(await size()).toEqual({ height, top: inset, bottom: inset });
+        if (mounted) {
+          await note.fill("Erste Zeile\nZweite Zeile");
+          await settled(page);
+          expect((await size()).height).toBe(height + 20);
+          await note.fill("Kurz");
+          await settled(page);
+          expect((await size()).height).toBe(height);
+        }
         if (mounted) expect(rows).toEqual(server!);
         else server = rows;
         for (const row of rows.slice(0, 4)) {
@@ -69,6 +88,8 @@ for (const width of [1024, 390]) {
           expect(long!.label.height).toBeGreaterThan(20);
           expect(long!.label.height).toBeLessThanOrEqual(40);
           expect(short!.label.height).toBe(20);
+          expect(short!.unit?.right).toBe(short!.control.right);
+          expect(short!.unit!.bottom).toBeLessThanOrEqual(short!.label.bottom);
           expect(long!.control.top - long!.label.bottom).toBe(4);
           expect(short!.control.top - short!.label.bottom).toBe(4);
           if (width === 1024) {

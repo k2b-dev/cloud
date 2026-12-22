@@ -261,7 +261,6 @@ button.fp-row-face:focus-visible {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-.fp-empty,
 .fp-hint {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);

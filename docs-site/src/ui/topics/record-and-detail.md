@@ -53,6 +53,8 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### RecordHead
 
+Set `compact` in a detail pane to bring the actions and second line closer together. The back action stays available on a narrow screen.
+
 Use `RecordHead` as the `head` of a record's pane. The expanded head shows a 40 px sign, the record name (18/600) and its actions on the app's tint. The name and supporting text (`meta`) wrap. On a phone, actions with icons show just the icon. A `Button closes` moves to the way back.
 
 To link a customer under the name, pass `meta={<Text href={customer.url}>{customer.name}</Text>}`. The link appears once, outside the heading. A scrolling head repeats only plain text in its compact summary.
@@ -101,13 +103,42 @@ While the figures are on their way, set `loading`, as on `Cells.Cell` and `Facts
 
 Use it only where the figure answers the question the page is for, once per screen, at its top. It is never decoration: a page without such a question starts with its `Section`s, and the key statements of a record are `Cells`.
 
-<Props of="Figures" />
+<Props of="Figures Figures.List" />
 
 ### Section
 
 A titled part with a count, at most two text buttons, a summary and one link to all of it at the end. On touch screens each action has at least 44 × 44 px of its own. On the phone one button alone keeps its words beside the title. Where both do not fit, the button takes a line of its own under the title, which keeps its words, and words longer than that line end in "…". Two buttons keep only their leading symbol, and their words stay their names.
 
 <Props of="Section" />
+
+### SectionSearch
+
+Put `SectionSearch` in the `search` slot to filter one section. Escape clears the text, closes the field and returns focus to the search button.
+
+<Props of="SectionSearch" />
+
+Filter the rows from the same value you pass to the field. Type **ada** to show just Ada, then clear the field to restore both names.
+
+```tsx
+import { Empty, Row, Section, SectionSearch } from "@k2b/ui/v2";
+import { createSignal, For } from "solid-js";
+
+export function Members() {
+  const [query, setQuery] = createSignal("");
+  const names = ["Ada", "Sam"];
+  const matches = () => names.filter((name) => name.toLowerCase().includes(query().trim().toLowerCase()));
+  return (
+    <Section
+      title="Members"
+      search={<SectionSearch label="Search members" value={query()} onInput={setQuery} />}
+    >
+      <For each={matches()} fallback={<Empty icon="search" text="No matching members" />}>
+        {(name) => <Row lines={[name]} />}
+      </For>
+    </Section>
+  );
+}
+```
 
 ### Group
 
@@ -139,6 +170,29 @@ The way of a thing in a few steps: done, the one running now, and those still to
 
 <Props of="Steps Step" />
 
+**Moving from `ProgressPath`**
+
+Import `Steps` and the `Step` type from `@k2b/ui/v2`. The `Steps` component in
+`@k2b/ui` still numbers instructions. Give the progress list an accessible
+`label` and pass the stages as `items`. Map completed stages to `done` and
+future stages to `next`. Use `now` only when a stage has actually started.
+
+```tsx
+import { Steps, type Step } from "@k2b/ui/v2";
+
+const stages: Step[] = [
+  { label: "Packed", state: "done", meta: "Nov 7" },
+  { label: "In transit", state: "now", meta: "Tracking 418", href: "/tracking/418" },
+  { label: "Delivered", state: "next", meta: "Expected Nov 9" },
+];
+
+<Steps label="Delivery of order 418" items={stages} />
+```
+
+Move the text from `detail` to `meta`. For a link, put the destination in
+`href`. Keep other controls or rich content beside the list. Each state
+supplies its own symbol and translated name, so omit the old `icon`.
+
 ### Digest
 
 The newest few on a first page, without lines: date, number with state, and one sentence. An entry uses two type styles: the number and a word stressed in the sentence in 600, the date, the state and the rest of the sentence in the row's 13 px regular; the date is quiet by colour, the state by its toned sign and word.
@@ -167,4 +221,4 @@ Nothing is known to be missing for records. If a record needs something these pa
 
 ## Next
 
-[Forms and input](/en/ui/v2/forms-and-input)
+[Content](/en/ui/v2/content)

@@ -1,6 +1,6 @@
 import { Link } from "@k2b/ssr/nav";
 import { confirmDiscardIfDirty, FileDropTarget, Format, formatFileViewSize, useLocale } from "@k2b/ui";
-import { Canvas, Failed, Loading, Menu, Pane, SettingsBar, VirtualList } from "@k2b/ui/v2";
+import { Canvas, Failed, Illustration, Loading, Menu, Pane, SettingsBar, VirtualList } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { openAssistantContextFiles } from "../AssistantContextContent";
 import { type AssistantProjectSettingsSeed, createProjectSettings } from "../AssistantProjectSettingsDialog";
@@ -186,7 +186,13 @@ export default function AssistantProjectV2(
                   <section class="gp-sec" aria-label={t().projectChats}>
                     {/* A failed read with no chats to show; with chats, the list says so at its end with its retry. */}
                     <Show when={p.chatItems().length === 0 && p.chats.error()}>
-                      {(error) => <Failed text={error().message} onRetry={() => void p.chats.refresh()} />}
+                      {(error) => (
+                        <Failed
+                          illustration={<Illustration name="error" />}
+                          text={error().message}
+                          onRetry={() => void p.chats.refresh()}
+                        />
+                      )}
                     </Show>
                     <Show
                       when={p.chatItems().length > 0}

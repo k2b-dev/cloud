@@ -238,7 +238,7 @@ describe("Gruppen in the Cloud shell", () => {
       const request = tab.waitForRequest((wanted) => wanted.url().includes("/members?q=person"));
       await search.press("Enter");
       await request;
-      expect(new URL(tab.url()).searchParams.get("member")).toBe("person 2");
+      await tab.waitForURL((url) => url.searchParams.get("member") === "person 2");
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -635,11 +635,42 @@ describe("Gruppen in the Cloud shell", () => {
     return said;
   };
 
+  test("each empty search clears in its own pane and keeps the query in the other one", async () => {
+    const empty = { ...workshop, members: membersPage([]) };
+    const { context, tab, errors } = await openGroups(
+      "?q=leer&member=fehlt",
+      { ...all, items: [], open: empty },
+      1440,
+      page(groups),
+      workshop.members,
+    );
+    try {
+      const visits = await tab.evaluate(() => history.length);
+      const list = tab.locator('.k2-state:has(> .k2-ill[data-name="search"])').filter({ hasText: "Keine Gruppe passt" });
+      const members = tab.locator('.k2-state:has(> .k2-ill[data-name="search"])').filter({ hasText: "Kein Mitglied passt" });
+      await list.getByRole("button", { name: "die Suche leeren" }).press("Enter");
+      await tab.waitForURL((url) => url.search === "?member=fehlt");
+      await tab.getByRole("list", { name: "Gruppen", exact: true }).waitFor();
+      await members.getByRole("button", { name: "die Suche leeren" }).click();
+      await tab.waitForURL((url) => url.search === "");
+      await tab.getByRole("list", { name: "Mitglieder" }).waitFor();
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("a search goes to the server and to the address, and back returns to every group", async () => {
     const { context, tab, errors } = await openGroups("", all, 1440, page(groups.filter((group) => group.name === "lager")));
     try {
       const every = ["Core\n9", "FreeIPA\n3\nIn FreeIPA verwalten"];
       expect(await headsOnceThey(tab, every)).toEqual(every);
+      // A prior visit to this list is already in history. Editing this visit must leave it untouched.
+      const visits = await tab.evaluate(() => {
+        history.pushState(history.state, "", location.href);
+        return history.length;
+      });
       const search = tab.getByRole("searchbox", { name: "Gruppe suchen" });
       await search.focus();
       await search.fill("lager");
@@ -652,6 +683,7 @@ describe("Gruppen in the Cloud shell", () => {
       const again = tab.waitForRequest(
         (wanted) => new URL(wanted.url()).pathname === "/api/admin/core/groups" && !wanted.url().includes("q="),
       );
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
       await tab.goBack();
       await again;
       expect(new URL(tab.url()).search).toBe("");

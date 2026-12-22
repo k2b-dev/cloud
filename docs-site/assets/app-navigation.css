@@ -1,0 +1,32 @@
+.fibel-sidebar .app-nav ul {
+  /* Match the parent icon and gap so the labels share a left edge. */
+  margin: 0 0 .25rem 1.625rem;
+  padding: 0;
+  list-style: none;
+}
+.fibel-reader .fibel-sidebar .app-nav a {
+  text-decoration: none;
+}
+.fibel-sidebar .app-nav a:hover { color: var(--c-ink); }
+.fibel-sidebar .app-nav a:focus-visible {
+  outline: 2px solid var(--fibel-focus-ring);
+  outline-offset: 1px;
+}
+
+/* The mobile outline shares the quiet disclosure used in the API reference. */
+.fibel-reader main .fibel-jump summary {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  list-style: none;
+}
+.fibel-reader main .fibel-jump summary::-webkit-details-marker { display: none; }
+.fibel-reader main .fibel-jump summary::after {
+  content: "";
+  width: .45rem;
+  height: .45rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg) translateY(-.1rem);
+}
+.fibel-reader main .fibel-jump[open] summary::after { transform: rotate(225deg) translateY(-.1rem); }

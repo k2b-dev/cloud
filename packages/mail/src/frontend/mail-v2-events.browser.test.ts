@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../ui/test/browser";
-import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { MAIL_V2_NOW, pinPageClock } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
 // Events of Mail's v2 pilot: the mailbox's feed in the list's place, one section per day, its filters in the status
@@ -9,23 +9,6 @@ import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 // fixture's events are in mail-shell.browser-fixture.tsx (`eventsFixture`).
 setSystemTime(new Date(MAIL_V2_NOW));
 const { startMailV2Server, MAIL_V2_PATH } = await import("./mail-v2.browser-server");
-
-/** Pins only the page's Date to the server's frozen instant, so SSR and hydration name the same day (timers run). */
-const pinPageClock = (at: number) => {
-  const RealDate = Date;
-  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
-  class PinnedDate extends RealDate {
-    constructor(...args: ConstructorParameters<DateConstructor> | []) {
-      if (args.length === 0)
-        super(RealDate.now() + offset); // real clock: flows from the pinned instant
-      else super(...(args as ConstructorParameters<DateConstructor>));
-    }
-    static override now() {
-      return RealDate.now() + offset; // real clock: flows from the pinned instant
-    }
-  }
-  globalThis.Date = PinnedDate as DateConstructor;
-};
 
 let server: Awaited<ReturnType<typeof startMailV2Server>>;
 let browser: Browser;
@@ -47,7 +30,7 @@ const open = async (query: string) => {
   return { page, errors };
 };
 const status = (page: Page) => page.locator('[data-k2-part="StatusRow"]');
-const rows = (page: Page) => page.locator('[data-k2-part="List"] > [data-k2-part="Row"]');
+const rows = (page: Page) => page.locator('[data-k2-part="Digest"] > [data-k2-part="Digest.Entry"]');
 
 describe("Mail v2 Events", () => {
   test("the event feed keeps mailbox search without conversation tabs", async () => {
@@ -75,7 +58,10 @@ describe("Mail v2 Events", () => {
       await status(page).getByRole("button", { name: "Art" }).click();
       await page.getByRole("menuitemradio", { name: "Gesendet" }).click();
       await page.waitForURL((url) => url.searchParams.get("eventKind") === "sent");
-      await page.waitForFunction((count) => document.querySelectorAll('[data-k2-part="List"] > [data-k2-part="Row"]').length < count, all);
+      await page.waitForFunction(
+        (count) => document.querySelectorAll('[data-k2-part="Digest"] > [data-k2-part="Digest.Entry"]').length < count,
+        all,
+      );
       for (const text of await rows(page).allTextContents()) expect(text).toMatch(/gesendet/i);
       // the statement names what is set, without opening a menu
       await page.waitForFunction(() => document.querySelector('[data-k2-part="StatusRow"]')?.textContent?.includes("Gesendet"));
@@ -84,7 +70,7 @@ describe("Mail v2 Events", () => {
       await page.waitForFunction(() => !document.querySelector('[data-k2-part="StatusRow"]')?.textContent?.includes("Gesendet"));
       expect(await status(page).textContent()).toContain("Ereignisse");
       await page.waitForFunction(
-        (count) => document.querySelectorAll('[data-k2-part="List"] > [data-k2-part="Row"]').length === count,
+        (count) => document.querySelectorAll('[data-k2-part="Digest"] > [data-k2-part="Digest.Entry"]').length === count,
         all,
       );
       expect(errors).toEqual([]);
@@ -144,9 +130,12 @@ describe("Mail v2 Events", () => {
     const page = await mailV2Page(browser, server, { viewport: { width: 1440, height: 900 } });
     const errors = pageErrors(page);
     try {
-      await page.clock.install({ time: new Date(MAIL_V2_NOW) });
+      // The simulated minute must start after hydration, even if the build takes a while.
+      await page.clock.install({ time: new Date(Date.parse(MAIL_V2_NOW) - 60_000) });
+      await page.clock.pauseAt(new Date(MAIL_V2_NOW));
       await page.goto(`${server.url}${MAIL_V2_PATH}?view=events`);
       await waitForMailV2(page);
+      await page.clock.resume();
       const link = rows(page).nth(1).locator(".k2-row-open");
       await link.focus();
       await link.evaluate((element) => {
@@ -169,15 +158,7 @@ describe("Mail v2 Events", () => {
     try {
       const names = await rows(page)
         .locator(".k2-row-open")
-        .evaluateAll((links) =>
-          links.map((link) =>
-            (link.getAttribute("aria-labelledby") ?? "")
-              .split(" ")
-              .map((id) => document.getElementById(id)?.textContent ?? "")
-              .join(" ")
-              .trim(),
-          ),
-        );
+        .evaluateAll((links) => links.map((link) => link.textContent?.trim()));
       expect(names.length).toBeGreaterThan(2);
       expect(new Set(names).size).toBe(names.length);
       expect(names).toContain("Antwort gesendet in Example request 4");

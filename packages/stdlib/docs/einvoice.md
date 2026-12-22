@@ -1,8 +1,8 @@
 # Generate and read E-Invoice XML
 
-Use `einvoice` from `@k2b/stdlib/finance` for the supported CII EN16931 slice.
-It generates XML and reads XML or an embedded PDF attachment. It does not render
-PDFs or import records into an accounting system.
+Use `einvoice` from `@k2b/stdlib/finance` to generate CII EN16931 XML and read
+CII or XRechnung 3.0 UBL invoices. It also reads invoice XML embedded in PDFs.
+Your application handles rendering and importing records into an accounting system.
 
 ## Supported invoices
 
@@ -27,17 +27,15 @@ Consumers of `Invoice` or `ParsedInvoice.invoice` must check for presence before
 using string methods, or use `line1 ?? ""` when displaying an optional line.
 No address line is invented; visible PDF rendering remains caller-owned.
 
-Positions support names, optional descriptions, positive quantities, unit prices
+Positions support names, optional descriptions and service periods, positive quantities, unit prices
 of zero or more, and units `C62`, `HUR`, `DAY`, `KGM`. From version 0.26.0, VAT
 categories are `S`, `Z`, `E`, `AE`, `K`, `G`, and `O`; omitted `taxCategory` means
 `S`. Existing S inputs and their generated XML remain unchanged. The caller
 determines the applicable category and rate.
 
-These are the generation and default reader limits. For broader incoming CII
-documents, use the additive `mode: "incoming"` reader described below. It also
-accepts CII XRechnung 3.0 and 2.3, additional payment variants, price base quantities,
-adjustments and declared prepayments. UBL and generation of those additional
-features remain outside this module.
+These limits apply to generation and the default reader. The incoming reader
+also accepts CII XRechnung 3.0 and 2.3, XRechnung 3.0 UBL invoices, additional
+payment variants, price base quantities, adjustments and declared prepayments.
 
 ## Generate XML
 
@@ -160,6 +158,26 @@ under BR-DEC-17. See [conformance checks](./finance-conformance.md). Passing the
 pinned EN16931 core rules does not establish a national tax treatment or CIUS
 acceptance. The caller owns the economic reason for the adjustment and keeps
 PDF, accounting and payment records consistent with these declared amounts.
+
+## Invoice line periods (BG-26)
+
+Each invoice line can carry its own `period` (BG-26). Use `startDate` (BT-134)
+and `endDate` (BT-135) in `YYYY-MM-DD` format. Supply at least one real date
+(BR-CO-20). If you know both dates, the end must be on or after the start
+(BR-30). For a sale on a single day, set both dates to that day.
+
+```ts
+const datedLine = {
+  ...invoice.lines[0]!,
+  period: { startDate: "2026-08-03", endDate: "2026-08-03" },
+};
+```
+
+The ZUGFeRD / Factur-X writer puts this period in the line's
+`SpecifiedLineTradeSettlement/BillingSpecifiedPeriod`. The XML and PDF
+readers keep it on that line. A line period leaves the header unchanged.
+For VAT category K, still supply the header delivery date or period.
+See [two sales on separate days](../examples/einvoice-options.ts).
 
 ## Payment instructions, periods and corrections (0.27.0)
 
@@ -357,10 +375,34 @@ const { invoice, unmapped } = parsed.data;
 // unmapped: supplementary elements/attributes with namespace-aware XML paths
 ```
 
-The incoming overload returns `ParsedIncomingInvoice` with `format: "cii-en16931"`,
-`invoice`, unchanged original `xml`, `profile`, and `unmapped`. PDF results also
-contain `filename`. It recognizes the EN16931 guideline and these exact CII CIUS
-identifiers:
+The incoming overload returns `ParsedIncomingInvoice` with `invoice`, the
+unchanged original `xml`, `profile`, and `unmapped`. For XML extracted from
+a PDF, the result also contains `filename`.
+
+For XRechnung 3.0 UBL the root must be `Invoice` in
+`urn:oasis:names:specification:ubl:schema:xsd:Invoice-2`. The reader uses
+`cbc:CustomizationID` (BT-24) as the profile. A different business process in
+`cbc:ProfileID` (BT-23) is allowed. UBL credit notes, UBL generation and UBL
+schema validation are outside this contract.
+
+```ts
+if (parsed.data.format === "ubl-en16931") {
+  const { prepaidAmount, dueAmount } = parsed.data.invoice.totals;
+  // PrepaidAmount and PayableAmount preserve the declared strings, including zero.
+  for (const { id, filename, bytes } of parsed.data.pdfAttachments) {
+    // Each embedded PDF is a Uint8Array with its document reference ID and optional name.
+  }
+}
+```
+
+The reader decodes only embedded `application/pdf` objects in
+`cac:AdditionalDocumentReference`. The XML limits include their Base64 text.
+Decoding checks the alphabet, padding and PDF header. Treat the bytes and
+filename as untrusted input. Never use a sender's filename as a path. External
+references are never fetched. Other media remain in `unmapped`.
+
+For CII the format is `"cii-en16931"`. The reader recognizes the EN16931
+guideline and these exact CII CIUS identifiers:
 
 - `urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0`
 - `urn:cen.eu:en16931:2017#compliant#urn:xoev-de:kosit:standard:xrechnung_2.3`
@@ -384,7 +426,7 @@ requires a buyer VAT ID, delivery country, and delivery date or invoice period.
 Seller tax representative identities are supported. Contradictory line/group
 reasons fail. These checks do not replace the complete EN16931 Schematron.
 
-Unmapped supplementary fields, including attachments and product metadata, are
+Unmapped supplementary fields, including other attachments and product metadata, are
 returned explicitly with their namespace, path, attributes and subtree. They
 are not executed or decoded. Review them before using the projection for
 accounting. The original `xml` is the complete source of truth; the supplementary
@@ -454,7 +496,7 @@ remain application responsibilities.
 The repository runs pinned official EN16931 CII Schematron with Saxon-HE in CI,
 alongside the profile XSD and independent Python decimal checks. Cases include
 all four document kinds, optional payment instructions and codes 10/30/58/68/97,
-periods, references, all seven VAT categories, F/I/J margin schemes, mixed
+header and line periods, references, all seven VAT categories, F/I/J margin schemes, mixed
 S+E and zero-rate categories, equivalent rates, four-decimal prices, rounding,
 zero prices, special characters, the output amount boundary, and 1,000 lines.
 XSD-valid mutations with wrong sums, tax, country codes, and VAT prefixes must

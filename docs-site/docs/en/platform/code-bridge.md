@@ -213,7 +213,7 @@ must use the returned `withMandateIssueAuthority` wrapper inside its issuance
 transaction. The Core capability dispatcher selects `{ receipt: "issuance" }`
 for non-streaming calls so receipt admission and token issuance share that
 transaction. Its callback prepares dispatch; transport starts only after commit.
-Ordinary host callbacks, file transfers, AI reservation and internet calls keep
+Ordinary host callbacks, file transfers, AI admission and internet calls keep
 the receipt committed before the callback starts. No authority is cached across calls.
 C11 supplies `kind: "internet"`, which selects the `internet`
 policy row and actual-row approval coverage; its C2 operation is `runtime.http`.

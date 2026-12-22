@@ -1,6 +1,6 @@
 import type { CodeVersionReadModel } from "@k2b/cloud/contracts";
 import { formatRelative } from "@k2b/cloud/shared";
-import type { LinkNavigateEvent } from "@k2b/ssr/nav";
+import { documentNavigate, type LinkNavigateEvent, listenPopState, navigate, replaceUrl } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import type { CodeDiffLocation } from "@k2b/ui/code-diff";
 import {
@@ -218,7 +218,7 @@ export function createCodeReview(props: CodeReviewProps) {
     try {
       const { signOutBrowserSession } = await import("@k2b/cloud/browser/session");
       await signOutBrowserSession(props.authorUserId, ta().signOutFailed);
-      window.location.assign(signInHref(true));
+      documentNavigate(signInHref(true));
     } catch {
       setSignOutFailed(true);
       setSigningOut(false);
@@ -334,7 +334,7 @@ export function createCodeReview(props: CodeReviewProps) {
     const url = new URL(window.location.href);
     if (url.searchParams.has("reauthenticate")) {
       url.searchParams.delete("reauthenticate");
-      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+      replaceUrl(`${url.pathname}${url.search}${url.hash}`);
     }
 
     const arrived = readArrival(props.versionId);
@@ -368,15 +368,15 @@ export function createCodeReview(props: CodeReviewProps) {
     setFile(path);
     setMark({ path, line, side: "new" });
     setTab("code");
-    window.history.pushState(window.history.state, "", tabHref("code"));
+    navigate(tabHref("code"), { scroll: "manual" });
   };
   onMount(() => {
     const back = () => {
       const next = new URLSearchParams(location.search).get("tab");
       setTab(next === "diff" && !first() ? "diff" : next === "code" ? "code" : "overview");
     };
-    window.addEventListener("popstate", back);
-    onCleanup(() => window.removeEventListener("popstate", back));
+    const stopFollowing = listenPopState(back);
+    onCleanup(() => stopFollowing());
   });
 
   const loadOlder = async () => {

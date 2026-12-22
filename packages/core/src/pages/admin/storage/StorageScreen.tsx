@@ -1,7 +1,7 @@
 import type { AdminStorageBucket, StorageBucketAccess, StorageBucketUsage } from "@k2b/cloud/contracts/storage-buckets";
 import { StorageBucketUsageSchema } from "@k2b/cloud/contracts/storage-buckets";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { formatDateTimeRelative } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -15,6 +15,7 @@ import {
   Facts,
   Failed,
   Field,
+  Illustration,
   Inline,
   Input,
   type NavProps,
@@ -27,7 +28,6 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, Match, Show, Switch } from "solid-js";
-import { leavePage } from "../../leave-page";
 import RegistryForm from "../_area/RegistryForm";
 import type { SettingFieldDef } from "../settings/_components/setting-field";
 import { readBucket, readStorageAdmin, StorageAdminError, storageAdminApi } from "./client";
@@ -100,7 +100,7 @@ const useTest = (words: () => Words, next: (bucket: AdminStorageBucket) => strin
           words().t.testFailed,
         );
         if (bucket.check.state === "ok") toast(words().t.testOk, { status: "ok" });
-        return leavePage(() => navigateTo(next(bucket)));
+        return swapPage(next(bucket));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         toast(failure instanceof Error && failure.message ? failure.message : words().t.testFailed, { status: "bad" });
@@ -263,7 +263,7 @@ const BucketView = (props: {
           t().saveFailed,
         );
         toast(t().removedOk({ name: stored.name }), { status: "ok" });
-        return leavePage(() => navigateTo(storageBucketHref(stored.id)));
+        return swapPage(storageBucketHref(stored.id));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         toast(failure instanceof Error && failure.message ? failure.message : t().saveFailed, { status: "bad" });
@@ -463,7 +463,7 @@ const BucketForm = (props: { t: StorageAreaMessages; bucket: AdminStorageBucket 
               );
         if (bucket.check.state === "ok") toast(stored === null ? t().createdOk({ name: bucket.name }) : t().saved, { status: "ok" });
         else toast(stored === null ? t().createdFailed({ name: bucket.name }) : t().saved, { status: stored === null ? "bad" : "ok" });
-        return leavePage(() => navigateTo(storageBucketHref(bucket.id)));
+        return swapPage(storageBucketHref(bucket.id));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         fail(failure, t().saveFailed);
@@ -500,7 +500,7 @@ const BucketForm = (props: { t: StorageAreaMessages; bucket: AdminStorageBucket 
           t().saveFailed,
         );
         toast(t().restoredOk({ name: bucket.name }), { status: "ok" });
-        return leavePage(() => navigateTo(storageBucketHref(bucket.id)));
+        return swapPage(storageBucketHref(bucket.id));
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
         fail(failure, t().saveFailed);
@@ -768,7 +768,11 @@ export default function StorageScreen(props: StorageScreenProps) {
     if (props.items === null || selection.kind === "none") return undefined;
     const list = { label: t().area, href: STORAGE_AREA_HREF };
     if (selection.kind === "unknown")
-      return formPane(t().unknownTitle, list, <Empty icon="database-off" text={t().unknownDetail} action={list} />);
+      return formPane(
+        t().unknownTitle,
+        list,
+        <Empty illustration={<Illustration name="missing" />} text={t().unknownDetail} inlineAction={list} />,
+      );
     if (selection.kind === "new") return formPane(t().newBucket, list, <BucketForm t={t()} bucket={null} time={formTime} />);
     const bucket = selection.bucket;
     const name = storageBucketName(t(), bucket);
@@ -812,8 +816,14 @@ export default function StorageScreen(props: StorageScreenProps) {
           scrollKey="admin-storage"
           status={<StatusRow lead={t().bucketCount({ count: items().length })} />}
         >
-          <Show when={props.items !== null} fallback={<Failed text={t().loadFailed} onRetry={() => navigateTo(STORAGE_AREA_HREF)} />}>
+          <Show
+            when={props.items !== null}
+            fallback={
+              <Failed illustration={<Illustration name="error" />} text={t().loadFailed} onRetry={() => void swapPage(STORAGE_AREA_HREF)} />
+            }
+          >
             <Table
+              virtual={{ lines: 1 }}
               label={t().area}
               rows={items()}
               rowKey={(row) => row.id}

@@ -1,4 +1,4 @@
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { Bar, Button, Chip, Dialog, Facts, Notice, Row, Section, SegmentedControl, Table, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, Show } from "solid-js";
 import StateWord from "../_area/StateWord";
@@ -173,7 +173,7 @@ export function AppOverview(props: Ctx & { app: AppPageData }) {
     setRemoving(false);
     if (outcome === "removed") {
       toast(adminToasts.resolve([props.locale]).t.removed, { status: "ok" });
-      return navigateTo(appsHref({ list: props.list }));
+      return void swapPage(appsHref({ list: props.list }));
     }
     setRemoveProblem(outcome === "running" ? t.removeRunning : t.removeFailed({ name: entry.name }));
   };
@@ -381,6 +381,7 @@ export function RoutesView(props: Ctx & { detail: Extract<DetailData, { view: "r
     table.provider === null || row.router === "missing" || value === null ? "–" : f.number(value);
   const RoutesTable = (table: RouteTable) => (
     <Table
+      virtual={{ lines: 1 }}
       label={t.routes}
       rows={table.rows}
       rowKey={(row) => row.prefix}

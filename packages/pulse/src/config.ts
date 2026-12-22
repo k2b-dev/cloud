@@ -31,6 +31,7 @@ export const app = defineApp({
   },
   appearance: { accent: "#1e40af", background: { from: "#1d4ed8", to: "#4f46e5", angle: 135 } },
   basePath: "/app/pulse",
+  pageSwap: ["/app/pulse", "/admin/pulse"],
   baseUrl: "http://app-pulse:3000",
   nav: {
     href: "/app/pulse",

@@ -14,6 +14,7 @@ function Demo() {
   const [location, setLocation] = createSignal("Halle");
   const [places, setPlaces] = createSignal(["Halle", "Laden", "Lager"]);
   const [copied, setCopied] = createSignal(false);
+  const [template, setTemplate] = createSignal<string>();
   const [opened, setOpened] = createSignal(0);
   window.reorderPlaces = () => setPlaces(["Lager", "Halle", "Laden"]);
 
@@ -78,6 +79,22 @@ function Demo() {
       <TileButton icon="folder" disabled label="Neuer Ordner" onClick={() => setPressed(!pressed())} />
       <TileButton type="checkbox" label="Nur Vorschau" checked={false} onChange={() => {}} />
       <output>{opened()}</output>
+      <div role="radiogroup" aria-label="Motiv" class="templates">
+        <For each={["Sonne", "Wolke"]}>
+          {(name) => (
+            <TileButton
+              type="radio"
+              name="motiv"
+              value={name}
+              label={name}
+              labelHidden
+              visual={<span>{name === "Sonne" ? "☀" : "☁"}</span>}
+              checked={template() === name}
+              onChange={setTemplate}
+            />
+          )}
+        </For>
+      </div>
     </form>
   );
 }

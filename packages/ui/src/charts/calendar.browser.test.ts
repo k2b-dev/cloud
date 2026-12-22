@@ -244,7 +244,7 @@ test("Calendar SSR, calm hover, keyboard, touch, scroll, theme and fixed host st
         await hoverInPlace(mark);
         await settled(page);
         expect(await chart.locator("[data-inspected]").count()).toBe(1);
-        expect(await mark.evaluate((e) => getComputedStyle(e).strokeWidth)).toBe("1.5px");
+        expect(await mark.evaluate((e) => getComputedStyle(e).strokeWidth)).toBe("2px");
         await page.keyboard.press("Escape");
         await mark.tap();
         await settled(page);

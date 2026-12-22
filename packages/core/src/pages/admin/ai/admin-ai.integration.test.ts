@@ -225,8 +225,9 @@ databaseSuite()("Administration › KI: statements per section loader (integrati
       "class open": 4,
       classes: 2,
       providers: 0,
-      "provider open": 0,
-      "model open": 21,
+      // Price fields read the installation unit once. Model details no longer load all budget rules and assignees.
+      "provider open": 1,
+      "model open": 14,
       budgets: 17,
       "budget brake": 18,
       people: 17,

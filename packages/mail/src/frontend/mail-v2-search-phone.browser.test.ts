@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setSystemTime, test } from "bun:test";
 import type { Browser, CDPSession, Page, Route } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled, viewTransitionEnded } from "../../../ui/test/browser";
-import { MAIL_V2_NOW } from "./mail-v2.browser-clock";
+import { MAIL_V2_NOW, pinPageClock } from "./mail-v2.browser-clock";
 import { mailV2Page, waitForMailV2 } from "./mail-v2-ready.test-fixture";
 
 // The mailbox's search on a phone (390 px, touch), as a person types into it while the mailbox answers late: the
@@ -23,23 +23,6 @@ afterAll(async () => {
   await browser?.close();
   await server?.stop();
 });
-
-/** Pins only the page's Date to the server's frozen instant, so SSR and hydration name the same day (timers run). */
-const pinPageClock = (at: number) => {
-  const RealDate = Date;
-  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
-  class PinnedDate extends RealDate {
-    constructor(...args: ConstructorParameters<DateConstructor> | []) {
-      if (args.length === 0)
-        super(RealDate.now() + offset); // real clock: flows from the pinned instant
-      else super(...(args as ConstructorParameters<DateConstructor>));
-    }
-    static override now() {
-      return RealDate.now() + offset; // real clock: flows from the pinned instant
-    }
-  }
-  globalThis.Date = PinnedDate as DateConstructor;
-};
 
 /** Cloud's shell marks a signed-in v2 page's content as the phone bar's search host; this fixture's frame does not. */
 const markSearchHost = () => {
@@ -262,9 +245,15 @@ describe("Mail's search on a phone", () => {
     }
   }, 90_000);
 
-  test("Escape keeps the words; emptied and sent, the field shows the list again; Back brings the search back", async () => {
-    const phone = await openPhone();
+  test("Escape keeps the words, clearing replaces the search and Back restores the previous folder's search", async () => {
+    const phone = await openPhone(MAIL_V2_PATH + "?q=Holz");
     try {
+      const length = await phone.page.evaluate(() => history.length);
+      await phone.page.locator('[data-k2-part="Nav"] a[href*="folder=Sent1"]').first().dispatchEvent("click");
+      await phone.page.waitForURL((url) => url.searchParams.get("folder") === "Sent1");
+      await phone.answered();
+      await settled(phone.page);
+      expect(await phone.page.evaluate(() => history.length)).toBe(length + 1);
       await tapField(phone);
       const typed: Typed = { value: "", caret: 0 };
       await typeKeys(phone, typed, "Angebot", () => 40);
@@ -275,6 +264,7 @@ describe("Mail's search on a phone", () => {
       await phone.page.keyboard.press("Escape");
       expect(await phone.page.locator(FIELD).inputValue()).toBe("Angebot");
       expect(new URL(phone.page.url()).searchParams.get("q")).toBe("Angebot");
+      expect(await phone.page.evaluate(() => history.length)).toBe(length + 1);
       await tapField(phone);
       typed.caret = typed.value.length;
       // emptied key by key and sent: the list without a search, the field empty, still in hand
@@ -292,14 +282,15 @@ describe("Mail's search on a phone", () => {
       await settled(phone.page);
       await viewTransitionEnded(phone.page);
       await expectTyped(phone.page, typed, "after the list came back");
-      // Back is another route: it brings the search it shows, and the field is still the same element
+      // Only opening a folder adds a history entry. Back restores its predecessor in the same field.
+      expect(await phone.page.evaluate(() => history.length)).toBe(length + 1);
       await phone.page.keyboard.press("Backspace");
       await phone.page.goBack();
-      await phone.page.waitForURL((url) => url.searchParams.get("q") === "Angebot");
+      await phone.page.waitForURL((url) => url.searchParams.get("q") === "Holz");
       await phone.answered();
       await settled(phone.page);
       const back = await fieldState(phone.page);
-      expect({ value: back.value, same: back.same }).toEqual({ value: "Angebot", same: true });
+      expect({ value: back.value, same: back.same }).toEqual({ value: "Holz", same: true });
     } finally {
       await finish(phone);
     }

@@ -256,7 +256,9 @@ export type ChatComposerSuggestion = {
 
 export type ChatComposerProps = {
   value: string;
-  onValueChange: (value: string) => void;
+  /** A submission temporarily clears the input before onSubmit and restores it after a refusal.
+   * Keep draft-bound context across those changes. Ordinary edits have no second argument. */
+  onValueChange: (value: string, reason?: "submit" | "restore") => void;
   onSubmit: (input: ChatSubmitInput) => boolean | void | Promise<boolean | void>;
   /** Submit intent used for drafts entered while a response is running. Defaults to `steer`. */
   runningSubmitIntent?: "steer" | "queue";
@@ -1580,7 +1582,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
         clear: () => {
           // A sent message answers the moment the suggestion belonged to.
           setSetAsideSuggestion(suggestionText());
-          props.onValueChange("");
+          props.onValueChange("", "submit");
           props.onMentionsChange?.([]);
           if (intent !== "steer") setAttachments([]);
         },
@@ -1591,7 +1593,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
           const typed = props.value;
           const typedMentions = mentions();
           const shift = previousValue.length + 1;
-          props.onValueChange(typed ? `${previousValue}\n${typed}` : previousValue);
+          props.onValueChange(typed ? `${previousValue}\n${typed}` : previousValue, "restore");
           props.onMentionsChange?.(
             typed
               ? [

@@ -21,7 +21,6 @@ const navFill = [
   `${icon}.is-active`,
   `${icon}.is-active:hover`,
   ".k2b-ui .k2b-navigation__row[data-active] > .k2b-navigation__control",
-  '.k2b-ui .k2b-settings__tabs button[data-active="true"]',
   // The open page of a touch app's sidebar, and the one a press is loading, like a web sidebar's selected row.
   '.k2b-ui .k2b-mobile-shell__sidebar a[aria-current="page"]',
   '.k2b-ui .k2b-mobile-shell__sidebar a[aria-current="page"]:hover',
@@ -47,15 +46,10 @@ const navInk = [
   `${icon}.is-active`,
   `${icon}.is-active:hover`,
   ".k2b-ui .k2b-navigation__row[data-active] > .k2b-navigation__control",
-  '.k2b-ui .k2b-settings__tabs button[data-active="true"]',
 ];
 // A selected table row mixes a stronger fill of its own (see the table test below).
 const tableRow = '.k2b-ui .k2b-data-table__row[data-selected="true"]';
-const rows = [
-  '.k2b-ui .k2b-file-grid__item[aria-selected="true"]',
-  '.k2b-ui .k2b-content-file-tree__row[data-state="selected"]',
-  ".k2b-ui .k2b-activity__entry[data-selected]",
-];
+const rows = ['.k2b-ui .k2b-file-grid__item[aria-selected="true"]', '.k2b-ui .k2b-content-file-tree__row[data-state="selected"]'];
 
 describe("selection hooks", () => {
   test("one navigation fill and one row fill alias platform selection and action without color-mix", () => {
@@ -124,13 +118,20 @@ describe("selection hooks", () => {
       '.k2b-ui .k2b-date-durations button[aria-pressed="true"]',
       '.k2b-ui .k2b-toolbar .k2b-button[aria-pressed="true"]',
       '.k2b-ui .k2b-toolbar .k2b-button[aria-pressed="true"]:hover:not(:disabled)',
-      '.k2b-ui .k2b-markdown-editor__tool[aria-pressed="true"]',
       '.k2b-ui .k2b-emoji-picker__tones > button[aria-checked="true"]',
       '.k2b-ui .k2b-emoji-picker__groups > button[aria-current="true"]',
       '.k2b-ui .k2b-range-picker__option[data-selected="true"]',
       ".k2b-ui .k2b-message-row[data-own] .k2b-message-row__bubble",
     ])
       expect(declarations(selector).get("background"), selector).toEqual(["var(--k2b-selected)"]);
+  });
+
+  test("MarkdownEditor marks active formatting with the glyph colour alone", () => {
+    const tool = ".k2b-ui .k2b-markdown-editor__tool";
+    expect(declarations(tool).get("background")).toEqual(["transparent"]);
+    const active = declarations(`${tool}[aria-pressed="true"]`);
+    expect(active.get("color")).toEqual(["var(--k2b-action)"]);
+    expect(active.has("background")).toBe(false);
   });
 
   test("framed ChoiceList rows use platform selection without individual card edges", () => {

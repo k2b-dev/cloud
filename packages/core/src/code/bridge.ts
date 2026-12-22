@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
-import { type AiModelProfile, readAiSettingsState } from "@k2b/cloud/ai";
 import { aiLive } from "@k2b/cloud/ai/live";
+import { exhaustedAutomationBudget } from "@k2b/cloud/ai/runtime";
 import {
   type CapabilityDispatchDependencies,
   type CodeBridgeAuthority,
@@ -22,7 +22,7 @@ import type { SQL } from "bun";
 import { z } from "zod";
 import { CodeDataError } from "./access";
 import { codeAllowsTrigger } from "./admission";
-import { codeAiReferenceCost, codeAiReservesAttemptBudget, reserveCodeAiBudget, settleCodeAiBudget } from "./ai-budget";
+import { codeRunBudget, isCodeInference } from "./ai-budget";
 import { codeChatBudgetMessages } from "./chat-budget-messages";
 import { publishCodeCallHint } from "./live";
 import { codePolicyGroupRowsQuery, codePolicyGroupsFromRows, codePolicySnapshotFromRow, codePolicySnapshotQuery } from "./policy";
@@ -273,10 +273,7 @@ export function createCodeBridgeHost(
     // The dispatcher's signer transaction owns admission and the durable receipt.
     // It commits before transport. Local/AI/file paths still record up front.
     const deferredReceipt =
-      receiptAtIssuance &&
-      "capability" in execution &&
-      ["query", "action"].includes(call.kind) &&
-      !codeAiReservesAttemptBudget(call.call.capability);
+      receiptAtIssuance && "capability" in execution && ["query", "action"].includes(call.kind) && !isCodeInference(call.call.capability);
     const recordReceipt = async (tx: SQL, locked?: Awaited<ReturnType<typeof lockCall>>) => {
       const current = locked ?? (await lockCall(call, tx));
       const limit = await codeSettings.get("core.code.calls_per_run", { cacheMissDb: tx });
@@ -308,9 +305,6 @@ export function createCodeBridgeHost(
     let replayed = false;
     let effect: CodeEffectEvidence | undefined;
     let issuanceRefusal: CodeBridgeRefusal | undefined;
-    let aiReservation: string | null = null;
-    let aiProfiles: AiModelProfile[] = [];
-    let aiFailure: unknown;
     let localFailure: CodeBridgeRefusal | undefined;
     try {
       if (manifest && "capability" in execution && call.kind !== "internet" && call.kind !== "database")
@@ -325,26 +319,11 @@ export function createCodeBridgeHost(
         response = await execution.observation();
       } else {
         if (call.kind === "database") await sql.begin((tx) => authorizeCodeCall(call, tx));
-        if (codeAiReservesAttemptBudget(call.call.capability)) {
-          if (ordinal === undefined) throw new Error("AI receipt missing");
-          const aiOrdinal = ordinal;
-          aiProfiles = (await readAiSettingsState()).profiles;
-          aiReservation = await sql.begin(async (tx) => {
-            // Resolve current group policy before reserving; issuance rechecks it before the model is called.
+        if (isCodeInference(call.call.capability)) {
+          await sql.begin(async (tx) => {
             await authorizeCodeCall(call, tx);
-            const reservation = await reserveCodeAiBudget(
-              call.claims,
-              aiOrdinal,
-              await codeSettings.get("core.code.ai_budget_usd", { cacheMissDb: tx }),
-              tx,
-              {
-                code: await codeSettings.get("core.code.ai_daily_budget_usd", { cacheMissDb: tx }),
-                owner: await codeSettings.get("core.code.ai_owner_daily_budget_usd", { cacheMissDb: tx }),
-                timeZone: (await coreSettings.get<string>("app.timezone", { cacheMissDb: tx })) || "UTC",
-              },
-            );
-            if (!reservation.ok) denied(reservation.code);
-            return reservation.reserved;
+            const exhausted = await exhaustedAutomationBudget(tx, await codeRunBudget(call.claims, tx));
+            if (exhausted) denied(exhausted);
           });
         }
         const fencedIssue: NonNullable<CapabilityDispatchDependencies["withMandateIssueAuthority"]> = async (input, use, options) => {
@@ -437,9 +416,6 @@ export function createCodeBridgeHost(
           onReplay: () => {
             replayed = true;
           },
-          onFailure: (error) => {
-            aiFailure = error;
-          },
           mandateId: call.claims.mandateId,
           mandateRevision: call.claims.mandateRevision,
           ownerAppId: "core",
@@ -507,15 +483,6 @@ export function createCodeBridgeHost(
     const success = result.ok;
     const observedOrdinal = ordinal;
     const complete = async (tx: SQL, callOrdinal = observedOrdinal, transactionId = receiptTransactionId) => {
-      if (aiReservation !== null)
-        await settleCodeAiBudget(
-          call.claims,
-          callOrdinal,
-          issuanceRefusal
-            ? "0"
-            : codeAiReferenceCost(call.call.capability, aiFailure ? { ok: false, error: aiFailure } : result, aiProfiles, aiReservation),
-          tx,
-        );
       await finishCodeCall(
         {
           runId: call.claims.runId,
@@ -532,19 +499,16 @@ export function createCodeBridgeHost(
         tx,
       );
     };
-    if (aiReservation !== null) await sql.begin(complete);
-    else {
-      try {
-        await complete(sql);
-      } catch (error) {
-        if (!(error instanceof CodeReceiptNotCommittedError)) throw error;
-        // A signer abort/failed commit invalidated the in-memory ordinal. Record
-        // this failure afresh, without touching a different call that reused it.
-        const receipt = await sql.begin((tx) => recordReceipt(tx));
-        ordinal = receipt.ordinal;
-        await runningHint();
-        await complete(sql, receipt.ordinal, receipt.receiptTransactionId);
-      }
+    try {
+      await complete(sql);
+    } catch (error) {
+      if (!(error instanceof CodeReceiptNotCommittedError)) throw error;
+      // A signer abort/failed commit invalidated the in-memory ordinal. Record
+      // this failure afresh, without touching a different call that reused it.
+      const receipt = await sql.begin((tx) => recordReceipt(tx));
+      ordinal = receipt.ordinal;
+      await runningHint();
+      await complete(sql, receipt.ordinal, receipt.receiptTransactionId);
     }
     if (call.kind === "action" && success && !replayed) aiLive.wake();
     await publishCodeCallHint(call.claims.codeId, {

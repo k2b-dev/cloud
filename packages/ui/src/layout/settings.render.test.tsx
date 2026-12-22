@@ -18,7 +18,6 @@ const {
   SettingsCollection,
   SettingsField,
   SettingsGroup,
-  SettingsModal,
   SettingsPage,
   SettingsPanelFooter,
   SettingsSaveBar,
@@ -47,111 +46,6 @@ describe("@k2b/ui complete settings surfaces", () => {
     expect(html).toContain("provider cards");
     expect(html).toContain("save controls");
     expect(html).not.toContain("k2b-panel-dialog");
-  });
-
-  test("renders an accessible controlled tab surface", () => {
-    const html = renderToString(() =>
-      createComponent(SettingsModal, {
-        title: "Application settings",
-        activeTab: "security",
-        children: [
-          createComponent(SettingsModal.Tab, {
-            id: "general",
-            title: "General",
-            children: "General content",
-          }),
-          createComponent(SettingsModal.Tab, {
-            id: "security",
-            title: "Security",
-            description: "Authentication controls",
-            icon: "ti ti-lock",
-            tone: "danger",
-            children: "Security content",
-          }),
-        ],
-      }),
-    );
-
-    expect(html).toContain('role="tablist"');
-    expect(html).toContain('role="tab"');
-    expect(html).toContain('aria-selected="true"');
-    expect(html).toContain('role="tabpanel"');
-    expect(html).toContain("Security content");
-    expect(html).not.toContain("General content");
-  });
-
-  test("groups modal navigation and keeps the active panel footer outside the scroll body", () => {
-    const html = renderToString(() =>
-      createComponent(SettingsModal, {
-        title: "Mailbox settings",
-        activeTab: "general",
-        children: [
-          createComponent(SettingsModal.Group, {
-            title: "Personal",
-            children: createComponent(SettingsModal.Tab, {
-              id: "preferences",
-              title: "Preferences",
-              children: "Personal settings",
-            }),
-          }),
-          createComponent(SettingsModal.Group, {
-            title: "Mailbox",
-            children: createComponent(SettingsModal.Tab, {
-              id: "general",
-              title: "General",
-              children: ["Mailbox settings", createComponent(SettingsModal.Footer, { children: "Save controls" })],
-            }),
-          }),
-        ],
-      }),
-    );
-
-    expect(html).toContain('class="k2b-settings__tab-group"');
-    expect(html).toContain("Personal");
-    expect(html).toContain("Mailbox");
-    expect(html).toContain("Mailbox settings");
-    expect(html).toContain('<footer class="k2b-settings__footer">Save controls</footer>');
-    expect(html).not.toContain("Personal settings");
-  });
-
-  test("resolves invalid requested tabs to the first tab", () => {
-    const html = renderToString(() =>
-      createComponent(SettingsModal, {
-        title: "Application settings",
-        activeTab: "missing",
-        children: [
-          createComponent(SettingsModal.Tab, { id: "general", title: "General", children: "General content" }),
-          createComponent(SettingsModal.Tab, { id: "security", title: "Security", children: "Security content" }),
-        ],
-      }),
-    );
-
-    expect(html).toContain('aria-selected="true"');
-    expect(html).toContain("General content");
-    expect(html).not.toContain("Security content");
-  });
-
-  test("rejects invalid and duplicate tab ids", () => {
-    expect(() =>
-      renderToString(() =>
-        createComponent(SettingsModal, {
-          title: "Application settings",
-          children: createComponent(SettingsModal.Tab, { id: "not safe", title: "General", children: "General" }),
-        }),
-      ),
-    ).toThrow("SettingsModal.Tab id must start with a letter");
-
-    expect(() =>
-      renderToString(() =>
-        createComponent(SettingsModal, {
-          title: "Application settings",
-          children: [
-            createComponent(SettingsModal.Tab, { id: "general", title: "General", children: "General" }),
-            createComponent(SettingsModal.Tab, { id: "general", title: "Again", children: "Again" }),
-          ],
-        }),
-      ),
-    ).toThrow('duplicate id "general"');
   });
 
   test("separates full-page settings sections from dialog sections", () => {
@@ -284,41 +178,10 @@ describe("@k2b/ui complete settings surfaces", () => {
     const groupHeadingRule = [...css.matchAll(/\.k2b-ui \.k2b-settings-group__heading h3,[^{]+\{([^}]+)\}/g)]
       .map((match) => match[1])
       .find((rule) => rule?.includes("font-size"));
-    const footerRule = css.match(/\.k2b-ui \.k2b-settings__footer\s*\{([^}]+)\}/)?.[1];
-    const bodyRule = css.match(/\.k2b-ui \.k2b-settings__body\s*\{([^}]+)\}/)?.[1];
 
     expect(directFieldRule).toContain("padding: 0");
     expect(fieldRule).toContain("min-width: 0");
     expect(groupHeadingRule).toContain("font-size: 0.875rem");
-    expect(footerRule).toContain("background: var(--k2b-surface)");
-    expect(bodyRule).toContain("overflow-x: hidden");
-    expect(bodyRule).toContain("overflow-y: auto");
-  });
-
-  test("stacks the categories above the panel on narrow surfaces and keeps the close action off the panel", () => {
-    const css = readFileSync(resolve(import.meta.dir, "../styles/layout-parity.css"), "utf8");
-    const rule = (selector: string, source = css) => source.match(new RegExp(`${selector.replaceAll(".", "\\.")}\\s*\\{([^}]+)\\}`))?.[1];
-    const wide = css.slice(css.indexOf("@media (min-width: 64rem)"));
-
-    expect(rule(".k2b-ui .k2b-settings")).toContain("grid-template-rows: auto minmax(0, 1fr)");
-    expect(rule(".k2b-ui .k2b-settings__close")).not.toContain("position: absolute");
-    expect(rule(".k2b-ui .k2b-settings__close")).toContain("grid-area: 1 / 2");
-    expect(rule(".k2b-ui .k2b-settings__content")).toContain("grid-area: 2 / 1 / 3 / 3");
-    expect(rule(".k2b-ui .k2b-settings__tabs")).toContain("overflow-x: auto");
-    expect(rule(".k2b-ui .k2b-settings__tabs button")).not.toContain("width: 100%");
-
-    expect(rule(".k2b-ui .k2b-settings", wide)).toContain("grid-template-columns: 11.5rem minmax(0, 1fr)");
-    expect(rule(".k2b-ui .k2b-settings__close", wide)).toContain("position: absolute");
-    expect(rule(".k2b-ui .k2b-settings__tabs", wide)).toContain("flex-direction: column");
-    expect(rule(".k2b-ui .k2b-settings__tab-group-label", wide)).toContain("display: block");
-
-    const html = renderToString(() =>
-      createComponent(SettingsModal, {
-        title: "Settings",
-        children: createComponent(SettingsModal.Tab, { id: "general", title: "General", children: "General content" }),
-      }),
-    );
-    expect(html).toMatch(/role="tablist"[^>]*data-scroll-fade-mode="both"[^>]*data-scroll-fade-axis="horizontal"/);
   });
 
   test("renders changed fields and sticky or fixed save controls", () => {

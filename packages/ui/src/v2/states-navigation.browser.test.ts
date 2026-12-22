@@ -223,6 +223,15 @@ describe("states: loading, empty and failed stand where the data will stand", ()
       expect(await failed.getAttribute("role")).toBe("alert");
       expect(await failed.locator(".k2-sign").getAttribute("data-tone")).toBe("bad");
       expect((await places(page)).status).toEqual(before.status);
+      // A failure can stand after an already loaded table. Its links are not the incoming rows.
+      await failed.evaluate((state) => {
+        const previous = document.createElement("section");
+        const link = document.createElement("a");
+        link.href = "#earlier";
+        link.textContent = "Vorheriger Eintrag";
+        previous.append(link);
+        state.before(previous);
+      });
       await failed.getByRole("button", { name: "Erneut versuchen" }).focus();
       await page.keyboard.press("Enter");
       await settled(page);
@@ -289,11 +298,17 @@ describe("navigation: real links that may open their page in place", () => {
     await withPage(async (page) => {
       await setState(page, "loaded");
       await page.getByRole("link", { name: "Holzwerk Brandt" }).click();
+      // These are six independent navigations. Each transition must have delivered its callback before the next one.
+      await seenCount(page, 1);
       await page.getByRole("link", { name: "Ungelesen" }).click();
+      await seenCount(page, 2);
       await page.getByRole("link", { name: "Posteingang" }).click();
+      await seenCount(page, 3);
       await page.getByRole("link", { name: "1 verknüpft" }).click();
+      await seenCount(page, 4);
       // anywhere on a table row: the row hands the click on to its link
       await page.locator(".k2-table td", { hasText: "617,00 €" }).click();
+      await seenCount(page, 5);
       await page.getByRole("link", { name: "Alle" }).focus();
       await page.keyboard.press("Enter");
       await seenCount(page, 6);

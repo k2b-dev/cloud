@@ -189,9 +189,12 @@ test("the chat's details save from a v2 dialog", async () => {
     const name = dialog.getByRole("textbox", { name: "Name", exact: true });
     await name.fill("Neuer Name");
     await dialog.getByRole("textbox", { name: "Purpose", exact: true }).fill("Where the new name lives.");
-    // The symbol is v1's picker in the slot of a missing v2 one: it opens and takes a choice inside v2's dialog.
-    await dialog.getByRole("combobox", { name: "Icon", exact: true }).click();
-    await page.getByRole("option", { name: "Archive" }).first().click();
+    const icon = dialog.getByRole("button", { name: /^Icon / });
+    await icon.click();
+    const picker = page.getByRole("dialog", { name: "Pick an icon..." });
+    await picker.getByRole("searchbox", { name: "Search", exact: true }).fill("Archive");
+    await picker.getByRole("gridcell", { name: "Archive", exact: true }).click();
+    expect(await icon.innerText()).toContain("Archive");
     await dialog.waitFor();
     const layout = await measureV2Layout(page, { root: '[data-k2-part="Dialog"]' });
     expect(layout.problems).toEqual([]);

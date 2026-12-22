@@ -282,6 +282,7 @@ const open = async (view: View, path: Path, locale: "en" | "de", query = "") => 
 const screens: { path: Path; query?: string; name: string }[] = [
   { path: "/me", name: "profile" },
   { path: "/me/security", name: "security" },
+  { path: "/me/security", query: "?view=keys", name: "keys" },
   { path: "/me", query: "?groups=all", name: "profile-all-groups" },
   { path: "/me/notifications", name: "notifications" },
   { path: "/me/activity", name: "activity-open" },
@@ -314,6 +315,45 @@ describe("account pages on v2", () => {
     if (process.env.CLOUD_ACCOUNT_METRICS) console.log(`DOMCOUNT\n${counts.join("\n")}`);
     expect(findings).toEqual([]);
   }, 240_000);
+
+  for (const view of [desktop, phone]) {
+    test(`the account history keeps outcomes, reasons, links and precise dates visible at ${view.name}px`, async () => {
+      for (const screen of screens.filter(({ name }) => ["security", "activity-sign-ins", "activity-deliveries"].includes(name))) {
+        const tab = await open(view, screen.path, "de", screen.query);
+        try {
+          const events = tab.locator('[data-k2-part="Digest"][data-timeline] > [data-k2-part="Digest.Entry"][data-timeline]');
+          const delivery = screen.name === "activity-deliveries";
+          const recent = screen.name === "security";
+          const expected = delivery ? fixture.deliveries : recent ? fixture.accountEvents.slice(0, 3) : fixture.accountEvents;
+          const times = await events.locator("time").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("datetime")));
+          expect(times).toEqual(expected.map((entry) => entry.createdAt));
+          expect(
+            await events.evaluateAll((rows) => rows.every((row) => row.hasAttribute("data-connected") === !!row.nextElementSibling)),
+          ).toBe(true);
+          const links = await events.locator("a").evaluateAll((items) => items.map((item) => item.getAttribute("href")));
+          expect(links).toEqual(expected.map((entry) => `/me/activity?kind=${delivery ? "deliveries" : "sign-ins"}&entry=${entry.id}`));
+          if (recent) continue;
+          const problem = events.filter({ hasText: delivery ? "Raum für die Vollversammlung" : "Unbekannter Sicherheitsschlüssel" });
+          const text = await problem.innerText();
+          if (delivery) {
+            expect(text).toContain("Der Zustelldienst hat einen Fehler gemeldet.");
+            expect(text).toContain("Fällig");
+            expect(text).not.toContain("550 5.1.1");
+            const detail = await content("/me/activity", "de", `?kind=deliveries&entry=${fixture.deliveries[4]!.id}`);
+            expect(detail).toContain('href="/app/spaces"');
+            expect(detail).not.toContain("550 5.1.1");
+          } else {
+            expect(text).toContain("Anmeldung mit Passkey");
+            expect(text.match(/Abgelehnt/g)).toHaveLength(1);
+          }
+          expect(await problem.getByRole("button").count()).toBe(0);
+          expect(await problem.evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);
+        } finally {
+          await tab.close();
+        }
+      }
+    }, 60_000);
+  }
 
   test("the profile's groups omit internal groups from the session projection", async () => {
     user = { ...localUser, memberofGroup: [...localUser.memberofGroup, "internal-fixture-group"] };
@@ -382,7 +422,7 @@ describe("account pages on v2", () => {
       return response.headers.get("Location");
     };
     expect(await target("/me/access?groups=all")).toBe("/me?groups=all#groups");
-    expect(await target("/me/developer?create=api-key&reauthenticate=1")).toBe("/me/security?create=api-key&reauthenticate=1");
+    expect(await target("/me/developer?create=api-key&reauthenticate=1")).toBe("/me/security?create=api-key&reauthenticate=1&view=keys");
     expect(await target("/me/app?pair=1")).toBe("/me/security?pair=1");
     expect(await target("/me/approvals?app=mail")).toBe("/me/activity?app=mail");
     expect(await target("/me/notifications/history?status=failed&page=2")).toBe("/me/activity?status=failed&page=2&kind=deliveries");
@@ -404,6 +444,52 @@ describe("account pages on v2", () => {
     expect(server.loadPendingApprovals).toHaveBeenCalledTimes(1);
   });
 
+  test("only the chosen approval opens and a stale link cannot act on its replacement", async () => {
+    const id = fixture.openApprovals.items[1]!.id;
+    const detail = await content("/me/activity", "de", "?entry=" + id);
+    expect(detail).toContain('href="/app/assistant?conversation=c2"');
+    expect(detail).not.toContain('href="/app/assistant?conversation=c1"');
+    const gone = await content("/me/activity", "de", "?entry=missing");
+    expect(gone).toContain("Der Eintrag ist auf dieser Seite nicht mehr verfügbar.");
+    expect(gone).not.toContain('href="/app/assistant?conversation=c1"');
+    expect(gone).not.toContain('href="/app/assistant?conversation=c2"');
+    const all = await content("/me/activity", "de", "?list=all");
+    expect(all).toContain('href="/app/assistant?conversation=c1"');
+    expect(all).toContain('href="/app/assistant?conversation=c2"');
+  });
+
+  test("activity links keep the app and search while the history groups deliveries by date", async () => {
+    const match = await content("/me/activity", "de", "?app=mail&find=Einladung");
+    expect(server.loadPendingApprovals).toHaveBeenLastCalledWith(expect.anything(), { app: "mail" });
+    expect(match).toContain("app=mail&amp;entry=" + fixture.openApprovals.items[0]!.id + "&amp;find=Einladung");
+    expect(match).not.toContain('href="/app/assistant?conversation=c2"');
+    const history = await content("/me/activity", "de", "?kind=deliveries");
+    expect(history).toContain("Heute");
+    expect(history).toContain("Gestern");
+    const keys = await content("/me/security", "en", "?view=keys");
+    expect(keys).toContain("Laptop-Skripte");
+    expect(services.webauthn.listForUser).not.toHaveBeenCalled();
+    expect(services.audit.listSelfServiceActivity).not.toHaveBeenCalled();
+  });
+
+  test("the phone starts on the list and returns there from an explicit approval", async () => {
+    const first = await open(phone, "/me/activity", "de");
+    try {
+      await first.locator('a[href*="entry="]').first().waitFor({ state: "visible" });
+      await first.locator('a[href*="conversation=c1"]').waitFor({ state: "hidden" });
+    } finally {
+      await first.close();
+    }
+    const detail = await open(phone, "/me/activity", "de", "?entry=" + fixture.openApprovals.items[1]!.id);
+    try {
+      await detail.locator('a[href*="conversation=c2"]').waitFor({ state: "visible" });
+      await detail.locator('a[href*="entry="]').first().waitFor({ state: "hidden" });
+      expect(await detail.locator('a[href="/me/activity"]:visible').count()).toBeGreaterThan(0);
+    } finally {
+      await detail.close();
+    }
+  }, 30_000);
+
   test("21 open approvals: the bar counts none of one page's twenty, and the list names all 21 itself", async () => {
     const [first] = fixture.openApprovals.items;
     const items = Array.from({ length: 20 }, (_, index) => ({
@@ -419,17 +505,37 @@ describe("account pages on v2", () => {
 
   test("the account's areas and its activity are entries of the sidebar, each with its own address", async () => {
     const html = await content("/me/security", "en");
-    for (const href of ["/me", "/me/notifications", "/me/activity"]) expect(html).toContain(`href="${href}"`);
+    for (const href of ["/me", "/me/notifications", "/me/activity", "/me/security?view=keys"]) expect(html).toContain(`href="${href}"`);
     // groups and the FreeIPA request are part of the profile
     expect(html).not.toContain(`href="/me/access"`);
     // the phones of the mobile app stand there only while the installation offers the app
     expect(html).not.toContain("Phones with the app");
   });
 
+  test("the profile gives each provider only the edits available today", async () => {
+    const local = await content("/me", "de");
+    expect(local).toContain("Profil bearbeiten");
+    expect(local).not.toContain("Dein Konto ist mit FreeIPA verbunden.");
+    expect(local).toContain('id="screen"');
+    expect(local).toContain('href="/me/activity?entry=' + fixture.openApprovals.items[0]!.id + '"');
+    expect(local).toContain("Meldet dich hier nach 10 Minuten ohne Eingabe automatisch ab.");
+    user = ipaUser;
+    freeIpaEnabled = true;
+    const ipa = await content("/me", "de");
+    expect(ipa).toContain("Dein Konto ist mit FreeIPA verbunden.");
+    expect(ipa).toContain("Profil bearbeiten");
+    expect(ipa).toContain("Musterweg 1");
+    expect(ipa).not.toContain('href="/app/freeipa');
+    freeIpaEnabled = false;
+    const disabled = await content("/me", "de");
+    expect(disabled).toContain("FreeIPA ist derzeit deaktiviert.");
+    expect(disabled).not.toContain("Profil bearbeiten");
+    expect(disabled).toContain("Profilbild ändern");
+  });
   test("the shared workstation switch is named by its setting, not by its state", async () => {
     const tab = await open(desktop, "/me", "de");
     try {
-      const named = tab.getByRole("switch", { name: "Gemeinsam genutzter Arbeitsplatz", exact: true });
+      const named = tab.getByRole("switch", { name: "Gemeinsam genutzter PC", exact: true });
       expect(await named.count()).toBe(1);
       expect(await tab.getByRole("switch", { name: /^(An|Aus)$/ }).count()).toBe(0);
     } finally {
@@ -659,9 +765,21 @@ describe.if(Boolean(shots))("account pages in the Cloud shell", () => {
           await tab.goto(`${origin}/me${scene.query ?? ""}${scene.hash}`);
           await settled(tab);
           // the address alone leads to the section: its head stands in view without scrolling by hand
-          const top = (await tab.locator(scene.hash).boundingBox())?.y ?? -1;
-          expect(top).toBeGreaterThanOrEqual(0);
-          expect(top).toBeLessThan(view.height / 2);
+          const section = tab.locator(scene.hash);
+          const title = await section.getByRole("heading").first().boundingBox();
+          expect(title).not.toBeNull();
+          // Short profiles already fit the window. The full title must be visible even when the pane cannot scroll further.
+          expect(title!.y).toBeGreaterThanOrEqual(0);
+          expect(title!.y + title!.height).toBeLessThanOrEqual(view.height);
+          expect(
+            await section
+              .getByRole("heading")
+              .first()
+              .evaluate((node) => {
+                const box = node.getBoundingClientRect();
+                return node.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+              }),
+          ).toBe(true);
           await tab.screenshot({ path: join(shots!, `review-${scene.name}-${view.name}.png`) });
         } finally {
           await tab.close();

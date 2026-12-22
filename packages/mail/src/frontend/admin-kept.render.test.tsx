@@ -108,7 +108,8 @@ test("the list renders on v2 with its rows, the admin bar and Mail's views, and 
   expect(page).toContain("3 von 214 angezeigt");
   // while searching, a deleted mailbox shows in its row (the exception line belongs to the whole list)
   expect(page).toContain(">gelöscht<");
-  expect(page).toContain('href="/admin/mail/kept?q=Miet&amp;cursor=next-1"');
+  expect(page).not.toContain('href="/admin/mail/kept?q=Miet&amp;cursor=next-1"');
+  expect(page).toContain('href="/admin/mail/kept?q=Miet"');
   // Mail's views stand one level in under Mail in the admin bar, the open one current; the v1 tabs are gone
   expect(page).toMatch(/<a [^>]*aria-current="page" data-level="2" href="\/admin\/mail\/kept"/);
   expect(page).toMatch(/<a [^>]*data-k2-part="Nav.Item" href="\/admin\/mail"/);
@@ -144,7 +145,11 @@ test("the record renders its messages, figures and history, and an unknown one s
           exportedBy: { label: "Ada Admin" },
           conversations: [fixture.conversation],
         },
-        history: fixture.history,
+        history: [
+          ...fixture.history,
+          { action: "mail.conversation.keep.view", outcome: "denied", at: "2026-11-25T09:00:00Z", actor: { label: "Ada" }, reason: null },
+          { action: "mail.conversation.keep.export", outcome: "failed", at: "2026-11-25T08:00:00Z", actor: { label: "Ada" }, reason: null },
+        ],
         messageCount: fixture.messageCount,
         messagesTruncated: false,
       },
@@ -154,7 +159,10 @@ test("the record renders its messages, figures and history, and an unknown one s
   expect(page).toContain("Kündigung Mietvertrag Lindenstraße 14");
   expect(page).toContain('data-k2-part="Cells"');
   expect(page).toContain("Nicht gesendet (abgebrochen)");
-  expect(page).toContain("wollte die Aufbewahrung aufheben (abgelehnt)");
+  expect(page).toContain("Aufhebung der Aufbewahrung abgelehnt");
+  expect(page).toContain("Zugriff auf den Inhalt abgelehnt");
+  expect(page).toContain("JSON-Download fehlgeschlagen");
+  expect(page).toContain("data-timeline");
   // the HTML message stands in a frame that runs nothing and loads nothing
   expect(page).toMatch(/<iframe[^>]*sandbox/);
   expect(page).not.toContain('aria-busy="true"');

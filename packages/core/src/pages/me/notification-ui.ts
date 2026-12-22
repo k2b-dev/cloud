@@ -20,7 +20,7 @@ export const notificationChannelMeta = (channel: string, locale?: string): { lab
   const { t } = accountMessages.resolve([locale ?? "en"]);
   const channels: Record<string, { label: string; icon: string }> = {
     email: { label: t.channelEmail, icon: "ti ti-mail" },
-    browser: { label: t.channelBrowser, icon: "ti ti-bell" },
+    browser: { label: t.channelBrowser, icon: "ti ti-browser" },
     none: { label: t.channelNone, icon: "ti ti-bell-off" },
   };
   return (

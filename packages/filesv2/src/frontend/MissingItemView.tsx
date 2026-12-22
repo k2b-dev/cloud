@@ -4,6 +4,7 @@ import {
   ButtonLink,
   CopyButton,
   FileTypeIcon,
+  Illustration,
   Placeholder,
   Skeleton,
   StatusBadge,
@@ -20,13 +21,10 @@ import {
   fill,
   formatDate,
   formatTime,
-  formatWhen,
   type HistoryActions,
   type HistoryEnvironment,
   type HistoryRowModel,
   historyRows,
-  hopEntry,
-  hopSentence,
   isDirectory,
   type MissingCase,
   metaParts,
@@ -42,7 +40,9 @@ import {
   visible,
 } from "./history-actions";
 import { useHistoryMessages } from "./history-messages";
-import { HistoryAvatar, HistoryRow, MetaLine, MoreFooter, restoreFromTrash, Sentence, SkeletonRows, useRowAction } from "./history-rows";
+import { MoreFooter } from "./history-pages";
+import { HistoryRow, MoveRow, restoreFromTrash, SkeletonRows, useRowAction } from "./history-rows";
+import { Sentence } from "./history-text";
 
 export type MissingItemViewProps = {
   query: string;
@@ -122,21 +122,17 @@ export default function MissingItemView(props: MissingItemViewProps) {
             </div>
           </div>
           <Skeleton class="filesv2-history-skeleton__day" />
-          <SkeletonRows count={3} variant="list" />
+          <div class="k2-ui" aria-hidden="true">
+            <SkeletonRows count={3} />
+          </div>
         </Match>
         <Match when={props.state === "error"}>
           <Placeholder
-            class="filesv2-history-placeholder"
             state="error"
-            icon="ti ti-alert-triangle"
             title={h().searchFailedTitle}
             description={h().searchFailedText}
-            action={
-              <Button variant="secondary" onClick={props.onRetry}>
-                <i class="ti ti-refresh" aria-hidden="true" />
-                {h().retry}
-              </Button>
-            }
+            illustration={<Illustration name="error" />}
+            inlineAction={{ label: h().retry, onClick: props.onRetry }}
           />
         </Match>
         <Match when={hits().length === 0 && (props.hasMore || props.moreFailed)}>
@@ -151,17 +147,11 @@ export default function MissingItemView(props: MissingItemViewProps) {
         </Match>
         <Match when={hits().length === 0}>
           <Placeholder
-            class="filesv2-history-placeholder"
             state="no-results"
-            icon="ti ti-file-search"
             title={h().noHitsTitle.replace("{query}", props.query)}
             description={h().noHitsText.replace("{days}", String(props.retentionDays))}
-            action={
-              <Button variant="secondary" onClick={props.onClearSearch}>
-                <i class="ti ti-x" aria-hidden="true" />
-                {h().clearSearch}
-              </Button>
-            }
+            illustration={<Illustration name="search" />}
+            inlineAction={{ label: h().clearSearch, onClick: props.onClearSearch }}
           />
         </Match>
         <Match when={hits().length > 0}>
@@ -187,15 +177,11 @@ export default function MissingItemView(props: MissingItemViewProps) {
               <Show when={top()}>
                 <h3 class="filesv2-history-section__title">{h().otherHits}</h3>
               </Show>
-              <ul class="filesv2-history-rows">
+              <div class="filesv2-history-rows k2-ui" role="list">
                 <For each={others()}>
-                  {(hit) => (
-                    <li>
-                      <OtherHit hit={hit} env={props.env} actions={props.actions} onChanged={props.onChanged} />
-                    </li>
-                  )}
+                  {(hit) => <OtherHit hit={hit} env={props.env} actions={props.actions} onChanged={props.onChanged} />}
                 </For>
-              </ul>
+              </div>
             </section>
           </Show>
           <MoreFooter
@@ -252,7 +238,6 @@ function OtherHit(props: { hit: SearchHit; env: HistoryEnvironment; actions?: Hi
       variant="list"
       sentence={sentence()}
       meta={meta()}
-      keep
       onChanged={props.onChanged}
     />
   );
@@ -574,39 +559,21 @@ function MissingHit(props: {
         <h3 class="filesv2-history-section__title">
           {kind() === "Folder" ? h().folderHistory : kind() === "File" ? h().fileHistory : h().itemHistory}
         </h3>
-        <ul class="filesv2-history-rows">
-          <For each={hops()}>
-            {(hop) => (
-              <li>
-                <article class="filesv2-history-row" data-variant="list">
-                  <HistoryAvatar actor={actorOf(hopEntry(hop), h(), props.env)} size="sm" />
-                  <div class="filesv2-history-row__text">
-                    <p class="filesv2-history-row__sentence">
-                      <Sentence parts={hopSentence(hop, h(), props.env)} />
-                    </p>
-                    <MetaLine parts={[{ kind: "time", iso: hop.time, text: formatWhen(hop.time, locale(), h(), props.env) }]} />
-                  </div>
-                  <div class="filesv2-history-row__action" />
-                </article>
-              </li>
-            )}
-          </For>
+        <div class="filesv2-history-rows k2-ui" role="list">
+          <For each={hops()}>{(hop) => <MoveRow hop={hop} env={props.env} />}</For>
           <For each={rows()}>
             {(row) => (
-              <li>
-                {/* The hit above owns the one main action; chain rows keep only their facts and links. */}
-                <MissingChainRow
-                  row={row}
-                  env={props.env}
-                  actions={props.actions}
-                  directory={directory() ?? undefined}
-                  loadedOthers={props.batchOthers(row)}
-                  loadBatch={props.loadBatch}
-                />
-              </li>
+              <MissingChainRow
+                row={row}
+                env={props.env}
+                actions={props.actions}
+                directory={directory() ?? undefined}
+                loadedOthers={props.batchOthers(row)}
+                loadBatch={props.loadBatch}
+              />
             )}
           </For>
-        </ul>
+        </div>
       </section>
     </>
   );

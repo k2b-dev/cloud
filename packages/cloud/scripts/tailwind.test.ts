@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { BunPlugin, OnLoadResult, PluginBuilder } from "bun";
 import { compile } from "tailwindcss";
-import { wrapTailwindPlugin } from "./tailwind";
+import tailwind, { wrapTailwindPlugin } from "./tailwind";
 
 const compoundDeclarations = [
   "background: color-mix(in oklab, var(--a) 12%, var(--b));",
@@ -79,6 +79,28 @@ describe("Cloud Tailwind build wrapper", () => {
         }),
       );
     },
+  });
+
+  test("the installed plugin emits registered defaults and keeps the fallback for older browsers", async () => {
+    const css = await buildCss(tailwind, '@tailwind utilities source(none); @source inline("translate-x-1/2");');
+    expect(css).toContain("@property --tw-translate-x");
+    expect(css).toMatch(/@supports [^{]*margin-trim: block[^{]*-moz-orient:[^{]*\{[^@]*--tw-translate-x: 0;/);
+    expect(css).not.toContain("margin-trim: inline");
+  });
+
+  test("use Tailwind's current WebKit probe for generated property defaults, including a bundled UI sheet", async () => {
+    const current = (await compile("@tailwind utilities;", { polyfills: 1 })).build(["translate-x-1/2", "duration-150"]);
+    expect(current).toContain("(margin-trim: block)");
+    expect(current).toContain("--tw-translate-x: 0;");
+    const old = current.replace("(margin-trim: block)", "(margin-trim: inline)");
+    const bundled = old.replaceAll("(not (", "( not (").replace("*, ::before, ::after, ::backdrop", ":root,:host");
+    const authored = old.slice(old.indexOf("@layer properties {")).replace("@layer properties", "@layer components");
+    const source = old + bundled + authored + current;
+    const results: OnLoadResult[] = [];
+    await buildCss(observe(wrapTailwindPlugin(cssPlugin(source)), results));
+    expect(results).toEqual([
+      { loader: "css", contents: current + bundled.replace("(margin-trim: inline)", "(margin-trim: block)") + authored + current },
+    ]);
   });
 
   test("preserve mixed gradients beside data URLs with quoted semicolons", async () => {

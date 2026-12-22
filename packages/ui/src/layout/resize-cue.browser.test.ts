@@ -21,7 +21,8 @@ const build = await Bun.build({
   files: {
     [entry]: `
       import { installAppWorkspaceController, attachResizeSeparator } from ${JSON.stringify(resolve(workspaceDist, "browser/index.js"))};
-      installAppWorkspaceController();
+      const saved = () => { document.body.dataset.saved = "true"; };
+      installAppWorkspaceController({ writeState: saved });
       for (const handle of document.querySelectorAll(".k2b-resize-separator")) {
         const region = document.getElementById(handle.getAttribute("aria-controls"));
         const property = handle.getAttribute("aria-orientation") === "horizontal" ? "height" : "width";
@@ -30,6 +31,7 @@ const build = await Bun.build({
           min: 160, max: 400, value: () => value, step: 8,
           grow: handle.dataset.resizeEdge,
           onResize: next => { value = next; region.style[property] = next + "px"; },
+          onResizeEnd: saved,
           onReset: () => {
             value = 240;
             region.style[property] = "240px";
@@ -60,7 +62,7 @@ type Edge = {
   edge: "start" | "end";
   active: "data-workspace-resize-active" | "data-active";
   drawer?: boolean;
-  /** A column or drawer handle darkens its boundary's own shadow instead of painting one. */
+  /** Workspace handles change the colour of the existing boundary. */
   column?: boolean;
   rtl?: boolean;
 };
@@ -150,7 +152,7 @@ async function cue(page: Page, selector: string) {
     const line = getComputedStyle(handle, "::before");
     const grip = getComputedStyle(handle.querySelector("span")!);
     const { width, height } = handle.getBoundingClientRect();
-    // The column shadow of the boundary that the handle resizes.
+    // The Detail line or the shade of the boundary that the handle resizes.
     const kind = handle.getAttribute("data-app-workspace-resize");
     const boundary =
       kind === "sidebar"
@@ -161,6 +163,7 @@ async function cue(page: Page, selector: string) {
             ? getComputedStyle(handle.nextElementSibling!, "::before")
             : null;
     return {
+      kind,
       content: shadow.content,
       opacity: shadow.opacity,
       left: Number.parseFloat(shadow.left),
@@ -178,7 +181,7 @@ async function cue(page: Page, selector: string) {
       shadowTransition: shadow.transitionDuration,
       gripTransition: grip.transitionDuration,
       columnContent: boundary?.content ?? null,
-      columnEdge: boundary?.getPropertyValue("--k2b-workspace-shade-edge") ?? null,
+      columnEdge: kind === "detail" ? boundary?.backgroundColor : boundary?.getPropertyValue("--k2b-workspace-shade-edge"),
       columnTransition: boundary?.transitionDuration ?? null,
     };
   });
@@ -244,10 +247,10 @@ async function exercise(page: Page, spec: Edge) {
   expect(Math.abs(initial.aria - initial.rendered)).toBeLessThanOrEqual(0.5);
   const baseline = await page.evaluate(geometry);
   const idle = await cue(page, spec.selector);
-  // The cue is shown when a separate shadow appears or the column shadow darkens.
+  // Standalone separators reveal a shadow. Workspace handles highlight their existing boundary.
   const shown = (state: typeof idle) => (spec.column ? state.columnEdge !== idle.columnEdge : state.opacity === "1");
   if (spec.column) {
-    // A column edge keeps one shadow: the boundary's own, never a second one on the handle.
+    // The handle never paints a second edge.
     expect(idle.content).toBe("none");
     expect(idle.columnContent).not.toBe("none");
     expect(idle.columnContent).not.toBe("normal");
@@ -291,6 +294,7 @@ async function exercise(page: Page, spec: Edge) {
   expect(await page.evaluate(geometry)).toEqual(baseline);
   const hovered = await cue(page, spec.selector);
   expect(shown(hovered)).toBe(true);
+  if (hovered.kind === "detail") expect(hovered.columnEdge).toBe(hovered.background);
   if (restingShade) {
     // The drawer's one shade only darkens: same place and size as at rest.
     const shade = await drawerShade(page);
@@ -320,8 +324,9 @@ async function exercise(page: Page, spec: Edge) {
   expect(await handle.getAttribute(spec.active)).toBe("true");
   const dragging = await cue(page, spec.selector);
   expect(shown(dragging)).toBe(true);
+  if (dragging.kind === "detail") expect(dragging.columnEdge).toBe(dragging.background);
   expect(dragging.grip).toBe("1");
-  // No handle draws a line in any state.
+  // The Detail line belongs to the workspace even while the handle moves.
   expect(dragging.line).toBe(false);
   if (spec.column) {
     expect(dragging.content).toBe("none");
@@ -382,12 +387,86 @@ for (const group of ["workspace", "separators"] as const)
     }
   });
 
-test("forced colours keep the drawer's edge as a line, where both surfaces become Canvas", async () => {
+for (const group of ["workspace", "separators"] as const) {
+  test(`${group}: Escape cancels a drag without saving a change on release`, async () => {
+    const { page, errors } = await load(group);
+    try {
+      for (const spec of group === "workspace" ? workspaceEdges : separatorEdges) {
+        const handle = page.locator(spec.selector).first();
+        await hoverInPlace(handle);
+        await settled(page);
+        const initial = await size(page, spec);
+        const box = await handle.boundingBox();
+        if (!box) throw new Error(`Missing ${spec.selector}`);
+        await page.mouse.down();
+        const delta = spec.edge === "start" ? -16 : 16;
+        await page.mouse.move(
+          box.x + box.width / 2 + (spec.axis === "width" ? delta : 0),
+          box.y + box.height / 2 + (spec.axis === "height" ? delta : 0),
+        );
+        await waitSize(page, spec, initial.rendered + 16);
+        await page.keyboard.press("Escape");
+        await page.mouse.up();
+        await settled(page);
+        expect(await size(page, spec)).toEqual(initial);
+        expect(await handle.getAttribute(spec.active)).toBeNull();
+        expect(await page.locator("body").getAttribute("data-saved")).toBeNull();
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  test(`${group}: a resize handle leaves composing, modified and already handled keys alone`, async () => {
+    const { page, errors } = await load(group);
+    try {
+      for (const { selector, axis } of group === "workspace" ? workspaceEdges : separatorEdges) {
+        const handle = page.locator(selector).first();
+        await handle.focus();
+        await settled(page);
+        const before = await page.evaluate(geometry);
+        const untouched = await handle.evaluate((node, axis) => {
+          const send = (key: string, extra: KeyboardEventInit) =>
+            node.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...extra }));
+          const handled = new KeyboardEvent("keydown", { key: "Home", bubbles: true, cancelable: true });
+          handled.preventDefault();
+          node.dispatchEvent(handled);
+          return [
+            send("End", { ctrlKey: true }),
+            send("Home", { metaKey: true }),
+            send(axis === "height" ? "ArrowDown" : "ArrowRight", { isComposing: true }),
+            send(axis === "height" ? "ArrowUp" : "ArrowLeft", { altKey: true }),
+            send("Enter", { keyCode: 229 }),
+          ];
+        }, axis);
+        expect(untouched).toEqual([true, true, true, true, true]);
+        await settled(page);
+        expect(await page.evaluate(geometry)).toEqual(before);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+}
+
+test("forced colours keep the drawer and Detail boundaries visible on Canvas", async () => {
   const { page, errors } = await load("workspace");
   try {
     await page.emulateMedia({ forcedColors: "active" });
     await settled(page);
-    expect(await page.locator(".k2b-app-workspace__drawer").evaluate((drawer) => getComputedStyle(drawer).borderTopStyle)).toBe("solid");
+    const border = await page.locator(".k2b-app-workspace__drawer").evaluate((drawer) => {
+      const style = getComputedStyle(drawer);
+      return { style: style.borderTopStyle, color: style.borderTopColor };
+    });
+    expect(border.style).toBe("solid");
+    const selector = '[data-app-workspace-resize="detail"]';
+    expect((await cue(page, selector)).columnEdge).toBe(border.color);
+    await page.keyboard.press("Tab");
+    await page.locator(selector).focus();
+    await workspaceFrames(page);
+    expect((await cue(page, selector)).columnEdge).not.toBe(border.color);
     expect(errors).toEqual([]);
   } finally {
     await page.close();

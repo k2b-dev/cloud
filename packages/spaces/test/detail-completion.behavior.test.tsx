@@ -79,12 +79,11 @@ const mountPanel = async () => {
     () => createComponent(DetailPaneFixture, { detail: () => detail, canWrite: true, currentUserId: writerId }),
     dom.root,
   );
-  // the head's Mark complete (the foot's stands for it on the phone)
-  const done = () => dom.root.querySelector<HTMLButtonElement>(".it-dhead button[data-floats]")!;
+  const done = () => dom.root.querySelector<HTMLInputElement>('.it-dhead input[type="checkbox"]')!;
   return {
     dom,
     done,
-    label: () => done().textContent?.trim(),
+    label: () => done().closest("label")?.textContent?.trim(),
     close: async () => {
       await settle();
       dispose();

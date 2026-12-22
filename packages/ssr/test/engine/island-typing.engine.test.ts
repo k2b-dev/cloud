@@ -49,9 +49,13 @@ beforeAll(async () => {
   const name = join(root, "Name.island.tsx");
   writeFileSync(
     name,
-    `${recorder}
-    export default function Name() {
-      return <input type="text" aria-label="Name" id="name" onInput={(e) => record("name", "Input", e.currentTarget.value)} />;
+    `import { onMount } from "solid-js";
+    ${recorder}
+    export default function Name(props) {
+      const id = props.id ?? "name";
+      let ready = false;
+      onMount(() => { ready = true; });
+      return <input type="text" aria-label="Name" id={id} onInput={(e) => record(id, ready ? "Input" : "Early", e.currentTarget.value)} />;
     }`,
   );
   formId = islandIdFromFile(form, root);
@@ -73,10 +77,14 @@ beforeAll(async () => {
       const prefill = url.searchParams.get("prefill") ?? "";
       const note = url.searchParams.has("note") ? `<input type="text" aria-label="Note" id="note">` : "";
       const props = `<!--ssr-props:${JSON.stringify(toJSON({}))}-->`;
+      const another = url.searchParams.has("repeat")
+        ? `<solid-island data-id="${nameId}"><!--ssr-props:${JSON.stringify(toJSON({ id: "another" }))}--><input type="text" aria-label="Name" id="another"></solid-island>`
+        : "";
       return new Response(
         `<!doctype html><html><body><script>${TYPED_INPUT_SCRIPT}</script>
         <solid-island data-id="${formId}">${props}<form>${note}<textarea aria-label="Message" id="message">${prefill}</textarea><input type="search" aria-label="Search" id="search" value="Lager"><input type="password" aria-label="Password" id="password"><input type="text" aria-label="Code" id="code"></form></solid-island>
         <solid-island data-id="${nameId}">${props}<input type="text" aria-label="Name" id="name"></solid-island>
+        ${another}
         <script type="module">window.mountIslands = () => Promise.all([import('/_ssr/v1/${formId}.js'), import('/_ssr/v1/${nameId}.js')]);</script>
         </body></html>`,
         { headers: { "content-type": "text/html" } },
@@ -266,6 +274,22 @@ test("with a draft of the island and a prefilled server field, only what the per
   });
   try {
     expect((await state(page)).message).toBe("Entwurf\nmit Zusatz");
+  } finally {
+    await page.close();
+  }
+});
+
+test("repeated islands restore each early edit after mounting and keep the active selection", async () => {
+  const page = await open("?repeat", async (tab) => {
+    await tab.fill("#name", "Ada");
+    await tab.fill("#another", "Mira");
+    await tab.locator("#another").evaluate((field: HTMLInputElement) => field.setSelectionRange(1, 3));
+  });
+  try {
+    expect(await page.locator("#name").inputValue()).toBe("Ada");
+    expect(await page.locator("#another").inputValue()).toBe("Mira");
+    expect(await state(page)).toMatchObject({ focused: "another", selection: [1, 3] });
+    expect(await page.evaluate(() => ({ ...document.documentElement.dataset }))).toMatchObject({ nameInput: "1", anotherInput: "1" });
   } finally {
     await page.close();
   }

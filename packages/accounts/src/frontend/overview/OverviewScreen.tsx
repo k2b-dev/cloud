@@ -1,8 +1,10 @@
 import { useLocale } from "@k2b/ui";
-import { Avatar, Canvas, Icon, Menu, Pane, Workspace } from "@k2b/ui/v2";
+import { Avatar, Canvas, Failed, Icon, Menu, Pane, Workspace } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import AccountsNav from "../AccountsNav";
+import AuditHistory from "../audit/AuditHistory";
 import type { AuditRow } from "../audit/rows";
+import { usePageSwap } from "../lib/page-swap";
 import { useAccountsMessages } from "../messages";
 import { useOverviewMessages } from "./messages";
 
@@ -78,6 +80,7 @@ const runKind = { ipaSync: kind.sync, ipaDemotion: kind.demotion, reminders: kin
  * @k2b/ui gives the frame, the head, the menu, the buttons, avatars and icons.
  */
 export default function OverviewScreen(props: OverviewScreenProps) {
+  const { showChanges } = usePageSwap();
   const t = useAccountsMessages();
   const o = useOverviewMessages();
   const locale = useLocale();
@@ -283,53 +286,10 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                       </a>
                     </span>
                   </h3>
-                  <Show when={admin().activity} fallback={<p class="ao-quiet">{o().activityFailed}</p>}>
+                  <Show when={admin().activity} fallback={<Failed text={o().activityFailed} onRetry={() => void showChanges()} />}>
                     {(rows) => (
                       <Show when={rows().length > 0} fallback={<p class="ao-quiet">{t().noAuditEvents}</p>}>
-                        <ul class="ao-tl">
-                          <For each={rows()}>
-                            {(row) => {
-                              // a quiet sentence: names strong, no marks or pills; the whole sentence opens the changed thing
-                              const body = (
-                                <>
-                                  <Avatar
-                                    {...(row.actor.userId
-                                      ? { name: row.actor.label }
-                                      : { name: row.actor.label, initials: "S", color: "#475569" })}
-                                    decorative
-                                  />
-                                  <div>
-                                    <p>
-                                      <b>{row.actor.label}</b> {row.action.label}
-                                      <Show when={row.target.label !== "–"}>
-                                        {" · "}
-                                        <b>{row.target.label}</b>
-                                      </Show>
-                                      <Show when={row.outcome !== "allowed"}>
-                                        {" · "}
-                                        <span classList={{ "ao-warn": row.outcome === "denied", "ao-bad": row.outcome !== "denied" }}>
-                                          {row.outcome === "denied" ? t().denied : t().failed}
-                                        </span>
-                                      </Show>
-                                    </p>
-                                    <small>{`${row.day}, ${row.time}`}</small>
-                                  </div>
-                                </>
-                              );
-                              return (
-                                <li>
-                                  <Show when={row.target.href} fallback={<div class="ao-tli">{body}</div>}>
-                                    {(href) => (
-                                      <a class="ao-tli" href={href()}>
-                                        {body}
-                                      </a>
-                                    )}
-                                  </Show>
-                                </li>
-                              );
-                            }}
-                          </For>
-                        </ul>
+                        <AuditHistory view="overview" label={o().activity} rows={rows()} />
                       </Show>
                     )}
                   </Show>

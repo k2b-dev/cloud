@@ -77,6 +77,7 @@ const RecipientSchema = z.object({
   recipient: z.string().nullable(),
   uid: z.string(),
   displayName: z.string(),
+  avatarHash: z.string().nullable(),
   provider: z.enum(["local", "ipa"]),
   profile: z.enum(["user", "guest"]),
   status: RecipientStatusSchema,

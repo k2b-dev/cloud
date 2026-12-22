@@ -33,7 +33,7 @@ const appearance = (field: Locator) =>
         text.fontSize,
         text.lineHeight,
         text.textAlign,
-      ],
+      ] as const,
       border: style.borderTop,
       ring: style.boxShadow,
       background: style.backgroundColor,
@@ -102,3 +102,63 @@ for (const width of [390, 1440])
       await page.close();
     }
   }, 20000);
+
+test("a subtle input fits a dense cell only as its direct child, including in an application's own table", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(
+      `<!doctype html><style>${css}</style><body class="k2-ui"><div id="root"></div><table><tbody><tr><td></td></tr></tbody></table></body>`,
+    );
+    await page.addScriptTag({ content: client });
+    const field = page.locator('[data-k2-part="Input"]').first();
+    await settled(page);
+    const before = await appearance(field);
+    await field.evaluate((input) => document.querySelector("td")?.append(input));
+    const cell = page.locator('td > [data-k2-part="Input"]');
+    await cell.locator("input").focus();
+    await settled(page);
+    expect(await cell.evaluate((input) => getComputedStyle(input).borderRadius)).toBe("0px");
+    expect((await appearance(cell)).ring).toContain("inset");
+    const dense = await cell.evaluate((input) => Number.parseFloat(getComputedStyle(input).getPropertyValue("--k2-h-dense")));
+    expect((await cell.boundingBox())?.height).toBe(dense - 1);
+    await cell.evaluate((input) => {
+      const wrapper = document.createElement("div");
+      input.replaceWith(wrapper);
+      wrapper.append(input);
+    });
+    expect((await page.locator("td .k2-input").boundingBox())?.height).toBe(before.geometry[1]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("an inline record value commits once editing ends and its choice stays subtle after opening", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`<!doctype html><style>${css}</style><body class="k2-ui"><div id="root"></div></body>`);
+    await page.addScriptTag({ content: client });
+    const input = page.locator("#subtle");
+    await input.fill("29,30");
+    expect(await page.title()).toBe("");
+    await input.press("Tab");
+    expect(await page.title()).toBe("29,30");
+    const trigger = page.getByRole("combobox", { name: "Zustand" });
+    expect(await trigger.getAttribute("data-variant")).toBe("subtle");
+    const decoration = () => trigger.locator(".k2-input-value").evaluate((el) => getComputedStyle(el).textDecorationLine);
+    await trigger.blur();
+    await settled(page);
+    expect(await decoration()).toBe("underline");
+    await trigger.click();
+    await settled(page);
+    expect(await decoration()).toBe("none");
+    await page.getByRole("option", { name: "Gebraucht" }).click();
+    await page.mouse.move(0, 0);
+    await trigger.blur();
+    expect(await trigger.getAttribute("data-variant")).toBe("subtle");
+    await settled(page);
+    expect(await decoration()).toBe("underline");
+    expect(await trigger.evaluate((el) => getComputedStyle(el).borderTopColor)).toBe("rgba(0, 0, 0, 0)");
+  } finally {
+    await page.close();
+  }
+});

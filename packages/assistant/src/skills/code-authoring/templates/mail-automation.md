@@ -80,7 +80,8 @@ async function setStatus(conversationId: string, category: Category) {
 async function summarise(conversationId: string, message: Message) {
   if (!message.text) return;
   // A rerun would generate other text under the same key; an existing summary means this step is done.
-  if ((await conversation(conversationId)).summary) return;
+  const current = await conversation(conversationId);
+  if (current.summary) return;
   const { data: summary } = await core.ai.generate({
     task: "mail.summary",
     prompt: "Summarise what the sender wants in at most two sentences, in the language of the message.",
@@ -89,12 +90,12 @@ async function summarise(conversationId: string, message: Message) {
     output: { type: "text", maxChars: 400 },
   });
   if (typeof summary.output !== "string" || !summary.output.trim()) return;
-  const current = await conversation(conversationId);
-  await owner.conversation.summary.write({
+  await owner.conversation.note.create({
     conversationId,
     expectedRevision: current.collaboration.revision,
     expectedSummaryRevision: current.summaryRevision,
-    summary: summary.output.trim(),
+    text: summary.output.trim(),
+    summary: true,
     idempotencyKey: `summary:${message.id}`,
   });
 }

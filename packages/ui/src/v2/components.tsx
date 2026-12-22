@@ -1,3 +1,4 @@
+import { Link } from "@k2b/ssr/nav";
 import {
   batch,
   type ChildrenReturn,
@@ -24,6 +25,7 @@ import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { type Fold, InBarStart, refold, watchFold } from "./bar-fold";
 import { BarFold } from "./bar-fold-context";
+import { useTip } from "./behavior/tip";
 import { ActionButton, CopyButton } from "./button";
 import { RailContext } from "./columns-context";
 import { RowOpen } from "./content";
@@ -416,6 +418,42 @@ const NavFold = (props: { item: NavItem; items: readonly NavItem[]; level: numbe
 const groupMenu = (action: NavGroup["action"]) => (action?.items ? { label: action.label, items: action.items } : undefined);
 const groupDeed = (action: NavGroup["action"]) => (action && !action.items ? action : undefined);
 
+export type NavTitleProps = Pick<NavProps, "title" | "icon" | "actions" | "primary">;
+
+/** The same app name and commands for a sidebar that owns its own navigation tree. */
+export const NavTitle = (props: NavTitleProps) => (
+  <div class="k2-nav-title">
+    <Icon name={props.icon} />
+    {props.title}
+    <Show when={props.primary || props.actions?.length}>
+      <span
+        class="k2-nav-primary"
+        ref={(group) => {
+          // A fast response can clear busy before the first animation frame.
+          createEffect(() => {
+            const fetching = (action: Action) => action.icon === "refresh" && action.busy;
+            if (!(props.primary && fetching(props.primary)) && !props.actions?.some(fetching)) return;
+            if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+            for (const icon of group.querySelectorAll('[data-busy] > .k2-icon[data-name="refresh"]')) {
+              icon.toggleAttribute("data-turning", true);
+            }
+          });
+        }}
+        onAnimationIteration={(event) => {
+          const icon = event.target;
+          if (icon instanceof HTMLElement && !icon.closest("[data-busy]")) icon.removeAttribute("data-turning");
+        }}
+        on:animationcancel={(event) => {
+          if (event.target instanceof HTMLElement) event.target.removeAttribute("data-turning");
+        }}
+      >
+        <For each={props.actions ?? []}>{(action) => <ActionButton action={action} variant="ghost" iconOnly />}</For>
+        <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="ghost" iconOnly />}</Show>
+      </span>
+    </Show>
+  </div>
+);
+
 /**
  * The sidebar of an app: its name, its search and main action, groups of round entries with counts, its own rows, and
  * entries at the foot.
@@ -428,36 +466,7 @@ export const Nav = (props: NavProps) => {
   if (release) onCleanup(release);
   return (
     <nav class="k2-nav" data-k2-part="Nav" data-primary={props.primary ? "" : undefined} aria-label={props.title}>
-      <div class="k2-nav-title">
-        <Icon name={props.icon} />
-        {props.title}
-        <Show when={props.primary || props.actions?.length}>
-          <span
-            class="k2-nav-primary"
-            ref={(group) => {
-              // A fast response can clear busy before the first animation frame.
-              createEffect(() => {
-                const fetching = (action: Action) => action.icon === "refresh" && action.busy;
-                if (!(props.primary && fetching(props.primary)) && !props.actions?.some(fetching)) return;
-                if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-                for (const icon of group.querySelectorAll('[data-busy] > .k2-icon[data-name="refresh"]')) {
-                  icon.toggleAttribute("data-turning", true);
-                }
-              });
-            }}
-            onAnimationIteration={(event) => {
-              const icon = event.target;
-              if (icon instanceof HTMLElement && !icon.closest("[data-busy]")) icon.removeAttribute("data-turning");
-            }}
-            on:animationcancel={(event) => {
-              if (event.target instanceof HTMLElement) event.target.removeAttribute("data-turning");
-            }}
-          >
-            <For each={props.actions ?? []}>{(action) => <ActionButton action={action} variant="ghost" iconOnly />}</For>
-            <Show when={props.primary}>{(primary) => <ActionButton action={primary()} variant="ghost" iconOnly />}</Show>
-          </span>
-        </Show>
-      </div>
+      <NavTitle title={props.title} icon={props.icon} actions={props.actions} primary={props.primary} />
       <Show when={props.search}>
         {(search) => (
           <div class="k2-nav-search">
@@ -806,7 +815,7 @@ export const Tabs = (props: TabsProps) => {
  * path that has no room even so folds once, in the browser. On the phone the path gives way to the phone bar of the
  * shell, which names the page; its head stays only for a search.
  */
-export type PathProps = { items: readonly { label: string; href?: string }[]; label: string };
+export type PathProps = { items: readonly { label: string; href?: string; onNavigate?: OnNavigate }[]; label: string };
 
 /** How much of a path stands in "…": nothing, the places between the first one and the parent, or every place. */
 type PathFold = 0 | 1 | 2;
@@ -913,7 +922,11 @@ export const Path = (incoming: PathProps) => {
   const fold = (): MenuEntry[] =>
     props.items
       .filter((_, index) => folds(index))
-      .map((item) => (item.href !== undefined ? { label: item.label, href: item.href } : { label: item.label, disabled: true }));
+      .map((item) =>
+        item.href !== undefined
+          ? { label: item.label, href: item.href, onNavigate: item.onNavigate }
+          : { label: item.label, disabled: true },
+      );
   return (
     <nav
       ref={nav}
@@ -942,9 +955,15 @@ export const Path = (incoming: PathProps) => {
                       </span>
                     }
                   >
-                    <a class="k2-path-step" href={item.href} data-folded={away() ? "" : undefined} tabIndex={away() ? -1 : undefined}>
+                    <Link
+                      class="k2-path-step"
+                      href={item.href ?? ""}
+                      onNavigate={item.onNavigate}
+                      data-folded={away() ? "" : undefined}
+                      tabIndex={away() ? -1 : undefined}
+                    >
                       {item.label}
-                    </a>
+                    </Link>
                   </Show>
                 }
               >
@@ -1290,7 +1309,7 @@ export const StatusRow = (incoming: StatusRowProps) => {
               {/* laid out as its contents; before the first fit it shows only the actions with room (v2.css), and none
                   of them takes the focus until then: one that wrapped out of sight would be reached */}
               <span class="k2-status-acts" inert>
-                <For each={selection().actions}>{(action) => <ActionButton action={action} titled />}</For>
+                <Index each={selection().actions}>{(action) => <ActionButton action={action()} />}</Index>
               </span>
               <Show when={folded().length > 0}>
                 <span class="k2-bar-fold">
@@ -1298,9 +1317,10 @@ export const StatusRow = (incoming: StatusRowProps) => {
                 </span>
               </Show>
               <span class="k2-status-clear" data-closes="">
-                <ActionButton action={{ icon: "x", ...selection().clear }} variant="text" titled />
+                <ActionButton action={{ icon: "x", ...selection().clear }} variant="text" />
               </span>
             </div>
+            <SelectionHints bar={() => bar} />
             {/* the row's filters and marks, kept while the selection stands */}
             <div class="k2-status-held" hidden inert>
               {marks()}
@@ -1310,6 +1330,57 @@ export const StatusRow = (incoming: StatusRowProps) => {
         )}
       </Show>
     </div>
+  );
+};
+
+// One tooltip for the whole selection. CSS keeps the accessible label in the button
+// even when it shrinks to one pixel. Wrapping each action would break the fold.
+const SelectionHints = (props: { bar: () => HTMLElement | undefined }) => {
+  const [hint, setHint] = createSignal("");
+  const tip = useTip(() => ({ onPayloadChange: (value) => setHint(String(value)) }), "visual");
+  onMount(() => {
+    const bar = props.bar();
+    const end = bar?.querySelector(":scope > .k2-bar-end");
+    if (!bar || !end) return;
+    const bound = new Map<HTMLElement, { name: string; release: () => void }>();
+    const update = () => {
+      const current = new Map<HTMLElement, string>();
+      for (const button of end.querySelectorAll<HTMLElement>(":is(.k2-status-acts, .k2-status-clear, .k2-bar-fold) > .k2-btn")) {
+        const label = button.querySelector<HTMLElement>(":scope > .k2-btn-label");
+        if (button.hasAttribute("aria-description") || (label && label.offsetWidth !== 1)) continue;
+        const name = button.getAttribute("aria-label") ?? label?.textContent;
+        if (name) current.set(button, name);
+      }
+      for (const [button, entry] of bound) {
+        if (current.get(button) === entry.name) continue;
+        entry.release();
+        bound.delete(button);
+      }
+      for (const [button, name] of current) {
+        if (button.title === name) button.removeAttribute("title");
+        if (!bound.has(button)) bound.set(button, { name, release: tip.bindTrigger(button, name) });
+      }
+    };
+    const size = new ResizeObserver(update);
+    size.observe(bar);
+    const changes = new MutationObserver(update);
+    changes.observe(end, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["aria-label", "aria-description", "data-k2-folded"],
+    });
+    onCleanup(() => {
+      changes.disconnect();
+      size.disconnect();
+      for (const entry of bound.values()) entry.release();
+    });
+  });
+  return (
+    <tip.Popup class="k2-tip" data-k2-part="Popover" side="top" sideOffset={6} collisionPadding={8}>
+      {hint()}
+    </tip.Popup>
   );
 };
 
@@ -1886,6 +1957,7 @@ export type RecordId = {
   value: string;
   /** Link to the referenced record. The copy button remains a separate action. */
   href?: string;
+  onNavigate?: OnNavigate;
   /** A Tabler icon instead of the label, such as `phone`. */
   icon?: string;
   /** Offers a copy button for the value. */
@@ -2006,7 +2078,8 @@ export type RecordHeadProps = {
   meta?: JSX.Element;
   /**
    * In a narrow place, such as a side panel's head: the name in the size of a row's strong words (14/600) instead of
-   * the head's 18/600. In the start of a head `Bar`.
+   * the head's 18/600 in a head `Bar`. As a pane head, keep the full title type and use a compact
+   * row of actions and deeds on the surface, including the line left when scrolling.
    */
   compact?: boolean;
   /**
@@ -2203,6 +2276,7 @@ const RecordHeadLine = (props: RecordHeadProps & { back?: Action }) => {
         head.ref(element);
       }}
       class="k2-ohead-line"
+      data-compact={props.compact ? "" : undefined}
       inert
     >
       <Show when={props.back}>
@@ -2309,6 +2383,7 @@ const RecordHeadBlock = (
     <header
       ref={block}
       class="k2-ohead"
+      data-compact={props.compact ? "" : undefined}
       data-k2-part="RecordHead"
       data-sign={props.avatar || props.mark ? "" : undefined}
       data-condenses={props.condense ? "" : undefined}
@@ -2462,7 +2537,7 @@ const RecordLine = (props: RecordHeadProps) => {
               <Icon name={id.icon!} />
             </Show>
             {/* the words in a part of their own, so a short place cuts them with "…" (a flex box alone cuts without) */}
-            <Dynamic component={id.href ? "a" : "span"} class="k2-record-id-text" href={id.href}>
+            <Dynamic component={linkOr(id.href, "span")} class="k2-record-id-text" href={id.href} onNavigate={id.onNavigate}>
               <Show when={id.label}>{id.label} </Show>
               <Show when={id.label} fallback={id.value}>
                 <b>{id.value}</b>

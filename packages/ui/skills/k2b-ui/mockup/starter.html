@@ -14,6 +14,7 @@
     #menu opens the standalone navigation sheet, also combined as #worst-menu.
   - Numbers follow references/look.md. Values without a v2 token stay numbers and are listed here: detail facts
     label 116 px, context column 400 px from 1680 px, object sign 40 px with radius 6 px.
+    Button mixes its ink into the surface at 8% for the fill and 23% for the edge. The solid hover colour is #074fce.
     ListGroup's normal one-line box is 43 px (16 + 20 + 6 + 1); fixed here with the text moved down for
     text-edge rhythm. The primitive has no fixed-height prop (its `action` is a quiet text action) and its first head is 38 px: port gap.
     The hero is a Band (12/12); the detail sub-head 16/4 is a mockup rule.
@@ -177,8 +178,21 @@
     .facts { display: flex; flex-wrap: wrap; gap: 12px 36px; margin: 16px 0 0 54px; }
     .facts dt { font: var(--k2-t-meta); color: var(--k2-subtle); }
     .facts dd { margin-top: 3px; font-weight: 500; }
-    .btn { display: inline-flex; align-items: center; gap: 6px; height: var(--k2-h-control, 32px); padding: 0 12px; border-radius: var(--k2-r-control); border: 1px solid var(--k2-line-control, var(--k2-line)); background: var(--k2-surface); font: var(--k2-t-row); font-weight: 500; color: var(--k2-text); }
-    .btn.primary { background: var(--k2-blue); border-color: var(--k2-blue); color: #fff; }
+    .btn { display: inline-flex; align-items: center; gap: 8px; height: var(--k2-h-control); padding: 0 12px; border-radius: var(--k2-r-control); border: 1px solid var(--k2-secondary, var(--k2-n100)); background: var(--k2-secondary, var(--k2-n100)); font: var(--k2-t-row); font-weight: 500; color: var(--k2-text); }
+    .btn:not(.primary):is(:hover, :active) {
+      background: var(--k2-secondary-hover, var(--k2-n200));
+      border-color: var(--k2-secondary-hover, var(--k2-n200));
+    }
+    .btn.primary {
+      color: var(--k2-button-primary, var(--k2-blue-ink));
+      background: color-mix(in srgb, currentColor 8%, var(--k2-surface));
+      border-color: color-mix(in srgb, currentColor 23%, var(--k2-surface));
+    }
+    .btn.primary:is(:hover, :active) {
+      color: var(--k2-white);
+      background: var(--k2-button-solid, #074fce);
+      border-color: var(--k2-button-solid, #074fce);
+    }
     .sec { padding: 0 var(--k2-edge) 8px; border-top: 1px solid var(--k2-line); }
     .sec:first-of-type { border-top: 0; }
     /* Section: --k2-h-status (52 px) head with 8 px top inset; 8 px below the content. */
@@ -238,7 +252,7 @@
     body[data-state~="detail"] .phonebar .list-only { display: none; }
     body[data-state~="detail"] .phonebar .detail-only { display: inline-grid; }
     /* on the phone the open object's main deed floats; its other deeds sit behind the bar's "…" */
-    .fab { position: fixed; right: 16px; bottom: 16px; height: 48px; padding: 0 20px; border-radius: var(--k2-r-round); box-shadow: 0 4px 14px rgb(0 0 0 / 0.16); }
+    .fab { position: fixed; right: 16px; bottom: 16px; height: 48px; padding: 0 16px; border-radius: var(--k2-r-round); box-shadow: var(--k2-float); }
 
     /* ── states: #hash parts are tokens; each stands where the data would stand, nothing else moves ── */
     .state { display: none; padding: 56px var(--k2-edge) 64px; text-align: center; color: var(--k2-text-2); }

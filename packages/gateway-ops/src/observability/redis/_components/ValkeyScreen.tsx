@@ -1,6 +1,7 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, FilterBar, type NavProps, Notice, Pane, StatusRow, Table } from "@k2b/ui/v2";
+import { Bar, Button, FilterBar, Illustration, type NavProps, Notice, Pane, StatusRow, Table } from "@k2b/ui/v2";
 import { createMemo, For } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
 import { InfrastructureTabs } from "../../_components/InfrastructureTabs";
@@ -31,7 +32,7 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
   const locale = useLocale();
   const t = () => gatewayOpsMessages.resolve([locale()]).t;
   const query = createMemo(() => valkeyQuery(locale()));
-  const go = (next: ValkeyState) => location.assign(valkeyHref(query(), next));
+  const go = (next: ValkeyState) => void swapPage(valkeyHref(query(), next), { replace: true });
   const search = (text: string) => go({ ...props.state, search: text.trim() || undefined });
   const changed = () => query().serialize(props.state).size > 0;
   return (
@@ -50,6 +51,8 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
         status={
           <>
             <FilterBar
+              history="manual"
+              statements="below"
               search={
                 <ListSearch
                   label={t().searchRedisPrefixesLabel}
@@ -60,7 +63,9 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
               }
               query={query()}
               state={props.state}
-              onChange={(next) => location.replace(valkeyHref(query(), { ...props.state, filters: next.filters, search: next.search }))}
+              onChange={(next) =>
+                void swapPage(valkeyHref(query(), { ...props.state, filters: next.filters, search: next.search }), { replace: true })
+              }
               icons={{ depth: "hierarchy" }}
             />
             <StatusRow lead={t().prefixesCount({ count: String(props.prefixes.length) })} facts={[{ value: props.sampled }]} />
@@ -87,6 +92,7 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
         </For>
         <OpsChartSection chart={props.chart} icon="chart-bar" height={320} empty={t().noMatchingRedisPrefixes} />
         <Table
+          virtual={{ lines: 1 }}
           label={t().prefixes}
           rows={props.prefixes}
           rowKey={(row) => row.key}
@@ -94,9 +100,9 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
           empty={
             changed()
               ? {
-                  icon: "filter-off",
+                  illustration: <Illustration name="filter" />,
                   text: t().noMatchingRedisPrefixes,
-                  action: { label: t().clear, icon: "filter-off", href: VALKEY_PATH },
+                  inlineAction: { label: t().clear, href: VALKEY_PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
                 }
               : { icon: "database-off", text: t().noMatchingRedisPrefixes }
           }

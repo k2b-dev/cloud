@@ -5,6 +5,7 @@ import {
   axeViolations,
   buildV2Browser,
   expectClean,
+  expectResizableColumn,
   openV2,
   phone,
   shoot,
@@ -35,6 +36,16 @@ const field = (tab: Page, name: string) => tab.getByRole("link", { name: new Reg
 const words = async (locator: { innerText: () => Promise<string> }) => (await locator.innerText()).replace(/[\u00a0\u202f]/g, " ");
 
 describe("Konfiguration › Felder", () => {
+  test("the context column has a full-height draggable separator", async () => {
+    const { context, tab, errors } = await openV2(wide, `${RECHNUNGEN}?field=positionen`);
+    try {
+      await expectResizableColumn(tab, ".gv-editor");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   // the configuration is a desktop task (03.12.): the phone shows one sentence (see the last test)
   test("keeps the v2 rules and axe at 1440 px, with a field open and without", async () => {
     for (const view of [wide])
@@ -83,8 +94,14 @@ describe("Konfiguration › Felder", () => {
       expect(await list.getByRole("listitem").count()).toBe(14);
       expect(await list.innerText()).toContain("Laufende Nummer · Format RE-2026-#####");
       expect(await list.innerText()).toContain("Liste · 5 Spalten · bis 500 Zeilen");
+      const length = await tab.evaluate(() => history.length);
+      let documents = 0;
+      tab.on("request", (request) => {
+        if (request.resourceType() === "document") documents++;
+      });
       await field(tab, "Positionen").click();
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("field") === "positionen");
+      expect(await tab.evaluate(() => history.length)).toBe(length + 1);
       const editor = tab.getByRole("complementary", { name: "Positionen" });
       await editor.waitFor();
       expect(await editor.innerText()).toContain("Spalte „Netto“");
@@ -98,6 +115,13 @@ describe("Konfiguration › Felder", () => {
       await editor.locator(".gv-example").waitFor();
       await tab.goBack();
       await editor.waitFor({ state: "detached" });
+      await tab.goForward();
+      await editor.waitFor();
+      await editor.getByRole("link", { name: "Schließen" }).click();
+      await editor.waitFor({ state: "detached" });
+      expect(new URL(tab.url()).searchParams.has("field")).toBe(false);
+      expect(await tab.evaluate(() => history.length)).toBe(length + 2);
+      expect(documents).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -174,7 +198,10 @@ describe("Konfiguration › Felder", () => {
       await tab.getByRole("button", { name: "Versionen" }).click();
       const versions = tab.getByRole("dialog", { name: "Versionen von Kunden" });
       await versions.waitFor();
-      expect(await versions.innerText()).toContain("Rabatt ist jetzt Dezimal");
+      const current = versions.getByRole("listitem").first();
+      expect(await current.getAttribute("data-k2-part")).toBe("Digest.Entry");
+      expect(await current.innerText()).toContain("Rabatt ist jetzt Dezimal");
+      expect(await current.innerText()).toContain("v5");
       await shoot(tab, "versions-light-1440");
       expect(errors).toEqual([]);
     } finally {

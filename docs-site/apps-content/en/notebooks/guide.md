@@ -1,0 +1,364 @@
+---
+title: Write and share notes
+navTitle: User guide
+section: Work
+order: 121
+description: Create a note, share a notebook, read in Book, and recover from common editing problems.
+tags: [notebooks, guide, markdown, collaboration]
+updated: 2026-12-21
+---
+
+# Write and share notes
+
+Write a page, then open it in Book to see what readers will see.
+You need a signed-in account to create a notebook and **Edit** access to change
+an existing one. Creating a notebook makes you its manager.
+
+## Create your first note
+
+1. On the Notebooks overview, choose **Blank notebook**, enter **Team handbook**
+   under **Name**, and choose **Create**. In an open notebook, **New notebook**
+   starts the same blank-notebook dialog.
+2. In the new notebook, choose **New note → Blank note**.
+3. Replace its first heading with `# First meeting` and add a sentence below it.
+   The note's title in navigation becomes **First meeting**. Text saves automatically.
+4. Wait for pending changes to finish. Choose **Book** from the view switcher
+   above the note.
+5. Your heading and sentence now appear as a reading page. Reload to confirm
+   the saved page is still there. Use the view switcher to return to writing.
+
+Choosing a template on the welcome page adds it to the address. Reload to reopen the form with that template, or use Back to return to the cards.
+
+## Share a notebook
+
+Open **Settings → Sharing → Access** and edit the access entries. Save the
+access changes before asking someone to open the notebook.
+
+| Access | What it permits |
+| --- | --- |
+| **View** (`read`) | Read notes and attachments in Book |
+| **Edit** (`write`) | Also edit notes, arrange the tree, use templates, and contribute to discussions |
+| **Manage** (`admin`) | Also manage access, API keys, notebook defaults, and deletion |
+
+All notes in one notebook share these rights. A note link grants no access.
+Give another account Manage before removing the last manager; otherwise the
+change fails with `LAST_MANAGER`. For credentials, see
+[share with an integration or agent](/en/apps/notebooks/automation#share-a-notebook-with-an-integration-or-agent).
+
+## Use Notebooks
+
+The overview shows recently edited notes and activity from notebooks you can
+read. Pin notebooks to keep them first. Use the notebook name in navigation or
+the phone menu to switch notebooks.
+
+Arrange the page tree by dragging, with **Move up** / **Move down** in a note's
+menu, or with **Alt+ArrowUp/ArrowDown**. That order applies to everyone in the
+sidebar, Book, and export. Use the folder menu to sort a level alphabetically
+again. The sidebar loads one level at a time. Use the controls at the top
+and bottom of a long branch to see earlier or later notes.
+
+### Find a note or an attachment
+
+Open **All notes** to search titles and note text or filter by tag and
+favorite status. Select a column heading to sort, then select it again to
+reverse the order. The sort menu also works on a narrow screen. The address
+keeps your search, filters, order, and page. **Favorites** shows only your
+starred notes.
+
+Scroll to load another 50 notes. If a request fails, choose **Retry** below
+the last row. Open a note and use Back to return to your place in the list.
+
+Editors and managers can open **Attachments** and filter by images, PDFs,
+or spreadsheets. Search by file name or by the title of a note that uses
+the file. Select a file to preview it. The link underneath opens the most
+recently changed matching note. Use the file menu to download, save, copy
+as Markdown, or delete an attachment.
+
+Switching between the two lists keeps your place in the unfiltered sidebar.
+If you searched in the sidebar, the switch clears that search. If loading
+the other list fails, the current list stays open and you can retry.
+
+### Name new notes
+
+In **Settings → Notebook → General**, editors can change the name, icon,
+description, home page, and default note title. Check the title preview as
+you edit. For example, `{{ notebook.name }} · {{ date }}` gives a new empty
+note a heading such as *Workshop · 2026-03-16*. The preview uses a top-level
+note. Expand **Variables** for the meaning of each value. When creating a
+subnote, `parent.title` is the title directly above it and `parent.path`
+includes all the titles leading to that parent. Existing notes keep their
+titles when you edit the template.
+
+### Reuse a note as a template
+
+Choose **Save as template…** in a note's menu. Everyone with Edit access to that
+notebook can use, rename, and delete its templates under **Settings → Notebook
+→ Templates**. A notebook has up to 100 own templates, alongside built-in ones.
+`{{date}}` and `{{author}}` fill in when the new note is made. Later template
+changes leave existing notes as they are.
+
+## Choose a reading or writing view
+
+Choose **Edit** to work on a page with other writers or **Book** to read it.
+People with View access always use Book. Managers can choose **Write** or
+**Book** as the default under **Settings → Notebook → View & behavior**.
+A view in the URL takes precedence.
+
+A locked page or a link to a comment can open the editor with the text
+protected. You can read the page and its comments there.
+
+Book search, tags, query pagination, Back, and Forward keep your reading route.
+Saved changes refresh Book content automatically. Without JavaScript, ordinary
+links still work and queries show their first page.
+
+Use the page's **⋯** menu to switch between **Formatted** and **Markdown**
+in the editor. On wide screens, **Full width** gives text more room in the
+editor and Book. The setting applies to all notebooks in this browser.
+
+On wide screens, **Contents** in the margin takes you to a heading.
+In the editor, comments use the same space. The outline stays available
+in **Details**. Hover over a heading or use **Tab** to reveal its arrow.
+On a touchscreen the arrow stays visible. Collapsing a section affects only
+your view.
+
+### Write and format text
+
+In the floating toolbar, **Text** shows the current style. Open it for
+headings, formatting, indentation, block actions, **Undo** and **Redo**.
+Use **Insert (+)** for links, files, lists, tables, code blocks, quotes and
+callouts. Select text first to use it as the label of a link. To preview
+a note link, hover over it or place the caret in the link and press **F2**.
+Press **Esc** to close the preview.
+
+Choose a tag such as `#delivery` to see notes with that tag. If you can edit
+the note, **×** removes just that occurrence. A line with two or more tags
+offers **+ Tag**. Choose a suggestion or enter a new name and press **Enter**.
+Press **Esc** to cancel. Tags also work in callouts and table cells. An open
+cell shows its Markdown. Code examples keep their literal text.
+
+Type `/` on a blank line, filter the choices with text and press **Enter**
+to insert the highlighted item. **Esc** closes the menu.
+
+Type `:::` for a query, table of
+contents, or chart; choose **Show source** to edit a preview's settings.
+Invalid settings are marked at their source lines. Previewing a draft does
+not save it or change the saved data returned by queries.
+
+**Ctrl/⌘+Shift+1/2/3** toggles heading levels; repeat to restore normal text.
+On macOS, use the style menu for H3 because ⌘+Shift+3 takes a screenshot.
+**Ctrl/⌘+Shift+H** toggles highlight.
+
+Tab indents lists or moves between table cells. Press **Esc**, then **Tab** to
+leave the editor. To keep Tab for focus movement, enable **Tab moves focus
+instead of indenting** under **Settings → Notebook → View & behavior**.
+**Indent**, **Outdent**, **Ctrl/⌘+]**, and **Ctrl/⌘+[** still work.
+
+Use **Ctrl/⌘+Shift+7/8/9** for numbered lists, bullets, and checklists;
+**Ctrl/⌘+Enter** checks the current task. **Alt+Up/Down** moves a list item
+with its children. Each formatting action and Enter is its own undo step;
+undo preserves other people's concurrent text.
+
+## Use the note side panel
+
+The header shows the last editor, the edit time and any locked or offline
+state. **Here now** shows who is present. Select a writer's avatar to jump
+to their cursor.
+
+Open **⋯** in the panel for **Edit with AI**, **Copy content**, **Download
+as Markdown**, **Export as PDF**, **Version history**, **Show in graph**
+or **Duplicate**, depending on your permissions.
+
+The panel shows tasks, contents, links, attachments, and references when
+available. Open **Version history** between **Properties** and **Activity**
+for the two most recent saved versions. Open a version directly or follow
+the link to the full history. Hover over a timestamp or focus it to see the
+exact date.
+
+Select text and choose **Comment** to discuss a passage. Open the comment
+in the margin to read replies or resolve the thread. From Book, the comment
+count takes editors to the first unresolved passage in the protected editor.
+For older page discussions, see [comment tools](/en/apps/notebooks/automation#automate-comments-on-the-text).
+
+**Links** shows connections between pages. Above 500 notes it shows the
+neighborhood of the open note and says so.
+
+## Reserve deleting and locking notes for admins
+
+Deleting or permanently locking a note cannot be undone. By default, Edit
+access permits both. A manager can choose **Admins only** for **Who can delete
+and lock notes** under **Settings → Sharing → Access**. It saves immediately.
+Others keep editing, but their Delete and Lock actions are disabled with a reason.
+A locked note's saved versions remain readable but cannot be restored into it.
+
+Use saved versions to recover earlier text before deleting or locking.
+Restricting deletion does not prevent writers from removing text inside a note.
+
+### Recover an earlier version
+
+Open **⋯ → Version history** and select a saved version. Compare its content
+or changes with the current note. **As new note** creates a copy beside the
+original so you can inspect it first. **Restore this version** replaces the
+current note's content and offers Undo. Both need Edit access; a locked note
+cannot be restored in place.
+
+## Show data as a chart
+
+A chart reads only this note's data, including evaluated table formulas.
+Point at or tap a chart value to see its series, x label, and formatted value.
+You can also focus the chart and use the arrow keys to read each value.
+Press Escape to close the tooltip.
+
+**Show as table** shows the values as a table in the same place.
+**Copy data** copies the values as tab-separated text for a spreadsheet.
+These controls work in Book, the protected editor, the rich preview,
+and version history. PDF export keeps the chart and its data table.
+
+```text
+@sales
+| Date | Revenue | Costs |
+| --- | --- | --- |
+| 2026-01-01 | 1200 | 600 |
+| 2026-02-01 | 1400 | 700 |
+
+:::chart
+type: area
+title: Sales 2026
+data: @sales
+x: Date
+y: [Revenue, Costs]
+tooltip:
+  label: Amount
+  format: EUR
+:::
+```
+
+Choose `line`, `area`, `bar`, `pie`, `donut`, `scatter`, or `stat`. Line, area, and scatter need numeric or ISO-date x values. Bar uses one value column. You can also reference a named list or data block, or write inline `columns` and `rows`. A note allows 20 charts, each data list at most 480 values, and a chart at most 8 series. Invalid blocks keep their source with a diagnostic.
+
+
+## Build a handbook index
+
+Define your own fields beside the page text. A name directly above a data block
+makes its properties available to queries:
+
+```text
+@profile
+:::data
+owner: Ada
+status: active
+reviewDays: 30
+approved: true
+teams:
+  - operations
+  - support
+:::
+```
+
+Data values are strings, numbers, booleans, or flat lists. Use unique block
+names and keys; nested objects and inline arrays are not supported. Quote
+numeric-looking text when it must remain a string. Dates remain strings.
+Invalid or duplicate named data is excluded from queries and reported.
+
+A hub page can list the active handbook pages without maintaining links by hand:
+
+```text
+:::query
+source: notes
+scope: notebook
+match: all
+where:
+  - field: $tags
+    op: contains-all
+    value: [handbook]
+  - field: profile.status
+    op: eq
+    value: active
+sort:
+  field: $updated
+  direction: desc
+columns:
+  - $title
+  - profile.owner
+limit: 25
+:::
+```
+
+Queries support the current notebook, direct children, or all descendants of
+the current page. Combine filters with `match: all` or `match: any`. Use
+equality, membership, text matching, numeric comparisons, or existence checks
+on your data. Tags support `contains`, `contains-any`, and `contains-all`.
+Field names and equality are case-sensitive; text contains/prefix filters and
+tags ignore case. Negative comparisons do not match missing fields.
+
+Sort by `$title`, `$created`, or `$updated`, ascending or descending. The
+default is most recently updated first. In Book and the editor, `limit` (1 to
+100, default 25) sets the rows per page, at most 20, and page buttons reach
+every match. The CLI, capabilities, and PDFs return the first `limit` matches
+and say how many more match. Queries do not aggregate table
+rows, join datasets, evaluate expressions, or modify notes.
+
+For the headings on one page, insert:
+
+```text
+:::toc
+min-depth: 2
+max-depth: 3
+:::
+```
+
+This includes matching headings before and after the block. Omit the depth
+settings to include levels 1–6. Book and rich editor previews use the same
+server-rendered results. The protected editor shows the last loaded source.
+Reload the page to see changes to that source.
+
+Code fences are displayed as text and never executed. Use `:::query` for page
+indexes and `:::toc` for heading lists.
+
+
+## Attach and export files
+
+Drop or paste a file into the editor. You can also use **Insert (+) → Attach
+file or image** to choose a file from this device or from a connected app
+such as Files. Attachments belong to the notebook.
+
+Choose **⋯ → Download as Markdown** or **Export as PDF**. PDF uses the live editor
+content and offers Document, Report, Compact, and Custom A4 styles. It does not
+save a generated copy. Links within this note jump inside the PDF; links to
+other Cloud content still require sign-in and notebook access.
+
+After export, review the dialog's list of omitted content. Each omission also
+appears in the PDF, for example **Image not included: …**. Attached JPEG, PNG,
+WebP, and GIF images render within the administrator's image budget; SVG stays
+a download link. External images need reachable public HTTPS without redirects.
+Download an omitted attachment separately or ask an administrator about the
+renderer limits before exporting again.
+
+## Actions in Cloud search
+
+Choose **New note** in global search to select a writable notebook. Inside a
+notebook, it uses that notebook. **Cmd/Ctrl+Alt+N** creates a note;
+**Cmd/Ctrl+Shift+K** searches the current notebook. Selected-note actions offer
+Markdown/PDF export and, when available, AI editing.
+
+Search matches title substrings and words in saved content. A final word of at
+least two characters also matches word starts: `backu` finds `backup`. A fragment
+from the middle of a body word does not match.
+
+## Fix common problems
+
+| What you see | What to check or do |
+| --- | --- |
+| A notebook is missing | Ask its manager to check your access. A link does not share it. |
+| Only Book is available | View access forces Book. Ask for Edit if you need to write. |
+| A note cannot be edited | Check whether it is locked and whether you have Edit access. A permanent lock cannot be removed. |
+| Pending text or a save failure | Keep the tab open and use **Retry saving**. Copy your text before discarding device changes. **Edit in this tab only** loses unsent text when the tab closes. |
+| Incomplete-history warning | Contact an administrator and compare the preserved version or backups before relying on the recovered text. Editing does not clear the warning; downloads retain it. |
+| A query shows old data | Queries read saved notes. Wait for the source note to save, then reload the protected editor. |
+| A PDF is unavailable | Ask the operator to check the optional PDF renderer in deployment requirements. Markdown download remains available. |
+| Delete or Lock is disabled | A manager may have reserved these actions for admins. Ask an admin; do not empty the note to work around the rule. |
+
+## Image upload privacy
+
+Notebooks removes location and device metadata from new JPEG, PNG, WebP,
+and GIF images. If an image is malformed, export a fresh copy and try again.
+Other formats, originals in Files, and earlier uploads can retain metadata. See
+[Image upload privacy](/en/docs/platform/image-upload-privacy) for formats and limits.

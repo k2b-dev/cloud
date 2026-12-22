@@ -5,7 +5,7 @@ section: Reference
 order: 1257
 description: Apply the platform contract migrations required by the deployed release.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-12
+updated: 2026-12-21
 ---
 
 # Platform contract migrations
@@ -267,8 +267,7 @@ user code. Help examples remain inert.
 | --- | --- |
 | `DockWorkspace` | `Panes` with application-owned layout state |
 | `DateTimeInput` | `DatePicker` or `DateTimePicker` |
-| `SettingsModal.subtitle` | Section descriptions |
-| `SettingsModal.icon` | Tab icons |
+| `SettingsModal` | [`SettingsDialog` from `@k2b/ui/v2`](/en/docs/reference/migrations-frontend#move-resource-settings-to-settingsdialog) |
 
 `DockWorkspace` remains only for legacy screens. Do not extend its persistence
 format.

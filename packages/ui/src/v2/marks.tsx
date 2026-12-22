@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, For, type JSX, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { personColor } from "../surfaces/person-color";
 import { colorStyle, safeColor, safeValue } from "./colors";
@@ -33,6 +33,8 @@ export const digitsRoom = (shown: string | number | undefined) => custom({ "--k2
 export { Icon, type IconProps } from "./icon";
 
 export type AvatarProps = Person & {
+  /** Tint the background and keep the initials in the person's colour, as in a record head. */
+  soft?: boolean;
   /**
    * The name stands right beside the avatar (a record head, a button with words): the avatar is then decoration and
    * says nothing a second time. The places that show the name set it themselves.
@@ -46,44 +48,39 @@ export type AvatarProps = Person & {
 };
 
 /**
- * A person as a picture, or as initials on a colour. The place sets the size: 24 px by default, 32 px leading a row
- * of two or three lines and in a record head (soft there), 20 px among the marks of a row and in a button. A picture
- * lies over the initials in the same place: while it loads, and when it fails, the initials show.
+ * The outcome belongs to one load. A reused row gets a fresh element and signal for the new address, so a late
+ * event from the previous picture cannot hide its replacement. A change to the name or colour keeps the picture.
  */
-/**
- * A picture that lies over a fallback in the same place (the initials of a person, the symbol of a thing): what became
- * of which picture, shown or failed. It belongs to its address, so a new picture (one just changed) is tried afresh.
- */
-const createPicture = (src: () => string | undefined) => {
-  const [outcome, setOutcome] = createSignal<{ src: string; state: "shown" | "failed" }>();
-  const state = () => {
-    const seen = outcome();
-    return seen && seen.src === src() ? seen.state : undefined;
-  };
-  const settle = (image: HTMLImageElement, state: "shown" | "failed") => setOutcome({ src: image.getAttribute("src") ?? "", state });
-  // A picture the browser had before the page came alive fired its events before anyone listened: `decode` answers
-  // for it either way (also for a drawing without a size of its own, whose natural width may be 0).
-  const settled = (image: HTMLImageElement) => {
-    const address = image.getAttribute("src") ?? "";
-    image.decode().then(
-      () => setOutcome({ src: address, state: "shown" }),
-      () => setOutcome({ src: address, state: "failed" }),
-    );
-  };
-  // the picture adds no name: the place that holds it carries one (a failed picture then draws nothing over it)
-  const Picture = () => (
-    <Show when={state() !== "failed" && src()}>
-      {(image) => (
-        <img
-          src={image()}
-          alt=""
-          decoding="async"
-          // after its address is set (the attributes follow the element)
-          ref={(element) => queueMicrotask(() => settled(element))}
-          onLoad={(event) => settle(event.currentTarget, "shown")}
-          onError={(event) => settle(event.currentTarget, "failed")}
+const createPicture = (src: () => string | undefined, video?: () => string | undefined) => {
+  const image = createMemo(src);
+  const clip = video && createMemo(video);
+  const picture = createMemo(() => {
+    const photo = image();
+    const address = photo || clip?.();
+    if (!address) return;
+    const [state, setState] = createSignal<"" | "shown" | "failed">("");
+    const shown = () => setState("shown");
+    const failed = () => setState("failed");
+    // decode also covers pictures that loaded or failed before hydration.
+    const render = () =>
+      photo ? (
+        <img src={photo} alt="" decoding="async" ref={(element) => onMount(() => element.decode().then(shown, failed))} />
+      ) : (
+        <video
+          inert
+          tabIndex={-1}
+          aria-hidden="true"
+          ref={(element) => {
+            void import("./media-mark").then((media) => media.loadFrame(element, address, shown, failed), failed);
+          }}
         />
-      )}
+      );
+    return { state, render };
+  });
+  const state = () => picture()?.state();
+  const Picture = () => (
+    <Show keyed when={state() !== "failed" && picture()}>
+      {(item) => item.render()}
     </Show>
   );
   return { state, Picture };
@@ -104,9 +101,10 @@ export const Face = (props: AvatarProps & { place?: number }) => {
       class="k2-av"
       data-k2-part="Avatar"
       data-k2-avatar=""
+      data-soft={props.soft ? "" : undefined}
       data-place={props.place === undefined ? undefined : String(props.place)}
       data-lines={props.lines}
-      data-image={props.image ? (picture.state() ?? "") : undefined}
+      data-image={picture.state()}
       role="img"
       aria-label={props.name}
       aria-hidden={props.decorative ? "true" : undefined}
@@ -176,6 +174,11 @@ const AvatarStack = (props: AvatarStackProps) => {
   );
 };
 
+/**
+ * A person as a picture, or as initials on a colour. The place sets the size: 24 px by default, 32 px leading a row
+ * of two or three lines and in a record head (soft there), 20 px among the marks of a row and in a button. A picture
+ * lies over the initials in the same place: while it loads, and when it fails, the initials show.
+ */
 export const Avatar = /* @__PURE__ */ Object.assign((props: AvatarProps) => <Face {...props} />, { Stack: AvatarStack });
 
 export type MarkProps = {
@@ -191,6 +194,8 @@ export type MarkProps = {
    * symbol in the same place: while it loads and when it fails the symbol shows, and nothing moves.
    */
   image?: string;
+  /** URL of a video to preview when there is no `image`. The symbol stays until the browser can show the first frame. */
+  video?: string;
   /** The type in two to four letters on the corner of the picture or symbol, such as `PDF` or `XLS`. */
   kind?: string;
   /** A name for assistive technology; without one the mark is decoration, because the name stands beside it. */
@@ -201,28 +206,31 @@ export type MarkProps = {
  * What a thing looks like: its symbol on a tint of its colour, or its picture, in one square place. Every row, tile
  * and sidebar entry that stands for a thing leads with it (rule: each thing carries its mark). The place sets the
  * size: 20 px in the sidebar and in a sentence, 24 px leading a row or a table's cell, and 32 px there when the list
- * shows pictures of its things (a mark with `image` or `kind`, as files and media are; folders beside them take the
- * same 32). A row that leads with a mark is 44 px; on the phone 56 with a mark of 40. A row of two or three lines among
+ * shows pictures of its things (a mark with `image`, `video` or `kind`). Folders beside them take the same 32.
+ * A row that leads with a mark is 44 px; on the phone 56 with a mark of 40. A row of two or three lines among
  * people (a list of conversations) and in a `VirtualList` of two or three lines leads with 32 at every width, as its
  * people do. 36 px on a tile.
  */
-export const Mark = (props: MarkProps) => <MarkFace {...props} />;
+export const Mark = (props: MarkProps) => markFace(props);
 
 /**
  * The mark that leads a record's head (`RecordHead mark`): it says its place in its own markup, so the stylesheet
  * sizes it without looking at what follows it.
  */
-export const RecordMark = (props: Omit<MarkProps, "label">) => <MarkFace {...props} record />;
+export const RecordMark = (props: Omit<MarkProps, "label">) => markFace(props, true);
 
-const MarkFace = (props: MarkProps & { record?: boolean }) => {
-  const picture = createPicture(() => props.image);
+const markFace = (props: MarkProps, record?: boolean) => {
+  const picture = createPicture(
+    () => props.image,
+    () => props.video,
+  );
   return (
     <span
       class="k2-mk"
       data-k2-part="Mark"
-      data-record={props.record ? "" : undefined}
-      data-image={props.image ? (picture.state() ?? "") : undefined}
-      data-preview={props.image || props.kind ? "" : undefined}
+      data-record={record ? "" : undefined}
+      data-image={picture.state()}
+      data-preview={picture.state() !== undefined || props.kind ? "" : undefined}
       role="img"
       aria-label={props.label}
       aria-hidden={props.label ? undefined : "true"}
@@ -267,7 +275,7 @@ export const Preview = (props: PreviewProps) => {
     <div
       class="k2-mk k2-preview"
       data-k2-part="Preview"
-      data-image={props.image ? (picture.state() ?? "") : undefined}
+      data-image={picture.state()}
       role="img"
       aria-label={!props.image && props.emptyText ? [props.label, props.emptyText].join(" · ") : props.label}
       style={custom({ "--k2-c": props.color })}
@@ -307,7 +315,7 @@ export const ImageButton = (props: ImageButtonProps) => {
       type="button"
       class="k2-image-button"
       data-k2-part="ImageButton"
-      data-image={picture.state()}
+      data-image={picture.state() || undefined}
       data-ratio={props.ratio}
       data-fit={props.fit}
       aria-label={props.label}
@@ -359,7 +367,7 @@ export const Cover = (props: CoverProps) => {
             class="k2-cover"
             data-k2-part="Cover"
             data-slim={props.slim ? "" : undefined}
-            data-image={picture.state() ?? ""}
+            data-image={picture.state()}
             aria-hidden="true"
           >
             <picture.Picture />
@@ -371,7 +379,7 @@ export const Cover = (props: CoverProps) => {
             class="k2-cover"
             data-k2-part="Cover"
             data-slim={props.slim ? "" : undefined}
-            data-image={picture.state() ?? ""}
+            data-image={picture.state()}
             role="img"
             aria-label={alt()}
           >
@@ -488,6 +496,8 @@ export type ChipProps = {
         yours?: never;
         /** A tag in its data colour. */
         tag: true;
+        /** A tag in the line of text, with the same small shape in lists and headers. */
+        compact?: boolean;
         color?: string;
         amount?: never;
         ai?: never;
@@ -541,6 +551,7 @@ export const Chip = (props: ChipProps) => {
       data-status={props.status}
       data-quiet={props.status && "quiet" in props && props.quiet ? "" : undefined}
       data-kind={kind()}
+      data-compact={props.tag && props.compact ? "" : undefined}
       data-direction={props.amount}
       data-variant={props.amount && "variant" in props ? props.variant : undefined}
       aria-pressed={props.onClick && props.pressed !== undefined ? (props.pressed ? "true" : "false") : undefined}

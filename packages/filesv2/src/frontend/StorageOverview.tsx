@@ -20,7 +20,7 @@ import { activityDays } from "./ActivityView";
 import { baseLabel } from "./base-label";
 import { useBrowserMessages } from "./browser-messages";
 import { favoritePlace } from "./FavoritesPage";
-import { DirectoryStatus, IssueMessage } from "./feedback";
+import { DirectoryStatus, issueMessage } from "./feedback";
 import { type HistoryEnvironment, historyRows } from "./history-actions";
 import { loadActivity, loadFavorites, loadRecent } from "./history-api";
 import { useHistoryMessages } from "./history-messages";
@@ -164,7 +164,7 @@ export default function StorageOverview(props: {
             {(issue) => (
               <InlineGuidance tone="info">
                 <strong>{t()[issue.area]}: </strong>
-                <IssueMessage code={issue.code} />
+                {issueMessage(issue.code, t)}
               </InlineGuidance>
             )}
           </For>
@@ -217,50 +217,50 @@ export default function StorageOverview(props: {
               <p class="sr-only" role="status">
                 {h().loading}
               </p>
-              <SkeletonRows count={RECENT_LINES} variant="compact" />
+              <div class="k2-ui" aria-hidden="true">
+                <SkeletonRows count={RECENT_LINES} />
+              </div>
             </Match>
             <Match when={recent.data()!.length === 0}>
               <Placeholder variant="inline" align="left" icon="ti ti-history" description={b().noRecentByYou} />
             </Match>
             <Match when={recent.data()!.length > 0}>
-              <ul class="filesv2-history-rows filesv2-overview__recent">
+              <div role="list" class="filesv2-history-rows filesv2-overview__recent k2-ui">
                 <For each={recent.data()}>
                   {(line) => (
-                    <li>
-                      <Switch>
-                        <Match when={line.item.kind === "row" && line.item}>
-                          {(single) => (
-                            <HistoryRow
-                              row={single().row}
-                              env={props.env}
-                              context="activity"
-                              dated={false}
-                              variant="compact"
-                              mode="me"
-                              links
-                            />
-                          )}
-                        </Match>
-                        <Match when={line.item.kind === "run" && line.item}>
-                          {(run) => (
-                            <HistoryRunRow
-                              rows={run().rows}
-                              env={props.env}
-                              mode="me"
-                              links
-                              expanded={openRun() === run().key}
-                              onToggle={(open) => setOpenRun(open ? run().key : null)}
-                            />
-                          )}
-                        </Match>
-                        <Match when={line.item.kind === "opened" && line.item}>
-                          {(file) => <OpenedRow item={file().item} env={props.env} bases={labels()} when="relative" />}
-                        </Match>
-                      </Switch>
-                    </li>
+                    <Switch>
+                      <Match when={line.item.kind === "row" && line.item}>
+                        {(single) => (
+                          <HistoryRow
+                            row={single().row}
+                            env={props.env}
+                            context="activity"
+                            dated={false}
+                            variant="compact"
+                            mode="me"
+                            links
+                          />
+                        )}
+                      </Match>
+                      <Match when={line.item.kind === "run" && line.item}>
+                        {(run) => (
+                          <HistoryRunRow
+                            rows={run().rows}
+                            env={props.env}
+                            mode="me"
+                            links
+                            expanded={openRun() === run().key}
+                            onToggle={(open) => setOpenRun(open ? run().key : null)}
+                          />
+                        )}
+                      </Match>
+                      <Match when={line.item.kind === "opened" && line.item}>
+                        {(file) => <OpenedRow item={file().item} env={props.env} bases={labels()} when="relative" />}
+                      </Match>
+                    </Switch>
                   )}
                 </For>
-              </ul>
+              </div>
             </Match>
           </Switch>
         </Section>

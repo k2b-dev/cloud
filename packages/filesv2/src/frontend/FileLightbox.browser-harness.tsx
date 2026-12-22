@@ -1,4 +1,5 @@
-import { Lightbox, LocaleProvider } from "@k2b/ui";
+import { LocaleProvider, lightboxRenderers } from "@k2b/ui";
+import { Lightbox } from "@k2b/ui/v2";
 import { createMemo, createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
 import type { FileEntry } from "../contracts";
@@ -77,7 +78,7 @@ render(() => {
     <LocaleProvider locale={document.documentElement.lang || "en"}>
       <button type="button">Open</button>
       <Show when={files()}>
-        <Lightbox items={items()} index={index()} onIndexChange={setIndex} onClose={() => setFiles(null)} />
+        <Lightbox renderers={lightboxRenderers} items={items()} index={index()} onIndexChange={setIndex} onClose={() => setFiles(null)} />
       </Show>
     </LocaleProvider>
   );

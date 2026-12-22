@@ -10,7 +10,9 @@ import {
   type DropdownItem,
   FileView,
   formatFileViewSize,
+  getFileViewPreviewKind,
   IconButtonLink,
+  Illustration,
   Placeholder,
   prompts,
   toast,
@@ -33,6 +35,7 @@ import {
 import type { AssistantChatContextSnapshot, AssistantChatResult } from "../chat-context";
 import { AssistantChatContextContent, type ContextView } from "../frontend/AssistantChatContext";
 import type { ChatSidebarJump } from "../frontend/AssistantChatSidebar";
+import { AssistantFilePreview } from "../frontend/AssistantFilePreview";
 import { chatSidebarMessages } from "../frontend/chat-sidebar-messages";
 import { GENERIC_VIEW_ICON, viewKindMessages } from "../frontend/view-kind-messages";
 import { artifactMessages } from "./messages";
@@ -48,6 +51,15 @@ function ChatFile(props: { tab: Extract<WorkspaceTab, { kind: "file" }>; refresh
   const viewHref =
     isAiViewPath(props.tab.path) && props.tab.path.endsWith(CLOUD_AI_VIEW_SUFFIX) ? source.downloadHref?.(props.tab.path) : undefined;
   if (viewHref) return <CloudViewFile path={props.tab.path} url={viewHref} />;
+  const kind = getFileViewPreviewKind({ path: props.tab.path });
+  if (!source.write || source.isReadOnly?.(props.tab.path) || !(kind === "markdown" || kind === "text" || kind === "json")) {
+    const path = props.tab.path;
+    return (
+      <Show keyed when={props.refreshKey || path}>
+        {(_revision) => <AssistantFilePreview source={source} path={path} name={fileName(path)} />}
+      </Show>
+    );
+  }
   const [dirty, setDirty] = createSignal(false);
   const [revision, setRevision] = createSignal(props.refreshKey);
   createEffect(() => {
@@ -400,12 +412,8 @@ export function ChatWorkspace(props: {
                     variant="panel"
                     title={t().loadFailed}
                     description={t().loadFailedDescription}
-                    action={
-                      <Button variant="secondary" onClick={reset}>
-                        <i class="ti ti-refresh" aria-hidden="true" />
-                        {t().retry}
-                      </Button>
-                    }
+                    illustration={<Illustration name="error" />}
+                    inlineAction={{ label: t().retry, onClick: reset }}
                   />
                 )}
               >

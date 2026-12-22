@@ -52,49 +52,6 @@
   height: auto;
   border: var(--k2-hairline);
 }
-/* v2 demo pages: a frame like the Cloud shell around one screen, and the "Bausteine zeigen" layer. */
-.ui-v2-demo {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  min-width: 0;
-}
-.ui-v2-demo__intro {
-  display: grid;
-  gap: 8px;
-  max-width: 760px;
-}
-.ui-v2-demo__intro > p {
-  margin: 0;
-}
-.ui-v2-demo__screen {
-  display: grid;
-  gap: 8px;
-  margin-top: 16px;
-}
-.ui-v2-demo__screen > h2,
-.ui-v2-demo__screen > p {
-  margin: 0;
-}
-.ui-v2-demo__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 24px;
-}
-.ui-v2-demo__frame {
-  display: block;
-  width: 100%;
-  height: 900px;
-  border: 1px solid var(--k2b-border, #e4e4e7);
-  border-radius: 14px;
-}
-@media not all and (min-width: 1024px) {
-  .ui-v2-demo__frame {
-    height: 844px;
-    border-radius: 0;
-  }
-}
 /* A recipe of the skill k2b-ui on its own page: the whole viewport, as its pictures in the skill are drawn. */
 .ui-v2-recipe {
   position: fixed;
@@ -496,8 +453,8 @@
 .ui-demo-monitoring { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
 .ui-demo-monitoring h3 { margin: 0; font-size: .875rem; font-weight: 600; }
 .ui-demo-monitoring p { margin: .25rem 0 1rem; color: var(--k2b-text-muted); font-size: .8125rem; }
-.ui-demo-monitoring__wide { min-width: 0; }
-@media (min-width: 900px) {
+.ui-demo-monitoring > section { min-width: 0; }
+@container (min-width: 48rem) {
   .ui-demo-monitoring { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ui-demo-monitoring__wide { grid-column: 1 / -1; }
 }

@@ -12,8 +12,18 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { type CodeContext, CodeDataError } from "../code/access";
 import { approveAndUpdateCode } from "../code/activation";
-import { CodeExplanationUnavailableError, codeAdminOwnerNames, explainCodeVersion } from "../code/admin";
+import {
+  CodeExplanationUnavailableError,
+  codeAdminOwnerNames,
+  decodeCodeAdminCursor,
+  explainCodeVersion,
+  listCodeAdminApprovals,
+  listCodeAdminCodes,
+  listCodeAdminDecided,
+} from "../code/admin";
+import { CodeAdminListInput } from "../code/admin-list-contracts";
 import { CodeIdSchema } from "../code/contracts";
+import { listUnusedCodeDatabases } from "../code/database-retention";
 import { codePageReportContracts } from "../code/page-report-contracts";
 import { listCodePageReports, resolveCodePageReport } from "../code/page-reports";
 import { createCodeResourceContext } from "../code/permissions";
@@ -26,6 +36,7 @@ import { CodeVersionDecisionError, CodeVersionError, decideCodeVersion, revokeCo
 
 /** Browser routes for Administration › Code. They call the same C7/C8 services as the `core.code.*` capabilities. */
 export const codeAdminContracts = {
+  list: { input: CodeAdminListInput },
   approveAndUpdate: { input: z.object({ binding: CodeVersionBindingSchema, replaceVersionId: z.uuid() }).strict() },
   decide: {
     input: z
@@ -83,6 +94,27 @@ export const createCodeAdminRoutes = () => {
     }
   };
   return router
+    .post(
+      "/list",
+      auth.readOnly,
+      middleware.openapi({ tags: ["Code"], summary: "Continue a Code administration list from its cursor" }),
+      v("json", codeAdminContracts.list.input),
+      async (c) => {
+        const input = c.req.valid("json");
+        const ctx = context(c);
+        switch (input.list) {
+          case "code":
+            if (!decodeCodeAdminCursor(input.cursor)) return c.json({ code: "BAD_INPUT", message: "Invalid Code cursor." }, 400);
+            return run(() => listCodeAdminCodes(input, ctx));
+          case "approvals":
+            return run(() => listCodeAdminApprovals(ctx, input));
+          case "decided":
+            return run(() => listCodeAdminDecided(ctx, input));
+          case "databases":
+            return run(() => listUnusedCodeDatabases(ctx, input.cursor));
+        }
+      },
+    )
     .post(
       "/comments/create",
       auth.requireOAuthScope("write", "admin"),

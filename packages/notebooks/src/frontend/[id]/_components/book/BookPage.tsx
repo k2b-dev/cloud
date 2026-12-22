@@ -6,7 +6,7 @@ import BookHead from "./BookHead.island";
 import type { BookNavigatorProps } from "./BookNavigatorBody";
 import BookReader from "./BookReader";
 import BookSidebar from "./BookSidebar.island";
-import type { BookMetadata } from "./book-state";
+import type { BookInitial } from "./book-state";
 import { bookMessages } from "./messages";
 
 export type BookPageProps = BookNavigatorProps & {
@@ -35,13 +35,12 @@ export type BookPageProps = BookNavigatorProps & {
 export default function BookPage(props: BookPageProps) {
   const locale = useLocale();
   const book = () => bookMessages.resolve([locale()]).t;
-  const initial: BookMetadata = {
+  const initial: BookInitial = {
     href: props.currentHref,
     title: props.noteTitle,
     notebookName: props.notebookName,
     selectedNoteId: props.selectedNoteId,
     hasNotes: props.navigation.total > 0,
-    tags: props.tags,
     canWrite: props.canWrite,
     locked: props.locked,
     historyIncomplete: props.historyIncomplete,
@@ -66,18 +65,22 @@ export default function BookPage(props: BookPageProps) {
     <Workspace
       // k2b-ui gap: Nav tree (link + fold, lazy levels) – Book's v1 navigation body stands in the slot.
       sidebar={<BookSidebar {...navigator} />}
-      head={<BookHead notebookId={props.notebookId} fullWidth={props.fullWidth} initial={initial} now={props.now} />}
     >
       <Pane label={props.notebookName}>
         {/* the reading surface keeps its own scroller (reading position, full width) in a Canvas of the pane's height */}
         <Canvas label={book().book} height="fill">
-          <BookReader
-            notebookId={props.notebookId}
-            html={props.html}
-            fullWidth={props.fullWidth}
-            initial={initial}
-            pager={{ selectedNoteId: props.selectedNoteId, pager: bookPager(props.navigation.levels, props.selectedNoteId) }}
-          />
+          <div class="nb-book-host">
+            <div class="nb-book-actions">
+              <BookHead notebookId={props.notebookId} fullWidth={props.fullWidth} initial={initial} now={props.now} />
+            </div>
+            <BookReader
+              notebookId={props.notebookId}
+              html={props.html}
+              fullWidth={props.fullWidth}
+              initial={initial}
+              pager={{ selectedNoteId: props.selectedNoteId, pager: bookPager(props.navigation.levels, props.selectedNoteId) }}
+            />
+          </div>
         </Canvas>
       </Pane>
     </Workspace>

@@ -138,12 +138,13 @@ entries. An empty hint uses the model description. `showInPicker: false` hides
 an option from people's model lists without preventing an assigned class from
 using it. The standard variant cannot be deleted separately.
 
-Model access and budget rules apply to every variant of the model. Prices are
-per million input and output tokens in the installation's accounting unit.
-Missing or zero prices do not consume a priced chat allowance. Audio has no
-token pricing. A variant can override its model's prices.
+All variants share model access and budget rules. Each variant can override
+the reference rates in the installation's accounting unit. Chat and decision
+models use prices per million tokens. Transcription and live dictation use
+`{ "pricing": { "audioPerSecond": 0.0001 } }`. A missing rate leaves the
+charge unknown. Setting all rates to zero makes it explicitly free.
 
-Chat models with a positive input or output price require a known context
+Chat models with a positive input, output, or cache-write rate require a known
 window and an output limit before they can be saved. Enter the provider's
 documented `contextWindow` and either `maxOutputTokens` or the catalog's
 reported `outputTokenLimit`. The same rule applies to a variant's effective
@@ -165,8 +166,9 @@ cld admin ai classes set vision local-chat --yes
 cld admin ai classes show --json
 ```
 
-The fixed classes are `fast`, `balanced`, `thorough`, and `maximum`, in that
-order. An omitted request uses `balanced`. Empty classes try these alternatives:
+The picker shows Light (`fast`), Balanced (`balanced`), Thorough (`thorough`)
+and Maximum (`maximum`). Saved selections and Code use the keys in parentheses.
+An omitted request uses `balanced`. Empty classes try these alternatives.
 
 | Requested class | Fallback order |
 | --- | --- |
@@ -187,7 +189,9 @@ disabled models and incompatible capabilities fail without choosing another
 class. With all four classes empty, requests fail with `ai_no_model`. With AI
 disabled, they fail with `ai_disabled`.
 
-The `vision` slot requires a chat model with vision capability. The `audio`
+A chat model with vision reads images itself. The `vision` slot supplies a
+fallback for text-only models when the chat permits image inspection. It
+requires a chat model with vision capability. The `audio`
 slot requires a transcription model. The `decision` slot requires a decision model. These slots do not use class fallback.
 Use `none` in the CLI to empty a slot.
 
@@ -204,20 +208,27 @@ cld admin ai variants update local-chat:deep --input-file variant-patch.json --y
 A model patch can set shared prices or parameters:
 
 ```json
-{ "pricing": { "inputPerMillion": 0.5, "outputPerMillion": 2, "cacheReadPerMillion": 0.05 }, "contextWindow": 128000, "maxOutputTokens": 4096, "extraBody": { "custom": true } }
+{ "pricing": { "inputPerMillion": 0.5, "outputPerMillion": 2, "cacheReadPerMillion": 0.05, "cacheWritePerMillion": 0.65 }, "contextWindow": 128000, "maxOutputTokens": 4096, "extraBody": { "custom": true } }
 ```
 
-Set the optional `cacheReadPerMillion` through the CLI or model API to charge
-provider-reported cache reads at their discounted price. When it exceeds
-`inputPerMillion`, Cloud discards it and uses the ordinary input rate. This keeps
-lowering an input price in Administration saveable even when a hidden cache price
-was configured through the CLI/API. Variants inherit the model cache-read price
-unless they supply their own; an inherited price above the variant input rate is
-also discarded. Input usage already includes those cached tokens; Cloud
-charges them once, at the cache-read price. If the price or measured cache count
-is absent, the ordinary input price applies. Admission reserves an uncached
-request because a future cache hit is unknown; settlement releases that reserve
-and books the measured cost. Existing calls retain their price snapshots.
+Compare provider requests for the same model with an unchanged set of tools, then
+repeat after loading a tool. A longer shared prefix can help the provider
+reuse input. Only its usage report demonstrates a cache hit. The final usage
+snapshot per inference call supplies `cache_read` in `ai.inference_calls`.
+An absent value means unknown. Zero means the provider reported no cache
+reads. Compare these counts alongside cost, time to first output, and whether
+the answer completed the task.
+
+Set `cacheReadPerMillion` and `cacheWritePerMillion` in Administration,
+the CLI, or the model API. An input token can be an ordinary input, a cache
+read, or a cache write. It counts only once. If a read rate exceeds the input
+rate, Cloud drops the read discount and uses the input rate. Cache writes
+can cost more than ordinary input. A missing cache count or rate leaves the
+corresponding tokens at the normal input rate. A malformed count leaves the
+reference cost unknown. Existing calls keep their price snapshots.
+
+Open a run to compare reference costs with the provider's reported amount and
+currency. See [AI usage](/en/docs/ai/usage-and-feedback).
 
 A variant patch can set the thinking level and override parameters or prices:
 
@@ -273,8 +284,8 @@ If you set `maxOutputTokens` only to work around early truncation, follow
 [Remove an output-limit workaround](/en/docs/operations/troubleshooting#remove-an-output-limit-workaround)
 before clearing it. Keep intentional cost or response-size limits.
 
-Nessi 1.2.0 has no typed separate reasoning-token budget. Cloud uses the shared
-output budget; provider-specific `extraBody` parameters remain an operator choice.
+Nessi 5 has no separate typed reasoning-token budget. Cloud uses the shared
+output budget. Operators can set provider-specific `extraBody` parameters.
 
 An answer that reaches its output limit stays completed. Assistant and the
 shared Gustav chat renderer show a persistent notice below it, including when

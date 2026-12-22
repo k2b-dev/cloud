@@ -9,15 +9,11 @@ import {
   type ThreadList,
   type ThreadView,
   threadHref,
-  threadIcon,
   threadOf,
+  viewIcon,
   viewName,
   viewUnread,
 } from "./threads";
-
-/** The icon of a view, the same in the list, the head, the badges, and the phone's thread page. */
-export const viewIcon = (view: ThreadView, threads?: ThreadList | null) =>
-  view === "all" ? "ti ti-list-details" : view === "general" ? "ti ti-messages" : threadIcon(threadOf(threads ?? null, view));
 
 type RowsProps = {
   chatId: string;

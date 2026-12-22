@@ -1,7 +1,6 @@
 import { cloudAvatarImage } from "@k2b/cloud/account/ui";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { IconInput } from "@k2b/ui";
-import { Button, confirm, Dialog, Field, Input, List, Notice, Row, Text } from "@k2b/ui/v2";
+import { Button, confirm, Dialog, Field, IconInput, Input, List, Notice, Row, Text } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, type JSX, on, onMount, Show } from "solid-js";
 import type { z } from "zod";
 import { chatMessages } from "../../messages";
@@ -211,8 +210,7 @@ export function ChatDetailsDialogV2(props: DetailsProps & Shown<void>): JSX.Elem
         <Input maxLength={80} value={form.name()} disabled={form.busy()} onKeyDown={enterSaves(save)} onInput={form.setName} />
       </Field>
       <Field label={t().icon}>
-        {/* k2b-ui gap: v2 has no symbol picker; v1's picker holds the slot until one lands. */}
-        <IconInput aria-label={t().icon} value={form.icon} onValueChange={(icon) => form.setIcon(icon ?? "")} disabled={form.busy()} />
+        <IconInput value={form.icon()} onChange={(icon) => form.setIcon(icon ?? "")} disabled={form.busy()} />
       </Field>
       <Field label={t().purpose}>
         <Input multiline maxLength={300} value={form.purpose()} disabled={form.busy()} onInput={form.setPurpose} />

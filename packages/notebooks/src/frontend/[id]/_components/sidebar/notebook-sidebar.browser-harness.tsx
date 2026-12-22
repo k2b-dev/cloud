@@ -1,4 +1,4 @@
-import { AppWorkspace, createNavigation, LocaleProvider, Navigation, type NavigationItem } from "@k2b/ui";
+import { AppWorkspace, LocaleProvider, Navigation } from "@k2b/ui";
 import { render } from "solid-js/web";
 import { handleSoftNoteNavigationRequests, requestSoftNoteNavigation } from "../../../lib/soft-navigation";
 import { NOTE_SOFT_NAVIGATED_EVENT } from "../detail/events";
@@ -13,7 +13,7 @@ declare global {
   interface Window {
     mountNotebookSidebar: (ctx: NotebookContext, locale: string) => void;
     /** Renders the phone menu from the items the sidebar hands to Cloud's header, like the Cloud layout does. */
-    mountPhoneMenu: (locale: string, live?: boolean) => void;
+    mountPhoneMenu: (locale: string) => void;
     /** Whether a selection closed the phone menu, as Cloud's menu closes before it runs one. */
     phoneMenuClosed: boolean;
     openedNotes: string[];
@@ -57,14 +57,12 @@ window.mountNotebookSidebar = (ctx, locale) => {
   );
 };
 
-/** `live` uses the sidebar's own navigation, as Cloud's header does once the island runs, so actions work. */
-window.mountPhoneMenu = (locale, live = false) => {
-  const script = document.querySelector<HTMLScriptElement>("script[data-cloud-workspace-navigation]");
-  const { label, items } = JSON.parse(script?.textContent ?? "{}") as { label: string; items: NavigationItem[] };
+window.mountPhoneMenu = (locale) => {
   const host = document.getElementById("phone-menu");
   if (!host) throw new Error("Missing phone menu root");
-  const navigation =
-    live && window.__cloudWorkspaceNavigation ? window.__cloudWorkspaceNavigation.navigation : createNavigation({ items: () => items });
+  const workspace = window.__cloudWorkspaceNavigation;
+  if (!workspace) throw new Error("Missing workspace navigation");
+  const { navigation, label } = workspace;
   window.phoneMenuClosed = false;
   const close = render(
     () => (

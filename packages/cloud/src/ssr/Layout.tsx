@@ -13,7 +13,7 @@ import { readShellFocusCookie } from "../_internal/shell-focus";
 import { resolveNavMatch } from "../contracts/app"; // ==========================
 import { type CloudResourceRef, CloudResourceRefSchema } from "../contracts/capabilities";
 import { MAINTENANCE_BYPASS_HEADER } from "../contracts/maintenance-signals";
-import { PanelPageContextSchema } from "../contracts/panel-context";
+import { PanelOpenSchema, PanelPageContextSchema } from "../contracts/panel-context";
 import { isPwaShellAvailable } from "../contracts/pwa";
 import { defaultRailPreferences } from "../contracts/rail-preferences";
 import { defaultScreenPreferences } from "../contracts/screen-preferences";
@@ -55,8 +55,8 @@ type LayoutProps = {
   children: JSX.Element;
   c: LayoutContext;
   title?: string | Breadcrumb[];
-  /** Share only the current place with the visible panel; false disables context for this document. */
-  context?: { scope?: CloudResourceRef } | false;
+  /** The place and committed details, most specific first. An empty list suppresses page inference. */
+  context?: { scope?: CloudResourceRef; open?: readonly CloudResourceRef[] } | false;
   fullPage?: boolean /** Keep the shell viewport-bound and suppress its footer. */;
   fullWidth?: boolean /** Delegate scrolling and clipping to the page's work surface. */;
   /**
@@ -236,6 +236,16 @@ export default function Layout(props: LayoutProps) {
   // The app's opted-in path when it named one, otherwise its route prefix: links within it swap.
   const swapScope = swapRegistration?.scope ?? currentRoute?.prefix;
   const swap = swapBuild !== undefined && !focusMode && !!swapScope;
+  // A more specific prefix can belong to a separate app (for example below Core's /admin).
+  // Keep the first press native there, before a speculative request can cross the boundary.
+  const excluded = swap
+    ? runtime.apps
+        .flatMap((app) =>
+          app.id === currentApp?.id ? [] : app.routes.filter((path) => path.startsWith(swapScope === "/" ? "/" : `${swapScope}/`)),
+        )
+        .sort()
+        .join(" ")
+    : "";
   const settings = c.get("settings");
   const announcements = c.get("announcements");
   const appName = settings?.app?.name || "Cloud";
@@ -248,13 +258,13 @@ export default function Layout(props: LayoutProps) {
     }
     return [...seen.values()];
   })();
-  const page = c.get("page") as Record<string, unknown>;
+  const page = c.get("page");
   const pageTitle = typeof title === "string" ? title : (title?.at(-1)?.title ?? appName);
   if (!page.title) page.title = pageTitle;
   page.appAccent = currentApp?.appearance?.accent;
   page.appPrimary = currentApp?.appearance?.primary;
-  // The document puts the app's v2 inks on the body beside its accent, so v2 overlays on the body read them too.
-  page.appUi = props.ui;
+  // A swap keeps the body. An arriving v2 column and its overlays need both theme colours even on a classic first visit.
+  page.appUi = props.ui ?? (swap ? "swap" : undefined);
   const breadcrumbs: Breadcrumb[] = !title ? [{ title: appName }] : typeof title === "string" ? [{ title }] : title;
   // The way up is derived from the title array by one rule (see `derivePageTrail`). Anonymous pages keep their
   // header breadcrumbs, and focus surfaces such as pop-out editors have no way up; both show the title alone. The
@@ -302,7 +312,13 @@ export default function Layout(props: LayoutProps) {
       .join(";") || undefined;
   const appLabel = currentApp?.name ?? (pathname.startsWith("/admin") ? t.admin : undefined);
   const scope = props.context && CloudResourceRefSchema.safeParse(props.context.scope);
-  // Fail closed: a page whose place does not validate shares nothing rather than failing to render.
+  const inferred = page.openResource;
+  const place = scope && scope.success ? scope.data : undefined;
+  const details =
+    props.context === false
+      ? undefined
+      : (props.context?.open ?? (inferred && (place?.type !== inferred.type || place?.id !== inferred.id) ? [inferred] : undefined));
+  const open = details?.length && currentApp ? PanelOpenSchema.safeParse(details).data : undefined;
   const pageContext =
     (providers.length &&
       props.context !== false &&
@@ -311,7 +327,8 @@ export default function Layout(props: LayoutProps) {
         seq: 0,
         pageId: crypto.randomUUID(),
         app: currentApp?.id,
-        ...(scope && scope.success ? { scope: scope.data } : {}),
+        ...(place ? { scope: place } : {}),
+        ...(open?.every((ref) => ref.type.startsWith(currentApp?.id + ".")) ? { open } : {}),
       }).data) ||
     null;
   const panel: ShellData["panel"] = providers.length
@@ -358,8 +375,8 @@ export default function Layout(props: LayoutProps) {
         shell: {
           // The document's <html> theme and the profile menu keep this preference.
           themePreference: theme,
-          // A v2 page's body carries its app's v2 inks (`page.appUi`); a swap keeps the body, so v1 and v2 pages do not swap.
-          ui: props.ui ?? null,
+          // The body and canvas keep the app's colours. The column owns its UI scope.
+          appearance: currentApp?.appearance,
           providers,
           apps: allApps,
           legalLinks,
@@ -452,7 +469,9 @@ export default function Layout(props: LayoutProps) {
         class={`cloud-app-canvas relative flex w-full ${fullPage && !swap ? "h-dvh overflow-hidden" : "min-h-dvh lg:h-dvh lg:overflow-hidden"}`}
         style={canvasStyle}
         data-nav-shell={signature}
+        data-nav-transition={swap ? "none" : undefined}
         data-nav-scope={swap ? swapScope : undefined}
+        data-nav-exclude={excluded || undefined}
         data-nav-attributes={swap ? "data-layout-full-page data-workspace-sidebar-collapsed" : undefined}
         data-panel={panelState.open ? "open" : undefined}
         data-app-id={currentApp?.id}

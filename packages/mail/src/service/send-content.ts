@@ -63,6 +63,7 @@ type SendSource = {
   actor_mail: string | null;
   account_name: string | null;
   logo_id: string | null;
+  logo_blob_id: string | null;
   logo_type: "image/png" | "image/jpeg" | null;
   logo_size: number | null;
   logo_sha256: string | null;
@@ -94,7 +95,7 @@ export const loadSendContent = async (params: {
       signature.body_template AS signature, COALESCE(style.custom_css, '') AS custom_css,
       m.name AS mailbox_name, m.description AS mailbox_description,
       u.display_name AS actor_name, u.uid AS actor_uid, u.mail AS actor_mail, account.name AS account_name,
-      logo.id AS logo_id, logo.content_type AS logo_type, octet_length(logo.content)::int AS logo_size,
+      logo.id AS logo_id,logo.blob_id AS logo_blob_id, logo.content_type AS logo_type, coalesce(logo.byte_length,octet_length(logo.content))::int AS logo_size,
       logo.sha256 AS logo_sha256, logo.pixel_width AS logo_width, logo.pixel_height AS logo_height,
       logo.display_width AS logo_display_width, logo.alt_text AS logo_alt,
       d.to_addresses,
@@ -157,10 +158,11 @@ export const loadSendContent = async (params: {
     WHERE d.id = ${params.draftId}::uuid
       AND d.mailbox_id = ${params.mailboxId}::uuid
       AND (${params.senderIdentityId ?? null}::uuid IS NULL OR d.sender_identity_id = ${params.senderIdentityId ?? null}::uuid)
-      AND d.revision = ${params.expectedRevision}
     ${params.lock ? params.db`FOR UPDATE OF d, si` : params.db``}
   `;
   if (!draft) return fail(err.badInput("Draft or sender identity is no longer available"));
+  if (Number(draft.revision) !== params.expectedRevision)
+    return fail({ code: "CONFLICT", message: "Draft changed before it could be sent", status: 409 });
   if (draft.origin === "workflow" || draft.delivery_class !== "normal") return fail(err.forbidden("Automatic replies are retired"));
   if (draft.sender_status !== "verified")
     return fail(senderIdentityUnverified(draft.sender_status === "disabled" ? null : draft.from_address));

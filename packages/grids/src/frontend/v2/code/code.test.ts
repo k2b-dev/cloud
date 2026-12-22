@@ -1,5 +1,7 @@
-import { describe, expect, test } from "bun:test";
-import { baseCodeOf } from "./code-nav";
+import { describe, expect, spyOn, test } from "bun:test";
+import * as cloud from "@k2b/cloud/ssr";
+import { Hono } from "hono";
+import { baseCodeOf, startBaseCode } from "./code-nav";
 
 const pages = {
   pages: [
@@ -11,6 +13,27 @@ const pages = {
 };
 
 describe("Grids v2 › the sidebar's Code of a base", () => {
+  test("a fast table keeps the same owner pages as Automations even after the attention grace period", async () => {
+    const reply = Promise.withResolvers<typeof pages>();
+    const attention = spyOn(cloud, "loadCodeAttention").mockResolvedValue(null);
+    const list = spyOn(cloud, "loadCodeOwnerPages").mockReturnValue(reply.promise);
+    try {
+      const app = new Hono().get("/", async (c) => {
+        const nav = startBaseCode(c, "base");
+        const settled = nav.settle(true);
+        await Bun.sleep(70);
+        reply.resolve(pages);
+        return c.json((await settled)?.pages ?? []);
+      });
+      const response = await app.request("/", { headers: { "accept-language": "en" } });
+      expect(await response.json()).toEqual(baseCodeOf(true, null, pages, "en")?.pages);
+      expect(list).toHaveBeenCalledTimes(1);
+    } finally {
+      list.mockRestore();
+      attention.mockRestore();
+    }
+  });
+
   test("who manages the base sees Automationen even before Core answers; others once Core shows them the Code or its pages", () => {
     expect(baseCodeOf(true, null, null, "de")).toEqual({ attention: false, pages: [] });
     expect(baseCodeOf(false, null, null, "de")).toBeUndefined();

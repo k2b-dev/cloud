@@ -22,9 +22,9 @@ import {
   Select,
   Text,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
-import { ESTIMATE_STEP_MINUTES, type EstimateSuggestionResult, type SpaceItemAssignee } from "@/contracts";
+import { ESTIMATE_STEP_MINUTES, type SpaceItemAssignee } from "@/contracts";
 import { isDateOnlyDeadline } from "@/presentation/deadline";
 import {
   defaultTemplateDate,
@@ -123,29 +123,6 @@ export default function ItemForm(props: ItemFormProps) {
   const [checklist, setChecklist] = createSignal<string[]>(props.defaults?.checklist ?? []);
   const [assignCreator, setAssignCreator] = createSignal(props.defaults?.assignCreator ?? false);
 
-  // ---------- Estimate suggestion (edit only) ----------
-  // The assistant's estimate is offered in the estimate field, never set as its value: the person accepts it, types
-  // their own, or leaves the field empty, and an open suggestion is not saved.
-  const loadEstimate = isEditMode() && !initialIsEvent() ? props.loadEstimateSuggestion : undefined;
-  const [estimate, setEstimate] = createSignal<EstimateSuggestionResult | "loading">("loading");
-  const [estimateAccepted, setEstimateAccepted] = createSignal(false);
-  let estimateRequest: AbortController | undefined;
-  const requestEstimate = async () => {
-    if (!loadEstimate) return;
-    estimateRequest?.abort();
-    const request = new AbortController();
-    estimateRequest = request;
-    setEstimate("loading");
-    try {
-      const result = await loadEstimate(request.signal);
-      if (!request.signal.aborted) setEstimate(result);
-    } catch {
-      if (!request.signal.aborted) setEstimate({ state: "failed", reason: "error" });
-    }
-  };
-  onMount(() => void requestEstimate());
-  onCleanup(() => estimateRequest?.abort());
-  let estimateInput: HTMLInputElement | HTMLTextAreaElement | undefined;
   // A new item starts with typing its title, as before. k2b-ui gap: a v2 dialog takes no first focus of its own
   // choosing (it focuses its first control, here the kind); from 1024 px the title takes the focus once the dialog has
   // placed its own. On the phone the dialog keeps the keyboard closed, as v2 does everywhere.
@@ -154,30 +131,6 @@ export default function ItemForm(props: ItemFormProps) {
     if (isEditMode() || matchMedia(phoneQuery).matches) return;
     requestAnimationFrame(() => requestAnimationFrame(() => titleInput?.focus()));
   });
-  const acceptEstimate = () => {
-    const current = estimate();
-    if (current === "loading" || current.state !== "ready") return;
-    setEstimatedDurationMinutes(current.suggestion.minutes);
-    setEstimateAccepted(true);
-    estimateInput?.focus();
-  };
-  const estimateTitle = () => {
-    const result = estimate();
-    if (result === "loading") return t.estimateSuggestionLoading;
-    if (result.state === "ready") return t.estimateSuggestionReady;
-    if (result.state === "none") return t.estimateSuggestionNone;
-    return result.reason === "allowance"
-      ? t.estimateSuggestionAllowance
-      : result.reason === "unavailable"
-        ? t.estimateSuggestionUnavailable
-        : t.estimateSuggestionFailed;
-  };
-  /** An open suggestion is one the empty field still shows; saving keeps the field empty. */
-  const estimateOpen = () => {
-    const result = estimate();
-    return result !== "loading" && result.state === "ready" && estimatedDurationMinutes() === null && !estimateAccepted();
-  };
-
   // ---------- Templates (create only) ----------
   const timeZone = () => props.dateConfig?.timeZone ?? browserTimeZone();
   const kindTemplates = createMemo(() => (isEditMode() ? [] : (props.templates ?? []).filter((template) => template.kind === itemType())));
@@ -640,23 +593,6 @@ export default function ItemForm(props: ItemFormProps) {
       <Check switch label={t.allDayEvent} checked={allDay()} onChange={handleAllDayChange} />
     </>
   );
-  /** The ready suggestion, if there is one. */
-  const estimateReady = () => {
-    const result = estimate();
-    return result !== "loading" && result.state === "ready" ? result.suggestion : null;
-  };
-  /**
-   * Gustav's estimate in one line under the field, from the first frame on, so arriving and accepting move nothing:
-   * what Gustav is doing or found, and whether an open suggestion is kept.
-   */
-  const estimateLine = () => {
-    const suggestion = estimateReady();
-    if (!suggestion) return estimateTitle();
-    if (estimateAccepted()) return t.estimateSuggestionTaken({ minutes: suggestion.minutes });
-    const found = `${suggestion.confidence === "low" ? t.estimateSuggestionUnsure : t.estimateSuggestionReady}: ${suggestion.minutes} min`;
-    return estimateOpen() ? `${found}. ${t.estimateSuggestionUnsaved}` : found;
-  };
-
   return (
     <Dialog
       title={props.title ?? defaultTitle()}
@@ -788,38 +724,19 @@ export default function ItemForm(props: ItemFormProps) {
           <Field
             label={t.estimatedDuration}
             name="estimate"
-            hint={!isEditMode() ? t.estimatedDurationDescription : (estimateReady()?.reason ?? undefined)}
+            hint={isEditMode() ? undefined : t.estimatedDurationDescription}
             optional="min"
           >
             <Input
-              ref={(element) => (estimateInput = element)}
               type="number"
               min={ESTIMATE_STEP_MINUTES}
               value={estimatedDurationMinutes() === null ? "" : String(estimatedDurationMinutes())}
-              placeholder={estimateOpen() ? String(estimateReady()!.minutes) : undefined}
               onInput={(value) => {
                 const parsed = Number.parseInt(value, 10);
                 setEstimatedDurationMinutes(Number.isFinite(parsed) && parsed > 0 ? parsed : null);
               }}
             />
           </Field>
-          <Show when={loadEstimate}>
-            <Notice
-              tone="ai"
-              actions={
-                estimateReady() && !estimateAccepted()
-                  ? [{ label: t.estimateSuggestionAccept, onClick: acceptEstimate }]
-                  : (() => {
-                      const result = estimate();
-                      return result !== "loading" && result.state === "failed" && result.reason === "error"
-                        ? [{ label: t.retry, onClick: () => void requestEstimate() }]
-                        : undefined;
-                    })()
-              }
-            >
-              {estimateLine()}
-            </Notice>
-          </Show>
         </Show>
         <Show when={isEvent()}>
           {scheduleFields()}

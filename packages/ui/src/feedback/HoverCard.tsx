@@ -24,7 +24,7 @@ const CLOSE_DELAY = 200;
 const FOCUSABLE = "a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex='-1'])";
 
 export type HoverCardOptions = {
-  /** The card's content: a small graphic, a `ProgressPath`, a `DescriptionList`, or a few lines. Information only. */
+  /** The card can show a small graphic, a `DescriptionList`, or a few lines of information. */
   content: JSX.Element;
   /** A bold first line, such as the name of what the control shows. */
   title?: JSX.Element;

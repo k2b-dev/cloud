@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, expect } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { migrate } from "../migrate";
 import { type InsertedFixtureNotebook, insertFixtureNotebook, removeFixtureNotebooks } from "./large-notebook.test-fixture";
-import { loadBookNavigation } from "./sidebar-tree";
-import { readLevel, revealNote } from "./tree-levels";
+import { firstSidebarNote, loadBookNavigation, loadSidebarLevels } from "./sidebar-tree";
+import { firstRootWindow, levelWindow, readLevel, revealNote } from "./tree-levels";
 
 const postgresTest = testFor("database");
 const notebookId = crypto.randomUUID();
@@ -66,6 +67,29 @@ postgresTest("Book reads the start page first, also from below another page, and
   ]);
 });
 
+postgresTest("opening a Book with a nested start page reads details only for the visible root window", async () => {
+  const meter = await meterSql();
+  try {
+    for (const homepageId of [ids.hello, ids.start, ids.over]) {
+      const params = { notebookId, sort: "title" as const, locale: "de", homepageId, book: true };
+      const expected = await readLevel({ ...params, parentId: null });
+      expect((await firstRootWindow(params)).items).toEqual(expected);
+      expect(await firstSidebarNote(params)).toBe(expected[0]!.shortId);
+      for (const noteId of [homepageId, ids.k10]) {
+        const statements = await meter.during(async () => {
+          const selected = await revealNote({ ...params, noteId });
+          expect(selected.levels[0]!.items).toEqual(expected);
+        });
+        // Ancestors, ordering keys and the visible rows, even when the start page moved to the root.
+        expect(statements).toHaveLength(3);
+        expect(statements[1]).toStartWith('SELECT short_id AS "shortId", title, position');
+      }
+    }
+  } finally {
+    await meter.close();
+  }
+});
+
 postgresTest("Book's navigation of a 20,000-page notebook is a few windows, not the tree", async () => {
   const notebook = large!;
   const navigation = await loadBookNavigation({
@@ -77,4 +101,46 @@ postgresTest("Book's navigation of a 20,000-page notebook is a few windows, not 
   expect(navigation.total).toBe(20_000);
   expect(navigation.levels.reduce((sum, level) => sum + level.items.length, 0)).toBeLessThan(1000);
   expect(navigation.levels.some((level) => level.items.some((item) => item.id === notebook.page.shortId))).toBe(true);
+});
+
+postgresTest("a refresh shares ordering keys and reads details only for the open windows", async () => {
+  const meter = await meterSql();
+  const levels = [
+    { parentId: null, offset: 1, limit: 3 },
+    { parentId: ids.k2, offset: 0, limit: 2 },
+    { parentId: null, offset: 0, limit: 2 },
+    { parentId: ids.solo, offset: 0, limit: 100 },
+    { parentId: null, offset: 123, limit: 5 },
+  ];
+  try {
+    const names = await sql<
+      { id: string; short_id: string }[]
+    >`SELECT id, short_id FROM notebooks.notes WHERE notebook_id=${notebookId}::uuid`;
+    const external = new Map(names.map((row) => [row.id, row.short_id]));
+    for (const book of [false, true]) {
+      for (const sort of ["title", "updated", "created"] as const) {
+        const scope = { notebookId, locale: "de", homepageId: ids.start, sort, book };
+        const expected = await Promise.all(
+          levels.map(async (level) => {
+            const all = await readLevel({ ...scope, parentId: level.parentId });
+            const window = levelWindow(level.parentId, all, level);
+            const parentId = level.parentId ? external.get(level.parentId)! : null;
+            return {
+              ...window,
+              parentId,
+              items: window.items.map(({ shortId, ...row }) => ({ ...row, id: shortId, parentId })),
+            };
+          }),
+        );
+        const statements = await meter.during(async () => {
+          expect(await loadSidebarLevels({ ...scope, levels })).toEqual(expected);
+        });
+        // Bounded by one key scan, one detail lookup and one public parent-ID mapping.
+        expect(statements).toHaveLength(3);
+        expect(statements.filter((s) => s.startsWith("SELECT n.id, n.short_id,"))).toHaveLength(1);
+      }
+    }
+  } finally {
+    await meter.close();
+  }
 });

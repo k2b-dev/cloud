@@ -112,7 +112,7 @@ Text is never cut off, so it stays readable and can be selected and copied. Aim 
 | `duration` | `number` | by variant, length, and action | Sets auto-dismiss time in milliseconds. `0` keeps the toast until it is closed. |
 | `iconClass` | `string` | variant icon | Replaces the tone glyph with one that says more, such as `ti-send`; never another tone glyph. |
 | `celebrate` | `boolean` | `false` | With the success variant, draws the check once for a finished result; see [Celebrate a finished result](#celebrate-a-finished-result). Other variants and running progress ignore it. |
-| `action` | `ToastAction`, or `null` | none | Adds one link or callback action beside the message; `null` removes it. |
+| `action` | `ToastAction`, or `null` | none | Adds a link or callback below the message. Pass `null` to remove it. |
 | `secondaryAction` | `ToastAction`, or `null` | none | Adds a second action. Both then sit in a row under the message, `action` first as the primary button. |
 | `link` | `{ label: string; href: string }`, or `null` | none | Adds a link at the end of the message, such as "Open settings". Following it closes the toast. |
 | `progress` | `number \| "indeterminate" \| null` | none | Progress from 0 to 1 with a bar, or a spinner in place of the glyph for work of unknown length; `null` restores ordinary dismissal. |
@@ -217,7 +217,7 @@ announce("Assigned to you");
 
 Announce an optimistic, reversible change when the screen shows it, and an irreversible outcome only after the server has confirmed it. Announce each outcome once, through one channel: a toast, such as the Undo notice of a removed item, is already announced, so do not call `announce` for its outcome too. When the screen shows the change only after a follow-up refresh, announce it when that refresh succeeds; when the refresh fails, the error toast says that the change was saved, so skip the announcement. A failure that the user must act on belongs in an error toast, which is already announced assertively with the error word, or in an inline error with `role="alert"`, such as a field's `error` or the `Discussion.Composer` reason. Calling `announce` as well would read it twice. Reserve `assertive` for the rare outcome that must interrupt and has no visible counterpart.
 
-The message is the app's own localized text and names the outcome ("Comment deleted"), like a toast message. `announce` and every toast write to one pair of live regions per document, polite and assertive, so neither creates a second region. Each message is its own line, so the same message twice is read twice. While a modal dialog is open, the browser makes the regions inert like the rest of the page, so report work inside a dialog in the dialog itself. Calls without `document`, including during SSR, do nothing.
+The message is the app's own localized text and names the outcome ("Comment deleted"), like a toast message. `announce` and every toast share a pair of live regions, polite and assertive. If the page also uses a v2 Workspace, they use its regions. Each confirmation has its own line, so copying a link twice produces two confirmations. A v2 progress update leaves both lines intact. While a modal dialog is open, the browser makes the regions inert like the rest of the page, so report work inside a dialog in the dialog itself. Calls without `document`, including during SSR, do nothing.
 
 ## Custom content in the rail
 
@@ -286,7 +286,7 @@ build their own light-dismiss surfaces. It returns `false` on the server.
 
 ## Actions
 
-Use `action.href` for navigation or `action.onClick` for a callback such as Undo or Cancel. Supply exactly one behavior. A single underlined action sits beside the message. With `secondaryAction`, both actions sit below it. Keep labels short. Callbacks return `void` and leave the toast open. The application handles any asynchronous work and its errors. Use `link` for a destination in the message itself, such as "Open settings".
+Use `action.href` for navigation or `action.onClick` for a callback such as Undo or Cancel. Supply exactly one behavior. The underlined action starts on a new line below the message. A `secondaryAction` follows it on the same row when space allows. Keep labels short. Callbacks return `void` and leave the toast open. The application handles any asynchronous work and its errors. Use `link` for a destination in the message itself, such as "Open settings".
 
 Do not place a destructive action in a toast. Undo is not destructive: it puts back what the action changed. Offer it only when the server can really reverse the operation: the item still exists, for example in Trash, or the server holds the queued command and can still cancel it. For such an operation, Undo may also cancel a request the browser has not sent yet; holding a request in the browser never makes an operation eligible for Undo. A destructive action that cannot be reversed, such as a hard delete, asks for confirmation before it starts and offers no Undo. [Show mutation state](/en/docs/frontend/forms-prompts-and-feedback#show-mutation-state) holds the rule.
 

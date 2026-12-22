@@ -7,8 +7,9 @@ execution, connection, time, permissions, and loading earlier entries.
 ## Use RunLog
 
 Use it for an operation with steps and diagnostic output, on a page or next
-to the object it processes. Use `ActivityList` for past events, `ProgressPath`
-for fixed stages, `ChatTasks` for a composer's plan, and `LogEntriesTable` for
+to the object it processes. Use `Digest` with `activity` for past events and
+[`Steps`](/en/ui/v2/record-and-detail) for fixed stages, both from
+`@k2b/ui/v2`. Use `ChatTasks` for a composer's plan and `LogEntriesTable` for
 an operational table with source and metadata.
 
 ## Import

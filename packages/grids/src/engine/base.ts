@@ -22,6 +22,8 @@ import {
   tableTriggers,
 } from "./ddl";
 import { type DestructionFence, destructionFenceGuard } from "./destruction-fence";
+import { externalizeFiles } from "./file-migration";
+import { putVerified, verifiedBlocks } from "./file-objects";
 import {
   auditFileRefs,
   copyFiles,
@@ -105,7 +107,7 @@ export class GridsBase {
   static async create(host: Host, name: string, schema: BaseSchema, clock: () => string) {
     const checked = parseSchema(schema);
     checkSchemaGrowth(checked);
-    const batches = schemaBatches(bootstrap(checked));
+    const batches = schemaBatches(bootstrap(checked, host.externalFiles));
     const store = await host.create(name);
     // A fresh object is not published yet. Bound each turn by rsql's statement and request byte limits;
     // format/schema are the final marker, so an interrupted bootstrap never opens as a usable base.
@@ -116,7 +118,7 @@ export class GridsBase {
   /** Open an existing base, including schemas accepted before the current growth limit. */
   static async open(store: BaseStore, clock: () => string) {
     const [row] = await store.query(
-      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'grids_*_record_id') AS identities, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'files' AND value = '3') AS files, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'file_install') AS file_install, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trash' AND value = '3') AS trash, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trash_install') AS trash_install, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trashed') AS trashed, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'table_lifetimes') AS lifetimes, EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'grids_table_lifetimes_schema') AS lifetime_guard, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'identity_install') AS identity_install FROM grids_meta WHERE key = 'schema'",
+      "SELECT value, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name IN ('grids_context_schema', 'grids_context_retired')) = 2 AS guarded, (SELECT count(*) FROM sqlite_master WHERE type = 'trigger' AND name GLOB 'grids_*_record_id') AS identities, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'retired') AS retired, (SELECT value FROM grids_meta WHERE key = 'files') AS files, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'file_install') AS file_install, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trash' AND value = '3') AS trash, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trash_install') AS trash_install, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'trashed') AS trashed, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'table_lifetimes') AS lifetimes, EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'grids_table_lifetimes_schema') AS lifetime_guard, EXISTS (SELECT 1 FROM grids_meta WHERE key = 'identity_install') AS identity_install FROM grids_meta WHERE key = 'schema'",
     );
     if (!row) throw new GridsDbError("not a Grids base", "not_found");
     if (row.trashed) throw new GridsDbError("the base is in the trash", "trashed");
@@ -131,83 +133,7 @@ export class GridsBase {
       // rsql accepts at most 100 statements in one transaction.
       for (const batch of schemaBatches(guards)) await store.transaction(batch);
     }
-    // A stale cold opener can commit its fence after another opener finishes installation.
-    // Resume even with a version marker: otherwise a crash can leave writers fenced forever.
-    if (!row.files || row.file_install) {
-      await store.transaction([
-        { sql: fileInstallGuard.replace("CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ") },
-        { sql: "INSERT INTO grids_meta (key, value) VALUES ('file_install', '1') ON CONFLICT (key) DO NOTHING" },
-      ]);
-      const [current] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
-      schema = parseSchema(JSON.parse(String(current?.value)));
-      await store.transaction(
-        fileTables
-          .filter((sql) => sql.startsWith("CREATE TABLE"))
-          .map((sql) => ({ sql: sql.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ") })),
-      );
-      const installed = await store.query(
-        "SELECT name, sql FROM sqlite_master WHERE name IN ('grids_files', 'grids_file_uploads', 'grids_file_uploads_age')",
-      );
-      // These definitions are engine-generated. Keep the cold read on rsql's supported SELECT surface.
-      for (const [table, column] of [
-        ["grids_files", "claimed_at"],
-        ["grids_file_uploads", "upload_id"],
-      ] as const) {
-        if (installed.some((c) => c.name === table && new RegExp(`\\b${column}\\b`).test(String(c.sql)))) continue;
-        try {
-          await store.transaction([{ sql: `ALTER TABLE ${table} ADD COLUMN ${column} TEXT` }]);
-        } catch (error) {
-          // Another cold opener may have added this exact column since the catalog read.
-          if (!(error instanceof GridsDbError) || error.code !== "sql") throw error;
-          // rsql redacts SQLite's duplicate-column message. Confirm the completed DDL instead.
-          const [current] = await store.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", [table]);
-          if (!new RegExp(`\\b${column}\\s+TEXT\\b`).test(String(current?.sql))) throw error;
-        }
-      }
-      const definitions = [
-        ...fileTables.filter((sql) => !sql.startsWith("CREATE TABLE")),
-        ...schema.tables.flatMap((t) => fileTableTriggers(t).map((tr) => tr.sql)),
-      ];
-      // Each replacement is idempotent and the install fence keeps writers out, so they share transactions: one round
-      // trip per batch instead of one per trigger, which a cold open on rsql otherwise pays some twenty times (#5583).
-      // rsql accepts at most 100 statements in one transaction; a DROP and its CREATE stay in the same one.
-      const batches: Statement[][] = [[]];
-      const add = (...group: Statement[]) => {
-        if (batches.at(-1)!.length + group.length > SQL_TRANSACTION_STATEMENTS) batches.push([]);
-        batches.at(-1)!.push(...group);
-      };
-      for (const sql of definitions) {
-        const name = /^CREATE TRIGGER (\S+)/.exec(sql)?.[1];
-        if (name) add({ sql: `DROP TRIGGER IF EXISTS ${name}` }, { sql });
-        else if (!installed.some((entry) => entry.name === /^CREATE INDEX (\S+)/.exec(sql)?.[1])) add({ sql });
-      }
-      // Rebuild expression indexes from the previous preview; their filename and coverage rules changed.
-      for (const t of schema.tables)
-        for (const f of t.fields.filter((f) => f.type === "file"))
-          add(
-            { sql: `DROP INDEX IF EXISTS ${q(`grids_${t.name}_${f.name}_file`)}` },
-            { sql: fileIndexes(t).find((sql) => sql.includes(q(`grids_${t.name}_${f.name}_file`)))! },
-          );
-      for (const batch of batches) if (batch.length) await store.transaction(batch);
-      let after = 0;
-      for (;;) {
-        const page = await store.query("SELECT id FROM grids_audit WHERE id > ? ORDER BY id LIMIT 1000", [after]);
-        if (!page.length) break;
-        const last = Number(page.at(-1)!.id);
-        await store.transaction([{ sql: auditFileRefs("a.id > ? AND a.id <= ?"), params: [after, last, after, last] }]);
-        after = last;
-      }
-      // Old staged blocks have no reliable start time. Mark them now rather than guessing an age.
-      await store.transaction([
-        {
-          sql: "INSERT OR IGNORE INTO grids_file_uploads (sha256, started_at, started_by) SELECT sha256, strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'system:preview-upgrade' FROM grids_file_chunks WHERE NOT EXISTS (SELECT 1 FROM grids_files WHERE grids_files.sha256 = grids_file_chunks.sha256) GROUP BY sha256",
-        },
-      ]);
-      await store.transaction([
-        { sql: "INSERT INTO grids_meta (key, value) VALUES ('files', '3') ON CONFLICT (key) DO UPDATE SET value = '3'" },
-        { sql: "DELETE FROM grids_meta WHERE key = 'file_install'" },
-      ]);
-    }
+    schema = (await upgradeFileTables(store, row)) ?? schema;
     if (!row.trash || row.trash_install) {
       // Fence older engine handles throughout the bounded, resumable trigger installation.
       await store.transaction([
@@ -260,6 +186,7 @@ export class GridsBase {
     // Existing catalog versions also acquire the mixed-version schema fence.
     if (row.lifetimes && !row.lifetime_guard)
       await store.transaction([{ sql: tableLifetimeSchemaGuard.replace("CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ") }]);
+    if (store.objects && row.files !== "4") await externalizeFiles(store, store.objects);
     return new GridsBase(store, schema, clock);
   }
 
@@ -312,8 +239,44 @@ export class GridsBase {
     return writeEnvelope(this.schema.version, actor.id, this.clock(), statements);
   }
 
-  /** A bounded block of an unpublished file; services check Write and compute its sha256 before staging. */
+  /** Only a fully verified object can acquire a marker. Publication still needs that marker under the write fence. */
+  async stageFile(actor: Actor, input: { sha256: string; bytes: Uint8Array; maxBytes: number; signal?: AbortSignal }) {
+    const { sha256, bytes, maxBytes, signal } = input;
+    signal?.throwIfAborted();
+    if (!FILE_HASH.test(sha256) || !Number.isSafeInteger(maxBytes) || maxBytes < bytes.length)
+      throw new GridsDbError("Invalid attachment size or digest.", "file");
+    const objects = this.store.objects;
+    if (!objects) {
+      // Portable test and transfer databases have no installation or bucket.
+      for (let n = 0; n < Math.max(1, Math.ceil(bytes.length / FILE_CHUNK)); n++) {
+        signal?.throwIfAborted();
+        await this.stageFileChunk(actor, { sha256, n, bytes: bytes.subarray(n * FILE_CHUNK, (n + 1) * FILE_CHUNK), maxBytes });
+      }
+      return;
+    }
+    const room = await objects.available();
+    if (!Number.isSafeInteger(room) || room < bytes.length) throw new GridsDbError("No room for this attachment.", "file_budget");
+    const id = await putVerified(objects, { sha256, size: bytes.length }, bytes, signal);
+    signal?.throwIfAborted();
+    await this.write(GRIDS, actor, [
+      { sql: "INSERT INTO grids_meta (key, value) VALUES ('file_room', ?)", params: [String(room)] },
+      {
+        sql: "DELETE FROM grids_file_objects WHERE sha256 = ? AND NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256 = ?)",
+        params: [sha256, sha256],
+      },
+      { sql: "INSERT INTO grids_file_objects (sha256, object_id, size) VALUES (?,?,?)", params: [sha256, id, bytes.length] },
+      {
+        sql: `INSERT INTO grids_file_uploads (sha256, started_at, started_by, upload_id) VALUES (?, ${NOW}, ${ACTOR}, ?)
+        ON CONFLICT(sha256) DO UPDATE SET upload_id=excluded.upload_id, started_at=excluded.started_at, started_by=excluded.started_by`,
+        params: [sha256, id],
+      },
+      { sql: "DELETE FROM grids_meta WHERE key = 'file_room'" },
+    ]);
+  }
+
+  /** Only portable archives accept embedded blocks. The installed storage contract has no BLOB table. */
   async stageFileChunk(actor: Actor, input: { sha256: string; n: number; bytes: Uint8Array; maxBytes: number }) {
+    if (this.store.objects) throw new GridsDbError("Installed bases accept whole objects.", "file");
     if (
       !FILE_HASH.test(input.sha256) ||
       !Number.isSafeInteger(input.maxBytes) ||
@@ -378,10 +341,18 @@ export class GridsBase {
   /** Read published metadata after the service's Base/record/file-field permission check. */
   async readFile(sha256: string): Promise<FileMetadata | null> {
     if (!FILE_HASH.test(sha256)) throw new GridsDbError("invalid file hash", "file");
-    const [row] = await this.store.query("SELECT * FROM grids_files WHERE sha256 = ?", [sha256]);
+    const [row] = await this.store.query(
+      this.store.objects
+        ? "SELECT f.*, o.object_id FROM grids_files f LEFT JOIN grids_file_objects o ON o.sha256=f.sha256 AND o.size=f.size WHERE f.sha256=?"
+        : "SELECT * FROM grids_files WHERE sha256 = ?",
+      [sha256],
+    );
+    if (row && this.store.objects && typeof row.object_id !== "string")
+      throw new GridsDbError("Missing attachment location.", "file_incomplete");
     return row
       ? {
           sha256,
+          ...(typeof row.object_id === "string" ? { objectId: row.object_id } : {}),
           type: String(row.type),
           size: Number(row.size),
           chunks: Number(row.chunks),
@@ -393,9 +364,24 @@ export class GridsBase {
       : null;
   }
 
+  private async objectChunk(sha256: string, n: number, published: boolean) {
+    const objects = this.store.objects;
+    if (!objects) throw new GridsDbError("No object storage.", "unavailable");
+    const [row] = await this.store.query(
+      `SELECT object_id, size FROM grids_file_objects o WHERE o.sha256 = ? ${published ? "AND EXISTS (SELECT 1 FROM grids_files f WHERE f.sha256 = o.sha256)" : ""}`,
+      [sha256],
+    );
+    if (!row) return null;
+    let index = 0;
+    for await (const bytes of verifiedBlocks(objects, String(row.object_id), { sha256, size: Number(row.size) }))
+      if (index++ === n) return bytes;
+    return null;
+  }
+
   /** One bounded chunk of a published file; unpublished blocks never become a readable file. */
   async readFileChunk(sha256: string, n: number): Promise<Uint8Array | null> {
     if (!FILE_HASH.test(sha256) || !Number.isSafeInteger(n) || n < 0) throw new GridsDbError("invalid file block", "file");
+    if (this.store.objects) return this.objectChunk(sha256, n, true);
     const [row] = await this.store.query(
       "SELECT hex(c.data) AS data FROM grids_file_chunks c JOIN grids_files f ON f.sha256 = c.sha256 WHERE c.sha256 = ? AND c.n = ?",
       [sha256, n],
@@ -406,6 +392,7 @@ export class GridsBase {
   /** Write-authorized upload service verifies the hash of stored blocks before publication. */
   async readStagedFileChunk(sha256: string, n: number): Promise<Uint8Array | null> {
     if (!FILE_HASH.test(sha256) || !Number.isSafeInteger(n) || n < 0) throw new GridsDbError("invalid file block", "file");
+    if (this.store.objects) return this.objectChunk(sha256, n, false);
     const [row] = await this.store.query("SELECT hex(data) AS data FROM grids_file_chunks WHERE sha256 = ? AND n = ?", [sha256, n]);
     return row ? new Uint8Array(Buffer.from(String(row.data), "hex")) : null;
   }
@@ -415,7 +402,7 @@ export class GridsBase {
     const limit = input.limit ?? PAGE;
     const cutoff = this.fileCleanupInput(input.olderThan, input.maxBytes, limit);
     const plan = fileMaintenancePlan(
-      "SELECT u.sha256, u.started_at || '|' || u.sha256 AS sort_key, coalesce((SELECT sum(length(data)) FROM grids_file_chunks c WHERE c.sha256 = u.sha256), 0) AS bytes FROM grids_file_uploads u WHERE u.started_at < ? AND NOT EXISTS (SELECT 1 FROM grids_files f WHERE f.sha256 = u.sha256) ORDER BY u.started_at, u.sha256 LIMIT ?",
+      `SELECT u.sha256, u.started_at || '|' || u.sha256 AS sort_key, coalesce((SELECT ${this.store.objects ? "size FROM grids_file_objects" : "sum(length(data)) FROM grids_file_chunks"} c WHERE c.sha256 = u.sha256), 0) AS bytes FROM grids_file_uploads u WHERE u.started_at < ? AND NOT EXISTS (SELECT 1 FROM grids_files f WHERE f.sha256 = u.sha256) ORDER BY u.started_at, u.sha256 LIMIT ?`,
       "SELECT * FROM page",
       [cutoff, limit],
       input.maxBytes,
@@ -423,7 +410,7 @@ export class GridsBase {
     );
     const results = await this.write(GRIDS, actor, [
       plan,
-      { sql: `DELETE FROM grids_file_chunks WHERE sha256 IN (${maintenanceHashes})` },
+      { sql: `DELETE FROM ${this.store.objects ? "grids_file_objects" : "grids_file_chunks"} WHERE sha256 IN (${maintenanceHashes})` },
       { sql: `DELETE FROM grids_file_uploads WHERE sha256 IN (${maintenanceHashes})` },
       maintenanceResult,
       { sql: "DELETE FROM grids_meta WHERE key = 'file_maintenance'" },
@@ -482,6 +469,19 @@ export class GridsBase {
     const limit = input.limit ?? PAGE;
     if (!FILE_HASH.test(input.sha256) || !Number.isSafeInteger(limit) || limit < 1 || limit > PAGE_MAX)
       throw new GridsDbError("invalid file cleanup batch", "file");
+    if (this.store.objects) {
+      const [removed] = await this.write(GRIDS, actor, [
+        {
+          sql: "DELETE FROM grids_file_objects WHERE sha256=? AND NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256=?)",
+          params: [input.sha256, input.sha256],
+        },
+        {
+          sql: "DELETE FROM grids_file_uploads WHERE sha256=? AND NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256=?)",
+          params: [input.sha256, input.sha256],
+        },
+      ]);
+      return removed?.changes ?? 0;
+    }
     const [result] = await this.write(GRIDS, actor, [
       {
         sql: "DELETE FROM grids_file_chunks WHERE sha256 = ? AND n IN (SELECT n FROM grids_file_chunks WHERE sha256 = ? ORDER BY n LIMIT ?) AND NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256 = ?)",
@@ -1468,4 +1468,94 @@ async function verifyRows(schema: BaseSchema, query: BaseStore["query"]) {
             list: f.list,
           });
       }
+}
+
+/** Upgrade the embedded preview tables without opening a retired or trashed base for record writes. */
+export async function upgradeFileTables(store: BaseStore, row: Record<string, unknown>) {
+  // A stale cold opener can commit its fence after another opener finishes installation.
+  // Resume even with a version marker: otherwise a crash can leave writers fenced forever.
+  if (row.files != null && !["1", "2", "3", "4"].includes(String(row.files)))
+    throw new GridsDbError("Unsupported attachment layout.", "unavailable");
+  if (row.files === "4" && (!store.objects || row.file_install))
+    throw new GridsDbError("This base needs its attachment store.", "unavailable");
+  if (row.files !== "4" && (row.files !== "3" || row.file_install)) {
+    await store.transaction([
+      {
+        sql: "INSERT INTO grids_meta(key,value) SELECT 'files','stale' WHERE EXISTS (SELECT 1 FROM grids_meta WHERE key='files' AND value='4')",
+      },
+      { sql: fileInstallGuard.replace("CREATE TRIGGER ", "CREATE TRIGGER IF NOT EXISTS ") },
+      { sql: "INSERT INTO grids_meta (key, value) VALUES ('file_install', '1') ON CONFLICT (key) DO NOTHING" },
+    ]);
+    const [current] = await store.query("SELECT value FROM grids_meta WHERE key = 'schema'");
+    const schema = parseSchema(JSON.parse(String(current?.value)));
+    await store.transaction(
+      fileTables
+        .filter((sql) => sql.startsWith("CREATE TABLE"))
+        .map((sql) => ({ sql: sql.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ") })),
+    );
+    const installed = await store.query(
+      "SELECT name, sql FROM sqlite_master WHERE name IN ('grids_files', 'grids_file_uploads', 'grids_file_uploads_age')",
+    );
+    // These definitions are engine-generated. Keep the cold read on rsql's supported SELECT surface.
+    for (const [table, column] of [
+      ["grids_files", "claimed_at"],
+      ["grids_file_uploads", "upload_id"],
+    ] as const) {
+      if (installed.some((c) => c.name === table && new RegExp(`\\b${column}\\b`).test(String(c.sql)))) continue;
+      try {
+        await store.transaction([{ sql: `ALTER TABLE ${table} ADD COLUMN ${column} TEXT` }]);
+      } catch (error) {
+        // Another cold opener may have added this exact column since the catalog read.
+        if (!(error instanceof GridsDbError) || error.code !== "sql") throw error;
+        // rsql redacts SQLite's duplicate-column message. Confirm the completed DDL instead.
+        const [current] = await store.query("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", [table]);
+        if (!new RegExp(`\\b${column}\\s+TEXT\\b`).test(String(current?.sql))) throw error;
+      }
+    }
+    const definitions = [
+      ...fileTables.filter((sql) => !sql.startsWith("CREATE TABLE")),
+      ...schema.tables.flatMap((t) => fileTableTriggers(t).map((tr) => tr.sql)),
+    ];
+    // Each replacement is idempotent and the install fence keeps writers out, so they share transactions: one round
+    // trip per batch instead of one per trigger, which a cold open on rsql otherwise pays some twenty times (#5583).
+    // rsql accepts at most 100 statements in one transaction; a DROP and its CREATE stay in the same one.
+    const batches: Statement[][] = [[]];
+    const add = (...group: Statement[]) => {
+      if (batches.at(-1)!.length + group.length > SQL_TRANSACTION_STATEMENTS) batches.push([]);
+      batches.at(-1)!.push(...group);
+    };
+    for (const sql of definitions) {
+      const name = /^CREATE TRIGGER (\S+)/.exec(sql)?.[1];
+      if (name) add({ sql: `DROP TRIGGER IF EXISTS ${name}` }, { sql });
+      else if (!installed.some((entry) => entry.name === /^CREATE INDEX (\S+)/.exec(sql)?.[1])) add({ sql });
+    }
+    // Rebuild expression indexes from the previous preview; their filename and coverage rules changed.
+    for (const t of schema.tables)
+      for (const f of t.fields.filter((f) => f.type === "file"))
+        add(
+          { sql: `DROP INDEX IF EXISTS ${q(`grids_${t.name}_${f.name}_file`)}` },
+          { sql: fileIndexes(t).find((sql) => sql.includes(q(`grids_${t.name}_${f.name}_file`)))! },
+        );
+    for (const batch of batches) if (batch.length) await store.transaction(batch);
+    let after = 0;
+    for (;;) {
+      const page = await store.query("SELECT id FROM grids_audit WHERE id > ? ORDER BY id LIMIT 1000", [after]);
+      if (!page.length) break;
+      const last = Number(page.at(-1)!.id);
+      await store.transaction([{ sql: auditFileRefs("a.id > ? AND a.id <= ?"), params: [after, last, after, last] }]);
+      after = last;
+    }
+    // Old staged blocks have no reliable start time. Mark them now rather than guessing an age.
+    await store.transaction([
+      {
+        sql: "INSERT OR IGNORE INTO grids_file_uploads (sha256, started_at, started_by) SELECT sha256, strftime('%Y-%m-%dT%H:%M:%fZ','now'), 'system:preview-upgrade' FROM grids_file_chunks WHERE NOT EXISTS (SELECT 1 FROM grids_files WHERE grids_files.sha256 = grids_file_chunks.sha256) GROUP BY sha256",
+      },
+    ]);
+    await store.transaction([
+      { sql: "INSERT INTO grids_meta (key, value) VALUES ('files', '3') ON CONFLICT (key) DO UPDATE SET value = '3'" },
+      { sql: "DELETE FROM grids_meta WHERE key = 'file_install'" },
+    ]);
+    return schema;
+  }
+  return undefined;
 }

@@ -36,6 +36,8 @@ suiteFor(
         const body = await response.json();
         expect(body.groups.map((group: { id: string }) => group.id)).toEqual(scope === "managed" ? [] : [team!.id]);
         expect(body.pagination.total).toBe(scope === "managed" ? 0 : 1);
+        // An administrator can edit a group without being one of its managers.
+        if (scope !== "managed") expect(body.groups[0].managed).toBe(false);
       }
       for (const relation of ["members", "managers"]) {
         const response = await routes.request(`/api/accounts/groups/${team!.id}/${relation}`, {
@@ -108,6 +110,12 @@ suiteFor(
       ctx.flags = { group: team!.id, yes: true };
       await accountsCli.run(ctx);
       expect(await sql`SELECT 1 FROM auth.group_groups_v2 WHERE parent_group_id=${personal!.id}::uuid`).toHaveLength(0);
+      await sql`INSERT INTO auth.group_manager_users_v2(group_id,user_id) VALUES(${team!.id}::uuid,${owner!.id}::uuid)`;
+      const managed = await routes.request("/api/accounts/groups?scope=all&search=export_personal", {
+        headers: { cookie: `session_token=${await createTestSession(owner!.id)}`, "x-forwarded-for": uniqueCallerAddress() },
+      });
+      expect(managed.status).toBe(200);
+      expect((await managed.json()).groups).toEqual([expect.objectContaining({ id: team!.id, managed: true })]);
     } finally {
       await sql`DELETE FROM auth.user_posix WHERE user_id=${owner!.id}::uuid`;
       await sql`DELETE FROM auth.groups WHERE id IN (${personal!.id}::uuid,${team!.id}::uuid)`;

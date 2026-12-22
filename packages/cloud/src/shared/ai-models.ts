@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { PrincipalSchema } from "../contracts/shared";
-import { AiModelPricingSchema } from "./ai-costs";
+import { AiModelPricingSchema, AiTokenPricingSchema } from "./ai-costs";
 import { AiExtraBodySchema, AiReasoningEffortSchema } from "./ai-request-options";
 
 export const AI_MODEL_CLASSES = ["fast", "balanced", "thorough", "maximum"] as const;
@@ -112,7 +112,7 @@ export const AiVariantInputSchema = z
     hint: z.string().default(""),
     reasoningEffort: AiReasoningEffortSchema.nullable().default(null),
     maxOutputTokens: z.number().int().positive().nullable().default(null),
-    pricing: AiModelPricingSchema.nullable().default(null),
+    pricing: AiTokenPricingSchema.nullable().default(null),
     extraBody: AiExtraBodySchema.nullable().default(null),
     showInPicker: z.boolean().default(true),
     position: z.number().int().default(0),

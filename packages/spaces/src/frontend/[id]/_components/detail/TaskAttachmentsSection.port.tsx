@@ -1,8 +1,8 @@
 import { chooseFiles, SAVE_FILES_ICON, type SaveFileSource, saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
 import { mutation } from "@k2b/stdlib/solid";
-import { fileKindLabel, formatFileViewSize, Lightbox, type LightboxItem } from "@k2b/ui";
-import { Button, confirm, FileDropTarget, type Tile, Tiles, useLocale, useToast } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, Show } from "solid-js";
+import { fileKindLabel, formatFileViewSize, lightboxRenderers } from "@k2b/ui";
+import { Button, confirm, FileDropTarget, Lightbox, type LightboxItem, List, Row, useLocale, useToast } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import {
   attachmentMediaType,
@@ -23,6 +23,8 @@ export default function TaskAttachmentsSection(props: {
   attachments: SpaceItemAttachment[];
   canWrite: boolean;
   onChanged: () => void;
+  /** Put the media action beside the other ways to attach something to this item. */
+  children?: (addMedia: JSX.Element) => JSX.Element;
 }) {
   const t = useSpaceMessages();
   const toast = useToast();
@@ -127,6 +129,7 @@ export default function TaskAttachmentsSection(props: {
    * would still shrink; bounded memory is worth that rare case.
    */
   const chooseAndUploadMedia = async () => {
+    const itemId = props.itemId;
     try {
       const chosen = await chooseFiles({
         accept: MEDIA_ACCEPT,
@@ -134,7 +137,7 @@ export default function TaskAttachmentsSection(props: {
         maxFiles: remaining(),
         maxTotalBytes: remaining() * MAX_TASK_ATTACHMENT_SIZE_BYTES,
       });
-      if (chosen.length > 0) await uploadMedia(chosen);
+      if (chosen.length > 0 && props.itemId === itemId && props.canWrite) await uploadMedia(chosen);
     } catch (error) {
       toast(error instanceof Error ? error.message : t.uploadMediaFilesFailed, { status: "bad" });
     }
@@ -159,6 +162,7 @@ export default function TaskAttachmentsSection(props: {
   });
   const deleteAttachment = async (attachment: SpaceItemAttachment) => {
     if (removal.loading()) return;
+    const itemId = props.itemId;
     if (
       await confirm({
         description: t.deleteAttachmentQuestion({ filename: attachment.filename }),
@@ -166,10 +170,10 @@ export default function TaskAttachmentsSection(props: {
         title: t.deleteAttachment,
       })
     )
-      await removal.mutate({ attachment, itemId: props.itemId });
+      if (itemId === props.itemId && props.canWrite) await removal.mutate({ attachment, itemId });
   };
 
-  /** Every shown attachment in the Lightbox, in the order of the tiles, with its deeds in the Lightbox's pill. */
+  /** Every shown attachment in the Lightbox, in the order of the rows, with its deeds in the Lightbox's pill. */
   const lightboxItems = createMemo<LightboxItem[]>(() =>
     media().map((attachment) => ({
       name: attachment.filename,
@@ -185,47 +189,51 @@ export default function TaskAttachmentsSection(props: {
     })),
   );
 
-  /** The file's type on a video's corner, such as `MP4`, as a PDF's tile says `PDF`. */
   const videoKind = (attachment: SpaceItemAttachment) => attachment.filename.match(/\.(\w{2,4})$/u)?.[1]?.toUpperCase();
-  const tiles = createMemo<Tile[]>(() =>
-    media().map((attachment, index) => ({
-      key: attachment.id,
-      icon: isVideo(attachment) ? "player-play" : "photo",
-      title: attachment.filename,
-      ...(isVideo(attachment) ? { video: contentUrl(attachment), kind: videoKind(attachment) } : { image: contentUrl(attachment) }),
-      onOpen: () => setLightboxIndex(index),
-    })),
+  const addMedia = (
+    <Show when={props.canWrite && remaining() > 0}>
+      <Button
+        variant="text"
+        icon="paperclip"
+        busy={uploading()}
+        label={uploading() ? t.addingMedia : t.addMedia}
+        onClick={() => void chooseAndUploadMedia()}
+      >
+        {uploading() ? t.addingMedia : t.imageOrVideo}
+      </Button>
+    </Show>
   );
-
   return (
-    // Ported from the approved mockup v6 (frame "task", spaces.css `.thumbs`): the section's head counts the media and
-    // holds the way to add one; the media stand as tiles, a video by its first frame, and open in the Lightbox.
-    <section class="it-sec" data-port="" aria-label={t.attachments}>
-      <h3 class="it-sh">
-        {t.attachments}
-        <Show when={media().length > 0}>
-          <em>{media().length}</em>
-        </Show>
-        <Show when={props.canWrite && attachments().length < MAX_TASK_ATTACHMENTS}>
-          <span class="it-sh-act">
-            <Button
-              variant="text"
-              icon="photo-plus"
-              failed={false}
-              action={() => {
-                if (!uploading()) void chooseAndUploadMedia();
-              }}
-            >
-              {uploading() ? t.addingMedia : t.addMedia}
-            </Button>
-          </span>
-        </Show>
-      </h3>
-      <Show when={media().length > 0}>
-        <div class="it-media">
-          <Tiles variant="media" flat items={tiles()} label={t.attachments} />
-        </div>
+    <>
+      <Show when={media().length}>
+        <List label={t.attachments}>
+          <For each={media()}>
+            {(attachment, index) => (
+              <Row
+                mark={
+                  isVideo(attachment)
+                    ? { icon: "player-play", video: contentUrl(attachment), kind: videoKind(attachment) }
+                    : { icon: "photo", image: contentUrl(attachment) }
+                }
+                lines={[attachment.filename, meta(attachment)]}
+                onOpen={() => setLightboxIndex(index())}
+                end={
+                  <Show when={props.canWrite}>
+                    <Button
+                      variant="ghost"
+                      icon="x"
+                      label={t.deleteAttachmentNamed({ filename: attachment.filename })}
+                      disabled={removal.loading()}
+                      onClick={() => void deleteAttachment(attachment)}
+                    />
+                  </Show>
+                }
+              />
+            )}
+          </For>
+        </List>
       </Show>
+      {props.children ? props.children(addMedia) : addMedia}
       <Show when={props.canWrite}>
         {/* Images and videos dropped anywhere on the open task attach to it. */}
         <FileDropTarget
@@ -237,12 +245,13 @@ export default function TaskAttachmentsSection(props: {
       </Show>
       <Show when={lightboxIndex() !== null && lightboxItems().length > 0}>
         <Lightbox
+          renderers={lightboxRenderers}
           items={lightboxItems()}
           index={lightboxIndex() ?? 0}
           onIndexChange={setLightboxIndex}
           onClose={() => setLightboxIndex(null)}
         />
       </Show>
-    </section>
+    </>
   );
 }

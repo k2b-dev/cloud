@@ -54,7 +54,6 @@ export default function ItemTemplatesFixture(props: Props) {
           hasOverride: false,
           isAdmin: true,
           canWrite: true,
-          accessVisible: false,
           query: "",
           icalBaseUrl: "https://cloud.example.test",
           eventCursor: null,

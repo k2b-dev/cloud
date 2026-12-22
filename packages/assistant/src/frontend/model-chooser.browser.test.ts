@@ -3,8 +3,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, settled } from "../../../ui/test/browser";
 import { startModelChooserHarness } from "./model-chooser.browser-fixture";
 
-// The chip has a fixed width, so a model, a note or a state never moves another control of the composer. This
-// measures the boxes the approved concept measured, in a real browser at its three widths.
+// The chip grows to the left. Its right edge and the controls beside it stay fixed.
 setDefaultTimeout(60_000);
 let browser: Browser;
 let harness: Awaited<ReturnType<typeof startModelChooserHarness>>;
@@ -51,9 +50,10 @@ const boxes = (page: Page) =>
       return [box.x, box.y, box.width, box.height];
     };
     const composer = document.querySelector(".k2b-chat-composer");
+    const { right, y, height } = document.querySelector(".ai-model-chip")!.getBoundingClientRect();
     return {
       composer: composer ? rect(composer) : null,
-      chip: rect(document.querySelector(".ai-model-chip")!),
+      chip: { right, y, height },
       controls: [...(composer?.querySelectorAll("button, textarea") ?? [])]
         .filter((element) => !element.closest(".ai-model-chip"))
         .map(rect),
@@ -66,13 +66,27 @@ describe("model chooser in the composer", () => {
       const reference = await open(width, "");
       const expected = await boxes(reference);
       await reference.close();
-      expect(expected.chip[2]).toBe(148);
       for (const query of cases.slice(1)) {
         const page = await open(width, query);
         expect({ query, ...(await boxes(page)) }).toEqual({ query, ...expected });
         await page.close();
       }
     });
+
+  test("without dictation the chip ends in the same place beside Send, even with a long name", async () => {
+    const fast = await open(320, "?choice=fast&noMic");
+    const long = await open(320, "?choice=long&noMic");
+    try {
+      expect(await long.locator('[data-test="mic"]').count()).toBe(0);
+      expect(await boxes(long)).toEqual(await boxes(fast));
+      const chip = long.locator(".ai-model-chip");
+      expect(await chip.getAttribute("aria-label")).toContain("Ein künstlich langer Stufenname mit vielen Zeichen");
+      expect(await chip.evaluate((element) => element.getBoundingClientRect().width)).toBeLessThanOrEqual(148);
+    } finally {
+      await fast.close();
+      await long.close();
+    }
+  });
 
   for (const layout of ["empty", "conversation"])
     test(`a used-up budget, the switch and a new class keep every control in place (${layout})`, async () => {
@@ -207,11 +221,13 @@ describe("model chooser in the composer", () => {
       const rect = (selector: string) => {
         const element = document.querySelector(selector);
         if (!element) return null;
-        const { x, y, width, height } = element.getBoundingClientRect();
-        return { x, y, width, height };
+        const { x, y, width, height, right } = element.getBoundingClientRect();
+        return { x, y, width, height, right };
       };
       return {
         chip: rect(".ai-model-chip"),
+        surface: rect(".ai-model-chip > span"),
+        arrow: rect(".ai-model-chip .ti-chevron-down"),
         level: rect(".ai-model-chip .ai-model-chip__level"),
         thumb: rect(".ai-model-chip .k2b-choice-slider__thumb"),
         lead: rect(".ai-model-chip > span > :first-child"),
@@ -219,7 +235,7 @@ describe("model chooser in the composer", () => {
     });
 
   for (const width of [1440, 390])
-    test(`the trigger keeps its box at every level and its indicator starts at the same x (${width} px)`, async () => {
+    test(`the label sets the trigger width while its arrow stays put (${width} px)`, async () => {
       const seen = [];
       for (const choice of ["fast", "balanced", "thorough", "maximum"]) {
         const page = await open(width, `?choice=${choice}`);
@@ -228,24 +244,27 @@ describe("model chooser in the composer", () => {
         await page.close();
       }
       const [first] = seen;
-      expect(first!.chip!.width).toBe(148);
+      expect(first!.chip!.width).toBeLessThan(seen[1]!.chip!.width);
       for (const entry of seen) {
-        expect(entry.chip).toEqual(first!.chip);
-        expect(entry.level).toEqual(first!.level);
+        expect(entry.surface).toEqual(entry.chip);
+        expect(entry.chip!.right).toBe(first!.chip!.right);
+        expect(entry.arrow).toEqual(first!.arrow);
+        expect(entry.chip!.right - entry.arrow!.right).toBe(6);
+        expect(entry.level!.width).toBe(first!.level!.width);
         // The indicator stands flush left in the trigger, before the level's name.
         expect(entry.level!.x - entry.chip!.x).toBe(6);
       }
       // The thumb moves right with the level, inside the same indicator.
-      const thumbs = seen.map((entry) => entry.thumb!.x);
+      const thumbs = seen.map((entry) => entry.thumb!.x - entry.level!.x);
       expect([...thumbs].sort((left, right) => left - right)).toEqual(thumbs);
       expect(new Set(thumbs).size).toBe(4);
 
-      // A model without a level shows its icon and name in the same place.
+      // A model without a level shows its icon and name with the same inset.
       const own = await open(width, "?choice=gemini-flash");
       const ownBox = await trigger(own);
-      expect(ownBox.chip).toEqual(first!.chip);
+      expect(ownBox.chip!.right).toBe(first!.chip!.right);
       expect(ownBox.level).toBeNull();
-      expect(ownBox.lead!.x).toBe(first!.level!.x);
+      expect(ownBox.lead!.x - ownBox.chip!.x).toBe(6);
       expect(await own.locator(".ai-model-chip").textContent()).toContain("Gemini Flash");
       await own.close();
     });
@@ -268,8 +287,8 @@ describe("model chooser in the composer", () => {
     await page.waitForFunction(() => document.activeElement?.getAttribute("role") === "slider");
     expect(await chip.textContent()).toContain("Ausgewogen");
     const after = await trigger(page);
-    expect(after.chip).toEqual(reference.chip);
-    expect(after.level!.x).toBe(reference.lead!.x);
+    expect(after.chip!.right).toBe(reference.chip!.right);
+    expect(after.arrow).toEqual(reference.arrow);
     await page.keyboard.press("Escape");
     expect(await chip.evaluate((element) => element === document.activeElement)).toBe(true);
     await page.close();

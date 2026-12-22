@@ -1,5 +1,5 @@
 import { query } from "@k2b/stdlib/solid";
-import { Button, Dropdown, IconButton, type ToastHandle, toast, useLocale } from "@k2b/ui";
+import { Button, Dropdown, IconButton, toast, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, Index, onCleanup, Show } from "solid-js";
 import { type AssistantLiveInvalidation, type createAssistantLiveHub, matchesAssistantInvalidation } from "./assistant-live";
 import { audioMessages } from "./audio-messages";
@@ -46,8 +46,6 @@ export const createAssistantDictation = (props: {
   generation: (key: string) => number;
   live: ReturnType<typeof createAssistantLiveHub>;
   apply: (key: string, target: string, id: string) => Promise<boolean>;
-  /** Shows failures only through `problem` and the control, without a toast; for a surface with a line of its own. */
-  quiet?: boolean;
 }) => {
   const locale = useLocale();
   const t = () => audioMessages.resolve([locale()]).t;
@@ -59,15 +57,10 @@ export const createAssistantDictation = (props: {
   const [own, setOwn] = createSignal<Operation>();
   const [failure, setFailure] = createSignal<Failure>();
   const [retrying, setRetrying] = createSignal(false);
-  let notice: ToastHandle | undefined;
   let recording: Awaited<ReturnType<typeof startAudioRecording>> | undefined;
   let disposed = false;
   const target = () => own()?.target ?? props.target();
-  const clearFailure = () => {
-    notice?.dismiss();
-    notice = undefined;
-    setFailure(undefined);
-  };
+  const clearFailure = () => setFailure(undefined);
   const retry = async () => {
     const current = failure();
     if (!current || retrying() || disposed) return;
@@ -83,9 +76,7 @@ export const createAssistantDictation = (props: {
   };
   const fail = (key: string, message: string, retryAction: () => Promise<void>, discardAction?: () => Promise<void>) => {
     if (disposed || failure()?.key === key) return;
-    clearFailure();
     setFailure({ key, message, retry: retryAction, discard: discardAction });
-    if (!props.quiet) notice = toast.error(message, { duration: 0, action: { label: t().retry, onClick: () => void retry() } });
   };
   const list = query.create<string | null, { target: string | null; items: Dictation[] }, AssistantLiveInvalidation>({
     source: target,
@@ -363,22 +354,15 @@ export const createAssistantDictation = (props: {
                   : !props.configured()
                     ? t().microphoneUnavailable
                     : t().dictate;
-  const beforeUnload = (event: BeforeUnloadEvent) => {
-    if (recording || own()?.blob || own()?.canceled) {
-      event.preventDefault();
-      event.returnValue = "";
-    }
-  };
-  if (typeof window !== "undefined") window.addEventListener("beforeunload", beforeUnload);
   onCleanup(() => {
     disposed = true;
     recording?.discard();
     own()?.upload?.abort();
-    notice?.dismiss();
     unregister();
-    if (typeof window !== "undefined") window.removeEventListener("beforeunload", beforeUnload);
   });
   return {
+    /** A failed transfer is idle. Its recording or unconfirmed discard still belongs to this page. */
+    hasLocalAudio: () => phase() === "recording" || phase() === "finalizing" || Boolean(own()?.blob || own()?.canceled),
     busy,
     /** A recording result waits to be inserted or discarded. */
     pendingResult: () => Boolean(pending()),

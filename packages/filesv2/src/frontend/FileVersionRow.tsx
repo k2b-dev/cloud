@@ -1,5 +1,6 @@
 import { mutation } from "@k2b/stdlib/solid";
-import { Button, Dropdown, formatFileViewSize, prompts, Tag, toast, useLocale } from "@k2b/ui";
+import { formatFileViewSize, prompts, toast, useLocale } from "@k2b/ui";
+import { Button, Digest, Dot, Inline, SplitButton, Text } from "@k2b/ui/v2";
 import { createMemo, createSignal, createUniqueId, onMount, Show } from "solid-js";
 import { apiClient } from "../api/client";
 import type { FileEntry, FileVersion } from "../contracts";
@@ -9,7 +10,7 @@ import { apiFailure, checkedLease, FilesApiError } from "./file-preview";
 import { actorOf, actorParts, formatWhen, type HistoryEnvironment, type HistoryRowModel, metaParts, plain } from "./history-actions";
 import { restoreVersion } from "./history-api";
 import { useHistoryMessages } from "./history-messages";
-import { MetaLine } from "./history-rows";
+import { MetaLine } from "./history-text";
 import { useFilesMessages } from "./messages";
 
 export type VersionFile = {
@@ -58,13 +59,13 @@ export default function FileVersionRow(props: {
   const saved = () => props.line.saved;
   const date = () => saved()?.created ?? props.line.change?.lead.time ?? props.file.entry.modified;
   const [confirming, setConfirming] = createSignal(false);
-  let toggle!: HTMLButtonElement;
-  let cancel: HTMLButtonElement | undefined;
-  let restore: HTMLButtonElement | undefined;
+  let toggle: HTMLButtonElement | undefined;
+  let actions: HTMLDivElement | undefined;
   onMount(() => {
-    if (!saved()) props.file.onCurrent(toggle);
+    if (!saved() && toggle) props.file.onCurrent(toggle);
   });
-  const by = createMemo(() => {
+  const author = createMemo(() => (props.line.change ? actorOf(props.line.change.lead, h(), props.env) : undefined));
+  const action = createMemo(() => {
     const row = props.line.change;
     if (!row) return null;
     const change = row.lead;
@@ -74,8 +75,7 @@ export default function FileVersionRow(props: {
       "file.edit": h().runEdited,
       "version.restore": props.line.restoredFrom ? h().restoredFrom.replace("{n}", String(props.line.restoredFrom)) : h().runRestored,
     };
-    const action = actions[change.action] ?? h().versionUpdated;
-    return [plain(actorParts(actorOf(change, h(), props.env), h())), action].join(" · ");
+    return actions[change.action] ?? h().versionUpdated;
   });
   const facts = createMemo(() => {
     const row = props.line.change;
@@ -152,6 +152,8 @@ export default function FileVersionRow(props: {
   const write = () => props.file.versions.write();
   const copy = () => props.file.canCreate ?? props.file.entry.actions?.move !== false;
   const target = () => ({ baseId: props.file.baseId, path: props.file.entry.path, id: saved()!.id });
+  const sameTarget = (selection: ReturnType<typeof target>) =>
+    selection.baseId === props.file.baseId && selection.path === props.file.entry.path && selection.id === saved()?.id;
   const comment = async () => {
     const selection = target();
     const values = await prompts.form({
@@ -160,7 +162,8 @@ export default function FileVersionRow(props: {
         comment: { type: "text", label: t().versionComment, default: saved()?.comment ?? "", maxLength: 2000, multiline: true, lines: 3 },
       },
     });
-    if (values && !disabled() && write()) void command.mutate({ ...selection, kind: "comment", comment: String(values.comment ?? "") });
+    if (values && sameTarget(selection) && !disabled() && write())
+      void command.mutate({ ...selection, kind: "comment", comment: String(values.comment ?? "") });
   };
   const restoreAs = async () => {
     const selection = target();
@@ -172,122 +175,169 @@ export default function FileVersionRow(props: {
       title: t().restoreVersionAs,
       fields: { name: { type: "text", label: t().restoreAsName, default: suggested, required: true, maxLength: 255 } },
     });
-    if (values && !disabled() && copy()) void command.mutate({ ...selection, kind: "copy", name: String(values.name) });
+    if (values && sameTarget(selection) && !disabled() && copy())
+      void command.mutate({ ...selection, kind: "copy", name: String(values.name) });
   };
   const confirm = (value: boolean) => {
     setConfirming(value);
-    queueMicrotask(() => (value ? cancel : restore)?.focus());
+    queueMicrotask(() => {
+      const buttons = actions?.querySelectorAll<HTMLButtonElement>("button");
+      if (buttons) (value ? buttons[buttons.length - 1] : buttons[1])?.focus();
+    });
   };
   const restoreHere = () => {
     const revision = props.file.entry.revision;
     if (revision && write() && !disabled()) void command.mutate({ ...target(), kind: "restore", revision });
   };
+  const restore = () => write() && !!props.file.entry.revision;
+  const restoreCopy = () => ({ label: t().restoreVersionAs, icon: "file-plus", disabled: disabled(), onClick: () => void restoreAs() });
+  const restoreAction = () => ({ label: t().restore, icon: "restore", disabled: disabled(), onClick: () => confirm(true) });
   return (
-    <article class="filesv2-version">
-      <Button
-        ref={toggle}
-        class="filesv2-version__toggle"
-        variant="ghost"
-        align="start"
-        wrap
-        aria-expanded={props.open}
-        aria-controls={id}
-        aria-current={!saved() ? "true" : undefined}
-        onClick={() => {
+    <Digest.Event
+      timeline
+      entry={{
+        id: props.line.key,
+        person: author()?.kind === "person" ? { name: author()!.label } : undefined,
+        actor: author() ? plain(actorParts(author()!, h())) : undefined,
+        current: !saved(),
+        toggleRef: (button) => {
+          toggle = button;
+        },
+        get open() {
+          return props.open;
+        },
+        onOpenChange: () => {
           setConfirming(false);
           props.onToggle();
-        }}
-      >
-        <span>
-          <span class="filesv2-version__name">{label()}</span>
-          <Show when={!saved()}>
-            {" "}
-            <Tag size="sm">{h().versionCurrent}</Tag>
-          </Show>
-          <Show when={by()}>{(text) => <span class="filesv2-version__by">{text()}</span>}</Show>
-        </span>
-        <time datetime={date()}>{formatWhen(date(), locale(), h(), props.env)}</time>
-        <i class={props.open ? "ti ti-chevron-up" : "ti ti-chevron-down"} aria-hidden="true" />
-      </Button>
-      <Show when={facts().some((part) => part.kind !== "via") || (props.open && facts().length)}>
-        <MetaLine parts={facts()} />
-      </Show>
-      <div id={id} hidden={!props.open}>
-        <Show when={props.open}>
-          <div class="filesv2-version__details">
-            <p>
-              {props.file.entry.name} · {formatFileViewSize(saved()?.size ?? props.file.entry.size, locale())}
-            </p>
-            {/* Filegate records the comment editor, not the content author. */}
-            <Show when={saved()?.comment}>{(text) => <p>{[text(), saved()?.author].filter(Boolean).join(" · ")}</p>}</Show>
-            <Show
-              when={confirming() && write() && props.file.entry.revision}
-              fallback={
-                <div class="filesv2-version__actions">
-                  <Button
-                    size="xs"
-                    variant="secondary"
-                    disabled={disabled()}
-                    onClick={() =>
-                      saved()
-                        ? void command.mutate({ ...target(), kind: "download", name: props.file.entry.name })
-                        : props.file.onDownload()
-                    }
-                  >
-                    {f().download}
-                  </Button>
-                  <Show when={saved()}>
-                    <Show when={write() && props.file.entry.revision}>
-                      <Button ref={restore} size="xs" variant="secondary" disabled={disabled()} onClick={() => confirm(true)}>
-                        {t().restore}
-                      </Button>
-                    </Show>
-                    <Show when={write() || copy()}>
-                      <Dropdown.Root
-                        items={[
-                          ...(write() ? [{ label: t().commentVersion, icon: "ti ti-message", action: () => void comment() }] : []),
-                          ...(copy() ? [{ label: t().restoreVersionAs, icon: "ti ti-file-plus", action: () => void restoreAs() }] : []),
-                        ]}
-                      >
-                        <Dropdown.Trigger size="xs" iconOnly variant="ghost" disabled={disabled()} label={t().moreActions}>
-                          <i class="ti ti-dots" aria-hidden="true" />
-                        </Dropdown.Trigger>
-                      </Dropdown.Root>
-                    </Show>
-                  </Show>
-                </div>
-              }
-            >
-              <p id={id + "-question"}>{t().confirmRestore(label())}</p>
-              <div class="filesv2-version__actions">
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  aria-describedby={id + "-question"}
-                  disabled={disabled()}
-                  loading={command.loading()}
-                  onClick={restoreHere}
-                >
-                  {t().restore}
-                </Button>
-                <Button ref={cancel} size="xs" variant="text" disabled={command.loading()} onClick={() => confirm(false)}>
-                  {t().cancel}
-                </Button>
-              </div>
+        },
+        at: date(),
+        time: formatWhen(date(), locale(), h(), props.env),
+        text: (
+          <>
+            <Text weight="strong">{label()}</Text>
+            <Show when={!saved()}>
+              {" "}
+              <Text type="meta" tone="ok">
+                <Dot status="ok" /> {h().versionCurrent}
+              </Text>
             </Show>
+          </>
+        ),
+        get description() {
+          const error = command.error();
+          return error ? (
+            <span role="alert">
+              <Text type="meta" tone="bad">
+                {error.message}
+              </Text>
+            </span>
+          ) : undefined;
+        },
+        detail: () => (
+          <div>
+            <Show when={action()}>
+              {(text) => (
+                <div>
+                  <Text type="meta" muted>
+                    {text()}
+                  </Text>
+                </div>
+              )}
+            </Show>
+            <div>
+              <Text type="meta" muted>
+                {props.file.entry.name} · {formatFileViewSize(saved()?.size ?? props.file.entry.size, locale())}
+              </Text>
+            </div>
+            <Show when={facts().length}>
+              <MetaLine parts={facts()} />
+            </Show>
+            {/* Filegate records the comment editor, not the content author. */}
+            <Show when={saved()?.comment}>
+              {(text) => (
+                <div>
+                  <Text type="meta" muted>
+                    {[text(), saved()?.author].filter(Boolean).join(" · ")}
+                  </Text>
+                </div>
+              )}
+            </Show>
+            <Show when={confirming() && restore()}>
+              <p id={id}>{t().confirmRestore(label())}</p>
+            </Show>
+            <div
+              ref={actions}
+              role="group"
+              aria-labelledby={confirming() && restore() ? id : undefined}
+              aria-label={confirming() && restore() ? undefined : label()}
+            >
+              <Inline wrap>
+                <Show
+                  when={confirming() && restore()}
+                  fallback={
+                    <>
+                      <Button
+                        variant="secondary"
+                        icon="download"
+                        disabled={disabled()}
+                        onClick={() =>
+                          saved()
+                            ? void command.mutate({ ...target(), kind: "download", name: props.file.entry.name })
+                            : props.file.onDownload()
+                        }
+                      >
+                        {f().download}
+                      </Button>
+                      <Show when={saved()}>
+                        <Show
+                          when={restore()}
+                          fallback={
+                            <Show when={copy()}>
+                              <Button variant="secondary" icon="file-plus" disabled={disabled()} onClick={() => void restoreAs()}>
+                                {t().restoreVersionAs}
+                              </Button>
+                            </Show>
+                          }
+                        >
+                          <Show
+                            when={copy()}
+                            fallback={
+                              <Button variant="secondary" icon="restore" disabled={disabled()} onClick={() => confirm(true)}>
+                                {t().restore}
+                              </Button>
+                            }
+                          >
+                            <SplitButton action={restoreAction()} label={t().moreActions} items={[restoreCopy()]} />
+                          </Show>
+                        </Show>
+                        <Show when={write()}>
+                          <Button
+                            variant="ghost"
+                            icon="message"
+                            label={t().commentVersion}
+                            disabled={disabled()}
+                            onClick={() => void comment()}
+                          />
+                        </Show>
+                      </Show>
+                    </>
+                  }
+                >
+                  <Button variant="secondary" disabled={disabled()} busy={command.loading()} onClick={restoreHere}>
+                    {t().restore}
+                  </Button>
+                  <Button variant="text" disabled={command.loading()} onClick={() => confirm(false)}>
+                    {t().cancel}
+                  </Button>
+                </Show>
+              </Inline>
+            </div>
             <Show when={saved() && !props.file.entry.revision && copy()}>
               <p>{t().restoreNeedsRevision}</p>
             </Show>
           </div>
-        </Show>
-      </div>
-      <Show when={command.error()}>
-        {(error) => (
-          <p role="alert" class="filesv2-history-row__error">
-            {error().message}
-          </p>
-        )}
-      </Show>
-    </article>
+        ),
+      }}
+    />
   );
 }

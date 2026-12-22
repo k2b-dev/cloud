@@ -52,6 +52,7 @@ export const app = defineApp({
   // of both and reads as an instrument panel rather than an alarm.
   appearance: { accent: "#57534e", background: { from: "#78716c", to: "#57534e", angle: 135 } },
   basePath: "/admin/observability",
+  pageSwap: ["/admin/observability"],
   baseUrl: `http://app-gateway-ops:${port}`,
   adminHref: "/admin/observability",
   adminNav: [

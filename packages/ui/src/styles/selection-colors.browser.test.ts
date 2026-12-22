@@ -13,10 +13,9 @@ const entry = resolve(import.meta.dir, "selection-colors.fixture.ts");
 const fixture = `
 import { createSignal } from "solid-js";
 import { createComponent, render } from "solid-js/web";
-import { AppWorkspace, Button, Checkbox, createCollectionSelection, DataTable, FileGrid, FilterChip, FilterToggle, SegmentedControl, SettingsModal, Switch, Tabs, ViewTabs } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
+import { AppWorkspace, Button, Checkbox, createCollectionSelection, DataTable, FileGrid, FilterChip, FilterToggle, SegmentedControl, Switch, Tabs, ViewTabs } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
 render(() => {
   const [active, setActive] = createSignal(false);
-  const [category, setCategory] = createSignal("other");
   const rows = [{ id: "one", name: "Project notes" }, { id: "two", name: "Report" }];
   const selection = createCollectionSelection({ ids: () => rows.map(row => row.id) });
   const toggle = document.createElement("button");
@@ -25,7 +24,6 @@ render(() => {
   toggle.addEventListener("click", () => {
     const next = !active();
     setActive(next);
-    setCategory(next ? "preferences" : "other");
     selection.replace(next ? ["one"] : []);
   });
   return [
@@ -60,13 +58,6 @@ render(() => {
     createComponent(FileGrid<(typeof rows)[number]>, {
       rows, getRowId: row => row.id, selection, label: "Files",
       renderPreview: () => "File", renderLabel: row => row.name, onOpen: () => {},
-    }),
-    createComponent(SettingsModal, {
-      title: "Settings", get activeTab() { return category(); }, onTabChange: setCategory,
-      get children() { return [
-        createComponent(SettingsModal.Tab, { id: "preferences", title: "Preferences", children: "Preferences panel" }),
-        createComponent(SettingsModal.Tab, { id: "other", title: "Other", children: "Other panel" }),
-      ]; },
     }),
   ];
 }, document.getElementById("app")!);
@@ -218,13 +209,13 @@ describe("selection colors in the browser", () => {
             await page.setContent(`<!doctype html><html lang="en"><head><style>${css}</style><style>${fonts}</style>
             <style>*,*::before,*::after{transition:none!important;animation:none!important}
             #app > .selection-workspace{height:200px;flex:none}
-            #app{display:flex;flex-direction:column;gap:12px;padding:12px}#app > .k2b-settings{height:280px;flex:none}
+            #app{display:flex;flex-direction:column;gap:12px;padding:12px}
             .k2b-app-workspace__sidebar{--k2b-workspace-sidebar-width:240px}</style></head>
             <body class="k2b-ui" data-theme="${theme}" style="margin:0">
             ${colors ? `<div id="scope" style="${hooks}">` : ""}<div id="app"></div>${colors ? "</div>" : ""}</body></html>`);
             await page.evaluate(() => Promise.all([400, 500, 600].map((weight) => document.fonts.load(`${weight} 14px 'Onest'`))));
             await page.addScriptTag({ content: script });
-            await page.locator(".k2b-settings__tabs button").first().waitFor();
+            await page.locator(".k2b-data-table__row").first().waitFor();
             await page.mouse.move(1400, 1100);
             const targets = [
               {
@@ -242,7 +233,6 @@ describe("selection colors in the browser", () => {
                 kind: "nav",
                 secondary: [".k2b-app-workspace__sidebar-item-description", ".k2b-app-workspace__sidebar-item-meta"],
               },
-              { element: page.getByRole("tab", { name: "Preferences", exact: true }), kind: "nav" },
               { element: page.locator(".k2b-data-table__row").first(), kind: "table", text: "td" },
               { element: page.locator(".k2b-file-grid__item").first(), kind: "row", text: ".k2b-file-grid__name" },
             ] as const;
@@ -315,7 +305,7 @@ describe("selection colors in the browser", () => {
             await page.setContent(`<!doctype html><html lang="en"><head><style>${css}</style><style>${fonts}</style>
               <style>*,*::before,*::after{transition:none!important;animation:none!important}
               #app > .selection-workspace{height:200px;flex:none}
-              #app{display:flex;flex-direction:column;gap:12px;padding:12px}#app > .k2b-settings{height:280px;flex:none}
+              #app{display:flex;flex-direction:column;gap:12px;padding:12px}
               .k2b-app-workspace__sidebar{--k2b-workspace-sidebar-width:240px}</style></head>
               <body class="k2b-ui" data-theme="${theme}" style="margin:0">
               <div id="scope" style="${hooks}"><div id="app"></div></div></body></html>`);

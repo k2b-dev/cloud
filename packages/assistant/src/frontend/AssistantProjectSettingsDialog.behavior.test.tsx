@@ -43,7 +43,8 @@ test("Project settings count unsaved changes in the page's language and discard 
   try {
     const dialog = openAssistantProjectSettingsDialog(project, createAssistantLiveHub());
     await tick();
-    expect(status()).toBe("Schließen");
+    expect(status()).toBe("");
+    expect(button("Schließen")).toBeDefined();
 
     const name = dom.document.querySelector<HTMLInputElement>('input[maxlength="120"]')!;
     name.value = "Vertrieb Nord";
@@ -54,7 +55,8 @@ test("Project settings count unsaved changes in the page's language and discard 
     button("Verwerfen").click();
     await tick();
     expect(name.value).toBe("Vertrieb");
-    expect(status()).toBe("Schließen");
+    expect(status()).toBe("");
+    expect(button("Schließen")).toBeDefined();
 
     button("Schließen").click();
     await dialog;

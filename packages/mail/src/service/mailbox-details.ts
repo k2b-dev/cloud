@@ -3,6 +3,7 @@ import type { AccessEntry } from "@k2b/cloud/contracts";
 import { getEffectiveGroupIds } from "@k2b/cloud/server";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { loadMailboxAccessEntries, requireMailboxPermission } from "./access";
+import { linkSourceAlive } from "./attachment-links";
 import { type MailRequestContext, userBackedActor } from "./auth";
 
 /** The connected provider account as every reader may see it: no login name, credentials, or provider errors. */
@@ -22,6 +23,8 @@ export type MailboxDetails = {
   /** A mailbox has at most one connection that is not revoked. */
   account: MailboxDetailsAccount | null;
   lastSyncAt: string | null;
+  /** Only administrators can list or count public attachment links. */
+  activeLinks?: number;
 };
 
 const toIso = (value: Date | string | null): string | null =>
@@ -58,10 +61,15 @@ export const getMailboxDetails = async (context: MailRequestContext, mailboxId: 
       FROM mail.provider_connections pc
       WHERE pc.owner_mailbox_id = ${mailboxId}::uuid AND pc.status <> 'revoked'
     `,
-    sql<{ last_sync_at: Date | string | null }[]>`
-      SELECT last_sync_at
-      FROM mail.remote_resources
-      WHERE mailbox_id = ${mailboxId}::uuid
+    sql<{ last_sync_at: Date | string | null; active_links: number | null }[]>`
+      SELECT (SELECT last_sync_at FROM mail.remote_resources WHERE mailbox_id = ${mailboxId}::uuid LIMIT 1) AS last_sync_at,
+        CASE WHEN ${permission === "admin"} THEN (
+          SELECT count(*)::int FROM mail.attachment_links link
+          WHERE mailbox_id = ${mailboxId}::uuid AND revoked_at IS NULL
+            AND (expires_at IS NULL OR expires_at > now())
+            AND (max_downloads IS NULL OR download_count < max_downloads)
+            AND ${linkSourceAlive()}
+        ) END AS active_links
     `,
   ]);
   const visible = await visibleAccess(context, access);
@@ -71,5 +79,6 @@ export const getMailboxDetails = async (context: MailRequestContext, mailboxId: 
     hiddenAccessCount: access.length - visible.length,
     account: account ? { email: account.email, server: account.imap_host } : null,
     lastSyncAt: toIso(sync?.last_sync_at ?? null),
+    ...(sync?.active_links != null ? { activeLinks: sync.active_links } : {}),
   });
 };

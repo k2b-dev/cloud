@@ -152,6 +152,7 @@ import {
   createMailProtectedIdentityInputSchema,
   createMailSecurityPolicyInputSchema,
   mailSecurityListQuerySchema,
+  mailSecurityPageQuerySchema,
   resolveMailSecurityReportInputSchema,
   updateMailSecurityPolicyInputSchema,
   updateMailSecuritySettingsInputSchema,
@@ -206,8 +207,6 @@ import {
 import { resolveByteRange } from "../service/byte-range";
 import { startMailboxCodeAttention } from "../service/code-attention";
 import { requestContactDirectory } from "../service/contact-directory";
-import { conversationSummaryStateSchema } from "../service/conversation-summary-contract";
-import { generateConversationSummary, generateConversationSummarySchema } from "../service/conversation-summary-jobs";
 import { acceptDraftDocumentUpdate } from "../service/draft-documents";
 import { applyDraftTableAction } from "../service/draft-table-actions";
 import { localizeMailError } from "../service/error-messages";
@@ -217,6 +216,7 @@ import { mailLiveChannels } from "../service/live-channels";
 import type { AttachmentDownload } from "../service/messages";
 import { discoverMailConfigurations } from "../service/onboarding-discovery";
 import { loadReceivedPerDay } from "../service/received-per-day";
+import { inspectMailObjects, manageMailObjects, objectOperation } from "../service/storage-admin";
 import { CountRefreshBusy, FIRST_RENDER_COUNT_WAIT_MS } from "../service/view-count-cache";
 import {
   loadMailboxConversationDetail,
@@ -233,6 +233,8 @@ import contactDirectoryRoutes from "./contact-directory";
 import { requireDraftDocumentAccount } from "./draft-document-identity";
 import { respondDraftDocumentRead } from "./draft-document-read";
 import { upgradeMailDraftDocumentSocket } from "./draft-document-socket";
+import mailboxLifecycleRoutes from "./mailbox-lifecycle";
+import mailboxPreferenceRoutes from "./mailbox-preferences";
 import {
   internalDraftSeedInput,
   internalInput,
@@ -242,6 +244,7 @@ import {
   type MailApiContext,
   mailboxParamSchema,
   projectDraftSeed,
+  projectPublicRelations,
   projectResourcePaths,
   projectRootRelation,
   requestContext,
@@ -831,7 +834,8 @@ export const aggregateResourcePaths = (data: unknown) => {
 
 const respondAggregate = async <T>(c: Context<MailApiContext>, result: Result<T> | Promise<Result<T>>) => {
   const resolved = await result;
-  return respondPublic(c, resolved.ok ? await projectResourcePaths(resolved, aggregateResourcePaths(resolved.data)) : resolved);
+  if (!resolved.ok) return respondPublic(c, resolved);
+  return respond(c, ok(await projectPublicRelations(resolved.data, aggregateResourcePaths(resolved.data))));
 };
 
 const readBoundedBody = async (body: ReadableStream<Uint8Array> | null, maxBytes: number): Promise<Result<Uint8Array>> => {
@@ -881,7 +885,7 @@ const attachmentDownloadResponse = async (
   }
   const inline = query.inline === true;
   if (inline) {
-    const prefix = await messages.readAttachmentPrefix(blobId);
+    const prefix = await messages.readAttachmentPrefix(blobId, 16, c.req.raw.signal);
     if (!attachmentPreviewSignatureMatches(responseType, prefix)) {
       return respondPublic(c, fail(err.badInput("The attachment content does not match its declared preview type")));
     }
@@ -918,6 +922,9 @@ const attachmentDownloadResponse = async (
       blobId,
       chunkSize,
       chunkCount,
+      total,
+      object: result.data.object,
+      signal: c.req.raw.signal,
       start: selectedRange.start,
       endExclusive: selectedRange.endExclusive,
       assertCurrentAccess: assertCurrentAccess ? (last) => assertCurrentAccess(blobId, last) : undefined,
@@ -1002,12 +1009,13 @@ export const attachmentThumbnailResponse = async (
   const reading = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(THUMBNAIL_READ_DEADLINE_MS)]);
   let source: ReadableStream<Uint8Array> | undefined;
   try {
-    const prefix = await untilAborted(messages.readAttachmentPrefix(attachment.blobId), reading);
+    const prefix = await untilAborted(messages.readAttachmentPrefix(attachment.blobId, 16, reading), reading);
     if (!attachmentPreviewSignatureMatches(attachment.contentType, prefix)) {
       return respondPublic(c, fail(err.badInput("The attachment content does not match its declared preview type")));
     }
     source = messages.createAttachmentStream({
       ...attachment,
+      signal: reading,
       start: 0,
       endExclusive: attachment.total,
       assertCurrentAccess: async (last) => {
@@ -1078,8 +1086,6 @@ const conversationPresencePath = "/mailboxes/:mailboxId/conversations/:conversat
 const mailOperationsApi = new Hono<MailApiContext>()
   .use("/mailboxes/:mailboxId/drafts/:draftId/document", requireDraftDocumentAccount)
   .use("/mailboxes/:mailboxId/drafts/:draftId/document/*", requireDraftDocumentAccount)
-  .use("/mailboxes/:mailboxId", resolveMailboxParam)
-  .use("/mailboxes/:mailboxId/*", resolveMailboxParam)
   .use("/mailboxes/:mailboxId/folders/:folderId", resolveFolderParam)
   .use("/mailboxes/:mailboxId/folders/:folderId/*", resolveFolderParam)
   .use("/mailboxes/:mailboxId/conversations/:conversationId", resolveConversationParam)
@@ -2305,32 +2311,6 @@ const mailOperationsApi = new Hono<MailApiContext>()
         ...internalParams(c, c.req.valid("param") as { mailboxId: string; conversationId: string }),
       }),
     ),
-  )
-  .post(
-    "/mailboxes/:mailboxId/conversations/:conversationId/summary/generate",
-    describeRoute({
-      operationId: "mailGenerateConversationSummary",
-      tags: ["Conversations"],
-      summary: "Request an AI summary using the person's Assistant allowance",
-      ...requiresAuth,
-      responses: {
-        202: jsonResponse(conversationSummaryStateSchema, "Current summary state; writing or already in flight"),
-        400: jsonResponse(ErrorResponseSchema, "AI summaries unavailable or invalid request"),
-        403: jsonResponse(ErrorResponseSchema, "Write permission or personal AI allowance missing"),
-        404: jsonResponse(ErrorResponseSchema, "Conversation not readable"),
-        409: jsonResponse(ErrorResponseSchema, "Summary revision changed"),
-      },
-    }),
-    v("param", mailboxAndIdParamSchema("conversationId")),
-    v("json", generateConversationSummarySchema),
-    async (c) => {
-      const result = await generateConversationSummary({
-        context: requestContext(c),
-        ...internalParams(c, c.req.valid("param") as { mailboxId: string; conversationId: string }),
-        input: c.req.valid("json"),
-      });
-      return result.ok ? respond(c, ok(result.data.summaryState), 202) : respondPublic(c, result);
-    },
   )
   .put(
     "/mailboxes/:mailboxId/conversations/:conversationId/summary",
@@ -3989,7 +3969,7 @@ const mailOperationsApi = new Hono<MailApiContext>()
     ),
     v("query", attachmentChunkQuerySchema),
     async (c) => {
-      const body = await readBoundedBody(c.req.raw.body, draftUploads.DRAFT_UPLOAD_CHUNK_BYTES);
+      const body = await readBoundedBody(c.req.raw.body, draftUploads.MAX_DRAFT_UPLOAD_PART_BYTES);
       if (!body.ok) return respondPublic(c, body);
       return respondPublic(
         c,
@@ -4305,6 +4285,10 @@ const adminApi = new Hono<MailApiContext>()
       }),
     );
   })
+  .get("/admin/storage/objects", async (c) => respondPublic(c, inspectMailObjects(requestContext(c))))
+  .post("/admin/storage/objects", v("json", objectOperation), async (c) =>
+    respondPublic(c, manageMailObjects(requestContext(c), c.req.valid("json"))),
+  )
   .get("/admin/storage", async (c) => respondPublic(c, storageObservability.getMailStorageSummary(requestContext(c))))
   .post("/admin/storage/reconcile", async (c) => respondPublic(c, storageObservability.requestMailStorageReconciliation(requestContext(c))))
   .get("/admin/security/reports", v("query", mailSecurityListQuerySchema), async (c) =>
@@ -4324,7 +4308,9 @@ const adminApi = new Hono<MailApiContext>()
         }),
       ),
   )
-  .get("/admin/security/policies", async (c) => respondPublic(c, security.listPolicies(requestContext(c))))
+  .get("/admin/security/policies", v("query", mailSecurityPageQuerySchema), async (c) =>
+    respondPublic(c, security.listPolicies(requestContext(c), c.req.valid("query"))),
+  )
   .post("/admin/security/policies", v("json", createMailSecurityPolicyInputSchema), async (c) =>
     respondPublic(c, security.createPolicy({ context: requestContext(c), input: c.req.valid("json") })),
   )
@@ -4341,7 +4327,9 @@ const adminApi = new Hono<MailApiContext>()
   .delete("/admin/security/policies/:policyId", v("param", z.object({ policyId: z.string().uuid() })), async (c) =>
     respondPublic(c, security.deletePolicy(requestContext(c), c.req.valid("param").policyId)),
   )
-  .get("/admin/security/protected-identities", async (c) => respondPublic(c, security.listProtectedIdentities(requestContext(c))))
+  .get("/admin/security/protected-identities", v("query", mailSecurityPageQuerySchema), async (c) =>
+    respondPublic(c, security.listProtectedIdentities(requestContext(c), c.req.valid("query"))),
+  )
   .post("/admin/security/protected-identities", v("json", createMailProtectedIdentityInputSchema), async (c) =>
     respondPublic(c, security.createProtectedIdentity({ context: requestContext(c), input: c.req.valid("json") })),
   )
@@ -4354,8 +4342,13 @@ const adminApi = new Hono<MailApiContext>()
   );
 
 const authenticatedApi = new Hono<MailApiContext>()
-  // Presence is ephemeral. Check OAuth write scope before resourceRoutes resolves mailbox IDs.
+  // Presence is ephemeral. Check OAuth write scope before resolving mailbox IDs.
   .on(["PUT", "DELETE"], conversationPresencePath, oauthScopeByOperation, auth.requireOAuthScope("write", "admin"))
+  // These collections own /mailboxes/preferences and /mailboxes/deleted. Resolve their member IDs inline.
+  .route("/", mailboxPreferenceRoutes)
+  .route("/", mailboxLifecycleRoutes)
+  // Hono's wildcard covers the mailbox itself and every nested route across all mounted routers.
+  .use("/mailboxes/:mailboxId/*", resolveMailboxParam)
   .route("/", resourceRoutes)
   .route("/", adminApi)
   .route("/", mailOperationsApi);

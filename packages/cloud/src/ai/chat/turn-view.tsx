@@ -290,14 +290,7 @@ function AiWorkLine(props: { segment: Accessor<AiTurnSegment> }) {
     return summary() ? `${summary()}. ${label}` : label;
   };
   const hasSteps = createMemo(() => layout().work.length > 0);
-  // The turn went on after a step when a later step, its answer, or its normal end followed.
-  const followed = (id: string) => {
-    const work = layout().work;
-    const index = work.findIndex((block) => block.id === id);
-    return (index >= 0 && index < work.length - 1) || layout().text.length > 0 || segment().phase === "completed";
-  };
   const work: AiWorkContextValue = {
-    followed,
     // Steps read how the turn ended from its phase, also when a failure notice words the line itself.
     ending: () => (segment().phase === "stopped" ? "stopped" : segment().phase === "failed" ? "failed" : null),
     liveDuration: () => (working() ? formatStepDuration(Math.max(1000, stepMs()), t()) : undefined),

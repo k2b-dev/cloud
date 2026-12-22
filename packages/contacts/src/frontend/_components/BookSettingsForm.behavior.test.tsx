@@ -101,7 +101,7 @@ describe("Contact book settings reconciliation", () => {
       expect(requests[0]?.body).toEqual({ name: updatedBook.name, description: book.description });
       expect(onReconcile).toHaveBeenCalledTimes(1);
       await waitFor(() => guidance() !== null);
-      expect(guidance()?.textContent).toContain("The change was saved, but contact book settings could not be reloaded.");
+      expect(guidance()?.textContent).toContain("The change was saved, but address book settings could not be reloaded.");
       const retry = Array.from(guidance()!.querySelectorAll<HTMLButtonElement>("button")).find(
         (button) => button.textContent?.trim() === "Retry",
       )!;

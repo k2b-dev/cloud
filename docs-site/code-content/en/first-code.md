@@ -77,7 +77,7 @@ folder to Cloud:
 
 ## Write, check and test
 
-Write the handler from the [invoice example](/en/code/shared-inbox#see-it) into `code.tsx`, then let the
+Write the handler from the [invoice example](/en/code/shared-inbox#write-the-rule-in-typescript) into `code.tsx`, then let the
 checker read it:
 
 ```terminal ~/work/code/mail/Mbx001

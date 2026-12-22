@@ -21,7 +21,7 @@ if (isServer) {
   let respond: ((response: Response) => void) | undefined;
   let closed = 0;
   let dispose: (() => void) | undefined;
-  let navigate: ReturnType<typeof spyOn<typeof navigation, "navigateTo">>;
+  let navigate: ReturnType<typeof spyOn<typeof navigation, "swapPage">>;
   const space: Space = {
     id: "Space1",
     name: "Created space",
@@ -69,7 +69,7 @@ if (isServer) {
     requests.length = 0;
     respond = undefined;
     closed = 0;
-    navigate = spyOn(navigation, "navigateTo").mockImplementation(() => {});
+    navigate = spyOn(navigation, "swapPage").mockImplementation(async () => {});
     globalThis.fetch = Object.assign(
       (input: RequestInfo | URL, init?: RequestInit) => {
         requests.push({ url: String(input), method: init?.method, body: JSON.parse(String(init?.body)) });

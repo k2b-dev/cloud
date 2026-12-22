@@ -48,6 +48,11 @@ describe("Photo editor on v2", () => {
 
     expect(html).toContain('data-k2-part="Workspace"');
     expect(html).toContain("Add images");
+    expect(html).toContain('data-name="upload"');
+    expect(html).not.toContain('class="k2-state-inline"');
+    expect(html).toContain('data-k2-part="Empty" data-fill');
+    expect(html).not.toContain('data-k2-part="StatusRow"');
+    expect(html).not.toContain("{action}");
     expect(html).toContain("never uploaded");
     // no inspector and no export while nothing is open: no half of the page waits empty
     expect(html).not.toContain('aria-label="Image controls"');

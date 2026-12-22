@@ -1,184 +1,230 @@
-/* "Change profile picture" (@k2b/cloud/account/ui). It opens in the workspace
-   frame, which takes the whole screen on phones. On wider screens it keeps one
-   fixed size, so switching between photo, avatar, and initials or between parts
-   never resizes or moves the frame. Unlayered, like the shared frame rules. */
+/* Konto V5, Profilbild ändern. The existing PanelDialog owns focus, history and
+   the phone frame. Only its picture editor uses the compact image choices. */
 @media (min-width: 64rem) {
   .k2b-ui .k2b-dialog.k2b-panel-dialog-frame.cloud-profile-picture-dialog {
-    width: min(var(--k2b-dialog-available-width), 67.5rem);
-    height: min(43.75rem, 92dvh, var(--k2b-dialog-available-height));
+    width: min(var(--k2b-dialog-available-width), 50.75rem);
+    height: min(43rem, 94dvh, var(--k2b-dialog-available-height));
   }
 }
 
+.cloud-profile-picture-dialog .k2b-panel-dialog {
+  font-family: var(--font-sans);
+}
+.cloud-profile-picture-dialog .k2b-panel-dialog__heading h2 {
+  font-size: 1.125rem;
+}
+.cloud-profile-picture-dialog .k2b-panel-dialog__header {
+  padding-block: 0.875rem;
+  border-bottom: 1px solid var(--k2b-border);
+}
+.cloud-profile-picture-dialog .k2b-panel-dialog__footer {
+  padding-block: 0.875rem;
+  border-top: 1px solid var(--k2b-border);
+}
+.cloud-profile-picture-dialog .k2b-panel-dialog__body {
+  padding-block: 1rem;
+}
 .cloud-profile-picture {
   display: flex;
-  min-height: 100%;
   flex-direction: column;
-  gap: 0.875rem;
+  min-height: 100%;
+  gap: 1.25rem;
+  font-size: 0.8125rem;
 }
-
 .cloud-profile-picture__body {
-  min-height: 0;
+  display: grid;
+  align-items: center;
   flex: 1;
+  min-width: 0;
+}
+.cloud-profile-picture__ways {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0.5rem;
 }
 
 .cloud-profile-picture__builder {
   display: grid;
-  grid-template-columns: 20.625rem minmax(0, 1fr);
-  align-items: start;
-  gap: 1.5rem;
+  grid-template-columns: 32% minmax(0, 1fr);
+  align-items: center;
+  gap: 1.625rem;
+  width: 100%;
+  max-width: 48rem;
+  margin-inline: auto;
 }
-
-.cloud-profile-picture__preview {
-  position: sticky;
-  top: 0;
+.cloud-profile-picture__preview,
+.cloud-profile-picture__tools {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 1rem;
-  padding-top: 0.25rem;
+  gap: 0.875rem;
 }
-
-.cloud-profile-picture__stack {
-  display: contents;
+.cloud-profile-picture__caption {
+  font-weight: 500;
+  text-align: center;
 }
-
+.cloud-profile-picture__caption span,
+.cloud-profile-picture__templates small {
+  color: var(--k2b-text-muted);
+  font-weight: 400;
+}
 .cloud-profile-picture__big {
-  display: inline-block;
-  width: 10rem;
-  height: 10rem;
-}
-
-.cloud-profile-picture__drawing,
-.cloud-profile-picture__photo {
-  display: inline-block;
-  flex: none;
-  overflow: hidden;
-  border-radius: 9999px;
-  line-height: 0;
+  display: flex;
+  width: min(100%, 13.625rem);
   object-fit: cover;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  font-size: 13.625rem;
+  line-height: 1;
 }
-
+.cloud-profile-picture__drawing {
+  display: block;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  line-height: 0;
+}
 .cloud-profile-picture__drawing[data-shape="square"],
-.cloud-profile-picture__photo[data-shape="square"] {
+.cloud-profile-picture__big[data-shape="square"] {
   border-radius: 28%;
 }
-
+.cloud-profile-picture__drawing[data-shape="detail"] {
+  border-radius: 20%;
+}
 .cloud-profile-picture__drawing > svg {
   display: block;
   width: 100%;
   height: 100%;
 }
 
-.cloud-profile-picture__empty {
-  display: inline-grid;
-  width: 2.25rem;
-  height: 2.25rem;
-  place-items: center;
-  border-radius: 9999px;
-  color: var(--k2b-text-muted);
-  background: var(--k2b-surface-muted);
-}
-
-.cloud-profile-picture__empty[data-shape="square"] {
-  border-radius: 28%;
-}
-
-.cloud-profile-picture__sizes {
+.cloud-profile-picture__parts {
   display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  gap: 0.75rem;
-}
-
-.cloud-profile-picture__sizes figure {
-  display: flex;
-  margin: 0;
   flex-direction: column;
+  gap: 0.875rem;
+  border-inline-start: 1px solid var(--k2b-border);
+  padding-inline-start: 1.375rem;
+  min-width: 0;
+}
+.cloud-profile-picture__templates {
+  display: grid;
+  gap: 0.625rem;
+  padding-bottom: 0.875rem;
+  border-bottom: 1px solid var(--k2b-border);
+}
+.cloud-profile-picture__templates > div:first-child {
+  display: flex;
   align-items: center;
-  gap: 0.375rem;
+  justify-content: space-between;
 }
-
-.cloud-profile-picture__sizes figcaption {
-  color: var(--k2b-text-muted);
-  font-size: 0.65625rem;
-  font-variant-numeric: tabular-nums;
+.cloud-profile-picture__templates small {
+  font-size: 0.75rem;
 }
-
-/* The dark-theme preview carries the dark tokens of its own `data-theme`. */
-.cloud-profile-picture__sizes--dark {
-  padding: 0.625rem 0.875rem;
-  border-radius: 0.75rem;
-  background: var(--k2b-surface);
+.cloud-profile-picture__parts .k2b-tabs__list {
+  justify-content: space-between;
+  flex-wrap: wrap;
 }
-
-.cloud-profile-picture__tools {
-  display: flex;
-  justify-content: center;
-  gap: 0.125rem;
+.cloud-profile-picture__parts .k2b-tabs__list button {
+  padding-inline: 0.45rem;
+  font-size: 0.8125rem;
 }
-
 .cloud-profile-picture__panel {
-  display: flex;
-  min-height: 22rem;
-  flex-direction: column;
-  gap: 1.25rem;
-  padding-top: 0.75rem;
+  display: grid;
+  gap: 0.4rem;
+  align-content: center;
+  min-height: 4.875rem;
+  padding-top: 0.5rem;
 }
-
+.cloud-profile-picture__choices:has(> span) {
+  display: grid;
+  grid-template-columns: 6.875rem minmax(0, 1fr);
+  align-items: center;
+}
+.cloud-profile-picture__choices > span {
+  font-size: 0.75rem;
+}
+.cloud-profile-picture__options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(2.75rem, 1fr));
+  gap: 0.5rem;
+}
+.cloud-profile-picture__templates .cloud-profile-picture__options {
+  grid-template-columns: repeat(auto-fit, minmax(2.75rem, 1fr));
+}
+.cloud-profile-picture__colours {
+  display: grid;
+  align-content: center;
+  padding-top: 0.625rem;
+  border-top: 1px solid var(--k2b-border);
+}
+.cloud-profile-picture__colours .k2b-field {
+  display: grid;
+  grid-template-columns: 6.625rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0;
+  min-height: 2.25rem;
+}
+.cloud-profile-picture__colours .k2b-field__label {
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+.cloud-profile-picture__colours .k2b-color-choices__swatch {
+  width: 1.5625rem;
+  height: 1.5625rem;
+}
+.cloud-profile-picture__colours .k2b-color-choices__swatch i {
+  display: none;
+}
 .cloud-profile-picture__pane {
   display: flex;
-  min-height: 26rem;
+  width: 100%;
+  min-height: 21rem;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 0.875rem;
-  text-align: center;
 }
-
-.cloud-profile-picture__pane > p {
+.cloud-profile-picture__pane p {
   max-width: 26rem;
   margin: 0;
   color: var(--k2b-text-secondary);
   font-size: 0.875rem;
 }
-
 .cloud-profile-picture__pane > .k2b-field {
   width: min(32.5rem, 100%);
 }
-
 .cloud-profile-picture__cropper {
-  width: min(28rem, 100%);
+  width: 100%;
 }
-
-.cloud-profile-picture__row {
+.cloud-profile-picture__row,
+.cloud-profile-picture__actions,
+.cloud-profile-picture__history {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
   gap: 0.5rem;
+  align-items: center;
 }
-
+.cloud-profile-picture__row {
+  flex-wrap: wrap;
+}
 .cloud-profile-picture__placeholder {
   width: 10rem;
   height: 10rem;
-  border-radius: 9999px;
+  border-radius: 50%;
   background: var(--k2b-surface-muted);
 }
-
-/* One status line that always keeps its height: who sees the picture, unsaved, or why saving failed. */
 .cloud-profile-picture__status {
   display: flex;
-  min-height: 1.25rem;
-  flex: 1 1 15rem;
   align-items: center;
+  flex: 1;
+  min-height: 2.25rem;
   gap: 0.5rem;
   color: var(--k2b-text-muted);
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
 }
-
 .cloud-profile-picture__status[data-error="true"] {
   color: var(--k2b-danger-text);
 }
-
 .cloud-profile-picture__retry {
   padding: 0;
   border: 0;
@@ -191,80 +237,111 @@
   white-space: nowrap;
   cursor: pointer;
 }
-
 .cloud-profile-picture__retry:focus-visible {
   outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
   outline-offset: var(--k2b-focus-offset);
 }
-
-.cloud-profile-picture__actions {
-  display: flex;
-  flex-shrink: 0;
-  gap: 0.5rem;
-}
-
-/* The save button keeps its width while it says "Saving", so the footer never moves. */
 .cloud-profile-picture__save {
-  min-width: 10.75rem;
+  min-width: 7rem;
 }
 
-@media (max-width: 63.999rem) {
+@media (max-width: 49rem) {
+  .cloud-profile-picture-dialog .k2b-panel-dialog__body {
+    padding: 0.75rem 1rem;
+  }
+  .cloud-profile-picture {
+    gap: 0.625rem;
+  }
+  .cloud-profile-picture__body {
+    align-items: start;
+  }
   .cloud-profile-picture__builder {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.625rem;
+    max-width: 30rem;
   }
-
   .cloud-profile-picture__preview {
-    z-index: 1;
-    flex-direction: row;
-    justify-content: flex-start;
-    gap: 0.875rem;
-    padding: 0.25rem 0 0.625rem;
-    background: var(--k2b-surface);
+    position: relative;
   }
-
-  .cloud-profile-picture__stack {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.5rem;
-  }
-
   .cloud-profile-picture__big {
-    width: 5.25rem;
-    height: 5.25rem;
+    width: clamp(7.75rem, 16dvh, 9rem);
+    font-size: clamp(7.75rem, 16dvh, 9rem);
   }
-
-  .cloud-profile-picture__sizes {
+  .cloud-profile-picture__tools {
+    position: absolute;
+    inset-inline-end: 0;
+    bottom: 0;
+    max-width: calc((100% - 10rem) / 2);
     gap: 0.5rem;
   }
-
-  .cloud-profile-picture__sizes figure:first-child,
-  .cloud-profile-picture__sizes--dark,
-  .cloud-profile-picture__tool-label {
+  .cloud-profile-picture__caption {
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+  }
+  .cloud-profile-picture__caption span {
+    display: block;
+  }
+  .cloud-profile-picture__tools .k2b-button span > span {
     display: none;
   }
-
-  .cloud-profile-picture__tools {
-    justify-content: flex-start;
+  .cloud-profile-picture__parts {
+    border: 0;
+    padding: 0;
+    gap: 0.625rem;
   }
-
+  .cloud-profile-picture__templates {
+    padding-bottom: 0.5rem;
+  }
+  .cloud-profile-picture__parts .k2b-tabs__list button {
+    font-size: 0.75rem;
+    padding-inline: 0.2rem;
+  }
+  .cloud-profile-picture__options {
+    gap: 0.25rem;
+  }
   .cloud-profile-picture__panel {
-    min-height: 0;
+    min-height: 5.5rem;
+    padding-top: 0.5rem;
   }
-
-  /* Two lines held for the failure message and Retry, so Cancel and Save never move when saving fails. */
+  .cloud-profile-picture__choices:has(> span) {
+    grid-template-columns: 6.375rem minmax(0, 1fr);
+  }
+  .cloud-profile-picture__colours .k2b-field {
+    grid-template-columns: 5.75rem minmax(0, 1fr);
+  }
+  .cloud-profile-picture__choices > span,
+  .cloud-profile-picture__colours .k2b-field__label {
+    font-size: 0.75rem;
+    overflow-wrap: anywhere;
+  }
+  .cloud-profile-picture__colours {
+    padding-top: 0.25rem;
+  }
+  .cloud-profile-picture__colours .k2b-field {
+    min-height: 2rem;
+  }
+  .cloud-profile-picture__colours .k2b-color-choices__group {
+    gap: 0.375rem;
+  }
+  .cloud-profile-picture__colours .k2b-color-choices__swatch {
+    width: clamp(1.25rem, calc(10% - 0.35rem), 1.5625rem);
+    height: auto;
+    aspect-ratio: 1;
+  }
   .cloud-profile-picture__status {
-    min-height: 2.5rem;
+    order: -1;
     flex-basis: 100%;
-    align-items: flex-start;
+    min-height: 2.25rem;
   }
-
+  .cloud-profile-picture-dialog .k2b-panel-dialog__footer {
+    padding: 0.5rem 1rem 0.875rem;
+    gap: 0.25rem;
+  }
+  .cloud-profile-picture__save {
+    min-width: 0;
+  }
+  .cloud-profile-picture__history,
   .cloud-profile-picture__actions {
-    flex: 1;
-  }
-
-  .cloud-profile-picture__actions > .k2b-button {
-    flex: 1;
+    gap: 0.125rem;
   }
 }

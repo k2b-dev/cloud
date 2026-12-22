@@ -220,7 +220,7 @@ describe("work summary from confirmed outcomes", () => {
 
   test("step count and failures stay separate from the summary sentence", () => {
     const blocks = [write(), tool("code_test", examples(2, 3))];
-    expect(workStepLine(blocks, 6, "de")).toBe("6 Schritte, 1 fehlgeschlagen");
+    expect(workStepLine(blocks, 6, "de")).toBe("6 Schritte");
     expect(workSummary(blocks, "de")).not.toMatch(/Schritte|fehlgeschlagen/);
   });
 
@@ -255,10 +255,7 @@ test("what did not go through carries its tone for the meta column", () => {
   const failed = tool("write_file", "TIMEOUT", {}, { status: "failed" });
   expect(workStepParts([denied, failed], 4, "de")).toEqual({
     count: "4 Schritte",
-    issues: [
-      { text: "1 ohne Zugriff", tone: "warning" },
-      { text: "1 fehlgeschlagen", tone: "danger" },
-    ],
+    issues: [{ text: "1 ohne Zugriff", tone: "warning" }],
   });
 });
 
@@ -284,7 +281,7 @@ test("an outcome Cloud could not see counts as unclear in warning, until a check
     { text: "1 ohne Zugriff", tone: "warning" },
   ]);
   expect(workStepParts([unclear("done")], 1, "de").issues).toEqual([]);
-  expect(workStepParts([unclear("not_done")], 1, "en").issues).toEqual([{ text: "1 failed", tone: "danger" }]);
+  expect(workStepParts([unclear("not_done")], 1, "en").issues).toEqual([]);
 });
 
 test("an alarm Gustav set names itself with its time or rhythm in the reader's words, never cron", () => {

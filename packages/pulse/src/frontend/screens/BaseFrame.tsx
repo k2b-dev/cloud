@@ -1,5 +1,5 @@
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
-import { type Action, Bar, Menu, type MenuEntry, Nav, Tabs, Workspace } from "@k2b/ui/v2";
+import { type Action, Bar, Button, Menu, type MenuEntry, Nav, Tabs, Workspace } from "@k2b/ui/v2";
 import type { JSX } from "solid-js";
 import type { PulseNav } from "../../contracts";
 import { usePulseMessages } from "../use-messages";
@@ -30,8 +30,7 @@ type Props = {
 };
 
 /**
- * The frame of one base: the bases are the places in the sidebar, the base's views (sources, and SQL with its saved
- * queries) are tabs in the head, and the rare deeds on the base (settings, Gustav) wait behind "…".
+ * The base stays in the sidebar. Its views share the same tabs and settings destination.
  */
 export default function BaseFrame(props: Props) {
   const t = usePulseMessages();
@@ -66,13 +65,22 @@ export default function BaseFrame(props: Props) {
             end={
               <>
                 {props.end}
-                <Menu
-                  label={words().moreBaseActions}
-                  items={[
-                    { label: t().settingsFor({ title: props.baseName }), icon: "settings", href: baseHref(props.baseId, "settings") },
-                    ...(props.more ?? []),
-                  ]}
-                />
+                {props.view === "sql" ? (
+                  <Button
+                    icon="settings"
+                    label={t().settingsFor({ title: props.baseName })}
+                    href={baseHref(props.baseId, "settings")}
+                    keep
+                  />
+                ) : (
+                  <Menu
+                    label={words().moreBaseActions}
+                    items={[
+                      { label: t().settingsFor({ title: props.baseName }), icon: "settings", href: baseHref(props.baseId, "settings") },
+                      ...(props.more ?? []),
+                    ]}
+                  />
+                )}
               </>
             }
           />

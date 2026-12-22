@@ -156,7 +156,7 @@ export default function PdfPages(props: PdfPagesProps): JSX.Element {
 
   /**
    * Draws the pages of a new document that will show first: with the same pages as the shown one, the drawn pages
-   * near the view, else the first page. `null` after an abort or when the first of them cannot be drawn.
+   * near the view, else the first page. `null` after an abort or when one of them cannot be drawn.
    */
   const prepare = async (handle: PdfDocumentHandle, same: boolean, signal: AbortSignal) => {
     const list = handle.pages;
@@ -169,16 +169,17 @@ export default function PdfPages(props: PdfPagesProps): JSX.Element {
       const page = list[index];
       if (!page) continue;
       const target = pageImageWidth(widthAt(fitted, page), window.devicePixelRatio, page.height / page.width);
-      const image = await handle.draw(index, target, signal).catch(() => "failed" as const);
-      if (signal.aborted || gone) {
-        if (image && image !== "failed") URL.revokeObjectURL(image.url);
+      let image: PdfPageImage | null;
+      try {
+        image = await handle.draw(index, target, signal);
+      } catch (error) {
         release(drawn);
+        if (!signal.aborted && !gone) props.onError?.(error);
         return null;
       }
-      if (image === "failed" || !image) {
-        // A later page draws again once it is near; without the first one, nothing of the new document could show.
-        if (drawn.size > 0) continue;
-        props.onError?.(new Error(`Page ${index + 1} could not be drawn`));
+      if (!image || signal.aborted || gone) {
+        if (image) URL.revokeObjectURL(image.url);
+        release(drawn);
         return null;
       }
       drawn.set(index, image);
@@ -281,14 +282,18 @@ export default function PdfPages(props: PdfPagesProps): JSX.Element {
       const target = pageImageWidth(pageWidth(page), window.devicePixelRatio, page.height / page.width);
       const existing = images().get(index);
       if (existing && target <= existing.width * 1.15 && target >= existing.width * 0.5) continue;
-      const image = await handle.draw(index, target, run.signal).catch(() => "failed" as const);
-      if (run.signal.aborted || gone || doc() !== handle) {
-        if (image && image !== "failed") URL.revokeObjectURL(image.url);
+      let image: PdfPageImage | null;
+      try {
+        image = await handle.draw(index, target, run.signal);
+      } catch (error) {
+        if (run.signal.aborted || gone || doc() !== handle) return;
+        if (existing) continue;
+        props.onError?.(error);
         return;
       }
-      if (image === "failed" || !image) {
-        if (existing) continue;
-        props.onError?.(new Error(`Page ${index + 1} could not be drawn`));
+      if (!image) return;
+      if (run.signal.aborted || gone || doc() !== handle) {
+        URL.revokeObjectURL(image.url);
         return;
       }
       setImages((previous) => {

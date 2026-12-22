@@ -11,7 +11,7 @@ const entry = resolve(import.meta.dir, "thumbnail-strip.fixture.ts");
 const fixture = `
 import { createSignal } from "solid-js";
 import { createComponent, render } from "solid-js/web";
-import { Lightbox, ThumbnailStrip } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
+import { ThumbnailStrip } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
 const tile = (hue) => "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='64' height='64'><rect width='64' height='64' fill='hsl(" + hue + " 70% 60%)'/></svg>");
 const items = Array.from({ length: 12 }, (_, i) => ({ id: "p" + i, name: "Photo " + (i + 1), thumbnail: tile(i * 30), dirty: i === 1 }));
 const [current, setCurrent] = createSignal("p0");
@@ -23,13 +23,6 @@ render(() => createComponent(ThumbnailStrip, {
   onSelectItem: (id) => { window.selected.push(id); setCurrent(id); },
   onAddItems: () => window.added++,
 }), document.getElementById("strip"));
-const images = (count) => Array.from({ length: count }, (_, i) => ({ src: tile(i * 40), name: "Image " + (i + 1) + ".svg" }));
-window.openLightbox = (count) => {
-  const [index, setIndex] = createSignal(0);
-  render(() => createComponent(Lightbox, {
-    items: images(count), get index() { return index(); }, onIndexChange: setIndex, onClose: () => {},
-  }), document.getElementById("lightbox"));
-};
 `;
 const build = await Bun.build({ entrypoints: [entry], files: { [entry]: fixture }, target: "browser", format: "iife" });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the thumbnail strip fixture for the browser.");
@@ -47,7 +40,7 @@ const load = async (): Promise<Page> => {
   const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
   await page.setContent(
     `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style><style>#strip{width:300px;margin:16px;display:flex}</style></head>` +
-      `<body class="k2b-ui"><div id="strip"></div><div id="lightbox"></div></body></html>`,
+      `<body class="k2b-ui"><div id="strip"></div></body></html>`,
   );
   await page.addScriptTag({ content: script });
   await page.locator(".k2b-thumbnail-strip__thumb").first().waitFor();
@@ -111,27 +104,6 @@ describe("@k2b/ui ThumbnailStrip", () => {
         return current.left >= list.left && current.right <= list.right;
       });
       expect(visible).toBe(true);
-    } finally {
-      await page.close();
-    }
-  });
-
-  test("a Lightbox shows the strip from two files, whose arrow keys move focus without switching the file", async () => {
-    const page = await load();
-    const shown = () => page.evaluate(() => document.querySelector<HTMLImageElement>(".k2b-lightbox__image")?.alt ?? null);
-    try {
-      await page.evaluate(() => (window as unknown as { openLightbox: (count: number) => void }).openLightbox(1));
-      await page.locator(".k2b-lightbox__image").waitFor();
-      expect(await page.locator(".k2b-lightbox .k2b-thumbnail-strip").count()).toBe(0);
-      await page.evaluate(() => document.getElementById("lightbox")!.replaceChildren());
-      await page.evaluate(() => (window as unknown as { openLightbox: (count: number) => void }).openLightbox(6));
-      await page.locator(".k2b-lightbox .k2b-thumbnail-strip").waitFor();
-      await page.locator('.k2b-lightbox .k2b-thumbnail-strip__thumb[aria-current="true"]').focus();
-      await page.keyboard.press("ArrowRight");
-      // Focus moved in the strip; the shown file stayed the first.
-      expect(await shown()).toBe("Image 1.svg");
-      await page.keyboard.press("Enter");
-      await page.waitForFunction(() => document.querySelector<HTMLImageElement>(".k2b-lightbox__image")?.alt === "Image 2.svg");
     } finally {
       await page.close();
     }

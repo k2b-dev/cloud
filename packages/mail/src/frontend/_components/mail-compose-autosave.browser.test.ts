@@ -390,7 +390,7 @@ test("fresh compose continuously types for 60 simulated seconds while subject an
       if (second === 0) {
         // The first save materializes the seed before subsequent PUTs exercise revision ordering.
         await waitSaved(page, expected);
-        await page.locator('[data-mail-save-status="saved"]').first().waitFor();
+        await page.locator('[data-mail-save-status="saved"]').first().waitFor({ state: "attached" });
       } else {
         if (second > 1) answerSave();
         await until(() => writes.length === previousWrites + 1 && active === 1);

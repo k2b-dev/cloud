@@ -1,17 +1,20 @@
 import type { DateContext } from "@k2b/stdlib";
-import { Loading, Notice, SplitButton, Tabs, useLocale } from "@k2b/ui/v2";
-import { createMemo } from "solid-js";
+import { prompts } from "@k2b/ui";
+import { Button, Inline, Loading, Menu, Notice, useLocale, usePhone } from "@k2b/ui/v2";
+import { createMemo, createSignal, type JSX, Show } from "solid-js";
 import type { MailWorkspaceMessage } from "../../../service/workspace";
 import type { MailboxController } from "../../mail-workspace";
 import MailReplyBox, { type MailReplyBoxApi } from "../MailReplyBox";
 import { deriveReplyRecipients } from "../mail-compose-derivation";
+import { mailComposerMessages } from "../mail-composer-messages";
 import type { createMailConversationNotes } from "../mail-conversation-notes";
 import { quoteOriginalOf } from "../mail-quote-original";
 import type { MailReplyMode } from "../mail-reply-box";
 import { mailReplyBoxMessages } from "../mail-reply-box-messages";
 import type { MailReplyFrame } from "../mail-reply-frame";
 import { mailSenderIdentityStatusMessages, senderUnavailableDetail } from "../mail-sender-identity-status";
-import { MailReplyFrameV2 } from "./MailReplyFrameV2";
+import { DraftFormatting } from "./MailDraftToolsV2";
+import { MailReplyFrameV2, MailReplyModes } from "./MailReplyFrameV2.port";
 import type { MailV2Text } from "./mail-v2-messages";
 
 export type MailV2Session = {
@@ -25,6 +28,8 @@ export type MailV2Session = {
 /** One reply editor per conversation. A fresh seed only becomes a draft on the first edit. */
 export function createMailV2Reply(props: {
   controller: MailboxController;
+  chat: () => boolean;
+  width: () => number;
   summaryWriter: NonNullable<MailReplyFrame["summaryWriter"]>;
   createNote: ReturnType<typeof createMailConversationNotes>["create"];
   session: MailV2Session;
@@ -34,13 +39,29 @@ export function createMailV2Reply(props: {
   explainSenderUnavailable: () => void;
 }) {
   const locale = useLocale();
+  const phone = usePhone();
   const c = () => props.controller;
   const data = () => c().data;
   const latest = () => data().detailMessages.at(-1);
   const identities = () => data().identities;
+  const senderMissing = () => !identities().some((identity) => identity.status === "verified");
   let box: MailReplyBoxApi | undefined;
-  const respond = (mode: MailReplyMode, message?: MailWorkspaceMessage) => box?.open(mode, { message });
-  const openDraft = (draftId: string) => box?.openDraft(draftId);
+  const [expanded, setExpanded] = createSignal(
+    data().conversationDrafts.some((draft) => draft.intent !== "new") || Boolean(latest()?.delivery),
+  );
+  const [summary, setSummary] = createSignal(false);
+  const respond = (mode: MailReplyMode, message?: MailWorkspaceMessage, window = mode === "forward") => {
+    // Keep the initiating button and any open note in place while explaining why a reply needs a sender.
+    if (mode === "note" || !senderMissing()) {
+      setExpanded(true);
+      setSummary(false);
+    }
+    box?.open(mode, { message, window });
+  };
+  const openDraft = (draftId: string) => {
+    setExpanded(true);
+    box?.openDraft(draftId);
+  };
   // To whom the reply goes, by name where the message names them: its sender, or, after a message of one's own, its
   // recipients again.
   const recipients = createMemo(() => {
@@ -66,21 +87,28 @@ export function createMailV2Reply(props: {
     }
     return null;
   };
-  const blocked = () => {
+  const senderNotice = () => {
     const status = mailSenderIdentityStatusMessages.resolve([locale()]).t;
-    const box = mailReplyBoxMessages.resolve([locale()]).t;
-    const note = { label: box.modeNote, icon: "note", onClick: () => respond("note") };
+    const text = props.text();
+    const configured = identities().length > 0;
+    const detail = configured ? senderUnavailableDetail(identities(), locale()) : text.noteAvailable;
     return (
       <Notice
         tone="warn"
-        title={box.noSender}
-        actions={
+        title={text.senderRequired}
+        primary={
           c().canAdmin()
-            ? [{ label: status.openSenderSettings, icon: "settings", onClick: () => void c().openSettings("identities") }, note]
-            : [note]
+            ? {
+                label: configured ? status.openSenderSettings : status.setup,
+                icon: "settings",
+                onClick: () => void c().openSettings("identities"),
+              }
+            : undefined
         }
       >
-        {`${senderUnavailableDetail(identities(), locale())} ${c().canAdmin() ? "" : status.askAdmin}`.trim()}
+        <span data-note-hint={!configured && c().canAdmin() ? "" : undefined}>
+          {c().canAdmin() ? detail : `${detail} ${status.askAdmin}`}
+        </span>
       </Notice>
     );
   };
@@ -91,29 +119,84 @@ export function createMailV2Reply(props: {
   };
   const frame: MailReplyFrame = {
     summaryWriter: props.summaryWriter,
-    noteActions: (actions) => (
-      <SplitButton
-        variant="primary"
-        label={words().saveOptions}
-        action={{ label: words().noteSave, icon: "note", onClick: actions.save, disabled: actions.disabled(), busy: actions.busy() }}
-        items={[
-          { label: words().summarySave, icon: "sparkles", onClick: actions.summarize, disabled: actions.disabled() || actions.busy() },
-        ]}
+    reveal: () => setExpanded(true),
+    fold: () => setExpanded(false),
+    summary,
+    teamOnly: () => props.text().teamOnly,
+    summaryLabel: () => props.text().shortly,
+    summaryPlaceholder: () => props.text().summaryPlaceholder,
+    noteActions: (actions) => {
+      const discard = async () => {
+        if (
+          await prompts.confirm(props.text().discardDescription, {
+            title: props.text().discardInternal,
+            confirmText: words().discardChanges,
+            variant: "danger",
+          })
+        )
+          actions.discard();
+      };
+      const blocked = () => actions.disabled() || actions.busy();
+      return (
+        <>
+          <Inline>
+            <DraftFormatting text={mailComposerMessages.resolve([locale()]).t} disabled={actions.busy()} run={actions.format} />
+            <Show when={phone()}>
+              <Menu
+                variant="ghost"
+                icon="dots"
+                label={props.text().moreViews}
+                items={[{ label: words().discardChanges, icon: "trash", danger: true, disabled: blocked(), onClick: discard }]}
+              />
+            </Show>
+          </Inline>
+          <Inline>
+            <Show when={!phone()}>
+              <Button variant="ghost" icon="trash" disabled={blocked()} label={words().discardChanges} onClick={discard} />
+            </Show>
+            <Button
+              variant="primary"
+              icon="device-floppy"
+              disabled={actions.disabled()}
+              busy={actions.busy()}
+              label={summary() ? props.text().saveSummary : words().noteSave}
+              onClick={() => (summary() ? actions.summarize() : actions.save())}
+            >
+              {props.chat() ? undefined : summary() ? props.text().saveSummary : words().noteSave}
+            </Button>
+          </Inline>
+        </>
+      );
+    },
+    render: (parts) => (
+      <MailReplyFrameV2
+        width={props.width()}
+        parts={parts}
+        text={props.text()}
+        chat={props.chat()}
+        reveal={() => setExpanded(true)}
+        fold={() => setExpanded(false)}
       />
     ),
-    render: (parts) => <MailReplyFrameV2 parts={parts} text={props.text()} />,
-    placeholder: () => props.text().writeReply({ name: toLabel() }),
+    placeholder: () => props.text().replyPlaceholder,
     pending: () => <Loading rows={4} />,
     modes: (state) => (
-      <Tabs
-        label={props.text().replyAs}
-        items={[
-          { label: state.mailLabel(), icon: state.mailIcon(), current: !state.note(), onClick: state.write },
-          { label: words().modeNote, icon: "note", current: state.note(), onClick: state.annotate },
-        ]}
-      />
+      <>
+        <MailReplyModes
+          width={props.width()}
+          state={state}
+          chat={props.chat()}
+          hasSummary={Boolean(data().conversationSummary)}
+          text={props.text()}
+          noteLabel={words().modeNote}
+          summary={summary()}
+          setSummary={setSummary}
+        />
+        <Show when={!props.chat() && state.note()}>
+          <Button variant="ghost" icon="minus" label={props.text().foldReply} onClick={() => setExpanded(false)} />
+        </Show>
+      </>
     ),
-    blocked,
   };
   const words = () => mailReplyBoxMessages.resolve([locale()]).t;
   return {
@@ -121,11 +204,16 @@ export function createMailV2Reply(props: {
     shown: () => Boolean(c().canWrite() && data().selectedConversationId && latest()),
     /** Answers in Mail's reply box: Reply, Reply all or Forward, to the latest message or to `message`. */
     respond,
+    expanded,
+    senderMissing,
+    senderNotice,
+    noteLabel: () => words().modeNote,
+    inWindow: () => respond("reply", undefined, true),
     openDraft,
     /** Reply all is offered where the latest message has more people than its sender. */
     canReplyAll,
     label: () => props.text().replyTo({ name: toLabel() }),
-    box: () => (
+    box: (start: () => JSX.Element) => (
       <MailReplyBox
         mailboxId={data().mailbox.id}
         conversationId={data().selectedConversationId!}
@@ -155,7 +243,11 @@ export function createMailV2Reply(props: {
         register={(api) => {
           box = api;
         }}
-        frame={frame}
+        frame={{
+          ...frame,
+          // A note needs no sender. After saving or discarding it the box returns to the same actions.
+          blocked: () => <Show when={expanded() || props.chat()}>{start()}</Show>,
+        }}
       />
     ),
   };

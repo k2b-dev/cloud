@@ -1,9 +1,8 @@
-import { groupDisplayName } from "@k2b/cloud/shared";
 import { LocaleProvider } from "@k2b/ui";
 import type { NavProps } from "@k2b/ui/v2";
-import { matchesClientSearch } from "../../client-search";
+import { clientRow } from "../client-row";
 import ProxyAuthScreen from "./ProxyAuthScreen";
-import { fixtureClients, type ProxyAuthFixtureData } from "./proxy-auth-fixture-data";
+import { fixtureClients, fixtureFigures, fixtureList, type ProxyAuthFixtureData } from "./proxy-auth-fixture-data";
 
 // The Proxy Auth screen from invented clients (see `proxy-auth-fixture-data.ts`), worded as the page words them.
 
@@ -18,30 +17,21 @@ export const ProxyAuthFixture = (props: { search: string; data?: ProxyAuthFixtur
   const all = fixtureClients(props.data ?? "normal");
   // the search as the service matches it
   const search = new URLSearchParams(props.search).get("search") ?? "";
-  const toRow = (client: (typeof all)[number]) => ({
-    id: client.id,
-    clientId: client.clientId,
-    name: client.name,
-    description: client.description,
-    groups: client.allowedGroups.map((group) => ({ id: group.id, label: groupDisplayName(group.name, "de") })),
-    created: new Date(client.createdAt).toLocaleDateString("de-DE", { day: "numeric", month: "short", year: "numeric" }),
-  });
-  const clients = all.map(toRow);
-  const shown = all.filter((client) => matchesClientSearch(client, search)).map(toRow);
+  const page = Number(new URLSearchParams(props.search).get("page") ?? 1);
+  const clients = fixtureList(all, search, page);
   return (
     <LocaleProvider locale="de">
       <ProxyAuthScreen
         nav={props.nav ?? harnessNav}
         baseUrl="https://cloud.example.test"
-        clients={shown}
+        clients={clients.items.map((client) => clientRow(client, "de"))}
+        paging={{ page, total: clients.total }}
+        selected={null}
         open={new URLSearchParams(props.search).get("client")}
         tab={new URLSearchParams(props.search).get("tab") === "setup" ? "setup" : "clients"}
         search={search}
         accent="#334155"
-        figures={{
-          withoutGroups: clients.filter((client) => client.groups.length === 0).length,
-          total: clients.length,
-        }}
+        figures={fixtureFigures(all)}
       />
     </LocaleProvider>
   );

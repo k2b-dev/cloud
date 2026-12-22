@@ -7,6 +7,7 @@ import {
   Empty,
   Failed,
   Field,
+  Illustration,
   Input,
   Lookup,
   Menu,
@@ -236,14 +237,17 @@ export default function TargetsView(props: {
       <Band>
         <Text>{t().targetsIntro}</Text>
       </Band>
-      <Show when={!loadFailed()} fallback={<Failed text={t().targetsLoadFailed} onRetry={() => void reload()} />}>
+      <Show
+        when={!loadFailed()}
+        fallback={<Failed illustration={<Illustration name="error" />} text={t().targetsLoadFailed} onRetry={() => void reload()} />}
+      >
         <Show
           when={rows().length > 0}
           fallback={
             <Empty
-              icon="route"
+              illustration={<Illustration name="welcome" />}
               text={t().targetsEmpty}
-              action={{ label: t().addTarget, icon: "plus", onClick: () => props.setAdding(true) }}
+              inlineAction={{ label: t().targetsEmptyAction, onClick: () => props.setAdding(true) }}
             />
           }
         >

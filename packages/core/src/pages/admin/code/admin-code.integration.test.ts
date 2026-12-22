@@ -4,15 +4,19 @@ import * as provider from "@k2b/cloud/capabilities/server";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
 import type { User } from "@k2b/cloud/contracts";
 import { createAppEventTestHarness } from "@k2b/cloud/events/testing";
+import { auth } from "@k2b/cloud/server";
 import { registerSettings, toLegacySettingDefs } from "@k2b/cloud/services/settings/defaults";
 import { readCodeAdminCounts } from "@k2b/cloud/ssr/code-admin-counts";
 import { z } from "zod";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { CORE_SETTINGS } from "../../../_settings";
+import { createCodeAdminRoutes } from "../../../api/code-admin";
 import { aiCapabilities } from "../../../capabilities";
 import type { CodeContext } from "../../../code/access";
 import * as access from "../../../code/access";
+import { encodeCodeAdminCursor } from "../../../code/admin";
+import { AdminApprovalSchema, AdminCodeSchema, AdminDecidedSchema, UnusedDatabaseSchema } from "../../../code/admin-list-contracts";
 import * as authoringChecks from "../../../code/authoring-check";
 import type { CodeSourceFiles } from "../../../code/contracts";
 import { databaseDeletionDate } from "../../../code/database-deadline";
@@ -379,6 +383,54 @@ databaseSuite()("Administration › Code: statements per first view and the inde
       "COMMIT",
     ]);
   }, 120_000);
+
+  test("continuations preserve filters and policy checks without reloading summary or detail", async () => {
+    const role = spyOn(auth, "requireRole").mockReturnValue(async (_c, next) => next());
+    const authority = spyOn(auth, "getAuthority").mockReturnValue(reviewer.authority);
+    const meter = await meterSql();
+    try {
+      const routes = createCodeAdminRoutes();
+      expect(role).toHaveBeenCalledWith("admin");
+      const call = (input: unknown) =>
+        routes.request("/list", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(input) });
+      const cursor = encodeCodeAdminCursor({ title: "", id: "c_pins01" });
+      const reviewCursor = "9999-12-31T23:59:59.999999Z|e0000000-0000-4000-8000-000000000001";
+      for (const [input, schema, expected] of [
+        [{ list: "code", cursor }, AdminCodeSchema, 2],
+        [{ list: "approvals", cursor: reviewCursor }, AdminApprovalSchema, 3],
+        [{ list: "decided", cursor: reviewCursor }, AdminDecidedSchema, 1],
+        [{ list: "databases", cursor: "c_0000" }, UnusedDatabaseSchema, 9],
+      ] as const) {
+        const statements = await meter.during(async () => {
+          const response = await call(input);
+          expect(response.status).toBe(200);
+          expect(response.headers.get("cache-control")?.split(", ")).toContain("no-store");
+          const page = z
+            .object({ data: z.object({ items: z.array(schema), nextCursor: z.string().nullable() }) })
+            .parse(await response.json());
+          expect(page.data.items.length).toBeGreaterThan(0);
+        });
+        expect({ list: input.list, count: statements.length }).toEqual({ list: input.list, count: expected });
+        authority.mockReturnValue(context(people.lea, false).authority);
+        expect((await call(input)).status).toBe(403);
+        authority.mockReturnValue(reviewer.authority);
+      }
+      const filtered = await call({ list: "code", cursor, q: "Lager zählen" });
+      expect((await filtered.json()).data.items.map((row: { id: string }) => row.id)).toEqual(["c_place1"]);
+      for (const input of [
+        { list: "code", cursor: "invalid" },
+        { list: "approvals", cursor: reviewCursor.replace("-12-", "-13-") },
+        { list: "decided", cursor: reviewCursor, app: "mail" },
+        { list: "databases", cursor: "x" },
+      ]) {
+        expect((await call(input)).status).toBe(400);
+      }
+    } finally {
+      await meter.close();
+      authority.mockRestore();
+      role.mockRestore();
+    }
+  });
 
   test("a manually paused Code stays paused in the list while its newer version waits for approval", async () => {
     await sql`UPDATE code.codes SET state='paused',pause_reason='manual' WHERE id='c_pins01'`;

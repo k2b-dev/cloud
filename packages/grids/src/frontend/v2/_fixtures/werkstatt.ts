@@ -15,22 +15,22 @@ export const WERKSTATT: Base = {
     {
       label: "Annahme",
       places: [
-        { id: "auftraege", name: "Aufträge", icon: "table", count: 128 },
-        { id: "kunden", name: "Kunden", icon: "table", count: 342 },
+        { id: "auftraege", name: "Aufträge", icon: "table" },
+        { id: "kunden", name: "Kunden", icon: "table" },
       ],
     },
     {
       label: "Abrechnung",
       places: [
-        { id: "rechnungen", name: "Rechnungen", icon: "table", count: 214 },
-        { id: "zahlungen", name: "Zahlungen", icon: "table", count: 198 },
+        { id: "rechnungen", name: "Rechnungen", icon: "table" },
+        { id: "zahlungen", name: "Zahlungen", icon: "table" },
       ],
     },
     {
       label: "Lager und Planung",
       places: [
-        { id: "ersatzteile", name: "Ersatzteile", icon: "layout-grid", count: 642 },
-        { id: "termine", name: "Termine", icon: "calendar", count: 56 },
+        { id: "ersatzteile", name: "Ersatzteile", icon: "layout-grid" },
+        { id: "termine", name: "Termine", icon: "calendar" },
       ],
     },
   ],

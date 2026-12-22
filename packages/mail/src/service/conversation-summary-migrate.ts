@@ -1,6 +1,8 @@
-import { addColumns, createIndexes } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, withTableLock } from "@k2b/cloud/services/migration-ddl";
+import { unwrap } from "@k2b/stdlib";
 import type { sql } from "bun";
 import { withShortIdDb } from "../lib/short-id";
+import { releaseAiDailyBudget } from "./ai-daily-budget";
 
 export const SUMMARY_ENTRIES_VERSION = 6;
 export const SUMMARY_ENTRIES_NAME = "summary_entries";
@@ -12,8 +14,7 @@ export const migrateConversationSummaries = async (db: typeof sql): Promise<void
     summary_entry_id: "uuid REFERENCES mail.conversation_comments(id) ON DELETE SET NULL",
   });
   await addColumns(db, "mail.conversation_comments", { summary_metadata: "jsonb" });
-  // Summary authors are the signed snapshot in metadata. A legacy summary can lack an
-  // author, and workflow identifiers are not necessarily UUIDs. Notes still require both columns.
+  // Ordinary notes have an author. Summary entries keep their attribution in metadata.
   await db`DO $$
     BEGIN
       IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='mail.conversation_comments'::regclass
@@ -25,39 +26,23 @@ export const migrateConversationSummaries = async (db: typeof sql): Promise<void
           );
       END IF;
     END $$`.simple();
-  // Older writers recorded the actor and exact summary revision in activity, including clears.
-  await db`WITH latest AS (
-    SELECT candidate.id AS conversation_id, a.actor_kind, a.actor_id, a.created_at,
-      a.metadata->'after'->>'summaryRevision' AS summary_revision
-    FROM mail.conversations candidate
-    CROSS JOIN LATERAL (
-      SELECT event.actor_kind, event.actor_id, event.created_at, event.metadata
-      FROM mail.activity_events event WHERE event.conversation_id = candidate.id
-        AND event.action = 'conversation.summary_updated' AND event.outcome = 'confirmed'
-        AND event.metadata->'after'->>'summaryRevision' IS NOT NULL
-      ORDER BY event.created_at DESC, event.id DESC LIMIT 1
-    ) a WHERE candidate.summary_entry_id IS NULL AND candidate.summary_metadata = '{}'::jsonb AND candidate.summary_revision > 1
-  ) UPDATE mail.conversations c SET summary_metadata = jsonb_build_object(
-      'source', CASE WHEN a.actor_kind = 'workflow' THEN 'workflow' ELSE 'person' END,
-      'author', CASE
-        WHEN a.actor_kind = 'workflow' AND w.workflow_id IS NOT NULL
-          THEN jsonb_build_object('kind','workflow','id',w.workflow_id,'name',w.name)
-        WHEN u.id IS NOT NULL THEN jsonb_build_object('kind','user','id',u.id,'name',COALESCE(NULLIF(u.display_name,''),u.uid))
-        ELSE NULL END,
-      'ai', false, 'generatedAt', a.created_at)
-    FROM latest a
-    LEFT JOIN mail.workflow_source_names w ON a.actor_kind = 'workflow' AND w.version_id = a.actor_id
-    LEFT JOIN auth.service_accounts sa ON a.actor_kind = 'service_account' AND sa.id = a.actor_id
-    LEFT JOIN auth.users u ON u.id = CASE WHEN a.actor_kind = 'user' THEN a.actor_id ELSE sa.delegated_user_id END
-    WHERE c.id = a.conversation_id AND c.summary_metadata = '{}'::jsonb
-      AND a.summary_revision = c.summary_revision::text`;
-  // Backfill under the startup migration transaction. Keep the revision fence intact,
-  // including pending jobs. Clearing the legacy text makes a repeated pass a no-op.
+  await db`INSERT INTO mail.schema_migrations(version,name) VALUES (${SUMMARY_ENTRIES_VERSION},${SUMMARY_ENTRIES_NAME})
+    ON CONFLICT (version) DO NOTHING`;
+};
+
+export const INTERNAL_NOTES_VERSION = 7;
+export const INTERNAL_NOTES_NAME = "internal_notes";
+
+// Installations upgrading past v6 can still hold the text on the conversation.
+// Keep the original revision, including a person's decision to clear the text.
+const moveInlineSummaries = async (db: typeof sql): Promise<void> => {
   let after: string | null = null;
   for (;;) {
-    const rows: { id: string }[] = await db<{ id: string }[]>`SELECT id FROM mail.conversations
-      WHERE summary IS NOT NULL AND summary_entry_id IS NULL AND (${after}::uuid IS NULL OR id > ${after}::uuid)
-      ORDER BY id LIMIT 100 FOR NO KEY UPDATE`;
+    const rows: { id: string }[] = await db`SELECT c.id FROM mail.conversations c
+      LEFT JOIN mail.conversation_comments selected ON selected.id=c.summary_entry_id
+      WHERE c.summary IS NOT NULL AND c.summary IS DISTINCT FROM selected.body_markdown
+        AND (${after}::uuid IS NULL OR c.id > ${after}::uuid)
+      ORDER BY c.id LIMIT 100 FOR NO KEY UPDATE OF c`;
     if (!rows.length) break;
     for (const row of rows) {
       await withShortIdDb(
@@ -68,34 +53,67 @@ export const migrateConversationSummaries = async (db: typeof sql): Promise<void
           INSERT INTO mail.conversation_comments(short_id,conversation_id,body_markdown,revision,summary_metadata,created_at)
           SELECT ${shortId},id,summary,summary_revision,summary_metadata,
             COALESCE((summary_metadata->>'generatedAt')::timestamptz,updated_at)
-          FROM mail.conversations WHERE id=${row.id}::uuid AND summary IS NOT NULL AND summary_entry_id IS NULL
+          FROM mail.conversations WHERE id=${row.id}::uuid
           RETURNING id, conversation_id
-        ) UPDATE mail.conversations c SET summary_entry_id=entry.id,summary=NULL,summary_metadata='{}'::jsonb
+        ) UPDATE mail.conversations c SET summary_entry_id=COALESCE(c.summary_entry_id,entry.id),summary=NULL,summary_metadata='{}'::jsonb
           FROM entry WHERE c.id=entry.conversation_id`,
       );
       after = row.id;
     }
   }
-  await db`INSERT INTO mail.schema_migrations(version,name) VALUES (${SUMMARY_ENTRIES_VERSION},${SUMMARY_ENTRIES_NAME})
-    ON CONFLICT (version) DO NOTHING`;
-  await db`
-    CREATE TABLE IF NOT EXISTS mail.conversation_summary_requests (
-      conversation_id uuid PRIMARY KEY REFERENCES mail.conversations(id) ON DELETE CASCADE,
-      mailbox_id uuid NOT NULL REFERENCES mail.mailboxes(id) ON DELETE CASCADE,
-      request_id uuid NOT NULL,
-      request jsonb NOT NULL,
-      basis jsonb,
-      status text NOT NULL CHECK (status IN ('pending','writing','idle','failed','limited')),
-      due_at timestamptz NOT NULL,
-      claim_id uuid,
-      claimed_at timestamptz,
-      attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
-      failure jsonb,
-      limit_info jsonb,
-      updated_at timestamptz NOT NULL DEFAULT now()
-    )
-  `;
-  await createIndexes(db, "mail.conversation_summary_requests", [
-    { name: "conversation_summary_requests_due_idx", definition: "(due_at, conversation_id) WHERE status IN ('pending','writing')" },
-  ]);
+};
+
+/** One-way cutover, under the startup migration lock with the previous workers stopped. */
+export const migrateInternalNotes = async (db: typeof sql): Promise<void> => {
+  const [done] = await db`SELECT 1 FROM mail.schema_migrations
+    WHERE version=${INTERNAL_NOTES_VERSION} AND name=${INTERNAL_NOTES_NAME}`;
+  if (done) return;
+
+  const [old] = await db`SELECT to_regclass('mail.conversation_summary_requests') IS NOT NULL AS present`;
+  if (old?.present) {
+    // Settle only this queue's outstanding holds. Leave completed charges and other tasks alone.
+    for (;;) {
+      const holds = await db<{ mailbox_id: string; source_id: string; reservation_key: string }[]>`
+        SELECT r.mailbox_id, r.source_id, r.reservation_key
+        FROM mail.ai_daily_reservations r
+        JOIN mail.conversation_summary_requests q ON q.mailbox_id=r.mailbox_id
+          AND q.request_id::text=r.reservation_key AND q.request->'source'->>'id'=r.source_id
+        WHERE r.state='reserved' ORDER BY r.mailbox_id, r.source_id, r.reservation_key LIMIT 100`;
+      if (!holds.length) break;
+      for (const hold of holds) {
+        unwrap(
+          await releaseAiDailyBudget({ db, mailboxId: hold.mailbox_id, sourceId: hold.source_id, reservationKey: hold.reservation_key }),
+        );
+      }
+    }
+    await db`DROP TABLE mail.conversation_summary_requests`;
+  }
+  await db`DELETE FROM ai.workflow_task WHERE app_id='mail' AND run_id IS NULL AND step_key='conversation-summary'`;
+  // Moving metadata must not look like a new edit. The migration transaction holds the
+  // table locks through re-enabling both timestamp triggers, including on rollback.
+  await withTableLock(db, ["mail.conversations", "mail.conversation_comments"], async (tx) => {
+    await tx`ALTER TABLE mail.conversations DISABLE TRIGGER conversations_touch_updated_at`;
+    await tx`ALTER TABLE mail.conversation_comments DISABLE TRIGGER conversation_comments_touch_updated_at`;
+    const [legacy] = await tx`SELECT 1 FROM pg_attribute
+      WHERE attrelid='mail.conversations'::regclass AND attname='summary' AND NOT attisdropped`;
+    if (legacy) {
+      await moveInlineSummaries(tx);
+      await tx`ALTER TABLE mail.conversations DROP COLUMN summary`;
+    }
+    // An old clear may lack attribution. Keep it protected from automated replacement.
+    await tx`UPDATE mail.conversations SET summary_metadata='{"source":"person"}'::jsonb
+      WHERE summary_entry_id IS NULL AND summary_revision > 1 AND summary_metadata='{}'::jsonb`;
+    // Selected and earlier texts live on entries. A clear lives on the conversation.
+    for (const table of ["mail.conversation_comments", "mail.conversations"]) {
+      await tx`UPDATE ${tx(table)} SET summary_metadata =
+        (summary_metadata - ARRAY['ai','nextStep','snapshotMessageCount','truncated']) || jsonb_build_object(
+          'source', CASE WHEN summary_metadata->>'source' IN ('workflow','manual_ai','automation') THEN 'automation' ELSE 'person' END,
+          'author', CASE WHEN summary_metadata->'author'->>'kind'='user' THEN summary_metadata->'author' END)
+        WHERE summary_metadata IS NOT NULL
+          AND (summary_metadata <> '{}'::jsonb OR ${table === "mail.conversation_comments"})`;
+    }
+    await tx`ALTER TABLE mail.conversation_comments ENABLE TRIGGER conversation_comments_touch_updated_at`;
+    await tx`ALTER TABLE mail.conversations ENABLE TRIGGER conversations_touch_updated_at`;
+  });
+  await db`INSERT INTO mail.schema_migrations(version,name) VALUES (${INTERNAL_NOTES_VERSION},${INTERNAL_NOTES_NAME})`;
 };

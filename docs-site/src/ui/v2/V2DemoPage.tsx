@@ -12,7 +12,6 @@ import { DeliveriesScreen, RecordScreen } from "./record-screen";
 import TableScreen from "./TableScreen.island";
 import V2Frame from "./V2Frame.island";
 import V2Inspect from "./V2Inspect.island";
-import V2InspectSwitch from "./V2InspectSwitch.island";
 
 /** The language of the demo screens' data, and so of the library's own words on them. */
 export const DEMO_LOCALE = "de";
@@ -261,51 +260,14 @@ export const V2ScreenPage = (props: { name: V2ScreenName; search?: string }) => 
   );
 };
 
-/**
- * The demo screens of Fibel's page "Whole screens": each one framed like the Cloud shell and measured against its
- * approved mockup, with the switch that shows their parts.
- */
-export const V2DemoScreens = (props: { names: readonly V2ScreenName[] }) => {
-  const frame = (name: V2ScreenName) => `v2-frame-${name}`;
-  return (
-    <section class="ui-v2-demo" aria-labelledby="v2-demo-screens">
-      <div class="ui-v2-demo__intro">
-        <h2 id="v2-demo-screens">Demo screens</h2>
-        <p>
-          Screens of real apps, framed like the Cloud shell. Every part is a v2 primitive; there is no CSS of their own. Each screen is
-          measured against its approved mockup at 1440 and 390 px.
-        </p>
-        <p class="ui-v2-demo__actions">
-          <V2InspectSwitch frames={props.names.map(frame)} />
-        </p>
-      </div>
-      <For each={props.names}>
-        {(name) => {
-          const screen: V2Screen = v2Screens[name];
-          const src = `/en/ui/v2/screen/${name}${screen.query ?? ""}`;
-          return (
-            <section class="ui-v2-demo__screen" aria-label={screen.title}>
-              <h3>{screen.title}</h3>
-              <p>
-                {screen.description}{" "}
-                {screen.mockup && (
-                  <>
-                    Mockup: <code>{screen.mockup}</code>.{" "}
-                  </>
-                )}
-                <a href={src}>Open the screen on its own</a>.
-              </p>
-              <iframe
-                id={frame(name)}
-                class="ui-v2-demo__frame"
-                src={src}
-                title={`${screen.title}, built with @k2b/ui/v2`}
-                loading="lazy"
-              />
-            </section>
-          );
-        }}
-      </For>
-    </section>
-  );
-};
+/** These apps own their URL and run full size, with the part inspector on each page. */
+const demoNames: readonly V2ScreenName[] = ["mail", "record", "deliveries", "table", "form", "keys", "menus", "articles", "logs", "people"];
+export const demoScreens = demoNames.map((name) => {
+  const screen: V2Screen = v2Screens[name];
+  return {
+    title: screen.title,
+    href: `/en/ui/v2/screen/${name}${screen.query ?? ""}`,
+    description: screen.description,
+    mockup: screen.mockup,
+  };
+});

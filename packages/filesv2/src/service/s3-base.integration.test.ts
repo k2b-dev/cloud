@@ -211,6 +211,89 @@ suite("A Cloud base on S3, from upload to preview", () => {
     return (await service.commitUpload(testCall(actor), { baseId, id: opened.id })).entry;
   };
 
+  test("shared tags follow stable objects and suggestions obey current membership, including after revocation", async () => {
+    const owner = await s3Person(),
+      reader = await s3Person();
+    const team = await s3Group(owner.actor, reader.actor);
+    const call = testCall(owner.actor),
+      other = testCall(reader.actor);
+    const file = await upload(owner.actor, team.baseId, "plan.txt", new Blob(["plan"]));
+    const folder = await service.mkdir(call, { baseId: owner.baseId, path: "Personal" });
+    const id = file.resourceId!,
+      personal = folder.entry.resourceId!;
+    expect(id).toStartWith("n:");
+    expect(personal).toStartWith("n:");
+    const add = (id: string, tag: string) => service.setTag(call, id, { tag, attached: true });
+    await add(id, "  Frühling   2027 ");
+    expect(await add(id, "FRU\u0308HLING 2027")).toEqual({ tags: ["Frühling 2027"] });
+    await Promise.all([add(id, "Archiv"), add(id, "Kunden")]);
+    await add(personal, "Privat");
+    await add(personal, "ARCHIV");
+    expect((await service.tags(call, { baseId: owner.baseId })).suggestions).toEqual(["ARCHIV", "Privat", "Frühling 2027", "Kunden"]);
+    const readable = await service.entryById(other, id);
+    expect(readable.tags).toEqual(["Archiv", "Frühling 2027", "Kunden"]);
+    expect(await service.tags(other, {})).toEqual({ items: [], suggestions: readable.tags!, next: null });
+    expect((await service.tags(other, { tag: "PRIVAT" })).items).toEqual([]);
+    await expect(service.setTag(other, personal, { tag: "Privat", attached: false })).rejects.toMatchObject({ status: 404 });
+    await expect(add(id, "one\ntwo")).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(add(id, " ".repeat(2))).rejects.toMatchObject({ code: "invalid_input" });
+    await expect(add(id, "a".repeat(201))).rejects.toMatchObject({ code: "invalid_input" });
+    await service.rename(call, { baseId: team.baseId, path: "plan.txt", name: "new.txt" });
+    await upload(owner.actor, team.baseId, "plan.txt", new Blob(["another"]));
+    expect((await service.entry(call, { baseId: team.baseId, path: "plan.txt" })).tags).toEqual([]);
+    expect((await service.tags(other, { tag: " frÜhling   2027 " })).items.map((item) => item.entry.path)).toEqual(["new.txt"]);
+    expect((await service.tags(call, { tag: "archiv", baseId: owner.baseId })).items.map((item) => item.entry.path)).toEqual([
+      "Personal",
+      "new.txt",
+    ]);
+    expect(await service.setTag(other, id, { tag: "archiv", attached: false })).toEqual({ tags: ["Frühling 2027", "Kunden"] });
+    memberships.set(self(reader.actor).id, []);
+    expect(await service.tags(other, {})).toEqual({ items: [], suggestions: [], next: null });
+    expect((await service.tags(other, { tag: "kunden" })).items).toEqual([]);
+    await expect(service.setTag(other, id, { tag: "Test", attached: true })).rejects.toMatchObject({ status: 404 });
+    await service.remove(call, { baseId: team.baseId, paths: ["new.txt"] });
+    expect((await service.tags(call, { tag: "Kunden" })).items).toEqual([]);
+    expect((await service.tags(call, {})).suggestions).toEqual(["ARCHIV", "Privat"]);
+  }, 30000);
+
+  test("tag search checks one S3 page in a fixed number of statements and seals its continuation to the reader and tag", async () => {
+    const owner = await s3Person(),
+      reader = await s3Person();
+    const team = await s3Group(owner.actor, reader.actor),
+      call = testCall(owner.actor);
+    const scoped = "groups/" + team.group.name;
+    const [base] = await sql<{ id: string }[]>`SELECT id FROM filesv2.bases WHERE root=${S3_ROOT} AND path=${scoped}`;
+    const create = async (start: number, end: number) => sql`
+     WITH objects AS (
+      INSERT INTO filesv2.s3_entries (root,path,parent,directory)
+      SELECT ${S3_ROOT},${scoped}||'/folder-'||n,${scoped},true FROM generate_series(${start}::int,${end}::int) n RETURNING id
+     )INSERT INTO filesv2.entry_tags(base_id,file_id,s3_id,tag_key,label)
+      SELECT ${base!.id},id,id,'project','Project' FROM objects`;
+    await create(1, 1);
+    const search = () => service.tags(call, { tag: "Project" });
+    await search();
+    const meter = await meterSql();
+    try {
+      const one = await meter.during(search);
+      await create(2, 51);
+      expect(await meter.during(search)).toHaveLength(one.length);
+    } finally {
+      await meter.close();
+    }
+    const page = await search();
+    expect(page.items).toHaveLength(50);
+    const cursor = page.next!;
+    expect(cursor).toStartWith("c1.");
+    const second = await service.tags(call, { tag: "PROJECT", cursor });
+    expect(second.next).toBeNull();
+    expect(new Set([...page.items, ...second.items].map((x) => x.entry.resourceId)).size).toBe(51);
+    await expect(service.tags(call, { tag: "different", cursor })).rejects.toMatchObject({ code: "invalid_cursor" });
+    await expect(service.tags(testCall(reader.actor), { tag: "project", cursor })).rejects.toMatchObject({ code: "invalid_cursor" });
+    await expect(service.tags(call, { cursor })).rejects.toMatchObject({ code: "invalid_cursor" });
+    await sql`DELETE FROM filesv2.s3_entries WHERE root=${S3_ROOT} AND parent=${scoped}`;
+    expect(await sql`SELECT 1 FROM filesv2.entry_tags WHERE base_id=${base!.id}`).toHaveLength(0);
+  });
+
   test("a bound base stays in S3, and only a Cloud base may be there", async () => {
     filegateRequests.length = 0;
     const { actor, baseId } = await s3Person();

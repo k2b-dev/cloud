@@ -6,9 +6,8 @@ import type { Browser, Page } from "playwright";
 import { hoverInPlace, launchBrowser, settled } from "../../ui/test/browser";
 import { solidTestPlugin } from "../../ui/test/solid-test-plugin";
 
-// The chrome of both Markdown editors inside a v2 screen of Cloud (Cloud's stylesheet, v1 and v2): toolbars of the
-// v2 bar height on the v2 text edge, icon buttons with the v2 icon size and hit area, no frame of their own beside the
-// v2 lines, the toolbar's names and focus order kept, and nothing that moves once the page stands. Runs in Chromium
+// The compact MarkdownEditor and the CodeMirror editor inside a v2 screen of Cloud (Cloud's stylesheet, v1 and v2).
+// Both keep the toolbar's names and focus order, and nothing moves once the page stands. Runs in Chromium
 // and in WebKit (TEST_BROWSER=webkit). With K2B_EDITOR_PICTURES set it saves a picture per width there.
 
 let browser: Browser;
@@ -71,8 +70,8 @@ afterAll(async () => {
   server?.stop(true);
 });
 
-const open = async (width: number, search = "") => {
-  const page = await browser.newPage({ viewport: { width, height: 720 } });
+const open = async (width: number, search = "", hasTouch = false) => {
+  const page = await browser.newPage({ viewport: { width, height: 720 }, hasTouch });
   await page.goto(`${server.url.href}${search}`);
   await page.waitForFunction(() => document.querySelectorAll(".cm-content").length > 0 && document.querySelector(".k2b-markdown-editor"));
   await settled(page);
@@ -109,7 +108,7 @@ const chrome = (page: Page, which: "ui" | "shared") =>
   }, which);
 
 for (const width of [1440, 390])
-  test(`at ${width} px both toolbars speak v2: a 40 px bar, 28 px buttons with 16 px icons, the first glyph on the v2 text edge`, async () => {
+  test(`at ${width} px MarkdownEditor uses a single compact line and CodeMirror keeps its full bar`, async () => {
     const page = await open(width);
     try {
       const pictures = process.env.K2B_EDITOR_PICTURES;
@@ -121,11 +120,13 @@ for (const width of [1440, 390])
         // on the phone the split stacks its panes: the second one is below the window
         if (width < 1024 && kind === "shared") continue;
         const found = await chrome(page, kind);
-        expect({ kind, height: found.bar.height }).toEqual({ kind, height: 40 });
-        for (const button of found.buttons)
-          expect({ kind, ...button, left: 0 }).toEqual({ kind, width: 28, height: 28, icon: 16, left: 0 });
-        // the glyph of the first button (6 px into its 28 px) stands on the v2 text edge: 20 px, 16 px on the phone
-        expect({ kind, edge: (found.buttons[0]?.left ?? 0) + 6 }).toEqual({ kind, edge: width < 1024 ? 16 : 20 });
+        const compact = kind === "ui";
+        expect(found.bar.height).toBe(compact ? 26 : 40);
+        const size = compact ? { width: 26, height: 24, icon: 14 } : { width: 28, height: 28, icon: 16 };
+        expect(found.buttons.length).toBeGreaterThan(7);
+        for (const button of found.buttons) expect(button).toMatchObject(size);
+        const edge = width < 1024 ? 16 : 20;
+        expect(found.buttons[0]?.left).toBe(edge - (compact ? 9 : 6));
       }
     } finally {
       await page.close();
@@ -200,15 +201,15 @@ test("nothing in the toolbars moves once the page stands: a hover and a press ke
   }
 }, 30_000);
 
-test("every symbol in both toolbars has the v2 icon size, also on a labelled control of the host", async () => {
+test("the full-size toolbar keeps the v2 icon size, also on a labelled control of the host", async () => {
   const page = await open(1440);
   try {
     const sizes = await page.evaluate(() =>
-      [...document.querySelectorAll(".k2b-markdown-editor__toolbar .ti, [data-k2b-editor-toolbar] .ti")]
+      [...document.querySelectorAll("[data-k2b-editor-toolbar] .ti")]
         .filter((icon) => icon.getClientRects().length > 0)
         .map((icon) => `${icon.closest("button")?.getAttribute("aria-label")}: ${getComputedStyle(icon).fontSize}`),
     );
-    expect(sizes.length).toBeGreaterThan(15);
+    expect(sizes.length).toBeGreaterThan(8);
     expect(sizes.filter((size) => !size.endsWith(": 16px"))).toEqual([]);
   } finally {
     await page.close();
@@ -246,8 +247,16 @@ const ringsCut = async (page: Page, bar: string) => {
   const cut: string[] = [];
   const seen = new Set<string>();
   for (let step = 0; step < 30; step++) {
-    // a focused tool may scroll the bar: read once it stands
-    await settled(page);
+    // Focus scrolls a narrow row. Wait for the focused control to stop moving.
+    // A tooltip can fade in separately while the next button already has focus.
+    await page.waitForFunction(async () => {
+      const current = document.activeElement;
+      if (!current) return false;
+      const box = current.getBoundingClientRect();
+      await new Promise(requestAnimationFrame);
+      const next = current.getBoundingClientRect();
+      return current === document.activeElement && box.left === next.left && box.top === next.top;
+    });
     const found = await page.evaluate(() => {
       const button = document.activeElement;
       if (!(button instanceof HTMLElement)) return { name: "", cut: "nothing focused" };
@@ -317,7 +326,38 @@ for (const width of [1440, 390])
     }
   }, 60_000);
 
-test("both toolbars show a format that is on, and a button under the pointer, the same way, in the v2 tint of selection", async () => {
+for (const width of [320, 390])
+  test(`at ${width} px touch tools scroll in one row and the four document actions stay in place`, async () => {
+    const page = await open(width, "", true);
+    try {
+      const bar = page.locator(".k2b-markdown-editor__toolbar");
+      const trailing = bar.locator(".k2b-markdown-editor__trailing");
+      const before = await trailing.boundingBox();
+      const found = await chrome(page, "ui");
+      expect(found.bar.height).toBe(45);
+      expect(found.buttons).toHaveLength(14);
+      for (const button of found.buttons) expect(button).toMatchObject({ width: 44, height: 44, icon: 17 });
+      expect(before).not.toBeNull();
+      expect(before!.x + before!.width).toBeLessThanOrEqual(width);
+      expect(before!.width).toBeGreaterThanOrEqual(4 * 44);
+      const tools = bar.locator(".k2b-markdown-editor__tools");
+      await tools.evaluate((row) => {
+        row.scrollLeft = row.scrollWidth;
+      });
+      const quote = tools.getByRole("button").last();
+      await quote.tap();
+      await settled(page);
+      expect(await trailing.boundingBox()).toEqual(before);
+      expect(await tools.evaluate((row) => row.scrollLeft)).toBeGreaterThan(0);
+      const last = await quote.boundingBox();
+      expect(last!.x + last!.width).toBeLessThanOrEqual(before!.x);
+      expect(await ringsCut(page, ".k2b-markdown-editor__toolbar")).toEqual({ cut: [], walked: 14 });
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+test("only the glyph changes colour in MarkdownEditor and the CodeMirror toolbar keeps its tints", async () => {
   const page = await open(1440);
   try {
     // the caret in the bold word of each editor turns "Fett" on in its toolbar
@@ -345,17 +385,25 @@ test("both toolbars show a format that is on, and a button under the pointer, th
         const style = getComputedStyle(button);
         return `${style.color} on ${style.backgroundColor}`;
       });
-    const tint = await page.evaluate(() => {
+    const colours = await page.evaluate(() => {
       const probe = document.createElement("span");
-      probe.style.cssText = "color: var(--k2-blue-ink); background: var(--k2-blue-tint)";
       document.querySelector(".k2-ui")?.append(probe);
-      const style = getComputedStyle(probe);
-      const found = `${style.color} on ${style.backgroundColor}`;
+      const read = (ink: string, background = "transparent") => {
+        probe.style.cssText = `color: var(--k2-${ink}); background: ${background}`;
+        const style = getComputedStyle(probe);
+        return `${style.color} on ${style.backgroundColor}`;
+      };
+      const found = {
+        active: read("blue-ink"),
+        hover: read("text"),
+        tint: read("blue-ink", "var(--k2-blue-tint)"),
+        neutral: read("text", "var(--k2-n100)"),
+      };
       probe.remove();
       return found;
     });
-    expect(await look('[data-editor="ui"] [aria-pressed="true"][aria-label^="Fett"]')).toBe(tint);
-    expect(await look('[data-editor="shared"] [aria-pressed="true"][aria-label^="Fett"]')).toBe(tint);
+    expect(await look('[data-editor="ui"] [aria-pressed="true"][aria-label^="Fett"]')).toBe(colours.active);
+    expect(await look('[data-editor="shared"] [aria-pressed="true"][aria-label^="Fett"]')).toBe(colours.tint);
     // a button under the pointer, in each toolbar
     const hovered: string[] = [];
     for (const editor of ["ui", "shared"]) {
@@ -364,7 +412,7 @@ test("both toolbars show a format that is on, and a button under the pointer, th
       await eased();
       hovered.push(await look(`[data-editor="${editor}"] button[aria-label^="Kursiv"]`));
     }
-    expect(hovered[0]).toBe(hovered[1]);
+    expect(hovered).toEqual([colours.hover, colours.neutral]);
   } finally {
     await page.close();
   }

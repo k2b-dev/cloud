@@ -5,10 +5,10 @@ import { buildIslandClosure } from "./island-closure";
 
 const panelIslandEntries = [resolve(import.meta.dir, "../../packages/cloud/src/ssr/GlobalSearchTrigger.tsx")];
 
-// The search island reaches @k2b/ssr's mount runtime through @k2b/ui's Button and @k2b/ssr/nav, but use none of its
-// code: a change there is dead code for this closure, the case that moved the measured size by tens of bytes (#2875).
-const mount = resolve(import.meta.dir, "../../packages/ssr/src/mount.ts");
-const source = await Bun.file(mount).text();
+// The search dialog now uses swapPage, so its lazy chunks need the mount runtime. The same import graph
+// reaches the query helper but never calls it. Only such an unused module can exercise the guard in #2875.
+const unused = resolve(import.meta.dir, "../../packages/ssr/src/nav-query.ts");
+const source = await Bun.file(unused).text();
 // Two different unused additions, the shapes that moved the size in #2875; the measured size stays the same for both.
 const deadChanges = [
   `${source}
@@ -17,13 +17,13 @@ export const unusedProbe = (element: HTMLElement) => {
   const focused = [...all].indexOf(document.activeElement!);
   const node = all[focused];
   if (node instanceof HTMLElement) node.focus();
-  return render(() => createComponent(ErrorBoundary, { fallback: () => null, children: null }), element);
+  return batch(() => createSignal(untrack(() => element.textContent)));
 };
 `,
   `${source}
 export const unusedProbe = (element: HTMLElement) => {
 ${Array.from({ length: 30 }, (_, index) => `  const child${index} = element.children[${index}];`).join("\n")}
-  return [${Array.from({ length: 30 }, (_, index) => `child${index}`).join(", ")}, render(() => createComponent(ErrorBoundary, { fallback: () => null, children: null }), element)];
+  return [${Array.from({ length: 30 }, (_, index) => `child${index}`).join(", ")}, batch(() => createSignal(untrack(() => element.textContent)))];
 };
 `,
 ];
@@ -35,14 +35,19 @@ const deadRun = (count: number) => `${source}
 export const unusedRun = (element: HTMLElement) => [
 ${Array.from(
   { length: count },
-  (_, index) =>
-    `  render(() => createComponent(ErrorBoundary, { fallback: () => fromJSON(${index}), children: getOwner() }), element.children[${index}]!),`,
+  (_, index) => `  createEffect(() => batch(() => createSignal(untrack(() => element.children[${index}]?.textContent)))),`,
 ).join("\n")}
 ];
 `;
 const RUN_LIMIT = 256;
 const eagerText = async (files?: Record<string, string>) => {
   const build = await buildIslandClosure(panelIslandEntries, files);
+  if (!files) {
+    const meta = build.metafile!;
+    const input = Object.keys(meta.inputs).find((path) => resolve(path) === unused);
+    if (!input) throw new Error("The unused module must be part of the import graph");
+    for (const output of Object.values(meta.outputs)) expect(output.inputs[input]?.bytesInOutput ?? 0).toBe(0);
+  }
   const outputs = await Promise.all(build.outputs.map(async (output) => `${basename(output.path)}\n${await output.text()}`));
   return outputs.sort().join("\n");
 };
@@ -54,12 +59,12 @@ test("unused code that only renames the minifier's choices or the chunk hashes d
   let renaming: string | undefined;
   for (let count = 1; count <= RUN_LIMIT && renaming === undefined; count *= 2) {
     const code = deadRun(count);
-    if ((await eagerText({ [mount]: code })) !== plain) renaming = code;
+    if ((await eagerText({ [unused]: code })) !== plain) renaming = code;
   }
   expect(renaming).toBeDefined();
   const base = await islandBundleSize(panelIslandEntries);
   for (const code of [...deadChanges, renaming!]) {
-    const changed = await islandBundleSize(panelIslandEntries, { [mount]: code });
+    const changed = await islandBundleSize(panelIslandEntries, { [unused]: code });
     expect(changed.eagerBrotliBytes).toBe(base.eagerBrotliBytes);
     expect(changed.eagerInputs).toEqual(base.eagerInputs);
   }

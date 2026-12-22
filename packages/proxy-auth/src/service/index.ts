@@ -1,7 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { audit, toPgUuidArray } from "@k2b/cloud/services";
 import { err, fail, ok, type PageParams, type Paginated, paginate } from "@k2b/stdlib";
-import { matchesClientSearch } from "@/client-search";
 import type { CreateProxyAuthClient, ProxyAuthAllowedGroup, ProxyAuthClient, UpdateProxyAuthClient } from "@/contracts";
 
 type Db = typeof sql;
@@ -35,55 +34,68 @@ const mapRow = (row: ClientRow): ProxyAuthClient => ({
   createdAt: new Date(row.created_at).toISOString(),
 });
 
-const paginateItems = <T>(items: T[], pagination?: PageParams): Paginated<T> => {
-  if (!pagination) {
-    return {
-      items,
-      page: 1,
-      perPage: items.length,
-      total: items.length,
-      hasNext: false,
-    };
-  }
-
-  const { page, perPage, offset } = paginate(pagination);
-  const pagedItems = items.slice(offset, offset + perPage);
+/** Search before paging. A matching group qualifies the client, but all its groups belong in the row. */
+const list = async (config?: { pagination?: PageParams; filter?: { query?: string } }): Promise<Paginated<ProxyAuthClient>> => {
+  const { page, perPage, offset } = paginate(config?.pagination);
+  const search = config?.filter?.query?.trim();
+  const matches = search
+    ? sql`
+    strpos(lower(c.name), lower(${search})) > 0
+    OR strpos(lower(c.client_id), lower(${search})) > 0
+    OR strpos(lower(c.description), lower(${search})) > 0
+    OR EXISTS (
+      SELECT 1 FROM proxy_auth.client_groups cg JOIN auth.groups g ON g.id=cg.group_id
+      WHERE cg.client_id=c.id AND strpos(lower(g.name), lower(${search})) > 0
+    )`
+    : sql`TRUE`;
+  // Unpaged HTTP and CLI reads keep their name order. The admin list puts blocked clients first.
+  const order = config?.pagination
+    ? sql`EXISTS (SELECT 1 FROM proxy_auth.client_groups cg WHERE cg.client_id=c.id), lower(c.name), c.id`
+    : sql`c.name`;
+  const limit = config?.pagination ? sql`LIMIT ${perPage} OFFSET ${offset}` : sql``;
+  const [result] = await sql<{ total: number; items: ClientRow[] }[]>`
+    WITH matching AS (
+      SELECT c.id, c.name FROM proxy_auth.clients c WHERE ${matches}
+    ), batch AS (
+      SELECT c.id, row_number() OVER (ORDER BY ${order}) AS position
+      FROM matching c ORDER BY position ${limit}
+    )
+    SELECT (SELECT count(*)::int FROM matching) AS total,
+      COALESCE(json_agg(row_data ORDER BY batch.position),'[]'::json) AS items
+    FROM batch
+    JOIN LATERAL (
+      SELECT c.id,c.name,c.client_id,c.description,c.created_at,
+        COALESCE((
+          SELECT json_agg(json_build_object('id',g.id,'name',g.name,'provider',g.provider) ORDER BY g.name,g.id)
+          FROM proxy_auth.client_groups cg JOIN auth.groups g ON g.id=cg.group_id WHERE cg.client_id=c.id
+        ),'[]'::json) AS allowed_groups
+      FROM proxy_auth.clients c WHERE c.id=batch.id
+    ) row_data ON true
+  `;
+  const { items, total } = result!;
   return {
-    items: pagedItems,
+    items: items.map(mapRow),
+    total,
     page,
-    perPage,
-    total: items.length,
-    hasNext: page * perPage < items.length,
+    perPage: config?.pagination ? perPage : total,
+    hasNext: Boolean(config?.pagination) && offset + perPage < total,
   };
 };
 
-/**
- * Lists proxy-auth clients with their allowed groups, with optional search and pagination.
- */
-const list = async (config?: { pagination?: PageParams; filter?: { query?: string } }): Promise<Paginated<ProxyAuthClient>> => {
-  const rows = await sql<ClientRow[]>`
-    SELECT c.*,
-      COALESCE(
-        json_agg(
-          json_build_object(
-            'id', g.id,
-            'name', g.name,
-            'provider', g.provider
-          )
-          ORDER BY g.name
-        ) FILTER (WHERE cg.group_id IS NOT NULL),
-        '[]'::json
-      ) as allowed_groups
-    FROM proxy_auth.clients c
-    LEFT JOIN proxy_auth.client_groups cg ON c.id = cg.client_id
-    LEFT JOIN auth.groups g ON cg.group_id = g.id
-    GROUP BY c.id
-    ORDER BY c.name
+/** These figures describe the directory even when search or a deep link hides its first rows. */
+const summary = async () => {
+  const [figures] = await sql<{ total: number; withoutGroups: number; firstBlocked: string | null; groupsInUse: number }[]>`
+    WITH clients AS (
+      SELECT c.name,c.id,NOT EXISTS (SELECT 1 FROM proxy_auth.client_groups cg WHERE cg.client_id=c.id) AS blocked
+      FROM proxy_auth.clients c
+    )
+    SELECT count(*)::int AS total,
+      (count(*) FILTER (WHERE blocked))::int AS "withoutGroups",
+      (SELECT name FROM clients WHERE blocked ORDER BY lower(name),id LIMIT 1) AS "firstBlocked",
+      (SELECT count(DISTINCT group_id)::int FROM proxy_auth.client_groups) AS "groupsInUse"
+    FROM clients
   `;
-  const query = config?.filter?.query ?? "";
-  const filtered = rows.map(mapRow).filter((client) => matchesClientSearch(client, query));
-
-  return paginateItems(filtered, config?.pagination);
+  return figures!;
 };
 
 /**
@@ -281,6 +293,7 @@ const remove = async (config: { id: string; actorId?: string }) => {
 export const proxyAuthService = {
   client: {
     list,
+    summary,
     get,
     getByClientId,
     create,

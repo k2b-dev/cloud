@@ -10,6 +10,7 @@ import {
   createDraft,
   Disclosure,
   Field,
+  IconInput,
   ImageInput,
   Pane,
   Section,
@@ -33,6 +34,7 @@ export default function SignInSettings(props: Props) {
     session: "7 Tage",
     domains: props.empty ? [] : ["werkstatt.example", "k2b.example"],
     accent: "#0f766e",
+    icon: props.empty ? null : "ti ti-lock",
     dim: 0.3,
   });
   if (props.changed) draft.set("session", "24 Stunden");
@@ -69,6 +71,9 @@ export default function SignInSettings(props: Props) {
           </Field>
         </Band>
         <Section title="Anmeldeseite">
+          <Field name="icon" label="Symbol" optional="optional">
+            <IconInput value={draft.value().icon} onChange={(value) => draft.set("icon", value)} disabled={props.locked} />
+          </Field>
           <Field name="accent" label="Akzentfarbe">
             <ColorInput
               value={draft.value().accent}

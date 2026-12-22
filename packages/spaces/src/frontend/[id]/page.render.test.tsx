@@ -64,7 +64,6 @@ const state: Extract<SpacesWorkspaceState, { kind: "ok" }> = {
   currentView: "list",
   hasOverride: false,
   isAdmin: false,
-  accessVisible: true,
   canWrite: false,
   query: "",
   icalBaseUrl: "https://cloud.test",
@@ -252,39 +251,34 @@ const openOver = (view: "list" | "kanban", open: (typeof three)[number]) =>
       blocks: [],
     },
   });
-const head = (html: string) => {
-  const start = html.indexOf('class="it-dhead"');
-  return html.slice(start, html.indexOf('class="it-top"', start));
-};
-const arrow = (html: string, name: string) => new RegExp(`<[^>]*aria-label="${name}"[^>]*>`).exec(head(html))?.[0] ?? "";
-
-test("over the list, the open item's head says where it stands and which arrow leads nowhere, from the server's picture on", async () => {
-  spies.push(openOver("list", three[1]!));
-  let html = await (await request("/app/spaces/Space1?view=list&item=Item02")).text();
-  expect(head(html)).toMatch(/<span class="it-pos"[^>]*>2 of 3<\/span>/);
-  expect(arrow(html, "Previous task")).not.toContain("disabled");
-  expect(arrow(html, "Next task")).not.toContain("disabled");
-  for (const spy of spies.splice(-1)) spy.mockRestore();
-  spies.push(openOver("list", three[0]!));
-  html = await (await request("/app/spaces/Space1?view=list&item=Item01")).text();
-  expect(head(html)).toMatch(/<span class="it-pos"[^>]*>1 of 3<\/span>/);
-  expect(arrow(html, "Previous task")).toContain("disabled");
-  expect(arrow(html, "Next task")).not.toContain("disabled");
-});
-
-test("over the board, whose order the server does not know, the head keeps the place of the position, empty", async () => {
-  spies.push(openOver("kanban", three[1]!));
-  const html = await (await request("/app/spaces/Space1?view=kanban&item=Item02")).text();
-  expect(head(html)).toMatch(/<span class="it-pos"[^>]*><\/span>/);
-});
-
+for (const view of ["list", "kanban"] as const) {
+  test(`an open task over ${view} renders the shared header and dependency details without step arrows or access data`, async () => {
+    spies.push(openOver(view, three[1]!));
+    const html = await (await request(`/app/spaces/Space1?view=${view}&item=Item02`)).text();
+    const head = html.slice(html.indexOf('class="it-dhead"'), html.indexOf("</header>", html.indexOf('class="it-dhead"')));
+    expect(head).toContain("Write the notes");
+    expect(head).toContain("Estimate");
+    expect(head).not.toContain('class="it-pos"');
+    expect(head).not.toContain("Previous task");
+    expect(head).not.toContain("Next task");
+    expect(html).toContain('aria-label="Depends on"');
+    expect(html).not.toContain('aria-label="Who has access"');
+  });
+}
 test("the Space is named once: by its entry in the sidebar and the phone bar, not again in the head", async () => {
   spies.push(spyOn(workspaceState, "loadSpacesWorkspaceState").mockResolvedValue(state));
   const html = await (await request()).text();
-  // The head that holds the views: the work pane's, with the list's toolbar as one block.
-  // (it ends where the pane's scrolling body begins, which keeps its place by the pane's scroll key)
-  const head = html.slice(html.indexOf('data-slot="head" data-block'), html.indexOf("data-scroll-preserve="));
-  expect(head).toContain('data-k2-part="Tabs"');
+  // The views keep the head. Search and filters follow the tabs in a separate row at every width.
+  const tabs = html.indexOf('data-k2-part="Tabs"');
+  const start = html.lastIndexOf('data-slot="head"', tabs);
+  const status = html.indexOf('data-slot="status"', tabs);
+  const body = html.indexOf("data-scroll-preserve=", tabs);
+  expect(start).toBeGreaterThan(-1);
+  expect(tabs).toBeGreaterThan(start);
+  expect(status).toBeGreaterThan(tabs);
+  expect(body).toBeGreaterThan(status);
+  expect(html.slice(status, body)).toContain('data-statements="below"');
+  const head = html.slice(start, status);
   // Seen, the head never names it again; for assistive technology the page's one h1 says it, visually hidden (axe
   // page-has-heading-one), and that h1 is the only place in the head with its name.
   expect(head.match(/>Launch</g)).toHaveLength(1);

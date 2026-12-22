@@ -1,6 +1,7 @@
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
+import { swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
-import { Empty, Failed, Nav, Pane, Workspace } from "@k2b/ui/v2";
+import { Empty, Failed, Illustration, Nav, Pane, Workspace } from "@k2b/ui/v2";
 import { createMemo, Show } from "solid-js";
 import { createMailboxCreation, type MailboxCreationContext } from "./_components/create-mailbox-dialog";
 import { MailContactDirectoryProvider } from "./_components/mail-contact-directory-context";
@@ -36,9 +37,23 @@ function MailLandingV2View(
       <Workspace sidebar={<Nav title="Mail" icon="mail" groups={groups()} />}>
         <Pane label={messages().mailboxes}>
           {/* After a failed read the page would claim there is no mailbox, so only the error and its way out show. */}
-          <Show when={props.error} fallback={<Empty icon="mail-plus" text={messages().noMailboxYetDescription} action={create()} />}>
+          <Show
+            when={props.error}
+            fallback={
+              <Empty
+                illustration={<Illustration name="welcome" />}
+                title={messages().noMailboxYet}
+                text={messages().noMailboxYetDescription}
+                inlineAction={{ label: messages().createFirstMailbox, busy: createMailbox.loading(), onClick: createMailbox.mutate }}
+              />
+            }
+          >
             {(error) => (
-              <Failed text={`${messages().couldNotOpenMail}. ${error()}`} onRetry={() => window.location.assign(props.retryHref)} />
+              <Failed
+                illustration={<Illustration name="error" />}
+                text={`${messages().couldNotOpenMail}. ${error()}`}
+                onRetry={() => void swapPage(props.retryHref)}
+              />
             )}
           </Show>
         </Pane>

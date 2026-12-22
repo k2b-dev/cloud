@@ -54,12 +54,19 @@ const BARE_HASH_DELAY_MS = 500;
 const tagCache = createNotebookFetchCache<CachedTags>(
   async (notebookId) => {
     const res = await apiClient[":id"].tags.$get({ param: { id: notebookId } });
-    if (!res.ok) return EMPTY_CACHED;
+    if (!res.ok) throw new Error("Tag list unavailable");
     const tags = await res.json();
+    if (!Array.isArray(tags) || !tags.every((entry) => typeof entry?.tag === "string")) throw new Error("Invalid tag list");
     return { tags };
   },
   { fallback: EMPTY_CACHED },
 );
+
+/** The inline picker and typed completions share the same request and expiry. */
+export const notebookTagNames = async (notebookId: string) => {
+  const result = await tagCache.fetch(notebookId);
+  return result === EMPTY_CACHED ? null : result.tags.map(({ tag }) => tag);
+};
 
 /** Build the Completion list from server data. Pre-format the
  *  `detail` so we don't re-allocate strings on every keystroke

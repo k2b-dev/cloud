@@ -667,3 +667,20 @@ test("a saved model round updates usage before loop completion without duplicati
   expect(visibleMessages(next)).toEqual([]);
   expect(reduceProjection(next, event)).toBe(next);
 });
+
+test("a late hint only touches the latest answer and never restores a dismissed suggestion", () => {
+  const last = storedMessage({
+    id: "answer",
+    seq: 2,
+    message: { role: "assistant", content: [{ type: "text", text: "Soll ich antworten?" }], stopReason: "stop" },
+  });
+  const state = { ...emptyProjection(), conversation, messages: [last] };
+  const event = { type: "next_message" as const, messageId: last.shortId, suggestion: { text: "Ja, bitte.", dismissedAt: null } };
+  const updated = reduceProjection(state, event);
+  expect(updated.messages[0]?.suggestedNextMessage).toEqual(event.suggestion);
+  expect(updated.conversation).toBe(conversation);
+  const read = { ...state, messages: [{ ...last, suggestedNextMessage: { ...event.suggestion, dismissedAt: "2026-07-07T01:00:00Z" } }] };
+  expect(reduceProjection(read, event)).toBe(read);
+  const newer = { ...state, messages: [last, storedMessage({ id: "later", seq: 3 })] };
+  expect(reduceProjection(newer, event)).toBe(newer);
+});

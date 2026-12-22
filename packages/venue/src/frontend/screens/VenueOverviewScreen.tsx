@@ -1,5 +1,5 @@
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
 import {
@@ -9,6 +9,7 @@ import {
   Dialog,
   Empty,
   Field,
+  Illustration,
   Input,
   Nav,
   type NavGroup,
@@ -149,7 +150,14 @@ export default function VenueOverviewScreen(props: VenueOverviewProps) {
         ]
       : []),
   ];
-  const createAction = () => ({ label: t().newVenue, icon: "plus", onClick: () => setCreateOpen(true) });
+  const firstVenue = () => (
+    <Empty
+      illustration={<Illustration name="welcome" />}
+      title={t().noVenues}
+      text={t().noVenuesDescription}
+      inlineAction={{ label: t().firstVenue, onClick: () => setCreateOpen(true) }}
+    />
+  );
   // the port's day rows and venue rows: words and addresses worked out here, the markup is the mockup's
   const portDays = (): PortDay[] =>
     days().map((day) => ({
@@ -189,13 +197,7 @@ export default function VenueOverviewScreen(props: VenueOverviewProps) {
         sidebarLabel={t().yourVenues}
       >
         <Pane label={words().nextShifts} scrollKey="venue-overview">
-          <Show
-            when={!firstTime()}
-            fallback={
-              // k2b-ui gap: start tiles (W2)
-              <Empty icon="building-carousel" text={t().noVenues} action={createAction()} />
-            }
-          >
+          <Show when={!firstTime()} fallback={firstVenue()}>
             <Canvas label={words().nextShifts}>
               <VenueOverviewPort
                 title={words().nextShifts}
@@ -203,11 +205,10 @@ export default function VenueOverviewScreen(props: VenueOverviewProps) {
                 days={portDays()}
                 noShifts={
                   <Empty
-                    icon="calendar-off"
-                    text={words().noShiftsSoon({ days: SHIFT_DAYS })}
-                    action={
-                      props.venues[0] ? { label: words().toSchedule, icon: "calendar", href: scheduleHref(props.venues[0].id) } : undefined
-                    }
+                    illustration={<Illustration name="calendar" />}
+                    title={props.venues[0] ? words().noShiftsSoon({ days: SHIFT_DAYS }) : undefined}
+                    text={props.venues[0] ? words().chooseShift : words().noShiftsSoon({ days: SHIFT_DAYS })}
+                    inlineAction={props.venues[0] ? { label: words().toSchedule, href: scheduleHref(props.venues[0].id) } : undefined}
                   />
                 }
                 moreShifts={
@@ -226,11 +227,20 @@ export default function VenueOverviewScreen(props: VenueOverviewProps) {
                 }
                 venues={portVenues()}
                 noVenues={
-                  <Empty
-                    icon="search"
-                    text={props.initialQuery ? t().noMatchingVenues : t().noVenues}
-                    action={props.initialQuery ? { label: t().clearSearch, href: "/app/venue" } : createAction()}
-                  />
+                  props.initialQuery ? (
+                    <Empty
+                      illustration={<Illustration name="search" />}
+                      title={t().noMatchingVenues}
+                      text={t().noMatchingVenuesDescription}
+                      inlineAction={{
+                        label: t().clearSearch,
+                        href: "/app/venue",
+                        onNavigate: () => swapPage("/app/venue", { replace: true }),
+                      }}
+                    />
+                  ) : (
+                    firstVenue()
+                  )
                 }
                 moreVenues={props.morePages ? { label: words().moreVenues, href: pageHref(props.page + 1) } : undefined}
               />
@@ -241,12 +251,10 @@ export default function VenueOverviewScreen(props: VenueOverviewProps) {
           open={createOpen()}
           templates={props.templates}
           close={(id) => {
-            if (!id) {
-              setCreateOpen(false);
-              return;
-            }
+            setCreateOpen(false);
+            if (!id) return;
             toast(t().venueCreated, { status: "ok" });
-            navigateTo(`/app/venue/${id}`);
+            void swapPage(`/app/venue/${id}`);
           }}
         />
       </Workspace>
@@ -309,7 +317,7 @@ function CreateVenueForm(props: { templates: VenueTemplateSummary[]; close: (ven
             );
         if (response.ok) {
           props.close((await response.json()).id);
-          return new Promise<never>(() => {});
+          return;
         }
         const message = await readError(response, input.templateId ? t().createFromTemplateFailed : t().createVenueFailed);
         // The server names the field: a taken slug answers 409, a malformed one 400 with `slug: …`.

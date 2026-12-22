@@ -5,14 +5,8 @@
  * with the tag set (maintainer GO 25.11.).
  */
 import { defineListQuery, field, type ListQueryIssue, type ListQueryStateOf } from "@k2b/ui/v2/list-query";
+import { NOTES_PAGE_MAX, NOTES_SEARCH_MAX } from "../../../lib/notes-list";
 import { notesListMessages } from "./messages";
-
-/** Notes per page, as the tag page had. */
-export const NOTES_PER_PAGE = 50;
-/** Longest free search. A longer text is dropped and reported, never cut silently. */
-export const NOTES_SEARCH_MAX = 200;
-/** Last page the list opens. */
-export const NOTES_PAGE_MAX = 1000;
 
 export const notesListPath = (notebookShortId: string) => `/app/notebooks/${notebookShortId}/notes`;
 
@@ -33,9 +27,11 @@ export const notesQuery = (locale: string, tags: readonly { tag: string; count: 
     search: { label: t.searchNotes },
     sort: {
       options: {
-        updated: { label: t.lastChanged, directions: ["desc"] },
-        created: { label: t.created, directions: ["desc"] },
-        title: { label: t.title, directions: ["asc"] },
+        updated: { label: t.lastChanged },
+        created: { label: t.created },
+        title: { label: t.title },
+        attachments: { label: t.attachments },
+        editor: { label: t.changedBy },
       },
       default: { field: "updated", direction: "desc" },
     },

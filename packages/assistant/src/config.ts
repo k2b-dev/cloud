@@ -3,8 +3,7 @@ import { SKILLS } from "./skills";
 
 export const app = defineApp({
   id: "assistant",
-  // Code tabs and individual runs share the shell. Chat keeps its own in-place history.
-  pageSwap: ["/app/assistant/code"],
+  pageSwap: ["/app/assistant"],
   access: appAccess.signedIn({
     publicRoutes: ["/_internal/assistant/tools/*", "/api/assistant/openapi.json"],
   }),

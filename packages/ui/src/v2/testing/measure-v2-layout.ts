@@ -324,7 +324,8 @@ function measureInPage(options: InPage): DomResult {
       // when a pseudo-element draws it (its stand-in stands inside the surface and counts as the surface).
       (element) => {
         const host = element.localName === "k2-stand-in" ? element.parentElement : element;
-        return !host?.parentElement?.closest(options.skip) && visible(element);
+        // A public Seam can sit in a custom layout. We still measure its grip below, so include its line too.
+        return (!host?.parentElement?.closest(options.skip) || host.matches('[data-k2-part="Seam"] > .k2-seam')) && visible(element);
       },
     );
     // Whole device pixels: the engines put a box that layout places on a fraction of a pixel on the grid when they paint

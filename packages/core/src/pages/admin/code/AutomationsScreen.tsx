@@ -1,24 +1,31 @@
 import { formatDateTime, formatRelative } from "@k2b/cloud/shared";
 import { codeRunName } from "@k2b/cloud/ssr/code-page/targets";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { swapPage } from "@k2b/ssr/nav";
 import {
   type Action,
   Bar,
   Button,
   Canvas,
+  Chip,
   Dialog,
+  Digest,
   Empty,
   Facts,
+  Failed,
   FilterBar,
+  Illustration,
   Notice,
   Pane,
   Progress,
   Row,
   Section,
+  SectionSearch,
   Text,
   type TwoActions,
   useLocale,
   useToast,
+  VirtualTableBody,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { z } from "zod";
@@ -33,6 +40,7 @@ import { AutomationMark, AutomationSearch, AutomationTitle, AutomationToolbar, V
 import { CodeAdminRequestError, postCodeAdmin, reloadCodeArea } from "./client";
 import { type CodeScreenBase, type Loaded, ok, ownerAppId, ownerLabel, statusText } from "./data";
 import { createDatabaseDelete, databaseExportHref } from "./database";
+import { createAutomations } from "./list-pages";
 import { codeListHref, codeListQuery } from "./list-query";
 import { LoadFailed, Missing, useCodeText } from "./parts";
 import { CodeRefusal } from "./refusal";
@@ -224,6 +232,7 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
   ).state;
   const [state, setState] = createSignal(initial);
   const summary = ok(props.summary) ? props.summary : null;
+  const pages = createAutomations(list, props.codes);
   const codes = ok(props.codes) ? props.codes : null;
   const detail = !review && ok(props.code) ? props.code : null;
   const open = Boolean(query.id);
@@ -252,15 +261,17 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
 
   const address = (code: CodeAdminCode) =>
     code.pending && !query.view && !query.status
-      ? codeAreaHref(reviewAddress(query, code.pending.id))
-      : codeAreaHref({ ...list, id: code.id });
+      ? codeAreaHref(reviewAddress({ ...query, after: pages.afterFor(code.id) }, code.pending.id))
+      : codeAreaHref({ ...list, id: code.id, after: pages.afterFor(code.id) });
   const [sort, setSort] = createSignal({ index: 0, dir: 1 });
   const labels = () => [t().automation, r().area, t().creator, r().versionLabel, t().status, t().lastCall];
+  const localFilter = () => search().trim() !== (query.q ?? "");
   const rows = createMemo(() => {
     const words = search().toLocaleLowerCase(locale()).trim().split(/\s+/);
     const collator = new Intl.Collator(locale(), { numeric: true, sensitivity: "base" });
     const { index, dir } = sort();
-    return (codes?.items ?? [])
+    return pages
+      .items()
       .map((code) => {
         const app = ownerAppId(code.owner),
           name = app ? (props.apps[app]?.name ?? app) : t().personal;
@@ -278,7 +289,7 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
           .toLocaleLowerCase(locale());
         return { code, fields, app, name, kind, text };
       })
-      .filter((row) => search() === query.q || words.every((word) => row.text.includes(word)))
+      .filter((row) => !localFilter() || words.every((word) => row.text.includes(word)))
       .sort((a, b) => dir * collator.compare(a.fields[index]!, b.fields[index]!));
   });
   const table = () => (
@@ -289,16 +300,20 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
           fallback={
             <Empty
               fill
-              icon={filtered() ? "search-off" : "bolt"}
+              illustration={<Illustration name={filtered() ? "filter" : "welcome"} />}
               text={filtered() ? t().emptyFilter : t().emptyCodeSub}
-              action={{
+              inlineAction={{
                 href: codeAreaHref({ sec: filtered() ? "code" : "policy" }),
                 label: filtered() ? t().resetFilters : t().viewPolicy,
+                onNavigate: filtered() ? ({ href }) => swapPage(href, { replace: true }) : undefined,
               }}
             />
           }
         >
-          <table aria-label={t().sectionLabel({ s: "code" })}>
+          <table
+            aria-rowcount={!localFilter() && pages.paging.hasMore() ? -1 : rows().length + 1}
+            aria-label={t().sectionLabel({ s: "code" })}
+          >
             <thead>
               <tr>
                 <For each={labels()}>
@@ -315,77 +330,87 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
                 </For>
               </tr>
             </thead>
-            <tbody>
-              <For each={rows()}>
-                {({ code, app, name, kind }) => (
-                  <tr data-pending={code.pending ? "" : undefined} data-current={selectedCode === code.id ? "" : undefined}>
-                    <td>
-                      <a href={address(code)} aria-current={selectedCode === code.id ? "page" : undefined}>
-                        <AutomationMark app={app} />
-                        <div class="ca-row-title">
-                          <span title={code.title}>{code.title}</span>
-                          <small>
-                            <span class="ca-wide">{kind}</span>
-                            <span class="ca-compact">
-                              {owner(code)}
-                              {code.activeVersionNumber ? ` · V${code.activeVersionNumber}` : ""}
-                            </span>
-                          </small>
-                        </div>
-                      </a>
-                    </td>
-                    <td title={owner(code)}>
-                      {owner(code)}
-                      <Show when={app && code.owner.kind === "resource" && code.ownerName}>
-                        <small>{name}</small>
-                      </Show>
-                    </td>
-                    <td>{code.createdBy ?? t().unknownAuthor}</td>
-                    <td>
-                      {code.activeVersionNumber ? `V${code.activeVersionNumber}` : "–"}{" "}
-                      <Show when={code.pending}>
-                        {(pending) => (
-                          <b class="ca-pill">
-                            V{pending().number} {t().openWord}
-                          </b>
-                        )}
-                      </Show>
-                    </td>
-                    <td>
-                      <span class="ca-state" title={statusText(t(), code)} data-state={code.reported ? "report" : code.state}>
-                        <i
-                          class={
-                            code.reported
-                              ? "ti ti-flag"
-                              : code.state === "active"
-                                ? "ti ti-circle-check"
-                                : code.state === "paused"
-                                  ? "ti ti-player-pause"
-                                  : "ti ti-circle"
-                          }
-                          aria-hidden="true"
-                        />
-                        {code.reported ? (
-                          t().reported
-                        ) : (
-                          <>
-                            {t().statusLabel({ s: code.state })}
-                            <Show when={code.state === "paused" && statusText(t(), code) !== t().statusLabel({ s: code.state })}>
-                              <span class="ca-reason">{statusText(t(), code)}</span>
-                            </Show>
-                          </>
-                        )}
-                      </span>
-                    </td>
-                    <td>{lastRun(code)}</td>
-                  </tr>
-                )}
-              </For>
-            </tbody>
+            <VirtualTableBody
+              items={rows()}
+              columns={6}
+              rowKey={(row) => row.code.id}
+              estimate={() => 64}
+              restoreKey={localFilter() ? undefined : pages.restoreKey}
+              paging={localFilter() ? undefined : pages.paging}
+              row={(row) => (
+                <tr data-pending={row().code.pending ? "" : undefined} data-current={selectedCode === row().code.id ? "" : undefined}>
+                  <td>
+                    <a href={address(row().code)} aria-current={selectedCode === row().code.id ? "page" : undefined}>
+                      <AutomationMark app={row().app} />
+                      <div class="ca-row-title">
+                        <span title={row().code.title}>{row().code.title}</span>
+                        <small>
+                          <span class="ca-wide">{row().kind}</span>
+                          <span class="ca-compact">
+                            {owner(row().code)}
+                            {row().code.activeVersionNumber ? ` · V${row().code.activeVersionNumber}` : ""}
+                          </span>
+                        </small>
+                      </div>
+                    </a>
+                  </td>
+                  <td title={owner(row().code)}>
+                    {owner(row().code)}
+                    <Show when={row().app && row().code.owner.kind === "resource" && row().code.ownerName}>
+                      <small>{row().name}</small>
+                    </Show>
+                  </td>
+                  <td>{row().code.createdBy ?? t().unknownAuthor}</td>
+                  <td>
+                    {row().code.activeVersionNumber ? `V${row().code.activeVersionNumber}` : "–"}{" "}
+                    <Show when={row().code.pending}>
+                      {(pending) => (
+                        <b class="ca-pill">
+                          V{pending().number} {t().openWord}
+                        </b>
+                      )}
+                    </Show>
+                  </td>
+                  <td>
+                    <span
+                      class="ca-state"
+                      title={statusText(t(), row().code)}
+                      data-state={row().code.reported ? "report" : row().code.state}
+                    >
+                      <i
+                        class={
+                          row().code.reported
+                            ? "ti ti-flag"
+                            : row().code.state === "active"
+                              ? "ti ti-circle-check"
+                              : row().code.state === "paused"
+                                ? "ti ti-player-pause"
+                                : "ti ti-circle"
+                        }
+                        aria-hidden="true"
+                      />
+                      {row().code.reported ? (
+                        t().reported
+                      ) : (
+                        <>
+                          {t().statusLabel({ s: row().code.state })}
+                          <Show
+                            when={row().code.state === "paused" && statusText(t(), row().code) !== t().statusLabel({ s: row().code.state })}
+                          >
+                            <span class="ca-reason">{statusText(t(), row().code)}</span>
+                          </Show>
+                        </>
+                      )}
+                    </span>
+                  </td>
+                  <td>{lastRun(row().code)}</td>
+                </tr>
+              )}
+            />
           </table>
         </Show>
-        <Show when={codes?.nextCursor}>
-          {(cursor) => <Bar end={<Button href={codeAreaHref({ ...list, after: cursor() })}>{t().loadMore}</Button>} />}
+        <Show when={!localFilter() && pages.paging.error()}>
+          <Failed text={t().pageFailed} onRetry={() => void pages.paging.loadMore()} />
         </Show>
       </div>
     </Canvas>
@@ -608,87 +633,65 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
           </Show>
         </Show>
         <Show when={query.tab}>
-          <Canvas label={query.tab === "versions" ? t().versions : t().callList}>
-            <div class="ca ca-history">
-              <div class="ca-heading">
-                <h2>{query.tab === "versions" ? t().versions : t().callList}</h2>
-                <input
-                  type="search"
-                  aria-label={r().searchShort}
-                  placeholder={r().searchShort}
-                  value={detailSearch()}
-                  onInput={(e) => setDetailSearch(e.currentTarget.value)}
-                />
-              </div>
-              <Show
-                when={query.tab === "versions"}
-                fallback={
-                  <Show when={runs().length} fallback={<p role="status">{detailSearch() ? r().noMatch : t().noRuns}</p>}>
-                    <table>
-                      <thead>
-                        <tr>
-                          <th>{t().createdAt}</th>
-                          <th>{t().status}</th>
-                          <th>{t().duration}</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        <For each={runs()}>
-                          {(run) => (
-                            <tr>
-                              <td>
-                                {when(run.createdAt)}
-                                <small>{runTitle(run)}</small>
-                              </td>
-                              <td>
-                                <Text tone={run.state === "failed" ? "bad" : undefined}>{t().runState({ s: run.state })}</Text>
-                              </td>
-                              <td>{duration(run)}</td>
-                            </tr>
-                          )}
-                        </For>
-                      </tbody>
-                    </table>
-                  </Show>
-                }
-              >
-                <Show when={versions().length} fallback={<p role="status">{detailSearch() ? r().noMatch : t().noVersions}</p>}>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>{r().versionLabel}</th>
-                        <th>{t().status}</th>
-                        <th>{r().byAuthor}</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <For each={versions()}>
-                        {(entry) => (
-                          <tr>
-                            <td>
-                              <Show when={entry.status !== "submitted"} fallback={t().versionRow({ n: entry.version.number })}>
-                                <a class="ca-link" href={codeAreaHref(reviewAddress(query, entry.version.id))}>
-                                  <span>{t().versionRow({ n: entry.version.number })}</span>
-                                  <i class="ti ti-arrow-up-right" aria-hidden="true" />
-                                </a>
-                              </Show>
-                              <small>{when(entry.decision?.decidedAt ?? entry.version.createdAt)}</small>
-                            </td>
-                            <td>
-                              <Show when={entry.version.number === code.activeVersionNumber}>{r().activeLabel} · </Show>
-                              {versionStatus(entry)}
-                              <Show when={entry.summary}>{(note) => <small>{note()}</small>}</Show>
-                            </td>
-                            <td>{entry.authorName ?? t().unknownAuthor}</td>
-                          </tr>
-                        )}
-                      </For>
-                    </tbody>
-                  </table>
+          <Section
+            title={query.tab === "versions" ? t().versions : t().callList}
+            search={<SectionSearch label={r().searchShort} value={detailSearch()} onInput={setDetailSearch} />}
+          >
+            <Show
+              when={query.tab === "versions"}
+              fallback={
+                <Show
+                  when={runs().length}
+                  fallback={<Empty icon={detailSearch() ? "search" : "player-play"} text={detailSearch() ? r().noMatch : t().noRuns} />}
+                >
+                  <Digest
+                    timeline
+                    label={t().callList}
+                    activity={runs().map((run) => ({
+                      id: run.id,
+                      icon: "player-play",
+                      tone: run.state === "failed" ? "bad" : undefined,
+                      text: runTitle(run),
+                      description: `${t().duration} · ${duration(run)}`,
+                      at: run.createdAt,
+                      time: when(run.createdAt),
+                      tag:
+                        run.state === "failed" ? (
+                          <Chip status="bad">{t().runState({ s: run.state })}</Chip>
+                        ) : (
+                          <Chip>{t().runState({ s: run.state })}</Chip>
+                        ),
+                    }))}
+                  />
                 </Show>
+              }
+            >
+              <Show
+                when={versions().length}
+                fallback={<Empty icon={detailSearch() ? "search" : "history"} text={detailSearch() ? r().noMatch : t().noVersions} />}
+              >
+                <Digest
+                  timeline
+                  label={t().versions}
+                  activity={versions().map((entry) => {
+                    const author = entry.authorName ?? t().unknownAuthor;
+                    const at = entry.decision?.decidedAt ?? entry.version.createdAt;
+                    return {
+                      id: entry.version.id,
+                      actor: author,
+                      person: { name: author },
+                      text: <strong>{t().versionRow({ n: entry.version.number })}</strong>,
+                      href: entry.status === "submitted" ? undefined : codeAreaHref(reviewAddress(query, entry.version.id)),
+                      description: [versionStatus(entry), entry.summary].filter(Boolean).join(" · "),
+                      tag: entry.version.number === code.activeVersionNumber ? <Chip>{r().activeLabel}</Chip> : undefined,
+                      at,
+                      time: when(at),
+                    };
+                  })}
+                />
               </Show>
-            </div>
-          </Canvas>
+            </Show>
+          </Section>
         </Show>
       </Pane>
     );
@@ -711,11 +714,12 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
           </Canvas>
           <Show when={showFilters()}>
             <FilterBar
+              history="manual"
               query={listQuery()}
               state={state()}
               onChange={(next) => {
                 setState(next);
-                window.location.replace(codeListHref(next, selectedCode, query.view));
+                void swapPage(codeListHref(next, selectedCode, query.view), { replace: true });
               }}
               icons={{ status: "circle-dot", app: "apps" }}
               results={codes ? t().codeCount({ n: codes.total }) : undefined}

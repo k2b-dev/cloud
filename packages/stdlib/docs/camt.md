@@ -41,6 +41,31 @@ if (!result.ok) {
 See the runnable [synthetic report and reader](../examples/camt.ts). Its account
 identifiers are examples. No private bank data is included in the tests.
 
+## Import entries when a balance is unreadable
+
+By default, one invalid balance rejects the file. If your import can process
+entries independently, ask the reader to report invalid balances separately.
+
+```ts
+const result = camt.parse(xml, { invalidBalances: "report" });
+if (result.ok) {
+  for (const report of result.data.reports) {
+    for (const issue of report.balanceIssues ?? []) {
+      console.warn(report.id, issue.index, issue.path, issue.message);
+    }
+    // Only successfully read balances appear here. Keep entries separate.
+    console.log(report.balances.length, report.entries.length);
+  }
+}
+```
+
+In this mode every report has a `balanceIssues` array. Each rejected `Bal`
+contributes its first error with the original zero-based balance index in that
+report, the XML path, and the source location. The XML tree retains the original
+element. A missing balance is never interpreted as zero. Malformed XML,
+unsupported documents, exceeded limits, and errors outside a balance still reject
+the whole file, including an invalid `Ntry` amount. XSD validation remains strict.
+
 ## Interpret the result
 
 `parse` returns `FinanceResult<CamtDocument>`, following the same Result contract

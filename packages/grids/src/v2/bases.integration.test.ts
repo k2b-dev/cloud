@@ -44,6 +44,7 @@ import {
 } from "./bases";
 import { acknowledgeChanges, publishStoreChanges } from "./change-delivery";
 import { CHANGE_BATCH, deliverChanges, startV2Changes, stopV2Changes, sweepPage } from "./changes";
+import { clearTestObjects, configureTestObjects } from "./file-objects.test-fixture";
 import { gridsLiveKey } from "./live";
 import { people } from "./people";
 import { attemptObject, GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
@@ -54,6 +55,7 @@ import { templateSummaries } from "./templates/summaries";
 import { installPurgeGuard, installSchemaHoldGuard, type SchemaContentTarget } from "./trash-contracts";
 
 const baseTest = testFor("database", "valkey", "rsql");
+const attachmentTest = testFor("s3", "database", "valkey", "rsql");
 /**
  * Postgres statements of one page of a table's records (`recordPage`), the first and each next one ("N weitere"): the
  * base and the caller's access to it. The records themselves come from rsql.
@@ -115,6 +117,7 @@ describe("Grids v2 base directory", () => {
     installSchemaHoldGuard();
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
+    await configureTestObjects();
     createAppEventTestHarness("grids", gridsCapabilities);
     const url = new URL(requireInfraUrl("rsql"));
     await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
@@ -129,6 +132,7 @@ describe("Grids v2 base directory", () => {
   afterAll(async () => {
     if (!testInfra.database || !testInfra.rsql) return;
     for (const id of created) await deleteBase(id, anna.caller).catch(() => undefined);
+    if (database) await clearTestObjects(created);
     clearProcessApplicationId();
     await database?.drop();
   });
@@ -181,7 +185,7 @@ describe("Grids v2 base directory", () => {
     expect(peek.ok ? 200 : peek.error.status).toBe(404);
   });
 
-  baseTest("storage sums published file headers once per hash without reading chunks or unfinished uploads", async () => {
+  attachmentTest("storage sums published file headers once per hash without reading chunks or unfinished uploads", async () => {
     const made = await createBase({ name: "File sizes" }, anna.caller);
     if (!made.ok) throw new Error(made.error.message);
     created.push(made.data.id);
@@ -190,7 +194,7 @@ describe("Grids v2 base directory", () => {
     const actor = { id: `account:${anna.user.id}` };
     const bytes = new Uint8Array([1, 2, 3]);
     const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
-    await base.stageFileChunk(actor, { sha256, n: 0, bytes, maxBytes: 3 });
+    await base.stageFile(actor, { sha256, bytes, maxBytes: 3 });
     await base.publishFile(actor, {
       uploadId: (await base.readFileUpload(sha256))!.uploadId,
       sha256,
@@ -199,9 +203,8 @@ describe("Grids v2 base directory", () => {
       chunks: 1,
     });
     const unfinished = new Uint8Array([4, 5]);
-    await base.stageFileChunk(actor, {
+    await base.stageFile(actor, {
       sha256: new Bun.CryptoHasher("sha256").update(unfinished).digest("hex"),
-      n: 0,
       bytes: unfinished,
       maxBytes: 2,
     });
@@ -217,7 +220,8 @@ describe("Grids v2 base directory", () => {
       ).toHaveLength(1);
       expect(storage).toMatchObject({ files: 3, used: expect.any(Number) });
       expect(query).toHaveBeenCalledTimes(1);
-      expect(query.mock.calls[0]?.[0]).toBe("SELECT coalesce(sum(size), 0) AS bytes FROM grids_files");
+      expect(query.mock.calls[0]?.[0]).toContain("coalesce(sum(size), 0)");
+      expect(query.mock.calls[0]?.[0]).not.toContain("grids_file_chunks");
     } finally {
       query.mockRestore();
       opening.mockRestore();
@@ -406,7 +410,7 @@ describe("Grids v2 base directory", () => {
     30_000,
   );
 
-  baseTest(
+  attachmentTest(
     "HTTP creates localized available templates, ignores examples without a template and rejects unknown templates",
     async () => {
       const accountId = crypto.randomUUID();
@@ -470,6 +474,7 @@ describe("Grids v2 base directory", () => {
         ids.push(empty.id);
         expect(empty.tables).toEqual([]);
       } finally {
+        await clearTestObjects(ids);
         for (const id of ids) {
           await sql`DELETE FROM auth.access WHERE id IN (SELECT access_id FROM grids.base_access WHERE base_id = ${id}::uuid)`;
           await sql`DELETE FROM grids.bases WHERE id = ${id}::uuid`;
@@ -736,6 +741,7 @@ describe("Grids v2 base directory", () => {
     const unreadable = await GridsBase.open(
       {
         name: real.name,
+        objects: real.objects,
         query: (sql, params) =>
           sql.includes("FROM grids_migrations WHERE version")
             ? Promise.reject(new GridsDbError("probe", "unavailable"))
@@ -759,6 +765,7 @@ describe("Grids v2 base directory", () => {
     const lostReply = await GridsBase.open(
       {
         name: real.name,
+        objects: real.objects,
         query: (sql, params) => real.query(sql, params),
         exportFile: () => real.exportFile(),
         duplicate: (target) => real.duplicate(target),
@@ -783,6 +790,7 @@ describe("Grids v2 base directory", () => {
     const blind = await GridsBase.open(
       {
         name: real.name,
+        objects: real.objects,
         query: (sql, params) =>
           sql === "SELECT count(*) AS n FROM grids_migrations WHERE version = ?"
             ? Promise.reject(new GridsDbError("probe", "unavailable"))

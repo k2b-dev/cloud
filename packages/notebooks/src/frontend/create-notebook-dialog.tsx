@@ -1,3 +1,4 @@
+import { replaceUrl } from "@k2b/ssr/nav";
 import { LocaleProvider } from "@k2b/ui";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
@@ -60,7 +61,8 @@ export const openNewNotebookDialog = async (source: NewNotebookSource, locale: s
             onLeave={() => {
               const url = new URL(window.location.href);
               url.searchParams.delete("new");
-              window.history.replaceState(window.history.state, "", url);
+              replaceUrl(url);
+              close();
             }}
           />
         </LocaleProvider>

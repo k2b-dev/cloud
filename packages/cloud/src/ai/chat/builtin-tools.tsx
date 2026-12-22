@@ -24,6 +24,7 @@ const SPECIALIZED_TOOL_NAMES = new Set([
   "markdown_to_pdf",
   "html_to_pdf",
   "local_bash",
+  "current_view",
   "read_cloud_resource",
 ]);
 
@@ -105,7 +106,11 @@ function SearchToolsView(props: { block: ToolBlock }) {
   const tools = () => records(result().tools);
   const t = useMessages();
   const locale = useLocale();
-  const query = () => text(args().query) || t().tools;
+  const query = () => {
+    const terms = args().query;
+    if (!Array.isArray(terms)) return text(terms) || t().tools;
+    return new Intl.ListFormat(locale(), { type: "disjunction" }).format(terms.map(text).filter(Boolean)) || t().tools;
+  };
   return (
     <CompletedActivity block={props.block} label={t().searchTools({ query: query() })} description={t().found({ count: tools().length })}>
       <ResultList>
@@ -363,6 +368,19 @@ function LocalBashView(props: { block: ToolBlock }) {
   );
 }
 
+function CurrentView(props: { block: ToolBlock }) {
+  const t = useMessages();
+  const locale = useLocale();
+  const count = () => (isRecord(props.block.result) ? records(props.block.result.open).length : 0);
+  return (
+    <CompletedActivity
+      block={props.block}
+      label={displayToolName(props.block.name, locale())}
+      description={t().linkedItems({ count: count() })}
+    />
+  );
+}
+
 function CloudResourceView(props: { block: ToolBlock }) {
   const args = () => (isRecord(props.block.args) ? props.block.args : {});
   const result = () => (isRecord(props.block.result) ? props.block.result : {});
@@ -411,6 +429,8 @@ export function SpecializedBuiltinToolBlock(props: { block: ToolBlock }) {
       return <CreatedPdfView block={props.block} />;
     case "local_bash":
       return <LocalBashView block={props.block} />;
+    case "current_view":
+      return <CurrentView block={props.block} />;
     case "read_cloud_resource":
       return <CloudResourceView block={props.block} />;
     default:

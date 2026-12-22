@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { basename } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
-import { pdfFixture } from "../../../ui/test/pdf-fixture";
+import { pdfFixture, scanFixture } from "../../../ui/test/pdf-fixture";
 
 // Files shows a file large in the Lightbox of @k2b/ui: pictures and videos from a short-lived lease, PDFs from Files'
 // own inline address, text read within its bound, and the commands the preview dialog had. pdf.js, the top layer and
@@ -58,7 +58,7 @@ const buildHarness = async () => {
 const assets = await buildHarness();
 const sheets: Record<string, [string, string]> = {
   "/app.css": ["text/css", appCss],
-  "/styles.css": ["text/css", readFileSync(`${ui}dist/styles.css`, "utf8")],
+  "/styles.css": ["text/css", readFileSync(`${ui}dist/styles.css`, "utf8") + readFileSync(`${ui}dist/v2.css`, "utf8")],
   "/tabler.css": ["text/css", readFileSync(`${ui}dist/tabler.css`, "utf8")],
 };
 const html = (lang: string) =>
@@ -77,6 +77,8 @@ const files: Record<string, [string, string | Buffer]> = {
   "Report.pdf": ["application/pdf", Buffer.from(pdfFixture(3, 2))],
   "Clip.webm": ["video/webm", readFileSync(`${ui}test/media/landscape-320x180.webm`)],
   "Archive.zip": ["application/zip", "PK"],
+  "Fax.pdf": ["application/pdf", scanFixture("CCITTFaxDecode-425")],
+  "Scan.pdf": ["application/pdf", scanFixture("JPXDecode-850")],
 };
 const all = Object.entries(files).map(([name, [, body]]) => ({ name, size: Buffer.byteLength(body) }));
 
@@ -165,24 +167,24 @@ const start = async (options: BrowserContextOptions): Promise<Session> => {
 };
 const show = async (tab: Page, name: string, options: { editable?: boolean; readOnly?: boolean } = {}) => {
   await tab.evaluate(([list, name, options]) => window.preview.open(list, name, options), [all, name, options] as const);
-  await tab.locator("dialog.k2b-lightbox[open]").waitFor();
+  await tab.locator("dialog.k2-lightbox[open]").waitFor();
 };
-const nameShown = (tab: Page) => tab.locator(".k2b-lightbox__name b").textContent();
+const nameShown = (tab: Page) => tab.locator(".k2-lightbox-name b").textContent();
 const actions = (tab: Page) =>
   tab
-    .locator(".k2b-lightbox__actions")
-    .locator("button, a")
+    .locator(".k2-lightbox-actions")
+    .locator("button:visible, a:visible")
     .evaluateAll((controls) => controls.map((control) => control.getAttribute("aria-label") ?? control.textContent?.trim()));
 
 describe("Files in the Lightbox", () => {
-  test("a README lifts its heading into the name pill; the editor is the blue Open, read-only says so", async () => {
+  test("a README lifts its heading into the name pill; the editor opens from the header, read-only says so", async () => {
     const { tab, errors } = await start(desktop);
     try {
       await show(tab, "README.md", { editable: true });
-      await tab.waitForFunction(() => document.querySelector(".k2b-lightbox__name b")?.textContent === "Summer party 2026");
-      expect(await tab.locator(".k2b-lightbox__name span").textContent()).toContain("README.md");
-      expect(await actions(tab)).toEqual(["Open", "Copy text", "Share publicly", "Download", "Close"]);
-      await tab.locator(".k2b-lightbox__open").click();
+      await tab.waitForFunction(() => document.querySelector(".k2-lightbox-name b")?.textContent === "Summer party 2026");
+      expect(await tab.locator(".k2-lightbox-name span").textContent()).toContain("README.md");
+      expect(await actions(tab)).toEqual(["Print", "Open", "Copy text", "Share publicly", "Download", "Close"]);
+      await tab.locator(".k2-lightbox-actions").getByRole("button", { name: "Open", exact: true }).click();
       expect(await tab.evaluate(() => window.preview.edits)).toEqual(["README.md"]);
       if (shots) await tab.screenshot({ path: `${shots}/files-lightbox-markdown-light-1440.png` });
       await tab.keyboard.press("Escape");
@@ -221,7 +223,7 @@ describe("Files in the Lightbox", () => {
       session.failing.add("Poster.svg");
       await show(tab, "Poster.svg");
       await tab.getByRole("button", { name: "Try again" }).click();
-      await tab.locator(".k2b-lightbox__image").waitFor();
+      await tab.locator(".k2-lightbox-image").waitFor();
       expect(session.leases.filter((name) => name === "Poster.svg").length).toBe(2);
       if (shots) await tab.screenshot({ path: `${shots}/files-lightbox-bild-light-1440.png` });
     } finally {
@@ -233,11 +235,11 @@ describe("Files in the Lightbox", () => {
     const { tab } = await start(desktop);
     try {
       await show(tab, "Report.pdf");
-      await tab.locator('.k2b-lightbox [data-pdf-page="0"] img').waitFor();
-      await tab.waitForFunction(() => document.querySelector(".k2b-lightbox__page")?.textContent === "Page 1 / 3");
-      expect(await actions(tab)).toEqual(["Open in new tab", "Share publicly", "Download", "Close"]);
+      await tab.locator('.k2-lightbox [data-pdf-page="0"] img').waitFor();
+      await tab.waitForFunction(() => document.querySelector(".k2-lightbox-page")?.textContent === "Page 1 / 3");
+      expect(await actions(tab)).toEqual(["Find in document", "Print", "Open in new tab", "Share publicly", "Download", "Close"]);
       if (shots) await tab.screenshot({ path: `${shots}/files-lightbox-pdf-light-1440.png` });
-      await tab.locator(".k2b-lightbox__stage").focus();
+      await tab.locator(".k2-lightbox-stage").focus();
       await tab.keyboard.press("ArrowLeft");
       expect(await nameShown(tab)).toBe("Poster.svg");
       await tab.keyboard.press("ArrowRight");
@@ -247,6 +249,41 @@ describe("Files in the Lightbox", () => {
       await tab.context().close();
     }
   });
+
+  for (const [file, decoder] of [
+    ["Fax.pdf", "jbig2"],
+    ["Scan.pdf", "openjpeg"],
+  ] as const) {
+    test(`${file} loads its local ${decoder} decoder through the Files bundle and paints the scan`, async () => {
+      const { tab, errors } = await start(desktop);
+      try {
+        const decoders: string[] = [];
+        tab.on("response", (response) => {
+          if (/pdf-viewer-(openjpeg|jbig2)-/.test(response.url()) && response.ok()) decoders.push(response.url());
+        });
+        await show(tab, file);
+        const ink = await tab.locator('.k2-lightbox [data-pdf-page="0"] img').evaluate(async (image) => {
+          if (!(image instanceof HTMLImageElement)) throw new Error("Missing scan");
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = 64;
+          canvas.height = 90;
+          const context = canvas.getContext("2d");
+          if (!context) throw new Error("Missing canvas");
+          context.drawImage(image, 0, 0, 64, 90);
+          const data = context.getImageData(0, 0, 64, 90).data;
+          let dark = 0;
+          for (let i = 0; i < data.length; i += 4) if (data[i]! < 100 && data[i + 3]! > 240) dark++;
+          return dark;
+        });
+        expect(ink).toBeGreaterThan(1000);
+        expect(decoders).toEqual([expect.stringContaining(`http://lightbox.test/pdf-viewer-${decoder}-`)]);
+        expect(errors).toEqual([]);
+      } finally {
+        await tab.context().close();
+      }
+    });
+  }
 
   test("a video streams from its lease by range requests and keeps the arrow keys for seeking", async () => {
     const session = await start(desktop);
@@ -259,27 +296,27 @@ describe("Files in the Lightbox", () => {
       await show(tab, "Clip.webm");
       // The lease offers byte ranges, so the player can seek without reading the whole file first.
       expect((await lease).headers()["accept-ranges"]).toBe("bytes");
-      await tab.locator(".k2b-lightbox__video video").waitFor();
-      await tab.waitForFunction(() => (document.querySelector<HTMLVideoElement>(".k2b-lightbox__video video")?.readyState ?? 0) >= 1);
+      await tab.locator("video.k2-lightbox-video").waitFor();
+      await tab.waitForFunction(() => (document.querySelector<HTMLVideoElement>("video.k2-lightbox-video")?.readyState ?? 0) >= 1);
       // → seeks in the video instead of stepping to the next file, in every engine and wherever the focus is. The player
       // starts at 0.001 s on purpose (`#t=0.001` in VideoPlayer), so Safari shows the first frame without a poster; the
       // three-second clip ends before five seconds, so → reaches its end.
       const video = () =>
         tab.evaluate(() => {
-          const element = document.querySelector<HTMLVideoElement>(".k2b-lightbox__video video")!;
+          const element = document.querySelector<HTMLVideoElement>("video.k2-lightbox-video")!;
           return { time: element.currentTime, duration: element.duration };
         });
       const start = await video();
       await tab.keyboard.press("ArrowRight");
       const forward = Math.min(start.duration, start.time + 5) - 0.1;
       await tab.waitForFunction(
-        (target) => document.querySelector<HTMLVideoElement>(".k2b-lightbox__video video")!.currentTime >= target,
+        (target) => document.querySelector<HTMLVideoElement>("video.k2-lightbox-video")!.currentTime >= target,
         forward,
       );
       expect(await nameShown(tab)).toBe("Clip.webm");
       await tab.keyboard.press("ArrowLeft");
       await tab.waitForFunction(
-        (target) => document.querySelector<HTMLVideoElement>(".k2b-lightbox__video video")!.currentTime < target,
+        (target) => document.querySelector<HTMLVideoElement>("video.k2-lightbox-video")!.currentTime < target,
         start.time + 1,
       );
       expect(await nameShown(tab)).toBe("Clip.webm");
@@ -296,24 +333,24 @@ describe("Files in the Lightbox", () => {
     try {
       await show(tab, "Archive.zip");
       await tab.getByText("There is no preview for this file").waitFor();
-      await tab.locator(".k2b-lightbox__notice").getByRole("button", { name: "Download" }).click();
+      await tab.locator(".k2-lightbox-notice").getByRole("button", { name: "Download" }).click();
       expect(await tab.evaluate(() => window.preview.downloads)).toEqual(["Archive.zip"]);
     } finally {
       await tab.context().close();
     }
   });
 
-  test("a phone shows the file across the screen without edge buttons", async () => {
+  test("a phone shows the file across the screen with navigation in the strip", async () => {
     const { tab } = await start(phone);
     try {
       await show(tab, "Poster.svg");
-      await tab.locator(".k2b-lightbox__image").waitFor();
+      await tab.locator(".k2-lightbox-image").waitFor();
       expect(
         await tab
-          .locator(".k2b-lightbox__edge")
+          .locator(".k2-lightbox-strip .k2-lightbox-edge")
           .first()
           .evaluate((button) => getComputedStyle(button).display),
-      ).toBe("none");
+      ).toBe("grid");
       await settled(tab);
       if (shots) await tab.screenshot({ path: `${shots}/files-lightbox-bild-light-390.png` });
     } finally {

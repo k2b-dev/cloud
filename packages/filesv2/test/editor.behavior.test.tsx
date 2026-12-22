@@ -92,14 +92,24 @@ describe("Filesv2 office editing", () => {
     const rows = dom.root.querySelectorAll('[role="row"].filesv2-list__row');
     expect(rows).toHaveLength(2);
     rows[1]!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
-    await flush();
+    // The viewer's frame loads on demand. Wait for the mounted dialog, including a cold module load.
+    const opened = () => dom.document.querySelector<HTMLDialogElement>("dialog.k2-lightbox");
+    if (!opened()) {
+      await new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          if (!opened()) return;
+          observer.disconnect();
+          resolve();
+        });
+        observer.observe(dom.document.body, { childList: true, subtree: true });
+      });
+    }
     expect(edited).toEqual([]);
-    // A file the editor cannot open shows large in the Lightbox; closing it returns to the list.
-    const lightbox = dom.document.querySelector<HTMLDialogElement>("dialog.k2b-lightbox")!;
+    const lightbox = opened()!;
     expect(lightbox.getAttribute("aria-label")).toBe("notes.txt");
     lightbox.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click();
     await flush();
-    expect(dom.document.querySelector("dialog.k2b-lightbox")).toBeNull();
+    expect(dom.document.querySelector("dialog.k2-lightbox")).toBeNull();
     rows[0]!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     await flush();
     expect(edited).toEqual(["Minutes.odt"]);

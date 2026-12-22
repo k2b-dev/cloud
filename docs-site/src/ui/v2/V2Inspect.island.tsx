@@ -5,8 +5,7 @@ import { createSignal, onCleanup, onMount, Show } from "solid-js";
  * most important props, read from the DOM contract (`data-k2-part` and the primitive's own data attributes). The
  * outline and the label float in a fixed layer above the page, so nothing in the screen moves.
  *
- * On a screen page of its own the switch floats at the bottom left. Inside the frame of a Fibel demo page the page's
- * own switch (`V2InspectSwitch`) turns it on with a message, so the frame shows no second switch.
+ * The switch floats at the bottom left of the screen.
  */
 
 /** The data attributes worth naming, in the order they are shown, with how to say them. */
@@ -51,14 +50,10 @@ export const describePart = (element: HTMLElement): string => {
 
 type Box = { left: number; top: number; width: number; height: number; label: string };
 
-export const inspectMessage = "k2-inspect";
-
 export default function V2Inspect() {
   const [on, setOn] = createSignal(false);
   const [box, setBox] = createSignal<Box>();
-  const [framed, setFramed] = createSignal(false);
   onMount(() => {
-    setFramed(window.self !== window.top);
     if (new URLSearchParams(location.search).has("inspect")) setOn(true);
     const move = (event: PointerEvent) => {
       if (!on()) return;
@@ -68,39 +63,29 @@ export default function V2Inspect() {
       setBox({ left: rect.left, top: rect.top, width: rect.width, height: rect.height, label: describePart(part) });
     };
     const leave = () => setBox(undefined);
-    const message = (event: MessageEvent) => {
-      // only the Fibel page that frames this screen switches the layer
-      if (event.source !== window.parent || event.origin !== location.origin || event.data?.type !== inspectMessage) return;
-      setOn(event.data.on === true);
-      if (!on()) setBox(undefined);
-    };
     document.addEventListener("pointermove", move);
     document.documentElement.addEventListener("pointerleave", leave);
     // The layer is fixed; a scroll moves the element under a still pointer, so the box is dropped.
     window.addEventListener("scroll", leave, true);
-    window.addEventListener("message", message);
     onCleanup(() => {
       document.removeEventListener("pointermove", move);
       document.documentElement.removeEventListener("pointerleave", leave);
       window.removeEventListener("scroll", leave, true);
-      window.removeEventListener("message", message);
     });
   });
   return (
     <>
-      <Show when={!framed()}>
-        <label class="ui-v2-inspect-toggle" data-floating="">
-          <input
-            type="checkbox"
-            checked={on()}
-            onChange={(event) => {
-              setOn(event.currentTarget.checked);
-              if (!event.currentTarget.checked) setBox(undefined);
-            }}
-          />
-          Bausteine zeigen
-        </label>
-      </Show>
+      <label class="ui-v2-inspect-toggle" data-floating="">
+        <input
+          type="checkbox"
+          checked={on()}
+          onChange={(event) => {
+            setOn(event.currentTarget.checked);
+            if (!event.currentTarget.checked) setBox(undefined);
+          }}
+        />
+        Bausteine zeigen
+      </label>
       <Show when={on() && box()}>
         {(current) => (
           <div class="ui-v2-inspect-layer" aria-hidden="true">

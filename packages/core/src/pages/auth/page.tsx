@@ -110,7 +110,7 @@ export default ssr(async (c) => {
   const signedOut = signedOutIdle ? t.signedOutIdle : params.get("signedOut") === "1" ? t.signedOut : undefined;
   const frame: SignInFrame = {
     title: confirmation?.reauthenticate ?? formTitle,
-    lede: confirmation?.recent ?? formSubtitle ?? undefined,
+    lede: confirmation ? t.confirmLoginIntro : (formSubtitle ?? undefined),
     ok: confirmation ? undefined : signedOut,
     // The account types are values of one choice, each its own address: reload and back show the same.
     kinds:
@@ -142,7 +142,7 @@ export default ssr(async (c) => {
 
   return () => (
     // one fixed start for every form of the sign-in: switching the kind of account never moves the plate
-    <MinimalLayout c={c} ui="v2" reception={{ width: "form", align: "top" }}>
+    <MinimalLayout c={c} ui="v2" reception={{ width: "form", align: "top" }} reloadOnTimezoneChange={false}>
       {signedOutIdle && <IdleSignOutFinish />}
       {isAdminLogin ? (
         <AdminLoginForm frame={frame} redirectTo={redirectTo} requiresRecovery={!policy.login.enabled} />

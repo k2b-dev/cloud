@@ -8,7 +8,7 @@ import type {} from "../../test/v2-tile-button.client";
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
-  "html, body { margin: 0; } form, [role=radiogroup] { display: grid; gap: 8px; } .ti { display: inline-block; width: 1em; height: 1em; }";
+  "html, body { margin: 0; } form, [role=radiogroup] { display: grid; gap: 8px; } .ti { display: inline-block; width: 1em; height: 1em; } .templates { grid-template-columns: repeat(2, 48px); }";
 
 let browser: Browser;
 let client: string;
@@ -110,6 +110,26 @@ test("one radio Tab stop, arrow and boundary keys follow the current order, a fo
   });
 });
 
+test("picture choices keep their accessible names, full hit area and native radio keys", () =>
+  withPage(320, true, async (page) => {
+    const pictures = page.getByRole("radiogroup", { name: "Motiv" });
+    const tile = pictures.locator("label").first();
+    const sun = pictures.getByRole("radio", { name: "Sonne" });
+    const cloud = pictures.getByRole("radio", { name: "Wolke" });
+    expect(await pictures.innerText()).not.toContain("Sonne");
+    expect(await sun.isChecked()).toBe(false);
+    expect(await sun.boundingBox()).toEqual(await tile.boundingBox());
+    expect((await sun.boundingBox())!.height).toBe(48);
+    await sun.click();
+    await sun.focus();
+    await page.keyboard.press("ArrowRight");
+    expect(await focused(page)).toBe("Wolke");
+    expect(await cloud.isChecked()).toBe(true);
+    expect(await submitted(page)).toMatchObject({ motiv: "Wolke" });
+    await tile.click({ position: { x: 4, y: 4 } });
+    expect(await sun.isChecked()).toBe(true);
+  }));
+
 test("navigation uses the link contract, disabled tiles have no action", async () => {
   await withPage(390, false, async (page) => {
     const link = page.getByRole("link", { name: "Belege" });
@@ -164,7 +184,7 @@ for (const dark of [false, true])
       await page.keyboard.press("Tab");
       await settled(page);
       expect(await current.evaluate((el) => getComputedStyle(el).boxShadow)).toContain("1px");
-      const tiles = await page.locator(".k2-tile-button").evaluateAll((all) =>
+      const tiles = await page.locator(".k2-tile-button:not([data-label-hidden])").evaluateAll((all) =>
         all.map((el) => {
           const rect = el.getBoundingClientRect();
           const mark = el.querySelector("[data-k2-mark]")?.getBoundingClientRect();

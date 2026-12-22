@@ -94,11 +94,14 @@ const pageData = (folders: MailFolderView[]) =>
 afterEach(() => mock.restore());
 
 if (!isServer) {
+  const { projectMailboxPageData } = await import("../ssr-public-boundary");
+  const { publicResources } = await import("../../service");
+  const { aggregateResourcePaths } = await import("../../api/index");
+  const { projectResourcePaths } = await import("../../api/public-resource-boundary");
   const projections: Array<[string, (fixture: Fixture) => Promise<MailFolderView[]>]> = [
     [
       "SSR page payload",
       async ({ folders, publicIds }) => {
-        const { projectMailboxPageData } = await import("../ssr-public-boundary");
         const mailboxId = "00000000-0000-4000-8000-00000000ffff";
         const load = async (_table: string, values: Array<string | null | undefined>) =>
           new Map(values.flatMap((id) => (id ? [[id, id === mailboxId ? "Box001" : publicIds.get(id)!] as const] : [])));
@@ -108,9 +111,6 @@ if (!isServer) {
     [
       "client refresh payload",
       async ({ folders, publicIds }) => {
-        const { publicResources } = await import("../../service");
-        const { aggregateResourcePaths } = await import("../../api/index");
-        const { projectResourcePaths } = await import("../../api/public-resource-boundary");
         spyOn(publicResources, "publicIds").mockImplementation(
           async (_table, values) =>
             new Map(values.flatMap((id) => (id ? [[id, publicIds.get(id) ?? "Box001"] as const] : []))) as Map<string, string>,
@@ -172,7 +172,6 @@ if (!isServer) {
                   canAdmin: false,
                   assignedOnly: false,
                   needsConnection: false,
-                  managementOpening: null,
                   settingsOpening: false,
                   detailsOpening: false,
                   onOpenDetails: () => {},

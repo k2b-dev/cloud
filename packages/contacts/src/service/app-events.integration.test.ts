@@ -148,6 +148,8 @@ suite("Contacts transactional automation events", () => {
       { changed: ["profile", "emails", "phones", "addresses", "websites", "bankAccounts"] },
       { changed: ["profile"] },
     ]);
+    expect((await contactsService.contact.update({ ...config, data: { ...changes, firstName: "Concurrent", phones: [] } })).ok).toBe(true);
+    expect((await updated(place.short_id)).at(-1)?.data).toEqual({ changed: ["phones"] });
     for (const event of await pending(place.short_id)) {
       expect(Object.keys(event).sort()).toEqual(["data", "id", "place", "source", "subject", "time", "type", "version"]);
       expect(JSON.stringify(event)).not.toContain("Private");

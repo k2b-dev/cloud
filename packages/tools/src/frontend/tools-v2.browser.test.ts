@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import { appHostCss } from "../../../ui/test/app-host-fixture";
 import { launchBrowser, pageErrors, settled, waitInPage } from "../../../ui/test/browser";
+import { pdfFixture } from "../../../ui/test/pdf-fixture";
 import { buildHarness } from "./tools/image-intake/browser-harness";
 
 // Every Tools screen on v2 at 1440, 1024 and 390 px: no outline problem, no layout problem, no loader in the first
@@ -57,10 +58,9 @@ for (const width of [1440, 390])
         await settled(page);
         if (shots) await page.screenshot({ path: resolve(shots, `${kind}-failed-light-${width}.png`) });
         if (kind === "document-markdown") {
-          const stripPicker = page.locator('[data-k2-part="Notice"]').getByRole("button", { name: "Dokument wählen" });
-          expect(await stripPicker.count()).toBe(width < 1024 ? 0 : 1);
-          if (width < 1024) expect(await page.getByRole("button", { name: "Dokument wählen" }).count()).toBe(1);
-          const recovery = width < 1024 ? page.getByRole("button", { name: "Dokument wählen" }) : stripPicker;
+          const recovery = page.getByRole("button", { name: "Dokument wählen", exact: true });
+          expect(await recovery.filter({ visible: true }).count()).toBe(1);
+          expect(await page.locator('[data-k2-part="Notice"]').getByRole("button", { name: "Dokument wählen" }).count()).toBe(0);
           await recovery.waitFor();
           await page.unroute("**/tools/api/**");
           await page.route("**/tools/api/documents/markdown", (route) =>
@@ -123,6 +123,11 @@ beforeAll(async () => {
     port: 0,
     fetch(request) {
       const url = new URL(request.url);
+      const asset = /^\/pdf-viewer-(engine|worker)(?:-[a-zA-Z0-9]+)?\.js$/.exec(url.pathname);
+      if (asset)
+        return new Response(Bun.file(resolve(import.meta.dir, `../../../ui/dist/browser/content/pdf-viewer-${asset[1]}.js`)), {
+          headers: { "Content-Type": "application/javascript" },
+        });
       if (url.pathname === "/styles.css") return new Response(styles, { headers: { "Content-Type": "text/css" } });
       if (url.pathname === "/fonts.css") return new Response(fontsCss, { headers: { "Content-Type": "text/css" } });
       if (url.pathname === "/tabler-icons.css") return new Response(icons.css, { headers: { "Content-Type": "text/css" } });
@@ -223,6 +228,81 @@ for (const [name, address] of Object.entries(WEBHOOKS))
       }
     }
   }, 60_000);
+
+for (const width of [1440, 1024, 390])
+  test(`${width}: file tools center their upload hint with just one file action`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      for (const screen of ["image", "image-converter", "document-markdown"]) {
+        await page.goto(`${server.url.href}?screen=${screen}`);
+        const placeholder = page.locator('[data-k2-part="Empty"]');
+        await placeholder.waitFor();
+        await settled(page);
+        const picker = page.getByRole("button", {
+          name: screen === "document-markdown" ? "Dokument wählen" : "Bilder hinzufügen",
+          exact: true,
+        });
+        expect({ screen, count: await picker.filter({ visible: true }).count() }).toEqual({ screen, count: 1 });
+        expect(await placeholder.getByRole("button").count()).toBe(0);
+        const gap = await placeholder.evaluate((empty) => {
+          const workspace = empty.closest('[data-k2-part="Workspace"]')!.getBoundingClientRect();
+          const pane = empty.closest('[data-k2-part="Pane"]')!.getBoundingClientRect();
+          // The phone keeps the space below the empty state for its floating file action.
+          const space = empty.getBoundingClientRect();
+          const start = empty.firstElementChild!.getBoundingClientRect();
+          const end = empty.lastElementChild!.getBoundingClientRect();
+          return {
+            x: Math.abs(start.left + start.right - pane.left - pane.right),
+            y: Math.abs(start.top + end.bottom - space.top - space.bottom),
+            unused: workspace.bottom - pane.bottom,
+          };
+        });
+        expect(Math.abs(gap.unused)).toBeLessThan(2);
+        expect(gap.x).toBeLessThan(3);
+        expect(gap.y).toBeLessThan(4);
+        expect(await placeholder.innerText()).not.toContain("{action}");
+      }
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+test("the PDF editor fills the available height and leaves equal insets around its content", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  try {
+    await page.goto(`${server.url.href}?screen=markdown-pdf`);
+    const editor = page.getByRole("textbox", { name: "Markdown" });
+    await editor.waitFor();
+    await editor.fill("# Angebot");
+    const preview = page.locator('[data-k2-part="Empty"]');
+    expect(await preview.locator('[data-name="preview"]').count()).toBe(1);
+    expect(await page.getByText("Noch kein PDF erstellt", { exact: true }).count()).toBe(0);
+    for (const height of [1000, 700]) {
+      await page.setViewportSize({ width: 1440, height });
+      await settled(page);
+      const box = await editor.evaluate((input) => {
+        const pane = input.closest('[data-k2-part="Pane"]')!.getBoundingClientRect();
+        const canvas = input.closest('[data-k2-part="Canvas"]')!.getBoundingClientRect();
+        const content = input.getBoundingClientRect();
+        return {
+          unused: pane.bottom - canvas.bottom,
+          insetDiff: Math.abs(content.left - pane.left - (pane.right - content.right)),
+          editorHeight: content.height,
+          total: pane.height,
+        };
+      });
+      expect(Math.abs(box.unused)).toBeLessThan(2);
+      expect(box.insetDiff).toBeLessThan(3);
+      expect(box.editorHeight).toBeGreaterThan(box.total - 180);
+      expect(await editor.inputValue()).toBe("# Angebot");
+    }
+    await page.getByRole("button", { name: /Vorlage/ }).click();
+    await page.getByText("Kompakt", { exact: true }).click();
+    expect(await page.getByText(/Kompaktes Layout für technische Notizen/).count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
 
 for (const name of SCREENS)
   test(`the Tools screen "${name}" holds its v2 shape at 1440, 1024 and 390 px`, async () => {
@@ -410,9 +490,10 @@ test("a chosen document converts to Markdown, and a refused one says why at the 
         await (await chooser).setFiles({ name: "angebot-1047.docx", mimeType: "application/octet-stream", buffer: Buffer.from("fixture") });
       };
       await choose();
-      // the converted document names itself once, in its tinted head; no head row (head rule), no status row
+      // The tool keeps its picker in the head. Only the result names the document.
       await page.getByRole("heading", { name: "angebot-1047.docx" }).waitFor();
-      expect(await page.locator('[data-k2-part="Path"]').count()).toBe(0);
+      expect(await page.locator('[data-k2-part="Path"]').textContent()).not.toContain("angebot-1047.docx");
+      expect(await page.getByRole("button", { name: "Dokument wählen", exact: true }).count()).toBe(1);
       expect(await page.locator('[data-k2-part="StatusRow"]').count()).toBe(0);
       expect(await page.getByRole("region", { name: "Reines Markdown, extrahiert aus angebot-1047.docx" }).textContent()).toContain(
         "# Angebot 1047",
@@ -456,13 +537,13 @@ test("Markdown becomes a PDF in the preview, and a change marks it stale", async
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
     await page.route("**/tools/api/markdown/pdf", (route) =>
-      route.fulfill({ contentType: "application/pdf", body: Buffer.from("%PDF-1.4\n%fixture\n") }),
+      route.fulfill({ contentType: "application/pdf", body: Buffer.from(pdfFixture(2)) }),
     );
     await page.goto(`${server.url.href}?screen=markdown-pdf`);
     await page.getByRole("textbox", { name: "Markdown" }).fill("# Angebot 1047\n\nKüchenfront Eiche, 2 Stück");
     await page.getByRole("button", { name: "PDF erstellen" }).first().click();
     await page.getByText("PDF erstellt").waitFor();
-    expect(await page.locator('iframe[title="Vorschau des erstellten PDFs"]').count()).toBe(1);
+    await page.locator('dialog.k2-lightbox[data-inline] [data-pdf-page="0"] img').waitFor({ timeout: 8000 });
     expect(await page.getByRole("button", { name: "Laden" }).isEnabled()).toBe(true);
     await page.getByRole("textbox", { name: "Markdown" }).fill("# Angebot 1048");
     await page.getByText("Erstelle das PDF erneut, damit es deine letzten Änderungen enthält.").waitFor();
@@ -487,7 +568,7 @@ for (const width of [1440, 390])
       payloads.push(route.request().postDataJSON());
       sent();
       await gate;
-      if (!page.isClosed()) await route.fulfill({ contentType: "application/pdf", body: Buffer.from("%PDF-1.4\n%fixture\n") });
+      if (!page.isClosed()) await route.fulfill({ contentType: "application/pdf", body: Buffer.from(pdfFixture(2)) });
     });
     try {
       await page.goto(`${server.url.href}?screen=markdown-pdf`);
@@ -514,7 +595,7 @@ for (const width of [1440, 390])
       await page.getByRole("button", { name: "PDF erstellen" }).first().click();
       await page.getByText("Die Vorlage ist nicht verfügbar.").waitFor();
       expect(await page.getByRole("textbox", { name: "Markdown" }).inputValue()).toBe("# Angebot 1048");
-      expect(await page.locator("iframe").count()).toBe(1);
+      await page.locator('dialog.k2-lightbox[data-inline] [data-pdf-page="0"] img').waitFor({ timeout: 8000 });
       if (shots) await page.screenshot({ path: resolve(shots, `markdown-pdf-failure-light-${width}.png`) });
     } finally {
       release();
@@ -607,6 +688,129 @@ const tool = async (screen: string, width = 1440) => {
 };
 const factValue = (page: Page, label: string) =>
   page.locator('[data-k2-part="Facts"]').getByText(label, { exact: true }).locator("xpath=following-sibling::*[1]").first();
+
+test("UUID settings before the result keep the count within reach", async () => {
+  const page = await tool("uuid", 390);
+  try {
+    const slider = page.getByRole("slider");
+    await slider.press("End");
+    await page.waitForFunction(() => document.querySelectorAll('[data-k2-part="Facts"] button').length === 100);
+    await settled(page);
+    const where = await page.evaluate(() => {
+      const field = document.querySelector('[data-k2-part="Field"]')!.getBoundingClientRect();
+      const list = document.querySelector('[data-k2-part="Facts"]')!.getBoundingClientRect();
+      return field.bottom <= list.top && field.bottom <= innerHeight;
+    });
+    expect(where).toBe(true);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a weak PIN has a red meter and the result shows no duplicate length", async () => {
+  const page = await tool("password");
+  try {
+    await page.getByText("PIN", { exact: true }).click();
+    await page.getByRole("slider").press("Home");
+    const strength = page.getByRole("progressbar");
+    await page.waitForFunction(() => /^\d{4}$/.test(document.querySelector('[data-k2-part="Canvas"]')?.textContent?.trim() ?? ""));
+    expect(await strength.getAttribute("aria-label")).toContain("schwach");
+    expect(await strength.getAttribute("data-status")).toBe("bad");
+    expect(await page.getByText("4 Ziffern", { exact: true }).count()).toBe(0);
+    expect(await page.locator('[data-k2-part="Chip"]').count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("the key tool keeps its actions on the start edge and gives them room", async () => {
+  for (const width of [1440, 390]) {
+    const page = await tool("encryption", width);
+    try {
+      const positions = async () => {
+        await settled(page);
+        return page.getByRole("button", { name: "Entschlüsseln", exact: true }).evaluate((button) => {
+          const area = button.closest('[data-k2-part="Section"]')!;
+          const input = area.querySelector(".k2-input")!.getBoundingClientRect();
+          const previous = button.closest(".k2-field")!.previousElementSibling!;
+          const box = button.getBoundingClientRect();
+          return { offset: box.left - input.left, gap: box.top - previous.getBoundingClientRect().bottom };
+        });
+      };
+      const sym = await positions();
+      expect(Math.abs(sym.offset)).toBeLessThanOrEqual(1);
+      expect(sym.gap).toBeGreaterThanOrEqual(8);
+      await page.getByText("Asymmetrisch", { exact: true }).click();
+      await settled(page);
+      const pair = await page.getByRole("button", { name: "Schlüssel generieren" }).evaluate((button) => {
+        const area = button.closest('[data-k2-part="Section"]')!;
+        const field = area.querySelector(".k2-input")!.getBoundingClientRect();
+        const label = area.querySelector(".k2-field-label")!.getBoundingClientRect();
+        const box = button.getBoundingClientRect();
+        return {
+          offset: box.left - field.left,
+          gap: label.top - box.bottom,
+        };
+      });
+      expect(Math.abs(pair.offset)).toBeLessThanOrEqual(1);
+      expect(pair.gap).toBeGreaterThanOrEqual(8);
+      const asym = await positions();
+      expect(Math.abs(asym.offset)).toBeLessThanOrEqual(1);
+      expect(asym.gap).toBeGreaterThanOrEqual(8);
+    } finally {
+      await page.close();
+    }
+  }
+}, 45_000);
+
+test("a Git blob ID uses UTF-8 bytes and the input is named only once", async () => {
+  const page = await tool("hash", 390);
+  try {
+    const field = page.getByRole("textbox", { name: "Eingabe", exact: true });
+    await field.fill("Frühling 🌱\n");
+    expect(await page.getByText("Eingabe", { exact: true }).count()).toBe(1);
+    await page.getByText("acf9bc17aa6d703de03c355cc2513c1b6ecb9c29", { exact: true }).waitFor();
+    expect(await page.getByText("SHA-512", { exact: true }).count()).toBe(1);
+    await field.fill("abc");
+    await page.getByText("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad").waitFor();
+    expect(await page.getByText("acf9bc17aa6d703de03c355cc2513c1b6ecb9c29", { exact: true }).count()).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a failed checksum can be retried without changing the text or copying a stale result", async () => {
+  const page = await tool("hash");
+  try {
+    const field = page.getByRole("textbox", { name: "Eingabe", exact: true });
+    await field.fill("abc");
+    const previous = page.getByText("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    await previous.waitFor();
+    await page.evaluate(() => {
+      Object.defineProperty(crypto.subtle, "digest", {
+        configurable: true,
+        value() {
+          Reflect.deleteProperty(crypto.subtle, "digest");
+          return Promise.reject(new Error("Cannot read the selected format."));
+        },
+      });
+    });
+    await field.fill("Frühling 🌱");
+    const failure = page.getByRole("alert").filter({ hasText: "Die Prüfsummen konnten nicht berechnet werden." });
+    await failure.waitFor();
+    expect(await previous.count()).toBe(0);
+    expect(await field.inputValue()).toBe("Frühling 🌱");
+    await failure.getByRole("button", { name: "Erneut versuchen" }).click();
+    await page.getByText("a811ff73f68a795f2e50e75f447c5119b1275357", { exact: true }).waitFor();
+    expect(await failure.count()).toBe(0);
+    await field.clear();
+    await page.getByText("a811ff73f68a795f2e50e75f447c5119b1275357", { exact: true }).waitFor({ state: "detached" });
+    expect(await page.locator('[data-k2-part="Facts"]').getByRole("button").count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
 
 test("encrypting and decrypting with the same key gives the text back", async () => {
   const page = await tool("encryption");
@@ -851,6 +1055,7 @@ test("a filter from the address and the search narrow the requests, and an empty
   try {
     await webhooks(page, "/tools/webhooks?fixture=normal&method=GET");
     expect(await status(page)).toContain("Letzte Anfrage heute, 10:17");
+    const entries = await page.evaluate(() => history.length);
     expect(await status(page)).toContain("3 Anfragen");
     expect(await page.locator(".wht-stmt").allTextContents()).toEqual(["MethodeistGET"]);
     const search = page.getByRole("searchbox", { name: "Anfragen durchsuchen" });
@@ -868,7 +1073,7 @@ test("a filter from the address and the search narrow the requests, and an empty
     const shows = (text: string) =>
       page.waitForFunction((words) => document.querySelector('[data-slot="statement"]')?.textContent?.includes(words), text);
     await shows("7 Anfragen");
-    // "+ Filter" in the head adds one, its sentence drops it, and back brings it again
+    // Adding or clearing a filter updates this entry, just like pressing an endpoint or resetting the search.
     await page.getByRole("button", { name: "Filter", exact: true }).click();
     await page.getByRole("menuitemradio", { name: "POST" }).click();
     await page.waitForURL((url) => url.searchParams.get("method") === "POST");
@@ -876,16 +1081,16 @@ test("a filter from the address and the search narrow the requests, and an empty
     await page.getByRole("link", { name: "Filter Endpunkt entfernen" }).click();
     await page.waitForURL((url) => !url.searchParams.has("endpoint") && url.searchParams.get("method") === "POST");
     await shows("12 Anfragen");
-    await page.goBack();
-    await shows("4 Anfragen");
     await page.getByRole("link", { name: "Filter Methode entfernen" }).click();
-    await shows("7 Anfragen");
+    await shows("24 Anfragen");
+    expect(await page.evaluate(() => history.length)).toBe(entries);
+    expect(await search.inputValue()).toBe("");
   } finally {
     await page.close();
   }
 }, 30_000);
 
-test("back and forward undo a search and an endpoint press, and the list follows the address", async () => {
+test("back and forward close and reopen the request with its search and endpoint intact", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const shows = (count: string) =>
     page.waitForFunction((text) => document.querySelector('[data-slot="statement"]')?.textContent?.includes(text), count);
@@ -893,21 +1098,134 @@ test("back and forward undo a search and an endpoint press, and the list follows
     await webhooks(page, "/tools/webhooks?fixture=normal");
     await shows("24 Anfragen");
     const search = page.getByRole("searchbox", { name: "Anfragen durchsuchen" });
-    await search.fill("deploy");
+    await search.fill("1047");
     await search.press("Enter");
-    await page.waitForURL((url) => url.searchParams.get("q") === "deploy");
+    await page.waitForURL((url) => url.searchParams.get("q") === "1047");
     await page.getByRole("link", { name: "Shopify Bestellungen" }).first().click();
     await page.waitForURL((url) => url.searchParams.get("endpoint") === "00000000-0000-4000-8000-000000000002");
+    await shows("7 Anfragen");
+    const filtered = page.url();
+    await page.locator('a[href*="request="]:visible').first().click();
+    await openRequest(page).waitFor();
+    const detail = page.url();
+    expect(new URL(detail).searchParams.has("request")).toBe(true);
     await page.goBack();
-    await page.waitForURL((url) => !url.searchParams.has("endpoint") && url.searchParams.get("q") === "deploy");
-    await page.goBack();
-    await page.waitForURL((url) => !url.searchParams.has("q"));
-    await shows("24 Anfragen");
-    expect(await search.inputValue()).toBe("");
+    await page.waitForURL(filtered);
+    await openRequest(page).waitFor({ state: "detached" });
+    await shows("7 Anfragen");
+    expect(await search.inputValue()).toBe("1047");
     await page.goForward();
-    await page.waitForURL((url) => url.searchParams.get("q") === "deploy");
-    expect(await search.inputValue()).toBe("deploy");
-    expect(await status(page)).not.toContain("24 Anfragen");
+    await page.waitForURL(detail);
+    await openRequest(page).waitFor();
+    expect(await search.inputValue()).toBe("1047");
+    await shows("7 Anfragen");
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+for (const width of [1440, 390]) {
+  test(`${width}: webhook setup explains only the next step for the current view`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      await webhooks(page, "/tools/webhooks?fixture=empty");
+      const action = page.getByRole("button", { name: "Neuer Endpunkt", exact: true });
+      await action.first().waitFor();
+      expect(await action.count()).toBe(1);
+      expect(await page.getByText("Noch kein Endpunkt.", { exact: false }).count()).toBe(1);
+      expect(await page.getByText("Noch keine Anfrage", { exact: false }).count()).toBe(0);
+      expect(await page.locator(".wht-eps").count()).toBe(0);
+      await action.click();
+      const create = page.getByRole("dialog", { name: "Neuer Endpunkt" });
+      await create.getByRole("textbox", { name: "Name" }).fill("Eingang Shop");
+      await create.getByRole("button", { name: "Erstellen" }).click();
+      await page.getByText("Eingang Shop", { exact: true }).waitFor();
+      expect(await page.getByText("Noch kein Endpunkt.", { exact: false }).count()).toBe(0);
+      await page.getByText("Noch keine Anfrage eingegangen.", { exact: false }).waitFor();
+      await page.getByRole("button", { name: "Adresse kopieren", exact: true }).waitFor();
+      await webhooks(page, "/tools/webhooks?mode=send&fixture=empty");
+      await page.getByRole("button", { name: "Anfrage senden", exact: true }).waitFor();
+      expect(await page.getByText("Noch nichts gesendet", { exact: false }).count()).toBe(1);
+      expect(await page.locator(".wht-eps").count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 45_000);
+
+  test(`${width}: a webhook result keeps its request and response apart and opens a draft without sending`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      await webhooks(page, "/tools/webhooks?mode=send&fixture=normal&request=20000000-0000-4000-8000-000000000002");
+      await openRequest(page).waitFor();
+      const detail = page.locator("[data-k2-part=Pane][data-detail]");
+      for (const name of ["Anfrageinhalt", "Anfrage-Header", "Antwortinhalt", "Antwort-Header"])
+        expect(await detail.getByRole("heading", { name: new RegExp("^" + name) }).count()).toBe(1);
+      const address = page.url();
+      await detail.getByRole("button", { name: "Anfrage anpassen" }).click();
+      const dialog = page.getByRole("dialog", { name: "Anfrage senden" });
+      await dialog.waitFor();
+      expect(await dialog.getByRole("textbox", { name: "Ziel-URL" }).inputValue()).toBe("https://api.example.test/v2/orders/A-1047/paid");
+      expect(await dialog.getByRole("textbox", { name: "Inhalt" }).inputValue()).toContain("order.paid");
+      expect(await dialog.getByRole("textbox", { name: "Header" }).inputValue()).toBe("");
+      await dialog.getByRole("button", { name: "Abbrechen" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      expect(page.url()).toBe(address);
+      expect(await page.evaluate(() => window.webhookNetwork.sends)).toBe(0);
+      await webhooks(page, "/tools/webhooks?fixture=normal&request=" + FIRST_REQUEST);
+      await openRequest(page).waitFor();
+      await detail.getByRole("button", { name: "Endpunkt-Adresse kopieren" }).waitFor();
+      expect(await detail.getByRole("button", { name: "Anfrage anpassen" }).count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 45_000);
+}
+
+test("a reply outside the webhook filter opens and Back restores the filter", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await webhooks(page, "/tools/webhooks?mode=send&method=GET&fixture=normal");
+    const start = page.url();
+    await page.getByRole("button", { name: "Anfrage senden", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Anfrage senden" });
+    const target = "https://hooks.example.test/post";
+    await dialog.getByRole("textbox", { name: "Ziel-URL" }).fill(target);
+    await dialog.getByRole("button", { name: "Senden", exact: true }).click();
+    await page.waitForURL((url) => url.searchParams.has("request"));
+    expect(new URL(page.url()).searchParams.get("method")).toBeNull();
+    await openRequest(page).waitFor();
+    await page.getByText(target, { exact: true }).first().waitFor();
+    await page.goBack();
+    await page.waitForURL(start);
+    await page.getByRole("link", { name: "Filter Methode entfernen" }).waitFor();
+    expect(await page.evaluate(() => window.webhookNetwork.sends)).toBe(1);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("canceling a webhook revision preserves a separate draft and never reuses stored headers", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    await webhooks(page, "/tools/webhooks?mode=send&fixture=normal");
+    const primary = page.getByRole("button", { name: "Anfrage senden", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Anfrage senden" });
+    const url = dialog.getByRole("textbox", { name: "Ziel-URL" });
+    const headers = dialog.getByRole("textbox", { name: "Header" });
+    const cancel = dialog.getByRole("button", { name: "Abbrechen" });
+    await primary.click();
+    await url.fill("https://hooks.example.test/mine");
+    await headers.fill('{"x-example":"mine"}');
+    await cancel.click();
+    await page.locator('a[href*="request=20000000-0000-4000-8000-000000000002"]:visible').first().click();
+    await page.getByRole("button", { name: "Anfrage anpassen" }).click();
+    expect(await headers.inputValue()).toBe("");
+    await url.fill("https://hooks.example.test/edited");
+    await cancel.click();
+    await primary.click();
+    expect(await headers.inputValue()).toBe('{"x-example":"mine"}');
+    expect(await url.inputValue()).toBe("https://hooks.example.test/mine");
+    expect(await page.evaluate(() => window.webhookNetwork.sends)).toBe(0);
   } finally {
     await page.close();
   }
@@ -1041,10 +1359,12 @@ for (const width of [1440, 390])
         await search.fill("shopify");
         await search.press("Enter");
         await page.locator(".wht-t tr[data-loading]").first().waitFor({ state: "attached" });
+        expect(await page.locator("html[data-nav-pending]").count()).toBe(1);
         expect(await page.getByText("Keine Anfrage passt zu diesen Filtern.").count()).toBe(0);
         expect(await status(page)).not.toContain("Noch keine Anfrage");
         await page.evaluate(() => window.webhookNetwork.release());
         await page.locator(".wht-t tr[data-loading]").first().waitFor({ state: "detached" });
+        await page.locator("html[data-nav-pending]").waitFor({ state: "detached" });
       }
     } finally {
       await page.close();
@@ -1110,8 +1430,13 @@ test("after a failed server read a change the person made is read back, and an o
       expect({ width, retries: await retries.count() }).toEqual({ width, retries: 1 });
       await page.evaluate(() => {
         window.webhookNetwork.failEndpoints = false;
+        window.webhookNetwork.hold();
       });
       await detail.getByRole("button", { name: "Erneut versuchen" }).click();
+      await page.waitForFunction(() => window.webhookNetwork.reads === 3);
+      // A retry in the detail keeps the strip closed in the list, including its placeholders.
+      expect(await page.locator(".wht-eps").count()).toBe(0);
+      await page.evaluate(() => window.webhookNetwork.release());
       await detail.getByText("Die Endpunkte konnten nicht geladen werden.", { exact: false }).waitFor({ state: "detached" });
     } finally {
       await page.close();
@@ -1193,17 +1518,26 @@ test("an endpoint that is gone leaves the address on the first load and on back"
     expect(new URL(page.url()).searchParams.get("method")).toBe("POST");
 
     await webhooks(page, "/tools/webhooks?fixture=normal");
-    await page.getByRole("link", { name: "Paperless Eingang" }).first().click();
-    await named(paperless);
     await page.getByRole("link", { name: "Shopify Bestellungen" }).first().click();
     await named("00000000-0000-4000-8000-000000000002");
-    await page.getByRole("button", { name: "Aktionen für Paperless Eingang" }).click();
-    await page.getByRole("menuitem", { name: "Endpunkt Paperless Eingang löschen" }).click();
+    await shows("7 Anfragen");
+    await page.locator('a[href*="request="]:visible').first().click();
+    await openRequest(page).waitFor();
+    const request = new URL(page.url()).searchParams.get("request");
+    // The endpoint list is visible only with the request closed. Closing it adds an entry.
+    await page.getByRole("link", { name: "Schließen" }).click();
+    await openRequest(page).waitFor({ state: "detached" });
+    await page.getByRole("link", { name: "Paperless Eingang" }).first().click();
+    await named(paperless);
+    await page.getByRole("button", { name: "Aktionen für Shopify Bestellungen" }).click();
+    await page.getByRole("menuitem", { name: "Endpunkt Shopify Bestellungen löschen" }).click();
     await page.getByRole("alertdialog").getByRole("button", { name: "Löschen" }).click();
-    await page.getByRole("button", { name: "Aktionen für Paperless Eingang" }).waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Aktionen für Shopify Bestellungen" }).waitFor({ state: "detached" });
     await page.goBack();
     await shows("24 Anfragen");
     await named(null);
+    await openRequest(page).waitFor();
+    expect(new URL(page.url()).searchParams.get("request")).toBe(request);
     expect(await page.locator(".wht-stmt").count()).toBe(0);
   } finally {
     await page.close();
@@ -1293,6 +1627,318 @@ for (const width of [1440, 390])
       await page.close();
     }
   }, 30_000);
+
+for (const width of [1440, 1024, 390]) {
+  test(`${width}: every crop grip lands on its frame corner at each aspect ratio`, async () => {
+    const page = await tool("image-one", width);
+    try {
+      await page.getByRole("button", { name: "Zuschneiden", exact: true }).click();
+      page.setDefaultTimeout(4500);
+      const bounds = page.locator("[data-crop-frame]");
+      await bounds.waitFor();
+      for (const ratio of ["Frei", "1:1", "16:9"]) {
+        if (ratio !== "Frei") {
+          await page.getByRole("button", { name: ratio === "1:1" ? /^Frei$/ : /^1:1$/ }).click();
+          await page.getByRole("menuitemradio", { name: ratio, exact: true }).click();
+        }
+        await bounds.scrollIntoViewIfNeeded();
+        await settled(page);
+        const offsets = await bounds.evaluate((frame) => {
+          const area = frame.getBoundingClientRect();
+          return [...frame.querySelectorAll<HTMLElement>("[data-crop-handle]")].map((grip) => {
+            const corner = grip.dataset.cropHandle!;
+            const square = grip.firstElementChild!.getBoundingClientRect();
+            const mx = square.left + square.width / 2,
+              my = square.top + square.height / 2;
+            return {
+              corner,
+              dx: Math.abs(mx - (corner.includes("w") ? area.left : area.right)),
+              dy: Math.abs(my - (corner.includes("n") ? area.top : area.bottom)),
+              hit: grip.contains(document.elementFromPoint(mx, my)),
+            };
+          });
+        });
+        expect(offsets.map((o) => o.corner)).toEqual(["nw", "ne", "sw", "se"]);
+        expect(offsets.filter((o) => o.dx > 0.6 || o.dy > 0.6 || !o.hit)).toEqual([]);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+}
+test("the photo editor resets rotation as well as color and double-click resets only one adjustment", async () => {
+  const page = await tool("image-one");
+  try {
+    const rotation = page.locator('[data-k2-part="Slider"][aria-label="Drehen"]').getByRole("slider");
+    const brightness = page.locator('[data-k2-part="Slider"][aria-label="Helligkeit"]').getByRole("slider");
+    const contrast = page.locator('[data-k2-part="Slider"][aria-label="Kontrast"]').getByRole("slider");
+    await rotation.press("End");
+    await brightness.press("End");
+    const value = (slider: typeof rotation) =>
+      slider.evaluate((input) => (input instanceof HTMLInputElement ? Number(input.value) : Number(input.getAttribute("aria-valuenow"))));
+    expect(await value(rotation)).toBe(180);
+    await page.getByRole("button", { name: "Zurücksetzen", exact: true }).click();
+    expect(await value(rotation)).toBe(0);
+    expect(await value(brightness)).toBe(0);
+    await contrast.press("End");
+    await brightness.press("End");
+    const place = brightness.locator('xpath=ancestor-or-self::*[@data-k2-part="Slider"][1]');
+    await place.dblclick();
+    expect(await value(brightness)).toBe(0);
+    expect(await value(contrast)).toBe(100);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+for (const width of [1440, 390]) {
+  test(`${width}: editing a photo label keeps its layer and its font through undo, redo and erase`, async () => {
+    const page = await tool("image-one", width);
+    try {
+      page.setDefaultTimeout(6000);
+      const errors = pageErrors(page);
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+      await button("Markieren").click();
+      await button("Text").click();
+      const plane = page.locator('canvas[aria-label="Zeichenfläche für Markierungen"]');
+      await plane.scrollIntoViewIfNeeded();
+      await settled(page);
+      const canvas = await plane.boundingBox();
+      if (!canvas) throw new Error("Missing markup canvas");
+      const at = { x: Math.round(canvas.width * 0.25), y: Math.round(canvas.height * 0.26) };
+      await plane.click({ position: at });
+      const add = page.getByRole("dialog", { name: "Text hinzufügen" });
+      await add.getByRole("textbox", { name: "Text" }).fill("Tisch Nummer vier");
+      await add.getByRole("radio", { name: "Monospace" }).check();
+      await add.getByRole("button", { name: "Hinzufügen" }).click();
+      await page.locator('[data-k2-part="Dialog"]').waitFor({ state: "detached" });
+      const layers = page.getByRole("list", { name: "Ebenen" });
+      await layers.getByText("Tisch Nummer vier", { exact: true }).waitFor();
+      const edit = page.getByRole("dialog", { name: "Text bearbeiten" });
+      const inside = { x: at.x + 8, y: at.y + 4 };
+      await plane.dblclick({ position: inside });
+      expect(await edit.getByRole("textbox", { name: "Text" }).inputValue()).toBe("Tisch Nummer vier");
+      expect(await edit.getByRole("radio", { name: "Monospace" }).isChecked()).toBe(true);
+      await edit.getByRole("textbox", { name: "Text" }).fill("Neuer Name");
+      await edit.getByRole("radio", { name: "Serifen", exact: true }).check();
+      await edit.getByRole("button", { name: "Übernehmen" }).click();
+      // The phone sheet stops exposing its role before the closing backdrop has left.
+      await page.locator('[data-k2-part="Dialog"]').waitFor({ state: "detached" });
+      await layers.getByText("Neuer Name", { exact: true }).waitFor();
+      expect(await layers.getByRole("listitem").filter({ visible: true }).count()).toBe(1);
+      await button("Markierung rückgängig machen").click();
+      await settled(page);
+      await layers.scrollIntoViewIfNeeded();
+      await layers.getByText("Tisch Nummer vier", { exact: true }).waitFor();
+      await button("Markierung wiederholen").click();
+      await layers.scrollIntoViewIfNeeded();
+      await layers.getByRole("button", { name: /Text bearbeiten/ }).click();
+      expect(await edit.getByRole("radio", { name: "Serifen", exact: true }).isChecked()).toBe(true);
+      await edit.getByRole("textbox", { name: "Text" }).fill("Nicht speichern");
+      await edit.getByRole("button", { name: "Abbrechen" }).click();
+      // The phone sheet stops exposing its role before the closing backdrop has left.
+      await page.locator('[data-k2-part="Dialog"]').waitFor({ state: "detached" });
+      await layers.getByText("Neuer Name", { exact: true }).waitFor();
+      await button("Radierer").click();
+      await plane.click({ position: inside });
+      await layers.waitFor({ state: "detached" });
+      await button("Markierung rückgängig machen").click();
+      await settled(page);
+      await layers.scrollIntoViewIfNeeded();
+      await layers.getByText("Neuer Name", { exact: true }).waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 45_000);
+}
+
+test("crop, layer fill, selection and a rotated PNG agree with the markup preview", async () => {
+  const page = await tool("image-one");
+  try {
+    page.setDefaultTimeout(7500);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await page.locator('[data-k2-part="Slider"][aria-label="Drehen"]').getByRole("slider").press("End");
+    await button("Zuschneiden").click();
+    await button("Frei").click();
+    await page.getByRole("menuitemradio", { name: "1:1" }).click();
+    await button("Anwenden").click();
+    await page.locator("[data-crop-frame]").waitFor({ state: "detached" });
+    await button("Markieren").click();
+    const plane = page.locator('canvas[aria-label="Zeichenfläche für Markierungen"]');
+    await button("Form").click();
+    const colors = page.locator('[data-k2-part="ColorInput"]');
+    await colors.nth(1).locator('[aria-label="Grün"]').click();
+    await settled(page);
+    const box = await plane.boundingBox();
+    if (!box) throw new Error("Missing markup canvas");
+    const drag = async (x: number, y: number, dx: number, dy: number) => {
+      await page.mouse.move(box.x + box.width * x, box.y + box.height * y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * (x + dx), box.y + box.height * (y + dy), { steps: 6 });
+      await page.mouse.up();
+    };
+    await drag(0.08, 0.1, 0.26, 0.25);
+    await page.getByRole("radio", { name: "Kreis", exact: true }).check();
+    await colors.nth(1).locator('[aria-label="Blau"]').click();
+    await drag(0.72, 0.6, 0.13, 0);
+    const layers = page.getByRole("list", { name: "Ebenen" });
+    await layers.getByRole("button", { name: /Rechteck/ }).click();
+    await button("Ausgewählte Markierung löschen").click();
+    await layers.getByText("Rechteck", { exact: true }).waitFor({ state: "detached" });
+    await button("Markierung rückgängig machen").click();
+    await layers.getByText("Rechteck", { exact: true }).waitFor();
+    const expected = [
+      [34, 197, 94, 255],
+      [59, 130, 246, 255],
+    ];
+    expect(
+      await plane.evaluate((overlay) => {
+        const canvas = overlay.previousElementSibling;
+        if (!(canvas instanceof HTMLCanvasElement)) throw new Error("No preview");
+        const ctx = canvas.getContext("2d")!;
+        const pixel = (x: number, y: number) => [...ctx.getImageData(x * canvas.width, y * canvas.height, 1, 1).data];
+        return [pixel(0.2, 0.2), pixel(0.72, 0.6)];
+      }),
+    ).toEqual(expected);
+    await button("Exportieren").click();
+    const dialog = page.getByRole("dialog", { name: "Bild exportieren" });
+    await dialog.getByRole("radio", { name: "PNG" }).check();
+    await dialog.getByRole("spinbutton", { name: /Maximale Breite/ }).fill("200");
+    const ready = page.waitForEvent("download");
+    await dialog.getByRole("button", { name: "Exportieren" }).click();
+    const download = await ready;
+    expect(download.suggestedFilename()).toMatch(/\.png$/);
+    const parts: Uint8Array[] = [];
+    for await (const part of await download.createReadStream()) parts.push(part);
+    const image = await page.evaluate(async (src) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = img.naturalWidth;
+      canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(img, 0, 0);
+      const pixel = (x: number, y: number) => [...ctx.getImageData(x * canvas.width, y * canvas.height, 1, 1).data];
+      return { width: canvas.width, height: canvas.height, pixels: [pixel(0.8, 0.8), pixel(0.28, 0.4)] };
+    }, "data:image/png;base64," + Buffer.concat(parts).toString("base64"));
+    expect(image).toEqual({ width: 200, height: 200, pixels: expected });
+  } finally {
+    await page.close();
+  }
+}, 45_000);
+
+for (const width of [1440, 390]) {
+  test(`${width}: the photo editor keeps a custom fill beside the presets and can return to no fill`, async () => {
+    const page = await tool("image-one", width);
+    try {
+      page.setDefaultTimeout(6000);
+      const errors = pageErrors(page);
+      const button = (name: string) => page.getByRole("button", { name, exact: true });
+      await button("Markieren").click();
+      await button("Form").click();
+      const colors = page.locator('[data-k2-part="ColorInput"]');
+      for (const row of [colors.nth(0), colors.nth(1)]) {
+        const custom = row.getByRole("button", { name: "Eigene Farbe" });
+        await custom.waitFor();
+        await row.scrollIntoViewIfNeeded();
+        await settled(page);
+        expect(
+          await row.evaluate((node) => {
+            const rect = node.getBoundingClientRect();
+            const boxes = [...node.querySelectorAll('[role=option],button[aria-label="Eigene Farbe"]')].map((e) =>
+              e.getBoundingClientRect(),
+            );
+            return (
+              boxes.length >= 7 &&
+              boxes.every(
+                (b) =>
+                  b.left >= rect.left - 0.5 &&
+                  b.right <= rect.right + 0.5 &&
+                  Math.abs((b.top + b.bottom - rect.top - rect.bottom) / 2) <= 1,
+              )
+            );
+          }),
+        ).toBe(true);
+      }
+      const fill = colors.nth(1);
+      const none = fill.getByRole("option", { name: "Keine Farbe" });
+      expect(await none.getAttribute("aria-selected")).toBe("true");
+      await fill.getByRole("button", { name: "Eigene Farbe" }).click();
+      const code = page.getByRole("textbox", { name: "Farbcode" });
+      await code.fill("#18724b");
+      await code.press("Enter");
+      await page.keyboard.press("Escape");
+      await code.waitFor({ state: "hidden" });
+      expect(await none.getAttribute("aria-selected")).toBe("false");
+      await none.click();
+      expect(await none.getAttribute("aria-selected")).toBe("true");
+      await page.getByRole("radio", { name: "Pfeil", exact: true }).check();
+      await fill.waitFor({ state: "detached" });
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+}
+
+test("the photo editor draws in source pixels and erases several layers in a single undo step", async () => {
+  const page = await tool("image-one");
+  try {
+    page.setDefaultTimeout(6000);
+    const errors = pageErrors(page);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await button("Markieren").click();
+    const plane = page.locator('canvas[aria-label="Zeichenfläche für Markierungen"]');
+    const size = page.locator('[data-k2-part="Slider"]').filter({ has: page.getByRole("slider", { name: /Größe/ }) });
+    const control = size.getByRole("slider");
+    const number = () =>
+      control.evaluate((input) => (input instanceof HTMLInputElement ? Number(input.value) : Number(input.getAttribute("aria-valuenow"))));
+    // This fixture is 520 × 344. A pen starts at 0.8% of its short edge, rounded to the source pixel.
+    expect(await number()).toBe(3);
+    await control.press("End");
+    await size.dblclick();
+    expect(await number()).toBe(3);
+    const layers = page.getByRole("list", { name: "Ebenen" });
+    const line = async (x: number, y: number, x2: number, y2: number) => {
+      await plane.scrollIntoViewIfNeeded();
+      await settled(page);
+      const box = await plane.boundingBox();
+      if (!box) throw new Error("Missing markup canvas");
+      await page.mouse.move(box.x + box.width * x, box.y + box.height * y);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * x2, box.y + box.height * y2, { steps: 5 });
+      await page.mouse.up();
+    };
+    await line(0.1, 0.18, 0.82, 0.18);
+    await button("Hervorheben").click();
+    expect(await number()).toBe(10);
+    await line(0.1, 0.36, 0.82, 0.36);
+    await button("Schwärzen").click();
+    await line(0.1, 0.47, 0.82, 0.57);
+    await button("Form").click();
+    await line(0.1, 0.64, 0.82, 0.73);
+    await page.getByRole("radio", { name: "Pfeil", exact: true }).check();
+    await line(0.1, 0.86, 0.82, 0.86);
+    const rows = ["Stift", "Hervorheben", "Schwärzen", "Rechteck", "Pfeil"];
+    await layers.scrollIntoViewIfNeeded();
+    for (const text of rows) await layers.getByText(text, { exact: true }).waitFor();
+    const redaction = layers.locator('[data-k2-part="Row"]').filter({ hasText: "Schwärzen" });
+    expect(await redaction.locator(".ti-square").evaluate((icon) => getComputedStyle(icon, "::before").content)).not.toBe("none");
+    await button("Radierer").click();
+    await line(0.42, 0.05, 0.42, 0.95);
+    await layers.waitFor({ state: "detached" });
+    await button("Markierung rückgängig machen").click();
+    await layers.scrollIntoViewIfNeeded();
+    for (const text of rows) await layers.getByText(text, { exact: true }).waitFor();
+    await button("Markierung wiederholen").click();
+    await layers.waitFor({ state: "detached" });
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30000);
 
 test("the photo editor exports from a dialog, crops on the stage and writes a text mark from a dialog", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

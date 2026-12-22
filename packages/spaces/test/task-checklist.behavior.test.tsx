@@ -121,6 +121,9 @@ describe("Spaces task checklist", () => {
     await flush();
     expect(entries[0]?.label).toBe("Review final copy");
 
+    expect(dom.root.querySelector('input[name="checklist-new"]')).toBeNull();
+    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add subtask…"]')!.click();
+    await flush();
     const add = dom.root.querySelector<HTMLInputElement>('input[placeholder="Add subtask…"]')!;
     // The words stand once: as the field's hint and name, never also as a label right above the same words.
     expect(add.getAttribute("aria-label")).toBe("Add subtask…");
@@ -130,6 +133,8 @@ describe("Spaces task checklist", () => {
     enter(add);
     await flush();
     expect(entries.map((entry) => entry.label)).toEqual(["Review final copy", "Publish"]);
+    expect(dom.root.querySelector('input[name="checklist-new"]')).toBeNull();
+    expect(dom.root.querySelector("h3 em")?.textContent).toBe("1 of 2");
 
     button("Subtask label")!.click();
     await flush();
@@ -159,6 +164,9 @@ describe("Spaces task checklist", () => {
         }),
       dom.root,
     );
+    expect(dom.root.querySelector('input[name="checklist-new"]')).toBeNull();
+    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add subtask…"]')!.click();
+    await flush();
     const add = dom.root.querySelector<HTMLInputElement>('input[placeholder="Add subtask…"]')!;
     add.value = "Unfinished draft";
     add.dispatchEvent(new Event("input", { bubbles: true }));

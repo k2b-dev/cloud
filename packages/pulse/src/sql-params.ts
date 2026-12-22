@@ -1,4 +1,4 @@
-/** Browser-safe SQL contract shared by the console, saved queries and the server. */
+/** Browser-safe SQL contract shared by the console and the server. */
 export const SQL_MAX_BYTES = 16 * 1024;
 export const SQL_MAX_PARAMETERS = 32;
 // Escaped + URL encoded String bytes take at most 6 bytes.

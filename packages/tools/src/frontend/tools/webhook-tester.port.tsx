@@ -408,7 +408,7 @@ export const WebhookList = (
     /** An endpoint's "…". */
     menu?: (endpoint: Accessor<Endpoint>) => JSX.Element;
     endpointsWaiting?: boolean;
-    /** In place of the strip: no endpoints yet, or they could not be read. */
+    /** In place of the strip when the endpoints could not be read. */
     endpointsState?: JSX.Element;
     /** In place of the table: nothing there, or nothing could be read. */
     state?: JSX.Element;
@@ -426,7 +426,7 @@ export const WebhookList = (
         <Show
           when={endpointsState()}
           fallback={
-            <Show when={props.endpoints && props.cell}>
+            <Show when={props.endpoints && (props.endpointsWaiting || Boolean(props.endpoints.length)) && props.cell}>
               {(cell) => (
                 <EndpointStrip
                   endpoints={props.endpoints ?? []}
@@ -449,7 +449,14 @@ export const WebhookList = (
               {props.t.loadingRequests}
             </span>
           </Show>
-          <Show when={state()} fallback={<RequestTable {...props} />}>
+          <Show
+            when={state()}
+            fallback={
+              <Show when={props.waiting || props.rows.length}>
+                <RequestTable {...props} />
+              </Show>
+            }
+          >
             {state()}
           </Show>
           <p class="wht-kept">{props.t.dataNotice}</p>
@@ -537,6 +544,7 @@ export const WebhookDetail = (props: {
   gone: JSX.Element;
   /** Why no answer came, above the parts. */
   failure?: JSX.Element;
+  action?: JSX.Element;
   /** The head's deeds: the whole request as JSON, and the way back to the list. */
   copyJson: JSX.Element;
   close: JSX.Element;
@@ -600,8 +608,9 @@ export const WebhookDetail = (props: {
           </header>
           <div class="wht-parts">
             {props.failure}
+            {props.action}
             <Part
-              title={props.t.contentLabel}
+              title={log().direction === "outgoing" ? props.t.requestBody : props.t.contentLabel}
               meta={log().requestContentType?.split(";")[0]}
               value={log().requestBody}
               t={props.t}
@@ -612,7 +621,7 @@ export const WebhookDetail = (props: {
               <Part title={props.t.responseBody} value={log().responseBody} t={props.t} copy={props.copy} view={props.view} />
             </Show>
             <Part
-              title={props.t.headersCount}
+              title={log().direction === "outgoing" ? props.t.requestHeaders : props.t.headersCount}
               meta={String(Object.keys(log().requestHeaders ?? {}).length)}
               value={log().requestHeaders}
               t={props.t}

@@ -1,5 +1,5 @@
 import type { GroupRelations } from "@k2b/cloud/contracts";
-import type { GroupListEntry } from "../GroupsScreen";
+import type { GroupListEntry } from "../list-entry";
 import { parseRelationsUrl } from "../relations/relations-view";
 import type { GroupActivity, GroupMember, GroupScreenProps, GroupTab, GroupView } from "./GroupScreen";
 
@@ -146,17 +146,39 @@ export const sampleDb = (): GroupDb => ({
   viewer: { isAdmin: true, canManage: true, canMutate: true, linuxEnabled: true },
   relations: graph,
   activity: [
-    { id: "5", action: "member.add", actor: { name: "Ada Renz" }, subject: { kind: "user", name: "Ida Sørensen" }, time: "vor 12 Min." },
-    { id: "4", action: "manager.add", actor: { name: "Ada Renz" }, subject: { kind: "user", name: "Mira Solberg" }, time: "vor 2 Std." },
-    { id: "3", action: "member.add", actor: { name: "Milan Horvat" }, subject: { kind: "group", name: "On call" }, time: "gestern, 16:40" },
+    {
+      id: "5",
+      at: "2026-11-20T08:42:00.000Z",
+      action: "member.add",
+      actor: { name: "Ada Renz" },
+      subject: { kind: "user", name: "Ida Sørensen" },
+      time: "vor 12 Min.",
+    },
+    {
+      id: "4",
+      at: "2026-11-20T06:54:00.000Z",
+      action: "manager.add",
+      actor: { name: "Ada Renz" },
+      subject: { kind: "user", name: "Mira Solberg" },
+      time: "vor 2 Std.",
+    },
+    {
+      id: "3",
+      at: "2026-11-19T15:40:00.000Z",
+      action: "member.add",
+      actor: { name: "Milan Horvat" },
+      subject: { kind: "group", name: "On call" },
+      time: "gestern, 16:40",
+    },
     {
       id: "2",
+      at: "2026-11-16T08:12:00.000Z",
       action: "member.remove",
       actor: { name: "Milan Horvat" },
       subject: { kind: "user", name: "Paul Weber" },
       time: "Mo., 09:12",
     },
-    { id: "1", action: "update", actor: { name: "Ada Renz" }, subject: null, time: "12. Nov." },
+    { id: "1", at: "2026-11-12T06:30:00.000Z", action: "update", actor: { name: "Ada Renz" }, subject: null, time: "12. Nov." },
   ],
 });
 

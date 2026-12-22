@@ -105,6 +105,14 @@ test("390 px: the shell's menu lists the mailboxes and folders, and a folder cho
     expect(await sheet.locator(".k2b-navigation__disclosure").count()).toBe(0);
     // a page that loads anew forgets this mark; one that opens in place keeps it
     await page.evaluate(() => document.documentElement.setAttribute("data-same-page", ""));
+    // A sliding sheet owns its motion. Checking CSS transitions on the closed dialog forces layout before the read.
+    await page.locator("dialog[data-sheet-motion]").evaluate((frame) => {
+      const animations = frame.getAnimations.bind(frame);
+      frame.getAnimations = (options) => {
+        if (!frame.hasAttribute("open")) document.documentElement.dataset.measuredExit = "yes";
+        return animations(options);
+      };
+    });
     await sheet.getByRole("link", { name: "Lieferanten" }).tap();
     // the menu closes as a chosen entry opens
     await page.locator("dialog[open]").waitFor({ state: "detached" });
@@ -121,8 +129,9 @@ test("390 px: the shell's menu lists the mailboxes and folders, and a folder cho
     );
     expect(lists.some((href) => href.includes("folder=Filed1"))).toBe(true);
     expect(await page.locator('[data-k2-part="Nav.Tree"] [aria-current="page"]').textContent()).toContain("Lieferanten");
-    await page.locator('[data-k2-part="List"] > [data-k2-part="Row"]').first().waitFor();
+    await page.locator('[data-k2-part="VirtualList"] > [data-virtual-key] > [data-k2-part="Row"]').first().waitFor();
     expect(await page.evaluate(() => document.documentElement.hasAttribute("data-same-page"))).toBe(true);
+    expect(await page.locator("html").getAttribute("data-measured-exit")).toBeNull();
     expect(errors).toEqual([]);
   } finally {
     await page.close();

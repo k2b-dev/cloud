@@ -56,7 +56,6 @@ export async function auditPrimaryColors(input: string | { selector: string; foc
     ".k2b-file-type-icon",
     ".k2b-avatar[data-tint]",
     ".k2b-choice-dot",
-    ".k2b-choice-tiles__visual",
     ".k2b-color-choices__swatch",
     ".k2b-dropdown__color",
     ".k2b-detail-presence__activity",
@@ -122,10 +121,23 @@ export async function auditPrimaryColors(input: string | { selector: string; foc
   };
   const leaks = new Set<string>();
   const baseline = new Map<Element, Map<string, string>>();
+  // Resolve the series colour in the chart's own colour scheme, including light-dark() and relative OKLCH.
+  const inspectionBorder = (node: Element) => {
+    if (!node.matches(".k2b-chart[data-inspecting] > .k2b-chart__tooltip[role=tooltip]")) return;
+    const color = getComputedStyle(node).getPropertyValue("--k2b-chart-inspection-color");
+    if (!color) return;
+    const probe = document.createElement("span");
+    probe.style.color = color;
+    node.append(probe);
+    const resolved = getComputedStyle(probe).color;
+    probe.remove();
+    return resolved;
+  };
   const audit = (nodes: Iterable<Element>, focusing = false) => {
     for (const node of nodes) {
       const exempt = node.closest(exceptions) !== null;
       const syntaxToken = isSyntaxToken(node);
+      const series = focusing ? inspectionBorder(node) : undefined;
       const initial = baseline.get(node) ?? new Map<string, string>();
       if (!focusing) baseline.set(node, initial);
       for (const pseudo of [null, "::before", "::after"]) {
@@ -135,6 +147,8 @@ export async function auditPrimaryColors(input: string | { selector: string; foc
           const value = style.getPropertyValue(property);
           const key = `${pseudo ?? ""}/${property}`;
           if (!focusing) initial.set(key, value);
+          // The tooltip follows the series. All other borders, shadows and focus outlines stay in scope.
+          if (!pseudo && property.startsWith("border-") && series === value) continue;
           // Keyboard inspection draws series-coloured crosshairs. Their two
           // dashed pseudo-element edges encode data, rather than focus scope.
           if (

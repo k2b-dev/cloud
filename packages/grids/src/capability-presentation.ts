@@ -8,6 +8,8 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
         "record.saved": { title: "Datensatz gespeichert", description: "Ein Datensatz wurde in einer Base angelegt oder geändert." },
       },
       types: {
+        "base-table": { title: "Grids-Tabelle", description: "Eine Tabelle in einer Grids-Base." },
+        "base-record": { title: "Grids-Datensatz", description: "Ein Datensatz in einer Grids-Tabelle." },
         base: {
           title: "Grids-Base",
           codeAccount: { name: "Code einer Grids-Base", description: "Dienstkonto einer Grids-Base" },
@@ -15,6 +17,16 @@ export const gridsCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       queries: {
+        "base-table.read": {
+          title: "Grids-Tabelle bestimmen",
+          description: "Base und Tabellenname einer grids.base-table-Referenz ermitteln.",
+          input: { id: "Ressourcen-ID aus der aktuellen Ansicht." },
+        },
+        "base-record.read": {
+          title: "Grids-Datensatz bestimmen",
+          description: "Base, Tabellenname und Datensatznummer einer grids.base-record-Referenz für record.read ermitteln.",
+          input: { id: "Ressourcen-ID aus der aktuellen Ansicht." },
+        },
         "code.owner.lookup": {
           title: "Verwalteten Code-Ort finden",
           description:

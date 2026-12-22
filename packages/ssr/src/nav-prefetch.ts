@@ -17,13 +17,15 @@ export type LoadedPage = { status: number; url: string; type: string | undefined
 /** A press whose click has not come within this time (a long press, a drag) gives its request up. */
 export const PREFETCH_TTL_MS = 2_000;
 
-const ownedKey = Symbol.for("@k2b/ssr/nav-owned-links");
-/** Anchors of `Link`s with `onNavigate`: the island owns their click, so no early request is started for them. */
-export const islandOwnedLinks = (): WeakSet<HTMLAnchorElement> => {
-  const target: typeof globalThis & { [ownedKey]?: WeakSet<HTMLAnchorElement> } = globalThis;
-  target[ownedKey] ??= new WeakSet();
-  return target[ownedKey];
+const ownerKey = Symbol.for("@k2b/ssr/nav-link-owner");
+type OwnedLink = HTMLAnchorElement & { [ownerKey]?: () => boolean };
+
+// A persistent row can gain or lose an island handler. Read it only on a press, just as Link
+// reads it on activation. The symbol works across independently bundled islands without markup.
+export const registerLink = (anchor: OwnedLink, owns: () => boolean): void => {
+  anchor[ownerKey] = owns;
 };
+export const islandOwnsLink = (anchor: OwnedLink) => anchor[ownerKey]?.() ?? false;
 
 /** Response header with the session generation a page was rendered under. */
 export const NAV_GENERATION_HEADER = "Nav-Generation";

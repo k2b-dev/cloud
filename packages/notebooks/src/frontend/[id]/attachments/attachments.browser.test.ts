@@ -134,7 +134,7 @@ const open = async (view: View, address: string, options: { sample?: string; per
     () =>
       new Promise<number>((done) => {
         const check = () =>
-          document.querySelector('[data-k2-part="List"], [data-k2-part="Empty"]') ? done(performance.now()) : requestAnimationFrame(check);
+          document.querySelector('.nb-files, [data-k2-part="Empty"]') ? done(performance.now()) : requestAnimationFrame(check);
         check();
       }),
   );
@@ -143,7 +143,7 @@ const open = async (view: View, address: string, options: { sample?: string; per
   return { context, tab, errors, pages, deleted, ready };
 };
 
-const names = (tab: Page) => tab.locator('[data-k2-part="List"] [data-k2-part="Row"] .k2-row-title').allTextContents();
+const names = (tab: Page) => tab.locator(".nb-filename").allTextContents();
 const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `notebooks-attachments-v2-${name}.png`) });
 };
@@ -197,7 +197,7 @@ describe("the attachments page on v2", () => {
       const question = tab.getByRole("alertdialog");
       await question.getByText(/2 Notizen/).waitFor();
       await question.getByRole("button", { name: "Löschen" }).click();
-      await tab.waitForFunction(() => document.querySelectorAll('[data-k2-part="List"] [data-k2-part="Row"]').length === 13);
+      await tab.waitForFunction(() => document.querySelectorAll(".nb-file").length === 13);
       expect(deleted).toEqual(["Att001"]);
       expect(await names(tab)).not.toContain("Lageplan_Halle_2.pdf");
       // the status line and the sidebar follow at once: one file and its bytes fewer, and the badge
@@ -217,12 +217,27 @@ describe("the attachments page on v2", () => {
     const { context, tab, errors, pages } = await open(wide, PATH);
     try {
       const search = tab.getByRole("searchbox", { name: "Anhänge durchsuchen" });
-      await search.fill("tour");
+      await search.fill("tourenplan.");
       await search.press("Enter");
-      await tab.waitForFunction(() => new URL(location.href).searchParams.get("search") === "tour");
-      await tab.waitForFunction(() => document.querySelectorAll('[data-k2-part="List"] [data-k2-part="Row"]').length === 1);
+      await tab.waitForFunction(() => new URL(location.href).searchParams.get("search") === "tourenplan.");
+      await tab.waitForFunction(() => document.querySelectorAll(".nb-file").length === 1);
       expect(await names(tab)).toEqual(["Tourenplan.csv"]);
-      expect(pages.at(-1)).toBe("?search=tour");
+      expect(pages.at(-1)).toBe("?search=tourenplan.");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("file type, lazy images and links to the source note", async () => {
+    const { context, tab, errors } = await open(wide, PATH);
+    try {
+      expect(await tab.locator(".nb-file-meta a").getAttribute("href")).toBe("/app/notebooks/Lager1/notes/N00000");
+      expect(await tab.locator('.nb-thumb img[loading="lazy"]').count()).toBe(3);
+      await tab.getByRole("link", { name: "PDF", exact: true }).click();
+      await tab.waitForURL("**/attachments?type=pdf");
+      await tab.locator(".nb-file").first().waitFor();
+      expect(await names(tab)).toHaveLength(4);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

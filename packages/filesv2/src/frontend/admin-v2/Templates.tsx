@@ -2,7 +2,7 @@ import { openAccessDialog } from "@k2b/cloud/access/v2";
 import { chooseFiles } from "@k2b/cloud/browser/files";
 import { formatBytes } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { navigateTo, refreshCurrentPath } from "@k2b/ssr/nav";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import {
   Bar,
@@ -10,35 +10,30 @@ import {
   Canvas,
   confirm,
   Dialog,
+  Failed,
   Field,
   HeadSearch,
   Icon,
   Input,
-  Menu,
   type NavProps,
   Pane,
+  Table,
   Text,
   useLocale,
   useToast,
 } from "@k2b/ui/v2";
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import { TEMPLATE_LIMIT } from "../../document-assets";
 import type { FileTemplate, TemplatePage } from "../../template-contracts";
 import { type AdminLocation, adminHref } from "../admin-location";
 import { read } from "./actions";
+import { createAdminPages, lostAdminAccess } from "./admin-pages";
+import { fileMark, State } from "./drawing";
 import { type AdminClock, useAdminFormat } from "./format";
 import { filesAdminMessages } from "./messages";
 
 export type TemplatesData = { location: AdminLocation; templates: TemplatePage };
-
-/** A template's sign by its file's extension. */
-const templateKind = (filename: string) => {
-  const ext = filename.split(".").pop()?.toLowerCase() ?? "";
-  if (ext === "pdf") return { kind: "pdf", icon: "file-type-pdf" };
-  if (["xls", "xlsx", "ods", "csv"].includes(ext)) return { kind: "xls", icon: "file-spreadsheet" };
-  return { kind: "doc", icon: "file-text" };
-};
 
 /** The file of a template as the API takes it: its name and its bytes in base64. */
 const filePayload = async (file: File) => {
@@ -60,7 +55,16 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
   const toast = useToast();
   const location = () => props.location;
   const href = (patch: Partial<AdminLocation>) => adminHref(location(), patch);
-  const items = () => props.templates.items;
+  const [denied, setDenied] = createSignal(false);
+  const pages = createMemo(() => {
+    const q = location().q ?? "";
+    return createAdminPages(props.templates, location().after, async (after, signal) => {
+      const response = await apiClient.templates.admin.$get({ query: { q, after } }, { init: { signal } });
+      if (lostAdminAccess(response, signal)) setDenied(true);
+      return read<TemplatePage>(response, t().failed);
+    });
+  });
+  const items = () => pages().rows();
   const limit = () => formatBytes(TEMPLATE_LIMIT, { locale: locale(), mode: "iec" });
   const accessText = (template: FileTemplate) => {
     const access = template.access;
@@ -68,6 +72,8 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
     const names = access.names.map((name) => (name === "*" ? t().everyone : name));
     return `${names.slice(0, 2).join(", ")}${access.count > 2 ? ` +${access.count - 2}` : ""}`;
   };
+
+  const who = (template: FileTemplate) => accessText(template) ?? <State tone="warn">{t().adminOnly}</State>;
 
   // the access of a template, in the shared dialog with its one level "use"
   const leaving = new AbortController();
@@ -196,225 +202,186 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
   };
 
   return (
-    <AdminWorkspace
-      nav={props.nav}
-      head={
-        <Bar
-          start={
-            <Text muted>
-              {t().templateCount({ count: items().length })} · {t().templateLimit({ size: limit() })}
-            </Text>
-          }
-          end={
+    <Show
+      when={!denied()}
+      fallback={
+        <AdminWorkspace nav={props.nav}>
+          <Pane label={t().templates}>
+            <Failed text={t().templateAccessDenied} onRetry={refreshCurrentPath} />
+          </Pane>
+        </AdminWorkspace>
+      }
+    >
+      <AdminWorkspace
+        nav={props.nav}
+        head={
+          <Bar
+            start={
+              <Text muted>
+                {t().templateCount({ count: items().length, more: pages().paging.hasMore() })} · {t().templateLimit({ size: limit() })}
+              </Text>
+            }
+            end={
+              <>
+                <HeadSearch
+                  name="q"
+                  label={t().searchTemplates}
+                  value={location().q ?? ""}
+                  send={{
+                    action: "/admin/filesv2",
+                    params: [["view", "templates"]],
+                    onSearch: (text) => void swapPage(href({ q: text.trim() || undefined, after: undefined }), { replace: true }),
+                  }}
+                />
+                <Button variant="primary" icon="plus" floats onClick={() => startEdit("new")}>
+                  {t().newTemplate}
+                </Button>
+              </>
+            }
+          />
+        }
+      >
+        <Pane label={t().templates} scrollKey="files-admin-templates">
+          <Canvas label={t().templates} height="fill">
+            <div class="fa">
+              <Show when={location().after}>
+                <div class="fa-lfoot">
+                  <Button href={href({ after: undefined })}>{t().first}</Button>
+                </div>
+              </Show>
+              <Show
+                when={items().length > 0}
+                fallback={
+                  <div class="fa-empty">
+                    <span class="fa-ic">
+                      <Icon name="file-description" />
+                    </span>
+                    <Show when={location().q} fallback={<div class="fa-t1">{t().templatesEmpty}</div>}>
+                      <div class="fa-t2">{t().noTemplatesSearch({ search: location().q! })}</div>
+                    </Show>
+                    <Show when={!location().q}>
+                      <div class="fa-t2">{t().templatesEmptyText}</div>
+                      <div class="fa-acts">
+                        <Button variant="primary" icon="plus" onClick={() => startEdit("new")}>
+                          {t().newTemplate}
+                        </Button>
+                      </div>
+                    </Show>
+                  </div>
+                }
+              >
+                <div>
+                  <Table
+                    label={t().templates}
+                    rows={items()}
+                    rowKey={(template) => template.id}
+                    virtual={{ lines: 1, restoreKey: href({}) }}
+                    paging={pages().paging}
+                    open={(template) => ({ onOpen: () => startEdit(template) })}
+                    rowAction={(template) => ({ icon: "shield", label: t().editAccess, onClick: () => void editAccess(template) })}
+                    menu={(template) => [
+                      { label: t().edit, icon: "pencil", onClick: () => startEdit(template) },
+                      { label: t().editAccess, icon: "shield", onClick: () => void editAccess(template) },
+                      { label: t().delete, icon: "trash", danger: true, onClick: () => void remove(template) },
+                    ]}
+                    phone={(template) => ({
+                      mark: fileMark(template.filename),
+                      lines: [
+                        template.name,
+                        <>
+                          {who(template)} · {f.bytes(template.size)}
+                        </>,
+                      ],
+                    })}
+                    columns={[
+                      {
+                        title: t().template,
+                        rest: true,
+                        mark: (template) => fileMark(template.filename),
+                        cell: (template) => template.name,
+                      },
+                      {
+                        title: t().templateFile,
+                        width: { min: 138, default: 236 },
+                        cell: (template) => (
+                          <>
+                            <span class="fa-mono fa-muted">{template.filename}</span>
+                            <span class="fa-muted fa-small"> · {f.bytes(template.size)}</span>
+                          </>
+                        ),
+                      },
+                      { title: t().whoMayUse, width: { min: 138, default: 220 }, cell: who },
+                      { title: t().modified, width: { fixed: 112 }, cell: (template) => f.short(template.updatedAt) },
+                    ]}
+                  />
+                </div>
+              </Show>
+            </div>
+          </Canvas>
+        </Pane>
+        <Dialog
+          title={editing() === "new" ? t().newTemplate : t().editTemplate}
+          open={!!editing()}
+          onOpenChange={(open) => !open && !saving.loading() && setEditing(undefined)}
+          foot={
             <>
-              <HeadSearch
-                name="q"
-                label={t().searchTemplates}
-                value={location().q ?? ""}
-                send={{
-                  action: "/admin/filesv2",
-                  params: [["view", "templates"]],
-                  onSearch: (text) => navigateTo(href({ q: text.trim() || undefined, after: undefined })),
-                }}
-              />
-              <Button variant="primary" icon="plus" floats onClick={() => startEdit("new")}>
-                {t().newTemplate}
+              <Show when={current()}>
+                {(template) => (
+                  <Button variant="text" disabled={saving.loading()} onClick={() => void remove(template())}>
+                    {t().deleteTemplate}
+                  </Button>
+                )}
+              </Show>
+              <Button disabled={saving.loading()} onClick={() => setEditing(undefined)}>
+                {t().cancel}
+              </Button>
+              <Button
+                variant="primary"
+                mutation={saving}
+                failed={false}
+                disabled={!name().trim() || (editing() === "new" && !file())}
+                action={save}
+              >
+                {t().save}
               </Button>
             </>
           }
-        />
-      }
-    >
-      <Pane label={t().templates} scrollKey="files-admin-templates">
-        <Canvas label={t().templates} height="fill">
-          <div class="fa">
-            <Show
-              when={items().length > 0}
-              fallback={
-                <div class="fa-empty">
-                  <span class="fa-ic">
-                    <Icon name="file-description" />
-                  </span>
-                  <Show when={location().q} fallback={<div class="fa-t1">{t().templatesEmpty}</div>}>
-                    <div class="fa-t2">{t().noTemplatesSearch({ search: location().q! })}</div>
-                  </Show>
-                  <Show when={!location().q}>
-                    <div class="fa-t2">{t().templatesEmptyText}</div>
-                    <div class="fa-acts">
-                      <Button variant="primary" icon="plus" onClick={() => startEdit("new")}>
-                        {t().newTemplate}
-                      </Button>
-                    </div>
-                  </Show>
-                </div>
-              }
-            >
-              <table class="fa-t" data-rows="">
-                <thead>
-                  <tr>
-                    <th>{t().template}</th>
-                    <th>{t().templateFile}</th>
-                    <th>{t().whoMayUse}</th>
-                    <th>{t().modified}</th>
-                    <th>
-                      <span class="fa-sr">{t().actions}</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <For each={items()}>
-                    {(template) => (
-                      <tr>
-                        <td data-fit="">
-                          <div class="fa-cell">
-                            <span class="fa-sign" data-kind={templateKind(template.filename).kind} aria-hidden="true">
-                              <Icon name={templateKind(template.filename).icon} />
-                            </span>
-                            <button type="button" class="fa-open fa-ttl fa-trunc" onClick={() => startEdit(template)}>
-                              {template.name}
-                            </button>
-                          </div>
-                        </td>
-                        <td data-fit="">
-                          <span class="fa-trunc">
-                            <span class="fa-mono fa-muted">{template.filename}</span>
-                            <span class="fa-muted fa-small"> · {f.bytes(template.size)}</span>
-                          </span>
-                        </td>
-                        <td data-fit="">
-                          <Show
-                            when={accessText(template)}
-                            fallback={
-                              <span class="fa-state" data-tone="warn">
-                                {t().adminOnly}
-                              </span>
-                            }
-                          >
-                            {(text) => <span class="fa-trunc">{text()}</span>}
-                          </Show>
-                        </td>
-                        <td class="fa-muted fa-tab">{f.short(template.updatedAt)}</td>
-                        <td data-end="">
-                          <span class="fa-ra">
-                            <Button variant="ghost" onClick={() => void editAccess(template)}>
-                              {t().access}
-                            </Button>
-                          </span>{" "}
-                          <span class="fa-dots">
-                            <Menu
-                              label={t().actionsFor({ name: template.name })}
-                              items={[
-                                { label: t().edit, icon: "pencil", onClick: () => startEdit(template) },
-                                { label: t().editAccess, icon: "shield", onClick: () => void editAccess(template) },
-                                { label: t().delete, icon: "trash", danger: true, onClick: () => void remove(template) },
-                              ]}
-                            />
-                          </span>
-                        </td>
-                      </tr>
-                    )}
-                  </For>
-                </tbody>
-              </table>
-              <For each={items()}>
-                {(template) => (
-                  <button type="button" class="fa-prow" onClick={() => startEdit(template)}>
-                    <span class="fa-sign" data-kind={templateKind(template.filename).kind} aria-hidden="true">
-                      <Icon name={templateKind(template.filename).icon} />
-                    </span>
-                    <div class="fa-pb">
-                      <div class="fa-l1">{template.name}</div>
-                      <div class="fa-l2">
-                        <Show
-                          when={accessText(template)}
-                          fallback={
-                            <span class="fa-state" data-tone="warn">
-                              {t().adminOnly}
-                            </span>
-                          }
-                        >
-                          {(text) => text()}
-                        </Show>{" "}
-                        · {f.bytes(template.size)}
-                      </div>
-                    </div>
-                  </button>
-                )}
-              </For>
-              <Show when={location().after || props.templates.next}>
-                <div class="fa-lfoot">
-                  <Show when={location().after}>
-                    <Button href={href({ after: undefined })}>{t().first}</Button>
-                  </Show>
-                  <Show when={props.templates.next}>{(next) => <Button href={href({ after: next() })}>{t().more}</Button>}</Show>
-                </div>
-              </Show>
-            </Show>
-          </div>
-        </Canvas>
-      </Pane>
-      <Dialog
-        title={editing() === "new" ? t().newTemplate : t().editTemplate}
-        open={!!editing()}
-        onOpenChange={(open) => !open && !saving.loading() && setEditing(undefined)}
-        foot={
-          <>
-            <Show when={current()}>
-              {(template) => (
-                <Button variant="text" disabled={saving.loading()} onClick={() => void remove(template())}>
-                  {t().deleteTemplate}
+        >
+          <Field label={t().templateName}>
+            <Input value={name()} onInput={setName} maxLength={160} disabled={saving.loading()} />
+          </Field>
+          <Field label={t().templateDescription} optional="optional">
+            <Input value={description()} onInput={setDescription} maxLength={2000} disabled={saving.loading()} />
+          </Field>
+          <Field label={t().templateFile} hint={`${t().templateLimit({ size: limit() })}. ${t().templateSnapshot}`} error={problem()}>
+            <Input
+              value={file()?.name ?? current()?.filename ?? ""}
+              placeholder={t().noFile}
+              disabled
+              end={
+                <Button variant="ghost" icon="upload" disabled={saving.loading()} onClick={() => void choose()}>
+                  {current() || file() ? t().replaceFile : t().chooseFile}
                 </Button>
-              )}
-            </Show>
-            <Button disabled={saving.loading()} onClick={() => setEditing(undefined)}>
-              {t().cancel}
-            </Button>
-            <Button
-              variant="primary"
-              mutation={saving}
-              failed={false}
-              disabled={!name().trim() || (editing() === "new" && !file())}
-              action={save}
-            >
-              {t().save}
-            </Button>
-          </>
-        }
-      >
-        <Field label={t().templateName}>
-          <Input value={name()} onInput={setName} maxLength={160} disabled={saving.loading()} />
-        </Field>
-        <Field label={t().templateDescription} optional="optional">
-          <Input value={description()} onInput={setDescription} maxLength={2000} disabled={saving.loading()} />
-        </Field>
-        <Field label={t().templateFile} hint={`${t().templateLimit({ size: limit() })}. ${t().templateSnapshot}`} error={problem()}>
-          <Input
-            value={file()?.name ?? current()?.filename ?? ""}
-            placeholder={t().noFile}
-            disabled
-            end={
-              <Button variant="ghost" icon="upload" disabled={saving.loading()} onClick={() => void choose()}>
-                {current() || file() ? t().replaceFile : t().chooseFile}
-              </Button>
-            }
-          />
-        </Field>
-        <Show when={current()}>
-          {(template) => (
-            <Field label={t().whoMayUse} hint={t().accessHint}>
-              <Input
-                value={accessText(template()) ?? t().adminOnly}
-                disabled
-                end={
-                  <Button variant="ghost" icon="shield" onClick={() => void editAccess(template())}>
-                    {t().editAccess}
-                  </Button>
-                }
-              />
-            </Field>
-          )}
-        </Show>
-      </Dialog>
-    </AdminWorkspace>
+              }
+            />
+          </Field>
+          <Show when={current()}>
+            {(template) => (
+              <Field label={t().whoMayUse} hint={t().accessHint}>
+                <Input
+                  value={accessText(template()) ?? t().adminOnly}
+                  disabled
+                  end={
+                    <Button variant="ghost" icon="shield" onClick={() => void editAccess(template())}>
+                      {t().editAccess}
+                    </Button>
+                  }
+                />
+              </Field>
+            )}
+          </Show>
+        </Dialog>
+      </AdminWorkspace>
+    </Show>
   );
 }

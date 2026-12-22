@@ -12,6 +12,7 @@ import {
   aiProviderMark,
 } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import {
   Bar,
@@ -107,12 +108,12 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
     return usage.find((entry) => entry.class === slot) ?? { class: slot, calls: 0, cost: 0, unknownCosts: 0 };
   };
   /** An amount in the accounting unit; while the unit is unknown no amount is shown, never a guessed currency. */
-  const money = (value: number, unit: string) =>
+  const money = (value: number, unit: string, digits = 2) =>
     new Intl.NumberFormat(locale(), {
-      ...(unit.length === 3 ? { style: "currency", currency: unit } : {}),
+      ...(/^[a-z]{3}$/i.test(unit) ? { style: "currency", currency: unit } : {}),
       minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(value) + (unit.length === 3 ? "" : ` ${unit}`);
+      maximumFractionDigits: digits,
+    }).format(value) + (/^[a-z]{3}$/i.test(unit) ? "" : ` ${unit}`);
   const cost = (slot: AiModelSlot) => {
     const value = classUsage(slot)?.cost;
     const unit = data().unit;
@@ -128,6 +129,7 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
     const pricing = found ? (found.variant.pricing ?? found.model.pricing) : null;
     const unit = data().unit;
     if (!pricing || !unit) return "–";
+    if ("audioPerSecond" in pricing) return money(pricing.audioPerSecond, unit, 6) + " / s";
     const plain = new Intl.NumberFormat(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(pricing.inputPerMillion);
     return `${plain} / ${money(pricing.outputPerMillion, unit)}`;
   };
@@ -204,11 +206,12 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
             </Show>
           </Show>
           <Show when={figuresFailed()}>
-            <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => window.location.reload() }]}>
+            <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void refreshCurrentPath() }]}>
               {t().clsFiguresFailed}
             </Notice>
           </Show>
           <Table
+            virtual={{ lines: 1 }}
             label={aiSectionLabel(locale(), "classes")}
             rows={rows()}
             rowKey={(slot) => slot}
@@ -428,7 +431,7 @@ function SlotDetail(props: { slot: AiModelSlot; data: AiClassesData; appNames: R
         <Notice
           tone="bad"
           title={t().loadFailTitle}
-          actions={[{ label: t().retry, icon: "refresh", onClick: () => window.location.reload() }]}
+          actions={[{ label: t().retry, icon: "refresh", onClick: () => void refreshCurrentPath() }]}
         >
           {t().loadFailSub}
         </Notice>

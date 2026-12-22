@@ -4,7 +4,7 @@
 // For later-load shapes and marks, see mockup/starter.html and references/look.md. A problem
 // a person must fix is a Notice that names the deed; a connection that retries on its own says so in the status row; a
 // fact about the place that is no warning is a neutral Notice.
-import { Bar, Button, Chip, Done, Empty, Failed, List, Nav, Notice, Pane, Row, StatusRow, Tabs, Workspace } from "@k2b/ui/v2";
+import { Bar, Button, Chip, Done, Empty, Failed, Illustration, List, Nav, Notice, Pane, Row, StatusRow, Tabs, Workspace } from "@k2b/ui/v2";
 
 type Delivery = { id: string; supplier: string; place: string; time: string; state: "ok" | "warn" | "bad" };
 
@@ -113,17 +113,26 @@ export default function IncomingGoods(props: Props) {
           <Done label="Alle Lieferungen sind geprüft." />
         ) : props.failed ? (
           <Failed
-            text="Die Lieferungen von heute konnten nicht geladen werden. Erfasste Lieferungen bleiben gespeichert."
+            illustration={<Illustration name="error" />}
+            title="Die Lieferungen konnten nicht geladen werden"
+            text="Erfasste Lieferungen bleiben gespeichert. {action}?"
+            retryLabel="Noch einmal versuchen"
             onRetry={() => location.reload()}
           />
         ) : rows().length === 0 ? (
           props.filtered ? (
-            <Empty icon="filter-off" text="Keine Lieferung an Tor 2." action={{ label: "Filter zurücksetzen", href: "#heute" }} />
+            <Empty
+              illustration={<Illustration name="filter" />}
+              title="Keine Lieferung an Tor 2"
+              text="Du kannst {action}."
+              inlineAction={{ label: "alle Tore anzeigen", href: "#heute" }}
+            />
           ) : (
             <Empty
-              icon="truck"
-              text="Heute ist noch nichts angekommen."
-              action={{ label: "Lieferung erfassen", icon: "plus", href: "#neu" }}
+              illustration={<Illustration name="welcome" />}
+              title="Heute ist noch nichts angekommen"
+              text="Hier kannst du {action}."
+              inlineAction={{ label: "die erste Lieferung erfassen", href: "#neu" }}
             />
           )
         ) : (

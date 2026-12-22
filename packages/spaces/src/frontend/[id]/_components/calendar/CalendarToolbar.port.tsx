@@ -15,6 +15,7 @@ const VIEWS = ["day", "week", "month", "year"] as const;
 
 /** The approved v7 calendar toolbar. The Calendar owns dates; these controls use its existing route operations. */
 export default function CalendarToolbar(props: {
+  compact: boolean;
   view: CalendarView;
   date: Date;
   filter: CalendarFilter;
@@ -54,7 +55,9 @@ export default function CalendarToolbar(props: {
       <Show when={props.weekLabel}>{(label) => <span class="sp-cal-week-label">{label()}</span>}</Show>
       <div class="sp-cal-group">
         <FilterBar
+          history="manual"
           variant="toolbar"
+          compact={props.compact}
           query={query()}
           state={calendarStateOf(props.filter, "calendar")}
           base={base()}
@@ -63,9 +66,17 @@ export default function CalendarToolbar(props: {
           quick={
             <Show when={props.overdue && props.overdue.total > 0 && props.overdueHref ? props.overdue : null}>
               {(overdue) => (
-                <a class="sp-cal-exc" href={props.overdueHref} title={t.calendarOverdueOpen}>
+                <a
+                  class="sp-cal-exc"
+                  href={props.overdueHref}
+                  title={t.calendarOverdueOpen}
+                  aria-label={t.calendarOverdue({ count: overdue().total })}
+                >
                   <span class="sp-cal-bad-dot" />
-                  {t.calendarOverdue({ count: overdue().total })}
+                  <span class="sp-cal-overdue-label">{t.calendarOverdue({ count: overdue().total })}</span>
+                  <span class="sp-cal-overdue-count" aria-hidden="true">
+                    {overdue().total}
+                  </span>
                   <i class="ti ti-chevron-right" aria-hidden="true" />
                 </a>
               )}
@@ -76,7 +87,8 @@ export default function CalendarToolbar(props: {
             <>
               <span class="sp-cal-view">
                 <Menu
-                  variant="text"
+                  variant={props.compact ? "ghost" : "text"}
+                  label={`${t.calendarView}: ${viewLabel(props.view)}`}
                   icon={viewIcon(props.view)}
                   items={[
                     {
@@ -90,22 +102,13 @@ export default function CalendarToolbar(props: {
                     },
                   ]}
                 >
-                  <span class="sp-cal-view-purpose sr-only">{`${t.calendarView}: `}</span>
-                  <span class="sp-cal-view-word sp-cal-menu-word">
-                    <span>{viewLabel(props.view)}</span>
-                    <For each={VIEWS}>
-                      {(view) => (
-                        <span class="sp-cal-size" aria-hidden="true">
-                          {viewLabel(view)}
-                        </span>
-                      )}
-                    </For>
-                  </span>
+                  {props.compact ? undefined : viewLabel(props.view)}
                 </Menu>
               </span>
               <span class="sp-cal-color">
                 <Menu
-                  variant="text"
+                  variant={props.compact ? "ghost" : "text"}
+                  label={`${colorLabel(props.filter.colorBy)} (${t.colorBy})`}
                   icon="palette"
                   items={[
                     {
@@ -119,19 +122,21 @@ export default function CalendarToolbar(props: {
                     },
                   ]}
                 >
-                  <span class="sp-cal-color-word">
-                    <span class="sp-cal-menu-word">
-                      <span>{colorLabel(props.filter.colorBy)}</span>
-                      <For each={COLORS}>
-                        {(color) => (
-                          <span class="sp-cal-size" aria-hidden="true">
-                            {colorLabel(color)}
-                          </span>
-                        )}
-                      </For>
-                    </span>
-                  </span>
-                  <span class="sr-only">{` (${t.colorBy})`}</span>
+                  {props.compact ? undefined : (
+                    <>
+                      <span class="sp-cal-menu-word">
+                        <span>{colorLabel(props.filter.colorBy)}</span>
+                        <For each={COLORS}>
+                          {(color) => (
+                            <span class="sp-cal-size" aria-hidden="true">
+                              {colorLabel(color)}
+                            </span>
+                          )}
+                        </For>
+                      </span>
+                      <span class="sr-only">{` (${t.colorBy})`}</span>
+                    </>
+                  )}
                 </Menu>
               </span>
             </>

@@ -1,27 +1,4 @@
-/* Ported under the MOCKUP-PORT standard (29.11.) from cloud-dev/files-v2-mockup v4 (image 14, "Zuletzt"): the start
-   page of Files. The mockup's markup and CSS nearly 1:1; values read @k2b/ui v2 tokens. Mockup numbers without a token:
-   tiles at least 132 px wide with a 112 px face and 12 px between them, the list group head 43 px (16 + 20 + 6 + 1)
-   with its words placed for the text-edge rhythm, rows 44 px (56 px on the phone), the side column 384 px.
-   Thumbnails of photos and pages wait for the folder slice; until then a tile's face is its kind's sign.
-   Scope: `.fz`, inside the screen's Canvas; it reads tokens and never names a v2 class. */
-
-/* the page: the list and, from 1000 px of the page, the column of what others changed beside it (384 px) */
-.fz-page {
-  container: fz-page / inline-size;
-  display: grid;
-  /* the column sizes itself, so it can give way: a container query reaches only what stands inside the container */
-  grid-template-columns: minmax(0, 1fr) auto;
-  min-height: 100%;
-}
-.fz-page > .fz-side {
-  width: 384px;
-  border-left: var(--k2-hairline);
-}
-@container fz-page (max-width: 999px) {
-  .fz-page > .fz-side {
-    display: none;
-  }
-}
+/* Favorites and personal recents share the full canvas. */
 
 .fz {
   --fz-app: var(--k2-app, var(--k2-blue));
@@ -43,36 +20,31 @@
   text-decoration: none;
 }
 
-/* group heads: a clear line between groups, none above the first, the count quiet beside the words */
+/* Whitespace separates days. */
 .fz-gh {
   display: flex;
   align-items: baseline;
   gap: 8px;
   height: 43px;
   padding: 22px var(--k2-edge) 0;
-  border-top: var(--k2-hairline);
   font: var(--k2-t-row);
   font-weight: 600;
   white-space: nowrap;
 }
 .fz-group:first-child > .fz-gh {
-  border-top: 0;
   padding-top: 20px;
 }
-.fz-gh em,
-.fz-sh em {
+.fz-gh em {
   font: var(--k2-t-meta);
   font-style: normal;
   color: var(--k2-subtle);
 }
-.fz-gh a,
-.fz-sh a {
+.fz-gh a {
   margin-left: auto;
   font: var(--k2-t-meta);
   color: var(--k2-text-2);
 }
-.fz-gh a:hover,
-.fz-sh a:hover {
+.fz-gh a:hover {
   text-decoration: underline;
 }
 .fz-note {
@@ -140,8 +112,7 @@
   height: auto;
 }
 .fz-face > img,
-.fz-th > img,
-.fz-pic > img {
+.fz-th > img {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -151,8 +122,7 @@
 }
 /* a thin edge over the picture, so a white page keeps its outline on the white surface */
 .fz-face::after,
-.fz-th::after,
-.fz-pic::after {
+.fz-th::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -259,70 +229,6 @@
   color: var(--k2-subtle);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-/* the side column: what others changed since yesterday, one sentence each with its face */
-.fz-sh {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-height: 48px;
-  padding: 18px var(--k2-edge) 4px;
-  font: var(--k2-t-body);
-  font-weight: 600;
-}
-.fz-feed {
-  padding: 0 var(--k2-edge) 12px;
-}
-.fz-news {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
-  column-gap: 10px;
-  align-items: start;
-  padding: 7px 0;
-}
-.fz-news b {
-  font-weight: 500;
-}
-.fz-news .fz-time {
-  font: var(--k2-t-meta);
-  line-height: 20px;
-}
-/* the pictures of several uploads under their line: three and the rest as "+n" */
-.fz-strip {
-  display: flex;
-  gap: 6px;
-  padding-top: 8px;
-}
-.fz-pic {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 42px;
-  border-radius: 6px;
-  overflow: hidden;
-  background: color-mix(in srgb, var(--c) 10%, var(--k2-surface));
-  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix, #000));
-}
-.fz-rest {
-  background: var(--k2-n100);
-  color: var(--k2-muted);
-  font: var(--k2-t-meta);
-}
-.fz-sys {
-  display: inline-grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  background: var(--k2-n100);
-  color: var(--k2-n600);
-}
-.fz-ref {
-  text-decoration: underline !important;
-  text-decoration-color: color-mix(in srgb, var(--fz-app) 45%, var(--k2-surface)) !important;
-  text-underline-offset: 3px;
 }
 
 /* phone: rows of 56 px with one line of what, when and where under the name; two tiles a row */

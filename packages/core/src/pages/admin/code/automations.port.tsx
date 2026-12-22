@@ -98,7 +98,7 @@ export function AutomationSearch(props: {
   return (
     <div data-port="automation-toolbar" class="ca ca-toolbar">
       <div class="ca-tools">
-        <form role="search" action="/admin/code" method="get">
+        <form role="search" action="/admin/code" method="get" data-nav-replace>
           <input type="hidden" name="sec" value={props.approvals ? "approvals" : "code"} />
           <Show when={props.decided}>
             <input type="hidden" name="tab" value="decided" />

@@ -103,6 +103,9 @@ type FileSource = {
 
 Only supplied capabilities receive matching controls. `readOnly` on
 `FileBrowserPanel` hides every mutation even when the source implements it.
+With `readOnly`, pass `preview={(entry) => …}` to display the selected entry
+in an embedded `Lightbox`. The host supplies the file source to the viewer.
+An editable panel always uses `FileView` to keep local edits and save handling.
 `isReadOnly` can protect individual paths such as generated inputs.
 Capabilities are independent: for example, a source may offer `rename` or
 `remove` without offering `write`.

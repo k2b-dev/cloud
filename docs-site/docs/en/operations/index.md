@@ -5,12 +5,15 @@ section: Operations
 order: 1100
 description: Develop and operate an independent Cloud application through the shared gateway.
 tags: [operations, deployment, runtime]
-updated: 2026-11-10
+updated: 2026-12-20
 ---
 
 # Operations
 
 Cloud runs each application as an independent Bun service.
+
+For Mail, see [file storage and verification](/en/docs/operations/mail-object-storage)
+and [sync history](/en/docs/operations/mail-background-database-work).
 
 The gateway is the only public entry point. Applications, Postgres, Valkey, and
 supporting services share a private network.

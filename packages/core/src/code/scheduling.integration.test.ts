@@ -31,7 +31,7 @@ import { migrate as migrateEvents } from "../migrate/core/events";
 import { migrate as migrateSettings } from "../migrate/core/settings";
 import { FixtureEngine } from "./acceptance.test-fixture";
 import type { CodeContext } from "./access";
-import { settleCodeAiBudget } from "./ai-budget";
+import { codeRunBudget } from "./ai-budget";
 import { codeAuthoringServices } from "./authoring";
 import { verifyCodeSubmission } from "./authoring-check";
 import { listCodeAutomations } from "./automations";
@@ -2116,7 +2116,7 @@ export const count = () => produced;
       stop.abort();
     }
   }, 20_000);
-  test("failure before the first Action retries with a fresh AI budget and original deadline", async () => {
+  test("failure before the first Action resets the generation cost but keeps legacy holds and the deadline", async () => {
     const code = await fixture();
     await enqueueMany(code, 1);
     const first = await take(),
@@ -2140,10 +2140,10 @@ export const count = () => produced;
     expect(next.runId).toBe(first.runId);
     expect(next.generation).toBe(2);
     expect(next.deadlineAt).toBe(first.deadlineAt);
-    await sql.begin((db) => settleCodeAiBudget(old, 1, "0.5", db));
+    await expect(codeRunBudget(old, sql)).rejects.toMatchObject({ code: "runner_lease_lost" });
     const [budget] = await sql`SELECT ai_reference_cost::text AS cost,ai_reserved_cost::text AS reserved,ai_budget_call
       FROM code.runs WHERE id=${first.runId}::uuid`;
-    expect(budget).toEqual({ cost: "0", reserved: "0", ai_budget_call: null });
+    expect(budget).toEqual({ cost: "0", reserved: "0.25", ai_budget_call: 1 });
     await expect(heartbeatCodeRun(old)).rejects.toMatchObject({ code: "runner_lease_lost", status: 409 });
     await expect(sql.begin((db) => requireCodeRunFence(old, db))).rejects.toMatchObject({ status: 409 });
     await completeCodeRun(await claims(next), "succeeded");

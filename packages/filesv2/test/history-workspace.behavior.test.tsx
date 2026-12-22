@@ -140,6 +140,24 @@ describe("Files history in the workspace", () => {
   const button = (root: ParentNode, label: string) =>
     [...root.querySelectorAll<HTMLButtonElement | HTMLAnchorElement>("button, a")].find((element) => element.textContent?.trim() === label);
 
+  const event = '[data-k2-part="Digest.Entry"]';
+  const versions = (root: ParentNode) => root.querySelectorAll<HTMLButtonElement>(event + " button[aria-expanded][aria-labelledby]");
+  const titlesOf = (root: ParentNode) =>
+    [...versions(root)].map((toggle) =>
+      document.getElementById(toggle.getAttribute("aria-labelledby")!)?.querySelector('[data-k2-part="Text"]')?.textContent?.trim(),
+    );
+  const changes = (root: ParentNode) => [...root.querySelectorAll(event)].filter((row) => !row.querySelector("button[aria-expanded]"));
+  function currentMetadata(root: ParentNode) {
+    const current = root.querySelector<HTMLButtonElement>('button[aria-current="true"]')!;
+    return document.getElementById(current.getAttribute("aria-describedby")!)!.textContent;
+  }
+  async function currentDetails(root: ParentNode) {
+    const current = root.querySelector<HTMLButtonElement>('button[aria-current="true"]')!;
+    if (current.getAttribute("aria-expanded") !== "true") current.click();
+    await flush();
+    return document.getElementById(current.getAttribute("aria-controls")!)!;
+  }
+
   test("Activity renders its SSR page without a request and keeps its filters in the address across change and back", async () => {
     const moved = entry({
       action: "item.move",
@@ -158,15 +176,20 @@ describe("Files history in the workspace", () => {
     expect(activityLink?.getAttribute("href")).toBe(source);
 
     // Resetting the filters writes the address at once and leads back to "Me"; the list reloads in place.
+    const length = dom.window.history.length;
     main().querySelector<HTMLButtonElement>(".filesv2-history-head__filters > .filesv2-history-link")!.click();
     await flush();
     expect(dom.window.location.search).toBe("?view=activity&who=me");
+    expect(dom.window.history.length).toBe(length);
+    expect(dom.window.document.documentElement.hasAttribute("data-nav-pending")).toBe(true);
     expect(pending("activity").input).toEqual({ query: { actor: "me" } });
     pending("activity").resolve(Response.json(page([])));
     await flush();
     expect(main().textContent).toContain("No activity of yours yet");
 
-    // Back loads the earlier address and its filters return with it.
+    expect(dom.window.document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+
+    // Back to an independent entry with earlier filters loads that address.
     dom.window.history.replaceState(null, "", source);
     dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"));
     await flush();
@@ -242,8 +265,20 @@ describe("Files history in the workspace", () => {
       await flush();
       pending("entry-by-id").resolve(Response.json({ code: "unavailable", message: "Evidence unavailable" }, { status }));
       await flush();
-      expect(dom.root.querySelector(".filesv2-history-row__error") !== null).toBe(status === 503);
-      expect(button(dom.root, "Try again") !== undefined).toBe(status === 503);
+      const problem = dom.root.querySelector(event + ' [role="alert"]');
+      if (status === 503) {
+        expect(problem?.textContent).toContain("Evidence unavailable");
+        const retry = problem!.querySelector("button")!;
+        expect(retry.textContent).toBe("Retry");
+        retry.click();
+        await flush();
+        pending("entry-by-id").resolve(Response.json({ code: "unavailable" }, { status: 404 }));
+        await flush();
+        expect(dom.root.querySelector(event + ' [role="alert"]')).toBeNull();
+      } else {
+        expect(problem).toBeNull();
+        expect(button(dom.root, "Try again")).toBeUndefined();
+      }
       expect(apiRequests.some((request) => request.kind === "versions")).toBe(false);
     });
 
@@ -270,17 +305,38 @@ describe("Files history in the workspace", () => {
     expect(query(pending("activity")).cursor).toBe("cursor-2");
   });
 
+  test("clearing an ordinary search stays in the current folder's history entry", async () => {
+    const directory: DirectoryResult & { query: string } = { base: home, path: "", items: [], next: null, query: "Angebote" };
+    const dom = mount(snapshotOf({ source: `/app/filesv2?base=${encodeURIComponent(home.id)}&q=Angebote`, directory }));
+    await flush();
+    const length = dom.window.history.length;
+    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Clear search"]')!.click();
+    await flush();
+    expect(dom.window.document.documentElement.hasAttribute("data-nav-pending")).toBe(true);
+    pending("bases").resolve(Response.json(bases));
+    await flush();
+    pending("entries").resolve(Response.json({ base: home, path: "", items: [], next: null }));
+    await flush();
+    const url = new URL(dom.window.location.href);
+    expect(dom.window.document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+    expect(url.searchParams.get("base")).toBe(home.id);
+    expect(url.searchParams.has("q")).toBe(false);
+    expect(dom.window.history.length).toBe(length);
+  });
+
   test("an empty ordinary search offers the same words in the history", async () => {
     const directory: DirectoryResult & { query: string } = { base: home, path: "", items: [], next: null, query: "Angebote 2025" };
     const dom = mount(snapshotOf({ source: `/app/filesv2?base=${encodeURIComponent(home.id)}&q=Angebote+2025`, directory }));
     await flush();
     const main = () => dom.root.querySelector(".k2b-app-workspace__main")!;
     expect(main().textContent).toContain("No matches for “Angebote 2025”");
+    const length = dom.window.history.length;
     button(main(), "Search in history")!.click();
     await flush();
     pending("bases").resolve(Response.json(bases));
     await flush();
     expect(dom.window.location.search).toBe("?view=activity&q=Angebote+2025");
+    expect(dom.window.history.length).toBe(length + 1);
     expect(query(pending("activity"))).toEqual({ q: "Angebote 2025" });
     const trashed = entry({ action: "item.trash", before: gone("vertrieb/Kunden/Angebote 2025") });
     pending("activity").resolve(Response.json(page([trashed])));
@@ -506,8 +562,9 @@ describe("Files history in the workspace", () => {
     confirmEntry(file);
     await flush();
     const history = inspector().querySelector(".filesv2-item-history")!;
-    expect(history.querySelector('[aria-current="true"]')?.textContent).toContain("Mia Schulz · restored from V1");
-    expect([...history.querySelectorAll("article time")].map((time) => time.getAttribute("datetime"))).toEqual([
+    expect(currentMetadata(history)).toContain("Mia Schulz · ");
+    expect((await currentDetails(history)).textContent).toContain("restored from V1");
+    expect([...history.querySelectorAll(event + " time")].map((time) => time.getAttribute("datetime"))).toEqual([
       restored.time,
       "2026-10-19T15:20:00.000Z",
       shared.time,
@@ -691,7 +748,9 @@ describe("Files history in the workspace", () => {
     try {
       button(main(), "Show in trash")!.click();
       await flush();
-      expect(assign).toHaveBeenCalledWith(`/app/filesv2?base=${encodeURIComponent(home.id)}&view=trash`);
+      // This fixture has no shell. The page swap falls back to the resolved document address.
+      expect(assign).toHaveBeenCalledTimes(1);
+      expect(assign).toHaveBeenCalledWith(`${dom.window.location.origin}/app/filesv2?base=${encodeURIComponent(home.id)}&view=trash`);
     } finally {
       assign.mockRestore();
     }
@@ -729,7 +788,7 @@ describe("Files history in the workspace", () => {
     await flush();
     const inspector = () => dom.root.querySelector("#filesv2-inspector, [id*='filesv2-inspector']")!;
     // Before the version list arrives, nothing claims a number.
-    expect(inspector().querySelector(".filesv2-version__toggle")).toBeNull();
+    expect(versions(inspector())).toHaveLength(0);
     pending("versions").resolve(
       Response.json([
         { id: "v-1", created: "2026-10-13T08:30:00.000Z", size: 1, pinned: false, comment: null, author: null },
@@ -739,7 +798,7 @@ describe("Files history in the workspace", () => {
     pending("shares").resolve(Response.json({ items: [], next: null }));
     await flush();
     // The list alone claims nothing until the file read after it shows the same revision.
-    expect(inspector().querySelector(".filesv2-version__toggle")).toBeNull();
+    expect(versions(inspector())).toHaveLength(0);
     confirmEntry(file);
     await flush();
     // A confirmed list needs no second details read.
@@ -747,12 +806,13 @@ describe("Files history in the workspace", () => {
     expect(inspector().textContent).toContain("Version 3");
     expect(inspector().querySelector(".filesv2-inspector-info")?.textContent).toContain("Mia Schulz");
     const list = inspector().querySelector(".filesv2-item-history")!;
-    expect(list.querySelectorAll("article")).toHaveLength(4);
-    expect(list.querySelectorAll(".filesv2-history-row")).toHaveLength(1);
-    expect(list.querySelector('[aria-current="true"]')?.textContent).toContain("Mia Schulz");
-    expect(list.querySelectorAll(".filesv2-version__name")).toHaveLength(3);
+    expect(list.querySelectorAll(event)).toHaveLength(4);
+    expect(changes(list)).toHaveLength(1);
+    expect(currentMetadata(list)).toContain("Mia Schulz · ");
+    expect((await currentDetails(list)).textContent).toContain("updated");
+    expect(titlesOf(list)).toHaveLength(3);
     expect(button(list, "Restore")).toBeUndefined();
-    list.querySelectorAll<HTMLButtonElement>(".filesv2-version__toggle")[1]!.click();
+    versions(list)[1]!.click();
     button(list, "Restore")!.click();
     await flush();
     expect(list.textContent).toContain("Make Version 2 the current file?");
@@ -776,7 +836,7 @@ describe("Files history in the workspace", () => {
     await flush();
     expect(titles()).toEqual([]);
     expect(section().textContent).toContain("Versions not loaded.");
-    expect(section().querySelectorAll(".filesv2-history-row")).toHaveLength(1);
+    expect(changes(section())).toHaveLength(1);
     button(section(), "Try again")!.click();
     await flush();
     pending("versions").resolve(Response.json(versionFixtures(2)));
@@ -820,9 +880,7 @@ describe("Files history in the workspace", () => {
   async function commentOn(row: HTMLButtonElement) {
     row.click();
     await flush();
-    row.closest("article")!.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click();
-    await flush();
-    button(document, "Add comment")!.click();
+    row.closest(event)!.querySelector<HTMLButtonElement>('button[aria-label="Add comment"]')!.click();
     await flush();
   }
 
@@ -855,8 +913,8 @@ describe("Files history in the workspace", () => {
     return {
       inspector,
       section,
-      titles: () => [...section().querySelectorAll(".filesv2-version__name")].map((title) => title.textContent?.trim()),
-      rows: () => section().querySelectorAll<HTMLButtonElement>(".filesv2-version__toggle"),
+      titles: () => titlesOf(section()),
+      rows: () => versions(section()),
     };
   };
 
@@ -870,8 +928,9 @@ describe("Files history in the workspace", () => {
     confirmEntry(file);
     await flush();
     expect(titles()).toEqual(["Version 1"]);
-    expect(section().querySelectorAll("article")).toHaveLength(1);
-    expect(rows()[0]!.textContent).toContain("Lukas Pohl · uploaded");
+    expect(section().querySelectorAll(event)).toHaveLength(1);
+    expect(currentMetadata(section())).toContain("Lukas Pohl · ");
+    expect((await currentDetails(section())).textContent).toContain("uploaded");
     expect(rows()[0]!.getAttribute("aria-current")).toBe("true");
     expect(button(inspector(), "All activity")).toBeUndefined();
     expect(inspector().textContent).toContain(" · Kunden");
@@ -945,8 +1004,9 @@ describe("Files history in the workspace", () => {
         await flush();
         expect(titles()[0]).toBe("Version 4");
         // The overwrite that produced R3 stays separate from the current file.
-        expect(section().querySelector('[aria-current="true"]')?.textContent).not.toContain("Lukas Pohl");
-        expect(section().querySelector(".filesv2-history-row")?.textContent).toContain("Lukas Pohl");
+        expect(currentMetadata(section())).not.toContain("Lukas Pohl");
+        expect((await currentDetails(section())).textContent).not.toContain("Lukas Pohl");
+        expect(changes(section())[0]?.textContent).toContain("Lukas Pohl");
         expect(apiRequests.some((item) => item.kind === "version-restore")).toBe(false);
       });
 
@@ -971,6 +1031,8 @@ describe("Files history in the workspace", () => {
     await flush();
     expect(button(section(), "Restore")).toBeUndefined();
     expect(section().querySelector('[aria-haspopup="menu"]')).toBeNull();
+    expect(section().querySelector('[aria-label="Add comment"]')).toBeNull();
+    expect(button(section(), "Restore as new file")).toBeUndefined();
     button(section(), "Download")!.click();
     await flush();
     expect(pending("version-download").input).toEqual({ param: { baseId: home.id }, json: { path: file.path, id: "v-1" } });
@@ -989,13 +1051,12 @@ describe("Files history in the workspace", () => {
     await flush();
     confirmEntry(file);
     await flush();
-    section().querySelectorAll<HTMLButtonElement>(".filesv2-version__toggle")[1]!.click();
+    versions(section())[1]!.click();
     await flush();
     expect(button(section(), "Restore")).toBeUndefined();
     expect(section().textContent).toContain("Restore as a new file to avoid replacing newer content.");
-    section().querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click();
-    await flush();
-    expect(button(document, "Restore as new file")?.hasAttribute("disabled")).toBe(false);
+    expect(button(section(), "Restore as new file")?.hasAttribute("disabled")).toBe(false);
+    expect(section().querySelector('[aria-haspopup="menu"]')).toBeNull();
     expect(apiRequests.some((item) => item.kind === "version-restore")).toBe(false);
   });
 

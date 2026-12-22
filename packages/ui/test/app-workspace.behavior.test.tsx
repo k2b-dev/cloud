@@ -237,6 +237,8 @@ describe("@k2b/ui AppWorkspace behavior", () => {
       expect(dom.root.querySelector('[data-workspace-level="1"]')?.getAttribute("data-workspace-mobile-active")).toBe("true");
       setLevel("item");
       dom.root.querySelector<HTMLAnchorElement>('[aria-label="Back to Items"]')!.click();
+      // The navigation intent releases its window listeners after awaiting onLevelNavigate.
+      await Promise.resolve();
       expect(navigated).toEqual(["/?level=items"]);
       expect(level()).toBe("items");
       expect(dom.root.querySelector("input") === input).toBe(true);

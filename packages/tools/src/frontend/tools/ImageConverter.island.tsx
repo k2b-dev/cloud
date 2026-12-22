@@ -9,8 +9,8 @@ import {
   Dialog,
   Empty,
   Field,
+  Illustration,
   Input,
-  List,
   Menu,
   type MenuEntry,
   Notice,
@@ -22,8 +22,9 @@ import {
   StatusRow,
   Text,
   useToast,
+  VirtualList,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import ToolsScreen from "../ToolsScreen";
 import { toolColors } from "../tools-colors";
 import {
@@ -124,8 +125,6 @@ export function ImageConverterView(props: ImageConverterViewProps = {}) {
   const loading = createMemo(() => items().some((item) => item.status === "loading"));
   const failedCount = createMemo(() => items().filter((item) => item.status === "failed").length);
   const loadingCount = createMemo(() => items().filter((item) => item.status === "loading").length);
-  // One lookup per update, so every card finds its item without scanning the whole batch.
-  const itemsById = createMemo(() => new Map(items().map((item) => [item.id, item])));
   const intakeController = new AbortController();
   let processing = false;
   const [format, setFormat] = createSignal<ImageConverterFormat>("webp");
@@ -409,12 +408,7 @@ export function ImageConverterView(props: ImageConverterViewProps = {}) {
   const copyWord = () =>
     hasSelection() ? t().copySelectedBase64({ count: selectedCount() }) : t().copyAllBase64({ count: images().length });
   const totalBytes = createMemo(() => images().reduce((sum, image) => sum + image.file.size, 0));
-  const lead = () =>
-    dragging()
-      ? t().dropToAdd
-      : items().length === 0
-        ? t().emptySubtitle
-        : `${t().imageCount({ count: images().length })} · ${formatBytes(totalBytes())}`;
+  const lead = () => (dragging() ? t().dropToAdd : `${t().imageCount({ count: images().length })} · ${formatBytes(totalBytes())}`);
   /** What else the status line says: pictures still being prepared, files not added, and where the pictures stay. */
   const facts = () => [
     ...(loadingCount() > 0 ? [{ after: t().preparing({ count: loadingCount() }) }] : []),
@@ -501,121 +495,114 @@ export function ImageConverterView(props: ImageConverterViewProps = {}) {
           label={t().listLabel}
           scrollKey="tools-image-converter"
           status={
-            <StatusRow
-              lead={lead()}
-              facts={facts()}
-              loading={loading()}
-              select={
-                images().length > 0
-                  ? {
-                      label: t().selectAll,
-                      checked: allSelected() ? true : hasSelection() ? "mixed" : false,
-                      onChange: (checked) => {
-                        if (!busy()) toggleAll(checked);
-                      },
-                    }
-                  : undefined
-              }
-              selection={
-                hasSelection()
-                  ? {
-                      count: t().selectedCount({ count: selectedCount() }),
-                      actions: [
-                        {
-                          label: exportWord(),
-                          icon: "download",
-                          onClick: () => startExport("selected", "download"),
-                          disabled: busy() || settingsInvalid(),
+            items().length > 0 && (
+              <StatusRow
+                lead={lead()}
+                facts={facts()}
+                loading={loading()}
+                select={
+                  images().length > 0
+                    ? {
+                        label: t().selectAll,
+                        checked: allSelected() ? true : hasSelection() ? "mixed" : false,
+                        onChange: (checked) => {
+                          if (!busy()) toggleAll(checked);
                         },
-                        {
-                          label: copyWord(),
-                          icon: "copy",
-                          onClick: () => startExport("selected", "clipboard"),
-                          disabled: busy() || settingsInvalid(),
-                        },
-                      ],
-                      clear: { label: t().clearSelection, onClick: () => toggleAll(false) },
-                    }
-                  : undefined
-              }
-            />
+                      }
+                    : undefined
+                }
+                selection={
+                  hasSelection()
+                    ? {
+                        count: t().selectedCount({ count: selectedCount() }),
+                        actions: [
+                          {
+                            label: exportWord(),
+                            icon: "download",
+                            onClick: () => startExport("selected", "download"),
+                            disabled: busy() || settingsInvalid(),
+                          },
+                          {
+                            label: copyWord(),
+                            icon: "copy",
+                            onClick: () => startExport("selected", "clipboard"),
+                            disabled: busy() || settingsInvalid(),
+                          },
+                        ],
+                        clear: { label: t().clearSelection, onClick: () => toggleAll(false) },
+                      }
+                    : undefined
+                }
+              />
+            )
           }
         >
           <Show
             when={items().length > 0}
-            fallback={
-              <Empty
-                icon="photo-plus"
-                text={t().dropzoneHint}
-                action={{ label: t().addImages, icon: "photo-plus", onClick: () => void selectFiles() }}
-              />
-            }
+            fallback={<Empty fill illustration={<Illustration name="upload" />} text={dragging() ? t().dropToAdd : t().dropzoneHint} />}
           >
-            {/* Every file is a row, in drop order: one that could not be added says why and how to go on in its own row.
-                k2b-ui gap: a v2 List that keeps only the rows in view (#4211) is not on main; a batch is as long as the
-                person makes it, so the rows switch to it when it lands. */}
-            <List label={t().listLabel}>
-              <For each={items()}>
-                {(item) => {
-                  // the list makes a row once per item; the current state of the item comes from the lookup
-                  const current = createMemo(() => itemsById().get(item.id) ?? item);
-                  const failure = () => {
-                    const value = current();
-                    return value.status === "failed" ? value : undefined;
-                  };
-                  return (
-                    <Show
-                      when={!failure()}
-                      fallback={
-                        <Row
-                          mark={{ icon: "photo-off", color: "var(--k2-bad)" }}
-                          lines={[
-                            current().file.name,
-                            <Text tone="bad">
-                              {failure() ? `${intakeT()[`${failure()!.reason}Title`]} ${lineOf(current())}` : lineOf(current())}
-                            </Text>,
-                          ]}
-                          action={{ label: t().remove, onClick: () => removeImage(item.id), disabled: exportMutation.loading() }}
-                        />
-                      }
-                    >
-                      <Menu.Context items={deedsOf(current())}>
-                        <Row
-                          mark={{
-                            icon: "photo",
-                            color: toolColors.image,
-                            image: previewOf(current()),
-                          }}
-                          lines={[current().file.name, lineOf(current())]}
-                          select={
-                            current().status === "ready"
-                              ? {
-                                  selected: selectedOf(current()),
-                                  onChange: (selected) => toggleImage(item.id, selected),
-                                  active: hasSelection(),
-                                }
-                              : undefined
-                          }
-                          end={
-                            <>
-                              {/* what it becomes with the settings, beside its deeds */}
-                              <Show when={readyOf(current())}>
-                                {(ready) => (
-                                  <Text type="meta" muted>
-                                    {targetOf(ready())}
-                                  </Text>
-                                )}
-                              </Show>
-                              <Menu label={t().imageActions({ name: current().file.name })} items={deedsOf(current())} />
-                            </>
-                          }
-                        />
-                      </Menu.Context>
-                    </Show>
-                  );
-                }}
-              </For>
-            </List>
+            <VirtualList
+              label={t().listLabel}
+              lines={2}
+              items={items()}
+              rowKey={(item) => item.id}
+              row={(current) => {
+                const failure = () => {
+                  const value = current();
+                  return value.status === "failed" ? value : undefined;
+                };
+                return (
+                  <Show
+                    when={!failure()}
+                    fallback={
+                      <Row
+                        mark={{ icon: "photo-off", color: "var(--k2-bad)" }}
+                        lines={[
+                          current().file.name,
+                          <Text tone="bad">
+                            {failure() ? `${intakeT()[`${failure()!.reason}Title`]} ${lineOf(current())}` : lineOf(current())}
+                          </Text>,
+                        ]}
+                        action={{ label: t().remove, onClick: () => removeImage(current().id), disabled: exportMutation.loading() }}
+                      />
+                    }
+                  >
+                    <Menu.Context items={deedsOf(current())}>
+                      <Row
+                        mark={{
+                          icon: "photo",
+                          color: toolColors.image,
+                          image: previewOf(current()),
+                        }}
+                        lines={[current().file.name, lineOf(current())]}
+                        select={
+                          current().status === "ready"
+                            ? {
+                                selected: selectedOf(current()),
+                                onChange: (selected) => toggleImage(current().id, selected),
+                                active: hasSelection(),
+                              }
+                            : undefined
+                        }
+                        end={
+                          <>
+                            {/* what it becomes with the settings, beside its deeds */}
+                            <Show when={readyOf(current())}>
+                              {(ready) => (
+                                <Text type="meta" muted>
+                                  {targetOf(ready())}
+                                </Text>
+                              )}
+                            </Show>
+                            <Menu label={t().imageActions({ name: current().file.name })} items={deedsOf(current())} />
+                          </>
+                        }
+                      />
+                    </Menu.Context>
+                  </Show>
+                );
+              }}
+            />
           </Show>
         </Pane>
         <Show when={items().some((item) => item.status !== "failed")}>

@@ -36,7 +36,6 @@ window.mountFolderSettings = (options) => {
         <SettingsDialog
           settings={createSettings()}
           title={messages.mailboxSettings}
-          icon="mail"
           onClose={() => {}}
           tabs={[
             {

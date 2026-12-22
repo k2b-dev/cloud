@@ -719,11 +719,11 @@ const colours = (tab: Page) =>
     const primary = document.querySelector('[data-k2-part="Button"][data-variant="primary"]');
     const state = document.querySelector(".vg-figure:not(.vg-neutral)");
     const today = document.querySelector('.vg-hr[aria-current="date"]');
-    // what the app's own colour paints on this page, outside the column and its accent
-    const probe = (property: "color" | "backgroundColor", value: string) => {
+    // Read the app palette outside the column, and the venue tint inside it.
+    const probe = (property: "color" | "backgroundColor", value: string, scope: Element = column.parentElement!) => {
       const element = document.createElement("i");
       element.style[property] = value;
-      column.parentElement!.append(element);
+      scope.append(element);
       const painted = getComputedStyle(element)[property];
       element.remove();
       return painted;
@@ -739,7 +739,8 @@ const colours = (tab: Page) =>
       stateGround: ground(state),
       stateGroundColor: state ? getComputedStyle(state.closest(".vg-status")!).backgroundColor : "",
       today: today ? getComputedStyle(today).backgroundColor : "",
-      appPrimary: probe("backgroundColor", "var(--k2-primary)"),
+      accentTint: probe("backgroundColor", "var(--k2-app-tint)", column),
+      appPrimary: probe("color", "var(--k2-button-primary)"),
       appText: probe("color", "var(--k2-app-text)"),
     };
   });
@@ -842,10 +843,11 @@ describe("Venue guest pages: the venue's column, colour and plate", () => {
         try {
           const look = await colours(tab);
           expect(look.accent).toBe(true);
-          // the primary's words keep 4.5:1 on its fill; the orange keeps it with white, so it is the fill itself
+          // The venue's primary uses its accent ink and tint with the same contrast as the status.
           expect(contrast(look.fillChannels, look.wordsChannels)).toBeGreaterThanOrEqual(4.5);
-          if (state !== "worst") expect(look.fillChannels.map(Math.round)).toEqual([194, 65, 12]);
-          expect(look.fill).not.toBe(look.appPrimary);
+          expect(look.fill).toBe(look.accentTint);
+          expect(look.wordsChannels).toEqual(look.state);
+          expect(look.words).not.toBe(look.appPrimary);
           // the state "Geöffnet" in the venue's ink, 4.5:1 on the venue's tint it stands on
           expect(contrast(look.state, look.stateGround)).toBeGreaterThanOrEqual(4.5);
           expect(look.stateColor).not.toBe(look.appText);
@@ -869,7 +871,7 @@ describe("Venue guest pages: the venue's column, colour and plate", () => {
           const look = await colours(tab);
           expect(look.accent).toBe(false);
           // "Bewerten" (on the feedback page the head has none) and the state in the app's colours, not the venue's
-          if (look.fill) expect(look.fill).toBe(look.appPrimary);
+          if (look.fill) expect(look.words).toBe(look.appPrimary);
           if (look.stateColor) expect(look.stateColor).toBe(look.appText);
           await expectClean(tab, desktop.width);
           expect(errors).toEqual([]);

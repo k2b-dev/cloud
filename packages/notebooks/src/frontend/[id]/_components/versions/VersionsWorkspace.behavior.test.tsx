@@ -5,12 +5,12 @@ import { createDomTestHarness, type DomTestHarness } from "../../../../../../ui/
 import { buildNoteUrl, buildVersionsUrl } from "../../../params";
 import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
 
-const navigateTo = mock((_href: string) => {});
+const swapPage = mock((_href: string) => {});
 const load = async () => {
   const dom = createDomTestHarness();
   try {
     const nav = await import("@k2b/ssr/nav");
-    mock.module("@k2b/ssr/nav", () => ({ ...nav, navigateTo }));
+    mock.module("@k2b/ssr/nav", () => ({ ...nav, swapPage }));
     const { default: VersionsWorkspace } = await import("./VersionsWorkspace");
     const notice = await import("./restore-notice");
     const { toast } = await import("@k2b/ui");
@@ -148,7 +148,7 @@ describe("version history pagination", () => {
     try {
       // the list's end is in view, so the next page loads by itself; the invalid page fails at the end, with its retry
       await waitFor(() => dom.document.body.textContent?.includes("Couldn't load more entries.") ?? false);
-      expect(dom.document.querySelectorAll(".nb-versions .nb-vr")).toHaveLength(1);
+      expect(dom.document.querySelectorAll(".nb-versions .k2-event")).toHaveLength(1);
       expect(dom.document.querySelector(".nb-versions .k2-virtual-end button")).not.toBeNull();
       expect([...dom.document.querySelectorAll("button")].some((button) => button.textContent?.includes("Load more"))).toBe(false);
       expect(dom.document.querySelector(".nb-vhead .nb-facts dd")?.textContent).toBe("21");
@@ -186,7 +186,7 @@ describe("version history restore", () => {
     Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: dom.window.sessionStorage });
     // The harness binds browser globals one by one; v2 toasts walk their text, menus and links read these too.
     for (const name of PAGE_GLOBALS) Object.defineProperty(globalThis, name, { configurable: true, value: Reflect.get(dom.window, name) });
-    navigateTo.mockClear();
+    swapPage.mockClear();
     requests = [];
     respond = async () => Response.json({ contentMd: "Saved content", yjsSnapshot: "" });
     globalThis.fetch = Object.assign(
@@ -261,12 +261,12 @@ describe("version history restore", () => {
     primary()!.click();
     expect(button("As new note")!.disabled).toBe(true);
     expect(posts()).toHaveLength(1);
-    expect(navigateTo).not.toHaveBeenCalled();
+    expect(swapPage).not.toHaveBeenCalled();
     expect(sessionStorage.getItem("notebooks.restoredVersion")).toBeNull();
     release(Response.json({ note: { id: "Note01" }, changed: true, previousVersionId: "Previous01", versionId: "Version01" }));
-    await waitFor(() => navigateTo.mock.calls.length === 1);
+    await waitFor(() => swapPage.mock.calls.length === 1);
     expect(sessionStorage.getItem("notebooks.restoredVersion")).toBe("Note01 Previous01");
-    expect(navigateTo).toHaveBeenCalledWith(buildNoteUrl("Book01", "Note01", "write"));
+    expect(swapPage).toHaveBeenCalledWith(buildNoteUrl("Book01", "Note01", "write"));
   });
 
   test("a denied restore shows the server error and enables the action again without navigating", async () => {
@@ -283,7 +283,7 @@ describe("version history restore", () => {
     expect(primary()!.disabled).toBe(false);
     expect(posts().map((request) => new URL(request.url).pathname)).toEqual([`${path}/restore`]);
     expect(primary()!.hasAttribute("aria-busy")).toBe(false);
-    expect(navigateTo).not.toHaveBeenCalled();
+    expect(swapPage).not.toHaveBeenCalled();
     expect(sessionStorage.getItem("notebooks.restoredVersion")).toBeNull();
   });
 
@@ -296,11 +296,11 @@ describe("version history restore", () => {
     expect(button("As new note")!.dataset.variant).toBeUndefined();
     expect(dom.root.querySelector('button[aria-label="More restore options"]')).toBeNull();
     button("As new note")!.click();
-    await waitFor(() => navigateTo.mock.calls.length === 1);
+    await waitFor(() => swapPage.mock.calls.length === 1);
     expect(posts().map((request) => ({ path: new URL(request.url).pathname, method: request.method }))).toEqual([
       { path: `${path}/copy`, method: "POST" },
     ]);
-    expect(navigateTo).toHaveBeenCalledWith(buildNoteUrl("Book01", "Copy01"));
+    expect(swapPage).toHaveBeenCalledWith(buildNoteUrl("Book01", "Copy01"));
     expect(sessionStorage.getItem("notebooks.restoredVersion")).toBeNull();
   });
 
@@ -316,9 +316,9 @@ describe("version history restore", () => {
     expect(button("As new note")!.dataset.variant).toBeUndefined();
     expect(button("As new note")!.disabled).toBe(false);
     button("As new note")!.click();
-    await waitFor(() => navigateTo.mock.calls.length === 1);
+    await waitFor(() => swapPage.mock.calls.length === 1);
     expect(posts().map((request) => new URL(request.url).pathname)).toEqual([`${path}/copy`]);
-    expect(navigateTo).toHaveBeenCalledWith(buildNoteUrl("Book01", "Copy01"));
+    expect(swapPage).toHaveBeenCalledWith(buildNoteUrl("Book01", "Copy01"));
   });
 
   describe("the comparison", () => {
@@ -430,7 +430,7 @@ describe("version history restore", () => {
     mount(false, null);
     expect(dom.root.querySelector("article")).toBeNull();
     expect(dom.root.textContent).toContain("Nothing selected");
-    dom.root.querySelector<HTMLAnchorElement>(".nb-versions a.nb-vr")!.click();
+    dom.root.querySelector<HTMLAnchorElement>(".nb-versions .k2-event a.k2-row-open")!.click();
     await select();
     expect(`${dom.window.location.pathname}${dom.window.location.search}`).toBe(
       `${buildVersionsUrl("Book01", "Note01")}&version=Version01`,
@@ -461,7 +461,7 @@ describe("version history restore", () => {
       { path: "/api/notebooks/Book01/notes/Note01/versions/Previous01/restore", method: "POST" },
     ]);
     expect(await posts()[0]!.text()).toBe("");
-    expect(navigateTo).not.toHaveBeenCalled();
+    expect(swapPage).not.toHaveBeenCalled();
   });
 
   test("a restored notice does not appear on another note", () => {
@@ -484,6 +484,6 @@ describe("version history restore", () => {
     expect(posts().map((request) => new URL(request.url).pathname)).toEqual([
       "/api/notebooks/Book01/notes/Note01/versions/Previous01/restore",
     ]);
-    expect(navigateTo).not.toHaveBeenCalled();
+    expect(swapPage).not.toHaveBeenCalled();
   });
 });

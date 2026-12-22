@@ -14,12 +14,13 @@ import { grantBaseAccess, revokeBaseAccess, updateBaseAccess } from "./access";
 import { testCaller } from "./access.test-fixture";
 import { createBase, deleteBase, openEngine } from "./bases";
 import { sweepFileUploads, v2FileActions } from "./file-capabilities";
+import { clearTestObjects, configureTestObjects } from "./file-objects.test-fixture";
 import * as fileService from "./files";
 import { readFile } from "./files";
 import { actorIdOf } from "./people";
 import { createRecord } from "./records";
 
-const fileTest = testFor("database", "valkey", "rsql", "nats");
+const fileTest = testFor("s3", "database", "valkey", "rsql", "nats");
 const action = v2FileActions["file.upload"];
 const must = <T>(result: { ok: true; data: T } | { ok: false; error: { message: string } }): T => {
   if (!result.ok) throw new Error(result.error.message);
@@ -114,6 +115,7 @@ describe("Grids v2 file capability", () => {
     await initializeTestPlatform("grids");
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
+    await configureTestObjects();
     stopSync = await startGridsTestSync();
     const url = new URL(requireInfraUrl("rsql"));
     await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
@@ -130,6 +132,7 @@ describe("Grids v2 file capability", () => {
     if (!database) return;
     for (const id of created) await deleteBase(id, callerOf(anna)).catch(() => undefined);
     await stopSync?.();
+    await clearTestObjects(created);
     clearProcessApplicationId();
     await database.drop();
   });
@@ -153,7 +156,9 @@ describe("Grids v2 file capability", () => {
       const statements = await meter.during(async () => {
         written = await action.stream.write(prepared.stream, bodyOf(size), context);
       });
-      expect(statements).toHaveLength(16); // admission, placement and receipt turns; no SQL per body/chunk
+      expect(statements.filter((s) => s.includes("FROM settings.entries"))).toHaveLength(2); // PUT and verified GET
+      expect(statements.filter((s) => s.includes("grids.attachment_areas"))).toHaveLength(1);
+      expect(statements).toHaveLength(19); // admission, placement, object and receipt turns, independent of byte count
     } finally {
       await meter.close();
     }
@@ -221,8 +226,8 @@ describe("Grids v2 file capability", () => {
     });
     const store = fileService.storeUploadedFile;
     const pause = spyOn(fileService, "storeUploadedFile").mockImplementation(async (...args) => {
-      const actual = args[1].stageFileChunk.bind(args[1]);
-      const stage = spyOn(args[1], "stageFileChunk").mockImplementation(async (...chunk) => {
+      const actual = args[1].stageFile.bind(args[1]);
+      const stage = spyOn(args[1], "stageFile").mockImplementation(async (...chunk) => {
         await actual(...chunk);
         entered();
         await gate;

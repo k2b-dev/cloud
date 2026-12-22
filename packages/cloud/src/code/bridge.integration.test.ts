@@ -4,6 +4,7 @@ import { bindProcessSync, unbindProcessSync } from "@k2b/cloud";
 import * as decision from "@k2b/cloud/ai";
 import * as rsqlConnection from "@k2b/cloud/services/rsql";
 import type { Provider } from "@k2b/nessi";
+import { estimateCost } from "@k2b/nessi/ai";
 import { err } from "@k2b/stdlib";
 import { createSync, type Sync } from "@k2b/sync";
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey } from "jose";
@@ -14,7 +15,7 @@ import { connectTestNats, suiteFor, testSyncNamespace, useFreshDatabase } from "
 import { aiDecisionQuery } from "../../../core/src/ai-decision-capability";
 import { decisionInputFixture, decisionResultFixture } from "../../../core/src/ai-decision-capability.test-fixture";
 import { aiGenerationQuery } from "../../../core/src/ai-generation-capability";
-import { reserveCodeAiBudget, settleCodeAiBudget } from "../../../core/src/code/ai-budget";
+import { codeRunBudget } from "../../../core/src/code/ai-budget";
 import { codeAiFileTool, codeAiRun } from "../../../core/src/code/ai-loop";
 import { createCodeBridgeHost, readCodeOwnOrigins } from "../../../core/src/code/bridge";
 import { codeChatBudgetMessages } from "../../../core/src/code/chat-budget-messages";
@@ -34,6 +35,7 @@ import { migrate as migrateCode } from "../../../core/src/migrate/core/code";
 import { migrate as migratePolicy } from "../../../core/src/migrate/core/code-policy";
 import { migrate as migrateScheduling } from "../../../core/src/migrate/core/code-scheduling";
 import { migrate as migrateVersions } from "../../../core/src/migrate/core/code-versions";
+import { migrate as migrateEvents } from "../../../core/src/migrate/core/events";
 import { migrate as migrateLogging } from "../../../core/src/migrate/core/logging";
 import { migrate as migrateRailPreferences } from "../../../core/src/migrate/core/rail-preferences";
 import { migrate as migrateRailShortcuts } from "../../../core/src/migrate/core/rail-shortcuts";
@@ -48,8 +50,10 @@ import { compileCapabilities, invokeCompiledCapability, serializeCapabilityProvi
 import { invokeCapabilityStream } from "../_internal/capability-streams";
 import * as registry from "../_internal/registry";
 import { streamAnswer } from "../ai/answer-stream.test-fixture";
+import { type AiAutomationBudget, exhaustedAutomationBudget } from "../ai/automation-budget";
+import { beginAiCall, finishAiCall } from "../ai/inference-calls";
+import { migrateCloudAi } from "../ai/migrate";
 import { aiModelFixture, aiSettingsFixture } from "../ai/model-fixture";
-import { migrateAiQuotas } from "../ai/quotas-migrate";
 import { runStructuredTools } from "../ai/structured-tools";
 import { CodeBridgeRefusal } from "../api";
 import {
@@ -441,8 +445,8 @@ suiteFor(
     await migratePolicy();
     await migrateVersions();
     // Shared Code AI admission includes actual Code-started chat inference costs.
-    await sql`CREATE SCHEMA IF NOT EXISTS ai`.simple();
-    await migrateAiQuotas();
+    await migrateEvents();
+    await migrateCloudAi();
     await migrateCloudCapabilities();
     await sql`INSERT INTO auth.users(id,uid,provider,profile,admin) VALUES(${userId}::uuid,'bridge-admin','local','user',true)`;
     const actor = { id: userId, uid: "bridge-admin", provider: "local" as const, roles: ["admin" as const] };
@@ -606,6 +610,8 @@ suiteFor(
     const [run] = await sql<
       { id: string }[]
     >`INSERT INTO code.runs(code_id,version_id,trigger,entrypoint,input,state,started_at,lease_expires_at,generation,payload_bytes,calls_limit) VALUES(${codeId},${version!.id}::uuid,${trigger},${runEntrypoint},${JSON.stringify(options.event ?? null)}::text::jsonb,'running',clock_timestamp(),clock_timestamp()+interval '10 minutes',1,32768,200) RETURNING id`;
+    if (options.policyRows?.includes("ai"))
+      await sql`UPDATE code.runs SET deadline_at=clock_timestamp()+interval '5 minutes' WHERE id=${run!.id}::uuid`;
     const created = await mandates.create({
       authority: { kind: "admin", userId },
       subject: { type: "service_account", id: account!.id },
@@ -642,7 +648,7 @@ suiteFor(
     targetAccess = access!.id;
   }
   beforeEach(async () => {
-    await sql`TRUNCATE code.ai_daily_budget`;
+    await sql`TRUNCATE code.ai_daily_budget,ai.inference_calls`;
     targetFailure = null;
     dbConfigured = true;
     dbFailure = null;
@@ -1110,15 +1116,47 @@ suiteFor(
       run.mockRestore();
     }
   });
+  const beginAttempt = (automation: AiAutomationBudget) =>
+    beginAiCall(
+      aiModelFixture({ id: "clef", pricing: { inputPerMillion: 1, outputPerMillion: 2 }, contextWindow: 32768 }),
+      { kind: "background", task: "fixture", automation, requestId: crypto.randomUUID() },
+      40,
+      100,
+    );
+  const recordAttempt = async (before: (() => Promise<AiAutomationBudget>) | undefined, input = 40, output = 3, missing = false) => {
+    if (!before) throw new Error("Missing signed Code budget");
+    const { id } = await beginAttempt(await before());
+    await finishAiCall(
+      id,
+      missing
+        ? undefined
+        : { input, output, cost: estimateCost({ inputPerMillion: 1, outputPerMillion: 2, currency: "EUR" }, { input, output }) },
+      missing ? "failed" : "ok",
+    );
+  };
+  const costs = (run = claims) => sql<{ cost: string | null }[]>`SELECT cost::text AS cost FROM ai.inference_calls
+    WHERE automation_attempt=${run.runId + "/" + run.generation} ORDER BY started_at`;
+  const fixtureApi: {
+    runAiDecision: typeof decision.runAiDecision<typeof decisionInputFixture.questions>;
+    runAiStructured: typeof decision.runAiStructured<z.ZodType<{ text: string }>>;
+  } = decision;
+  const measuredDecision = () =>
+    spyOn(fixtureApi, "runAiDecision").mockImplementation(async (request) => {
+      await recordAttempt(request.beforeInference);
+      return decisionResultFixture;
+    });
   test.each([false, true])("Code generation preserves workload accounting and policy KI (personal=%s)", async (personal) => {
     await resetFixture({ personal, entry: true, policyRows: ["ai"] });
     if (personal)
       await sql`UPDATE auth.mandates SET subject_kind='user',subject_user_id=${userId}::uuid,subject_service_account_id=NULL WHERE id=${claims.mandateId}::uuid`;
-    const run = spyOn(decision, "runAiStructured").mockResolvedValue({
-      output: { text: "Summary" },
-      model: decisionResultFixture.model,
-      usage: decisionResultFixture.usage,
-      structuredMeta: { mode: "native", repaired: false, attempts: 1, usedResponseFormat: true },
+    const run = spyOn(fixtureApi, "runAiStructured").mockImplementation(async (request) => {
+      await recordAttempt(request.beforeInference);
+      return {
+        output: { text: "Summary" },
+        model: decisionResultFixture.model,
+        usage: decisionResultFixture.usage,
+        structuredMeta: { mode: "native", repaired: false, attempts: 1, usedResponseFormat: true },
+      };
     });
     try {
       const response = await send({
@@ -1143,11 +1181,8 @@ suiteFor(
           usageSubject: personal ? { type: "user", userId } : { type: "service_account", serviceAccountId: code!.service_account_id },
         }),
       );
-      const counters = await sql<
-        { scope_kind: string; cost: string }[]
-      >`SELECT scope_kind,reference_cost::text AS cost FROM code.ai_daily_budget
-        WHERE scope_key=${claims.codeId} OR scope_key=json_build_array('person',${userId}::text)::text ORDER BY scope_kind`;
-      expect(counters.find((counter) => counter.scope_kind === "code")?.cost).toBe("0.000046000000");
+      expect(await costs()).toEqual([{ cost: "0.000046000000" }]);
+      expect(await sql`SELECT 1 FROM code.ai_daily_budget`).toHaveLength(0);
     } finally {
       run.mockRestore();
     }
@@ -1216,6 +1251,8 @@ suiteFor(
     await resetFixture({ personal: true, entry: true, policyRows: ["ai"] });
     await sql`UPDATE auth.mandates SET subject_kind='user',subject_user_id=${userId}::uuid,subject_service_account_id=NULL WHERE id=${claims.mandateId}::uuid`;
     const run = spyOn(decision, "runAiStructured").mockImplementation(async (request) => {
+      await recordAttempt(request.beforeInference, 30, 2);
+      await recordAttempt(request.beforeInference, 10, 1, unknown);
       request.onUsage?.({ model: decisionResultFixture.model, usage: { input: 30, output: 2 } });
       request.onUsage?.({ model: decisionResultFixture.model, usage: unknown ? undefined : { input: 10, output: 1, estimated: true } });
       throw Object.assign(new Error("private provider failure"), { code: "quota_exhausted" });
@@ -1240,77 +1277,49 @@ suiteFor(
         },
       });
       expect(await response.json()).toEqual({ ok: false, error: { code: "quota_exhausted", status: 429 } });
-      const [budget] = await sql`SELECT ai_reference_cost::text AS cost,ai_reserved_cost::text AS reserved,ai_budget_call
-        FROM code.runs WHERE id=${claims.runId}::uuid`;
       expect(run).toHaveBeenCalledTimes(1);
-      expect(budget).toEqual({ cost: unknown ? "1.000000000000" : "0.000046000000", reserved: "0", ai_budget_call: null });
-      const counters = await sql<{ cost: string }[]>`SELECT reference_cost::text AS cost FROM code.ai_daily_budget
-        WHERE scope_key=${claims.codeId} OR scope_key=json_build_array('person',${userId}::text)::text`;
-      expect(counters).toHaveLength(2);
-      expect(counters.every((counter) => counter.cost === budget!.cost)).toBe(true);
+      expect(await costs()).toEqual([{ cost: "0.000034000000" }, { cost: unknown ? null : "0.000012000000" }]);
+      expect(await sql`SELECT 1 FROM code.ai_daily_budget`).toHaveLength(0);
     } finally {
       run.mockRestore();
     }
   });
 
-  test("daily Code and exact-owner counters reserve together and a stale generation cannot release them", async () => {
-    await resetFixture({ personal: true, entry: true, policyRows: ["ai"] });
-    const daily = { code: 0.5, owner: 0.75, timeZone: "UTC" };
-    const reserve = (ordinal: number) => sql.begin((db) => reserveCodeAiBudget(claims, ordinal, 1, db, daily));
-    expect(await reserve(1)).toEqual({ ok: true, reserved: "0.500000000000" });
-    expect(await reserve(2)).toEqual({ ok: false, code: "code_ai_budget_reserved" });
-    await sql.begin((db) => settleCodeAiBudget({ ...claims, generation: claims.generation + 1 }, 1, "0", db));
-    expect(await reserve(3)).toEqual({ ok: false, code: "code_ai_budget_reserved" });
-    await sql.begin((db) => settleCodeAiBudget(claims, 1, "0.5", db));
-    expect(await reserve(4)).toEqual({ ok: false, code: "code_ai_daily_budget_limit" });
-    // A new personal Code under the same owner cannot evade the aggregate owner allowance.
-    const previous = { ...claims };
-    await resetFixture({ personal: true, entry: true, policyRows: ["ai"] });
-    const second = await reserve(1);
-    expect(second).toEqual({ ok: true, reserved: "0.250000000000" });
-    const attempts = await Promise.all([reserve(2), reserve(3)]);
-    expect(attempts.every((result) => !result.ok)).toBe(true);
-    await sql.begin((db) => settleCodeAiBudget(claims, 1, "0.25", db));
-    expect(await reserve(4)).toEqual({ ok: false, code: "code_ai_owner_daily_budget_limit" });
-    // The old Code's recorded spend is independent of the new Code's run.
-    const [spent] = await sql<{ cost: string }[]>`SELECT ai_reference_cost::text AS cost FROM code.runs WHERE id=${previous.runId}::uuid`;
-    expect(spent?.cost).toBe("0.5");
-  });
-
-  test("concurrent runs of different Code cannot spend one owner's reserved daily allowance", async () => {
+  test("the same attempts count once per Code and exact owner, independent of generation", async () => {
     await resetFixture({ personal: true, entry: true, policyRows: ["ai"] });
     const first = { ...claims };
+    const budget = { ...(await codeRunBudget(first, sql)), codeLimit: 0.5, ownerLimit: 0.75 };
+    await recordAttempt(async () => budget, 500000, 0);
+    expect(await exhaustedAutomationBudget(sql, budget)).toBe("code_ai_daily_budget_limit");
+    await expect(codeRunBudget({ ...first, generation: first.generation + 1 }, sql)).rejects.toMatchObject({ code: "runner_lease_lost" });
     await resetFixture({ personal: true, entry: true, policyRows: ["ai"] });
-    const second = { ...claims };
-    const daily = { code: 1, owner: 0.5, timeZone: "UTC" };
-    const outcomes = await Promise.all([first, second].map((run) => sql.begin((db) => reserveCodeAiBudget(run, 1, 0.5, db, daily))));
-    expect(outcomes.filter((result) => result.ok)).toHaveLength(1);
-    expect(outcomes.find((result) => !result.ok)).toEqual({ ok: false, code: "code_ai_owner_daily_budget_limit" });
-    const admitted = outcomes[0]!.ok ? first : second;
-    await sql.begin((db) => settleCodeAiBudget(admitted, 1, "0", db));
-    const refused = outcomes[0]!.ok ? second : first;
-    expect(await sql.begin((db) => reserveCodeAiBudget(refused, 2, 0.5, db, daily))).toEqual({ ok: true, reserved: "0.500000000000" });
+    const next = { ...(await codeRunBudget(claims, sql)), codeLimit: 0.5, ownerLimit: 0.75 };
+    expect(await exhaustedAutomationBudget(sql, next)).toBeNull();
+    await recordAttempt(async () => next, 250000, 0);
+    expect(await exhaustedAutomationBudget(sql, next)).toBe("code_ai_owner_daily_budget_limit");
+    expect(await costs(first)).toEqual([{ cost: "0.500000000000" }]);
   });
 
-  test("settlement retains the admission day across midnight and releases only its own reservation", async () => {
+  test("parallel attempts can overdraw a shared positive balance but the next dispatch is refused", async () => {
+    const budgets = [];
+    for (let i = 0; i < 2; i++) {
+      await resetFixture({ personal: true, entry: true, policyRows: ["ai"] });
+      budgets.push({ ...(await codeRunBudget(claims, sql)), ownerLimit: 0.5 });
+    }
+    const calls = await Promise.all(budgets.map(beginAttempt));
+    await Promise.all(calls.map(({ id }) => finishAiCall(id, { input: 400000, output: 0, cost: { amount: 0.4, currency: "EUR" } }, "ok")));
+    for (const budget of budgets) await expect(beginAttempt(budget)).rejects.toMatchObject({ limit: "code_ai_owner_daily_budget_limit" });
+  });
+
+  test("finishing after midnight still charges the original local day and attempt", async () => {
     await resetFixture({ entry: true, policyRows: ["ai"] });
-    const reserve = await sql.begin((db) => reserveCodeAiBudget(claims, 1, 1, db, { code: 1, owner: 1, timeZone: "UTC" }));
-    expect(reserve.ok).toBe(true);
-    const [period] = await sql<
-      { day: string; owner_key: string }[]
-    >`SELECT ai_budget_day::text AS day,ai_budget_owner_key AS owner_key FROM code.runs WHERE id=${claims.runId}::uuid`;
-    // Move the reservation and counters into a fixed prior day to model an in-flight midnight crossing.
-    await sql`UPDATE code.ai_daily_budget SET day='2000-01-01' WHERE day=${period!.day}::date
-      AND (scope_key=${claims.codeId} OR scope_key=${period!.owner_key})`;
-    await sql`UPDATE code.runs SET ai_budget_day='2000-01-01' WHERE id=${claims.runId}::uuid`;
-    await sql.begin((db) => settleCodeAiBudget(claims, 1, "0.1", db));
-    const prior = await sql<{ cost: string }[]>`SELECT reference_cost::text AS cost FROM code.ai_daily_budget WHERE day='2000-01-01'
-      AND (scope_key=${claims.codeId} OR scope_key=${period!.owner_key})`;
-    expect(prior.map((row) => row.cost)).toEqual(["0.100000000000", "0.100000000000"]);
-    expect(await sql.begin((db) => reserveCodeAiBudget(claims, 2, 1, db, { code: 1, owner: 1, timeZone: "UTC" }))).toEqual({
-      ok: true,
-      reserved: "0.900000000000",
-    });
+    const budget = { ...(await codeRunBudget(claims, sql)), codeLimit: 0.1, timeZone: "Europe/Berlin" };
+    const { id } = await beginAttempt(budget);
+    await sql`UPDATE ai.inference_calls SET started_at='2025-02-01T22:59:00Z' WHERE id=${id}::uuid`;
+    await finishAiCall(id, { input: 100000, output: 0, cost: { amount: 0.1, currency: "EUR" } }, "ok");
+    expect(await exhaustedAutomationBudget(sql, budget, new Date("2025-02-01T22:59:00Z"))).toBe("code_ai_daily_budget_limit");
+    expect(await exhaustedAutomationBudget(sql, budget, new Date("2025-02-01T23:00:00Z"))).toBeNull();
+    expect(await costs()).toEqual([{ cost: "0.100000000000" }]);
   });
 
   const sendDecision = () =>
@@ -1331,29 +1340,28 @@ suiteFor(
       run.mockRestore();
     }
   });
-  test("returned reference cost exhausts the attempt budget before the next AI call", async () => {
+  test("booked reference cost exhausts the attempt budget before the next AI call", async () => {
     await resetFixture({ entry: true, policyRows: ["ai"] });
     aiBudget = 0.000046;
-    const run = spyOn(decision, "runAiDecision").mockResolvedValue(decisionResultFixture);
+    const run = measuredDecision();
     try {
       expect(await (await sendDecision()).json()).toEqual({ ok: true, data: { data: decisionResultFixture } });
       expect(await (await sendDecision()).json()).toEqual({ ok: false, error: { code: "code_ai_budget_limit", status: 429 } });
       expect(run).toHaveBeenCalledTimes(1);
-      const [cost] =
-        await sql`SELECT ai_reference_cost::text AS cost,ai_reserved_cost::text AS reserved,ai_budget_call FROM code.runs WHERE id=${claims.runId}::uuid`;
-      expect(cost).toEqual({ cost: "0.000046000000", reserved: "0", ai_budget_call: null });
+      expect(await costs()).toEqual([{ cost: "0.000046000000" }]);
       await expectPolicyRefusal();
     } finally {
       run.mockRestore();
     }
   });
-  test("parallel AI calls cannot reserve the same attempt remainder across bridge hosts", async () => {
+  test("parallel bridge calls are authorized again before inference", async () => {
     await resetFixture({ entry: true, policyRows: ["ai"] });
     aiBudget = 0.000046;
+    const run = measuredDecision();
     const started = Promise.withResolvers<void>();
     const finish = Promise.withResolvers<void>();
-    const run = spyOn(decision, "runAiDecision").mockResolvedValue(decisionResultFixture);
     beforeIssue = async () => {
+      beforeIssue = undefined;
       started.resolve();
       await finish.promise;
     };
@@ -1361,29 +1369,24 @@ suiteFor(
     try {
       await Promise.race([
         started.promise,
-        first.then(async (response) => {
-          throw new Error(`Reservation was not reached: ${JSON.stringify(await response.clone().json())}`);
+        first.then(() => {
+          throw new Error("Missing issuance");
         }),
       ]);
-      const responses = await Promise.all([sendDecision(), sendDecision()]);
-      for (const response of responses)
-        expect(await response.json()).toEqual({ ok: false, error: { code: "code_ai_budget_reserved", status: 409 } });
-      expect(run).not.toHaveBeenCalled();
+      expect(await (await sendDecision()).json()).toMatchObject({ ok: true });
+      finish.resolve();
+      expect(await (await first).json()).toMatchObject({ ok: false, error: { code: "code_ai_budget_limit", status: 429 } });
+      expect(await costs()).toHaveLength(1);
     } finally {
       finish.resolve();
-      try {
-        expect(await (await first).json()).toEqual({ ok: true, data: { data: decisionResultFixture } });
-        expect(run).toHaveBeenCalledTimes(1);
-      } finally {
-        run.mockRestore();
-      }
+      await first;
+      run.mockRestore();
     }
-    expect(await (await sendDecision()).json()).toEqual({ ok: false, error: { code: "code_ai_budget_limit", status: 429 } });
   });
-  test("settlement releases unused reservation and sums later AI calls", async () => {
+  test("separate AI calls spend only their reported usage", async () => {
     await resetFixture({ entry: true, policyRows: ["ai"] });
     aiBudget = 0.000092;
-    const run = spyOn(decision, "runAiDecision").mockResolvedValue(decisionResultFixture);
+    const run = measuredDecision();
     try {
       for (let call = 0; call < 2; call++)
         expect(await (await sendDecision()).json()).toEqual({ ok: true, data: { data: decisionResultFixture } });
@@ -1393,37 +1396,25 @@ suiteFor(
       run.mockRestore();
     }
   });
-  test.each(["zero", "reserved"] as const)("Skill reads work with %s inference allowance", async (budgetState) => {
+  test.each(["zero", "exhausted"] as const)("Skill reads work with %s inference allowance", async (budgetState) => {
     await resetFixture({ entry: true, policyRows: ["ai"] });
     aiBudget = budgetState === "zero" ? 0 : 0.000046;
-    if (budgetState === "reserved")
-      expect(await sql.begin((db) => reserveCodeAiBudget(claims, 99, aiBudget, db, { code: 1, owner: 1, timeZone: "UTC" }))).toEqual({
-        ok: true,
-        reserved: "0.000046000000",
+    if (budgetState === "exhausted") await recordAttempt(() => codeRunBudget(claims, sql));
+    const before = await costs();
+    for (const operation of ["core.ai.skills.list", "core.ai.skill.read"]) {
+      const response = await send({
+        entry: { ...baseEntry, appId: "core", manifest: decisionCompiled.manifest },
+        operation,
+        input: {
+          call: { capability: operation, target: null, refs: {}, input: operation === "core.ai.skill.read" ? { id: "Sk1234" } : {} },
+          metadata: {},
+        },
       });
-    try {
-      const before = await sql`SELECT ai_reference_cost::text AS cost,ai_reserved_cost::text AS reserved,ai_budget_call
-        FROM code.runs WHERE id=${claims.runId}::uuid`;
-      for (const operation of ["core.ai.skills.list", "core.ai.skill.read"]) {
-        const response = await send({
-          entry: { ...baseEntry, appId: "core", manifest: decisionCompiled.manifest },
-          operation,
-          input: {
-            call: { capability: operation, target: null, refs: {}, input: operation === "core.ai.skill.read" ? { id: "Sk1234" } : {} },
-            metadata: {},
-          },
-        });
-        expect(await response.json()).toEqual({ ok: true, data: { data: { value: "done" } } });
-        expect(
-          await sql`SELECT ai_reference_cost::text AS cost,ai_reserved_cost::text AS reserved,ai_budget_call
-          FROM code.runs WHERE id=${claims.runId}::uuid`,
-        ).toEqual(before);
-        const [observation] =
-          await sql`SELECT state,refusal_kind FROM code.calls WHERE run_id=${claims.runId}::uuid ORDER BY ordinal DESC LIMIT 1`;
-        expect(observation).toEqual({ state: "succeeded", refusal_kind: null });
-      }
-    } finally {
-      if (budgetState === "reserved") await sql.begin((db) => settleCodeAiBudget(claims, 99, "0", db));
+      expect(await response.json()).toEqual({ ok: true, data: { data: { value: "done" } } });
+      expect(await costs()).toEqual(before);
+      const [observation] =
+        await sql`SELECT state,refusal_kind FROM code.calls WHERE run_id=${claims.runId}::uuid ORDER BY ordinal DESC LIMIT 1`;
+      expect(observation).toEqual({ state: "succeeded", refusal_kind: null });
     }
   });
   test("zero Code AI budget refuses generate before model dispatch and records a policy refusal", async () => {
@@ -1470,7 +1461,7 @@ suiteFor(
       run.mockRestore();
     }
   });
-  test("pre-model quota and settings refusals release or avoid the reservation", async () => {
+  test("pre-model quota and settings refusals do not create a charge", async () => {
     await resetFixture({ entry: true, policyRows: ["ai"] });
     aiBudget = 0.000046;
     const run = spyOn(decision, "runAiDecision").mockRejectedValueOnce(
@@ -1478,19 +1469,18 @@ suiteFor(
     );
     try {
       expect(await (await sendDecision()).json()).toMatchObject({ ok: false, error: { code: "quota_exhausted", status: 429 } });
-      const [budget] = await sql`SELECT ai_reference_cost::text AS cost,ai_reserved_cost::text AS reserved,ai_budget_call
-        FROM code.runs WHERE id=${claims.runId}::uuid`;
-      expect(budget).toEqual({ cost: "0", reserved: "0", ai_budget_call: null });
-      aiSettingsSpy.mockRejectedValueOnce(new Error("fixture unavailable"));
-      expect(await (await sendDecision()).json()).toEqual({ ok: false, error: { code: "code_bridge_unavailable", status: 503 } });
+      expect(await costs()).toHaveLength(0);
+      run.mockRejectedValueOnce(Object.assign(new Error("Settings unavailable"), { code: "decision_not_configured" }));
+      expect(await (await sendDecision()).json()).toMatchObject({ ok: false, error: { code: "decision_not_configured" } });
+      expect(await costs()).toHaveLength(0);
       run.mockResolvedValue(decisionResultFixture);
       expect(await (await sendDecision()).json()).toEqual({ ok: true, data: { data: decisionResultFixture } });
-      expect(run).toHaveBeenCalledTimes(2);
+      expect(run).toHaveBeenCalledTimes(3);
     } finally {
       run.mockRestore();
     }
   });
-  test("policy refusal at issuance releases the AI reservation", async () => {
+  test("policy refusal at issuance does not create an AI charge", async () => {
     await resetFixture({ entry: true, policyRows: ["ai"] });
     aiBudget = 0.000046;
     const run = spyOn(decision, "runAiDecision").mockResolvedValue(decisionResultFixture);
@@ -2069,8 +2059,7 @@ suiteFor(
       expect(await response.json()).toEqual({ ok: false, error: { code: "code_capability_undeclared", status: 403 } });
       expect(fetched).toBe(before);
       await expectPolicyRefusal();
-      const [run] = await sql`SELECT ai_reserved_cost::text AS reserved FROM code.runs WHERE id=${claims.runId}::uuid`;
-      expect(run?.reserved).toBe("0");
+      expect(await costs()).toHaveLength(0);
     },
   );
   test("personal Code also uses its active policy-free entry and current person rights", async () => {

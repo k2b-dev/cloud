@@ -2,8 +2,7 @@
 
 Pulse collects metrics, events, and states in bases. Use `cld pulse` to inspect
 bases and source health, configure sources and access, and ingest batches.
-Read one base with `cld pulse sql` or the `sql.run` capability. Save reusable
-SQL with `cld pulse queries`. Read [SQL and saved queries](sql.md) for parameters,
+Read one base with `cld pulse sql` or the `sql.run` capability. See [Read-only SQL](sql.md) for parameters,
 limits, cancellation, result formats, and exit codes. Read
 [Alert rules](alerts.md) for rule CRUD and source expectations.
 
@@ -138,7 +137,6 @@ response; `--jsonl` emits list items separately. Base and source objects carry
 
 ```text
 cld pulse sql --base <id-or-short-id> [--file <path> | - | <sql>] [--param name=value ...]
-cld pulse queries list|get|save|delete --base <id-or-short-id>
 cld pulse list
 cld pulse use <base>
 cld pulse current

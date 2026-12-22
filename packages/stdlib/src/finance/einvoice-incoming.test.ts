@@ -124,8 +124,14 @@ for (const profile of [
   "urn:cen.eu:en16931:2017#compliant#urn:xoev-de:kosit:standard:xrechnung_2.3",
 ]) {
   test(`explicit CII profile: ${profile}`, async () => {
-    const source = xml().replace("urn:cen.eu:en16931:2017", profile);
-    expect(unwrap(parse(source)).profile).toBe(profile);
+    const period = { startDate: "2026-08-03", endDate: "2026-08-03" };
+    const source = xml({ ...sample, lines: [{ ...sample.lines[0]!, period }, sample.lines[1]!] }).replace(
+      "urn:cen.eu:en16931:2017",
+      profile,
+    );
+    const parsed = unwrap(parse(source));
+    expect(parsed.profile).toBe(profile);
+    expect(parsed.invoice.lines.map((line) => line.period)).toEqual([period, undefined]);
     expect(einvoice.parseXml(source).ok).toBe(false);
     expect(await validateInvoiceXml(source, { format, mode: "incoming" })).toEqual({ ok: true, data: undefined });
     expect((await validateInvoiceXml(source, { format })).ok).toBe(false);

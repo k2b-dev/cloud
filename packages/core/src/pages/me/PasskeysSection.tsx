@@ -4,12 +4,13 @@ import { adminAuthorityErrorMessage } from "@k2b/cloud/shared";
 import { dates } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, confirm, Dialog, Empty, Field, Input, Notice, Row, Section, useLocale } from "@k2b/ui/v2";
+import { Button, confirm, Dialog, Empty, Field, Illustration, Input, Notice, Row, Section, useLocale } from "@k2b/ui/v2";
 import { browserSupportsWebAuthn, startRegistration } from "@simplewebauthn/browser";
 import { createEffect, createSignal, For, onMount, Show } from "solid-js";
 import { useAccountMessages } from "./AccountWorkspace";
 import { confirmIdentity, SignInNeededError, takeReturnIntent, throwIfSignInNeeded } from "./confirm-identity";
-import { ACCOUNT_KINDS, transportWords } from "./kinds";
+import { transportWords } from "./kinds";
+import { useSecurityMessages } from "./security-messages";
 
 const ADD_INTENT = { key: "add", value: "passkey" };
 
@@ -24,11 +25,13 @@ const safeErrorCode = async (res: { status: number; json: () => Promise<unknown>
  * Security › Passkeys: the person's passkeys, adding one (named first, then the browser's registration) and deleting
  * one after a question. Adding needs a recent sign-in; after it the dialog opens again with the name entered.
  */
-export default function PasskeysSection(props: {
+export const usePasskeys = (props: {
   initialPasskeys: WebAuthnPasskey[];
   /** The time of the server's answer, so relative times read the same on the server and in the first paint. */
   now: string;
-}) {
+  timeZone: string;
+}) => {
+  const words = useSecurityMessages();
   const t = useAccountMessages();
   const locale = useLocale();
   const [passkeys, setPasskeys] = createSignal<WebAuthnPasskey[]>(props.initialPasskeys);
@@ -173,83 +176,91 @@ export default function PasskeysSection(props: {
 
   const line = (passkey: WebAuthnPasskey) =>
     [
-      t().created({ date: dates.formatDate(passkey.createdAt, { locale: locale() }) }),
-      passkey.lastUsedAt ? t().used({ date: dates.formatDateTimeRelative(passkey.lastUsedAt, { locale: locale(), base }) }) : t().neverUsed,
+      t().created({ date: dates.formatDate(passkey.createdAt, { locale: locale(), timeZone: props.timeZone }) }),
+      passkey.lastUsedAt
+        ? t().used({ date: dates.formatDateTimeRelative(passkey.lastUsedAt, { locale: locale(), timeZone: props.timeZone, base }) })
+        : t().neverUsed,
       // how the key reaches the browser, in words (the raw WebAuthn names mean nothing to people)
       ...(transportWords(passkey.transports, t()).length > 0 ? [transportWords(passkey.transports, t()).join(", ")] : []),
     ].join(" · ");
 
-  return (
-    <>
-      <Section
-        icon="fingerprint"
-        title={t().passkeys}
-        count={passkeys().length}
-        actions={[{ label: t().addPasskey, icon: "plus", disabled: busy(), onClick: () => openCreate() }]}
-      >
-        <Show when={deleteError()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
+  const section = () => (
+    <Section title={t().passkeys} summary={words().passkeyIntro}>
+      <Show when={deleteError()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
 
-        <Show
-          when={passkeys().length > 0}
-          fallback={
-            <Empty icon="fingerprint" text={t().noPasskeys} action={{ label: t().addPasskey, icon: "plus", onClick: () => openCreate() }} />
-          }
-        >
-          <For each={passkeys()}>
-            {(passkey) => (
-              <Row
-                mark={ACCOUNT_KINDS.passkey}
-                lines={[passkey.name, line(passkey)]}
-                meta={passkey.backedUp ? t().synced : undefined}
-                end={
-                  <Button
-                    variant="ghost"
-                    icon="trash"
-                    label={t().deleteNamedPasskey({ name: passkey.name })}
-                    disabled={deleting()}
-                    mutation={removeMutation}
-                    failed={false}
-                    action={() => void remove(passkey)}
-                  />
-                }
-              />
-            )}
-          </For>
-        </Show>
-      </Section>
-      <Dialog
-        title={t().addPasskey}
-        open={open()}
-        onOpenChange={(next) => !busy() && setOpen(next)}
-        foot={
-          <>
-            <Button disabled={busy()} onClick={() => setOpen(false)}>
-              {t().cancel}
-            </Button>
-            <Button variant="primary" icon="fingerprint" mutation={registration} failed={false} action={() => void create()}>
-              {t().addPasskey}
-            </Button>
-          </>
+      <Show
+        when={passkeys().length > 0}
+        fallback={
+          <Empty
+            illustration={<Illustration name="welcome" />}
+            text={t().noPasskeys}
+            inlineAction={{ label: t().noPasskeysAction, busy: busy(), onClick: () => openCreate() }}
+          />
         }
       >
-        <Field
-          name="name"
-          label={t().name}
-          hint={t().passkeyNameDescription}
-          error={tried() && !name().trim() ? t().passkeyNameRequired : undefined}
-          required
-        >
-          <Input
-            value={name()}
-            onInput={setName}
-            placeholder={t().passkeyNamePlaceholder}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !isComposingKey(event)) void create();
-            }}
-          />
-        </Field>
-        <Show when={error()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
-      </Dialog>
-    </>
+        <For each={passkeys()}>
+          {(passkey) => (
+            <Row
+              icon="fingerprint"
+              lines={[passkey.name, line(passkey)]}
+              meta={passkey.backedUp ? t().synced : undefined}
+              end={
+                <Button
+                  variant="ghost"
+                  icon="trash"
+                  label={t().deleteNamedPasskey({ name: passkey.name })}
+                  disabled={deleting()}
+                  mutation={removeMutation}
+                  failed={false}
+                  action={() => void remove(passkey)}
+                />
+              }
+            />
+          )}
+        </For>
+      </Show>
+      <Show when={passkeys().length === 1}>
+        <Notice tone="note" icon="key">
+          {words().secondPasskey}
+        </Notice>
+      </Show>
+    </Section>
   );
-}
+
+  const dialog = () => (
+    <Dialog
+      title={t().addPasskey}
+      open={open()}
+      onOpenChange={(next) => !busy() && setOpen(next)}
+      foot={
+        <>
+          <Button disabled={busy()} onClick={() => setOpen(false)}>
+            {t().cancel}
+          </Button>
+          <Button variant="primary" icon="fingerprint" mutation={registration} failed={false} action={() => void create()}>
+            {t().addPasskey}
+          </Button>
+        </>
+      }
+    >
+      <Field
+        name="name"
+        label={t().name}
+        hint={t().passkeyNameDescription}
+        error={tried() && !name().trim() ? t().passkeyNameRequired : undefined}
+        required
+      >
+        <Input
+          value={name()}
+          onInput={setName}
+          placeholder={t().passkeyNamePlaceholder}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !isComposingKey(event)) void create();
+          }}
+        />
+      </Field>
+      <Show when={error()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
+    </Dialog>
+  );
+  return { section, dialog, add: () => openCreate() };
+};

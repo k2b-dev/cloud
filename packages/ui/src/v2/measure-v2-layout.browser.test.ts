@@ -51,6 +51,26 @@ const open = async (body: string, { width = 1440, scale = 1, dark = false } = {}
 const columns = (main: string, side = '<div class="row">Inbox</div><div class="row">Sent</div>') =>
   `<div class="ws"><nav class="col" data-k2-column>${side}</nav><main class="col" data-k2-column>${main}</main><span class="grip" data-k2-grip data-probe="grip"></span></div>`;
 
+test(
+  "a shared Seam keeps its measurable line inside a Canvas",
+  async () => {
+    const page = await open(
+      '<div data-k2-canvas style="display:flex;height:240px;padding-left:240px">' +
+        '<div data-k2-part="Seam" class="k2-seam-host"><div class="k2-seam"><span class="k2-grip" data-k2-grip></span></div></div></div>',
+    );
+    try {
+      const measured = await measureV2Layout(page);
+      expect(measured.grips).toHaveLength(1);
+      expect(measured.grip).toEqual([]);
+      await page.locator(".k2-seam").evaluate((line) => line.setAttribute("style", "background:transparent"));
+      expect((await measureV2Layout(page)).grip.join()).toContain("no vertical line");
+    } finally {
+      await page.close();
+    }
+  },
+  TEST_TIMEOUT,
+);
+
 const clean = columns(
   [
     '<div class="row"><span class="k2-t-body k2-strong">Lackfabrik Nordhaus</span></div>',
@@ -454,17 +474,17 @@ describe("measureV2Layout", () => {
   );
 
   test(
-    "settings type belongs to the resource, page and group headings only",
+    "settings type belongs to the section and group headings only",
     async () => {
       const page = await open(
         columns(
-          '<div class="k2-dialog"><div data-slot="head"><div class="k2-bar-start" data-sign><div class="k2-dialog-name"><h2 class="k2-dialog-title">Mailbox</h2><p class="k2-dialog-meta">Support</p></div></div></div>' +
-            '<div class="k2-dialog-body"><div class="k2-settings-body"><div class="k2-settings-panel"><h3 class="k2-settings-title">Access</h3>' +
-            '<div class="k2-sh"><h4>People</h4></div><b style="font:600 19px/25px sans-serif">Body</b></div></div></div></div>',
+          '<div class="k2-settings-layout"><div class="k2-settings-head"><h3>Access</h3></div>' +
+            '<section class="k2-settings-panel"><div class="k2-sh"><h4>People</h4></div>' +
+            '<b style="font:500 12px/17px sans-serif">Body</b></section></div>',
         ),
       );
       try {
-        expect((await measureV2Layout(page)).type).toEqual(["text outside the type roles: 19px/25px 600 in b"]);
+        expect((await measureV2Layout(page)).type).toEqual(["text outside the type roles: 12px/17px 500 in b"]);
       } finally {
         await page.close();
       }

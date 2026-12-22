@@ -190,7 +190,6 @@ function ProjectSettings(props: { project: AiProject; close: () => void }) {
       settings={form}
       title={text("Project settings")}
       meta={draft.stored().name}
-      icon="folder"
       onClose={props.close}
       tabs={[
         {

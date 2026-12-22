@@ -508,6 +508,34 @@ test("close drag shows its hint and keeps the committed width", async () => {
   }
 });
 
+test("Escape rolls back an active resize before a separate press can close the panel", async () => {
+  const { context, page } = await fixture(1440, "0:fixture:24");
+  try {
+    await open(page);
+    const handle = page.locator(separator);
+    await handle.focus();
+    await settled(page);
+    const point = await startDrag(page);
+    await page.mouse.move(point.x + 160, point.y);
+    await page.locator(".cloud-panel__closing").waitFor();
+    await page.keyboard.down("Escape");
+    await page.keyboard.down("Escape");
+    await page.keyboard.up("Escape");
+    await page.mouse.up();
+    await settled(page);
+    expect(await page.locator(slot).getAttribute("data-resizing")).toBeNull();
+    expect(await handle.getAttribute("aria-valuenow")).toBe("24");
+    expect((await page.locator(slot).boundingBox())?.width).toBe(384);
+    expect(await panelCookie(page)).toBe("1:fixture:24");
+    await handle.focus();
+    await page.keyboard.press("Escape");
+    await closed(page);
+    expect(await panelCookie(page)).toBe("0:fixture:24");
+  } finally {
+    await context.close();
+  }
+});
+
 // 4: A hit test proves the iframe cannot consume the resize pointer.
 test("resize shield receives hits above the iframe", async () => {
   const { context, page } = await fixture();

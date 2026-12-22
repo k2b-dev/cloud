@@ -1,7 +1,15 @@
 import type { MenuChoiceItem, MenuEntry, OnNavigate } from "@k2b/ui/v2";
 import type { chatMessages } from "../../messages";
-import { viewIcon } from "../ChatThreads";
-import { activeThreads, archivedThreads, systemThreadRows, type ThreadList, type ThreadView, viewName, viewUnread } from "../threads";
+import {
+  activeThreads,
+  archivedThreads,
+  systemThreadRows,
+  type ThreadList,
+  type ThreadView,
+  viewIcon,
+  viewName,
+  viewUnread,
+} from "../threads";
 import { iconName } from "./ChatListV2";
 
 type Messages = ReturnType<typeof chatMessages.resolve>["t"];

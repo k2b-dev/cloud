@@ -1,3 +1,4 @@
+import { documentNavigate, replaceUrl } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui/v2";
 import { onMount, Show } from "solid-js";
 import { VisitGap, VisitQuiet, VisitTask } from "../visitor.port";
@@ -30,7 +31,7 @@ export default function PairScreen(props: PairScreenProps) {
     if (!url.searchParams.has("pairDevice")) return;
     url.searchParams.delete("pairDevice");
     url.searchParams.delete("reauthenticate");
-    window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    replaceUrl(url.pathname + url.search + url.hash);
   });
   return (
     <Show
@@ -55,7 +56,7 @@ export default function PairScreen(props: PairScreenProps) {
           install={pairing().install}
           returnTo={`/me/security/pair?${new URLSearchParams({ userId: props.userId })}`}
           leaveTo={props.returnTo}
-          onClose={() => window.location.assign(props.returnTo)}
+          onClose={() => documentNavigate(props.returnTo)}
         />
       )}
     </Show>

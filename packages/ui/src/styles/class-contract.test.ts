@@ -8,8 +8,8 @@
  *    utilities. A Cloud utility left in component markup (`flex`, `gap-2`,
  *    `text-zinc-600`, …) therefore styles nothing for a standalone consumer.
  *    This is exactly how the whole `src/content` group shipped structurally unstyled.
- * 2. The package may only own `k2b-`-prefixed class names inside the `.k2b-ui`
- *    scope. An unprefixed name (`.input`, `.paper`, `.segmented-control`, …)
+ * 2. In `.k2b-ui` the package owns `k2b-` names and the two shared parts of
+ *    Placeholder. An unprefixed name (`.input`, `.paper`, `.segmented-control`, …)
  *    silently restyles a consumer's own markup.
  *
  * The check is static on purpose: it covers every component, including ones no
@@ -234,18 +234,23 @@ const classesIn = (name: string) =>
   new Set(Array.from(readFileSync(resolve(packageRoot, "dist", name), "utf8").matchAll(/\.([\w-]+)/g), (match) => match[1]!));
 const styledV2Classes = classesIn("v2.css");
 const styledElementClasses = classesIn("elements.css");
+// Placeholder shares its illustration and inline action with v2. Both entry points must style every part.
+const sharedSources = new Set(
+  ["illustration.tsx", "state-drawings.ts", "state-action.tsx"].map((file) => resolve(packageRoot, "src/internal", file)),
+);
+const sharedParts = new Set([...sharedSources].flatMap((file) => literalClassTokens(readFileSync(file, "utf8"))));
 const classesFor = (file: string) => {
   const path = relative(packageRoot, file);
   if (path.startsWith("src/elements/")) return styledElementClasses;
   if (path.startsWith("src/v2/")) return styledV2Classes;
   return styledClasses;
 };
-const hasRule = (token: string, file: string) => classesFor(file).has(token);
+const hasRule = (token: string, file: string) => classesFor(file).has(token) && (!sharedSources.has(file) || styledV2Classes.has(token));
 const ownsClass = (token: string, file: string) => {
   const classes = classesFor(file);
   // The fields and chart host legacy controls in their own scoped root.
   if (classes === styledElementClasses && token === "k2b-ui") return true;
-  return token.startsWith(classes === styledClasses ? "k2b-" : "k2-");
+  return token.startsWith(classes === styledClasses && !sharedSources.has(file) ? "k2b-" : "k2-");
 };
 
 describe("@k2b/ui package class contract", () => {
@@ -290,7 +295,10 @@ describe("@k2b/ui package class contract", () => {
             );
             if (!unprefixed.length) continue;
             if (classes.some((name) => name.startsWith("k2b-") && name !== "k2b-ui")) continue;
-            for (const name of unprefixed) if (!isForeignContract(name)) owned.add(`${file}: .${name}`);
+            for (const name of unprefixed) {
+              if (part.startsWith(".k2b-ui .k2b-placeholder ") && sharedParts.has(name)) continue;
+              if (!isForeignContract(name)) owned.add(`${file}: .${name}`);
+            }
           }
         }
       }

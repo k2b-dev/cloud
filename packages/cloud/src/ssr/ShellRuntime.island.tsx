@@ -1,4 +1,4 @@
-import { documentNavigate, installPageSwap } from "@k2b/ssr/nav";
+import { installPageSwap, swapPage } from "@k2b/ssr/nav";
 import {
   followPageTrail,
   installAppWorkspaceController,
@@ -95,22 +95,22 @@ const searchItems = () => {
   );
 };
 
-// The swap owns pending, including superseded requests. Only a bar that became visible needs a finish.
+// The shell owns swaps, the document owns in-place island navigations. One bar covers either.
 function installNavigationProgress(canvas: Element) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let frame = 0;
   let pending = false;
   const sync = () => {
-    const next = canvas.hasAttribute("data-nav-pending");
+    const next = canvas.hasAttribute("data-nav-pending") || document.documentElement.hasAttribute("data-nav-pending");
     if (next === pending) return;
     pending = next;
     clearTimeout(timer);
     cancelAnimationFrame(frame);
     if (pending) {
-      if (!canvas.hasAttribute("data-nav-progress")) {
-        timer = setTimeout(() => canvas.setAttribute("data-nav-progress", ""), 200);
-      }
+      canvas.setAttribute("data-nav-progress", "");
+      timer = setTimeout(() => canvas.setAttribute("data-nav-wait", ""), 200);
     } else if (canvas.hasAttribute("data-nav-progress")) {
+      canvas.removeAttribute("data-nav-wait");
       // Give the full bar a paint even on throttled displays before fading it out.
       timer = setTimeout(() => {
         frame = requestAnimationFrame(() => {
@@ -121,19 +121,21 @@ function installNavigationProgress(canvas: Element) {
   };
   const observer = new MutationObserver(sync);
   observer.observe(canvas, { attributeFilter: ["data-nav-pending"] });
+  observer.observe(document.documentElement, { attributeFilter: ["data-nav-pending"] });
   sync();
   return () => {
     observer.disconnect();
     clearTimeout(timer);
     cancelAnimationFrame(frame);
     canvas.removeAttribute("data-nav-progress");
+    canvas.removeAttribute("data-nav-wait");
   };
 }
 
 export default function ShellRuntime(props: ShellRuntimeProps) {
-  const canvas = !isServer && document.querySelector(".cloud-app-canvas[data-nav-shell]");
-  if (canvas) {
-    onCleanup(installNavigationProgress(canvas));
+  const canvas = !isServer && document.querySelector(".cloud-app-canvas");
+  if (canvas) onCleanup(installNavigationProgress(canvas));
+  if (canvas && canvas.hasAttribute("data-nav-shell")) {
     // A page the gateway would not answer within its idle timeout loads as a document rather than staying pending.
     // A pressed link starts its request early; the session generation cookie keeps every page of an earlier session out.
     onCleanup(
@@ -212,7 +214,7 @@ export default function ShellRuntime(props: ShellRuntimeProps) {
           description: messages.commandTimerDescription({ value: privacyTimerPhrase(messages, timer()) }),
           icon: "ti ti-clock",
           keywords: messages.keywords.split(" "),
-          action: () => documentNavigate(PRIVACY_SETTINGS_HREF),
+          action: () => void swapPage(PRIVACY_SETTINGS_HREF),
         }),
       );
     });

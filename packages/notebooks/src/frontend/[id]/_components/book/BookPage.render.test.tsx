@@ -128,15 +128,15 @@ describe("Book on v2", () => {
       [render(), false],
       [html, true],
     ] as const) {
-      const [head] = await selectHtml(page, '[data-slot="head"]');
+      const [head] = await selectHtml(page, ".nb-book-actions");
       expect(head?.text).not.toContain("Company handbook");
       expect(head?.text).toContain("last changed by Lena Hartwig · ");
-      if (writer) expect((await selectHtml(page, '[data-slot="head"] [data-nb-book-changed]'))[0]?.text).toContain("Lena Hartwig");
-      const faces = await selectHtml(page, '[data-slot="head"] [data-k2-part="Avatar"]');
+      if (writer) expect((await selectHtml(page, ".nb-book-actions [data-nb-book-changed]"))[0]?.text).toContain("Lena Hartwig");
+      const faces = await selectHtml(page, '.nb-book-actions [data-k2-part="Avatar"]');
       expect(faces).toHaveLength(1);
       if (writer) expect(faces[0]?.attributes["aria-label"]).toBe("Lena Hartwig");
       // the view menu stands in the server's frame, so nothing moves into the head when the browser takes over
-      expect((await selectHtml(page, '[data-slot="head"] button[data-slot="menu-trigger"]')).map((button) => button.text.trim())).toContain(
+      expect((await selectHtml(page, '.nb-book-actions button[data-slot="menu-trigger"]')).map((button) => button.text.trim())).toContain(
         "View",
       );
     }
@@ -144,7 +144,7 @@ describe("Book on v2", () => {
     expect((await selectHtml(html, '[data-k2-part="Pane"]'))[0]?.attributes["aria-label"]).toBe("Company handbook");
   });
   test("a reader's head never starts empty: the last change also without a known person, the notebook without a note", async () => {
-    const start = async (html: string) => (await selectHtml(html, '[data-slot="head"] .k2-bar-start'))[0]?.text.trim();
+    const start = async (html: string) => (await selectHtml(html, ".nb-book-actions [data-nb-book-byline]"))[0]?.text.trim();
     expect(await start(render(false, false, "en", undefined, false, undefined, false, null))).toBe("last changed 4 minutes ago");
     expect(await start(render(false, false, "de", undefined, false, undefined, false, null))).toBe("zuletzt vor 4 Minuten");
     expect(await start(render(false, false, "en", null))).toBe("Company handbook");
@@ -164,18 +164,15 @@ describe("Book on v2", () => {
     expect(html).toMatch(/role="treeitem"[^>]*aria-expanded="true"[^>]*data-k2b-nav-tree-id="note01"/);
     expect(html).toContain('<a href="/app/notebooks/book01/notes/note02?mode=book"');
   });
-  test("authors get the views Edit and Book in the head, Edit only on unlocked notes", async () => {
+  test("authors can switch to Edit from the cover only on unlocked notes", async () => {
     const views = async (html: string) =>
-      (await selectHtml(html, '[data-k2-part="Tabs"] a')).map((tab) => [
-        tab.text.trim(),
+      (await selectHtml(html, "[data-nb-book-view] a")).map((tab) => [
+        tab.attributes.title,
         tab.attributes.href,
         tab.attributes["aria-current"],
       ]);
-    expect(await views(render(true))).toEqual([
-      ["Edit", "/app/notebooks/book01/notes/note02?mode=write", undefined],
-      ["Book", "/app/notebooks/book01/notes/note02?mode=book", "page"],
-    ]);
-    expect((await views(render(true, true))).map(([label]) => label)).toEqual(["Open workspace", "Book"]);
+    expect(await views(render(true))).toEqual([["Edit", "/app/notebooks/book01/notes/note02?mode=write", undefined]]);
+    expect((await views(render(true, true))).map(([label]) => label)).toEqual(["Open workspace"]);
     // readers stay in Book: no views; the note's title is the article's first heading
     expect(await views(render())).toEqual([]);
     expect(render()).not.toMatch(/mode=write|mode=readonly/);

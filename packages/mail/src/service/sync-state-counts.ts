@@ -4,7 +4,7 @@ export const mailboxSyncStateCountsQuery = `
   FROM mail.remote_resources resource
   CROSS JOIN LATERAL (
     SELECT run.state, COUNT(*)::int AS count
-    FROM mail.sync_runs run
+    FROM mail.sync_activity run
     WHERE run.remote_resource_id = resource.id AND run.state = 'running'
     GROUP BY run.state
     UNION ALL

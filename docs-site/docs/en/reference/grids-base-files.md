@@ -3,16 +3,18 @@ title: Grids v2 base files
 navTitle: Grids base files
 section: Reference
 order: 546
-description: Store record attachments inside a Grids v2 base and retain their bytes through finalisation, backup and import.
+description: Store private attachments in S3 and keep references intact through finalisation, backup and import.
 tags: [grids, sqlite, files]
-updated: 2026-12-06
+updated: 2026-12-20
 ---
 
 # Grids v2 base files
 
-A Grids v2 base owns its record attachments. The SQLite database stores both
-metadata and BLOB chunks, so its storage quota, snapshots and backups include
-the file bytes. There is no separate external file object to back up.
+Grids keeps record attachments in the application's private area of the
+default Cloud object store. The installed RSQL database holds metadata
+and an immutable object UUID for each content hash. Backup copies within
+the same base share these objects. Each portable SQLite export embeds
+the bytes so it can move between installations.
 
 A file field refers to `file:<sha256>:<name>`. The hash uses 64 lowercase
 hexadecimal characters. Identical bytes are stored once per base, while
@@ -25,41 +27,37 @@ Metadata keeps the media type, byte size, chunk count, creation time and request
 
 ## Write through the engine
 
-After the owning service checks Write on the base, it computes SHA-256 from
-the upload bytes and calls these methods on its open `GridsBase`:
+The service checks Write on the base, enforces the upload limit and
+computes SHA-256 from the bytes. A new upload follows three steps.
 
-- `stageFileChunk(actor, { sha256, n, bytes, maxBytes })` writes one unpublished
-  block and refreshes its activity time and actor in the same transaction. The
-  service supplies its resolved file-size setting as `maxBytes`; the position
-  and block must fit that budget. Identical retries also renew activity, keeping
-  the publication marker. Different bytes at the same position return `file_conflict`
-  and roll back the activity update.
-- `readFileUpload(sha256)` reads `{ uploadId, startedAt, startedBy }`, or `null`.
-  `startedAt` and `startedBy` describe the latest successful staging activity.
-  Read this marker before verifying the stored blocks.
-- `publishFile(actor, { sha256, type, size, chunks, uploadId })` publishes its
-  metadata only after every block is present, the lengths match and the upload
-  marker still matches the one read before verification. A changed marker
-  returns `file_changed`; restart stored-block verification before retrying.
-- `claimFile(actor, sha256)` refreshes an existing file's claim time in one
-  transaction and returns whether it exists. The service checks reuse access
-  before calling it for a deduplicated upload.
-- `readFile(sha256)` reads published metadata; `readFileChunk(sha256, n)`
-  reads one published block as bytes. Both return `null` when absent.
-- `readStagedFileChunk(sha256, n)` reads one stored block for the authorized
-  upload service to verify before publication. It is not a public download path.
-- `discardFileChunks(actor, { sha256, limit? })` removes only unpublished
-  blocks of that upload, returning the removed count. Batches default to 100
-  and permit at most 1,000 blocks, matching the engine page limits. Repeat
-  after a full batch; zero means no unpublished blocks remained in that turn.
-- `sweepStagedFiles(actor, { olderThan, maxBytes, limit? })` removes a batch of expired,
-  unpublished upload hashes and their blocks, returning the removed hash count.
+1. `stageFile(actor, { sha256, bytes, maxBytes, signal? })` writes to
+   a fresh private object. It reads the object back and verifies the size
+   and digest before recording its UUID in `grids_file_objects`.
+2. `readFileUpload(sha256)` returns the current proof of staging with
+   its time and actor. A later upload of the same content can replace
+   the proof before publication.
+3. `publishFile(actor, { sha256, type, size, chunks, uploadId })`
+   validates the matching proof inside the write transaction.
+   A stale proof returns `file_changed`. The service retries up to
+   three attempts and then asks the caller to retry.
+
+For an existing hash, the service verifies the object and calls
+`claimFile(actor, sha256)` to renew the save window. A draft can set
+only an attachment claimed by its own actor for this base, table and
+field. The record write redeems the claim. Keeping the same reference
+on an existing record needs no new claim.
+
+## Cleanup
+
+- `discardFileChunks` invalidates an unpublished upload.
+- `sweepStagedFiles(actor, { olderThan, maxBytes, limit? })` removes
+  expired staging references in batches and returns the count.
 - `collectUnusedFiles(actor, { olderThan, maxBytes, after?, limit? })` examines one page of published
   hashes and removes only unlocked files with no active record, trash record or retained audit
   reference whose creation and latest claim both precede the cutoff.
   It returns `{ after, removed }`; continue with `after` until null.
   Both maintenance methods default to 100 hashes and allow at most 1,000.
-  Their selected files' actual block bytes must also fit `maxBytes`. A single
+  Their selected files' declared file sizes must also fit `maxBytes`. A single
   next file exceeding the budget throws `FileMaintenanceBudgetError` with code
   `file_budget`, `requiredBytes` and `details.bytes`, without deleting it. Both
   byte fields name the required maintenance budget. A maintenance service
@@ -83,39 +81,25 @@ These methods establish the engine transaction context and enforce schema
 and restore fences. File services must not create their own tables or bypass
 this context with direct storage writes.
 
-The engine exports `FILE_CHUNK` from `engine/files.ts`: 393,216 bytes.
-It also exports `FILE_STAGING_IDLE_MS`, the 48-hour inactivity window for
-unfinished uploads. The Grids scheduler derives its cutoff from this constant;
-upload services must use the same constant when enforcing a staging lifetime.
-Hex encoding fits one chunk inside the 1 MiB RSQL request and 4 MiB response
-limits. All blocks except the last are full. An empty file has one empty
-block. A partial upload can leave blocks without a published header; those
-blocks count toward the base quota but are not a readable file. Cleanup
-protects published files in the same transaction. The upload service coordinates
-cancellation and cleanup for its hash. The service chooses `olderThan` from its
-upload lifetime and excludes active uploads; the engine does not choose a timeout.
-Published headers leave the staged-upload age index. Collection uses keyset pages,
-an indexed audit-reference catalog and per-field record indexes. Trash
-snapshots have their own indexed reference catalog, independent of audit images;
-restore and purge remove only that snapshot's derived references. Import and
-preview upgrades rebuild these references from the retained snapshots. References
-in retained audit images keep their files, including after fields or tables disappear;
-these contents belong to audit-image retention, not unused-file collection.
-Publication and deduplicated claims reserve a service-defined interval before
-the first record save. Choose `olderThan` to preserve this interval; a claim is
-not a permanent record reference. Discard and sweep invalidate the active upload
-marker. After a partial discard, remaining blocks retain a cleanup-only catalog
-entry; the next staging call creates a fresh upload nonce.
+## Download
 
-The upload service owns the file-size setting, filename cleanup and media
-type normalization. A read service checks Read through the base, record and
-file field before streaming blocks. Knowing a hash grants no access.
-Before `publishFile`, the upload service reads the upload marker, then hashes the stored blocks via
-`readStagedFileChunk`, rather than rely only on the incoming stream. This takes
-N block reads, bounded by `grids.max_file_size_mb`; missing blocks or a different
-hash refuse publication. Pass that same marker's `uploadId` to publication.
-A newly assigned record hash must have been uploaded
-by that caller in the current session or already be readable to that caller.
+The service checks the caller's access to the record and resolves the
+file field. The name and the digest alone grant no access. Each download
+reads one private object and rechecks Read before each 393,216-byte
+block. The stream withholds the final block until both size and SHA-256
+match. Cancellation interrupts the object read.
+
+## Storage layout
+
+Layout 4 uses one private UUID per staged or published object, scoped
+to a base. No live `grids_file_chunks` table exists after conversion.
+The object ID stays internal. Portable SQLite files use layout 3 with
+bounded blocks, including one empty block for a zero-byte file. Grids
+reserves `stageFileChunk` for that embedded layout.
+
+The inactivity cutoff is 48 hours (`FILE_STAGING_IDLE_MS`). See
+[attachment storage](/en/docs/operations/grids-base-files) for
+migration, backup and cleanup.
 
 ## Upload through a capability
 
@@ -175,20 +159,21 @@ enforce the same rule.
 A managed reference to a missing or unpublished file refuses any record write
 with `file_missing` and the field identifier, including drafts and SQL writes. Invalid names return `file_name`. A refusal changes neither the
 record nor its next number. Locked metadata cannot be deleted or unlocked,
-and its chunks cannot be replaced, changed or deleted. Multiple finalised
+and every retained copy protects the corresponding object. Multiple finalised
 records can share the same bytes. Removing a field or table does not release
 an existing file lock.
 
 ## Snapshot and import
 
-Snapshots and backups include metadata, chunks and locks. An import copies
+A schema backup includes metadata, UUIDs, and locks. An export builds
+a private SQLite snapshot with verified bytes. An import copies
 published files one bounded block at a time, verifies their SHA-256 and
 structure, and reconstructs any lock omitted from a finalised record's file.
 It rejects missing or altered file content and discards unpublished orphan
 blocks. The import output budget includes file bytes and rebuilt indexes.
 The audit-reference catalog is derived from imported audit images, not trusted
-from an imported index. It is append-only; a future authorized audit-image
-destruction path must update it through a dedicated engine operation. Catalog
+from an imported index. An authorized audit-image
+destruction path must update this append-only catalog through the engine. Catalog
 and collection recognize the hash prefix even if an older reference name no
 longer passes current validation. Upload markers and unpublished blocks are not imported.
 

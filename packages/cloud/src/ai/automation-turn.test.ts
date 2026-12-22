@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
-import { memoryStore, type Provider, type ProviderRequest, type StoreEntry } from "@k2b/nessi";
+import type { Provider, ProviderRequest } from "@k2b/nessi";
 import { AUTOMATION_TURN_BUDGET, createCodeAuthoringTurnBudget, isAutomaticAiChatTurn } from "./code-authoring-turn";
 import { retryTransientProviderErrors } from "./provider-retry";
 import { AiTurnInferenceLimit } from "./turn-failure";
@@ -46,12 +46,8 @@ test("worker recovery restores the turn-wide allowance; compaction and tool acti
   expect(calls).toBe(1);
   expect(guard.automationStopped()).toEqual({ reason: "model_calls" });
   // A compaction stop must never become a stored summary.
-  let summaries = 0;
-  await guard.compact(() => {
-    summaries++;
-    return null;
-  })({ entries: [], store: memoryStore(), provider: base, usage: { input: 0, output: 0, total: 0 }, force: false });
-  expect(summaries).toBe(0);
+  expect(await Array.fromAsync(guard.wrap(base, "compaction").stream({ messages: [] }))).toEqual([]);
+  expect(calls).toBe(1);
 });
 
 test("input admission covers instructions and schemas; higher reported input exhausts the same allowance", async () => {
@@ -155,40 +151,14 @@ test("tool inference exhausting the durable allowance still emits the visible lo
   }
 });
 
-const history = (tokens: number): StoreEntry[] => [
-  { seq: 1, kind: "message", message: { role: "user", content: [{ type: "text", text: "x".repeat(tokens * 4) }] } },
-];
-const compactionRequest = async (guard: ReturnType<typeof createCodeAuthoringTurnBudget>, tokens: number) => {
-  let fillRatio: number | undefined;
-  await guard.compact((context) => {
-    fillRatio = context.fillRatio;
-    return null;
-  })({
-    entries: history(tokens),
-    store: memoryStore(),
-    provider: fixture(() => {}),
-    usage: { input: 0, output: 0, total: 0 },
-    force: false,
-    fillRatio: 0.1,
-  });
-  return fillRatio;
-};
-
-test("automatic turns compact a history above 32k; a briefing in a fresh chat is not affected", async () => {
-  expect(AUTOMATION_TURN_BUDGET.compactAboveTokens).toBe(32_000);
-  // The largest measured briefing call read 28k tokens including instructions and tool schemas.
-  expect(await compactionRequest(budget(), 20_000)).toBe(0.1);
-  // A chat of number posts above the threshold is compacted before the post reads it.
-  expect(await compactionRequest(budget(), 40_000)).toBe(1);
-});
-
-test("turns a person starts keep the model's own compaction threshold", async () => {
+test("context thresholds reserve output and account for the turn's own allowance", () => {
+  expect(budget().compactionThreshold(128_000)).toBe(32_000 / 128_000);
   const person = createCodeAuthoringTurnBudget({ priorCalls: { calls: 0, inputTokens: 0 }, finishedToolCalls: [], selected: false });
-  expect(await compactionRequest(person, 40_000)).toBe(0.1);
-  // Code authoring a person started keeps its own larger early-compaction margin.
+  expect(person.compactionThreshold(128_000)).toBe(0.85);
+  expect(person.compactionThreshold(128_000, 32_000)).toBe(0.75);
+  expect(person.compactionThreshold(undefined)).toBe(0.85);
   const authoring = createCodeAuthoringTurnBudget({ priorCalls: { calls: 0, inputTokens: 0 }, finishedToolCalls: [], selected: true });
-  expect(await compactionRequest(authoring, 40_000)).toBe(0.1);
-  expect(await compactionRequest(authoring, 70_000)).toBe(1);
+  expect(authoring.compactionThreshold(128_000)).toBe(64_000 / 128_000);
 });
 
 test("only explicit automatic triggers use the automatic allocation; reviews keep authoring", () => {
@@ -214,8 +184,7 @@ test("a review revision keeps the authoring allocation and compaction threshold"
   for (let i = 0; i < AUTOMATION_TURN_BUDGET.modelCalls + 1; i++) await consume(guard.wrap(fixture(() => calls++)));
   expect(calls).toBe(AUTOMATION_TURN_BUDGET.modelCalls + 1);
   expect(guard.stopped()).toBeNull();
-  expect(await compactionRequest(guard, 40_000)).toBe(0.1);
-  expect(await compactionRequest(guard, 70_000)).toBe(1);
+  expect(guard.compactionThreshold(128_000)).toBe(64_000 / 128_000);
 });
 
 test.each([

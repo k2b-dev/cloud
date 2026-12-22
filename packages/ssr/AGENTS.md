@@ -242,6 +242,12 @@ code SSR-safe, keep `Link` rendering a real `<a href>`, preserve native
 behavior for modifier keys, non-left clicks, downloads, and external targets,
 and keep island state reconciliation explicit through `listenPopState()`.
 
+`src/nav-intent.ts` coordinates pending navigation across island bundles.
+`createNavigation()` in `src/nav-query.ts` tracks the source of the visible
+result while the island's query loads. Back and Forward move history first.
+An interrupted read can restore its own entry only. The next traversal owns
+a different entry even if the addresses are identical.
+
 The page swap is opt-in. Without `installPageSwap()` nothing changes. The host
 declares the contract in server HTML, and nav knows nothing else about it:
 
@@ -251,6 +257,9 @@ declares the contract in server HTML, and nav knows nothing else about it:
 - optional `data-nav-attributes` on the shell, the attributes copied from the
   fetched shell;
 - one `data-nav-root` inside the shell, the column that is replaced;
+- `data-nav-replace` on a link or a plain GET search form to update the
+  current history entry. Form handling is opt-in and respects prevented
+  events, submit overrides and native targets.
 - `data-nav-document` on a link to keep its document navigation. A rejected
   swap response (status, type, scope) has its body cancelled before the
   document load requests the URL again.

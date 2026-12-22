@@ -26,6 +26,7 @@ export type FixtureOptions = {
   scenario?: string;
   selectionDelay?: boolean;
   detailWidth?: AppWorkspaceDetailWidth;
+  detailMin?: number;
   mainMin?: number | AppWorkspaceWidthShare;
   paneSize?: number | AppWorkspaceWidthShare;
   sidebar?: boolean;
@@ -228,6 +229,7 @@ export function workspaceTree(
                       createComponent(AppWorkspace.Detail, {
                         id: "contact",
                         width: props.head?.detail ?? props.detailWidth ?? "md",
+                        minWidth: props.detailMin,
                         get open() {
                           return open();
                         },

@@ -647,6 +647,7 @@ suite("Mail attachments as a file-provider source", () => {
     const logoId = `logo.${crypto.randomUUID()}@example.test`;
     const file = Buffer.alloc(5000, 7);
     const fileBlob = await storeReadableBlob(Readable.from([file]), file.length);
+    const logoBlob = await storeReadableBlob(Readable.from([Buffer.alloc(5000, 9)]), 5000);
     const snapshot = outboundDraftSnapshotSchema.parse({
       format: "markdown",
       revision: 1,
@@ -659,7 +660,13 @@ suite("Mail attachments as a file-provider source", () => {
       subject: `Sent files ${suffix}`,
       body: "See attached",
       renderedHtml: `<p>See attached</p><img src="cid:${logoId}" alt="Team">`,
-      inlineLogo: { versionId: crypto.randomUUID(), sha256: "a".repeat(64), contentType: "image/png", byteLength: 5000, contentId: logoId },
+      inlineLogo: {
+        versionId: crypto.randomUUID(),
+        sha256: logoBlob.contentHash,
+        contentType: "image/png",
+        byteLength: 5000,
+        contentId: logoId,
+      },
       attachments: [
         {
           id: crypto.randomUUID(),
@@ -679,7 +686,7 @@ suite("Mail attachments as a file-provider source", () => {
         stableMessageId: `<sent-${suffix}@example.test>`,
         conversationId: null,
         snapshot,
-        inlineLogoContent: Buffer.alloc(5000, 9),
+        inlineLogoBlobId: logoBlob.id,
         internalDate: new Date("2026-02-14T09:00:00.000Z"),
         byteLength: 10_000,
       }),

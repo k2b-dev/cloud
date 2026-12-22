@@ -9,13 +9,14 @@ import {
   NoticeCard,
   Placeholder,
   ProgressBar,
-  prompts,
   StatusBadge,
   type StatusTone,
   toast,
   useLocale,
 } from "@k2b/ui";
+import { Button as ActionButton, Canvas, List, Menu, Row, Section, Text, VirtualList } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { isServer } from "solid-js/web";
 import { apiClient } from "../../api/client";
 import type {
   Mailbox,
@@ -29,12 +30,11 @@ import type {
 import { PROVIDER_LIMIT_MAX_AGE_MS } from "../../contracts";
 import { assertCursorProgress } from "../pagination";
 import { readApiError } from "./api-response";
+import { useMailSettings } from "./MailSettingsControls";
 import { mailboxNeedsConnection, mailboxSyncTimedOut } from "./mail-health-presentation";
 import { mailSettingsMessages } from "./mail-settings-messages";
 
 type Messages = ReturnType<typeof mailSettingsMessages.resolve>["t"];
-
-const healthTone = (health: Mailbox["health"]): StatusTone => (health === "active" ? "ok" : health === "paused" ? "neutral" : "warning");
 
 const providerLimitCheckedLabel = (checkedAt: string, dateConfig: DateContext, messages: Messages): string =>
   Date.parse(checkedAt) <= 0
@@ -125,9 +125,11 @@ export default function MailOperationalSettings(props: {
   onWorkspaceChange: () => void;
 }) {
   const locale = useLocale();
+  const settings = useMailSettings();
   const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
   let disposed = false;
-  const [refreshingConnectionId, setRefreshingConnectionId] = createSignal<string | null>(null);
+  const [diagnostics, setDiagnostics] = createSignal(false);
+  const [limitTarget, setLimitTarget] = createSignal<string | null>(null);
   type OperationalCommand =
     | { kind: "sync_mailbox" }
     | { kind: "discover_folders"; bindingId?: string }
@@ -137,10 +139,11 @@ export default function MailOperationalSettings(props: {
   const reconcileAfterWrite = (work: () => Promise<void>, title: string) => {
     setReconciling(true);
     void work()
-      .catch((error) => prompts.error(error instanceof Error ? error.message : messages().mailboxStateRefreshFailed, { title }))
+      .catch((error) => toast.error(error instanceof Error ? error.message : messages().mailboxStateRefreshFailed, { title }))
       .finally(() => setReconciling(false));
   };
   const operatorOperations = query.createInfinite<string, MailboxOperatorOperations, string>({
+    enabled: () => !isServer,
     source: () => props.mailbox.id,
     loadPage: async (mailboxId, { cursor, abortSignal }) => {
       const response = await apiClient.mailboxes[":mailboxId"].operations.$get(
@@ -162,7 +165,7 @@ export default function MailOperationalSettings(props: {
     return {
       ...first,
       attentionCommands: [...attention.values()],
-      nextAttentionCursor: rest.at(-1)?.nextAttentionCursor ?? first.nextAttentionCursor,
+      nextAttentionCursor: (rest.at(-1) ?? first).nextAttentionCursor,
     };
   });
   const updateSync = mutations.create<Mailbox, boolean>({
@@ -183,7 +186,7 @@ export default function MailOperationalSettings(props: {
       props.onWorkspaceChange();
       reconcileAfterWrite(props.onReload, messages().mailboxUpdatedRefreshFailed);
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message),
   });
 
   const command = mutations.create<void, OperationalCommand, { idempotencyKey: string }>({
@@ -215,7 +218,7 @@ export default function MailOperationalSettings(props: {
         await props.onReload();
       }, messages().commandQueuedRefreshFailed);
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message),
   });
   const refreshLimits = mutations.create<ProviderConnection, string>({
     mutation: async (connectionId, { abortSignal }) => {
@@ -232,12 +235,10 @@ export default function MailOperationalSettings(props: {
     },
     onSuccess: () => {
       toast.success(messages().providerLimitsRefreshed);
-      setRefreshingConnectionId(null);
       reconcileAfterWrite(props.onReload, messages().limitsRefreshedMailboxRefreshFailed);
     },
     onError: (error) => {
-      setRefreshingConnectionId(null);
-      prompts.error(error.message);
+      toast.error(error.message);
     },
   });
   const operatorCommand = mutations.create<void, OperatorActionEligibility, { idempotencyKey: string }>({
@@ -257,7 +258,7 @@ export default function MailOperationalSettings(props: {
       props.onWorkspaceChange();
       reconcileAfterWrite(operatorOperations.refresh, messages().operatorActionQueuedRefreshFailed);
     },
-    onError: (error) => prompts.error(error.message),
+    onError: (error) => toast.error(error.message),
   });
   onCleanup(() => {
     disposed = true;
@@ -268,7 +269,7 @@ export default function MailOperationalSettings(props: {
   });
 
   const pause = async () => {
-    const confirmed = await prompts.confirm(messages().pauseMailboxDescription, {
+    const confirmed = await settings.confirm(messages().pauseMailboxDescription, {
       title: messages().pauseMailboxQuestion,
       confirmText: messages().pauseMailbox,
     });
@@ -348,470 +349,406 @@ export default function MailOperationalSettings(props: {
   });
 
   return (
-    <div class="flex flex-col gap-5">
-      <section class="flex flex-wrap items-start gap-4 rounded-[var(--ui-radius-surface)] bg-[var(--ui-surface-subtle)] p-4">
-        <span class="thumbnail flex h-10 w-10 shrink-0 items-center justify-center app-accent-text">
-          <i class={`ti ${props.health.health === "active" ? "ti-heartbeat" : "ti-alert-circle"}`} aria-hidden="true" />
-        </span>
-        <div class="min-w-64 flex-1">
-          <div class="flex flex-wrap items-center gap-2">
-            <h3 class="text-base font-semibold text-primary">{messages().mailboxStatus}</h3>
-            <StatusBadge
-              tone={healthTone(props.health.health)}
-              label={
-                props.health.health === "active"
-                  ? messages().statusActive
-                  : props.health.health === "paused"
-                    ? messages().mailboxPaused
-                    : messages().needsReview
-              }
-            />
-          </div>
-          <p class="mt-1 text-sm text-secondary">{healthMessage()}</p>
-          <p class="mt-2 text-xs text-dimmed">
-            {connectedBinding()?.authenticatedPrincipal || messages().noConnectedAccount}
-            {" · "}
-            <Show when={props.health.sync.lastAt} fallback={messages().noSuccessfulSync}>
-              {(lastAt) => (
-                <time datetime={lastAt()} title={dates.formatDateTime(lastAt(), props.dateConfig)}>
-                  {messages().lastSuccessfulSync({ date: dates.formatDateTimeRelative(lastAt(), props.dateConfig) })}
-                </time>
-              )}
-            </Show>
-          </p>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <Button
-            size="sm"
-            type="button"
-            disabled={busy() || !props.mailbox.syncEnabled || mailboxNeedsConnection(props.health.health)}
-            aria-busy={syncLoading()}
-            onClick={() => command.mutate({ kind: "sync_mailbox" })}
-          >
-            <i class={`ti ${syncLoading() ? "ti-loader-2 animate-spin" : "ti-refresh"}`} aria-hidden="true" />
-            {messages().syncNow}
-          </Button>
-          <Show
-            when={props.mailbox.syncEnabled}
-            fallback={
-              <Button variant="secondary" size="sm" type="button" disabled={busy()} onClick={() => updateSync.mutate(true)}>
-                <i class="ti ti-player-play" aria-hidden="true" /> {messages().resumeMailbox}
-              </Button>
+    <>
+      <Section title={messages().mailboxStatus} summary={healthMessage()}>
+        <List flush>
+          <Row
+            icon="heartbeat"
+            lines={[
+              props.health.health === "active"
+                ? messages().statusActive
+                : props.health.health === "paused"
+                  ? messages().mailboxPaused
+                  : messages().needsReview,
+              props.health.sync.lastAt
+                ? messages().lastSuccessfulSync({ date: dates.formatDateTimeRelative(props.health.sync.lastAt, props.dateConfig) })
+                : messages().noSuccessfulSync,
+            ]}
+            end={
+              <ActionButton
+                busy={syncLoading()}
+                disabled={busy() || !props.mailbox.syncEnabled || mailboxNeedsConnection(props.health.health)}
+                onClick={() => void command.mutate({ kind: "sync_mailbox" })}
+              >
+                {messages().syncNow}
+              </ActionButton>
             }
-          >
-            <Button variant="secondary" size="sm" type="button" disabled={busy()} onClick={() => void pause()}>
-              <i class="ti ti-player-pause" aria-hidden="true" /> {messages().pauseMailbox}
-            </Button>
-          </Show>
-        </div>
-      </section>
-
-      <div class="flex flex-wrap gap-x-5 gap-y-2 rounded-[var(--ui-radius-control)] bg-[var(--ui-surface)] px-3 py-2.5 text-xs text-secondary">
-        <span class="flex items-center gap-1.5">
-          <i class="ti ti-server app-accent-text" aria-hidden="true" />
-          {healthSummary().accounts}
-        </span>
-        <span class="flex items-center gap-1.5">
-          <i class={`ti ${discoveryNeedsAttention() > 0 ? "ti-alert-triangle" : "ti-folders"} app-accent-text`} aria-hidden="true" />
-          {healthSummary().discovery}
-        </span>
-        <span class="flex items-center gap-1.5">
-          <i class="ti ti-refresh app-accent-text" aria-hidden="true" />
-          {healthSummary().synchronization}
-        </span>
-        <span class="flex items-center gap-1.5">
-          <i class="ti ti-search app-accent-text" aria-hidden="true" />
-          {healthSummary().search}
-        </span>
-        {/* A message whose body failed to load is that message's state; the mailbox stays active. */}
+          />
+          <Row
+            icon="server"
+            lines={[connectedBinding()?.authenticatedPrincipal || messages().noConnectedAccount, healthSummary().accounts]}
+            end={
+              props.mailbox.syncEnabled ? (
+                <ActionButton disabled={busy()} onClick={() => void pause()}>
+                  {messages().pauseMailbox}
+                </ActionButton>
+              ) : (
+                <ActionButton disabled={busy()} onClick={() => void updateSync.mutate(true)}>
+                  {messages().resumeMailbox}
+                </ActionButton>
+              )
+            }
+          />
+          <Row
+            icon={discoveryNeedsAttention() > 0 ? "alert-triangle" : "folders"}
+            lines={[healthSummary().discovery, healthSummary().synchronization]}
+          />
+          <Row icon="search" lines={[healthSummary().search]} />
+        </List>
         <Show when={props.health.hydration.failed > 0}>
-          <span class="flex items-center gap-1.5" data-mail-failed-message-count>
-            <i class="ti ti-mail-off app-accent-text" aria-hidden="true" />
-            {messages().failedMessageCount({ count: props.health.hydration.failed })}
-          </span>
+          <Text muted>
+            <span data-mail-failed-message-count>{messages().failedMessageCount({ count: props.health.hydration.failed })}</span>
+          </Text>
         </Show>
-      </div>
+      </Section>
 
-      <section class="flex flex-col gap-3">
-        <div>
-          <h3 class="text-sm font-semibold text-primary">{messages().providerLimits}</h3>
-          <p class="mt-1 text-xs text-dimmed">{messages().providerLimitsDescription}</p>
-        </div>
-        <Show
-          when={props.connections.some((connection) => connection.status !== "revoked")}
-          fallback={<p class="text-xs text-secondary">{messages().connectProviderForLimits}</p>}
-        >
-          <div class="flex flex-col gap-2">
-            <For each={props.connections.filter((connection) => connection.status !== "revoked")}>
-              {(connection) => {
-                const storage = () => connection.limits.imap.storage;
-                const storagePercent = () => {
-                  const value = storage();
-                  if (!value) return 0;
-                  if (value.limit === 0) return value.used === 0 ? 0 : 100;
-                  return Math.min(100, (value.used / value.limit) * 100);
-                };
-                return (
-                  <div class="flex flex-col gap-2 rounded-[var(--ui-radius-control)] bg-[var(--ui-surface-subtle)] px-3 py-2.5">
-                    <div class="flex min-w-0 items-center gap-3">
-                      <i class="ti ti-server shrink-0 text-secondary" aria-hidden="true" />
-                      <div class="min-w-0 flex-1">
-                        <p class="truncate text-sm font-medium text-primary">{connection.name}</p>
-                        <p class="truncate text-xs text-dimmed">{connection.email}</p>
-                      </div>
-                      <span class="shrink-0 text-xs text-dimmed">
-                        {providerLimitCheckedLabel(connection.limits.checkedAt, props.dateConfig, messages())}
-                      </span>
-                      <IconButton
-                        type="button"
-                        size="sm"
-                        title={messages().refreshProviderLimits}
-                        label={messages().refreshLimitsFor({ name: connection.name })}
-                        disabled={busy()}
-                        onClick={() => {
-                          setRefreshingConnectionId(connection.id);
-                          refreshLimits.mutate(connection.id);
-                        }}
-                      >
-                        <i
-                          class={`ti ${refreshingConnectionId() === connection.id ? "ti-loader-2 animate-spin" : "ti-refresh"}`}
-                          aria-hidden="true"
-                        />
-                      </IconButton>
-                    </div>
-                    <Show
-                      when={storage()}
-                      fallback={
-                        <p class="text-xs text-secondary">
-                          {connection.limits.imap.status === "unsupported"
-                            ? messages().imapLimitsUnsupported
-                            : connection.limits.imap.status === "supported"
-                              ? messages().noStorageQuotaReported
-                              : messages().storageUsageUnavailable}
-                        </p>
-                      }
-                    >
-                      {(quota) => (
-                        <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
-                          <ProgressBar
-                            value={storagePercent()}
-                            size="xs"
-                            tone={storagePercent() >= 90 ? "danger" : "info"}
-                            label={messages().mailboxStorageLabel({ name: connection.name })}
-                          />
-                          <span class="text-xs tabular-nums text-secondary">
-                            {messages().usedOfLimit({
-                              used: text.pprintBytes(quota().used, { locale: locale() }),
-                              limit: text.pprintBytes(quota().limit, { locale: locale() }),
-                            })}
-                          </span>
+      <Section title={messages().providerLimits} summary={messages().providerLimitsDescription}>
+        <Canvas label={messages().providerLimits}>
+          <Show
+            when={props.connections.some((connection) => connection.status !== "revoked")}
+            fallback={<p class="text-xs text-secondary">{messages().connectProviderForLimits}</p>}
+          >
+            <div class="flex flex-col gap-2">
+              <For each={props.connections.filter((connection) => connection.status !== "revoked")}>
+                {(connection) => {
+                  const storage = () => connection.limits.imap.storage;
+                  const storagePercent = () => {
+                    const value = storage();
+                    if (!value) return 0;
+                    if (value.limit === 0) return value.used === 0 ? 0 : 100;
+                    return Math.min(100, (value.used / value.limit) * 100);
+                  };
+                  return (
+                    <div class="flex flex-col gap-2 rounded-[var(--ui-radius-control)] bg-[var(--ui-surface-subtle)] px-3 py-2.5">
+                      <div class="flex min-w-0 items-center gap-3">
+                        <i class="ti ti-server shrink-0 text-secondary" aria-hidden="true" />
+                        <div class="min-w-0 flex-1">
+                          <p class="truncate text-sm font-medium text-primary">{connection.name}</p>
+                          <p class="truncate text-xs text-dimmed">{connection.email}</p>
                         </div>
-                      )}
-                    </Show>
-                    <Show when={connection.limits.imap.messages}>
-                      {(quota) => (
-                        <p class="text-xs tabular-nums text-secondary">
-                          {messages().messageQuota({ used: quota().used, limit: quota().limit })}
-                        </p>
-                      )}
-                    </Show>
-                    <p class="text-xs text-secondary">
-                      {connection.limits.smtp.maxMessageBytes
-                        ? messages().maxOutgoingMessage({
-                            size: text.pprintBytes(connection.limits.smtp.maxMessageBytes, { locale: locale() }),
-                          })
-                        : connection.limits.smtp.status === "unsupported"
-                          ? messages().smtpLimitUnsupported
-                          : connection.limits.smtp.status === "supported"
-                            ? messages().noSmtpMaximumReported
-                            : messages().outgoingLimitUnavailable}
-                    </p>
-                  </div>
-                );
-              }}
-            </For>
-          </div>
-        </Show>
-      </section>
-
-      <Show when={operatorOperations.loading() && !operatorStatus()}>
-        <Placeholder state="loading" variant="panel" title={messages().loadingMailboxActivity} />
-      </Show>
-      <Show when={operatorOperations.error()}>
-        <Placeholder
-          state="error"
-          variant="panel"
-          title={messages().couldNotLoadMailboxActivity}
-          description={operatorOperations.error()?.message ?? messages().tryLoadMailboxStatusAgain}
-          action={
-            <Button variant="secondary" size="sm" type="button" onClick={() => void operatorOperations.refresh()}>
-              <i class="ti ti-refresh" aria-hidden="true" />
-              {messages().retry}
-            </Button>
-          }
-        />
-      </Show>
-      <Show when={operatorStatus()}>
-        {(status) => (
-          <section class="flex flex-col gap-3">
-            <div>
-              <h3 class="text-sm font-semibold text-primary">{messages().recentActivity}</h3>
-              <p class="mt-1 text-xs text-dimmed">{messages().recentActivityDescription}</p>
-            </div>
-            <DataTable
-              rows={status().recentCommands}
-              columns={recentActivityColumns(messages())}
-              getRowId={(row) => row.id}
-              density="compact"
-              surface="paper"
-              stickyHeader={false}
-              ariaLabel={messages().recentMailboxActivity}
-              empty={
-                status().sync.lastAt ? (
-                  <span class="inline-flex items-center gap-2">
-                    <i class="ti ti-circle-check" aria-hidden="true" />
-                    {messages().mailboxSynchronized}
-                    <time class="text-dimmed" datetime={status().sync.lastAt!}>
-                      {dates.formatDateTimeRelative(status().sync.lastAt!, props.dateConfig)}
-                    </time>
-                  </span>
-                ) : (
-                  messages().noMaintenanceActivity
-                )
-              }
-              renderCell={({ row, col, render }) => {
-                if (col.id === "activity") {
-                  const state = activityState(row.state, messages());
-                  const completed = row.state === "confirmed" || row.state === "reconciled";
-                  return (
-                    <span class="flex min-w-0 items-center gap-2">
-                      <i class={`ti ${state.icon} shrink-0`} aria-hidden="true" />
-                      <span class="truncate font-medium text-primary">{activityLabel(row.kind, messages())}</span>
-                      <Show when={!completed}>
-                        <StatusBadge tone={state.tone} label={state.label} />
+                        <span class="shrink-0 text-xs text-dimmed">
+                          {providerLimitCheckedLabel(connection.limits.checkedAt, props.dateConfig, messages())}
+                        </span>
+                        <IconButton
+                          type="button"
+                          size="sm"
+                          title={messages().refreshProviderLimits}
+                          label={messages().refreshLimitsFor({ name: connection.name })}
+                          disabled={busy()}
+                          onClick={() => {
+                            setLimitTarget(connection.id);
+                            refreshLimits.mutate(connection.id);
+                          }}
+                        >
+                          <i
+                            class={`ti ${refreshLimits.loading() && limitTarget() === connection.id ? "ti-loader-2 animate-spin" : "ti-refresh"}`}
+                            aria-hidden="true"
+                          />
+                        </IconButton>
+                      </div>
+                      <Show
+                        when={storage()}
+                        fallback={
+                          <p class="text-xs text-secondary">
+                            {connection.limits.imap.status === "unsupported"
+                              ? messages().imapLimitsUnsupported
+                              : connection.limits.imap.status === "supported"
+                                ? messages().noStorageQuotaReported
+                                : messages().storageUsageUnavailable}
+                          </p>
+                        }
+                      >
+                        {(quota) => (
+                          <div class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
+                            <ProgressBar
+                              value={storagePercent()}
+                              size="xs"
+                              tone={storagePercent() >= 90 ? "danger" : "info"}
+                              label={messages().mailboxStorageLabel({ name: connection.name })}
+                            />
+                            <span class="text-xs tabular-nums text-secondary">
+                              {messages().usedOfLimit({
+                                used: text.pprintBytes(quota().used, { locale: locale() }),
+                                limit: text.pprintBytes(quota().limit, { locale: locale() }),
+                              })}
+                            </span>
+                          </div>
+                        )}
                       </Show>
-                    </span>
+                      <Show when={connection.limits.imap.messages}>
+                        {(quota) => (
+                          <p class="text-xs tabular-nums text-secondary">
+                            {messages().messageQuota({ used: quota().used, limit: quota().limit })}
+                          </p>
+                        )}
+                      </Show>
+                      <p class="text-xs text-secondary">
+                        {connection.limits.smtp.maxMessageBytes
+                          ? messages().maxOutgoingMessage({
+                              size: text.pprintBytes(connection.limits.smtp.maxMessageBytes, { locale: locale() }),
+                            })
+                          : connection.limits.smtp.status === "unsupported"
+                            ? messages().smtpLimitUnsupported
+                            : connection.limits.smtp.status === "supported"
+                              ? messages().noSmtpMaximumReported
+                              : messages().outgoingLimitUnavailable}
+                      </p>
+                    </div>
                   );
-                }
-                if (col.id === "detail") {
-                  const detail = row.errorCode
-                    ? messages().errorCode({ code: row.errorCode })
-                    : row.attempt > 1
-                      ? messages().attempt({ attempt: row.attempt })
-                      : null;
-                  return detail ? <span class="text-secondary">{detail}</span> : <span class="text-dimmed">—</span>;
-                }
-                if (col.id === "updatedAt") {
-                  return (
-                    <time class="whitespace-nowrap text-dimmed" datetime={row.updatedAt}>
-                      {dates.formatDateTimeRelative(row.updatedAt, props.dateConfig)}
-                    </time>
-                  );
-                }
-                return render(row.updatedAt);
-              }}
+                }}
+              </For>
+            </div>
+          </Show>
+        </Canvas>
+      </Section>
+      <Section title={messages().recentActivity} summary={messages().recentActivityDescription}>
+        <Canvas label={messages().recentMailboxActivity}>
+          <Show when={operatorOperations.loading() && !operatorStatus()}>
+            <Placeholder state="loading" variant="panel" title={messages().loadingMailboxActivity} />
+          </Show>
+          <Show when={operatorOperations.error()}>
+            <Placeholder
+              state="error"
+              variant="panel"
+              title={messages().couldNotLoadMailboxActivity}
+              description={operatorOperations.error()?.message ?? messages().tryLoadMailboxStatusAgain}
+              action={
+                <Button variant="secondary" size="sm" type="button" onClick={() => void operatorOperations.refresh()}>
+                  <i class="ti ti-refresh" aria-hidden="true" />
+                  {messages().retry}
+                </Button>
+              }
             />
-          </section>
-        )}
-      </Show>
-
-      <details class="group rounded-[var(--ui-radius-control)] bg-[var(--ui-surface-subtle)]">
-        <summary class="focus-ui flex cursor-pointer list-none items-center justify-between gap-3 rounded-[var(--ui-radius-control)] px-3 py-2.5 text-sm font-medium text-primary">
-          <span class="flex items-center gap-2">
-            <i class="ti ti-tool" aria-hidden="true" />
-            {messages().advancedDiagnostics}
-          </span>
-          <i class="ti ti-chevron-down transition-transform group-open:rotate-180" aria-hidden="true" />
-        </summary>
-        <section class="flex flex-col gap-5 px-3 pb-3">
+          </Show>
           <Show when={operatorStatus()}>
             {(status) => (
-              <div class="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p class="text-xs font-semibold text-primary">{messages().repairCoverage}</p>
-                  <p class="mt-1 text-xs text-dimmed">
-                    {messages().coverageSummary({
-                      hydration: `${status().coverage.hydration.covered}/${status().coverage.hydration.total}`,
-                      search: `${status().coverage.search.covered}/${status().coverage.search.total}`,
-                      threads: `${status().coverage.threads.covered}/${status().coverage.threads.total}`,
-                    })}
-                  </p>
-                </div>
-                <div class="flex flex-wrap gap-2">
-                  <For
-                    each={status().actions.filter((action) =>
-                      ["hydrate_missing", "rebuild_search", "rebuild_threads"].includes(action.kind),
-                    )}
-                  >
-                    {(action) => (
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        type="button"
-                        disabled={busy() || !action.eligible}
-                        title={action.reason ?? actionLabel(action.kind, messages())}
-                        onClick={() => operatorCommand.mutate(action)}
-                      >
-                        <i class="ti ti-tool" aria-hidden="true" /> {actionLabel(action.kind, messages())}
-                      </Button>
-                    )}
-                  </For>
-                </div>
-              </div>
+              <DataTable
+                rows={status().recentCommands}
+                columns={recentActivityColumns(messages())}
+                getRowId={(row) => row.id}
+                density="compact"
+                surface="paper"
+                stickyHeader={false}
+                ariaLabel={messages().recentMailboxActivity}
+                empty={
+                  status().sync.lastAt ? (
+                    <span class="inline-flex items-center gap-2">
+                      <i class="ti ti-circle-check" aria-hidden="true" />
+                      {messages().mailboxSynchronized}
+                      <time class="text-dimmed" datetime={status().sync.lastAt!}>
+                        {dates.formatDateTimeRelative(status().sync.lastAt!, props.dateConfig)}
+                      </time>
+                    </span>
+                  ) : (
+                    messages().noMaintenanceActivity
+                  )
+                }
+                renderCell={({ row, col, render }) => {
+                  if (col.id === "activity") {
+                    const state = activityState(row.state, messages());
+                    const completed = row.state === "confirmed" || row.state === "reconciled";
+                    return (
+                      <span class="flex min-w-0 items-center gap-2">
+                        <i class={`ti ${state.icon} shrink-0`} aria-hidden="true" />
+                        <span class="truncate font-medium text-primary">{activityLabel(row.kind, messages())}</span>
+                        <Show when={!completed}>
+                          <StatusBadge tone={state.tone} label={state.label} />
+                        </Show>
+                      </span>
+                    );
+                  }
+                  if (col.id === "detail") {
+                    const detail = row.errorCode
+                      ? messages().errorCode({ code: row.errorCode })
+                      : row.attempt > 1
+                        ? messages().attempt({ attempt: row.attempt })
+                        : null;
+                    return detail ? <span class="text-secondary">{detail}</span> : <span class="text-dimmed">—</span>;
+                  }
+                  if (col.id === "updatedAt") {
+                    return (
+                      <time class="whitespace-nowrap text-dimmed" datetime={row.updatedAt}>
+                        {dates.formatDateTimeRelative(row.updatedAt, props.dateConfig)}
+                      </time>
+                    );
+                  }
+                  return render(row.updatedAt);
+                }}
+              />
             )}
           </Show>
-
-          <div class="flex flex-col gap-2">
-            <p class="text-xs font-semibold text-primary">{messages().accountsAndIdentities}</p>
-            <Show
-              when={props.bindings.some((binding) => binding.state !== "revoked")}
-              fallback={<InlineGuidance>{messages().noConnectedAccountForDiscovery}</InlineGuidance>}
-            >
-              <For each={props.bindings.filter((binding) => binding.state !== "revoked")}>
-                {(binding) => (
-                  <div class="flex flex-wrap items-center gap-3 rounded-[var(--ui-radius-control)] bg-[var(--ui-surface)] px-3 py-2.5">
-                    <i class="ti ti-server text-lg text-dimmed" aria-hidden="true" />
-                    <span class="min-w-0 flex-1">
-                      <span class="block truncate text-sm font-medium text-primary">
-                        {binding.authenticatedPrincipal || messages().remoteMailbox}
-                      </span>
-                      <span class="block text-xs text-dimmed">
-                        {stateLabel(binding.state)}
-                        {binding.lastError ? ` · ${binding.lastError}` : ""}
-                      </span>
-                    </span>
-                    <Show
-                      when={binding.state === "pending"}
-                      fallback={
+        </Canvas>
+      </Section>
+      <Section title={messages().advancedDiagnostics} open={diagnostics()} onOpenChange={setDiagnostics}>
+        <Canvas label={messages().advancedDiagnostics}>
+          <section class="flex flex-col gap-5 px-3 pb-3">
+            <Show when={operatorStatus()}>
+              {(status) => (
+                <div class="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p class="text-xs font-semibold text-primary">{messages().repairCoverage}</p>
+                    <p class="mt-1 text-xs text-dimmed">
+                      {messages().coverageSummary({
+                        hydration: `${status().coverage.hydration.covered}/${status().coverage.hydration.total}`,
+                        search: `${status().coverage.search.covered}/${status().coverage.search.total}`,
+                        threads: `${status().coverage.threads.covered}/${status().coverage.threads.total}`,
+                      })}
+                    </p>
+                  </div>
+                  <div class="flex flex-wrap gap-2">
+                    <For
+                      each={status().actions.filter((action) =>
+                        ["hydrate_missing", "rebuild_search", "rebuild_threads"].includes(action.kind),
+                      )}
+                    >
+                      {(action) => (
                         <Button
                           variant="secondary"
                           size="sm"
                           type="button"
-                          disabled={busy()}
-                          onClick={() => command.mutate({ kind: "discover_folders", bindingId: binding.id })}
+                          disabled={busy() || !action.eligible}
+                          title={action.reason ?? actionLabel(action.kind, messages())}
+                          onClick={() => operatorCommand.mutate(action)}
                         >
-                          <i class="ti ti-folders" aria-hidden="true" /> {messages().rediscoverFolders}
+                          <i class="ti ti-tool" aria-hidden="true" /> {actionLabel(action.kind, messages())}
                         </Button>
-                      }
-                    >
-                      <Button
-                        size="sm"
-                        type="button"
-                        disabled={busy()}
-                        onClick={() => command.mutate({ kind: "verify_binding", bindingId: binding.id })}
-                      >
-                        <i class="ti ti-shield-check" aria-hidden="true" /> {messages().verifyConnection}
-                      </Button>
-                    </Show>
-                  </div>
-                )}
-              </For>
-            </Show>
-          </div>
-
-          <Show when={operatorStatus()}>
-            {(status) => (
-              <>
-                <Show when={status().folders.length > 0}>
-                  <div class="flex flex-col gap-2">
-                    <p class="text-xs font-semibold text-primary">{messages().folderMaintenance}</p>
-                    <NoticeCard tone="neutral">{messages().folderMaintenanceDescription}</NoticeCard>
-                    <For each={status().folders}>
-                      {(folder) => (
-                        <div class="flex flex-wrap items-center gap-2 rounded-[var(--ui-radius-control)] bg-[var(--ui-surface)] px-3 py-2">
-                          <span class="min-w-0 flex-1 text-xs text-secondary">
-                            <span class="block truncate font-medium text-primary" title={folder.path}>
-                              {folder.path}
-                            </span>
-                            <span>
-                              {stateLabel(folder.discoveryState)} · {stateLabel(folder.syncStatus)}
-                            </span>
-                          </span>
-                          <For each={folder.actions}>
-                            {(action) => (
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                type="button"
-                                disabled={busy() || !action.eligible}
-                                title={action.reason ?? actionLabel(action.kind, messages())}
-                                onClick={() => operatorCommand.mutate(action)}
-                              >
-                                <i class="ti ti-tool" aria-hidden="true" /> {actionLabel(action.kind, messages())}
-                              </Button>
-                            )}
-                          </For>
-                        </div>
                       )}
                     </For>
                   </div>
-                </Show>
+                </div>
+              )}
+            </Show>
 
-                <Show when={status().attentionCommands.length > 0}>
-                  <div class="flex flex-col gap-2">
-                    <p class="text-xs font-semibold text-primary">{messages().needsReview}</p>
-                    <For each={status().attentionCommands}>
-                      {(item) => {
-                        const state = activityState(item.state, messages());
-                        return (
-                          <div class="flex flex-wrap items-center gap-3 rounded-[var(--ui-radius-control)] bg-[var(--ui-surface)] px-3 py-2.5">
-                            <span class="min-w-64 flex-1">
-                              <span class="flex flex-wrap items-center gap-2">
-                                <span class="text-sm font-medium text-primary">{activityLabel(item.kind, messages())}</span>
-                                <StatusBadge tone={state.tone} label={state.label} />
+            <div class="flex flex-col gap-2">
+              <p class="text-xs font-semibold text-primary">{messages().accountsAndIdentities}</p>
+              <Show
+                when={props.bindings.some((binding) => binding.state !== "revoked")}
+                fallback={<InlineGuidance>{messages().noConnectedAccountForDiscovery}</InlineGuidance>}
+              >
+                <For each={props.bindings.filter((binding) => binding.state !== "revoked")}>
+                  {(binding) => (
+                    <div class="flex flex-wrap items-center gap-3 rounded-[var(--ui-radius-control)] bg-[var(--ui-surface)] px-3 py-2.5">
+                      <i class="ti ti-server text-lg text-dimmed" aria-hidden="true" />
+                      <span class="min-w-0 flex-1">
+                        <span class="block truncate text-sm font-medium text-primary">
+                          {binding.authenticatedPrincipal || messages().remoteMailbox}
+                        </span>
+                        <span class="block text-xs text-dimmed">
+                          {stateLabel(binding.state)}
+                          {binding.lastError ? ` · ${binding.lastError}` : ""}
+                        </span>
+                      </span>
+                      <Show
+                        when={binding.state === "pending"}
+                        fallback={
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            type="button"
+                            disabled={busy()}
+                            onClick={() => command.mutate({ kind: "discover_folders", bindingId: binding.id })}
+                          >
+                            <i class="ti ti-folders" aria-hidden="true" /> {messages().rediscoverFolders}
+                          </Button>
+                        }
+                      >
+                        <Button
+                          size="sm"
+                          type="button"
+                          disabled={busy()}
+                          onClick={() => command.mutate({ kind: "verify_binding", bindingId: binding.id })}
+                        >
+                          <i class="ti ti-shield-check" aria-hidden="true" /> {messages().verifyConnection}
+                        </Button>
+                      </Show>
+                    </div>
+                  )}
+                </For>
+              </Show>
+            </div>
+
+            <Show when={operatorStatus()}>
+              {(status) => (
+                <>
+                  <Show when={status().folders.length > 0}>
+                    <div class="flex flex-col gap-2">
+                      <p class="text-xs font-semibold text-primary">{messages().folderMaintenance}</p>
+                      <NoticeCard tone="neutral">{messages().folderMaintenanceDescription}</NoticeCard>
+                      <For each={status().folders}>
+                        {(folder) => (
+                          <div class="flex flex-wrap items-center gap-2 rounded-[var(--ui-radius-control)] bg-[var(--ui-surface)] px-3 py-2">
+                            <span class="min-w-0 flex-1 text-xs text-secondary">
+                              <span class="block truncate font-medium text-primary" title={folder.path}>
+                                {folder.path}
                               </span>
-                              <span class="mt-0.5 block text-xs text-secondary">
-                                <time datetime={item.updatedAt} title={dates.formatDateTime(item.updatedAt, props.dateConfig)}>
-                                  {messages().updatedAtRelative({ date: dates.formatDateTimeRelative(item.updatedAt, props.dateConfig) })}
-                                </time>
-                                {item.errorCode ? ` · ${item.errorCode}` : ""}
-                              </span>
-                              <span class="block truncate text-[11px] text-dimmed" title={item.id}>
-                                {messages().commandId({ id: item.id })}
+                              <span>
+                                {stateLabel(folder.discoveryState)} · {stateLabel(folder.syncStatus)}
                               </span>
                             </span>
-                            <div class="flex flex-wrap gap-2">
-                              <For each={item.actions.filter((action) => action.eligible)}>
-                                {(action) => (
-                                  <Button
-                                    variant="secondary"
-                                    size="sm"
-                                    type="button"
-                                    disabled={busy()}
-                                    onClick={() => operatorCommand.mutate(action)}
-                                  >
-                                    {actionLabel(action.kind, messages())}
-                                  </Button>
-                                )}
-                              </For>
-                            </div>
+                            <For each={folder.actions}>
+                              {(action) => (
+                                <Button
+                                  variant="secondary"
+                                  size="sm"
+                                  type="button"
+                                  disabled={busy() || !action.eligible}
+                                  title={action.reason ?? actionLabel(action.kind, messages())}
+                                  onClick={() => operatorCommand.mutate(action)}
+                                >
+                                  <i class="ti ti-tool" aria-hidden="true" /> {actionLabel(action.kind, messages())}
+                                </Button>
+                              )}
+                            </For>
                           </div>
-                        );
-                      }}
-                    </For>
-                    <Show when={operatorOperations.hasMore()}>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        type="button"
-                        class="self-center"
-                        disabled={operatorOperations.loadingMore()}
-                        onClick={() => void operatorOperations.loadMore()}
-                      >
-                        <i
-                          class={operatorOperations.loadingMore() ? "ti ti-loader-2 animate-spin" : "ti ti-chevron-down"}
-                          aria-hidden="true"
-                        />
-                        {messages().loadMoreAttentionItems}
-                      </Button>
-                    </Show>
-                  </div>
-                </Show>
-              </>
-            )}
-          </Show>
-        </section>
-      </details>
-    </div>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+
+                  <Show when={status().attentionCommands.length > 0}>
+                    <Section title={messages().needsReview}>
+                      <VirtualList
+                        label={messages().needsReview}
+                        items={status().attentionCommands}
+                        rowKey={(item) => item.id}
+                        paging={operatorOperations}
+                        lines={3}
+                        row={(item) => {
+                          const actions = () => item().actions.filter((action) => action.eligible);
+                          return (
+                            <Row
+                              lines={[
+                                activityLabel(item().kind, messages()),
+                                [activityState(item().state, messages()).label, item().errorCode].filter(Boolean).join(" · "),
+                                <time datetime={item().updatedAt} title={dates.formatDateTime(item().updatedAt, props.dateConfig)}>
+                                  {messages().updatedAtRelative({ date: dates.formatDateTimeRelative(item().updatedAt, props.dateConfig) })}{" "}
+                                  · {messages().commandId({ id: item().id })}
+                                </time>,
+                              ]}
+                              end={
+                                <Show when={actions().length}>
+                                  <Menu
+                                    label={messages().moreActionsFor({ name: item().id })}
+                                    disabled={busy()}
+                                    items={actions().map((action) => ({
+                                      label: actionLabel(action.kind, messages()),
+                                      onClick: () => void operatorCommand.mutate(action),
+                                    }))}
+                                  />
+                                </Show>
+                              }
+                            />
+                          );
+                        }}
+                      />
+                    </Section>
+                  </Show>
+                </>
+              )}
+            </Show>
+          </section>
+        </Canvas>
+      </Section>
+    </>
   );
 }

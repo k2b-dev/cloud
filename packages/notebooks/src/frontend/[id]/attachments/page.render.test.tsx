@@ -70,6 +70,9 @@ test("readers cannot enter the attachments workspace through a direct URL", asyn
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("/app/notebooks/book01?mode=book");
   }
+  const pane = await app.request("https://cloud.example.test/app/notebooks/book01/attachments", { headers: { "X-Notebook-Listing": "1" } });
+  expect(pane.status).toBe(302);
+  expect(pane.headers.get("location")).toBe("/app/notebooks/book01?mode=book");
   expect(tree).not.toHaveBeenCalled();
   expect(attachments).not.toHaveBeenCalled();
 });
@@ -110,6 +113,24 @@ test("attachments render their current sidebar destination and the v2 empty stat
     await next();
   });
   app.get("/app/notebooks/:id/attachments", ...handler);
+  const path = "/app/notebooks/book01/attachments?mode=write&search=team&type=pdf";
+  const pane = await app.request(`https://cloud.example.test${path}`, { headers: { "X-Notebook-Listing": "1" } });
+  expect(pane.status).toBe(200);
+  expect(pane.headers.get("cache-control")).toContain("no-store");
+  expect(pane.headers.get("vary")?.toLowerCase()).toContain("x-notebook-listing");
+  expect(await pane.json()).toMatchObject({
+    userId: user.id,
+    permission: "write",
+    notebookId: notebook.shortId,
+    listing: { kind: "attachments", fileType: "pdf", search: "team", pages: 3, total: 401, graphBack: path },
+  });
+  expect(notebooksService.note.sidebar.tree).not.toHaveBeenCalled();
+  expect(notebooksService.workspaceEvents.latestCursor).not.toHaveBeenCalled();
+  expect(notebooksService.attachment.listPaginated).toHaveBeenCalledWith({
+    notebookId: notebook.id,
+    pagination: { page: 1, perPage: 200 },
+    filter: { query: "team", type: "pdf" },
+  });
   for (const mode of ["write", "readonly"]) {
     for (const search of ["", "&search=team"]) {
       const response = await app.request(`https://cloud.example.test/app/notebooks/book01/attachments?mode=${mode}${search}`);
@@ -123,6 +144,7 @@ test("attachments render their current sidebar destination and the v2 empty stat
       expect(current[0]?.text).toContain("Attachments");
       const empty = await selectHtml(html, '[data-k2-part="Empty"]');
       expect(empty).toHaveLength(1);
+      expect(await selectHtml(html, '[data-k2-part="Empty"] svg[data-name="' + (search ? "search" : "upload") + '"]')).toHaveLength(1);
       expect(empty[0]?.text).toContain(search ? "No attachments match “team”." : "No attachments yet");
       // one quiet status line and no chart: all attachments and their size, or what a search found
       expect(await selectHtml(html, '[data-k2-part="Cells"]')).toEqual([]);

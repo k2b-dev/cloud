@@ -73,6 +73,7 @@ describe("ChatWorkspace server render", () => {
       const html = render(locale, props());
       expect(html).toContain(t.noneYet);
       expect(html).toContain(t.noChatsTitle);
+      expect(html).toContain('data-name="welcome"');
       expect(html).toContain(t.noChatsDescription);
     });
     test(`channel discovery renders its authorized seed after loading in ${locale}`, () => {
@@ -180,6 +181,7 @@ describe("ChatWorkspace server render", () => {
     test(`no access reveals neither chat title nor address identifier in ${locale}`, () => {
       const html = render(locale, { ...props(), chatId: "Secret", open: null });
       expect(html).toContain(t.threadUnavailable);
+      expect(html).toContain('data-name="lock"');
       expect(html).toContain(t.noAccessDescription);
       expect(html).not.toContain("Secret board");
       expect(html).not.toContain("Secret");

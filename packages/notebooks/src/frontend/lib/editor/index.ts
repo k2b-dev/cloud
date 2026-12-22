@@ -24,6 +24,7 @@ import {
   subSupExtension,
   tablesExtension,
 } from "@k2b/editor/markdown";
+import { tags } from "@lezer/highlight";
 import { tagPillExtension } from "./tag-pill";
 
 export {
@@ -54,6 +55,12 @@ export {
   tagPillExtension,
 };
 
+// Match the printed headings of the server preview and Book without changing other Markdown editors.
+const headings = [tags.heading1, tags.heading2, tags.heading3, tags.heading4, tags.heading5, tags.heading6].map((tag, i) => ({
+  tag,
+  class: "nb-heading-" + (i + 1),
+}));
+
 export const editor = {
   initialMarkdownDecorationRefreshExtension,
   pointerSelectionMarkdownRefreshExtension,
@@ -75,8 +82,8 @@ export const editor = {
   subSupExtension,
   tablesExtension,
   tagPillExtension,
-  customDarkInit,
-  customLightInit,
+  customDarkInit: () => customDarkInit({ styles: headings }),
+  customLightInit: () => customLightInit({ styles: headings }),
   noteScroller,
   rawDarkInit,
   rawLightInit,

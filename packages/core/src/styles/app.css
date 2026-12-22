@@ -8,6 +8,8 @@
 @import "./code-approvals.port.css";
 @import "./code-page-reception.port.css";
 @import "./people.port.css";
+@import "./account.port.css";
+@import "../pages/me/notifications.port.css";
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* AdminLayout owns scrolling; this report grows with its tables. */

@@ -191,7 +191,7 @@ describe("Filesv2 interactions", () => {
       dispose();
       dom.cleanup();
     };
-    const rows = [...dom.root.querySelectorAll<HTMLElement>(".filesv2-list__row:not(.filesv2-list__row--up)")];
+    const rows = [...dom.root.querySelectorAll<HTMLElement>(".filesv2-list__row")];
     rows[0]!.click();
     expect(opened).toBe("Budget #1/Final ?");
     // Continuation now appends through a button rather than navigating to a cursor link.
@@ -214,11 +214,9 @@ describe("Filesv2 interactions", () => {
     requests[before]!.resolve(Response.json({ code: "forbidden", message: "Access changed." }, { status: 403 }));
     await flush();
     expect(dom.document.body.textContent).toContain("Access changed");
-    expect(
-      [...dom.root.querySelectorAll(".filesv2-list__row:not(.filesv2-list__row--up) .filesv2-list__name")].map((name) =>
-        name.getAttribute("title"),
-      ),
-    ).toEqual(directory.items.map((item) => item.path));
+    expect([...dom.root.querySelectorAll(".filesv2-list__row .filesv2-list__name")].map((name) => name.getAttribute("title"))).toEqual(
+      directory.items.map((item) => item.path),
+    );
     expect(navigate).not.toHaveBeenCalled();
     expect(opened).toBe("Budget #1/Final ?");
     expect(more?.isConnected).toBe(true);
@@ -307,12 +305,19 @@ describe("Filesv2 interactions", () => {
 
     // The large preview is the Lightbox; pdf.js draws only in a real browser, so here it ends in its failure state with
     // Download, without a frame.
-    const lightbox = dom.document.querySelector<HTMLDialogElement>("dialog.k2b-lightbox")!;
+    const lightbox = dom.document.querySelector<HTMLDialogElement>("dialog.k2-lightbox")!;
     expect(lightbox.getAttribute("aria-label")).toBe(pdf.name);
     expect(lightbox.querySelector("iframe")).toBeNull();
     // Each action keeps its name for keyboard and screen-reader users, in the pill at the top.
-    const pill = () => [...lightbox.querySelectorAll<HTMLElement>(".k2b-lightbox__actions :is(a, button)")];
-    expect(pill().map((action) => action.getAttribute("aria-label"))).toEqual(["Open in new tab", "Download", "Close"]);
+    const pill = () =>
+      [...lightbox.querySelectorAll<HTMLElement>(".k2-lightbox-actions :is(a, button)")].filter(
+        (action) => !action.closest(".k2-lightbox-narrow"),
+      );
+    expect(pill().map((action) => action.getAttribute("aria-label") ?? action.textContent?.trim())).toEqual([
+      "Open in new tab",
+      "Download",
+      "Close",
+    ]);
     // The tab reads the stored file from a Files page, so it reloads, signs in again, and the viewer names it after the file.
     const opened: unknown[][] = [];
     dom.window.open = ((...args: unknown[]) => {
@@ -459,11 +464,9 @@ describe("Filesv2 interactions", () => {
     }
 
     // The Lightbox cannot draw it and says so, with Download in its place; the details keep their commands.
-    const lightbox = dom.document.querySelector<HTMLDialogElement>("dialog.k2b-lightbox")!;
+    const lightbox = dom.document.querySelector<HTMLDialogElement>("dialog.k2-lightbox")!;
     expect(lightbox.textContent).toContain("The preview could not be loaded");
-    expect([...lightbox.querySelectorAll(".k2b-lightbox__notice button")].map((button) => button.textContent?.trim())).toContain(
-      "Download",
-    );
+    expect([...lightbox.querySelectorAll(".k2-lightbox-notice button")].map((button) => button.textContent?.trim())).toContain("Download");
     expect(actions()).toContain("Rename");
   });
 
@@ -471,7 +474,8 @@ describe("Filesv2 interactions", () => {
     const dom = createDomTestHarness();
     dom.document.documentElement.lang = "de";
     const { default: FilePreview } = await import("../src/frontend/FilePreview");
-    const { Lightbox, LocaleProvider } = await import("@k2b/ui");
+    const { LocaleProvider } = await import("@k2b/ui");
+    const { Lightbox } = await import("@k2b/ui/v2");
     const { fileLightboxItem } = await import("../src/frontend/file-lightbox");
     const { browserMessages } = await import("../src/frontend/browser-messages");
     const entry = { name: "Bericht.pdf", path: "Bericht.pdf", directory: false, size: 8, modified: "2026-09-17T10:00:00Z" };
@@ -502,7 +506,7 @@ describe("Filesv2 interactions", () => {
         createComponent(LocaleProvider, {
           locale: "de",
           get children() {
-            return createComponent(Lightbox, { items: [item], index: 0, onIndexChange: () => {}, onClose: () => {} });
+            return createComponent(Lightbox, { renderers: null, items: [item], index: 0, onIndexChange: () => {}, onClose: () => {} });
           },
         }),
       host,
@@ -513,8 +517,10 @@ describe("Filesv2 interactions", () => {
       dispose();
       dom.cleanup();
     };
-    const actions = dom.document.querySelectorAll("dialog.k2b-lightbox .k2b-lightbox__actions :is(a, button)");
-    const labels = [...actions].map((action) => action.getAttribute("aria-label"));
+    const actions = dom.document.querySelectorAll("dialog.k2-lightbox:not([data-inline]) .k2-lightbox-actions :is(a, button)");
+    const labels = [...actions]
+      .filter((action) => !action.closest(".k2-lightbox-narrow"))
+      .map((action) => action.getAttribute("aria-label") ?? action.textContent?.trim());
     expect(labels).toEqual(["In neuem Tab öffnen", "Herunterladen", "Schließen"]);
   });
 });

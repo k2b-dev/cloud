@@ -222,6 +222,30 @@ test("the way back goes with the head, and a group's head sticks under the colum
   });
 }, 30_000);
 
+for (const table of ["grid", "virtual"] as const) {
+  for (const width of [860, 1440]) {
+    test(`${table} at ${width}: the record, all column titles and the stuck group meet on both scroll paths`, async () => {
+      await withPage({ table, width, group: true, back: true }, async (page) => {
+        for (const top of [0, 17, 697, 5250, 697, 0]) {
+          await scrollTo(page, top);
+          const result = await page.evaluate(() => {
+            const edge = document.querySelector(".k2-pane > [data-slot='status'] > .k2-fbar")!.getBoundingClientRect().bottom;
+            const head = document.querySelector(".k2-table thead")!;
+            const box = head.getBoundingClientRect();
+            const hit = document.elementFromPoint(box.left + 40, box.bottom + 5)?.closest("tr[data-group] > td");
+            return {
+              background: box.top - edge,
+              cells: [...head.querySelectorAll("th")].map((cell) => cell.getBoundingClientRect().top - edge),
+              group: hit && hit.getBoundingClientRect().top - box.bottom,
+            };
+          });
+          expect({ top, ...result }).toEqual({ top, background: 0, cells: [0, 0, 0], group: 0 });
+        }
+      });
+    }, 30_000);
+  }
+}
+
 test("a phone's sheet keeps its head with its grip", async () => {
   await withPage({ table: "virtual", phone: true, sheet: true }, async (page) => {
     await frames(page);

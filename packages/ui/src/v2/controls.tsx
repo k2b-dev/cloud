@@ -104,11 +104,20 @@ export type FieldProps = {
 export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <FieldFrame field={props} />, {
   /** Fields share label bottoms and control starts, with hints below; independent stacked fields on the phone. */
   Row: (props: {
+    /** A trailing action aligned with the controls, such as removing this row. */
+    end?: JSX.Element;
     /** The `Field`s side by side. */
     children: JSX.Element;
   }) => (
     <div class="k2-frow" data-k2-part="Field.Row">
-      {props.children}
+      <Show when={props.end} fallback={props.children}>
+        {(end) => (
+          <>
+            <div class="k2-frow">{props.children}</div>
+            <div class="k2-frow-end">{end()}</div>
+          </>
+        )}
+      </Show>
     </div>
   ),
   /**
@@ -337,6 +346,13 @@ const FieldFrame = (frame: {
 export const useField = () => useContext(FieldContext);
 
 type InputBase = {
+  /** Native control id for a separate label. Inside a Field its generated id wins. */
+  id?: string;
+  /** A problem and its explanation when a record column supplies its own label and error. */
+  invalid?: boolean;
+  describedBy?: string;
+  /** A changed value accepted with Enter or by leaving the control (native change). */
+  onCommit?: (value: string) => void;
   /** A value usually read as it stands. A dashed underline gives way to the ordinary field on hover or focus. */
   variant?: "subtle";
   /** The text in the field. */
@@ -574,8 +590,9 @@ export const Input = (incoming: InputProps) => {
     if (active && active !== document.body && active !== control) return;
     control.focus({ preventScroll: true });
   });
+  const invalid = () => field?.invalid || props.invalid;
   const shared = () => ({
-    id: field?.control,
+    id: field?.control ?? props.id,
     name: props.name ?? field?.name,
     form: props.form,
     // in the server's markup only: a browser that honours a late attribute itself (WebKit) would take the focus from
@@ -585,8 +602,8 @@ export const Input = (incoming: InputProps) => {
     placeholder: props.placeholder ?? (props.variant === "subtle" ? "" : undefined),
     value: props.value ?? "",
     "aria-label": field?.label ? undefined : props.label,
-    "aria-invalid": field?.invalid ? ("true" as const) : undefined,
-    "aria-describedby": field?.described,
+    "aria-invalid": invalid() ? ("true" as const) : undefined,
+    "aria-describedby": [field?.described, props.describedBy].filter(Boolean).join(" ") || undefined,
     required: field?.required || undefined,
     disabled: props.disabled,
     // written as attributes, so the first markup from the server already carries them (password managers read it)
@@ -637,9 +654,9 @@ export const Input = (incoming: InputProps) => {
             }
           : undefined
       }
-      data-invalid={field?.invalid ? "" : undefined}
+      data-invalid={invalid() ? "" : undefined}
       data-disabled={props.disabled ? "" : undefined}
-      data-multiline={props.multiline ? "" : undefined}
+      data-multiline={props.multiline ? (props.rows ?? 3) : undefined}
       data-align={props.amount && !props.multiline ? "end" : props.align}
       data-amount={props.amount && !props.multiline ? "" : undefined}
       data-search={props.type === "search" ? "" : undefined}
@@ -664,6 +681,7 @@ export const Input = (incoming: InputProps) => {
             min={props.min}
             max={props.max}
             onInput={(event) => props.onInput?.(event.currentTarget.value)}
+            onChange={(event) => props.onCommit?.(event.currentTarget.value)}
             onKeyDown={(event) => {
               props.onKeyDown?.(event);
               const input = event.currentTarget;
@@ -691,6 +709,7 @@ export const Input = (incoming: InputProps) => {
             if (!sizesToText()) followText(element, () => props.value);
           }}
           onInput={(event) => props.onInput?.(event.currentTarget.value)}
+          onChange={(event) => props.onCommit?.(event.currentTarget.value)}
           onKeyDown={(event) => props.onKeyDown?.(event)}
         >
           {isServer ? `\n${props.value ?? ""}` : undefined}
@@ -726,6 +745,8 @@ export type SelectOption = {
 };
 
 export type SelectProps = {
+  /** Show a settled choice like a subtle Input until hover, focus or opening. */
+  variant?: "subtle";
   /** The options: words, or a value with its words. */
   options: readonly (string | SelectOption)[];
   /** The words while nothing is chosen, such as "Kunde wählen". */
@@ -854,6 +875,7 @@ export const Select = (incoming: SelectProps) => {
             type="button"
             class="k2-input"
             data-k2-part="Select"
+            data-variant={props.variant}
             data-select=""
             data-multiple={props.multiple ? "" : undefined}
             data-slot="select-trigger"
@@ -1027,6 +1049,11 @@ export type TagsInputProps = {
   /** The values, in their order. With `onChange` the caller holds them; without, the field keeps them. */
   value?: readonly string[];
   onChange?: (values: string[]) => void;
+  /**
+   * Show a check at the end of the field. With text it adds a value and stays open. A plain tag
+   * stays in the input until its chip appears. With no text the check calls `onDone`.
+   */
+  onDone?: () => void;
   /** Values to pick from while typing; any other text becomes a value too, on Enter. */
   suggestions?: readonly string[];
   placeholder?: string;
@@ -1060,8 +1087,9 @@ export const TagsInput = (incoming: TagsInputProps) => {
   const [own, setOwn] = createSignal<string[]>([...(props.value ?? [])]);
   const values = () => (props.onChange ? [...(props.value ?? [])] : own());
   const email = () => props.type === "email";
-  // the text being typed; with `email` it is held here, so a separator or a paste can turn it into chips
+  // Hold a draft for address parsing and for the move from the input to its check button.
   const [query, setQuery] = createSignal("");
+  let composing = false;
   // What the field says under its chips: a text that is no address (it keeps the form from being sent) and values it
   // left out over `max`, each a sentence of its own; and what assistive technology hears of a change.
   const [refused, setRefused] = createSignal<string>();
@@ -1112,7 +1140,38 @@ export const TagsInput = (incoming: TagsInputProps) => {
     const shown = letters.length > 60 ? `${letters.slice(0, 59).join("")}…` : rest;
     setRefused(final && rest ? t().notAnAddress({ text: shown }) : undefined);
   };
-  const items = (): ChoiceItem[] => [...new Set([...(props.suggestions ?? []), ...values()])].map((value) => ({ value, label: value }));
+  // A multiple combobox toggles a matching option on Enter. Only offer additions, even when a suggestion is a chip.
+  const matchKey = (value: string) => keyOf(value.trim()).toLowerCase();
+  const selected = createMemo(() => new Set(values().map(matchKey)));
+  // A controlled editor can decline a change or accept it after a request. Only the matching chip
+  // confirms this draft. Further typing cancels the link so a late response cannot erase newer text.
+  // Only a newly confirmed chip can use the caller's normalised spacing and Unicode spelling.
+  // Keep the original text sent to onChange and the ordinary rules for repeats and addresses.
+  const confirmationKey = (key: string) => key.replace(/\s+/gu, " ").normalize("NFC");
+  let proposed: string | undefined;
+  createRenderEffect(
+    on(selected, (keys, previous) => {
+      if (!proposed) return;
+      for (const key of keys) {
+        if (previous?.has(key) || confirmationKey(key) !== proposed) continue;
+        proposed = undefined;
+        setQuery("");
+        return;
+      }
+    }),
+  );
+  const changeTags = (next: string[]) => {
+    const added = next.at(-1);
+    if (added && next.length > values().length) {
+      // A repeat keeps the original chip, including its spelling.
+      const key = matchKey(added);
+      if (selected().has(key)) return setQuery("");
+      if (props.onDone && query()) proposed = confirmationKey(key);
+    }
+    commit(next);
+  };
+  const items = (): ChoiceItem[] =>
+    [...new Set(props.suggestions)].filter((value) => !selected().has(matchKey(value))).map((value) => ({ value, label: value }));
   // the core's input owns its id, so the field's label names it through aria-labelledby; a press on the label focuses it
   let input: HTMLInputElement | undefined;
   field?.named(() => input?.focus());
@@ -1152,6 +1211,14 @@ export const TagsInput = (incoming: TagsInputProps) => {
     if (to instanceof Node && (chips?.contains(to) || popup?.contains(to))) return;
     if (query().trim()) take(query(), true);
   };
+  const finish = () => {
+    if (props.disabled || composing) return;
+    const text = query().trim();
+    if (!text) return props.onDone?.();
+    if (email()) take(text, true);
+    else changeTags([...values(), text]);
+    input?.focus({ preventScroll: true });
+  };
   onMount(() => {
     document.addEventListener("reset", onReset);
     document.addEventListener("submit", onSubmit, true);
@@ -1168,11 +1235,20 @@ export const TagsInput = (incoming: TagsInputProps) => {
     value: values(),
     // typing: a separator turns the addresses before it into chips; anything else is typed on, and the sentence of a
     // refused text goes while it is fixed
-    ...(email()
+    ...(email() || props.onDone
       ? {
           query: query(),
-          keepQuery: true,
-          onQueryChange: (next: string) => {
+          // Core skips onValueChange for an exact repeat, so let it clear that query itself.
+          keepQuery: email() ? !values().includes(query().trim()) : !selected().has(matchKey(query())),
+          onQueryChange: (next: string, { reason }: { reason: string }) => {
+            if (!email()) {
+              // The list closes before Tab or a pointer press can reach the check. Keep the text for that press.
+              if (reason === "input-change" || reason === "item-press" || reason === "escape-key" || reason === "reset") {
+                proposed = undefined;
+                setQuery(next);
+              }
+              return;
+            }
             if (/[,;\n]/.test(next)) return take(next, false);
             setQuery(next);
             if (rejected()) setRefused(undefined);
@@ -1180,7 +1256,7 @@ export const TagsInput = (incoming: TagsInputProps) => {
         }
       : {}),
     onValueChange: (next: string[]) => {
-      if (!email()) return commit(next);
+      if (!email()) return changeTags(next);
       // Enter commits the typed text: as addresses, the rest stays in the field
       const added = next.filter((value) => !values().includes(value));
       if (next.length < values().length || !added.length) return commit(next);
@@ -1200,6 +1276,7 @@ export const TagsInput = (incoming: TagsInputProps) => {
         class="k2-input"
         data-k2-part="TagsInput"
         data-tags=""
+        data-with-end={props.onDone ? "" : undefined}
         aria-labelledby={field?.label}
         data-invalid={field?.invalid ? "" : undefined}
         data-disabled={props.disabled ? "" : undefined}
@@ -1225,6 +1302,19 @@ export const TagsInput = (incoming: TagsInputProps) => {
           aria-describedby={[field?.described, refused() || overflow() ? noticeId : undefined].filter(Boolean).join(" ") || undefined}
           inputMode={email() ? "email" : undefined}
           autocomplete={email() ? "email" : undefined}
+          onCompositionStart={() => {
+            composing = true;
+          }}
+          onCompositionEnd={() => {
+            composing = false;
+          }}
+          onKeyDown={(event: KeyboardEvent) => {
+            if (!props.onDone || event.key !== "Enter" || isComposingKey(event) || composing) return;
+            if (query().trim() || input?.getAttribute("aria-activedescendant")) return;
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) finish();
+          }}
           onPaste={(event: ClipboardEvent) => {
             const text = event.clipboardData?.getData("text/plain") ?? "";
             if (!email() || !/[,;\s]/.test(text.trim()) || !input) return;
@@ -1236,6 +1326,11 @@ export const TagsInput = (incoming: TagsInputProps) => {
             take(typed.slice(0, from) + text + typed.slice(to), true);
           }}
         />
+        <Show when={props.onDone}>
+          <span class="k2-input-end" onPointerDown={(event) => event.preventDefault()}>
+            <Button variant="ghost" icon="check" label={t().done} disabled={props.disabled} onClick={finish} />
+          </span>
+        </Show>
       </combo.Chips>
       {/* why a text was not taken, under the chips; a refused text keeps the form from being sent */}
       <Show when={refused() || overflow()}>
@@ -1262,9 +1357,6 @@ export const TagsInput = (incoming: TagsInputProps) => {
           option={(item: ChoiceItem) => (
             <combo.Item class="k2-mi" value={item.value} label={item.label}>
               {item.label}
-              <combo.ItemIndicator item={item.value} class="k2-mi-meta">
-                <Icon name="check" />
-              </combo.ItemIndicator>
             </combo.Item>
           )}
         />
@@ -1398,6 +1490,8 @@ export const ImageInput = (incoming: ImageInputProps) => {
 export type SliderProps = {
   /** The number. With `onChange` the caller holds it; without, the slider keeps it. */
   value?: number;
+  /** Double-clicking the track or thumb returns to this number, within the range and on its step. */
+  resetValue?: number;
   /** Called on every step of a drag or a key. */
   onChange?: (value: number) => void;
   /** Called once a drag or a key press ends, with the final number: for saving. */
@@ -1454,7 +1548,13 @@ export const Slider = (incoming: SliderProps) => {
       aria-labelledby={field?.label}
       aria-describedby={field?.described}
     >
-      <range.Control class="k2-slider-control">
+      <range.Control
+        class="k2-slider-control"
+        onDblClick={(event: MouseEvent) => {
+          const value = props.resetValue;
+          if (value !== undefined) range.reset(value, event);
+        }}
+      >
         <range.Track class="k2-slider-track">
           <range.Indicator class="k2-slider-fill" />
         </range.Track>
@@ -1495,6 +1595,8 @@ export type ColorInputProps = {
    * `{ value, label }`. A named swatch shows its name as a tip.
    */
   swatches?: readonly (string | { value: string; label: string })[];
+  /** Keep the presets and the custom colour button on one line. The code moves into the picker. */
+  compact?: boolean;
   /**
    * `false`: the colour is one of `swatches`, such as the colour of a space: only the row of swatches, one Tab stop,
    * the arrows move and Enter or Space picks; no code and no picker of an own colour.
@@ -1683,14 +1785,20 @@ export const ColorInput = (incoming: ColorInputProps) => {
   // so the picker's own state takes it back here
   onMount(() => {
     const onReset = (event: Event) => {
-      if (props.none && !props.onChange && event.target instanceof HTMLFormElement && element && event.target.contains(element))
+      if (
+        (props.none || props.compact) &&
+        !props.onChange &&
+        event.target instanceof HTMLFormElement &&
+        element &&
+        event.target.contains(element)
+      )
         setOwn(initial);
     };
     document.addEventListener("reset", onReset);
     onCleanup(() => document.removeEventListener("reset", onReset));
   });
   // the swatches alone are the control: the field's label names them (else the picker's own name)
-  const named = () => props.custom === false && field?.label && !props.label;
+  const named = () => (props.custom === false || props.compact) && field?.label && !props.label;
   // each swatch with its name: a palette tone by its colour, an own colour by the name it brings, else by its code
   const swatches = createMemo(() =>
     (props.swatches ?? []).map((swatch): Swatch => {
@@ -1703,6 +1811,47 @@ export const ColorInput = (incoming: ColorInputProps) => {
   const [tipText, setTipText] = createSignal<string>();
   const tip = useTip(() => ({ onPayloadChange: (payload: unknown) => typeof payload === "string" && setTipText(payload) }), "visual");
   const bindTip = (item: HTMLElement, swatch: Swatch) => swatch.label && onCleanup(tip.bindTrigger(item, swatch.label));
+  // Keep the same code field and keyboard behaviour in the row and on the compact picker's panel.
+  const Code = () => (
+    <span class="k2-input" data-disabled={props.disabled ? "" : undefined}>
+      <Show when={none()} fallback={<color.Input id={code} aria-label={t().colorCode} aria-describedby={field?.described} />}>
+        {/* without a colour the code is empty; a colour typed in becomes the colour on Enter or leaving, as in
+                  core's code field, which takes over once there is a colour */}
+        <input
+          id={code}
+          type="text"
+          placeholder="#rrggbb"
+          autocomplete="off"
+          spellcheck={false}
+          aria-label={t().colorCode}
+          aria-describedby={field?.described}
+          disabled={props.disabled}
+          ref={() => {
+            taken = undefined;
+          }}
+          onInput={() => {
+            taken = undefined;
+          }}
+          // on the field itself, not delegated: an overlay hears Escape on its own element, before the document
+          on:keydown={(event: KeyboardEvent) => {
+            const input = event.currentTarget;
+            if (!(input instanceof HTMLInputElement)) return;
+            // the keys that end a composition (an IME's Enter) belong to the composition
+            if (isComposingKey(event)) return;
+            if (event.key === "Enter") takeCode(input, true);
+            // Escape cancels an edit and goes no further (a dialog stays open); on an empty field it is the
+            // overlay's, as in core's code field
+            if (event.key === "Escape" && input.value) {
+              event.preventDefault();
+              event.stopPropagation();
+              input.value = "";
+            }
+          }}
+          onFocusOut={(event) => takeCode(event.currentTarget, false)}
+        />
+      </Show>
+    </span>
+  );
   return (
     <color.Root
       ref={(root: HTMLElement) => {
@@ -1710,69 +1859,20 @@ export const ColorInput = (incoming: ColorInputProps) => {
       }}
       class="k2-color"
       data-k2-part="ColorInput"
+      data-compact={props.compact ? "" : undefined}
       data-disabled={props.disabled ? "" : undefined}
       data-swatches-only={props.custom === false ? "" : undefined}
       aria-label={field?.label ? undefined : props.label}
     >
-      <Show when={props.custom !== false}>
+      <Show when={props.custom !== false && !props.compact}>
         <span class="k2-color-head">
           {/* the colour as a swatch that opens the picker (area and hue) on a panel: a settings row stays one line */}
           <picker.Trigger class="k2-color-swatch" disabled={props.disabled} aria-label={t().pickColor} aria-describedby={code}>
             {/* without a colour the swatch shows the slash of "no colour", never the colour core edits from */}
             <color.Swatch class="k2-color-fill" data-none={none() ? "" : undefined} aria-hidden="true" />
           </picker.Trigger>
-          <span class="k2-input" data-disabled={props.disabled ? "" : undefined}>
-            <Show when={none()} fallback={<color.Input id={code} aria-label={t().colorCode} aria-describedby={field?.described} />}>
-              {/* without a colour the code is empty; a colour typed in becomes the colour on Enter or leaving, as in
-                  core's code field, which takes over once there is a colour */}
-              <input
-                id={code}
-                type="text"
-                placeholder="#rrggbb"
-                autocomplete="off"
-                spellcheck={false}
-                aria-label={t().colorCode}
-                aria-describedby={field?.described}
-                disabled={props.disabled}
-                ref={() => {
-                  taken = undefined;
-                }}
-                onInput={() => {
-                  taken = undefined;
-                }}
-                // on the field itself, not delegated: an overlay hears Escape on its own element, before the document
-                on:keydown={(event: KeyboardEvent) => {
-                  const input = event.currentTarget;
-                  if (!(input instanceof HTMLInputElement)) return;
-                  // the keys that end a composition (an IME's Enter) belong to the composition
-                  if (isComposingKey(event)) return;
-                  if (event.key === "Enter") takeCode(input, true);
-                  // Escape cancels an edit and goes no further (a dialog stays open); on an empty field it is the
-                  // overlay's, as in core's code field
-                  if (event.key === "Escape" && input.value) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    input.value = "";
-                  }
-                }}
-                onFocusOut={(event) => takeCode(event.currentTarget, false)}
-              />
-            </Show>
-          </span>
+          <Code />
         </span>
-        <picker.Popup class="k2-pop k2-color-pop" data-k2-part="Popover" side="bottom" align="start" sideOffset={4} collisionPadding={8}>
-          <color.Area class="k2-color-area">
-            <color.AreaThumb class="k2-color-thumb" aria-label={t().colorArea} valueText={(attrs) => t().areaValue(areaPercents(attrs))} />
-          </color.Area>
-          <color.Slider class="k2-color-hue" channel="hue">
-            <color.SliderThumb
-              class="k2-color-thumb"
-              channel="hue"
-              aria-label={t().hue}
-              valueText={(attrs) => t().hueValue({ degrees: Math.round(Number(attrs["aria-valuenow"] ?? 0)) })}
-            />
-          </color.Slider>
-        </picker.Popup>
       </Show>
       <Show when={preview()}>
         <span class="k2-color-preview">{preview()}</span>
@@ -1815,6 +1915,38 @@ export const ColorInput = (incoming: ColorInputProps) => {
             {tipText()}
           </tip.Popup>
         </PageLayer>
+      </Show>
+      <Show when={props.custom !== false}>
+        <Show when={props.compact}>
+          <picker.Trigger
+            class="k2-color-swatch"
+            disabled={props.disabled}
+            aria-label={t().customColor}
+            aria-description={none() ? t().noColor : t().color({ value: chosen() || BASE_COLOUR })}
+            aria-describedby={field?.described}
+          >
+            <Show when={!none()}>
+              <color.Swatch class="k2-color-fill" aria-hidden="true" />
+            </Show>
+            <Icon name="color-picker" />
+          </picker.Trigger>
+        </Show>
+        <picker.Popup class="k2-pop k2-color-pop" data-k2-part="Popover" side="bottom" align="start" sideOffset={4} collisionPadding={8}>
+          <color.Area class="k2-color-area">
+            <color.AreaThumb class="k2-color-thumb" aria-label={t().colorArea} valueText={(attrs) => t().areaValue(areaPercents(attrs))} />
+          </color.Area>
+          <color.Slider class="k2-color-hue" channel="hue">
+            <color.SliderThumb
+              class="k2-color-thumb"
+              channel="hue"
+              aria-label={t().hue}
+              valueText={(attrs) => t().hueValue({ degrees: Math.round(Number(attrs["aria-valuenow"] ?? 0)) })}
+            />
+          </color.Slider>
+          <Show when={props.compact}>
+            <Code />
+          </Show>
+        </picker.Popup>
       </Show>
       <color.HiddenInput />
       <Show when={none() && formName()}>{(name) => <input type="hidden" name={name()} value="" disabled={props.disabled} />}</Show>

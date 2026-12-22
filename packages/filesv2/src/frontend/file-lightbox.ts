@@ -1,5 +1,6 @@
 import { text } from "@k2b/stdlib";
-import { fileKindLabel, type LightboxAction, type LightboxItem, toast } from "@k2b/ui";
+import { fileKindLabel, toast } from "@k2b/ui";
+import type { LightboxAction, LightboxItem } from "@k2b/ui/v2";
 import type { FileEntry } from "../contracts";
 import { contentLease, inlinePdfHref, previewFile, previewKind, readPreview } from "./file-preview";
 import { loadPreview, previewSource, previewUrl } from "./preview-client";
@@ -39,6 +40,7 @@ export function fileLightboxItem(
 ): LightboxItem {
   const kind = previewKind(entry);
   const office = previewSource(entry) === "office";
+  const table = kind === "delimited-text" || (/\.xlsx$/i.test(entry.name) && office);
   // Every read follows the Lightbox's signal, so moving on or closing stops it; Copy text reads on its own.
   const lease = (signal: AbortSignal) => contentLease(baseId, entry.path, signal, t.failed).then((granted) => granted.url);
   const readText = async (signal: AbortSignal) => {
@@ -72,9 +74,15 @@ export function fileLightboxItem(
     meta: facts.filter(Boolean).join(" · "),
     // A video streams through range requests, so its size never bounds the preview.
     file: kind === "video" ? { path: entry.path, mediaType: previewFile(entry).mediaType } : previewFile(entry),
-    src: kind === "pdf" ? inlinePdfHref(baseId, entry.path) : kind === "image" || kind === "video" || kind === "audio" ? lease : undefined,
+    src: table
+      ? lease
+      : kind === "pdf"
+        ? inlinePdfHref(baseId, entry.path)
+        : kind === "image" || kind === "video" || kind === "audio"
+          ? lease
+          : undefined,
     load:
-      kind && TEXT_KINDS.has(kind)
+      !table && kind && TEXT_KINDS.has(kind)
         ? async (signal: AbortSignal) => ({
             encoding: "utf8" as const,
             content: await readText(signal),

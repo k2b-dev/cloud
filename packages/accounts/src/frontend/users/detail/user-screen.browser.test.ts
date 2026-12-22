@@ -264,12 +264,28 @@ describe("a user's record on v2", () => {
           const outline = await expectClean(tab);
           // the head and the overview are the ported drawing (Canvas): their words are read from the page itself
           const text = (await tab.locator("#root").textContent()) ?? "";
-          if (name === "worst-overview") expect(text).toContain(r.expiredNotice({ date: "31.10.2026" }).slice(0, 30));
+          if (name === "overview") {
+            const changes = tab.locator('[data-k2-part="Digest.Entry"]');
+            expect(await changes.count()).toBe(5);
+            expect(await changes.first().locator(".k2-row-l1").textContent()).toBe("hat das Konto bearbeitet");
+            expect(await changes.first().locator(".k2-row-l2").textContent()).toBe("Ada Admin · Heute, 09:42");
+            expect(await changes.first().locator("time").getAttribute("datetime")).toBe("2026-11-20T08:42:00.000Z");
+          }
+          if (name === "worst-overview") {
+            expect(text).toContain(r.expiredNotice({ date: "31.10.2026" }).slice(0, 30));
+            const failure = tab.getByRole("alert").filter({ hasText: r.activityFailed });
+            expect(await failure.getByRole("button").isEnabled()).toBe(true);
+          }
           if (name === "worst-devices") {
             expect(outline).toContain(t.devicesUnavailable.slice(0, 30));
             expect(outline).toContain(t.cloudAppBlocked({ name: "Aleksandra" }).slice(0, 10));
           }
-          if (name === "empty-overview") expect(text).toContain(t.noGroupMemberships.slice(0, 30));
+          if (name === "empty-overview") {
+            expect(text).toContain(t.noGroupMemberships.slice(0, 30));
+            const state = tab.locator(".k2-state").filter({ hasText: t.noGroupMemberships });
+            expect(await state.locator('.k2-ill[data-name="folder"]').count()).toBe(1);
+            expect(await state.locator(".k2-state-text button").textContent()).toBe(r.addToGroups);
+          }
           await shoot(tab, `${name}-light-${view.name}`);
           expect(errors).toEqual([]);
         } finally {

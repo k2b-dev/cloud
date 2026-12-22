@@ -282,6 +282,15 @@ cld --json mail admin storage reconcile
 
 Reconciliation runs asynchronously. `storage show` continues returning the previous completed snapshot until the new one finishes. The report separates mirrored messages, draft attachments, shared-link bytes, physical relation size, and physical blob size.
 
+For the live file inventory, bucket configuration, transfer progress, failure counts
+and sync history sizes, use `cld --profile "$PROFILE" --json mail admin storage objects`.
+The separate `check` operation writes and removes a probe. Before `activate`,
+upgrade and drain every Mail writer, confirm the bucket and rehearse a restore.
+Restart all Mail processes after activation. Use `transfer --operation` with
+`copy`, `pause`, `resume` or `verify` to control a background run.
+Copying and verifying retain the original database blocks. See the operations
+guide “Move Mail files to object storage” for the recovery boundary.
+
 ## Manage provider folders
 
 Create, subscribe, rename, and safely delete empty provider folders. Every provider command is durable and rediscovery updates the canonical projection before confirmation:
@@ -446,7 +455,7 @@ Do not automatically delete provider mail after the run. The marker keeps test m
 | Access recovery | `admin mailbox list|get`, `admin mailbox access list|search-principals|grant|set|revoke` |
 | Providers | `provider discover|list|add|replace|revoke`, `binding list|attach|verify`, `identity list|add|setup-default|configure|verify|disable`, `identity transport set|remove` |
 | Maintenance | `sync`, `sync folder`, `rediscover`, `repair folder|hydration`, `operator run` |
-| Storage | `admin storage show|reconcile` |
+| Storage | `admin storage show|reconcile|objects|check|activate|transfer` |
 | Folders | `folders`, `folder create|rename|delete|subscribe|unsubscribe|show|hide`, `folder role set|clear` |
 | Message state | `message flags|read|unread|star|unstar`, `message keyword add|remove`, `message copy|move|delete` |
 | Conversation provider actions | `conversation read|unread|star|unstar|archive|trash|junk|move` |

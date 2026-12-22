@@ -19,8 +19,6 @@ export function DetailPaneFixture(props: {
   locale?: string;
   now?: string;
   dateConfig?: DateContext;
-  /** Who has access, as the route hands it to the detail: null for a reader without access of their own. */
-  access?: ReturnType<ReturnType<typeof useItemDetailRoute>["access"]>;
 }) {
   const base = "/app/spaces/Space1?view=list";
   const route: ReturnType<typeof useItemDetailRoute> = {
@@ -28,12 +26,11 @@ export function DetailPaneFixture(props: {
     open: () => true,
     error: () => null,
     retry: () => undefined,
+    cancelPending: () => undefined,
     baseHref: () => base,
     close: () => undefined,
     step: () => undefined,
-    position: () => null,
     wormholes: () => [],
-    access: () => props.access ?? null,
     scrollKey: () => "test-detail",
   };
   const space = (): SpaceDetail => ({

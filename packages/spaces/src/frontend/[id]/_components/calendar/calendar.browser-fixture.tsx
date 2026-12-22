@@ -85,7 +85,6 @@ export default function CalendarFixture(props: Props) {
           hasOverride: url.searchParams.get("view") === "calendar",
           isAdmin: false,
           canWrite: props.canWrite,
-          accessVisible: false,
           query: url.searchParams.toString(),
           icalBaseUrl: "https://cloud.example.test",
           eventCursor: null,

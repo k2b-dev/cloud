@@ -156,6 +156,7 @@ export type SubmitAiChatTurnInput = {
   project?: AiChatTurnRunConfig["project"];
   clientToolIds?: AiClientToolId[];
   client?: AiLocalClient;
+  currentView?: AiChatTurnRunConfig["currentView"];
   localContext?: AiLocalContext;
   toolSource?: AiTurnToolSource;
   canInspectAttachedImages?: boolean;
@@ -266,6 +267,7 @@ export const prepareAiChatTurn = async (input: SubmitAiChatTurnInput) => {
     canInspectAttachedImages,
     clientToolIds: input.clientToolIds,
     client: input.client,
+    ...(input.currentView ? { currentView: input.currentView } : {}),
     localContext: input.localContext,
     toolSource: input.toolSource ?? { kind: "none" },
     toolApprovalContext: input.toolApprovalContext,
@@ -800,6 +802,7 @@ export const notifyAiConversationUnwatched = async (conversationId: string): Pro
 
 export const __aiRuntimeTest = { actionMatchesResolvedEvent, processMessage, publishSweepFinished };
 
+export { type AiAutomationBudget, AiAutomationBudgetError, exhaustedAutomationBudget } from "./automation-budget";
 export { AUTOMATION_TURN_BUDGET } from "./code-authoring-turn";
 export { editAiApprovalDraft } from "./draft-edit";
 export type AiChatTurnAdmission = NonNullable<ExecutorConfig["beforeChatTurn"]>;

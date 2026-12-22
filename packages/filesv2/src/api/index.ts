@@ -54,6 +54,8 @@ import {
   SearchQuerySchema,
   ShareIdSchema,
   SharePageQuerySchema,
+  TagChangeSchema,
+  TagQuerySchema,
   ThumbnailInputSchema,
   TrashIdSchema,
   UploadIdSchema,
@@ -166,6 +168,19 @@ const api = new Hono<AuthContext>()
     v("json", FavoriteInputSchema),
     async (c) =>
       respond(c, ok(await filesService.setFavorite(requestCall(c), { baseId: c.req.param("baseId") ?? "", ...c.req.valid("json") }))),
+  )
+  .get(
+    "/tags",
+    middleware.openapi({ summary: "Suggest visible tags or find readable entries by exact tag", ...requiresAuth }),
+    v("query", TagQuerySchema),
+    async (c) => respond(c, ok(await filesService.tags(requestCall(c), c.req.valid("query"), c.req.raw.signal))),
+  )
+  .post(
+    "/entries/:id/tags",
+    middleware.openapi({ summary: "Add or remove one shared tag on a writable file or folder", ...requiresAuth }),
+    v("param", EntryIdSchema),
+    v("json", TagChangeSchema),
+    async (c) => respond(c, ok(await filesService.setTag(requestCall(c), c.req.valid("param").id, c.req.valid("json"), c.req.raw.signal))),
   )
   .get(
     "/bases/:baseId/entry",

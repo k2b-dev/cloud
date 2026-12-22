@@ -128,7 +128,7 @@ for (const spec of cases)
           await settled(page);
           expect(await chart.locator("[data-selected]").count()).toBe(1);
           const mark = chart.locator("[data-chart-datum]").first().locator("rect").first();
-          if (spec.kind === "treemap") expect(await mark.evaluate((e) => getComputedStyle(e).strokeWidth)).toBe("1.5px");
+          if (spec.kind === "treemap") expect(await mark.evaluate((e) => getComputedStyle(e).strokeWidth)).toBe("2px");
           else
             expect(await chart.locator("[data-selected] .k2b-chart-category-band").evaluate((e) => getComputedStyle(e).fill)).not.toBe(
               "rgba(0, 0, 0, 0)",

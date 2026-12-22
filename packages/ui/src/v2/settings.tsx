@@ -14,10 +14,13 @@ import {
 import { revealInScroller } from "../internal/reveal-in-scroller";
 import { useUiMessages } from "../intl/messages";
 import { useSettingsMessages } from "../layout/settings-messages";
+import { assertUniqueStableUiIds } from "../layout/stable-id";
+import { quietFocus, useDialog } from "./behavior/overlays";
 import { Button } from "./button";
+import { OverPage } from "./columns-context";
 import type { Draft } from "./draft";
 import { Icon } from "./icon";
-import { Dialog } from "./overlays";
+import { usePhone } from "./phone";
 import { SectionLevel } from "./section-level";
 import { Disclosure } from "./structure";
 import { UnsavedBar } from "./unsaved-bar";
@@ -159,7 +162,7 @@ export function createSettings() {
 }
 export type Settings = ReturnType<typeof createSettings>;
 
-const SettingsContext = createContext<Settings>();
+const SettingsContext = createContext<Settings & { openTab: (id: string) => void }>();
 export const useSettingsDialog = () => useContext(SettingsContext);
 
 /** Compact fields and groups below a linked page's section heading. The page owns scrolling.
@@ -173,9 +176,8 @@ export function SettingsContent(props: { children: JSX.Element }) {
   );
 }
 
-function SettingsActions(props: { settings: Settings; onClose?: () => void; disabled?: boolean }) {
+function SettingsActions(props: { settings: Settings; disabled?: boolean; restoreFocus?: () => void }) {
   const t = useSettingsMessages();
-  const ui = useUiMessages();
   const s = props.settings;
   const blocked = () => s.busy() || props.disabled;
   return (
@@ -183,18 +185,18 @@ function SettingsActions(props: { settings: Settings; onClose?: () => void; disa
       <Show
         when={s.question()}
         fallback={
-          <Show
-            when={s.dirty()}
-            fallback={
-              <Show when={props.onClose && !s.locked()}>
-                <Button onClick={props.onClose}>{ui().close}</Button>
-              </Show>
-            }
-          >
-            <Button variant="text" disabled={blocked()} onClick={() => s.setExpanded(!s.expanded())}>
+          <Show when={s.dirty()}>
+            <span class="k2-hidden-text" role="status">
               {t().changes({ count: s.changes().length })}
-            </Button>
-            <Button disabled={blocked()} onClick={s.discard}>
+            </span>
+            <Button
+              variant="ghost"
+              disabled={blocked()}
+              onClick={() => {
+                s.discard();
+                props.restoreFocus?.();
+              }}
+            >
               {t().discard}
             </Button>
             <Button
@@ -203,6 +205,7 @@ function SettingsActions(props: { settings: Settings; onClose?: () => void; disa
               disabled={props.disabled || s.invalid()}
               onClick={async () => {
                 await s.save();
+                props.restoreFocus?.();
               }}
             >
               {t().save}
@@ -256,13 +259,14 @@ function Changes(props: { settings: Settings }) {
   );
 }
 
-export type SettingsTab = { id: string; label: string; icon: string; group?: string; content: () => JSX.Element };
+export type SettingsTab = { id: string; label: string; heading?: string; icon: string; group?: string; content: () => JSX.Element };
 export type SettingsDialogProps = {
   title: string;
   meta?: string;
-  icon: string;
   settings: Settings;
+  /** Stable, unique IDs keep mounted panels and their drafts with the right category when the list changes. */
   tabs: readonly SettingsTab[];
+  /** The category to open. An absent or unknown ID selects the first available category. */
   initialTab?: string;
   onClose: () => void;
   busy?: boolean;
@@ -277,14 +281,20 @@ export function SettingsDialog(props: SettingsDialogProps) {
   const t = useSettingsMessages();
   const ui = useUiMessages();
   const uid = createUniqueId();
+  const phone = usePhone();
   const [selected, select] = createSignal(props.initialTab);
-  const ids = createMemo(() => props.tabs.map((tab) => tab.id));
+  const ids = createMemo(() => {
+    const values = props.tabs.map((tab) => tab.id);
+    assertUniqueStableUiIds(values, "SettingsDialog tab id");
+    return values;
+  });
   const active = createMemo(() => ids().find((id) => id === selected()) ?? ids()[0]);
-  const [visited, setVisited] = createSignal(new Set<string>());
+  const activeTab = () => props.tabs.find((tab) => tab.id === active());
   let rail: HTMLElement | undefined;
+  let picker: HTMLSelectElement | undefined;
   // WebKit can reset a scrolling panel when it is hidden. Remember its offset before the DOM
   // changes, both for a tab switch and for a detail such as the file chooser.
-  const keepScroll = (panel: HTMLDivElement, id: string) => {
+  const keepScroll = (panel: HTMLElement, id: string) => {
     let visible = false;
     let top = 0;
     createComputed(() => {
@@ -297,14 +307,18 @@ export function SettingsDialog(props: SettingsDialogProps) {
       visible = shown;
     });
   };
+  // The keyboard and the save actions both take room from the fields. Scroll only
+  // the current panel so the focused input stays visible without moving the sheet.
+  const followFocus = (panel: HTMLElement) => {
+    const sizes = new ResizeObserver(() => {
+      const field = panel.ownerDocument.activeElement;
+      if (field instanceof HTMLElement && panel.contains(field)) revealInScroller(panel, field);
+    });
+    sizes.observe(panel);
+    onCleanup(() => sizes.disconnect());
+  };
   const buttons = new Map<string, HTMLButtonElement>();
   const blocked = () => props.busy || s.busy() || !!s.question();
-  createEffect(() => {
-    const id = active();
-    if (!id) return;
-    setVisited((current) => (current.has(id) ? current : new Set([...current, id])));
-    queueMicrotask(() => revealInScroller(rail, buttons.get(id)));
-  });
   const close = async () => {
     if (s.question()) return s.answer(false);
     if (blocked() || s.locked() || s.detail()) return;
@@ -314,6 +328,11 @@ export function SettingsDialog(props: SettingsDialogProps) {
     )
       return;
     props.onClose();
+  };
+  const openTab = (id: string) => {
+    if (s.locked() || s.detail() || blocked() || !ids().includes(id)) return;
+    select(id);
+    (phone() ? picker : buttons.get(id))?.focus();
   };
   const move = (event: KeyboardEvent, index: number) => {
     const keys: Record<string, number> = {
@@ -327,96 +346,185 @@ export function SettingsDialog(props: SettingsDialogProps) {
     const next = keys[event.key];
     if (next === undefined || s.locked()) return;
     event.preventDefault();
-    const id = ids()[(next + ids().length) % ids().length]!;
-    select(id);
-    buttons.get(id)?.focus();
+    openTab(ids()[(next + ids().length) % ids().length]!);
   };
+  const busy = () => !s.question() && !!(s.locked() || s.detail() || blocked());
+  const dialog = useDialog(() => ({
+    open: true,
+    presentation: phone() ? "sheet" : "dialog",
+    dismissible: !props.unsaved && !s.dirty() && !busy() && !s.question(),
+    onOpenChange: (open) => {
+      if (!open) void close();
+    },
+    onDismissAttempt: (reason) => {
+      if (reason === "escape-key") void close();
+    },
+  }));
+  const sections = () => t().sectionsLabel({ title: props.title });
+  const sectionControl = () => {
+    const id = active();
+    if (phone()) return picker;
+    return id === undefined ? undefined : buttons.get(id);
+  };
+  const firstFocus = () => {
+    const target = sectionControl();
+    if (target) quietFocus(target);
+    return target;
+  };
+  // Save and Discard disappear with the last change. Keep keyboard focus in
+  // the dialog unless the action already moved it to another control.
+  const restoreFocus = () => {
+    if (document.activeElement === document.body) sectionControl()?.focus({ preventScroll: true });
+  };
+  createEffect((previous: string | undefined) => {
+    const id = active();
+    // Remember the first available tab by ID too. Inserting a category before it
+    // must not move the user out of the form they are editing.
+    if (id || previous) select(id);
+    if (previous && previous !== id && !ids().includes(previous)) queueMicrotask(restoreFocus);
+    if (id) queueMicrotask(() => revealInScroller(rail, buttons.get(id)));
+    return id;
+  });
   return (
-    <SettingsContext.Provider value={s}>
-      <Dialog
-        open
-        stage
-        title={props.title}
-        meta={props.meta}
-        mark={{ icon: props.icon }}
-        dismissible={!props.unsaved && !s.dirty() && !s.locked() && !s.question()}
-        busy={!!(s.locked() || s.detail() || blocked()) && !s.question()}
-        onOpenChange={(open) => {
-          if (!open) void close();
-        }}
-        foot={
-          <Show when={!s.detail() || s.question()}>
-            <SettingsActions settings={s} disabled={props.busy || s.locked()} onClose={close} />
-          </Show>
-        }
+    <SettingsContext.Provider value={{ ...s, openTab }}>
+      <dialog.Popup
+        class="k2-dialog k2-settings-dialog"
+        data-k2-part="Dialog"
+        data-stage=""
+        aria-busy={busy() ? "true" : undefined}
+        backdrop={{ class: "k2-backdrop" }}
+        initialFocus={firstFocus}
       >
-        <div class="k2-settings-body">
-          <div class="k2-settings-layout" hidden={!!s.detail()} inert={!!blocked()}>
-            <nav class="k2-settings-rail" role="tablist" aria-label={t().sectionsLabel({ title: props.title })} ref={rail}>
-              <For each={ids()}>
-                {(id, index) => {
-                  const tab = () => props.tabs[index()]!;
-                  const current = () => active() === id;
-                  return (
-                    <>
-                      <Show when={tab().group && tab().group !== props.tabs[index() - 1]?.group}>
-                        <span>{tab().group}</span>
-                      </Show>
-                      <button
-                        type="button"
-                        ref={(el) => buttons.set(id, el)}
-                        role="tab"
-                        id={uid + id}
-                        aria-controls={current() ? uid + "-panel-" + id : undefined}
-                        aria-selected={current()}
-                        tabIndex={current() ? 0 : -1}
-                        disabled={s.locked()}
-                        onClick={() => select(id)}
-                        onKeyDown={(event) => move(event, index())}
+        <dialog.Title class="k2-dialog-title k2-hidden-text">{props.title}</dialog.Title>
+        <Show when={props.meta}>
+          <dialog.Description class="k2-hidden-text">{props.meta}</dialog.Description>
+        </Show>
+        <div class="k2-dialog-body">
+          <OverPage>
+            <div class="k2-settings-body">
+              <Show when={!phone() && !s.detail()}>
+                <nav
+                  class="k2-settings-rail"
+                  role="tablist"
+                  aria-orientation="vertical"
+                  aria-label={sections()}
+                  inert={!!blocked()}
+                  ref={rail}
+                >
+                  <For each={ids()}>
+                    {(id, index) => {
+                      const tab = () => props.tabs[index()]!;
+                      const current = () => active() === id;
+                      onCleanup(() => buttons.delete(id));
+                      return (
+                        <>
+                          <Show when={tab().group && tab().group !== props.tabs[index() - 1]?.group}>
+                            <span>{tab().group}</span>
+                          </Show>
+                          <button
+                            type="button"
+                            ref={(el) => buttons.set(id, el)}
+                            role="tab"
+                            id={uid + id}
+                            aria-controls={current() ? uid + "-panel-" + id : undefined}
+                            aria-selected={current()}
+                            tabIndex={current() ? 0 : -1}
+                            disabled={s.locked()}
+                            onClick={() => select(id)}
+                            onKeyDown={(event) => move(event, index())}
+                          >
+                            <Icon name={tab().icon} />
+                            {tab().label}
+                          </button>
+                        </>
+                      );
+                    }}
+                  </For>
+                </nav>
+              </Show>
+              <div class="k2-settings-layout">
+                <div class="k2-settings-head">
+                  <Show when={!s.detail()}>
+                    <Show when={phone()} fallback={<h3>{activeTab()?.heading ?? activeTab()?.label}</h3>}>
+                      <select
+                        ref={picker}
+                        aria-label={sections()}
+                        disabled={!!blocked() || s.locked()}
+                        onChange={(event) => select(event.currentTarget.value)}
                       >
-                        <Icon name={tab().icon} />
-                        {tab().label}
-                      </button>
-                    </>
-                  );
-                }}
-              </For>
-            </nav>
-            <For each={ids()}>
-              {(id) => {
-                const tab = () => props.tabs.find((item) => item.id === id)!;
-                const render = tab().content;
-                return (
-                  <Show when={visited().has(id) || active() === id}>
-                    <div
-                      ref={(panel) => keepScroll(panel, id)}
-                      class="k2-settings-panel"
-                      id={uid + "-panel-" + id}
-                      role="tabpanel"
-                      aria-labelledby={uid + id}
-                      hidden={active() !== id}
-                    >
-                      <h3 class="k2-settings-title">{tab().label}</h3>
-                      <Show when={active() === id}>{props.notice}</Show>
-                      <SectionLevel.Provider value={4}>{render()}</SectionLevel.Provider>
-                    </div>
+                        <For each={props.tabs}>
+                          {(tab) => (
+                            <option value={tab.id} selected={active() === tab.id}>
+                              {tab.label}
+                            </option>
+                          )}
+                        </For>
+                      </select>
+                    </Show>
                   </Show>
-                );
-              }}
-            </For>
-          </div>
-          <Show when={s.detail()} keyed>
-            {(render) => (
-              <div class="k2-settings-panel" inert={!!blocked()} tabIndex={-1} ref={(el) => queueMicrotask(() => el.focus())}>
-                {render()}
+                  <dialog.Close
+                    class="k2-btn"
+                    data-variant="ghost"
+                    data-icon-only=""
+                    aria-label={ui().close}
+                    title={ui().close}
+                    disabled={busy()}
+                  >
+                    <Icon name="x" />
+                    <span class="k2-hidden-text">{ui().close}</span>
+                  </dialog.Close>
+                </div>
+                <For each={ids()}>
+                  {(id) => {
+                    const tab = () => props.tabs.find((item) => item.id === id)!;
+                    const render = tab().content;
+                    const visited = createMemo<boolean>((seen) => seen || active() === id, false);
+                    return (
+                      <Show when={visited()}>
+                        <section
+                          ref={(panel) => {
+                            keepScroll(panel, id);
+                            followFocus(panel);
+                          }}
+                          class="k2-settings-panel"
+                          id={uid + "-panel-" + id}
+                          role={phone() ? undefined : "tabpanel"}
+                          aria-label={phone() ? tab().label : undefined}
+                          aria-labelledby={phone() ? undefined : uid + id}
+                          hidden={active() !== id || !!s.detail()}
+                          inert={!!blocked()}
+                        >
+                          <Show when={active() === id}>{props.notice}</Show>
+                          <SectionLevel.Provider value={4}>{render()}</SectionLevel.Provider>
+                        </section>
+                      </Show>
+                    );
+                  }}
+                </For>
+                <Show when={s.detail()} keyed>
+                  {(render) => (
+                    <div
+                      class="k2-settings-panel"
+                      inert={!!blocked()}
+                      tabIndex={-1}
+                      ref={(el) => {
+                        followFocus(el);
+                        queueMicrotask(() => el.focus());
+                      }}
+                    >
+                      <SectionLevel.Provider value={3}>{render()}</SectionLevel.Provider>
+                    </div>
+                  )}
+                </Show>
+                <Show when={!s.detail() || s.question()}>
+                  <Review settings={s} />
+                  <SettingsActions settings={s} disabled={props.busy || s.locked()} restoreFocus={restoreFocus} />
+                </Show>
               </div>
-            )}
-          </Show>
-          <Show when={!s.detail() || s.question()}>
-            <Review settings={s} />
-          </Show>
+            </div>
+          </OverPage>
         </div>
-      </Dialog>
+      </dialog.Popup>
     </SettingsContext.Provider>
   );
 }

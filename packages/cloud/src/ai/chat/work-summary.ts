@@ -254,16 +254,15 @@ export const workStepParts = (blocks: AiTurnBlock[], steps: number, locale: stri
   const t = aiChatMessages(locale);
   const thoughts = blocks.filter((block) => block.kind === "thinking").length;
   const calls = tools(blocks);
-  // A check that settled an unclear outcome counts as what it found: done went through, not done failed.
+  // Once checked, the outcome belongs on the individual step.
   const failures = calls.map((tool) => {
     const kind = stepFailure(tool);
     if (kind !== "unknown") return kind;
-    return tool.check?.state === "done" ? null : tool.check?.state === "not_done" ? "other" : kind;
+    return tool.check?.state === "done" || tool.check?.state === "not_done" ? null : kind;
   });
   const denied = failures.filter((kind) => kind === "denied").length;
   const unclear = failures.filter((kind) => kind === "unknown").length;
   const limited = failures.filter((kind) => kind === "limit").length;
-  const failed = failures.filter((kind) => kind !== null).length - denied - unclear - limited;
   const rejected = calls.filter((tool) => tool.status === "rejected").length;
   return {
     count: t.steps({ count: steps + thoughts }),
@@ -271,7 +270,6 @@ export const workStepParts = (blocks: AiTurnBlock[], steps: number, locale: stri
       unclear ? { text: t.workUnclear({ count: unclear }), tone: "warning" as const } : null,
       denied ? { text: t.workNoAccess({ count: denied }), tone: "warning" as const } : null,
       limited ? { text: t.workLimit, tone: "danger" as const } : null,
-      failed ? { text: t.workFailed({ count: failed }), tone: "danger" as const } : null,
       rejected ? { text: t.workRejected({ count: rejected }), tone: "neutral" as const } : null,
     ].filter((issue) => issue !== null),
   };

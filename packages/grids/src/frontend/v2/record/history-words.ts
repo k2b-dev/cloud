@@ -1,21 +1,19 @@
-import { labelOf, type ViewTable } from "../record-values";
+import type { ActivityEntry } from "@k2b/ui/v2";
+import type { V2RecordChange } from "../../../v2/record-views";
+import { recordChangeTitle } from "../record-change-title";
+import { dateText, labelOf, personName, type ValueWords, type ViewTable } from "../record-values";
 import type { RecordsWords } from "../records-messages";
 
-/**
- * What a write did, in one sentence after the person's name, the same beside the record and in its whole history:
- * "hat Rechnung angelegt", "hat Datum und Bestellnummer geändert" (the fields in the table's order; a column of a field
- * removed since keeps its name; past `CHANGED_SHOWN` the rest is counted), "hat Rechnung finalisiert", "hat Rechnung gelöscht".
- */
-export const historyDeed = (
+/** Show changed fields in table order. A field removed since the write keeps its name. */
+const historyDeed = (
   t: RecordsWords,
   locale: string,
   table: ViewTable,
   change: { op: "insert" | "update" | "delete"; finalised: boolean; changed: readonly string[]; more: number },
 ) => {
-  if (change.op === "insert") return t.historyCreated({ record: table.recordName });
-  if (change.op === "delete") return t.historyDeleted({ record: table.recordName });
+  if (change.op !== "update") return recordChangeTitle(locale, change.op, table.recordName);
   // finalising (draft to final) brings its number and its lock: the write is named by that, not by its columns
-  if (change.finalised) return t.historyFinalised({ record: table.recordName });
+  if (change.finalised) return recordChangeTitle(locale, "finalise", table.recordName);
   const order = (name: string) => {
     const at = table.fields.findIndex((field) => field.name === name);
     return at < 0 ? table.fields.length : at;
@@ -29,6 +27,23 @@ export const historyDeed = (
   // a write of many columns names the first and counts the others ("Datum, Bestellnummer und 12 weitere")
   const named = change.more > 0 ? [...labels, t.moreFields({ count: change.more })] : labels;
   return named.length
-    ? t.historyChangedFields({ fields: new Intl.ListFormat(locale, { type: "conjunction" }).format(named) })
+    ? recordChangeTitle(locale, "update", new Intl.ListFormat(locale, { type: "conjunction" }).format(named))
     : t.historyChanged;
 };
+
+/** The summary and the paged dialog use the same actor labels, including deleted accounts. */
+export function recordActivity(
+  change: V2RecordChange,
+  table: ViewTable,
+  t: RecordsWords,
+  { locale, timeZone, people }: Pick<ValueWords, "locale" | "timeZone" | "people">,
+): ActivityEntry {
+  const actor = personName(change.by, { people, deletedPerson: t.deletedPerson, deletedGroup: t.deletedGroup });
+  return {
+    id: String(change.id),
+    ...(people[change.by]?.kind === "code" ? { actor: null, icon: "code", iconLabel: actor } : { actor, person: { name: actor } }),
+    text: historyDeed(t, locale, table, change),
+    at: change.at,
+    time: dateText(change.at, locale, true, timeZone),
+  };
+}

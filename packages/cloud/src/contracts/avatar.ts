@@ -12,14 +12,16 @@ export const PERSON_FACES = ["round", "oval", "square"] as const;
 export const PERSON_SKIN_TONES = ["s1", "s2", "s3", "s4", "s5", "s6"] as const;
 /** Every hairstyle passed a human review for unwanted associations; see the review list in the renderer tests. */
 export const PERSON_HAIRSTYLES = ["none", "short", "buzz", "curly", "afro", "long", "bob", "bun", "locs"] as const;
-export const PERSON_HAIR_COLORS = ["black", "dark", "brown", "blond", "red", "grey", "white", "blue", "pink"] as const;
-export const PERSON_EYES = ["dots", "ovals", "happy", "wink", "calm"] as const;
+export const PERSON_HAIR_COLORS = ["black", "dark", "brown", "blond", "red", "grey", "white", "blue", "pink", "purple"] as const;
+export const PERSON_EYES = ["dots", "ovals", "happy", "wink", "calm", "sparkle", "almond", "curious"] as const;
 export const PERSON_BROWS = ["none", "straight", "arched", "thick", "raised"] as const;
-export const PERSON_MOUTHS = ["smile", "grin", "neutral", "oh", "smirk"] as const;
+export const PERSON_MOUTHS = ["smile", "grin", "neutral", "oh", "smirk", "soft", "beam"] as const;
 export const PERSON_BEARDS = ["none", "stubble", "moustache", "goatee", "full"] as const;
-export const PERSON_GLASSES = ["none", "round", "square", "half", "sun"] as const;
+export const PERSON_GLASSES = ["none", "round", "square", "half", "sun", "red"] as const;
 export const PERSON_HEADWEAR = ["none", "beanie", "cap", "hijab", "turban", "kippa", "phones"] as const;
 export const PERSON_EXTRAS = ["none", "freckles", "blush", "earrings", "mole"] as const;
+export const PERSON_SHIRTS = ["blue", "teal", "red", "purple", "navy", "cream", "berry"] as const;
+export const PERSON_HEAD_COLORS = ["sapphire", "jade", "clay", "plum", "navy", "ochre", "denim", "rose"] as const;
 export const AVATAR_BACKGROUNDS = ["sky", "mint", "sand", "rose", "lilac", "stone", "peach", "teal"] as const;
 
 export const ROBOT_HEADS = ["square", "round", "capsule", "tv"] as const;
@@ -45,6 +47,9 @@ export const PersonAvatarSchema = z
     head: z.enum(PERSON_HEADWEAR),
     extra: z.enum(PERSON_EXTRAS),
     bg: z.enum(AVATAR_BACKGROUNDS),
+    // Earlier v1 configs took both colours from the background.
+    shirt: z.enum(PERSON_SHIRTS).optional(),
+    headColor: z.enum(PERSON_HEAD_COLORS).optional(),
   })
   .strict();
 export type PersonAvatar = z.infer<typeof PersonAvatarSchema>;
@@ -121,6 +126,8 @@ export const randomizePersonAvatar = (current: PersonAvatar, random: Random = Ma
     head: maybe(0.25, RANDOM_PERSON_HEADWEAR),
     extra: maybe(0.35, PERSON_EXTRAS.slice(1)),
     bg: pick(AVATAR_BACKGROUNDS, random),
+    shirt: pick(PERSON_SHIRTS, random),
+    headColor: pick(PERSON_HEAD_COLORS, random),
   };
 };
 

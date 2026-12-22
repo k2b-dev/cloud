@@ -1,5 +1,7 @@
-import { render } from "solid-js/web";
+import { hydrate, render } from "solid-js/web";
+import { LocaleProvider } from "../src/intl/locale";
 import { Bar, Button, Facts, List, Nav, Pane, Row, Section, Text, Workspace } from "../src/v2";
+import { SideForm } from "./v2-side-sheet.fixture";
 
 // A list beside its context column (`Pane side={{ from: 1340 }}`, 360 px by default) whose status row holds a
 // `Button opensSide`, in a workspace with a sidebar beside a host's rail (src/v2/side-sheet.browser.test.ts, #6194).
@@ -15,8 +17,8 @@ if (!root) throw new Error("side-sheet: #root is missing");
 
 const ids = Array.from({ length: 40 }, (_, index) => index);
 
-render(
-  () => (
+function ListPage() {
+  return (
     <Workspace
       sidebar={<Nav title="Belege" icon="file" groups={[{ items: [{ icon: "file", label: "Eingang", href: "#", current: true }] }]} />}
       head={<Bar start={<Text type="lead">Eingang</Text>} end={<Button variant="primary">Neuer Beleg</Button>} />}
@@ -58,7 +60,16 @@ render(
         </Pane>
       </Pane.Split>
     </Workspace>
-  ),
-  root,
-);
+  );
+}
+if (root.hasChildNodes())
+  hydrate(
+    () => (
+      <LocaleProvider locale="de">
+        <SideForm />
+      </LocaleProvider>
+    ),
+    root,
+  );
+else render(ListPage, root);
 window.__k2Mounted = true;

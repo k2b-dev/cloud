@@ -1,8 +1,10 @@
 import { apiClient } from "@k2b/cloud/clients/core";
-import type { UserProfile, UserProvider } from "@k2b/cloud/contracts";
+import type { UserProfile } from "@k2b/cloud/contracts";
+import type { BrowserCode, OsCode } from "@k2b/cloud/server/request-context";
 import { normalizeRedirectTo } from "@k2b/cloud/shared";
+import { documentNavigate, replaceUrl } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
-import { Button, confirm, Dialog, Field, Notice, Row, Section, Text, useLocale, useToast } from "@k2b/ui/v2";
+import { Button, Chip, confirm, Dialog, Field, Inline, Notice, Row, Section, Text, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, onMount, Show } from "solid-js";
 import {
   isSignOutOthersRetry,
@@ -13,22 +15,95 @@ import {
 } from "../sign-out-others";
 import { useAccountMessages } from "./AccountWorkspace";
 import { signOutCurrentSession } from "./account-session";
-import { ACCOUNT_KINDS } from "./kinds";
 import { PasswordInput, PasswordSetupFields } from "./PasswordFields";
+import { useSecurityMessages } from "./security-messages";
 
 type Outcome = "signed-out" | "sign-in-again" | "sign-out-failed";
 
-/**
- * Security › Sign-in and account: change the FreeIPA password, sign out here, delete a guest account. The endpoints,
- * the sign-out of every other sign-in after a password change and its retry through the address are unchanged; only
- * the dialogs are v2.
- */
-export default function SignInSection(props: { userId: string; provider: UserProvider; profile: UserProfile; freeIpaEnabled: boolean }) {
+/** The browser and OS families are resolved once on the server. No raw user-agent reaches the island. */
+export type CurrentBrowser = { browser: BrowserCode; os: OsCode };
+
+export default function SignInSection(props: { userId: string; profile: UserProfile; browser?: CurrentBrowser }) {
+  const words = useSecurityMessages();
   const t = useAccountMessages();
+  const toast = useToast();
+  const browserLabel = () => {
+    if (!props.browser) return t().thisBrowser;
+    const name = {
+      firefox: "Firefox",
+      chrome: "Chrome",
+      safari: "Safari",
+      edge: "Edge",
+      samsung: "Samsung Internet",
+      opera: "Opera",
+      other: t().thisBrowser,
+    }[props.browser.browser];
+    const os = {
+      windows: "Windows",
+      macos: "macOS",
+      "mac-or-ipad": words().macOrIpad,
+      ios: "iOS",
+      android: "Android",
+      linux: "Linux",
+      chromeos: "ChromeOS",
+      other: "",
+    }[props.browser.os];
+    return os ? words().browser({ name, os }) : name;
+  };
+  // ── Sign out, delete ──
+  const signOut = mutation.create({
+    mutation: async (_: void) => signOutCurrentSession(props.userId, t().signOutFailed),
+  });
+  const confirmSignOut = async () => {
+    if (!(await confirm({ title: words().signOutTitle, description: words().signOutHint, confirm: t().signOut, cancel: t().cancel })))
+      return;
+    if ((await signOut.mutate()) === "error") toast(t().signOutFailedToast, { status: "bad" });
+  };
+  const remove = async () => {
+    if (!(await confirm({ title: t().deleteAccountTitle, description: t().deleteAccountConfirm, confirm: t().delete, cancel: t().cancel })))
+      return;
+    const res = await apiClient.me.$delete({}).catch(() => null);
+    if (!res?.ok) return toast(t().deleteAccountFailed, { status: "bad" });
+    documentNavigate("/auth/login");
+  };
+
+  return (
+    <>
+      <Section title={words().session}>
+        <Row
+          icon="device-laptop"
+          lines={browserLabel() === t().thisBrowser ? [t().thisBrowser] : [browserLabel(), t().thisBrowser]}
+          end={<Chip status="ok">{words().active}</Chip>}
+        />
+        <Inline>
+          <Button icon="logout" mutation={signOut} failed={false} action={confirmSignOut}>
+            {words().signOutHere}
+          </Button>
+        </Inline>
+      </Section>
+      <Show when={props.profile === "guest"}>
+        <Section title={t().account}>
+          <Row
+            icon="trash"
+            lines={[t().deleteAccount, t().deleteAccountDescription]}
+            action={{ label: t().delete, onClick: () => void remove() }}
+          />
+        </Section>
+      </Show>
+    </>
+  );
+}
+
+/** Keep an unfinished sign-out retry reachable even if FreeIPA is disabled after the password change. */
+export function FreeIpaSection(props: {
+  enabled: boolean;
+  password: { value: string; soon: boolean; expired?: boolean } | null;
+  sshKeyCount: number;
+}) {
+  const t = useAccountMessages();
+  const words = useSecurityMessages();
   const locale = useLocale();
   const toast = useToast();
-  const isIpa = props.provider === "ipa" && props.freeIpaEnabled;
-  const isGuest = props.profile === "guest";
 
   // ── What happens after the password changed ──
   /** A message the person must read before the page goes on, with the deed that follows. */
@@ -40,14 +115,14 @@ export default function SignInSection(props: { userId: string; provider: UserPro
       text: t().passwordChangedSignInAgain,
       confirm: t().signInAgain,
       next: () => {
-        window.location.href = signInAgainHref(normalizeRedirectTo(`${window.location.pathname}${window.location.search}`));
+        documentNavigate(signInAgainHref(normalizeRedirectTo(`${window.location.pathname}${window.location.search}`)));
       },
     });
   // The address keeps the unfinished retry until it succeeds or the person closes it, so a reload asks again.
   const keepRetryInAddress = (keep: boolean): void => {
     const url = new URL(window.location.href);
     if (isSignOutOthersRetry(url.searchParams) === keep) return;
-    window.history.replaceState(window.history.state, "", keep ? signOutOthersRetryPath(url.href) : withoutSignOutOthersRetry(url));
+    replaceUrl(keep ? signOutOthersRetryPath(url.href) : withoutSignOutOthersRetry(url));
   };
   // The password is already changed here; only signing out the other sign-ins is retried.
   const retryUntilSignedOut = async (): Promise<void> => {
@@ -78,7 +153,7 @@ export default function SignInSection(props: { userId: string; provider: UserPro
       text: t().signInToFinishSignOut,
       confirm: t().signInAgain,
       next: () => {
-        window.location.href = signInAgainHref(signOutOthersRetryPath(window.location.href));
+        documentNavigate(signInAgainHref(signOutOthersRetryPath(window.location.href)));
       },
     });
   // After a reload or that sign-in, the address asks for the retry again.
@@ -136,40 +211,37 @@ export default function SignInSection(props: { userId: string; provider: UserPro
   });
   const changePassword = async () => changePasswordMutation.mutate();
 
-  // ── Sign out, delete ──
-  const signOut = () =>
-    void signOutCurrentSession(props.userId, t().signOutFailed).catch(() => toast(t().signOutFailedToast, { status: "bad" }));
-  const remove = async () => {
-    if (!(await confirm({ title: t().deleteAccountTitle, description: t().deleteAccountConfirm, confirm: t().delete, cancel: t().cancel })))
-      return;
-    const res = await apiClient.me.$delete({}).catch(() => null);
-    if (!res?.ok) return toast(t().deleteAccountFailed, { status: "bad" });
-    window.location.href = "/auth/login";
-  };
-
   return (
     <>
-      <Section icon="key" title={t().signInAndAccount}>
-        <Show when={isIpa}>
+      <Show when={props.enabled}>
+        <Section title="FreeIPA">
           <Row
-            mark={ACCOUNT_KINDS.password}
-            lines={[t().password, t().changeFreeIpaPassword]}
-            action={{ label: t().change, onClick: openPassword }}
+            icon="lock"
+            lines={[t().password, props.password ? `${t().passwordValidUntil} ${props.password.value}` : words().passwordHint]}
+            states={
+              props.password?.expired ? (
+                <Chip status="bad">{t().expired}</Chip>
+              ) : props.password?.soon ? (
+                <Chip status="warn">{t().expiresSoon}</Chip>
+              ) : undefined
+            }
+            end={
+              <Button variant="text" label={`${t().change} ${t().password}`} onClick={openPassword}>
+                {t().change}
+              </Button>
+            }
           />
-        </Show>
-        <Row
-          mark={ACCOUNT_KINDS.session}
-          lines={[t().thisBrowser, t().signOutDescription]}
-          action={{ label: t().signOut, onClick: signOut }}
-        />
-        <Show when={isGuest}>
           <Row
-            mark={ACCOUNT_KINDS.deletion}
-            lines={[t().deleteAccount, t().deleteAccountDescription]}
-            action={{ label: t().delete, onClick: () => void remove() }}
+            icon="terminal"
+            lines={[t().sshKeys, t().configuredKeys({ count: props.sshKeyCount })]}
+            end={
+              <Button variant="text" label={`${words().manage} ${t().sshKeys}`} href="/me?edit=details">
+                {words().manage}
+              </Button>
+            }
           />
-        </Show>
-      </Section>
+        </Section>
+      </Show>
       <Dialog
         title={t().changePasswordTitle}
         open={passwordOpen()}

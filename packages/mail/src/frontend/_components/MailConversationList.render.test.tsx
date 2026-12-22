@@ -104,6 +104,17 @@ describe("Mail conversation list", () => {
     expect(renderList({ namedBy: "tabs" })).toMatch(/<h1[^>]*data-mail-list-heading[^>]*class="sr-only"[^>]*>Needs action<\/h1>/);
   });
 
+  test("a clear inbox has its own illustration and a search has a real link in the sentence", () => {
+    const complete = renderList({ doneToday: { done: 3, open: 0, automated: 1 } });
+    expect(complete).toContain('data-name="done"');
+    expect(complete).toMatch(/<h2[^>]*>All done\.<\/h2>/);
+    const search = renderList({ requestUrl: "/app/mail/Box001?q=topic", query: "topic" });
+    expect(search).toContain('data-name="search"');
+    expect(search).toContain("data-nav-replace");
+    expect(search.replace(/<[^>]+>/g, "")).toContain("Try another phrase or clear the search.");
+    expect(search).not.toContain("{action}");
+  });
+
   test("keeps a semantic folder heading when no sidebar row names it", () => {
     const folder = renderList({ requestUrl: "/app/mail/Box001?folder=Quiet1", title: "Quiet", namedBy: null });
     const headingClass = folder.match(/<h1[^>]*data-mail-list-heading[^>]*class="([^"]*)"[^>]*>Quiet<\/h1>/)?.[1];
@@ -127,7 +138,8 @@ describe("Mail Assigned to me groups", () => {
     const html = renderList({ ...mine, hiddenDone: done });
     expect(html).toContain("Nothing open is assigned to you");
     expect(html).toContain("New assignments appear here and in your notifications.");
-    expect(html).toContain("ti-mood-smile");
+    expect(html).toContain('data-name="done"');
+    expect(html).not.toContain('data-name="inbox"');
     expect(html).toContain("Done conversations that were assigned to you");
     expect(html).toContain("Show done");
     expect(html).not.toContain("data-mail-assigned-group");

@@ -1,10 +1,9 @@
 import type { AdminMailProfile } from "@k2b/cloud/contracts";
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { Bar, Button, Check, Dialog, Field, Input, Notice, Section } from "@k2b/ui/v2";
 import { createMemo, createSignal, type JSX, Show } from "solid-js";
-import { leavePage } from "../../leave-page";
 import { outgoingMailMessages } from "./messages";
 import { api, failure, MB } from "./shared";
 
@@ -20,7 +19,12 @@ const text = (value: number | null) => (value === null ? "" : String(value));
  * profile, its IMAP mailbox included; a saved password stays unless it is replaced or cleared, and never follows the
  * profile to another server. `start` holds deeds of the open profile, such as "Send test".
  */
-export default function ProfileForm(props: { profile?: AdminMailProfile; onSaved: () => void; cancelHref: string; start?: JSX.Element }) {
+export default function ProfileForm(props: {
+  profile?: AdminMailProfile;
+  onSaved: () => void | Promise<void>;
+  cancelHref: string;
+  start?: JSX.Element;
+}) {
   const locale = useLocale();
   const t = () => outgoingMailMessages.resolve([locale()]).t;
   const initial = props.profile;
@@ -150,7 +154,7 @@ export default function ProfileForm(props: { profile?: AdminMailProfile; onSaved
         };
         const response = await api.profiles[":key"].$put({ param: { key: intent.key }, json }, { init: { signal: abortSignal } });
         if (!response.ok) throw await failure(response, t().saveFailed, t());
-        return leavePage(props.onSaved);
+        await props.onSaved();
       } catch (failed) {
         if (abortSignal.aborted) throw failed;
         setError(failed instanceof Error ? failed.message : t().saveFailed);
@@ -163,7 +167,7 @@ export default function ProfileForm(props: { profile?: AdminMailProfile; onSaved
   /** Back to the list; a changed draft asks first, as the dialog did. */
   const leave = async () => {
     if (dirty() && !(await Dialog.confirm({ title: t().discardQuestion, confirm: t().discard }))) return;
-    navigateTo(props.cancelHref);
+    void swapPage(props.cancelHref);
   };
 
   const passwordFields = (options: {

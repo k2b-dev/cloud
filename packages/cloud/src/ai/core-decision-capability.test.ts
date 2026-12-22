@@ -6,7 +6,6 @@ import { z } from "zod";
 import { type aiDecisionData, aiDecisionInput, aiDecisionQuery } from "../../../core/src/ai-decision-capability";
 import { decisionInputFixture as input, decisionResultFixture as result } from "../../../core/src/ai-decision-capability.test-fixture";
 import { aiCapabilities } from "../../../core/src/capabilities";
-import { codeAiReferenceCost } from "../../../core/src/code/ai-budget";
 import { codeSettings } from "../../../core/src/code/settings";
 import { compileCapabilities, invokeCompiledCapability, serializeCapabilityProviderResult } from "../_internal/capabilities";
 import { buildAiCapabilityCatalog, createLoadedAiCapabilityTools } from "./capabilities";
@@ -122,7 +121,7 @@ test.each([
   expect(JSON.stringify([en, de])).not.toContain("private");
 });
 
-test("real quota errors survive the provider wire contract and release the Code AI reservation", async () => {
+test("real quota errors survive the provider wire contract without retry or private reasons", async () => {
   call = spyOn(ai, "runAiDecision").mockRejectedValue(new ai.AiQuotaError("quota_exhausted", "Chat usage limit reached."));
   const compiled = compileCapabilities("core", aiCapabilities);
   const outcome = await invokeCompiledCapability({
@@ -138,7 +137,7 @@ test("real quota errors survive the provider wire contract and release the Code 
   const error = CapabilityErrorSchema.parse(JSON.parse(wire.body));
   expect(error.code).toBe("quota_exhausted");
   expect(error.message).not.toContain("Chat usage limit reached");
-  expect(codeAiReferenceCost("core.ai.decide", { ok: false, error: { ...error, status: wire.status } }, [], "1")).toBe("0");
+  expect(call).toHaveBeenCalledTimes(1);
 });
 
 test("unexpected infrastructure failures reach the framework error handler", async () => {

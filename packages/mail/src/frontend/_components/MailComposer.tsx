@@ -2,7 +2,7 @@ import { consumeCommandLink, registerCommandHandler } from "@k2b/cloud/browser/c
 import { chooseFiles } from "@k2b/cloud/browser/files";
 import { onPanelBeforeLeave } from "@k2b/cloud/browser/panel";
 import { importOnDemand } from "@k2b/cloud/browser/reload";
-import { navigateTo, onBeforeLeave } from "@k2b/ssr/nav";
+import { navigate, onBeforeLeave, refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations, query, timed } from "@k2b/stdlib/solid";
@@ -137,6 +137,7 @@ export type MailInlineDraftControls = {
   sendAt: (scheduledAt: string) => void;
   /** Moves the caret back into the text, at its end. */
   focusText: () => void;
+  detach?: () => void;
   /** Where the caret and selection stand in the text now, to hand them along when the draft moves. */
   selection: () => DraftTextSelection | undefined;
   /** The editor is there and the draft takes input. */
@@ -410,12 +411,11 @@ export default function MailComposer(props: {
       if (props.initialSeed && props.host?.box) clearInitialSeed();
       else if (props.initialSeed) {
         clearInitialSeed();
-        window.history.replaceState(
-          window.history.state,
-          "",
+        navigate(
           mailDraftHref(props.mailboxId, materialized.id, props.returnHref, {
             popout: props.popout,
           }),
+          { scroll: "manual", replace: true },
         );
       }
     },
@@ -449,7 +449,7 @@ export default function MailComposer(props: {
   } = draftSession;
   const leaveTo = (href: string) => {
     draftSession.allowNavigation();
-    navigateTo(href);
+    swapPage(href);
   };
   /** A popout that sent, discarded, or saved its draft closes; a browser that keeps it open shows why it stays. */
   const [popoutDone, setPopoutDone] = createSignal<Exclude<Parameters<MailComposerHost["leave"]>[0], "moved"> | null>(null);
@@ -537,15 +537,14 @@ export default function MailComposer(props: {
     );
   const saveState = () => {
     if (status() === "error" || status() === "readonly") return "";
-    // One quiet status in every place: Saved, Saving …, or Offline · kept here.
+    // Ordinary autosave is silent. Explain connectivity and operations that block sending.
     if (!online()) return t().draftSavedOffline;
     // A shared draft says so while it connects; its hint under the text explains anything that needs a hand.
     const current = sharedState();
     if (current && !current.terminal && !current.connected) return t().draftConnecting;
     // A table change waits for its confirmation: a passing state, so it stands here and never moves the text.
     if (current?.structuring) return sharedT().tablePending;
-    if (status() === "saving" || status() === "preparing") return t().savingDraft;
-    return saveStatus() === "saved" ? t().draftSaved : t().savingDraft;
+    return "";
   };
   const conversationId = () => draft()?.conversationId ?? initial.conversationId;
   const composeWithAi = mutations.create<void, void>({
@@ -681,7 +680,13 @@ export default function MailComposer(props: {
    * caret, the focus, a phone keyboard, and their toolbar; only input waits.
    */
   const paused = createMemo(
-    () => !editable() && verifiedIdentities().length > 0 && (canEditDraft() || (status() === "preparing" && !sharedState()?.terminal)),
+    () =>
+      !editable() &&
+      verifiedIdentities().length > 0 &&
+      (canEditDraft() ||
+        ((status() === "preparing" || (draftSession.materializedLeasePending() && isShared() && !shared())) &&
+          !sharedState()?.terminal &&
+          status() !== "readonly")),
   );
   /** The draft cannot be edited here at all: read-only, without a sender, or ended. */
   const fieldsDisabled = () => !editable() && !paused();
@@ -1867,7 +1872,9 @@ export default function MailComposer(props: {
       ),
     ),
   );
+  let openReplyWindow: (() => void) | undefined;
   props.host?.register({
+    detach: () => openReplyWindow?.(),
     collapse,
     send: () => void sendOrSayWhy({}),
     sendAt: (scheduledAt) => void sendOrSayWhy({ scheduledAt }),
@@ -1988,8 +1995,8 @@ export default function MailComposer(props: {
         contactDirectory,
         initialTab: "identities",
       });
-      // The page renders its senders on the server; a fixed sender shows after a reload.
-      if (result.workspaceChanged && !disposed) window.location.reload();
+      // The server renders the senders. Refresh them once the draft is safe to leave.
+      if (result.workspaceChanged && !disposed) await refreshCurrentPath();
     } finally {
       if (!disposed) setSenderSettingsOpening(false);
     }
@@ -2102,7 +2109,7 @@ export default function MailComposer(props: {
           },
           ...(current.terminal ? [{ label: sharedT().recover, icon: "ti ti-history", action: retry }] : []),
           ...(current.terminal && !current.dirty && !current.structuring
-            ? [{ label: sharedT().reopen, icon: "ti ti-external-link", action: () => window.location.reload() }]
+            ? [{ label: sharedT().reopen, icon: "ti ti-external-link", action: () => void refreshCurrentPath() }]
             : []),
         ],
       },
@@ -2352,7 +2359,7 @@ export default function MailComposer(props: {
                 onClick={() => {
                   const recovery = sharedState()?.recoveryDraft;
                   if (recovery) openOtherDraft(recovery.id);
-                  else window.location.reload();
+                  else void refreshCurrentPath();
                 }}
               >
                 {restNoticeAction()}
@@ -2544,14 +2551,10 @@ export default function MailComposer(props: {
         // A shared draft's failure or refused edit stands in its hint over the bar; no spinner promises it resolves.
         if (sharedState()?.error || sharedState()?.rejectedEdit) return null;
         // A shared draft that is not ready says why Send waits, at the status's fixed place.
-        if (tableNeedsCheck() || sharedWaits()) return { icon: "ti-loader-2", text: sendBlockedReason() ?? r().saving, tone: "busy" };
-        // An empty box that nobody touched has nothing to save yet.
-        if (!draft() && !changedHere()) return null;
-        if (holdActive()) return { icon: "ti-device-laptop", text: r().savedHere };
-        if (status() === "saving") return { icon: "ti-loader-2", text: r().saving, tone: "busy" };
-        const state = saveStatus();
-        if (state === "saved") return { icon: "ti-cloud-check", text: r().saved };
-        return { icon: "ti-loader-2", text: r().saving, tone: "busy" };
+        if (tableNeedsCheck()) return { icon: "ti-loader-2", text: r().tableReason, tone: "busy" };
+        if (sharedWaits() && shared()) return { icon: "ti-loader-2", text: r().sharedReason, tone: "busy" };
+        if (holdActive() && (draft() || changedHere())) return { icon: "ti-device-laptop", text: r().savedHere };
+        return null;
       };
       const sendLaterItems = (): DropdownItem[] => {
         const timeZone = props.dateConfig.timeZone ?? "UTC";
@@ -2686,6 +2689,11 @@ export default function MailComposer(props: {
       ];
       if (box.frame) {
         const frame = box.frame;
+        const [copy, setCopy] = createSignal(false);
+        const [blindCopy, setBlindCopy] = createSignal(false);
+        const ccShown = () => copy() || cc().length > 0;
+        const bccShown = () => blindCopy() || bcc().length > 0;
+        openReplyWindow = () => void detachDraft();
         return (
           <section
             ref={setSurface}
@@ -2710,6 +2718,18 @@ export default function MailComposer(props: {
               label: () => t().inlineDraftLabel({ intent: inlineIntentLabel() }),
               editable,
               mode: frame.mode,
+              recipients: () =>
+                to()
+                  .map((value) => {
+                    const parsed = parseMailRecipient(value);
+                    return parsed?.name || parsed?.address || value;
+                  })
+                  .join(", "),
+              copies: () => cc().length + bcc().length,
+              resume: () => editorController?.view.focus(),
+              previewLabel: () => r().preview,
+              preview: () => setInlinePreview((value) => !value),
+              detach: openReplyWindow,
               to: (
                 <div class="mail-inline-draft-recipients mail-reply-box-recipients mail-reply-frame-to">
                   <MailRecipientInput
@@ -2734,6 +2754,7 @@ export default function MailComposer(props: {
                 if (!identity) return null;
                 return {
                   text: identity.label,
+                  address: identity.fromAddress,
                   // Always the same "from …" control as at rest; with one sender its menu names that sender.
                   choice: senderChoice(() =>
                     verifiedIdentities().map((option) => ({ label: option.label, value: option.id, meta: option.fromAddress })),
@@ -2741,8 +2762,60 @@ export default function MailComposer(props: {
                 };
               },
               peers: <DraftWriters peers={sharedPeers()} text={t()} />,
-              ccShown: showCc,
-              showCc: () => setShowCc(true),
+              ccShown,
+              bccShown,
+              showCc: () => setCopy(true),
+              showBcc: () => setBlindCopy(true),
+              fields: (hide) => (
+                <div class="mail-reply-fields">
+                  <Show when={ccShown()}>
+                    <div class="mail-inline-draft-rows mail-copy">
+                      <span class="mail-inline-draft-field-label">Cc</span>
+                      <MailRecipientInput
+                        register={registerRecipientField}
+                        mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
+                        placeholder={t().ccRecipients}
+                        value={cc}
+                        onChange={setCc}
+                        disabled={fieldsDisabled()}
+                        readOnly={paused()}
+                      />
+                      <Show when={!cc().length}>{hide("Cc", () => setCopy(false))}</Show>
+                    </div>
+                  </Show>
+                  <Show when={bccShown()}>
+                    <div class="mail-inline-draft-rows mail-copy">
+                      <span class="mail-inline-draft-field-label">Bcc</span>
+                      <MailRecipientInput
+                        register={registerRecipientField}
+                        mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
+                        placeholder={t().bccRecipients}
+                        value={bcc}
+                        onChange={setBcc}
+                        disabled={fieldsDisabled()}
+                        readOnly={paused()}
+                      />
+                      <Show when={!bcc().length}>{hide("Bcc", () => setBlindCopy(false))}</Show>
+                    </div>
+                  </Show>
+                  <Show when={subjectOpen() || composerIntent() === "new"}>
+                    <div class="mail-inline-draft-meta">
+                      <span class="mail-inline-draft-meta-subject">
+                        <span class="mail-inline-draft-field-label shrink-0">{t().subject}</span>
+                        <TextInput
+                          class="mail-inline-draft-subject"
+                          aria-label={t().subject}
+                          value={subject}
+                          onValueChange={setSubject}
+                          maxLength={998}
+                          disabled={fieldsDisabled()}
+                          readOnly={paused()}
+                        />
+                      </span>
+                    </div>
+                  </Show>
+                </div>
+              ),
               top: (
                 <div class="mail-compose-head mail-reply-frame-top" ref={setComposeHead}>
                   <Show when={suggestionUntouched()}>
@@ -2763,46 +2836,6 @@ export default function MailComposer(props: {
                     </div>
                   </Show>
                   {box.banner?.()}
-                  <Show when={showCc()}>
-                    <div class="mail-inline-draft-rows">
-                      <span class="mail-inline-draft-field-label">Cc</span>
-                      <MailRecipientInput
-                        register={registerRecipientField}
-                        mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
-                        placeholder={t().ccRecipients}
-                        value={cc}
-                        onChange={setCc}
-                        disabled={fieldsDisabled()}
-                        readOnly={paused()}
-                      />
-                      <span class="mail-inline-draft-field-label">Bcc</span>
-                      <MailRecipientInput
-                        register={registerRecipientField}
-                        mailboxId={props.mailboxRecipientSuggestions ? props.mailboxId : undefined}
-                        placeholder={t().bccRecipients}
-                        value={bcc}
-                        onChange={setBcc}
-                        disabled={fieldsDisabled()}
-                        readOnly={paused()}
-                      />
-                    </div>
-                  </Show>
-                  <Show when={subjectOpen() || composerIntent() === "new"}>
-                    <div class="mail-inline-draft-meta">
-                      <span class="mail-inline-draft-meta-subject">
-                        <span class="mail-inline-draft-field-label shrink-0">{t().subject}</span>
-                        <TextInput
-                          class="mail-inline-draft-subject"
-                          aria-label={t().subject}
-                          value={subject}
-                          onValueChange={setSubject}
-                          maxLength={998}
-                          disabled={fieldsDisabled()}
-                          readOnly={paused()}
-                        />
-                      </span>
-                    </div>
-                  </Show>
                   <DraftNotices />
                   <Show when={largeFailed()}>
                     <div class="mail-inline-draft-notice" data-tone="danger" role="alert" data-mail-write-large-failed>
@@ -4227,16 +4260,22 @@ export default function MailComposer(props: {
         </header>
       </Show>
 
-      <Show when={saveState()}>
-        <div class="shrink-0 px-3 py-1 text-xs text-secondary" data-mail-save-status={saveStatus()} role="status" aria-live="polite">
-          {saveState()}
-          {sharedPeers().length
-            ? ` · ${sharedPeers()
-                .map((peer) => peer.name)
-                .join(", ")}`
-            : ""}
-        </div>
-      </Show>
+      <div
+        class="shrink-0 px-3 py-1 text-xs text-secondary"
+        hidden={!saveState() && !sharedPeers().length}
+        data-mail-save-status={saveStatus()}
+        role="status"
+        aria-live="polite"
+      >
+        {[
+          saveState(),
+          sharedPeers()
+            .map((peer) => peer.name)
+            .join(", "),
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      </div>
       <Show when={draftSession.localCopyFailed()}>
         <div class="px-3 py-2 text-xs text-red-600 dark:text-red-300" role="status">
           {t().localRecoveryUnavailable}
@@ -4504,7 +4543,7 @@ export default function MailComposer(props: {
               onClick={() => {
                 const recovery = sharedState()?.recoveryDraft;
                 if (recovery) openOtherDraft(recovery.id);
-                else window.location.reload();
+                else void refreshCurrentPath();
               }}
             >
               {restNoticeAction()}

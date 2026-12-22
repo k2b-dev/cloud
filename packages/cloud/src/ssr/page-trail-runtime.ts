@@ -169,10 +169,7 @@ export const goUp = (href: string): boolean => {
   const memory = read();
   memory.returning = { url: destination, from: here() };
   write(memory);
-  const canvas = document.querySelector<HTMLElement>(".cloud-app-canvas[data-nav-shell]");
-  const scope = canvas?.dataset.navScope;
-  if (scope && url.origin === location.origin && (url.pathname === scope || url.pathname.startsWith(`${scope}/`))) void swapPage(url.href);
-  else location.assign(url.href);
+  void swapPage(url.href);
   return true;
 };
 

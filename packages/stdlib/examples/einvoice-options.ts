@@ -1,6 +1,17 @@
 import type { Invoice } from "../src/finance";
 import { invoice } from "./einvoice";
 
+/** Two sales in one invoice. Equal start and end dates identify a single day. */
+export const salesByDay: Invoice = {
+  ...invoice,
+  serviceDate: undefined,
+  period: { startDate: "2026-08-01", endDate: "2026-08-15" },
+  lines: [
+    { ...invoice.lines[0]!, period: { startDate: "2026-08-03", endDate: "2026-08-03" } },
+    { ...invoice.lines[1]!, period: { startDate: "2026-08-12", endDate: "2026-08-12" } },
+  ],
+};
+
 /** Additional amounts only; this invoice references, rather than replaces, the original. */
 export const additionalInvoice: Invoice = {
   ...invoice,

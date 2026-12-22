@@ -9,7 +9,7 @@ import {
   shouldApplyEnrichedDescription,
   shouldApplyEnrichedTitle,
 } from "./enrich";
-import { AiBackgroundAdmissionError, AiBackgroundCostError } from "./inference-calls";
+import { AiBackgroundCostError } from "./inference-calls";
 import { aiQuoteModelText } from "./quote-markers";
 import type { RunAiStructuredInput, RunAiStructuredResult } from "./structured";
 import type { AiEnrichmentCandidate, AiResolvedModel, AiStoredMessage } from "./types";
@@ -255,7 +255,7 @@ describe("enrichDirtyAiConversations", () => {
     expect(applied[0]?.title).toBeUndefined();
   });
 
-  for (const error of [new AiBackgroundCostError(), new AiBackgroundAdmissionError(true), new AiBackgroundAdmissionError(false)])
+  for (const error of [new AiBackgroundCostError()])
     it(`skips the optional batch on ${error.code} without poisoning conversations`, async () => {
       const target = conversation();
       const { store, failed, recorded } = makeStore([target], [stored(1, userMessage("hello"))]);

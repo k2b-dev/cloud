@@ -177,7 +177,6 @@ describe("Mail connection settings recovery", () => {
             return createComponent(SettingsDialog, {
               settings: createSettings(),
               title: "Mail",
-              icon: "mail",
               onClose: () => {},
               tabs: [
                 {

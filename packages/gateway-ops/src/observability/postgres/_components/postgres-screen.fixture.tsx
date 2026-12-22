@@ -23,7 +23,7 @@ const table = (schema: string, name: string, extra: Partial<PostgresTableRow> = 
 });
 
 /** Postgres from invented diagnostics; `worst` adds the longest names, failed sessions and every warning. */
-export const PostgresScreenFixture = (props: { search?: string; worst?: boolean; locale?: string }) => {
+export const PostgresScreenFixture = (props: { search?: string; worst?: boolean; many?: boolean; locale?: string }) => {
   const locale = props.locale ?? "de";
   const state = postgresQuery(locale, schemas).parse(new URLSearchParams(props.search ?? "")).state;
   const tables = [
@@ -31,6 +31,9 @@ export const PostgresScreenFixture = (props: { search?: string; worst?: boolean;
     table("spaces", props.worst ? LONG : "events", { total: "1,2 GB" }),
     table("accounts", "users", { rows: "312", total: "1,1 MB", dead: "0" }),
   ];
+  if (props.many) {
+    for (let i = tables.length; i < 214; i++) tables.push(table("mail", `events_${i}`));
+  }
   const charts = opsCharts(
     [
       {

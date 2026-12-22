@@ -51,17 +51,12 @@
   width: 340px;
   flex: none;
   border-left: 1px solid var(--k2-line);
-  padding: 0 24px;
   overflow: auto;
 }
-/* nothing to do (`Done`) stands in the middle of the whole list pane: the pane lays it out as a column it fills */
-.xp-lpane.xp-nothing {
+/* Both an empty list and a failed first read fill the free height of the list. */
+.xp-lpane.xp-free {
   display: flex;
   flex-direction: column;
-}
-/* the rows reach the pane's edges, so what stands in their place brings the text edge of a row */
-.xp-state {
-  padding-inline: var(--k2-edge);
 }
 
 /* ── groups ── */
@@ -198,6 +193,7 @@
 }
 .xp-state {
   display: inline-flex;
+  padding-inline: var(--k2-edge);
   align-items: center;
   gap: 7px;
   white-space: nowrap;
@@ -348,7 +344,7 @@
   font-size: 15px;
   font-weight: 600;
   line-height: 22px;
-  padding: 18px 0 10px;
+  padding: 18px 12px 10px;
   color: var(--k2-n950);
 }
 /* whose activity the column shows (spaces.css: `.aside h3 .lnk`), at the head's end; a quiet label, not a link: no page
@@ -359,59 +355,9 @@
   font-weight: 500;
   color: var(--k2-n500);
 }
-.xp-tl {
-  display: flex;
-  flex-direction: column;
-}
-.xp-tli {
-  display: grid;
-  grid-template-columns: 28px 1fr;
-  gap: 10px;
-  padding: 8px 0;
-  position: relative;
-}
-.xp-tli:not(:last-child)::before {
-  content: "";
-  position: absolute;
-  left: 13.5px;
-  top: 36px;
-  bottom: -6px;
-  width: 1px;
-  background: var(--k2-line);
-}
-.xp-tli > :first-child {
-  justify-self: center;
-}
-.xp-tli p {
-  line-height: 1.45;
-  color: var(--k2-n800);
-  overflow-wrap: anywhere;
-}
-.xp-tli p b {
-  font-weight: 600;
-  color: var(--k2-n950);
-}
-.xp-tli small {
-  display: block;
-  font-size: 12px;
-  color: var(--k2-n500);
-  margin-top: 1px;
-}
-.xp-obj {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-weight: 500;
-  color: var(--k2-n950);
-  vertical-align: bottom;
-  max-width: 100%;
-}
-.xp-obj:hover {
-  text-decoration: underline;
-}
 .xp-mw .xp-more-l {
   display: block;
-  padding: 10px 0 16px;
+  padding: 10px 12px 16px;
   color: var(--k2-blue-ink);
   font-weight: 500;
   font-size: 12.5px;
@@ -459,19 +405,17 @@
     flex: none;
     overflow: visible;
   }
-  /* nothing to do takes the free height above the activity (or the whole page without it); no last row needs the
-     reserve under the phone's floating New task */
-  .xp-lpane.xp-nothing {
+  /* An illustrated state above the activity already leaves room for the floating New task. */
+  .xp-lpane.xp-free {
     flex: 1 0 auto;
   }
-  .xp-lpane.xp-nothing > .xp-reserve {
+  .xp-lpane.xp-free > .xp-reserve {
     display: none;
   }
   .xp-aside {
     width: auto;
     border-left: 0;
     border-top: 1px solid var(--k2-line);
-    padding: 0 var(--k2-edge);
     overflow: visible;
   }
 }

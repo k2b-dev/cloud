@@ -1,9 +1,11 @@
 import type { FibelCustomPageRenderContext } from "@k2b/fibel";
 import { For, type JSX, Match, Show, Switch } from "solid-js";
+import type { Collection } from "../showcase/collections";
+import { type Crumb, componentsHref, type OutlineItem, UiArticle, uiHome } from "../showcase/UiArticle";
 import Example from "./Example.island";
 import { Props } from "./Props";
 import { exampleStates, type ParsedTopic, recipeFile, type TopicBlock, type TopicSection, type TopicSubsection } from "./topic-markdown";
-import { type Topic, topics } from "./topics";
+import type { Topic } from "./topics";
 
 type Render = (markdown: string) => string;
 
@@ -13,7 +15,7 @@ const inline = (render: Render, markdown: string) =>
     .trim()
     .replace(/^<p>([\s\S]*)<\/p>$/, "$1");
 
-const Blocks = (props: { blocks: readonly TopicBlock[]; render: Render }) => (
+export const Blocks = (props: { blocks: readonly TopicBlock[]; render: Render; sectionId?: string }) => (
   <For each={props.blocks}>
     {(block) => (
       <Switch>
@@ -27,6 +29,7 @@ const Blocks = (props: { blocks: readonly TopicBlock[]; render: Render }) => (
             return (
               <Example
                 recipe={example.recipe}
+                anchor={props.sectionId === example.recipe ? undefined : example.recipe}
                 title={file.about}
                 path={file.path}
                 source={file.source}
@@ -43,9 +46,9 @@ const Blocks = (props: { blocks: readonly TopicBlock[]; render: Render }) => (
   </For>
 );
 
-const Heading = (props: { text: string; depth: 2 | 3; render: Render }) => (
-  <div class="ui-topic__heading fibel-prose" innerHTML={props.render(`${props.depth === 2 ? "##" : "###"} ${props.text}`)} />
-);
+/** A section heading rendered by Fibel, with its anchor id and its copy-link button. */
+const headingHtml = (render: Render, text: string) => render(`## ${text}`);
+const headingId = (html: string) => html.match(/<h2[^>]*\sid="([^"]+)"/)?.[1];
 
 /** A part in one line; its props fold open beneath it. */
 const Part = (props: { part: TopicSubsection; render: Render }) => {
@@ -78,7 +81,7 @@ const Part = (props: { part: TopicSubsection; render: Render }) => {
   );
 };
 
-const Section = (props: { section: TopicSection; render: Render }) => (
+export const Section = (props: { section: TopicSection; heading: string; render: Render }) => (
   <Switch>
     <Match when={props.section.kind === "missing"}>
       <aside class="ui-topic__missing">
@@ -102,8 +105,8 @@ const Section = (props: { section: TopicSection; render: Render }) => (
     </Match>
     <Match when={props.section.kind !== "missing" && props.section.kind !== "next"}>
       <section class="ui-topic__section" data-kind={props.section.kind}>
-        <Heading text={props.section.heading} depth={2} render={props.render} />
-        <Blocks blocks={props.section.blocks} render={props.render} />
+        <div class="ui-topic__heading fibel-prose" innerHTML={props.heading} />
+        <Blocks blocks={props.section.blocks} render={props.render} sectionId={headingId(props.heading)} />
         <Show when={props.section.subsections.length > 0}>
           <div class={props.section.kind === "parts" ? "ui-topic__parts" : "ui-topic__columns"}>
             <For each={props.section.subsections}>
@@ -130,45 +133,67 @@ const Section = (props: { section: TopicSection; render: Render }) => (
   </Switch>
 );
 
+/** The sections a reader jumps to: everything but the notes "Not in v2 yet" and "Next". */
+const listed = (section: TopicSection) => section.kind !== "missing" && section.kind !== "next";
+
 /**
- * A page of the UI section drawn from its Markdown: the title and lead, then its sections. `<Example>` and `<Props>`
- * stand where the Markdown names them; search and MCP read the Markdown twin of the same file.
+ * A page of the UI section drawn from its Markdown, in the frame of the UI showcase: breadcrumb, title and lead, then its
+ * sections, each in "On this page". `<Example>` and `<Props>` stand where the Markdown names them; search and MCP read
+ * the Markdown twin of the same file.
  */
 export const MarkdownArticle = (props: {
   parsed: ParsedTopic;
-  eyebrow: JSX.Element;
+  crumbs: readonly Crumb[];
+  badge?: JSX.Element;
   context: FibelCustomPageRenderContext;
+  /** Headings the children add, for "On this page". */
+  outline?: readonly OutlineItem[];
+  intro?: JSX.Element;
   children?: JSX.Element;
 }) => {
   const render: Render = (markdown) => props.context.fibel.services.renderMarkdown(markdown, props.context.page, props.context.fibel);
+  const sections = props.parsed.sections.map((section) => {
+    const html = headingHtml(render, section.heading);
+    return { section, html, id: headingId(html) };
+  });
+  const outline = [
+    ...sections.flatMap(({ section, id }) => (listed(section) && id ? [{ id, title: section.heading.replaceAll("`", "") }] : [])),
+    ...(props.outline ?? []),
+  ];
   return (
-    <article class="ui-topic">
-      <header class="ui-topic__head">
-        <p class="ui-topic__eyebrow">{props.eyebrow}</p>
-        <h1>{props.parsed.title}</h1>
-        <div class="ui-topic__lead fibel-prose" innerHTML={render(props.parsed.lead)} />
-      </header>
-      <For each={props.parsed.sections}>{(section) => <Section section={section} render={render} />}</For>
+    <UiArticle
+      class="ui-show--wide"
+      crumbs={props.crumbs}
+      title={props.parsed.title}
+      badge={props.badge}
+      leadHtml={render(props.parsed.lead)}
+      outline={outline}
+    >
+      {props.intro}
+      <For each={sections}>{({ section, html }) => <Section section={section} heading={html} render={render} />}</For>
       {props.children}
-    </article>
+    </UiArticle>
   );
 };
 
-/** One topic page: its number among the topics, provisional while v2 is, and "in work" while it is a stub. */
-export const TopicPage = (props: { topic: Topic; context: FibelCustomPageRenderContext }) => (
+/** One topic page, under the components of the UI showcase; "in work" while it is a stub. */
+export const TopicPage = (props: { topic: Topic; collection: Collection; context: FibelCustomPageRenderContext }) => (
   <MarkdownArticle
     parsed={props.topic.parsed}
     context={props.context}
-    eyebrow={
-      <>
-        @k2b/ui/v2 · topic {props.topic.number} of {topics.length}
-        <span class="ui-topic__chip" data-tone="warn">
-          provisional
-        </span>
-        <Show when={props.topic.parsed.front.status === "stub"}>
-          <span class="ui-topic__chip">in work</span>
-        </Show>
-      </>
+    crumbs={[{ label: "UI", href: uiHome }, { label: "Components", href: componentsHref }, { label: props.topic.parsed.title }]}
+    intro={
+      <nav class="ui-part-index" aria-label="Components in this topic">
+        <For each={props.collection.components}>{(part) => <a href={part.href}>{part.label}</a>}</For>
+        <a href={props.collection.examplesHref}>
+          Examples <i class="ti ti-arrow-right" aria-hidden="true" />
+        </a>
+      </nav>
+    }
+    badge={
+      <Show when={props.topic.parsed.front.status === "stub"}>
+        <span class="ui-topic__chip">in work</span>
+      </Show>
     }
   />
 );

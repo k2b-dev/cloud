@@ -17,7 +17,7 @@ For a short dialog that should become a sheet on phones, use
 
 Use it for editors with several related field groups or a stable action footer.
 
-Use `prompts.form` for a small form. Use `prompts.dialog` for a simple picker. Use `SettingsModal` for tabbed resource settings.
+Use `prompts.form` for a small form. Use `prompts.dialog` for a simple picker. Use [`SettingsDialog`](/en/ui/v2/dialogs-and-overlays#settings-in-one-window) from `@k2b/ui/v2` for settings with several categories.
 
 ## Import
 

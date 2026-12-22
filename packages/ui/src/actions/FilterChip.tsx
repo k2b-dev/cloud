@@ -1,3 +1,4 @@
+import { Link, type LinkProps } from "@k2b/ssr/nav";
 import { createMemo, For, type JSX, Show } from "solid-js";
 import { cssColor } from "../internal/color";
 import { useUiMessages } from "../intl/messages";
@@ -249,6 +250,8 @@ export type FilterToggleProps = {
   active: boolean;
   /** Link to the URL with the filter switched. The link keeps working without JavaScript. */
   href?: string;
+  /** Open the linked filter in place on an unmodified click. */
+  onNavigate?: LinkProps["onNavigate"];
   onClick?: (event: MouseEvent) => void;
   /** The button opens a dialog with more filters, such as a filter builder; it stays pressed while they apply. */
   opensDialog?: boolean;
@@ -292,16 +295,17 @@ export function FilterToggle(props: FilterToggleProps): JSX.Element {
         </button>
       }
     >
-      <a
+      <Link
         class={className()}
-        href={props.href}
+        href={props.href!}
+        onNavigate={props.onNavigate}
         data-active={props.active ? "true" : undefined}
         aria-current={props.active ? "true" : undefined}
         title={props.title}
         onClick={(event) => props.onClick?.(event)}
       >
         {content()}
-      </a>
+      </Link>
     </Show>
   );
 }

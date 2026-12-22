@@ -1,11 +1,13 @@
 import { type AuthContext, auth, getDateConfig, getLocale, hasPermission } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
+import { readTableLayout } from "@k2b/ui/v2";
 import type { Context } from "hono";
 import { ssr } from "../../../config";
 import type { BaseCaller } from "../../../v2/access";
 import { baseCaller } from "../../../v2/access";
 import { gridsLive } from "../../../v2/live";
 import { tableView } from "../../../v2/record-views";
+import { gridsPageContext, tableIdentity } from "../../../v2/resource-context";
 import { frameBase } from "../bases/frame-base";
 import { basesMessages } from "../bases/messages";
 import { type BaseCodeRead, startBaseCode } from "../code/code-nav";
@@ -27,7 +29,7 @@ export async function tablePageProps<E extends AuthContext>(
   liveCursor?: string,
   /** The base's Code for the sidebar, started before the page's reads (`startBaseCode`). */
   code?: BaseCodeRead,
-): Promise<TableScreenProps | Response> {
+): Promise<(TableScreenProps & { tableId?: string }) | Response> {
   const locale = getLocale(c);
   const caller: BaseCaller = baseCaller(auth.getAuthority(c));
   const baseId = c.req.param("baseId") ?? "";
@@ -40,8 +42,7 @@ export async function tablePageProps<E extends AuthContext>(
       // the permission is checked before: the base answered, so the caller reads it
       const shown = viewTable(table, [], schemaVersion, false);
       // the saved view the address opened brings its own state (its query, or the address's own one); else the address.
-      // The table's page shows no search field (v20 searches through the global search), so `q` filters nothing here
-      const state = opened ? opened.state : tableQuery(baseId, shown, locale, {}, { search: false }).parse(params).state;
+      const state = opened ? opened.state : tableQuery(baseId, shown, locale).parse(params).state;
       parsed = { table: shown, state };
       return pageQueryOf(shown, state);
     },
@@ -52,7 +53,12 @@ export async function tablePageProps<E extends AuthContext>(
   const timeZone = getDateConfig(c).timeZone ?? "UTC";
   const page = view.data.page;
   const nav = await code?.settle(view.data.base.permission === "admin");
+  const tableId = tableIdentity(view.data.base, view.data.table.name);
+  // A new table with the same name has a different lifetime and starts with its own layout.
+  const key = tableId && `grids-${tableId}`;
   return {
+    tableId,
+    ...(key ? { layout: { key, initial: readTableLayout(c.req.header("cookie"), key) } } : {}),
     base: frameBase(view.data.base, basesMessages.resolve([locale]).t.tables, nav),
     table,
     state: parsed!.state,
@@ -90,9 +96,10 @@ export default ssr<AuthContext>(async (c) => {
   }
   const props = await tablePageProps(c, opened, liveCursor, code);
   if (props instanceof Response) return props;
+  const { tableId, ...screen } = props;
   return () => (
-    <Layout c={c} fullWidth ui="v2" title={props.table.name} headTitle="page">
-      <TableScreen {...props} />
+    <Layout context={gridsPageContext(props.base.id, tableId)} c={c} fullWidth ui="v2" title={props.table.name} headTitle="page">
+      <TableScreen {...screen} />
     </Layout>
   );
 });

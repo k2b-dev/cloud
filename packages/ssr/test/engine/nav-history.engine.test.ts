@@ -47,9 +47,31 @@ beforeAll(async () => {
   writeFileSync(
     column,
     `import { createSignal, Show, onMount, onCleanup } from "solid-js";
-    import { listenPopState } from ${nav};
+    import { beginNavigation, createNavigation, listenPopState } from ${nav};
     import { dialogCore } from ${dialog};
+    function QueryColumn(props) {
+      const [source, setSource] = createSignal(props.tab);
+      const [shown, show] = createSignal(props.tab);
+      const [error, fail] = createSignal(null);
+      const navigation = createNavigation({
+        source, setSource: value => { fail(null); setSource(value); },
+        href: value => '/app/' + props.label + '?query&tab=' + value,
+        ready: () => source() === shown(), error,
+      });
+      navigation.follow(url => url.searchParams.get('tab') ?? '0');
+      return <section>
+        <b data-state>{props.label}:{shown()}</b>
+        <button id="open" onClick={() => navigation.navigate('2')}>Open</button>
+        <button id="filter" onClick={() => navigation.navigate('3', { replace: true })}>Filter</button>
+        <button id="apply" onClick={() => show(source())}>Apply</button>
+        <button id="fail" onClick={() => fail(new Error('offline'))}>Fail</button>
+        <button id="cancel" onClick={navigation.cancel}>Cancel</button>
+        <button id="other" onClick={() => beginNavigation().cancel()}>Other control</button>
+        <Show when={navigation.failed()}>{failure => <button id="retry" onClick={failure().retry}>Retry</button>}</Show>
+      </section>;
+    }
     export default function Column(props) {
+      if (new URL(location.href).searchParams.has("query")) return <QueryColumn {...props} />;
       const [tab, setTab] = createSignal(props.tab);
       const [pending, setPending] = createSignal(false);
       let generation = 0;
@@ -478,6 +500,79 @@ const setAsyncPosition = async (page: Page, tab: string, y: number) => {
   }, y);
   expect(await asyncPosition(page, tab)).toBe(y);
 };
+
+test(`${browserName}: a filter overtaking Back can fail, retry or cancel without losing Forward`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(`${origin}/app/A?query&tab=1`);
+    await column(page, "A", "1");
+    const documents = trackDocuments(page);
+    await page.click("#open");
+    await page.click("#apply");
+    await column(page, "A", "2");
+    const length = await page.evaluate(() => history.length);
+    const back = async () => {
+      await page.goBack();
+      await page.waitForSelector("html[data-nav-pending]");
+    };
+    await back();
+    await page.click("#filter");
+    await page.click("#fail");
+    await page.waitForSelector("#retry");
+    expect(new URL(page.url()).search).toBe("?query&tab=2");
+    await page.click("#retry");
+    await page.click("#apply");
+    await column(page, "A", "3");
+    expect(new URL(page.url()).search).toBe("?query&tab=3");
+    await page.goForward();
+    await page.waitForSelector("html[data-nav-pending]");
+    await page.click("#apply");
+    await column(page, "A", "2");
+    await back();
+    await page.click("#cancel");
+    expect(new URL(page.url()).search).toBe("?query&tab=2");
+    expect(await page.evaluate(() => history.length)).toBe(length);
+    expect(await page.locator("html").getAttribute("data-nav-pending")).toBeNull();
+    expect(documents).toEqual([]);
+    expect(swaps.size).toBe(0);
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: a control overtaking Back restores only that entry among two identical addresses`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(`${origin}/app/A?query&tab=1`);
+    await column(page, "A", "1");
+    const documents = trackDocuments(page);
+    await page.evaluate(() => history.pushState({ duplicate: true }, "", location.href));
+    await page.click("#open");
+    await page.click("#apply");
+    await column(page, "A", "2");
+    const length = await page.evaluate(() => history.length);
+    await page.goBack();
+    await page.waitForSelector("html[data-nav-pending]");
+    await page.goBack();
+    await page.waitForFunction(() => !history.state?.duplicate);
+    expect(new URL(page.url()).search).toBe("?query&tab=1");
+    await page.click("#other");
+    expect(new URL(page.url()).search).toBe("?query&tab=2");
+    await column(page, "A", "2");
+    await page.goForward();
+    await page.waitForSelector("html[data-nav-pending]");
+    await page.click("#apply");
+    await column(page, "A", "1");
+    expect(await page.evaluate(() => history.state.duplicate)).toBe(true);
+    expect(await page.evaluate(() => history.length)).toBe(length);
+    expect(documents).toEqual([]);
+    expect(swaps.size).toBe(0);
+  } finally {
+    await context.close();
+  }
+});
 
 test(`${browserName}: deferred traversal scroll restores nonzero async lists on Back, Forward and reload`, async () => {
   const context = await browser.newContext();

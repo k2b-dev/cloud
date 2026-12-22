@@ -2,7 +2,7 @@ import { getLiveDictationStatus } from "@k2b/cloud/ai";
 import { type AuthContext, getDateConfig, getLocale, loadPendingApprovals } from "@k2b/cloud/server";
 import { appAccessAuthority } from "@k2b/cloud/services";
 import { PanelLayout } from "@k2b/cloud/ssr";
-import { Empty } from "@k2b/ui/v2";
+import { Empty, Illustration } from "@k2b/ui/v2";
 import { ssr } from "../../../../../config";
 import { requestContext } from "../../../../../request-context";
 import {
@@ -32,7 +32,11 @@ export default ssr<AuthContext>(async (c) => {
     c.status(status === 403 ? 403 : status === 404 ? 404 : 500);
     return () => (
       <PanelLayout c={c} ui="v2" title={t.draft}>
-        <Empty fill icon="mail-off" tone={status === 403 || status === 404 ? "warn" : "bad"} text={t.draftUnavailable} />
+        <Empty
+          fill
+          illustration={<Illustration name={status === 403 ? "lock" : status === 404 ? "missing" : "error"} />}
+          text={t.draftUnavailable}
+        />
       </PanelLayout>
     );
   };

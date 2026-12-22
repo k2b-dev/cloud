@@ -194,6 +194,29 @@ a comment, in the editor and in the textarea while the editor loads;
 <kbd>Enter</kbd> alone still starts a new line. The field reads its words in the locale of the surrounding
 `LocaleProvider`, in English and German.
 
+For short comments, `actions` replaces the formatting bar with a row of
+actions below the text. The function receives `insert(text)`, which replaces
+the selection and returns focus to the text. In a field that is still in
+reading mode it appends the text and starts editing. The same length limit
+and read-only state apply while the editor loads. A failed load still offers
+a retry. The application supplies the labels and decides what sending does.
+
+```tsx
+<MarkdownField
+  label="Comment"
+  value={draft()}
+  onChange={setDraft}
+  rows={2}
+  onSubmit={send}
+  actions={(insert) => (
+    <>
+      <Button variant="ghost" icon="at" label="Insert @" onClick={() => insert("@")} />
+      <Button variant="primary" icon="arrow-up" label="Send" disabled={!draft().trim()} onClick={send} />
+    </>
+  )}
+/>
+```
+
 The field needs the v2 stylesheet of `@k2b/ui` (`@k2b/ui/v2.css`), its text
 editor styles (`@k2b/ui/styles.css`), the Tabler icons
 (`@k2b/ui/icons/tabler.css`), and `@k2b/editor/field.css`. A Cloud page has
@@ -358,7 +381,7 @@ and draws selection handles. Other selections keep their editor highlights.
 | `imageExtension`, `linksExtension` | `resolveUrl(kind, ref)` resolves application schemes. `openImage(image, url, label)` and `openLink(url, ref, label)` keep previews and navigation in the host. Without callbacks, links use document navigation and images open their URL in a new tab. Unresolved custom schemes stay source. For an image, `resolveUrl` may return a `blob:` URL, such as one for an image stored in the browser; a `blob:` URL written into the text itself stays source. |
 | `imageExtension` | `foreignImagesAsLinks: true` renders images from other origins as links without fetching them. The default renders images as before. |
 | `mermaidExtension` | Required `configuration({ dark })` returns a Mermaid configuration. Optional `title(markdown)` names fullscreen views and exports; `locale` sets the detached preview's locale. Rendering is serialized, and cached SVGs are separated by configuration callback and theme. |
-| `infoBlocksExtension` | Pass the current locale for untitled notice labels. |
+| `infoBlocksExtension` | Pass the current locale for untitled notice labels. An optional second argument `(body, source, from) => void` can decorate the rendered body. The trimmed Markdown in `source` starts at offset `from` in the document. |
 | `namedBlocksExtension` | No options. The anchor line `@name` above a table, list, or other named block reads as a quiet label `name` until the caret enters that line. Data block anchors stay with `dataBlocksExtension` when the host adds it; without it they get the same label. |
 
 For application directive ranges, the subpath exports `extractDataBlocks` and

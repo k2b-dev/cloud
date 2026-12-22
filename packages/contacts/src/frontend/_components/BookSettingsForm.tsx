@@ -28,6 +28,7 @@ import DeleteBookButton from "./DeleteBookButton";
 type Props = {
   context: () => BookSettingsContext;
   initialTab?: string;
+  protectDraft?: boolean;
   onClose: () => void;
   onDeleted: () => void;
   onWorkspaceChange: () => void;
@@ -285,6 +286,8 @@ export default function BookSettingsForm(props: Props) {
       coverageError: reconcileError() !== null,
     });
   const settingsBusy = settingsActivityBlocked;
+  // Escape reads this outside the render owner. Keep the condition out of the JSX getter.
+  const dialogBusy = () => settingsBusy() && !reconcileError() && !tagReconcileError();
   const access = () => (
     <Show when={props.context().accessEntries}>
       {(entries) => (
@@ -385,10 +388,9 @@ export default function BookSettingsForm(props: Props) {
     <SettingsDialog
       settings={settings}
       title={t().settingsTitle}
-      icon="address-book"
       meta={savedName()}
       initialTab={props.initialTab}
-      busy={settingsBusy() && !reconcileError() && !tagReconcileError()}
+      busy={dialogBusy()}
       unsaved={tagEditorDirty()}
       onClose={props.onClose}
       notice={<Show when={reconcileError()}>{(error) => <Failed text={error()} onRetry={() => void settingsCoverage.retry()} />}</Show>}
@@ -402,7 +404,7 @@ export default function BookSettingsForm(props: Props) {
           ? [{ id: "api-keys", label: t().tabApiKeys, icon: "key", group: t().groupSharing, content: keys }]
           : []),
         { id: "transfer", label: t().tabTransfer, icon: "arrows-exchange", group: t().groupData, content: transfer },
-        { id: "danger", label: t().tabDanger, icon: "trash", group: t().groupData, content: danger },
+        ...(props.protectDraft ? [] : [{ id: "danger", label: t().tabDanger, icon: "trash", group: t().groupData, content: danger }]),
       ]}
     />
   );

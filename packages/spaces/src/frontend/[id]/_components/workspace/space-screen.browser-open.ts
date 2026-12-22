@@ -32,6 +32,16 @@ export const spaceOpener =
           if (options.failSearch && href.includes("q=")) return Response.json({ message: "Service unavailable" }, { status: 503 });
           const props = spaceScreenProps(href, state).state;
           const viewName = props.currentView;
+          if (viewName === "calendar")
+            return {
+              kind: "calendar",
+              view: props.calendarView,
+              date: props.calendarDate,
+              filter: props.calendarFilter,
+              range: props.calendarRange,
+              items: props.calendarItems,
+              tray: props.calendarTray,
+            };
           return viewName === "kanban"
             ? { kind: "kanban", buckets: props.kanbanBuckets, wormholes: [] }
             : { kind: "list", currentView: viewName === "table" ? "table" : "list", itemsResult: props.itemsResult };

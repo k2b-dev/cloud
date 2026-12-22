@@ -65,6 +65,14 @@ parallel as the run's share of memory allows (about 8 GiB per parallel type
 checker). Before a pull request, the focused checks in
 [What CI runs](#what-ci-runs) are usually enough.
 
+The `app-navigation` check covers built-in applications. It checks declared
+page prefixes against `pageSwap` and flags direct changes to the URL or
+the parent location, direct `popstate` listeners, and inline anchors that
+reimplement modifier-key handling and cancel the click. Use `Link` with
+`onNavigate` for custom actions. An island that stores scroll positions
+can still update the current entry's metadata. See
+[URL state and navigation](/en/docs/frontend/url-state-and-navigation).
+
 The localization check also rejects hard-coded prose in frontends whose text
 comes only from message catalogs, currently Mail: JSX text and expressions,
 labels, titles, descriptions, placeholders, and toast or prompt messages with

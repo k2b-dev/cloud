@@ -14,7 +14,6 @@ import { useSpaceMessages } from "../../messages";
 import ItemDetailPane from "../detail/ItemDetailPane";
 import { useItemDetailRoute } from "../detail/item-detail-route";
 import { boardFilter, defaultFilter, parseFilterFromUrl } from "../filter/types";
-import { listRowOrder } from "../list/item-list-groups";
 import { createSpaceSearch } from "../search/SearchButton";
 import { type CreateMenuChoice, createMenuEntries } from "../shared/create-menu";
 import { createIcalCopy } from "../sidebar/CopyICalButton";
@@ -27,6 +26,7 @@ import { createKanbanShortcuts } from "./kanban-shortcuts";
 import RememberSpace from "./RememberSpace";
 import SpaceLiveEvents from "./SpaceLiveEvents";
 import SpacesCalendarRoute from "./SpacesCalendarRoute";
+import { ActiveView, useViewNavigation } from "./view-navigation";
 import { SPACES_DETAIL_NAVIGATION_EVENT } from "./workspace-events";
 import { buildSpacesItemLinkBaseUrl, buildSpacesPaginationBaseUrl, type SpacesWorkspaceState } from "./workspace-types";
 
@@ -39,8 +39,6 @@ export type SpaceScreenProps = {
   state: OkWorkspaceState;
   dateConfig?: DateContext;
   mailIntegrationAvailable: boolean;
-  /** Whether the edit form asks the assistant for a task estimate; decided on the server for this person. */
-  estimateSuggestions?: boolean;
 };
 
 const VIEWS = [
@@ -88,33 +86,26 @@ export default function SpaceScreen(props: SpaceScreenProps) {
   const locale = useLocale();
   const toast = useToast();
   const state = props.state;
-  const view = state.currentView;
-  const route = routeOf(state, props.dateConfig);
+  const { shown, view, open, active, registerRows } = useViewNavigation(state);
+  const route = createMemo(() => routeOf(shown(), props.dateConfig));
   const spaceHref = `/app/spaces/${state.space.id}`;
-  // Where the item open on the server stands among the rows its view draws ("4 of 12"), so the server's picture and the
-  // browser's first one say the same; the browser counts the drawn rows from then on. None where the server does not
-  // know it: the board (folded columns, the overdue twice), an occurrence of a series, or an item beyond the loaded rows.
-  const initialPosition = (() => {
-    const open = state.selectedItemDetail;
-    if (!open || open.recurringContext || (view !== "list" && view !== "table")) return null;
-    const items = state.itemsResult.items;
-    const order =
-      view === "table"
-        ? items.map((item) => item.id)
-        : listRowOrder(items, route.filter.groupBy, state.space.columns, state.space.tags, props.dateConfig);
-    const index = order.indexOf(open.item.id);
-    return index === -1 ? null : { itemId: open.item.id, position: index + 1, count: order.length };
-  })();
-  const nav = useSpacesNav({ ...props.sidebar, current: { kind: "space", id: state.space.id }, canCreate: true });
+  const nav = useSpacesNav({
+    ...props.sidebar,
+    current: { kind: "space", id: state.space.id },
+    canCreate: true,
+    get view() {
+      return view();
+    },
+  });
   const detail = useItemDetailRoute(
     {
       spaceId: state.space.id,
-      initialSource: route.initialHref,
+      initialSource: route().initialHref,
+      owns: active.owns,
+      onSelect: active.cancel,
       wormholes: state.wormholes,
       initialDetail: state.selectedItemDetail,
       canWrite: state.canWrite,
-      accessVisible: state.accessVisible,
-      initialAccess: state.accessMembers,
     },
     (message) => toast(message, { status: "bad" }),
   );
@@ -126,13 +117,15 @@ export default function SpaceScreen(props: SpaceScreenProps) {
     tags: state.space.tags,
     templates: state.space.templates,
     dateConfig: props.dateConfig,
-    defaultType: view === "calendar" ? "event" : "task",
+    get defaultType() {
+      return view() === "calendar" ? "event" : "task";
+    },
   });
   // On the calendar the head creates through the calendar, which knows the selected days and the day it shows.
   const [calendarChoose, setCalendarChoose] = createSignal<(choice: CreateMenuChoice) => void>();
   const createEntries = createMemo(() =>
     createMenuEntries({
-      kind: view === "calendar" ? "calendar" : "task",
+      kind: view() === "calendar" ? "calendar" : "task",
       templates: state.space.templates,
       shortcuts: true,
       t,
@@ -140,12 +133,12 @@ export default function SpaceScreen(props: SpaceScreenProps) {
       choose: (choice) => (calendarChoose() ?? create.choose)(choice),
     }),
   );
-  const primaryLabel = view === "calendar" ? t.newEvent : t.newTask;
+  const primaryLabel = () => (view() === "calendar" ? t.newEvent : t.newTask);
   createEffect(() => {
     if (!state.canWrite) return;
     const commands = spaceCommandMessages.resolve([locale()]).t;
     // n makes a blank task where the view shows tasks; the calendar registers its own n and Shift+N.
-    if (view !== "calendar")
+    if (view() !== "calendar")
       onCleanup(
         registerContextAwareCommand({
           id: "spaces.task.blank",
@@ -164,7 +157,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
           title: type === "task" ? t.newTask : t.newEvent,
           description: commands.createDescription({ name: state.space.name }),
           icon: type === "task" ? "ti ti-checkbox" : "ti ti-calendar-event",
-          ...(type === (view === "calendar" ? "event" : "task") ? { shortcut: "mod+alt+n" } : {}),
+          ...(type === (view() === "calendar" ? "event" : "task") ? { shortcut: "mod+alt+n" } : {}),
           action: { command: `spaces.${type}.compose`, input: { spaceId: state.space.id } },
         }),
       );
@@ -187,6 +180,12 @@ export default function SpaceScreen(props: SpaceScreenProps) {
   const ical = createIcalCopy({ icalToken: state.space.icalToken });
   const shortcuts = createKanbanShortcuts({ canWrite: state.canWrite });
   const [calendarController, setCalendarController] = createSignal<CalendarController>();
+  createEffect(() => {
+    if (view() !== "calendar") {
+      setCalendarChoose(undefined);
+      setCalendarController(undefined);
+    }
+  });
   // Menu selection closes first. Focus the visible page-menu trigger before the dialog captures its opener,
   // also when the same command starts with ? rather than a menu item.
   const openCalendarShortcuts = () =>
@@ -200,7 +199,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
         .then(() => trigger?.focus({ preventScroll: true }));
     });
   createEffect(() => {
-    if (view !== "calendar") return;
+    if (view() !== "calendar") return;
     onCleanup(
       registerContextAwareCommand({
         id: "spaces.calendar.shortcuts",
@@ -218,13 +217,13 @@ export default function SpaceScreen(props: SpaceScreenProps) {
    * `?command=`), so it also works before the page is live and opens in a new tab; a plain click opens the form in place.
    */
   const createAction = (): Action => ({
-    label: primaryLabel,
+    label: primaryLabel(),
     icon: "plus",
-    href: spacePrimaryHref({ space: state.space, query: committedQuery(), currentView: view }),
+    href: spacePrimaryHref({ space: state.space, query: committedQuery(), currentView: view() }),
     onNavigate: () => {
       const viaCalendar = calendarChoose();
       if (viaCalendar) viaCalendar({ type: "blank", kind: "event" });
-      else void create.createItem({ type: view === "calendar" ? "event" : "task" });
+      else void create.createItem({ type: view() === "calendar" ? "event" : "task" });
     },
   });
   const spaceMenu = (): MenuEntry[] => [
@@ -256,8 +255,8 @@ export default function SpaceScreen(props: SpaceScreenProps) {
           },
         ]
       : []),
-    ...(view === "calendar" || view === "kanban"
-      ? [{ label: t.keyboardShortcuts, icon: "keyboard", onClick: view === "calendar" ? openCalendarShortcuts : () => void shortcuts() }]
+    ...(view() === "calendar" || view() === "kanban"
+      ? [{ label: t.keyboardShortcuts, icon: "keyboard", onClick: view() === "calendar" ? openCalendarShortcuts : () => void shortcuts() }]
       : []),
     ...(cloudId.available()
       ? [
@@ -300,7 +299,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
     onCleanup(() => window.removeEventListener(SPACES_DETAIL_NAVIGATION_EVENT, onCommitted));
     onCleanup(
       listenPopState(({ url }) => {
-        follow(url.href);
+        if (active.owns(url)) follow(url.href);
       }),
     );
   });
@@ -313,11 +312,8 @@ export default function SpaceScreen(props: SpaceScreenProps) {
   };
   const viewLabel = (id: View) => ({ list: t.list, table: t.table, kanban: t.kanban, calendar: t.calendar })[id];
 
-  // The head of the Space: its views, its people and its menu (head rule, 29.11.: no search field and no main action in a
-  // head; they stand at the top of the sidebar). In the list, the table and the board it is the head of the work pane, so
-  // the pane's toolbar (filters, count, order, grouping) joins it as one block, in one row where the pane is wide
-  // (approved mockup v6, frame "list"); the calendar keeps it over the workspace.
-  const head = () => (
+  // The active tab names the count of the committed view. Its filters occupy the row below.
+  const head = (count?: () => number | undefined) => (
     <Bar
       // The Space is named once: by its current entry in the sidebar, and by the shell's bar on the phone (review
       // 26.11., "say it once"); the head holds its views. For assistive technology the page still names itself once
@@ -333,7 +329,12 @@ export default function SpaceScreen(props: SpaceScreenProps) {
               label: viewLabel(entry.id),
               icon: entry.icon,
               href: viewHref(entry.id),
-              current: entry.id === view,
+              current: entry.id === view(),
+              count: entry.id === view() ? count?.() : undefined,
+              onNavigate: ({ url }) => {
+                detail.cancelPending();
+                return open(url);
+              },
             }))}
           />
         </>
@@ -364,104 +365,107 @@ export default function SpaceScreen(props: SpaceScreenProps) {
   );
 
   return (
-    <Workspace
-      sidebar={
-        <SpacesNav
-          nav={nav}
-          label={state.space.name}
-          primary={state.canWrite ? createAction() : null}
-          menu={{ label: t.headSpaceMenu, items: spaceMenu() }}
+    <ActiveView.Provider value={active}>
+      <Workspace
+        sidebar={
+          <SpacesNav
+            nav={nav}
+            label={state.space.name}
+            primary={state.canWrite ? createAction() : null}
+            menu={{ label: t.headSpaceMenu, items: spaceMenu() }}
+          />
+        }
+        // Design pass (25.11.): a detail is useful or absent; nothing stands in its place while no item is open.
+        head={view() === "calendar" ? head() : undefined}
+        primary={
+          // The phone's main action belongs to the page in view (coordinator, 26.11.): an open item is its own page with
+          // back, its title and its deeds in its head, so the list's "New task" leaves with the list and comes back with it.
+          // Workspace shows `primary` only on the phone; the head's create menu stays on wider screens.
+          state.canWrite && !detail.open() ? createAction() : undefined
+        }
+      >
+        <Show keyed when={view()}>
+          {(id) => <RememberSpace spaceId={state.space.id} view={id} />}
+        </Show>
+        <SpaceLiveEvents
+          spaceId={state.space.id}
+          initialCursor={state.eventCursor}
+          snapshotDay={state.snapshotDay}
+          dateConfig={props.dateConfig}
         />
-      }
-      // Design pass (25.11.): a detail is useful or absent; nothing stands in its place while no item is open.
-      head={view === "calendar" ? head() : undefined}
-      primary={
-        // The phone's main action belongs to the page in view (coordinator, 26.11.): an open item is its own page with
-        // back, its title and its deeds in its head, so the list's "New task" leaves with the list and comes back with it.
-        // Workspace shows `primary` only on the phone; the head's create menu stays on wider screens.
-        state.canWrite && !detail.open() ? createAction() : undefined
-      }
-    >
-      <RememberSpace spaceId={state.space.id} view={view} />
-      <SpaceLiveEvents
-        spaceId={state.space.id}
-        initialCursor={state.eventCursor}
-        snapshotDay={state.snapshotDay}
-        dateConfig={props.dateConfig}
-      />
-      <Pane.Split>
-        <Show when={view === "list" || view === "table"}>
-          <ItemsPane
-            head={head()}
-            space={state.space}
-            currentView={view === "table" ? "table" : "list"}
-            filter={route.filter}
-            initialItemsResult={state.itemsResult}
-            itemLinkBaseUrl={route.itemLinkBaseUrl}
-            selectedItemId={state.selectedItemDetail?.item.id ?? ""}
-            dateConfig={props.dateConfig}
-            canWrite={state.canWrite}
-            currentUserId={state.currentUserId}
-          />
-        </Show>
-        <Show when={view === "kanban"}>
-          <BoardPane
-            head={head()}
-            space={state.space}
-            filter={route.filter}
-            baseUrl={route.itemLinkBaseUrl}
-            wormholes={state.wormholes}
-            initialBuckets={state.kanbanBuckets}
-            foldedColumns={state.settings.foldedColumns}
-            selectedItemId={state.selectedItemDetail?.item.id ?? ""}
-            dateConfig={props.dateConfig}
-            canWrite={state.canWrite}
-            currentUserId={state.currentUserId}
-          />
-        </Show>
-        <Show when={view === "calendar"}>
-          <SpacesCalendarRoute
-            onCreateReady={(choose) => setCalendarChoose(() => choose)}
-            controller={setCalendarController}
-            spaceId={state.space.id}
-            baseUrl={route.itemLinkBaseUrl}
-            spaceColor={state.space.color}
-            columns={state.space.columns}
-            tags={state.space.tags}
-            templates={state.space.templates}
-            initialState={{
-              view: state.calendarView,
-              date: state.calendarDate,
-              filter: state.calendarFilter,
-              range: state.calendarRange,
-              items: state.calendarItems,
-              firstPicture: state.calendarFirstPicture,
-              tray: state.calendarTray,
-              overdue: state.calendarOverdue,
-            }}
-            selectedItemId={selectedCalendarEventId(state)}
-            dateConfig={props.dateConfig}
-            canWrite={state.canWrite}
-            currentUserId={state.currentUserId}
-          />
-        </Show>
-        {detail.open() ? (
-          <ItemDetailPane
-            route={detail}
-            space={state.space}
-            spaceName={state.space.name}
-            steppable={view !== "calendar"}
-            initialPosition={initialPosition}
-            currentUserId={state.currentUserId}
-            dateConfig={props.dateConfig}
-            canWrite={state.canWrite}
-            mailIntegrationAvailable={props.mailIntegrationAvailable}
-            estimateSuggestions={props.estimateSuggestions}
-            now={state.snapshotAt}
-          />
-        ) : undefined}
-      </Pane.Split>
-    </Workspace>
+        <Pane.Split scrollKey={`spaces-stack-${view()}-${state.space.id}`}>
+          <Show when={view() === "list" || view() === "table"}>
+            <ItemsPane
+              registerRows={registerRows}
+              head={head}
+              space={state.space}
+              currentView={view() === "table" ? "table" : "list"}
+              filter={route().filter}
+              initialItemsResult={shown().itemsResult}
+              itemLinkBaseUrl={route().itemLinkBaseUrl}
+              selectedItemId={shown().selectedItemDetail?.item.id ?? ""}
+              dateConfig={props.dateConfig}
+              canWrite={state.canWrite}
+              currentUserId={state.currentUserId}
+            />
+          </Show>
+          <Show when={view() === "kanban"}>
+            <BoardPane
+              head={head}
+              space={state.space}
+              filter={route().filter}
+              baseUrl={route().itemLinkBaseUrl}
+              wormholes={shown().wormholes}
+              initialBuckets={shown().kanbanBuckets}
+              foldedColumns={state.settings.foldedColumns}
+              selectedItemId={shown().selectedItemDetail?.item.id ?? ""}
+              dateConfig={props.dateConfig}
+              canWrite={state.canWrite}
+              currentUserId={state.currentUserId}
+            />
+          </Show>
+          <Show when={view() === "calendar"}>
+            <SpacesCalendarRoute
+              onCreateReady={(choose) => setCalendarChoose(() => choose)}
+              controller={setCalendarController}
+              spaceId={state.space.id}
+              baseUrl={route().itemLinkBaseUrl}
+              spaceColor={state.space.color}
+              columns={state.space.columns}
+              tags={state.space.tags}
+              templates={state.space.templates}
+              initialState={{
+                view: shown().calendarView,
+                date: shown().calendarDate,
+                filter: shown().calendarFilter,
+                range: shown().calendarRange,
+                items: shown().calendarItems,
+                firstPicture: shown().calendarFirstPicture,
+                tray: shown().calendarTray,
+                overdue: shown().calendarOverdue,
+              }}
+              selectedItemId={selectedCalendarEventId(shown())}
+              dateConfig={props.dateConfig}
+              canWrite={state.canWrite}
+              currentUserId={state.currentUserId}
+            />
+          </Show>
+          {detail.open() ? (
+            <ItemDetailPane
+              route={detail}
+              space={state.space}
+              spaceName={state.space.name}
+              steppable={view() !== "calendar"}
+              currentUserId={state.currentUserId}
+              dateConfig={props.dateConfig}
+              canWrite={state.canWrite}
+              mailIntegrationAvailable={props.mailIntegrationAvailable}
+              now={state.snapshotAt}
+            />
+          ) : undefined}
+        </Pane.Split>
+      </Workspace>
+    </ActiveView.Provider>
   );
 }
 

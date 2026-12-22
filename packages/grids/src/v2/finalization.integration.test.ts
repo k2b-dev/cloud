@@ -24,11 +24,13 @@ import { type BaseCaller, grantBaseAccess } from "./access";
 import { testCaller, testIdentity } from "./access.test-fixture";
 import { createBase, deleteBase, getBase, openEngine } from "./bases";
 import { deliverChanges } from "./changes";
+import { clearTestObjects, configureTestObjects } from "./file-objects.test-fixture";
 import { uploadFile } from "./files";
 import { createRecord, deleteRecord, getRecord, nextRecordNumber, recordHistory, reverseRecord, updateRecord } from "./records";
 import { createView } from "./views";
 
 const finalTest = testFor("database", "valkey", "rsql");
+const attachmentTest = testFor("s3", "database", "valkey", "rsql");
 const must = <T>(result: Result<T>): T => {
   if (!result.ok) throw new Error(result.error.message);
   return result.data;
@@ -90,6 +92,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
   const manager = person("Mia");
   const reader = person("Ben");
   const outsider = person("Lia");
+  const frozen = new Date("2026-12-03T12:00:00Z");
   const bases: string[] = [];
   const accountId = crypto.randomUUID();
   let token = "";
@@ -98,10 +101,11 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
 
   beforeAll(async () => {
     if (!testInfra.database || !testInfra.rsql) return;
-    setSystemTime(new Date("2026-12-03T12:00:00Z"));
+    setSystemTime(frozen);
     database = await useMigratedDatabase("grids_v2_finalization");
     clearProcessApplicationId();
     bindProcessApplicationId("grids");
+    await configureTestObjects();
     createAppEventTestHarness("grids", gridsCapabilities);
     const url = new URL(requireInfraUrl("rsql"));
     await writeKey("rsql.url", url.toString().replace(/\/+$/, ""));
@@ -125,10 +129,11 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
 
   afterAll(async () => {
     if (!testInfra.database || !testInfra.rsql) return;
+    setSystemTime();
     for (const id of bases) await deleteBase(id, manager);
+    if (database) await clearTestObjects(bases);
     clearProcessApplicationId();
     await database?.drop();
-    setSystemTime();
   }, 120_000);
 
   const base = async () => {
@@ -170,16 +175,27 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     });
   // a file field takes only a file uploaded to the base for it by the writer, once per upload (`checkFileRefs`): each
   // write sets a document of its own bytes, so concurrent writes never share an upload
+  // S3 signs requests against the server clock. Freeze the business date again before finalizing.
+  const signedUpload = async <T>(run: () => Promise<T>) => {
+    setSystemTime();
+    try {
+      return await run();
+    } finally {
+      setSystemTime(frozen);
+    }
+  };
   const upload = async (baseId: string, name: string, caller: BaseCaller = manager) =>
-    must(
-      await uploadFile(
-        baseId,
-        { table: "entries", field: "document", name, type: "application/pdf", body: new Response(name).body },
-        caller,
-      ),
-    ).ref;
+    signedUpload(async () => {
+      return must(
+        await uploadFile(
+          baseId,
+          { table: "entries", field: "document", name, type: "application/pdf", body: new Response(name).body },
+          caller,
+        ),
+      ).ref;
+    });
 
-  finalTest("fields, file and finalisation commit together; refusals consume neither a number nor an audit row", async () => {
+  attachmentTest("fields, file and finalisation commit together; refusals consume neither a number nor an audit row", async () => {
     const id = await base();
     const draft = must(await createRecord(id, "entries", values, manager)).record;
     const record = idOf(draft);
@@ -204,7 +220,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     expect(must(await recordHistory(id, "entries", record, {}, manager)).entries).toHaveLength(2);
   });
 
-  finalTest("the base home counts a finalising table's drafts and names when the oldest was made", async () => {
+  attachmentTest("the base home counts a finalising table's drafts and names when the oldest was made", async () => {
     const id = await base();
     expect(must(await getBase(id, manager)).tables.find((t) => t.name === "entries")).not.toHaveProperty("unfinalised");
     const first = must(await createRecord(id, "entries", values, manager)).record;
@@ -272,10 +288,12 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     expect(await (await pages.request(`/${made.id}/invoices${search}`)).json()).toEqual({ kind: "table", titles: ["Alt", "Ohne Datum"] });
   });
 
-  finalTest("competing number previews lose atomically; concurrent finalising leaves no gaps", async () => {
+  attachmentTest("competing number previews lose atomically; concurrent finalising leaves no gaps", async () => {
     const id = await base();
     const drafts = await Promise.all(Array.from({ length: 8 }, () => createRecord(id, "entries", values, manager).then(must)));
-    const documents = await Promise.all(drafts.map((_, i) => upload(id, `entry-${i}.pdf`)));
+    // Each signed upload temporarily unfreezes the process clock. Only the finalisations race.
+    const documents: string[] = [];
+    for (const i of drafts.keys()) documents.push(await upload(id, `entry-${i}.pdf`));
     const competing = await Promise.all(
       drafts.slice(0, 2).map(({ record }, i) =>
         updateRecord(
@@ -322,7 +340,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     expect(must(await nextRecordNumber(id, "entries", manager)).number).toBe("N-0009");
   });
 
-  finalTest("a reversal is a draft with negated values and a fixed original; its own finalisation locks it", async () => {
+  attachmentTest("a reversal is a draft with negated values and a fixed original; its own finalisation locks it", async () => {
     const id = await base();
     const draft = must(await createRecord(id, "entries", values, manager)).record;
     const record = idOf(draft);
@@ -370,7 +388,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     expect(last.entries[0]!.after?.body).toBe("short");
   });
 
-  finalTest("history uses an exclusive bounded cursor, remains after deletion and resolves a page of names once", async () => {
+  attachmentTest("history uses an exclusive bounded cursor, remains after deletion and resolves a page of names once", async () => {
     const id = await base();
     const row = must(await createRecord(id, "notes", { title: "First" }, manager)).record;
     const record = idOf(row);
@@ -465,7 +483,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     }
   });
 
-  finalTest("HTTP validates options, scopes and revisions", async () => {
+  attachmentTest("HTTP validates options, scopes and revisions", async () => {
     const id = await base();
     const draft = must(await createRecord(id, "entries", values, manager)).record;
     const path = `/${idOf(draft)}`;
@@ -473,11 +491,13 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     expect((await call(id, "GET", "/next-number")).status).toBe(200);
     expect((await call(id, "PATCH", path, { revision: 0, values: {}, options: { expectNumber: "N-0001" } })).status).toBe(400);
     expect((await call(id, "PATCH", path, { revision: 0, values: {}, options: { finalize: true } }, readToken)).status).toBe(403);
-    const uploaded = await router.request(`/api/grids/bases/${id}/tables/entries/files?field=document&name=one.pdf`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${token}`, "content-type": "application/pdf", "x-forwarded-for": uniqueCallerAddress() },
-      body: "one",
-    });
+    const uploaded = await signedUpload(async () =>
+      router.request(`/api/grids/bases/${id}/tables/entries/files?field=document&name=one.pdf`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/pdf", "x-forwarded-for": uniqueCallerAddress() },
+        body: "one",
+      }),
+    );
     expect(uploaded.status).toBe(200);
     const issued = await call(id, "PATCH", path, {
       revision: 0,
@@ -509,7 +529,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     expect((await call(id, "POST", `${path}/reversal`, { revision: 1 })).status).toBe(200);
   });
 
-  finalTest("finalisation emits saved then finalized exactly once even after a lost cursor acknowledgement", async () => {
+  attachmentTest("finalisation emits saved then finalized exactly once even after a lost cursor acknowledgement", async () => {
     const id = await base();
     const draft = must(await createRecord(id, "entries", values, manager)).record;
     must(
@@ -536,7 +556,7 @@ describe("Grids v2 finalisation at the service and HTTP boundary", () => {
     expect(await deliverChanges(id)).toBe(0);
   });
 
-  finalTest("a request's actor names the audit even when a different subject supplies its grants", async () => {
+  attachmentTest("a request's actor names the audit even when a different subject supplies its grants", async () => {
     const id = await base();
     if (manager.actor.kind !== "user") throw new Error("fixture is a person");
     const delegatedId = crypto.randomUUID();

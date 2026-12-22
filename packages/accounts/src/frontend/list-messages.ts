@@ -53,7 +53,8 @@ export const listMessages = i18n.define({
           one: "1 of them in several groups",
           other: `${en(count)} of them in several groups`,
         }),
-      groupedOnPage: "Groups arrange the accounts of this page.",
+      groupedLoaded: "Groups include the accounts loaded so far.",
+      fromStart: "Show from the start",
       noUsers: "No users yet.",
       noMatches: "No user matches these filters.",
       noGroupMatches: "No group matches these filters.",
@@ -97,13 +98,13 @@ export const listMessages = i18n.define({
       withoutPasskeyCount: ({ count }: { count: number }) => `${en(count)} without passkey`,
       sharedAddressesCount: ({ count }: { count: number }) =>
         i18n.plural(count, "en", { one: "1 shared address", other: `${en(count)} shared addresses` }),
-      sharedOnPage: ({ count }: { count: number }) =>
+      sharedInList: ({ count }: { count: number }) =>
         i18n.plural(count, "en", { one: "1 address used by several accounts", other: `${en(count)} addresses used by several accounts` }),
       // groups
       scope: "Groups",
       scopeOp: "are",
       managedByMe: "managed by me",
-      managedOnPage: ({ count }: { count: string }) => `${count} managed by me on this page`,
+      managedInList: ({ count }: { count: string }) => `${count} managed by me`,
       myGroups: "mine",
       allGroups: "all",
       description: "Description",
@@ -160,7 +161,8 @@ export const listMessages = i18n.define({
           one: "1 davon in mehreren Gruppen",
           other: `${de(count)} davon in mehreren Gruppen`,
         }),
-      groupedOnPage: "Die Gruppen ordnen die Konten dieser Seite.",
+      groupedLoaded: "Die Gruppen zeigen die bisher geladenen Konten.",
+      fromStart: "Vom Anfang anzeigen",
       noUsers: "Noch keine Benutzer.",
       noMatches: "Kein Benutzer passt zu diesen Filtern.",
       noGroupMatches: "Keine Gruppe passt zu diesen Filtern.",
@@ -204,12 +206,12 @@ export const listMessages = i18n.define({
       expiredCount: ({ count }) => `${de(count)} abgelaufen`,
       withoutPasskeyCount: ({ count }) => `${de(count)} ohne Passkey`,
       sharedAddressesCount: ({ count }) => i18n.plural(count, "de", { one: "1 doppelte Adresse", other: `${de(count)} doppelte Adressen` }),
-      sharedOnPage: ({ count }) =>
+      sharedInList: ({ count }) =>
         i18n.plural(count, "de", { one: "1 Adresse mit mehreren Konten", other: `${de(count)} Adressen mit mehreren Konten` }),
       scope: "Gruppen",
       scopeOp: "sind",
       managedByMe: "von mir verwaltet",
-      managedOnPage: ({ count }) => `Davon verwalte ich ${count}`,
+      managedInList: ({ count }) => `Davon verwalte ich ${count}`,
       myGroups: "meine",
       allGroups: "alle",
       description: "Beschreibung",

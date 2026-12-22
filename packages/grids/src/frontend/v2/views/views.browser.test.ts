@@ -211,7 +211,7 @@ describe("a real table's views", () => {
     }
   }, 60_000);
 
-  test("a changed or reset filter keeps the view in the address, and back returns to the view's filter", async () => {
+  test("filters replace the current view entry and traversal restores the rows of each entry", async () => {
     const { context, tab, errors } = await open(wide, "/app/grids/werkstatt/ersatzteile/view-tiles");
     try {
       // the records API, as the base answers: the same parts for any query
@@ -221,8 +221,15 @@ describe("a real table's views", () => {
       await tab.locator("[data-k2-canvas] .gk-grid .gk-card").first().waitFor();
       // the address that named only the view now holds its state
       expect([search().get("view"), search().get("stand"), search().get("lagerort")]).toEqual(["1", "eigen", "Regal B"]);
+      // Enter this view from another selection, then change its filter without adding a third entry.
+      const length = await tab.evaluate(() => {
+        history.pushState({ selected: true }, "", location.href);
+        return history.length;
+      });
       await tab.getByRole("button", { name: "Filter Lagerort entfernen" }).click();
       await tab.waitForFunction(() => !new URLSearchParams(location.search).has("lagerort"));
+      expect(await tab.evaluate(() => history.length)).toBe(length);
+      expect(await tab.evaluate(() => history.state.selected)).toBe(true);
       expect([search().get("view"), search().get("stand")]).toEqual(["1", "eigen"]);
       await tab.goBack();
       await tab.waitForFunction(() => new URLSearchParams(location.search).get("lagerort") === "Regal B");
@@ -289,6 +296,7 @@ describe("a real table's views", () => {
       await tab.getByRole("button", { name: "Filter Lagerort entfernen" }).click();
       const failed = tab.locator('[data-k2-part="Failed"]');
       await failed.waitFor();
+      expect(new URL(tab.url()).searchParams.get("lagerort")).toBe("Regal B");
       expect(words(await failed.innerText())).toContain("Die Datensätze ließen sich nicht laden");
       expect(await cards.count()).toBe(0);
       expect(await tab.locator(".gw-count").count()).toBe(0);
@@ -307,6 +315,7 @@ describe("a real table's views", () => {
       expect(asked - before).toBe(1);
       release();
       await cards.first().waitFor();
+      expect(new URL(tab.url()).searchParams.has("lagerort")).toBe(false);
       expect(await cards.count()).toBe(3);
       expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
       expect(asked - before).toBe(1);

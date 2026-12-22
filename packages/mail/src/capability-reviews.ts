@@ -340,7 +340,12 @@ export const mailActionReviews = {
   "conversation.keep.release": reviewBuilder<"conversation">("conversation.keep.release"),
   "conversation.reminder.set": reviewBuilder<"conversation" | "at">("conversation.reminder.set"),
   "conversation.reminder.cancel": reviewBuilder<"conversation">("conversation.reminder.cancel"),
-  "conversation.comment.create": reviewBuilder<"conversation">("conversation.comment.create"),
+  "conversation.note.create": (
+    summary: boolean,
+    locale: string | undefined,
+    slots: Record<"conversation", CapabilitySlot>,
+    options: MailReviewOptions = {},
+  ) => buildMailReview(summary ? "conversation.note.summary" : "conversation.note.create", locale, slots, options),
   "conversation.comment.update": reviewBuilder<"conversation">("conversation.comment.update"),
   "conversation.comment.delete": reviewBuilder<"conversation">("conversation.comment.delete"),
   "folder.display.set": (
@@ -389,11 +394,6 @@ export const mailActionReviews = {
         : slots,
       options,
     ),
-  "conversation.summary.write": (
-    locale: string | undefined,
-    slots: Record<"conversation", CapabilitySlot>,
-    options: MailReviewOptions = {},
-  ) => buildMailReview("conversation.summary.write", locale, slots, options),
   "conversation.reference.ensure": (
     locale: string | undefined,
     slots: Record<"conversation", CapabilitySlot>,

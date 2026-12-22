@@ -1,6 +1,6 @@
 import { formatRelative } from "@k2b/cloud/shared";
-import { Button, Check, Tabs } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { Button, Check, Tabs, VirtualTableBody } from "@k2b/ui/v2";
+import { createMemo, createSignal, type JSX, Show } from "solid-js";
 import { codeAreaHref } from "./area";
 import { VersionComparison } from "./automations.port";
 import { reloadCodeArea } from "./client";
@@ -126,18 +126,20 @@ function AccessTable(props: { review: CodeReview }) {
           area: fact.app ?? p.runsAs,
           impact: [fact.text, fact.note].filter(Boolean).join(" · "),
         });
-    return list;
+    // The reviewed version is a snapshot. Repeated grants stay distinct and keep their original place across searches.
+    return list.map((row, position) => ({
+      ...row,
+      key: `${p.versionId}:${position}`,
+      search: [row.label, row.area, row.impact, row.file && row.line ? row.file + ":" + row.line : ""].join(" ").toLowerCase(),
+    }));
   });
   const lengths = createMemo(
     () => new Map(p.files?.map((file) => [file.path, file.lines.reduce((n, line) => (line.kind === "del" ? n : n + 1), 0)])),
   );
-  const filtered = () =>
-    rows().filter((r) =>
-      [r.label, r.area, r.impact, r.file && r.line ? r.file + ":" + r.line : ""]
-        .join(" ")
-        .toLowerCase()
-        .includes(query().trim().toLowerCase()),
-    );
+  const filtered = createMemo(() => {
+    const term = query().trim().toLowerCase();
+    return term ? rows().filter((row) => row.search.includes(term)) : rows();
+  });
   return (
     <section class="ca-access">
       <div class="ca-heading">
@@ -163,7 +165,7 @@ function AccessTable(props: { review: CodeReview }) {
           </p>
         }
       >
-        <table aria-label={t().accessHeading}>
+        <table aria-label={t().accessHeading} aria-rowcount={filtered().length + 1}>
           <thead>
             <tr>
               <th scope="col">{t().accessLabel}</th>
@@ -171,29 +173,40 @@ function AccessTable(props: { review: CodeReview }) {
               <th scope="col">{t().source}</th>
             </tr>
           </thead>
-          <tbody>
-            <For each={filtered()}>
-              {(row) => (
+          <VirtualTableBody
+            items={filtered()}
+            rowKey={(row) => row.key}
+            columns={3}
+            // The longer policy explanations wrap separately from grants with a source location.
+            estimate={(row) => (row.file ? 64 : 88)}
+            row={(row) => {
+              const source = () => {
+                const { file, line } = row();
+                return file && line && (lengths().get(file) ?? 0) >= line ? { file, line } : undefined;
+              };
+              return (
                 <tr>
-                  <td>{row.label}</td>
+                  <td>{row().label}</td>
                   <td>
-                    {row.impact}
-                    <small>{row.area}</small>
+                    {row().impact}
+                    <small>{row().area}</small>
                   </td>
                   <td>
-                    <Show when={row.file && row.line && (lengths().get(row.file) ?? 0) >= row.line}>
-                      <button class="ca-link" type="button" onClick={() => review.jump(row.file!, row.line!)}>
-                        <span data-code-source-region="admin-approval">
-                          {row.file}:{row.line}
-                        </span>
-                        <i class="ti ti-arrow-up-right" aria-hidden="true" />
-                      </button>
+                    <Show when={source()}>
+                      {(target) => (
+                        <button class="ca-link" type="button" onClick={() => review.jump(target().file, target().line)}>
+                          <span data-code-source-region="admin-approval">
+                            {target().file}:{target().line}
+                          </span>
+                          <i class="ti ti-arrow-up-right" aria-hidden="true" />
+                        </button>
+                      )}
                     </Show>
                   </td>
                 </tr>
-              )}
-            </For>
-          </tbody>
+              );
+            }}
+          />
         </table>
       </Show>
     </section>

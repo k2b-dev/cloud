@@ -5,6 +5,7 @@ import { NOTIFICATIONS } from "./notifications";
 
 export const app = defineApp({
   id: "core",
+  pageSwap: ["/admin", "/me", "/code"],
   // These protocols validate their own credentials and never use Cloud session authority.
   sessionlessRoutes: [
     "/api/auth/app-approval/v1/pairings/claim",

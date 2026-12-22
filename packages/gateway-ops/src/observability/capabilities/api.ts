@@ -8,11 +8,13 @@ import { middleware } from "@k2b/cloud/server";
  */
 
 import { listCapabilityExecutions, summarizeCapabilityExecutions } from "@k2b/cloud/capabilities/store";
-import { type AuthContext, auth, rateLimit, respond, v } from "@k2b/cloud/server";
+import { type AuthContext, auth, getDateConfig, getLocale, rateLimit, respond, v } from "@k2b/cloud/server";
 import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { z } from "zod";
 import { ORIGIN_FILTERS, STATUS_FILTERS, WINDOW_MS, WINDOWS } from "./filters";
+import { EXECUTIONS_PER_PAGE } from "./query";
+import { executionApps, executionRows } from "./rows";
 
 const FilterQuerySchema = z.object({
   app: z.string().trim().min(1).max(200).optional(),
@@ -49,6 +51,32 @@ const app = new Hono<AuthContext>()
   /** Counts and latency for one range — the call that answers "is anything failing". */
   .get("/", v("query", FilterQuerySchema), async (c) =>
     respond(c, ok(await summarizeCapabilityExecutions(storeFilter(c.req.valid("query"))))),
+  )
+
+  .get(
+    "/rows",
+    auth.requireOAuthScope("read", "admin"),
+    v(
+      "query",
+      FilterQuerySchema.extend({
+        destructive: z.literal("1").optional(),
+        cursor: ListQuerySchema.shape.cursor,
+      }),
+    ),
+    async (c) => {
+      const query = c.req.valid("query");
+      c.header("Cache-Control", "private, no-store");
+      const [page, appOf] = await Promise.all([
+        listCapabilityExecutions({
+          ...storeFilter({ ...query, destructive: query.destructive === "1" }),
+          limit: EXECUTIONS_PER_PAGE,
+          cursor: query.cursor,
+        }),
+        executionApps(),
+      ]);
+      const { items } = await executionRows(page.items, appOf, getLocale(c), getDateConfig(c));
+      return respond(c, ok({ items, nextCursor: page.nextCursor ?? null }));
+    },
   )
 
   .get("/executions", v("query", ListQuerySchema), async (c) => {

@@ -35,21 +35,19 @@
   pointer-events: none;
 }
 
-/* The runtime sets the countdown's remaining share and the app area's middle; these are the values before it does. */
+/* The runtime sets the countdown's remaining share. */
 :root {
   --cloud-privacy-rest: 1;
 }
 
-/* The hint: a v2 overlay card in the middle of the app area, above the veil. */
+/* The veil covers the viewport, including the side panel. Centre its hint on that same surface. */
 .cloud-privacy-hint {
-  --cloud-privacy-hint-x: 50vw;
-  --cloud-privacy-hint-y: 50vh;
   position: fixed;
   z-index: 1000;
   /* A manual popover in the top layer: no UA inset, margin, frame or scroller. */
   inset: auto;
-  top: var(--cloud-privacy-hint-y);
-  left: var(--cloud-privacy-hint-x);
+  top: 50%;
+  left: 50%;
   height: auto;
   margin: 0;
   border: 0;

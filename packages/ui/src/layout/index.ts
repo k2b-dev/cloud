@@ -245,14 +245,6 @@ export type {
   SettingsCollectionProps,
 } from "./SettingsCollection";
 export { default as SettingsCollection } from "./SettingsCollection";
-export type {
-  SettingsModalFooterProps,
-  SettingsModalGroupProps,
-  SettingsModalProps,
-  SettingsModalTabProps,
-  SettingsModalTabTone,
-} from "./SettingsModal";
-export { default as SettingsModal } from "./SettingsModal";
 export {
   APP_WORKSPACE_SWITCHER_SEARCH_FROM,
   type AppWorkspaceSidebarSwitcherProps,

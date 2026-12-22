@@ -33,7 +33,7 @@ const { DocCode, DocConceptGrid, DocInlineCode, DocLead, DocNote, DocPage, DocRo
 const { FileBrowserPanel } = await import("./FileBrowser");
 const { default: FileTree } = await import("./FileTree");
 const { default: FileView } = await import("./FileView");
-const { default: Lightbox } = await import("./Lightbox");
+const { Lightbox } = await import("../v2/lightbox");
 const { default: MarkdownView } = await import("./MarkdownView");
 const { default: PdfViewer } = await import("./PdfViewer");
 const { default: StructuredDataPreview, isStructuredDataValue } = await import("./StructuredDataPreview");
@@ -139,17 +139,6 @@ describe("@k2b/ui content style coverage", () => {
     const pdf = renderToString(() =>
       createComponent(PdfViewer, { request: async () => new Blob([], { type: "application/pdf" }), title: "Report" }),
     );
-    const lightbox = renderToString(() =>
-      createComponent(Lightbox, {
-        items: [
-          { src: "/a.png", name: "A.png", downloadUrl: "/a.png" },
-          { src: "/b.png", name: "B.png" },
-        ],
-        index: 0,
-        onIndexChange: () => {},
-        onClose: () => {},
-      }),
-    );
     const source = await renderFileView({
       file: { path: "/src/app.ts", mediaType: "text/plain" },
       load: async () => content,
@@ -169,9 +158,20 @@ describe("@k2b/ui content style coverage", () => {
       downloadHref: "/download",
     });
 
-    for (const html of [tree, structured, structuredRaw, pdf, lightbox, source, markdownFile, video, videoFile]) {
+    for (const html of [tree, structured, structuredRaw, pdf, source, markdownFile, video, videoFile]) {
       expect(unstyled(html)).toEqual([]);
       expect(foreign(html)).toEqual([]);
+    }
+  });
+
+  test("both Lightbox presentations render only the v2 shell before the viewer loads", () => {
+    const items = [{ src: "/a.png", name: "A.png" }];
+    for (const mode of [{ embedded: true }, { index: 0, onIndexChange: () => {}, onClose: () => {} }] as const) {
+      const html = renderToString(() => createComponent(Lightbox, { items, renderers: null, ...mode }));
+      expect(classTokens(html)).toEqual(["k2-ui"]);
+      expect(isV2Class("k2-ui")).toBe(true);
+      expect(html).not.toContain("/a.png");
+      expect(html).not.toContain("<dialog");
     }
   });
 
@@ -289,6 +289,33 @@ describe("@k2b/ui content behaviour", () => {
     expect(html).toContain("Folder selected");
     expect(reads).toBe(0);
   });
+
+  for (const readOnly of [true, false]) {
+    test(`FileBrowserPanel with readOnly=${readOnly} gives the selected file to just one viewer`, async () => {
+      const reads: string[] = [];
+      const html = await renderToStringAsync(() =>
+        createComponent(Suspense, {
+          get children() {
+            return createComponent(FileBrowserPanel, {
+              readOnly,
+              initialPath: "/note.txt",
+              source: {
+                list: async () => [{ path: "/note.txt" }],
+                read: async (path) => {
+                  reads.push(path);
+                  return content;
+                },
+                write: async () => {},
+              },
+              preview: (entry) => `Inline preview of ${entry.path}`,
+            });
+          },
+        }),
+      );
+      expect(html.includes("Inline preview of /note.txt")).toBe(readOnly);
+      expect(reads).toEqual(readOnly ? [] : ["/note.txt"]);
+    });
+  }
 
   test("FileTree displays a label without replacing file identity", () => {
     const html = renderToString(() =>

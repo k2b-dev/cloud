@@ -8,7 +8,7 @@ export type FileViewPreviewKind = "markdown" | "image" | "pdf" | "json" | "delim
 
 const MEBIBYTE = 1024 * 1024;
 
-const maxPreviewBytes: Record<FileViewPreviewKind, number> = {
+export const maxPreviewBytes: Record<FileViewPreviewKind, number> = {
   markdown: 2 * MEBIBYTE,
   image: 25 * MEBIBYTE,
   pdf: 50 * MEBIBYTE,

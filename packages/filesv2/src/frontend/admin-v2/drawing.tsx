@@ -3,6 +3,16 @@ import { type JSX, Show } from "solid-js";
 // The drawing parts of the Files administration: plain markup that the screens place inside their Canvas, styled by
 // styles/admin.port.css. They take no @k2b/ui parts, so a screen hands those in as children or slots.
 
+/** The type colours of the Files administration, shared by directory entries and templates. */
+export const fileMark = (name: string, directory = false) => {
+  if (directory) return { icon: "folder", color: "#c2410c" };
+  const ext = name.split(".").pop()?.toLowerCase() ?? "";
+  if (ext === "pdf") return { icon: "file-type-pdf", color: "#c62f35" };
+  if (["xls", "xlsx", "ods", "csv"].includes(ext)) return { icon: "file-spreadsheet", color: "#15803d" };
+  if (["png", "jpg", "jpeg", "gif", "webp", "svg", "heic"].includes(ext)) return { icon: "photo", color: "#0e7490" };
+  return { icon: "file-text", color: "#1d4ed8" };
+};
+
 /** A state as a dot and a word: good is neutral, only problems carry colour. */
 export const State = (props: { tone: "quiet" | "warn" | "bad" | "run"; children: JSX.Element }) => (
   <span class="fa-state" data-tone={props.tone}>

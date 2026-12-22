@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { z } from "zod";
 import { type AvatarConfig, PersonAvatarSchema, RobotAvatarSchema } from "../contracts/avatar";
 import { MAX_AVATAR_BYTES } from "../contracts/profile";
 
@@ -31,12 +32,13 @@ export const applyAvatarParts = <T extends AvatarConfig>(base: T, parts: readonl
   for (const part of parts) {
     const [key, value, ...rest] = part.split("=");
     if (!key || value === undefined || rest.length > 0) throw new Error(`Expected part=value, got "${part}".`);
-    const field = schema.shape[key as keyof typeof schema.shape];
+    const field = Object.entries(schema.shape).find(([name]) => name === key)?.[1];
     if (!field || key === "v" || key === "kind") {
       const known = Object.keys(schema.shape).filter((name) => name !== "v" && name !== "kind");
       throw new Error(`Unknown part "${key}". Parts: ${known.join(", ")}.`);
     }
-    const allowed = "options" in field ? (field.options as readonly string[]) : [];
+    const partSchema = field instanceof z.ZodOptional ? field.unwrap() : field;
+    const allowed: readonly string[] = "options" in partSchema ? partSchema.options : [];
     if (!allowed.includes(value)) throw new Error(`Unknown ${key} "${value}". Choose one of: ${allowed.join(", ")}.`);
     next[key] = value;
   }

@@ -1,3 +1,4 @@
+import { Link, type LinkNavigateEvent } from "@k2b/ssr/nav";
 import { Avatar } from "@k2b/ui";
 import type { JSX } from "solid-js";
 import { Show } from "solid-js";
@@ -7,7 +8,7 @@ export type ChatDiscussion = {
   /** The discussion's own page. */
   href: string;
   /** Opens it in place on a plain click; the link still opens it in a new tab. */
-  onOpen: () => void;
+  onOpen: (navigation: LinkNavigateEvent) => void | Promise<void>;
   name: string;
   /** The item's Tabler class, such as "ti ti-layout-kanban". */
   icon: string;
@@ -30,16 +31,12 @@ export type ChatDiscussion = {
  */
 export default function ChatDiscussionCard(props: ChatDiscussion & { time: string; dateTime: string }): JSX.Element {
   return (
-    <a
+    <Link
       class="chat-discussion"
       data-unread={props.unread > 0 ? "" : undefined}
       data-done={props.done ? "" : undefined}
       href={props.href}
-      onClick={(event) => {
-        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        event.preventDefault();
-        props.onOpen();
-      }}
+      onNavigate={(navigation) => props.onOpen(navigation)}
     >
       <span class="chat-discussion__top">
         <span class="chat-discussion__sign" aria-hidden="true">
@@ -70,6 +67,6 @@ export default function ChatDiscussionCard(props: ChatDiscussion & { time: strin
           {props.openLabel} <i class="ti ti-arrow-up-right" />
         </span>
       </span>
-    </a>
+    </Link>
   );
 }

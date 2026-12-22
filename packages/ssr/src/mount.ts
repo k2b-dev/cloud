@@ -1,5 +1,5 @@
 import { fromJSON } from "seroval";
-import { type Component, getOwner, type Owner } from "solid-js";
+import { batch, type Component, getOwner, type Owner } from "solid-js";
 import { createComponent, ErrorBoundary, render } from "solid-js/web";
 import { PROPS_COMMENT } from "./props-comment";
 import { captureTypedFields, composingIn, focusTypedField, restoreTypedFields } from "./typed-fields";
@@ -91,10 +91,15 @@ export const serverProps = (element: HTMLElement): string | undefined => {
 const MISSING_PROPS =
   "[@k2b/ssr] Island props comment missing (<!--ssr-props:…-->): does a proxy or optimizer strip HTML comments from the page?";
 
+const notifyMount = () => {
+  for (const listener of [...(registry().listeners ?? [])]) listener();
+};
+
 const mountElement = <Props extends object>(
   element: HTMLElement,
   Component: Component<Props>,
   Fallback?: Component<IslandErrorProps>,
+  ready?: (() => void)[],
 ): void => {
   const { mounted } = registry();
   if (mounted.has(element)) return;
@@ -115,7 +120,14 @@ const mountElement = <Props extends object>(
     document.addEventListener("compositionend", () => mountElement(element, Component, Fallback), { once: true });
     return;
   }
-  const start = (): void => {
+  const start = (after?: (() => void)[]): void => {
+    const failed = (error: unknown) => {
+      const retry = () => start();
+      report(element, error, retry);
+      element.replaceChildren(defaultFallback(retry));
+      mounted.set(element, () => element.replaceChildren());
+    };
+    let restore: (() => void) | undefined;
     try {
       // Taken first, so the props comment is no node of the markup that focus and typed text are carried from.
       propsText(element);
@@ -123,7 +135,8 @@ const mountElement = <Props extends object>(
       // test that is faster than the island's script) moves to the same element of the new markup instead of the body,
       // and text typed into a server field moves to the same field (typed-fields.ts).
       const all = element.getElementsByTagName("*");
-      const focused = [...all].indexOf(document.activeElement!);
+      const active = document.activeElement;
+      const focused = active && element.contains(active) ? [...all].indexOf(active) : -1;
       const typed = captureTypedFields(element);
       element.innerHTML = "";
       const dispose = render(() => {
@@ -157,20 +170,36 @@ const mountElement = <Props extends object>(
         });
       }, element);
       mounted.set(element, dispose);
-      // Taken before any event: the live collection moves when a handler changes the markup.
-      const node = all[focused];
-      const typedFocus = restoreTypedFields(element, typed);
-      // The same markup puts the same element at that place, so focusing it scrolls nothing; -1 finds none.
-      if (typedFocus) focusTypedField(typedFocus);
-      else if (node instanceof HTMLElement) node.focus();
+      if (focused >= 0 || typed.length) {
+        restore = () => {
+          if (mounted.get(element) !== dispose) return;
+          // Take the node before any event, since the collection is live.
+          const node = all[focused];
+          const typedFocus = restoreTypedFields(element, typed);
+          if (typedFocus) focusTypedField(typedFocus);
+          else if (node instanceof HTMLElement) {
+            if (restoreHeading(active, node)) node.focus({ preventScroll: true });
+            else node.focus();
+          }
+        };
+      }
     } catch (error) {
-      report(element, error, start);
-      element.replaceChildren(defaultFallback(start));
-      mounted.set(element, () => element.replaceChildren());
+      failed(error);
     }
-    for (const listener of [...(registry().listeners ?? [])]) listener();
+    const finish = () => {
+      try {
+        restore?.();
+      } catch (error) {
+        failed(error);
+      }
+    };
+    if (after) after.push(finish);
+    else {
+      finish();
+      notifyMount();
+    }
   };
-  start();
+  start(ready);
 };
 
 const wrappers = (root: ParentNode): HTMLElement[] => {
@@ -187,7 +216,14 @@ export const mount = <Props extends object>(
 ): void => {
   const mountOne = (element: HTMLElement) => mountElement(element, Component, Fallback);
   registry().components.set(selector, mountOne);
-  document.querySelectorAll<HTMLElement>(selector).forEach(mountOne);
+  const elements = document.querySelectorAll<HTMLElement>(selector);
+  if (elements.length < 2) return elements.forEach(mountOne);
+  // Repeated instances can each add styles. Install them all before the first onMount reads layout.
+  // Restore early input and notify scroll restoration only after those effects have run.
+  const ready: (() => void)[] = [];
+  batch(() => elements.forEach((element) => mountElement(element, Component, Fallback, ready)));
+  for (const finish of ready) finish();
+  for (let i = 0; i < ready.length; i++) notifyMount();
 };
 
 /** Internal navigation API: mount registered wrappers in document order, including root itself. */
@@ -239,3 +275,11 @@ export const disposeIslands = (root: ParentNode, announce = true): void => {
     }
   }
 };
+
+// A swap can focus a server heading before its island arrives. The temporary tabindex
+// belongs to navigation and is absent from the component's own markup on mount and refresh.
+export function restoreHeading(before: Element | null, after: HTMLElement) {
+  if (before?.tagName !== after.tagName || before.getAttribute("tabindex") !== "-1" || !before.matches("h1,h2,h3,h4,h5,h6")) return false;
+  if (!after.hasAttribute("tabindex")) after.tabIndex = -1;
+  return true;
+}

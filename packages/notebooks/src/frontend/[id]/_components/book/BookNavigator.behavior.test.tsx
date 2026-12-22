@@ -1,5 +1,4 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import type { NavigationItem } from "@k2b/ui";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
@@ -93,13 +92,7 @@ describe("Book navigation tree", () => {
       requests,
       sidebarLinks: (label: string) =>
         Array.from(dom.root.querySelectorAll<HTMLAnchorElement>("#navigator a")).filter((link) => link.textContent?.trim() === label),
-      // Public provider snapshot: the same items Cloud consumes before the phone sheet opens.
-      mobileItems: () => {
-        const value: { items: NavigationItem[] } = JSON.parse(
-          dom.root.querySelector("script[data-cloud-workspace-navigation]")!.textContent!,
-        );
-        return value.items;
-      },
+      mobileItems: () => window.__cloudWorkspaceNavigation!.navigation.items(),
       item,
       label: (id: string) => row(id).querySelector<HTMLElement>(".k2b-app-workspace__sidebar-item-label")!,
       chevron: (id: string) => row(id).querySelector<HTMLElement>("[data-k2b-nav-tree-toggle]")!,

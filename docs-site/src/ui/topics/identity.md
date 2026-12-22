@@ -51,7 +51,15 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 What a thing looks like: its symbol on a tint of its colour, or its picture with a type such as `PDF`; the place sets the size.
 
+For a video without a thumbnail, pass its URL as `video`, for example `<Row mark={{ icon: "player-play", video: clipUrl }} lines={[name]} href={fileUrl} />`. The browser loads the first frame after mount. The symbol stays visible while it loads or if it fails. An `image` takes precedence, so the browser skips the video even if the image fails. A tap on the preview opens the row.
+
 <Props of="Mark" />
+
+### Icon
+
+Use the Tabler name without the `ti-` prefix. Give a standalone symbol a label, as in `<Icon name="lock" label="Private" />`. Omit the label when adjacent text already says **Private**.
+
+<Props of="Icon" />
 
 ### Cover
 
@@ -59,11 +67,27 @@ A picture across its place, such as the banner of a place at the top of its page
 
 <Props of="Cover" />
 
+### Avatar
+
+Use `<Avatar soft name={person.name} />` to show coloured initials on a tint, for example beside each message in a conversation.
+
+Pass the person’s `name` so initials appear while the image loads or if it fails. Set `decorative` when the name is already visible beside the avatar.
+
+<Props of="Avatar" />
+
 ### Avatar.Stack
 
 People over each other with "+n" for the rest, as one picture with one name.
 
 <Props of="Avatar.Stack" />
+
+### Chip
+
+Use `<Chip tag compact color={tag.color}>{tag.name}</Chip>` to keep a tag small in rows and record headings. The `compact` option applies only to tags.
+
+Show a short label or status. Include the state in words, as in `<Chip status="warn">Due today</Chip>`. Use `href` for a link or `onClick` for an action.
+
+<Props of="Chip" />
 
 ### Dot
 
@@ -149,4 +173,4 @@ A stat longer than its card ends with "…" inside it and shows its whole words 
 
 ## Next
 
-[Lists and tables](/en/ui/v2/lists-and-tables)
+[Filter, sort, group](/en/ui/v2/filter-sort-group)

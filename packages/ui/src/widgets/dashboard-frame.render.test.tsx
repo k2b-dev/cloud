@@ -72,16 +72,37 @@ test("a compact frame shows loading, empty and failure as one quiet line in the 
   expect(failed).not.toContain(">content<");
 });
 
+test("full-size frames share chart illustrations and one inline retry action", () => {
+  const empty = frame({ ...base, state: "empty", empty: "No activity." });
+  expect(empty).toContain('data-name="filter"');
+  expect(empty).toContain('class="k2b-placeholder__title">No activity.');
+  const error = frame({ ...base, state: "error", onRetry: () => {} });
+  expect(error).toContain('data-name="error"');
+  expect(error.match(/role="alert"/g)).toHaveLength(1);
+  expect(error).toContain('class="k2-state-inline"');
+  expect(error).toContain(">Try again</button>");
+  expect(frame({ ...base, state: "error" })).not.toContain("<button");
+});
+
 test("a reserved frame keeps the hidden full content in every state and centres its message", () => {
   for (const state of ["ready", "loading", "empty", "error", "stale"] as const) {
     const html = frame({ ...base, height: undefined, reserve: "every row", state, empty: "No campaign.", emptyIcon: "ti ti-table-off" });
     expect(html, state).toContain('<div class="k2b-dashboard-frame__reserve" aria-hidden="true" inert>every row</div>');
     if (state === "ready" || state === "stale") expect(html, state).toContain('<div class="k2b-dashboard-frame__content">content</div>');
-    else expect(html, state).toContain(`<div class="k2b-chart-explorer__state" data-state="${state}"`);
+    else expect(html, state).toMatch(new RegExp(`class="[^"]*k2b-chart-explorer__state"[^>]*data-state="${state}"`));
   }
-  expect(
-    frame({ ...base, reserve: "rows", state: "empty", empty: "No campaign.", emptyIcon: "ti ti-table-off", emptyAction: "Clear" }),
-  ).toContain('<i class="ti ti-table-off"></i></span><p>No campaign.</p>Clear</div>');
+  const custom = frame({
+    ...base,
+    reserve: "rows",
+    state: "empty",
+    empty: "No campaign.",
+    emptyIcon: "ti ti-table-off",
+    emptyAction: "Clear",
+  });
+  expect(custom).toContain('<i class="ti ti-table-off" aria-hidden="true">');
+  expect(custom).not.toContain('class="k2-ill"');
+  expect(custom).toContain('class="k2b-placeholder__title">No campaign.</p>');
+  expect(custom).toContain('class="k2b-placeholder__action">Clear</div>');
 });
 
 test("content without matches says so below while a stale head keeps its note and Try again", () => {
@@ -96,8 +117,9 @@ test("content without matches says so below while a stale head keeps its note an
     emptyAction: "Clear search",
   });
   expect(html).toContain("As of 09:12 · Refresh failed");
-  expect(html).toContain('data-state="stale"');
-  expect(html).toContain("<p>No row contains “x”.</p>Clear search</div>");
+  expect(html).toContain('data-state="empty"');
+  expect(html).toContain('class="k2b-placeholder__title">No row contains “x”.</p>');
+  expect(html).toContain('class="k2b-placeholder__action">Clear search</div>');
   expect(html).not.toContain(">content<");
   // A compact frame keeps its action too.
   expect(frame({ ...base, compact: true, state: "empty", empty: "No budget is set.", emptyAction: "Set a budget" })).toContain(

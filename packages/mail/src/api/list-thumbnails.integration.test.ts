@@ -9,13 +9,15 @@ import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { projectMailboxPageData } from "../frontend/ssr-public-boundary";
 import { newShortId } from "../lib/short-id";
-import { grantMailboxAccess } from "../service/access";
+import { grantMailboxAccess, withOneAccessRead } from "../service/access";
 import type { MailRequestContext } from "../service/auth";
 import { writeConversationAssignees } from "../service/collaboration";
 import { listRowImageAttachments } from "../service/list-image-attachments";
 import { validateMailboxLogoImage } from "../service/mailbox-logo-image";
 import { createMailbox } from "../service/mailboxes";
 import { storeReadableBlob } from "../service/message-blobs";
+import { listConversations, listWorkspaceFolders } from "../service/messages";
+import { createSavedConversationView, listSavedConversationViews } from "../service/saved-views";
 import { loadMailboxPageData, type MailboxListView, resolveWorkspaceRequest } from "../service/workspace";
 import app from ".";
 
@@ -259,6 +261,40 @@ suite("Mail list attachment images and thumbnail access", () => {
       }),
     );
     expect(images.size).toBe(0);
+  });
+
+  test("a view that started before mailbox deletion cannot read its folders, conversations, image references or saved views", async () => {
+    unwrap(
+      await createSavedConversationView({
+        context: context(),
+        mailboxId,
+        input: {
+          scope: "private",
+          name: "Pending",
+          filter: { expression: { type: "work_status", value: "needs_action" }, sort: "newest" },
+        },
+      }),
+    );
+    const view = withOneAccessRead(context());
+    const read = async () => {
+      const folders = await listWorkspaceFolders(view, mailboxId);
+      const conversations = await listConversations({ context: view, mailboxId, folderId });
+      const images = await listRowImageAttachments({ context: view, mailboxId, rows: [{ id: older.id, selectionKind: "message" }] });
+      const saved = await listSavedConversationViews({ context: view, mailboxId });
+      return [
+        folders.ok ? folders.data.length : 0,
+        conversations.ok ? conversations.data.items.length : 0,
+        images.ok ? images.data.size : 0,
+        saved.ok ? saved.data.length : 0,
+      ];
+    };
+    for (const count of await read()) expect(count).toBeGreaterThan(0);
+    try {
+      await sql`UPDATE mail.mailboxes SET deleted_at = ${anchor} WHERE id = ${mailboxId}::uuid`;
+      expect(await read()).toEqual([0, 0, 0, 0]);
+    } finally {
+      await sql`UPDATE mail.mailboxes SET deleted_at = NULL WHERE id = ${mailboxId}::uuid`;
+    }
   });
 
   test("image lookup failures preserve the list without images", async () => {

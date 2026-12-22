@@ -1,4 +1,4 @@
-import { documentNavigate } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { createMemo, createSignal, createUniqueId, For, type JSX, onCleanup, Show } from "solid-js";
 import { isServer } from "solid-js/web";
@@ -206,7 +206,7 @@ export function AppWorkspaceSidebarSwitcher(props: AppWorkspaceSidebarSwitcherPr
     if (!props.beforeSelect) return hide(false);
     event.preventDefault();
     const href = event.currentTarget.href;
-    choose(() => documentNavigate(href));
+    choose(() => void swapPage(href));
   };
 
   const rows = () => (panel ? Array.from(panel.querySelectorAll<HTMLElement>("[data-switcher-row]:not([aria-disabled='true'])")) : []);
@@ -395,6 +395,7 @@ export function AppWorkspaceSidebarSwitcher(props: AppWorkspaceSidebarSwitcherPr
                       class="k2b-dropdown__item k2b-sidebar-switcher__option"
                       data-switcher-row
                       data-switcher-option
+                      data-nav-prefetch={current() || props.beforeSelect ? "off" : undefined}
                       aria-current={current() ? "true" : undefined}
                       onClick={(event) => {
                         // The open container is already here: choosing it only closes the panel.
@@ -445,6 +446,7 @@ export function AppWorkspaceSidebarSwitcher(props: AppWorkspaceSidebarSwitcherPr
                     {(href) => (
                       <a
                         href={item.disabled ? undefined : href()}
+                        data-nav-prefetch={props.beforeSelect ? "off" : undefined}
                         class="k2b-dropdown__item"
                         data-switcher-row
                         aria-disabled={item.disabled ? "true" : undefined}

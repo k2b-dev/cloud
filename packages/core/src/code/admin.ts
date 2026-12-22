@@ -10,8 +10,10 @@ import { catalogCache, presentRefusedCall } from "@k2b/cloud/ssr/code-page/load"
 import { diffArrays } from "diff";
 import { z } from "zod";
 import { type CodeContext, CodeDataError, CodeOwnerUnavailableError, readCodeOwner } from "./access";
+import { type AdminApprovalSchema, type AdminCodeSchema, type AdminDecidedSchema, ApprovalCursorSchema } from "./admin-list-contracts";
 import { type CodeAutomationView, describeCodeAutomations } from "./automation-view";
 import type { Code, CodeOwner, CodeRun, CodeSourceFiles } from "./contracts";
+import { CodeIdSchema } from "./contracts";
 import { type CodeDatabaseUsage, readCodeDatabaseUsage } from "./database";
 import { listCodeCleanupJobs } from "./lifecycle";
 import type { CodeCleanupJob } from "./lifecycle-contracts";
@@ -56,43 +58,9 @@ import { listCodeVersions } from "./versions";
  */
 
 /** Line totals for a changed version; `lines` counts the whole first version. Null totals mean the summary budget ran out. */
-export type CodeAdminDiffStat = { first: boolean; added: number | null; removed: number | null; lines: number; files: number };
-export type CodeAdminApproval = {
-  activeNumber?: number | null;
-  approvalId: string;
-  codeId: string;
-  versionId: string;
-  number: number;
-  title: string;
-  author: { id: string | null; name: string | null; avatarHash?: string | null };
-  owner?: CodeOwner;
-  ownerName?: string | null;
-  /** The strictest changed classification needing an admin, as a complete sentence. */
-  mainChange?: string;
-  reason?: { row: CodePolicyRow; label: string } | null;
-  submittedAt: string;
-  /** Classifications of this version that currently need a Cloud admin for its author or owner. */
-  rows: CodePolicyRow[];
-  stat: CodeAdminDiffStat;
-};
-export type CodeAdminDecided = {
-  codeId: string;
-  versionId: string;
-  number: number;
-  title: string;
-  revoked?: boolean;
-  approved: boolean;
-  /** The admin's outcome; `changes_requested` is a refusal for the platform. */
-  outcome: "approved" | "changes_requested" | "rejected";
-  /** Whether the reading admin decided it. */
-  mine: boolean;
-  author: { id: string | null; name: string | null; avatarHash: string | null };
-  owner: CodeOwner;
-  ownerName: string | null;
-  soleAdmin: boolean;
-  decidedBy: string | null;
-  decidedAt: string;
-};
+export type CodeAdminDiffStat = CodeAdminApproval["stat"];
+export type CodeAdminApproval = z.infer<typeof AdminApprovalSchema>;
+export type CodeAdminDecided = z.infer<typeof AdminDecidedSchema>;
 export type CodeAdminPermissionChange = {
   operation: string;
   target: { type: string; id: string | null } | null;
@@ -157,23 +125,8 @@ export type CodeAdminApprovalDetail = {
   /** The submitter's avatar, for the review head. */
   authorAvatarHash?: string | null;
 };
-export type CodeAdminCodeStatus = "active" | "paused" | "draft" | "deleting" | "waiting";
-export type CodeAdminCode = {
-  id: string;
-  title: string;
-  owner: CodeOwner;
-  /** The person, or the place as its type's reader names it for this admin; null when it cannot be read. */
-  ownerName: string | null;
-  state: Code["state"];
-  status: CodeAdminCodeStatus;
-  activeVersionNumber: number | null;
-  pending: { id: string; number: number } | null;
-  createdBy: string | null;
-  reported: boolean;
-  pauseReason: string | null;
-  pausedByName: string | null;
-  lastRun: { at: string; state: CodeRun["state"]; trigger: CodeRun["trigger"] } | null;
-};
+export type CodeAdminCodeStatus = CodeAdminCode["status"];
+export type CodeAdminCode = z.infer<typeof AdminCodeSchema>;
 export type CodeAdminCodeFilter = { reported?: boolean; status?: CodeAdminCodeStatus; app?: string; q?: string };
 export type CodeAdminCodeDetail = {
   code: CodeAdminCode & { createdAt: string; serviceAccountHandle: string | null };
@@ -205,7 +158,6 @@ export type CodeAdminEffective = {
 
 const PAGE = 20;
 /** Opaque approval page cursor: request time with microseconds and request UUID. */
-const APPROVAL_CURSOR = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z\|[0-9a-f-]{36}$/;
 /** Shared budget for list summaries; exhaustion shows file counts instead of line totals. */
 const SUMMARY_BUDGET_MS = 150;
 
@@ -321,7 +273,7 @@ export async function listCodeAdminApprovals(
 ): Promise<{ items: CodeAdminApproval[]; nextCursor: string | null }> {
   requireCodePolicyAdmin(context);
   const [at, id] = page.cursor?.split("|") ?? [];
-  const after = at && id && APPROVAL_CURSOR.test(page.cursor ?? "") ? { at, id } : null;
+  const after = at && id && ApprovalCursorSchema.safeParse(page.cursor).success ? { at, id } : null;
   const rows = await sql<
     {
       approval_id: string;
@@ -398,7 +350,7 @@ export async function listCodeAdminDecided(
   page: { cursor?: string; q?: string } = {},
 ): Promise<{ items: CodeAdminDecided[]; nextCursor: string | null }> {
   const [at, id] = page.cursor?.split("|") ?? [];
-  const after = at && id && APPROVAL_CURSOR.test(page.cursor ?? "") ? { at, id } : null;
+  const after = at && id && ApprovalCursorSchema.safeParse(page.cursor).success ? { at, id } : null;
   const admin = requireCodePolicyAdmin(context);
   const rows = await sql<
     (OwnerRow & {
@@ -859,9 +811,8 @@ export const encodeCodeAdminCursor = (value: { title: string; id: string }) => B
 export const decodeCodeAdminCursor = (value: string): { title: string; id: string } | null => {
   try {
     const parsed: unknown = JSON.parse(Buffer.from(value, "base64url").toString());
-    return parsed && typeof parsed === "object" && "title" in parsed && "id" in parsed
-      ? { title: String(parsed.title), id: String(parsed.id) }
-      : null;
+    const cursor = z.object({ title: z.string(), id: CodeIdSchema }).safeParse(parsed);
+    return cursor.success ? cursor.data : null;
   } catch {
     return null;
   }

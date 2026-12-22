@@ -1,7 +1,7 @@
 import { i18n } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { Prose, useLocale } from "@k2b/ui/v2";
-import { createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, type JSX, onCleanup, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 
 /**
@@ -57,6 +57,8 @@ export type MarkdownFieldProps = {
    * comment. Enter alone still starts a new line.
    */
   onSubmit?: () => void;
+  /** A compact composer with actions below the text in place of the formatting bar. Insert at the current selection. */
+  actions?: (insert: (text: string) => void) => JSX.Element;
 };
 
 /** What the editor module offers; loaded on the first edit. */
@@ -172,6 +174,26 @@ export function MarkdownField(props: MarkdownFieldProps) {
   };
   // A pointer pressed on the text: its click starts editing at the words clicked, not the focus it gives first.
   let pointing = false;
+  let editorInsert: ((text: string) => void) | undefined;
+  const insert = (text: string) => {
+    if (!alive || disabled() || composing || !text) return;
+    if (editorInsert) return editorInsert(text);
+    const value = props.value;
+    const from = source?.selectionStart ?? value.length;
+    const to = source?.selectionEnd ?? from;
+    const next = value.slice(0, from) + text + value.slice(to);
+    if (next.length > Math.max(limit(), value.length)) {
+      if (source) source.focus();
+      else start();
+      return;
+    }
+    props.onChange(next);
+    const caret = from + text.length;
+    if (source) {
+      source.focus();
+      source.setSelectionRange(caret, caret);
+    } else start(caret);
+  };
   const rows = () => props.rows ?? 8;
   const content = () => (
     <Show when={props.value.trim()} fallback={<p class="k2-mdfield-empty">{props.placeholder ?? t().empty}</p>}>
@@ -199,46 +221,50 @@ export function MarkdownField(props: MarkdownFieldProps) {
         when={state() === "edit" && loaded}
         fallback={
           <>
-            <div class="k2-mdfield-bar">
-              <span class="k2-mdfield-formats" aria-hidden="true">
-                {FORMATS.map((group) => (
-                  <span class="k2-mdfield-group">
-                    {group.map((icon) => (
-                      <i class={`ti ti-${icon}`} />
+            <Show when={!props.actions || state() === "failed"}>
+              <div class="k2-mdfield-bar">
+                <Show when={!props.actions}>
+                  <span class="k2-mdfield-formats" aria-hidden="true">
+                    {FORMATS.map((group) => (
+                      <span class="k2-mdfield-group">
+                        {group.map((icon) => (
+                          <i class={`ti ti-${icon}`} />
+                        ))}
+                      </span>
                     ))}
                   </span>
-                ))}
-              </span>
-              <Show when={state() !== "read"}>
-                <span class="k2-mdfield-note">
-                  <Show
-                    when={state() === "failed"}
-                    fallback={
-                      <>
-                        <span class="k2-mdfield-spin" aria-hidden="true" />
-                        <span role="status">{t().loading}</span>
-                      </>
-                    }
-                  >
-                    <span class="k2-mdfield-failed" role="alert">
-                      <i class="ti ti-alert-circle" aria-hidden="true" />
-                      {t().failed}
-                    </span>
-                    <button
-                      type="button"
-                      class="k2-mdfield-retry"
-                      onClick={() => {
-                        // the retry leaves the bar: the focus goes on in the text
-                        source?.focus();
-                        void load();
-                      }}
+                </Show>
+                <Show when={state() !== "read"}>
+                  <span class="k2-mdfield-note">
+                    <Show
+                      when={state() === "failed"}
+                      fallback={
+                        <>
+                          <span class="k2-mdfield-spin" aria-hidden="true" />
+                          <span role="status">{t().loading}</span>
+                        </>
+                      }
                     >
-                      {t().retry}
-                    </button>
-                  </Show>
-                </span>
-              </Show>
-            </div>
+                      <span class="k2-mdfield-failed" role="alert">
+                        <i class="ti ti-alert-circle" aria-hidden="true" />
+                        {t().failed}
+                      </span>
+                      <button
+                        type="button"
+                        class="k2-mdfield-retry"
+                        onClick={() => {
+                          // the retry leaves the bar: the focus goes on in the text
+                          source?.focus();
+                          void load();
+                        }}
+                      >
+                        {t().retry}
+                      </button>
+                    </Show>
+                  </span>
+                </Show>
+              </div>
+            </Show>
             {/* While the editor loads (or could not), the Markdown is a plain field of its own, in the same place. */}
             <Show when={state() !== "read"}>
               <textarea
@@ -326,11 +352,19 @@ export function MarkdownField(props: MarkdownFieldProps) {
           readOnly={disabled()}
           onSubmit={props.onSubmit}
           locale={locale()}
+          onInsertReady={
+            props.actions
+              ? (fn) => {
+                  editorInsert = fn;
+                }
+              : undefined
+          }
           selection={selection}
           focus={focused}
           scrollTop={scrollTop}
         />
       </Show>
+      <Show when={props.actions}>{(actions) => <div class="k2-mdfield-actions">{actions()(insert)}</div>}</Show>
     </div>
   );
 }

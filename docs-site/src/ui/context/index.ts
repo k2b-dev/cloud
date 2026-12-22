@@ -18,7 +18,6 @@ import cloudCapabilityViews from "./cloud/capability-views.md" with { type: "tex
 import cloudDashboardWidgets from "./cloud/dashboard-widgets.md" with { type: "text" };
 import cloudFileChooser from "./cloud/file-chooser.md" with { type: "text" };
 import cloudResourcePicker from "./cloud/resource-picker.md" with { type: "text" };
-import contentActivityList from "./content/activity-list.md" with { type: "text" };
 import contentCharts from "./content/charts.md" with { type: "text" };
 import contentCode from "./content/code.md" with { type: "text" };
 import contentDocs from "./content/docs.md" with { type: "text" };
@@ -35,7 +34,6 @@ import contentMatchText from "./content/match-text.md" with { type: "text" };
 import contentMedia from "./content/media.md" with { type: "text" };
 import contentMessageRows from "./content/message-rows.md" with { type: "text" };
 import contentMoney from "./content/money.md" with { type: "text" };
-import contentProgressPath from "./content/progress-path.md" with { type: "text" };
 import contentReactionBar from "./content/reaction-bar.md" with { type: "text" };
 import contentRunLog from "./content/run-log.md" with { type: "text" };
 import contentSteps from "./content/steps.md" with { type: "text" };
@@ -60,7 +58,6 @@ import inputBoolean from "./input/boolean.md" with { type: "text" };
 import inputChoiceChips from "./input/choice-chips.md" with { type: "text" };
 import inputChoiceList from "./input/choice-list.md" with { type: "text" };
 import inputChoiceSlider from "./input/choice-slider.md" with { type: "text" };
-import inputChoiceTiles from "./input/choice-tiles.md" with { type: "text" };
 import inputColor from "./input/color.md" with { type: "text" };
 import inputColorChoices from "./input/color-choices.md" with { type: "text" };
 import inputCombobox from "./input/combobox.md" with { type: "text" };
@@ -104,7 +101,7 @@ import layoutPrint from "./layout/print.md" with { type: "text" };
 import layoutPullToRefresh from "./layout/pull-to-refresh.md" with { type: "text" };
 import layoutResizeSeparator from "./layout/resize-separator.md" with { type: "text" };
 import layoutScrollArea from "./layout/scroll-area.md" with { type: "text" };
-import layoutSettingsModal from "./layout/settings-modal.md" with { type: "text" };
+import layoutSettings from "./layout/settings.md" with { type: "text" };
 import layoutTabBar from "./layout/tab-bar.md" with { type: "text" };
 import layoutTableOfContents from "./layout/table-of-contents.md" with { type: "text" };
 import layoutWorkspace from "./layout/workspace.md" with { type: "text" };
@@ -143,7 +140,6 @@ const catalogContextSources = {
   "input/select": { file: "input/select.md", content: inputSelect },
   "input/choice-chips": { file: "input/choice-chips.md", content: inputChoiceChips },
   "input/choice-list": { file: "input/choice-list.md", content: inputChoiceList },
-  "input/choice-tiles": { file: "input/choice-tiles.md", content: inputChoiceTiles },
   "input/combobox": { file: "input/combobox.md", content: inputCombobox },
   "input/color": { file: "input/color.md", content: inputColor },
   "input/color-choices": { file: "input/color-choices.md", content: inputColorChoices },
@@ -191,7 +187,7 @@ const catalogContextSources = {
   "layout/scroll-area": { file: "layout/scroll-area.md", content: layoutScrollArea },
   "layout/pull-to-refresh": { file: "layout/pull-to-refresh.md", content: layoutPullToRefresh },
   "layout/overview": { file: "layout/overview.md", content: layoutOverview },
-  "layout/settings-modal": { file: "layout/settings-modal.md", content: layoutSettingsModal },
+  "layout/settings": { file: "layout/settings.md", content: layoutSettings },
   "layout/panel-dialog": { file: "layout/panel-dialog.md", content: layoutPanelDialog },
   "layout/floating-window": { file: "layout/floating-window.md", content: layoutFloatingWindow },
   "layout/anchored-popover": { file: "layout/anchored-popover.md", content: layoutAnchoredPopover },
@@ -224,7 +220,6 @@ const catalogContextSources = {
   "content/kbd": { file: "content/kbd.md", content: contentKbd },
   "content/label-chip": { file: "content/label-chip.md", content: contentLabelChip },
   "content/match-text": { file: "content/match-text.md", content: contentMatchText },
-  "content/progress-path": { file: "content/progress-path.md", content: contentProgressPath },
   "content/run-log": { file: "content/run-log.md", content: contentRunLog },
   "content/steps": { file: "content/steps.md", content: contentSteps },
   "layout/table-of-contents": { file: "layout/table-of-contents.md", content: layoutTableOfContents },
@@ -238,7 +233,6 @@ const catalogContextSources = {
   "content/logs": { file: "content/logs.md", content: contentLogs },
   "content/virtual-feed": { file: "content/virtual-feed.md", content: contentVirtualFeed },
   "content/load-more": { file: "content/load-more.md", content: contentLoadMore },
-  "content/activity-list": { file: "content/activity-list.md", content: contentActivityList },
   "content/reaction-bar": { file: "content/reaction-bar.md", content: contentReactionBar },
   "content/message-rows": { file: "content/message-rows.md", content: contentMessageRows },
   "content/structured-data": { file: "content/structured-data.md", content: contentStructuredData },

@@ -146,9 +146,11 @@ render(() => {
             locked={running}
             lockedReason="Während eine Antwort läuft, bleibt das Modell gleich."
           />
-          <IconButton type="button" variant="ghost" size="sm" label="Diktieren" data-test="mic">
-            <i class="ti ti-microphone" aria-hidden="true" />
-          </IconButton>
+          {!params.has("noMic") && (
+            <IconButton type="button" variant="ghost" size="sm" label="Diktieren" data-test="mic">
+              <i class="ti ti-microphone" aria-hidden="true" />
+            </IconButton>
+          )}
         </>
       }
       onSubmit={() => {}}

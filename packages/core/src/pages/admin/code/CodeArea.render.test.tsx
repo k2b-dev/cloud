@@ -336,8 +336,10 @@ test("policy, groups and effective rights render their rows with values and sour
   expect(words).not.toContain("silent: shared");
   expect(words).toContain("Sendet · Löscht · Nicht rückgängig");
   expect(words).toContain("Zuletzt geändert");
-  expect(words).toContain("Sendet (Praktikum), Ins Internet (Praktikum) Jana Probe · 2 Änderungen");
-  expect(words).toContain("Ben Schulz · 2 Änderungen");
+  expect(words).toContain("Sendet (Praktikum), Ins Internet (Praktikum) 2 Änderungen Jana Probe · 30.10.");
+  expect(policy).toContain('data-k2-part="Digest.Entry"');
+  expect(policy).toContain('datetime="2026-10-30T14:00:00.000Z"');
+  expect(words).toContain("Voreinstellung, Für andere sichtbar 2 Änderungen Ben Schulz · 28.10.");
   expect(policy.match(/role="radiogroup"/g)?.length).toBe(10);
   expect(policy).toContain('href="/admin/code?sec=history"');
   const groups = text(render({ sec: "groups", id: data.FIXTURE_GROUPS.buchhaltung }));
@@ -351,10 +353,16 @@ test("policy, groups and effective rights render their rows with values and sour
   expect(effective).toContain("aus Gruppe Buchhaltung");
   expect(text(render({ sec: "effective" }))).toContain("Suche eine Person");
   expect(text(render({ sec: "policy" }, "fail"))).toContain("Erneut versuchen");
+  const failedPreview = render({ sec: "policy" }, "normal", "de", (area) => ({ ...area, history: "failed" }));
+  expect(text(failedPreview)).toContain("Erneut versuchen");
+  expect(text(failedPreview)).not.toContain("Es gilt die Voreinstellung");
 });
 
 test("the history says who changed which row from what to what, with older pages by address", () => {
-  const history = text(render({ sec: "history" }));
+  const markup = render({ sec: "history" });
+  expect(markup).toContain('data-k2-part="Digest.Entry"');
+  expect(markup).toContain('datetime="2026-10-30T14:00:00.000Z"');
+  const history = text(markup);
   expect(history).toContain("Jana Probe");
   expect(history).toContain("Sendet (Praktikum)");
   expect(history).toContain("wie Standard");
@@ -398,14 +406,17 @@ test("limits are settings with their value beside them, grouped; runners show pl
     "Datenbank je Code (Bytes)",
     "Datenbankverbindung für Apps",
     "Gemeinsam für alle Apps, auch Code.",
-    "KI-Referenzbudget je Versuch (USD)",
+    "KI-Referenzbudget je Versuch",
     "Gleichzeitige Läufe je Code",
     "Gleichzeitige Läufe je Besitzer",
     "Ein Lauf",
     "KI-Budget",
   ])
     expect(limits).toContain(label);
-  expect(render({ sec: "limits" }, "normal", "en")).toContain("AI reference budget per attempt (USD)");
+  expect(limits).not.toContain("KI-Referenzbudget je Versuch (USD)");
+  const english = render({ sec: "limits" }, "normal", "en");
+  expect(english).toContain("AI reference budget per attempt");
+  expect(english).not.toContain("AI reference budget per attempt (USD)");
   const runners = text(render({ sec: "runners" }));
   for (const label of ["Runner 1", "8a3c", "5 von 12", "Verbunden", "4 s"]) expect(runners).toContain(label);
   const none = text(render({ sec: "runners" }, "empty"));

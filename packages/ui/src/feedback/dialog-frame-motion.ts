@@ -16,9 +16,8 @@
  * frame stands alone above the page, so nothing beside it moves.
  */
 
+import { afterExitTransitions as waitForTransitions } from "../internal/exit-motion";
 import { restoreScroll } from "../internal/scroll-places";
-
-export { afterExitTransitions } from "../internal/exit-motion";
 
 /** New content fades in from this share of the fold. */
 const FOLD_DELAY_SHARE = 0.4;
@@ -33,6 +32,23 @@ const ARRIVE_SHARE = 140 / 280;
 type Anchor = "center" | "bottom" | "fixed";
 type Position = { x: number; y: number } | null | undefined;
 type Fade = { animation: Animation; to: 0 | 1; done: () => void };
+
+/** Where the frame stays put while it changes size: centred by the stylesheet, a sheet on the bottom edge, or placed. */
+const frameAnchor = (dialog: HTMLDialogElement): Anchor => {
+  if (dialog.style.position === "fixed") return "fixed";
+  if (!dialog.classList.contains("k2b-bottom-sheet-frame")) return "center";
+  const asDialog = dialog.classList.contains("is-adaptive") && typeof matchMedia === "function" && matchMedia("(min-width: 64rem)").matches;
+  return asDialog ? "center" : "bottom";
+};
+
+// A sheet slides on its own. Asking for CSS transitions on the closed frame forces a layout of the page behind it.
+export const afterExitTransitions = (dialog: HTMLDialogElement, done: () => void) => {
+  if (frameAnchor(dialog) === "bottom") {
+    done();
+    return;
+  }
+  return waitForTransitions(dialog, done);
+};
 
 export type FrameMotion = {
   /**
@@ -92,14 +108,7 @@ export const createFrameMotion = (dialog: HTMLDialogElement): FrameMotion => {
   const curve = (name: string, fallback: string) => getComputedStyle(dialog).getPropertyValue(name).trim() || fallback;
   const animatable = () => typeof dialog.animate === "function";
 
-  /** Where the frame stays put while it changes size: centred by the stylesheet, a sheet on the bottom edge, or placed. */
-  const anchor = (): Anchor => {
-    if (dialog.style.position === "fixed") return "fixed";
-    if (!dialog.classList.contains("k2b-bottom-sheet-frame")) return "center";
-    const asDialog =
-      dialog.classList.contains("is-adaptive") && typeof matchMedia === "function" && matchMedia("(min-width: 64rem)").matches;
-    return asDialog ? "center" : "bottom";
-  };
+  const anchor = () => frameAnchor(dialog);
   /** Following content also respects a caller's stylesheet that anchors the top edge (translateX only), as setPosition does inline. */
   const followAnchor = (): Anchor => {
     const where = anchor();

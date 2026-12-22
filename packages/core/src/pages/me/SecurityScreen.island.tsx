@@ -6,23 +6,30 @@ import type {
   UserProvider,
   WebAuthnPasskey,
 } from "@k2b/cloud/contracts";
-import { type DateContext, dates } from "@k2b/stdlib";
-import { Cells, Chip, Empty, Pane, Row, Section, useLocale } from "@k2b/ui/v2";
-import { For, Show } from "solid-js";
+import type { DateContext } from "@k2b/stdlib";
+import { Button, Chip, Dialog, Empty, Illustration, Inline, Pane, Row, Section, Text } from "@k2b/ui/v2";
+import { createSignal, Show } from "solid-js";
 import type { z } from "zod";
 import type { ApprovalAvailability } from "../app-approval/availability";
 import DevicesSection from "../app-approval/DevicesSection";
+import AccountHistory from "./AccountHistory";
 import AccountWorkspace, { sideWidth, useAccountMessages } from "./AccountWorkspace";
 import { useApiKeys } from "./ApiKeysSection";
 import { useAppDevices } from "./AppDevicesSection";
 import type { AccountUserView } from "./account-view";
+import type { ActivityRow } from "./activity-labels";
 import { ACCOUNT_KINDS } from "./kinds";
-import PasskeysSection from "./PasskeysSection";
-import { ACCOUNT_ACTIVITY_PATH } from "./paths";
-import SignInSection from "./SignInSection";
+import { usePasskeys } from "./PasskeysSection";
+import { ACCOUNT_ACTIVITY_PATH, ACCOUNT_KEYS_PATH } from "./paths";
+import SignInSection, { type CurrentBrowser, FreeIpaSection } from "./SignInSection";
+import { useSecurityMessages } from "./security-messages";
 
 export type SecurityScreenProps = {
+  view?: "security" | "keys";
   user: AccountUserView;
+  browser?: CurrentBrowser;
+  sshKeyCount?: number;
+  disabledAppSignIn?: { noDevices: boolean };
   userId: string;
   provider: UserProvider;
   profile: UserProfile;
@@ -47,19 +54,12 @@ export type SecurityScreenProps = {
   };
   now: string;
   /** The newest few entries of the account's activity, their time formatted relative to the page's time. */
-  recent: {
-    label: string;
-    context: string;
-    when: string;
-    mark: { icon: string; color: string };
-    /** An attempt that did not go through: its outcome as a chip. */
-    outcome: { label: string; tone: "warn" | "bad" } | null;
-  }[];
+  recent: ActivityRow[];
   /** A FreeIPA password's end, formatted, and whether it is near; null without one. */
-  password: { value: string; soon: boolean } | null;
+  password: { value: string; soon: boolean; expired?: boolean } | null;
 };
 
-const SOON_MS = 30 * 24 * 60 * 60 * 1000;
+const signIns = `${ACCOUNT_ACTIVITY_PATH}?kind=sign-ins`;
 
 /** The phones of the mobile app as a section, with its dialog. */
 const Phones = (props: { userId: string; phones: NonNullable<SecurityScreenProps["phones"]> }) => {
@@ -77,83 +77,145 @@ const Phones = (props: { userId: string; phones: NonNullable<SecurityScreenProps
   );
 };
 
-/**
- * `/me/security` on v2, the account's "Security & devices": passkeys, the sign-in app's devices, the phones of the
- * mobile app and the API keys in the main column; password, sign-out and deletion beside them.
- */
-export default function SecurityScreen(props: SecurityScreenProps) {
+function DisabledAppSignIn(props: { noDevices: boolean }) {
   const t = useAccountMessages();
-  const locale = useLocale();
-  const keys = useApiKeys({
-    initialKeys: props.apiKeys.keys,
-    openAiBaseUrl: props.apiKeys.openAiBaseUrl,
-    now: props.now,
-    timeZone: props.apiKeys.timeZone,
-    connect: { mcpEndpoint: props.apiKeys.mcpEndpoint, cloudUrl: props.apiKeys.cloudUrl },
-  });
-  // What asks for a deed soon: the keys that stop working within 30 days, from the live list.
-  const expiring = () => {
-    const base = Date.parse(props.now);
-    return keys
-      .list()
-      .filter((key) => key.status === "active" && key.expiresAt !== null)
-      .map((key) => key.expiresAt as string)
-      .filter((at) => Date.parse(at) > base && Date.parse(at) - base < SOON_MS)
-      .sort();
-  };
+  const words = useSecurityMessages();
+  const [open, setOpen] = createSignal(false);
   return (
-    <AccountWorkspace user={props.user} place="security">
-      <Pane label={t().securityAndDevices}>
-        <Cells>
-          <Show when={props.password}>
-            {(password) => (
-              <Cells.Cell
-                icon={ACCOUNT_KINDS.password.icon}
-                color={ACCOUNT_KINDS.password.color}
-                label={t().passwordValidUntil}
-                value={password().soon ? <Chip status="warn">{password().value}</Chip> : password().value}
-              />
+    <>
+      <Section title={words().devices}>
+        <Row
+          icon="device-mobile"
+          lines={[props.noDevices ? words().noDevice : words().appSignIn, words().disabled]}
+          end={
+            <Button variant="text" onClick={() => setOpen(true)}>
+              {words().learnMore}
+            </Button>
+          }
+        />
+      </Section>
+      <Dialog
+        title={words().connectApp}
+        open={open()}
+        onOpenChange={setOpen}
+        foot={<Button onClick={() => setOpen(false)}>{t().close}</Button>}
+      >
+        <Text>{words().disabledHelp}</Text>
+      </Dialog>
+    </>
+  );
+}
+
+type KeyViewProps = Pick<SecurityScreenProps, "user" | "apiKeys" | "now"> & { view: "keys" };
+type SignInViewProps = Omit<SecurityScreenProps, "apiKeys" | "view"> & {
+  view?: "security";
+  apiKeys: { keys: Pick<ServiceAccountCredential, "status" | "expiresAt">[]; timeZone: string };
+};
+
+/** The URL selects the screen on the server. Only the visible screen handles its return from sign-in. */
+export default function SecurityScreen(props: SecurityScreenProps | SignInViewProps | KeyViewProps) {
+  const t = useAccountMessages();
+  const words = useSecurityMessages();
+  if (props.view === "keys") {
+    const keys = useApiKeys({
+      initialKeys: props.apiKeys.keys,
+      openAiBaseUrl: props.apiKeys.openAiBaseUrl,
+      now: props.now,
+      timeZone: props.apiKeys.timeZone,
+      connect: { mcpEndpoint: props.apiKeys.mcpEndpoint, cloudUrl: props.apiKeys.cloudUrl },
+    });
+    const create = () => (keys.list().length ? { label: t().createKey, icon: "plus", onClick: keys.create } : undefined);
+    return (
+      <AccountWorkspace
+        user={props.user}
+        place="keys"
+        primary={create()}
+        actions={
+          <Show when={create()}>
+            {(action) => (
+              <Button variant="primary" icon="plus" floats onClick={keys.create}>
+                {action().label}
+              </Button>
             )}
           </Show>
-          <Cells.Cell
-            icon={ACCOUNT_KINDS.apiKey.icon}
-            color={ACCOUNT_KINDS.apiKey.color}
-            label={t().keysExpiringSoon}
-            value={expiring().length > 0 ? <Chip status="warn">{t().expiringCount({ count: expiring().length })}</Chip> : t().noneIn30Days}
-            meta={expiring()[0] ? t().nextKeyExpiry({ date: dates.formatDate(expiring()[0] as string, { locale: locale() }) }) : undefined}
-          />
-        </Cells>
+        }
+      >
         <Pane.Split>
-          <Pane label={props.user.name}>
-            <PasskeysSection initialPasskeys={props.passkeys} now={props.now} />
-            <Show when={props.devices}>{(devices) => <DevicesSection {...devices()} />}</Show>
-            <Show when={props.phones}>{(phones) => <Phones userId={props.userId} phones={phones()} />}</Show>
-            {keys.section()}
-          </Pane>
-          <Pane side label={props.user.name} width={sideWidth}>
-            <SignInSection userId={props.userId} provider={props.provider} profile={props.profile} freeIpaEnabled={props.freeIpaEnabled} />
-            <Section
-              icon="activity"
-              title={t().recently}
-              more={{ label: t().viewAll, href: `${ACCOUNT_ACTIVITY_PATH}?kind=sign-ins`, forward: true }}
-            >
-              <Show when={props.recent.length > 0} fallback={<Empty icon="clipboard-list" text={t().noRecentAccountActivity} />}>
-                <For each={props.recent}>
-                  {(entry) => (
-                    <Row
-                      mark={entry.mark}
-                      lines={[entry.label, entry.context]}
-                      time={entry.when}
-                      marks={entry.outcome ? <Chip status={entry.outcome.tone}>{entry.outcome.label}</Chip> : undefined}
-                    />
-                  )}
-                </For>
-              </Show>
+          <Pane label={t().apiKeys}>{keys.section()}</Pane>
+          <Pane side label={words().keyUse} width={sideWidth}>
+            <Section title={words().keyUse}>
+              <Text>
+                {words().apiDocs}
+                {props.apiKeys.openAiBaseUrl ? ` ${words().modelsHint}` : ""}
+              </Text>
+              <Inline>
+                <Button variant="text" icon="plug-connected" onClick={keys.connect}>
+                  {t().connectAction}
+                </Button>
+              </Inline>
+            </Section>
+            <Section title={words().keepSafe}>
+              <Text>{words().storageHint}</Text>
             </Section>
           </Pane>
         </Pane.Split>
-      </Pane>
-      {keys.dialogs()}
+        {keys.dialogs()}
+      </AccountWorkspace>
+    );
+  }
+  const passkeys = usePasskeys({ initialPasskeys: props.passkeys, now: props.now, timeZone: props.apiKeys.timeZone });
+  const now = Date.parse(props.now);
+  const active = props.apiKeys.keys.filter((key) => key.status === "active" && (!key.expiresAt || Date.parse(key.expiresAt) > now));
+  const expiring = active.some((key) => key.expiresAt && Date.parse(key.expiresAt) - now < 30 * 86_400_000);
+  return (
+    <AccountWorkspace
+      user={props.user}
+      place="security"
+      primary={{ label: t().addPasskey, icon: "plus", onClick: passkeys.add }}
+      actions={
+        <Button variant="primary" icon="plus" floats onClick={passkeys.add}>
+          {t().addPasskey}
+        </Button>
+      }
+    >
+      <Pane.Split>
+        <Pane label={t().securityAndDevices}>
+          {passkeys.section()}
+          <Show when={props.devices}>{(devices) => <DevicesSection {...devices()} />}</Show>
+          <Show when={props.disabledAppSignIn}>{(disabled) => <DisabledAppSignIn noDevices={disabled().noDevices} />}</Show>
+          <Show when={props.phones}>{(phones) => <Phones userId={props.userId} phones={phones()} />}</Show>
+          <FreeIpaSection
+            enabled={props.provider === "ipa" && props.freeIpaEnabled}
+            password={props.password}
+            sshKeyCount={props.sshKeyCount ?? 0}
+          />
+          <Section title={words().tools}>
+            <Row
+              mark={ACCOUNT_KINDS.apiKey}
+              lines={[t().apiKeys, active.length ? words().activeCount({ count: active.length }) : words().scripts]}
+              href={ACCOUNT_KEYS_PATH}
+              end={expiring ? <Chip status="warn">{t().expiresSoon}</Chip> : undefined}
+            />
+          </Section>
+        </Pane>
+        <Pane side label={words().session} width={sideWidth}>
+          <SignInSection userId={props.userId} profile={props.profile} browser={props.browser} />
+          <Section title={words().recent} actions={[{ label: words().all, href: signIns }]}>
+            <Show when={props.recent.length > 0} fallback={<Empty illustration={<Illustration name="done" />} text={words().noSignIns} />}>
+              <AccountHistory rows={props.recent} label={words().recent} href={(id) => `${signIns}&entry=${encodeURIComponent(id)}`} />
+            </Show>
+          </Section>
+          <Section title={words().unknown}>
+            <Text>{words().reviewHint}</Text>
+            <Inline>
+              <Button icon="history" variant="text" href={signIns}>
+                {words().review}
+              </Button>
+            </Inline>
+          </Section>
+        </Pane>
+      </Pane.Split>
+      {passkeys.dialog()}
     </AccountWorkspace>
   );
 }

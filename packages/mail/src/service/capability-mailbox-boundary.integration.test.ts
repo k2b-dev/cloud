@@ -170,15 +170,57 @@ suite("Mail capabilities check mailbox access before resolving IDs", () => {
     }
   });
 
+  test("internal notes allow readers to comment but require Edit and fresh revisions for summaries", async () => {
+    const action = mailCapabilities.actions["conversation.note.create"];
+    const target = { type: "mail.mailbox", id: mailboxShortId };
+    const view = { ...reader, target, idempotencyKey: "reader-note" };
+    const edit = { ...owner, target, idempotencyKey: "owner-summary" };
+    const conversationId = conversationShortId;
+    const comment = { conversationId, text: "Internal context", referencedMessageId: messageShortId };
+    expect((await action.review(comment, view)).ok).toBeTrue();
+    expect(await action.run(comment, view)).toMatchObject({
+      ok: true,
+      data: { data: { conversationId, referencedMessageId: messageShortId, deleted: false } },
+    });
+
+    const read = mailCapabilities.queries["conversation.read"];
+    const current = async () => unwrap(await read.run(read.input.parse({ id: conversationId }), owner)).data;
+    const before = await current();
+    const summary = {
+      conversationId,
+      text: "The release is ready.",
+      summary: true,
+      expectedRevision: before.collaboration.revision,
+      expectedSummaryRevision: before.summaryRevision,
+    };
+    for (const phase of ["review", "run"] as const) {
+      expect(await refusal(action[phase](summary, view))).toMatchObject(forbidden);
+      for (const input of [comment, summary]) {
+        const denied = { ...outsider, target, idempotencyKey: "outside" };
+        const hidden = await refusal(action[phase](input, denied));
+        expect(hidden).toMatchObject(notFound);
+        expect(await refusal(action[phase]({ ...input, conversationId: unknown() }, denied))).toEqual(hidden);
+      }
+    }
+    expect((await current()).summary).toBeNull();
+    expect((await action.review(summary, edit)).ok).toBeTrue();
+    expect(await action.run(summary, edit)).toMatchObject({ ok: true, data: { data: { conversationId, skipped: null } } });
+    expect((await current()).summary).toBe(summary.text);
+    expect(await refusal(action.run({ ...summary, text: "Stale" }, { ...edit, idempotencyKey: "stale" }))).toMatchObject({
+      code: "CONFLICT",
+    });
+    expect((await current()).summary).toBe(summary.text);
+  });
+
   test("new summary and reference actions hide unreadable mailboxes in review and run", async () => {
-    const summary = mailCapabilities.actions["conversation.summary.write"];
+    const summary = mailCapabilities.actions["conversation.note.create"];
     const reference = mailCapabilities.actions["conversation.reference.ensure"];
     for (const phase of ["review", "run"] as const) {
       const context = { ...outsider, idempotencyKey: `boundary-${phase}` };
       const calls = [
         (mailbox: string, conversation: string) =>
           summary[phase](
-            { conversationId: conversation, expectedRevision: 1, expectedSummaryRevision: 0, summary: "Prepared" },
+            { conversationId: conversation, expectedRevision: 1, expectedSummaryRevision: 1, summary: true, text: "Prepared" },
             { ...context, target: { type: "mail.mailbox", id: mailbox } },
           ),
         (mailbox: string, conversation: string) =>
@@ -200,8 +242,8 @@ suite("Mail capabilities check mailbox access before resolving IDs", () => {
         { ...context, target: { type: "mail.mailbox", id: mailbox } },
       );
     const commentReview = (context: CapabilityExecutionContext, conversation: string) =>
-      mailCapabilities.actions["conversation.comment.create"].review(
-        { conversationId: conversation, body: "Hello" },
+      mailCapabilities.actions["conversation.note.create"].review(
+        { conversationId: conversation, text: "Hello" },
         { ...context, target: { type: "mail.mailbox", id: mailboxShortId } },
       );
 

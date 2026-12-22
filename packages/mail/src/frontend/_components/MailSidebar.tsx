@@ -3,7 +3,7 @@ import { FeatCodeMark } from "@k2b/cloud/code/ui";
 // Its own entry: the mailbox island must not load the Code page.
 import { CodeNavStatus, codeNavAttentionLabel } from "@k2b/cloud/ssr/code-nav-status";
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
-import { type LinkNavigateEvent, navigateTo } from "@k2b/ssr/nav";
+import { type LinkNavigateEvent, swapPage } from "@k2b/ssr/nav";
 import { AppWorkspace, createNavigation, Dropdown, IconButton, type NavigationItem, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, untrack } from "solid-js";
 import { mailCommandMessages } from "../../command-messages";
@@ -170,7 +170,7 @@ export default function MailSidebar(
         description: copy.composeDescription({ name: open.mailboxName }),
         icon: "ti ti-mail-plus",
         shortcut: "mod+alt+n",
-        action: () => untrack(() => openMailbox())?.onCompose({ fallback: () => navigateTo(href), progressToast: true }),
+        action: () => untrack(() => openMailbox())?.onCompose({ fallback: () => void swapPage(href), progressToast: true }),
       }),
     );
   });

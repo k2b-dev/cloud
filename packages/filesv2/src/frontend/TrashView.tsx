@@ -1,5 +1,5 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
-import { AppWorkspace, Button, ButtonLink, Format, InlineGuidance, Placeholder, prompts, toast } from "@k2b/ui";
+import { AppWorkspace, Button, ButtonLink, Format, Illustration, InlineGuidance, Placeholder, prompts, toast } from "@k2b/ui";
 import { createResource, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "../api/client";
 import type { BaseSummary, TrashEntry } from "../contracts";
@@ -120,10 +120,21 @@ export default function TrashView(props: {
         when={!page.loading || visible()}
         fallback={<Placeholder class="flex-1" variant="panel" state="loading" description={t().loadingFiles} />}
       >
-        <Show when={!page.error} fallback={<Placeholder class="flex-1" variant="panel" state="error" description={b().loadFailed} />}>
+        <Show
+          when={!page.error}
+          fallback={
+            <Placeholder
+              class="flex-1"
+              variant="panel"
+              state="error"
+              description={b().loadFailed}
+              illustration={<Illustration name="error" />}
+            />
+          }
+        >
           <Show
             when={visible()?.length}
-            fallback={<Placeholder class="flex-1" variant="panel" icon="ti ti-trash" title={b().trashEmpty} />}
+            fallback={<Placeholder class="flex-1" variant="panel" title={b().trashEmpty} illustration={<Illustration name="done" />} />}
           >
             <div class="filesv2-list" role="list">
               <For each={visible()}>

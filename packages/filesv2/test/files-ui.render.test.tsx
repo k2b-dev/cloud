@@ -9,7 +9,8 @@ import FilesAdmin from "../src/frontend/admin-v2/FilesAdmin.island";
 import { fixtureNow, storageStates } from "../src/frontend/admin-v2/files-admin.fixture";
 import FileList, { type FileRow } from "../src/frontend/FileList";
 import FileThumbnail from "../src/frontend/FileThumbnail";
-import { DirectoryStatus, IssueMessage } from "../src/frontend/feedback";
+import { DirectoryStatus, issueMessage } from "../src/frontend/feedback";
+import { useFilesMessages } from "../src/frontend/messages";
 import Workspace from "../src/frontend/Workspace.island";
 import { chain, current, entry, gone } from "./history-fixtures";
 
@@ -69,11 +70,13 @@ describe("Filesv2 server-rendered feedback", () => {
   });
 
   test("disabled, missing and inaccessible storage cannot render as an empty directory", () => {
+    const Issues = () => {
+      const t = useFilesMessages();
+      return ["local_linux_disabled", "not_found", "unavailable"].map((code) => issueMessage(code, t));
+    };
     const html = renderToString(() => (
       <LocaleProvider locale="en">
-        <IssueMessage code="local_linux_disabled" />
-        <IssueMessage code="not_found" />
-        <IssueMessage code="unavailable" />
+        <Issues />
       </LocaleProvider>
     ));
     expect(html).toContain("Personal and group Cloud storage requires local Linux identities");
@@ -133,7 +136,7 @@ describe("Filesv2 server-rendered feedback", () => {
     expect(de).toContain("Unbekanntes Konto");
     expect(de).toContain("Unbekannte Gruppe");
   });
-  test("a deep-linked entry renders as the active row like the tree's current folder, a checked row does not", () => {
+  test("a deep-linked entry renders as the active row, a checked row does not", () => {
     const entry = (path: string, directory: boolean, extra: Partial<FileRow> = {}): FileRow => ({
       name: path.split("/").at(-1)!,
       path,
@@ -147,12 +150,10 @@ describe("Filesv2 server-rendered feedback", () => {
       size: "Size",
       modified: "Modified",
       details: String,
-      toggle: String,
       select: String,
-      more: "More",
       up: "Up",
     };
-    const render = (props: { rows: FileRow[]; selected: string[]; tree?: boolean; currentPath?: string; selecting?: boolean }) =>
+    const render = (props: { rows: FileRow[]; selected: string[]; selecting?: boolean }) =>
       renderToString(() => {
         const selection = createCollectionSelection({ ids: () => props.rows.map((row) => row.path), initial: props.selected });
         return (
@@ -188,26 +189,10 @@ describe("Filesv2 server-rendered feedback", () => {
     expect(tag(row(selecting, "Drafts"))).toContain('aria-selected="true"');
     expect(tag(row(selecting, "Drafts"))).not.toContain("filesv2-list__row--active");
     expect(row(selecting, "Drafts")).not.toContain("ti-folder-open");
-
-    const tree = render({
-      rows: [entry("Projects", true, { depth: 0, expanded: true }), entry("Projects/Drafts", true, { depth: 1 })],
-      selected: [],
-      tree: true,
-      currentPath: "Projects",
-    });
-    expect(tag(row(tree, "Projects"))).toContain("filesv2-list__row--active");
-    expect(tag(row(tree, "Projects"))).toContain('aria-current="location"');
-    expect(tag(row(tree, "Projects/Drafts"))).not.toContain("filesv2-list__row--active");
-    for (const path of ["Projects", "Projects/Drafts"]) {
-      expect(row(tree, path)).toContain("k2b-icon-tile k2b-file-type-icon");
-      expect(row(tree, path)).toContain('data-file-type="folder"');
-    }
-    expect(row(tree, "Projects")).toContain("ti-folder-open");
-    expect(row(tree, "Projects/Drafts")).not.toContain("ti-folder-open");
   });
 });
 
-test("the administration history renders its authorized first page as table and list on the server", () => {
+test("the administration history renders the authorized first page as one timeline at every width", () => {
   const binding = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
   const filters = { when: "30" as const };
   const html = renderToString(() => (
@@ -272,23 +257,14 @@ test("the administration history renders its authorized first page as table and 
       />
     </LocaleProvider>
   ));
-  for (const text of [
-    "Zeit",
-    "Ablage",
-    "Weg",
-    "20.10. 08:52",
-    "Überschrieben",
-    "Proof_Visitenkarten.pdf",
-    "Team Vertrieb",
-    "Office-Editor",
-  ])
+  for (const text of ["Heute", "20.10. 08:52", "Mia Schulz", "Überschrieben", "Proof_Visitenkarten.pdf", "Team Vertrieb", "Office-Editor"])
     expect(html).toContain(text);
-  // the table and the phone list from the same first page, without a loading state
-  expect(html).toContain("fa-prow");
+  expect(html.match(/<div\b(?=[^>]*data-k2-part="Digest.Entry")(?=[^>]*data-timeline)[^>]*>/g)).toHaveLength(1);
+  expect(html.match(/Proof_Visitenkarten\.pdf/g)).toHaveLength(1);
   expect(html).not.toContain('data-k2-part="Loading"');
 });
 
-test("folders and files without a preview use file-type tiles at row, grid and hero sizes", () => {
+test("folders and files without a preview render the icon for each row, grid and hero size", () => {
   for (const [name, directory, type] of [
     ["Projects", true, "folder"],
     ["archive.zip", false, "archive"],
@@ -303,9 +279,14 @@ test("folders and files without a preview use file-type tiles at row, grid and h
         />
       ));
       expect(html).toContain("filesv2-thumbnail");
-      expect(html).toContain("k2b-icon-tile k2b-file-type-icon");
-      expect(html).toContain(`data-file-type="${type}"`);
-      expect(html).toContain(`data-size="${mode === "row" ? "md" : "lg"}"`);
+      if (directory && mode === "grid") {
+        expect(html).toContain('class="ti ti-folder"');
+        expect(html).not.toContain("k2b-file-type-icon");
+      } else {
+        expect(html).toContain("k2b-icon-tile k2b-file-type-icon");
+        expect(html).toContain(`data-file-type="${type}"`);
+        expect(html).toContain(`data-size="${mode === "row" ? "md" : "lg"}"`);
+      }
       expect(html).not.toContain("<img");
     }
   }

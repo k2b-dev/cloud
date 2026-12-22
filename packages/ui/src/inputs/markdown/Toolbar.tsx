@@ -80,7 +80,7 @@ export default function Toolbar(props: ToolbarProps): JSX.Element {
     for (const button of buttons) button.tabIndex = -1;
     buttons[next]!.tabIndex = 0;
     buttons[next]!.focus();
-    // a row that scrolls (a v2 screen on a phone) shows the whole tool with its ring: focus alone stops at the tool's edge
+    // Reveal the whole tool when the row scrolls.
     buttons[next]!.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
 
@@ -92,8 +92,7 @@ export default function Toolbar(props: ToolbarProps): JSX.Element {
       aria-label={markdownToolbarMessages().markdownFormatting}
       onKeyDown={moveFocus}
     >
-      {/* the tools in a row of their own: a v2 screen scrolls it sideways where the line is short, and the controls at
-          the end stand beside it, never over a tool (in a v1 page the row is no box) */}
+      {/* Only the formatting tools scroll. Document actions stay within reach. */}
       <span class="k2b-markdown-editor__tools">
         <For each={TOOLS}>
           {(tool, index) =>

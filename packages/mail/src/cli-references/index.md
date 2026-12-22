@@ -162,7 +162,7 @@ Pass `nextCursor` with `--cursor` to page lists.
 
 Start with `cld --json mail ls <mailbox> --view needs_action`. We recommend **Needs action** as your inbox: the work status (**Needs action**, **Waiting for reply**, **Done**) is your queue; folders are filing.
 Every incoming message sets **Needs action** and clears **Show later** once Mail loads it or gives up loading it, whatever its folder. A confirmed human reply sets **Waiting for reply**.
-Moving, archiving, filing, and marking read change no work status. Follow-up and assignment views span folders; see [Choose where a folder's mail appears](/en/apps/mail#choose-where-a-folders-mail-appears) for folder visibility.
+Moving, archiving, filing, and marking read change no work status. Follow-up and assignment views span folders; see [Choose where a folder's mail appears](/en/apps/mail/guide#choose-where-a-folder-s-mail-appears) for folder visibility.
 **Assigned to me** and **Unassigned** leave out **Done** and **Later** conversations.
 
 ### Finish work and keep the provider Inbox in step
@@ -737,41 +737,20 @@ Message-level provider changes, junk and keyword changes, folder, attachment, an
 
 Live presence and cursor-based WebSocket invalidation are browser transport concerns rather than durable CLI operations. Shared draft leases, recovery copies, and resumable uploads are durable CLI capabilities and are documented in [Mail compose and drafts](compose.md).
 
-## Request a conversation summary
-
-```bash
-cld mail conversation summary generate <conversation> --mailbox <mailbox> --mode rolling
-cld --json mail conversation summary generate <conversation> --mode replace
-```
-
-The command reads the current summary revision, then requests generation.
-`rolling` continues the current text; `replace` rewrites it. The request can
-replace your own edited text because you explicitly asked. It uses your
-Assistant allowance and requires conversation write permission. A conflict
-asks you to reread the summary; it never overwrites a newer edit. A second
-request while writing returns the current state.
-
-The API responds with HTTP 202 and the full `ConversationContentSummary`.
-Structured CLI output has the same shape. Read
-`GET /mailboxes/:mailboxId/conversations/:conversationId/summary` for progress
-and results. `mail.summary.allowance_exhausted` leaves the conversation
-unchanged. Allowance presentation contains only `unlimited`, `usedPercent`
-and `resetsAt`.
-
 ## Prepared summaries and protected claims
 
 Save prepared text through the shared Mail capability path, with explicit
 conversation and summary revisions and a stable retry key:
 
 ```bash
-cld mail conversation summary write <conversation> --mailbox <mailbox> \
+cld mail comments add --summary <conversation> --mailbox <mailbox> \
   --revision 7 --summary-revision 3 --body-file summary.md \
   --idempotency-key summary-42
 cld mail conversation update <conversation> --revision 7 --status waiting
 cld mail assign <conversation> --to ada --only-if-unassigned --revision 7
 ```
 
-`summary write` never replaces text a person edited or cleared. Its structured
+`comments add --summary` never replaces text a person edited or cleared. Its structured
 result reports `skipped: "edited_by_person"` without changing either revision.
 It does not generate text. Both revisions must match; reread after a conflict.
 `conversation update --status` accepts `needs_action`, `waiting`, `done`, or

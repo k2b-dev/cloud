@@ -324,7 +324,8 @@ export async function claimCodeRuns(
           AND (earlier.state='running' OR earlier.event_sequence<r.event_sequence))) ORDER BY r.created_at,r.id LIMIT 1 FOR NO KEY UPDATE
       ), leased AS (
         UPDATE code.runs r SET state='running',generation=generation+1,runner_instance_id=${instanceId ?? null}::uuid,
-          ai_reference_cost=0,ai_reserved_cost=0,ai_budget_call=NULL,
+          -- Pre-upgrade holds still offset their old daily balance, even after a retry.
+          ai_reference_cost=0,
           started_at=COALESCE(started_at,clock_timestamp()),
           deadline_at=COALESCE(deadline_at,clock_timestamp()+${limits.wallMs}*interval '1 millisecond'),
           lease_expires_at=LEAST(COALESCE(deadline_at,clock_timestamp()+${limits.wallMs}*interval '1 millisecond'),

@@ -36,7 +36,7 @@ const screens: Record<string, () => JSX.Element> = {
   ),
   sync: () => <SyncScreenFixture {...options} entry={params.has("message")} />,
   valkey: () => <ValkeyScreenFixture {...options} />,
-  postgres: () => <PostgresScreenFixture {...options} />,
+  postgres: () => <PostgresScreenFixture {...options} many={params.has("many")} />,
   metrics: () => <MetricsScreenFixture {...options} />,
   telemetry: () => <TelemetryScreenFixture {...options} route={params.has("route")} />,
   browser: () => <BrowserScreenFixture {...options} failed={params.has("failed")} />,

@@ -5,7 +5,7 @@ section: Frontend
 order: 860
 description: Keep durable view state in the URL and navigate without losing server authority.
 tags: [url, navigation, filters]
-updated: 2026-11-25
+updated: 2026-12-21
 ---
 
 # URL state and navigation
@@ -183,8 +183,9 @@ import { SearchBar } from "@k2b/cloud/ssr/islands";
 `action` is required. Include every query parameter the search should retain.
 The component submits a native GET form and clears through a normal link, so
 both actions work directly in server HTML and inside an existing island.
-It needs no separate island wrapper. Submission navigates to a fresh server
-result; it does not issue a request on every keystroke.
+It needs no separate island wrapper. Inside a page swap scope, submitting
+and clearing the search replace the current history entry. The server
+receives a request when you submit. Back returns to the preceding page.
 
 By default, the input replaces `search` and resets `page`. Use `param` and
 `pageParam` for other names, including cursor pagination. Other parameters,
@@ -222,7 +223,38 @@ onMount(() => {
 ```
 
 Call `push()` or `replaceWith()` only after the island has loaded or applied the
-new state.
+new state. Pass the link's `signal` to the request and check for abort before
+applying the result. A newer navigation takes ownership of history.
+
+For a reactive query, bind its source, readiness and error directly. The
+query keeps its existing loader and owns the rows.
+
+```tsx
+import { createNavigation } from "@k2b/ssr/nav";
+
+const navigation = createNavigation({
+  source: state,
+  setSource: setState,
+  href: (next) => path + "?" + list.serialize(next),
+  ready: () => !rows.stale() && rows.data()?.source === sourceKey(state()),
+  error: rows.error,
+});
+navigation.follow((url) => url.pathname === path ? list.parse(url.searchParams).state : undefined);
+const change = (next: ListState) => navigation.navigate(next, { replace: true });
+
+<FilterBar history="manual" query={list} state={state()} onChange={change}
+  end={<ListOrder history="manual" query={list} state={state()} onChange={change} />} />
+```
+
+On failure the source rolls back. Show `navigation.failed()?.error` with its
+`retry` action. If Back or Forward already moved the address, a failure or
+cancellation restores the visible result's address too. This holds even
+when another control interrupts the read. A second Back or Forward always
+keeps its own entry. A selection that Back should undo uses `navigate(next)`.
+Search and filters replace the current entry. With `history="manual"` the
+island alone handles history and traversal. By default the controls replace
+the address immediately for local state. Use `history="push"` to keep distinct
+entries for explicit changes.
 
 For server-backed state, set the query source first and commit history only
 after data for that source applies. If the target load fails, restore the last
@@ -265,6 +297,11 @@ The server page declares the parts:
 - `data-nav-root` is the column. The fetched page's column replaces it.
 - `data-nav-attributes` names shell attributes that the fetched page sets or
   removes, for example a layout mode.
+- `data-nav-replace` on a link or a plain GET search form updates the
+  current history entry. Use hidden inputs for filters that should survive
+  the search. Keep the submit button unnamed and give the form its action.
+  Other targets, named submit buttons, form overrides, files and requests
+  outside the swap scope keep the browser's native behavior.
 - `data-nav-document` on a link keeps its document navigation, for example
   for a file download without `download`. Mark every in-scope link to a
   non-HTML resource this way or with `download`: otherwise the swap fetch
@@ -290,7 +327,9 @@ that write history. Use the installer island only outside the column.
 A click that an island handler prevented is never swapped. Modifier keys,
 `target`, `download`, `rel="external"`, other origins, links outside the
 scope, and hash links on the same page stay native. `swapPage(href, {
-replace })` starts a swap from code. To show the current page again after a
+replace })` starts a swap from code. A swap to the current address replaces
+the current entry by default. Pass `replace: false` to make that visit a
+separate entry. To show the current page again after a
 change, pass `{ replace: true, scroll: "preserve" }`: the window and keyed
 regions keep their scroll position instead of starting at the top.
 
@@ -347,7 +386,8 @@ editor whose saved text stays in place.
 newer navigation that took over). A soft refresh drops the early request of a
 pressed link. When the page redirects elsewhere, it swaps to that page; a
 failure loads the document once. Without a swap, or outside its scope,
-`refreshCurrentPath()` loads the document as before.
+`refreshCurrentPath()` reloads the current history entry, preserving any
+query and fragment. This also refreshes a page opened at an anchor.
 
 The swap fetches the page and loads its island modules before it changes the
 old column. Then it disposes the old islands, pushes history, replaces the
@@ -357,6 +397,10 @@ swap, also a native form submission, an island's `Link` click, or a
 `navigate()` call. A swap that starts while a `Link` handler still loads
 wins as well: that handler's `push`, `replaceWith`, and `fallback` then do
 nothing. Island cleanups should not navigate: they run inside the swap.
+
+On a direct visit, the browser shows the server HTML before the islands mount.
+During a swap, a ready island renders from its props without first connecting
+its server copy to the document. Static content outside the island stays intact.
 
 Any failure loads the requested URL as a document, so the person sees what a
 reload shows: a failed request, a status other than 200 such as an expired
@@ -392,7 +436,8 @@ early request:
   primary one, because a new tab or window follows, not a swap;
 - for the page that is already shown;
 - for links inside an element with `data-nav-prefetch="off"`, and `Link`s
-  with an `onNavigate` handler, because the island owns their click;
+  with an `onNavigate` handler at the time of the press, because the island
+  owns their click;
 - on data saver or 2G connections.
 
 The server anchors the session. Each answer names the session generation it
@@ -479,16 +524,32 @@ swaps emit no event. A listener error does not trigger a document load.
 
 ## Cloud page swaps
 
-Opt in with `defineApp({ pageSwap: true, ... })`. The default is off. A list
+Built-in Cloud applications use page swaps for their signed-in application
+and administration pages. Moving to a different application loads its
+document. An application author opts in with
+`defineApp({ pageSwap: true, ... })`. The default is off. A list
 of paths, such as `pageSwap: ["/app/inventory/:itemId/history"]`, limits swaps
 to pages under one of them and to links within the matched path; see
 [Define an app](/en/docs/build/define-app#keep-the-shell-during-page-navigation).
 Before you opt in, move every `beforeunload` guard of the swapped pages to
 [`protectUnsavedInput()`](#protect-unsaved-input) and give the app the
 browser tests described in [Swap stability](#swap-stability).
-Cloud keeps the rail, panel slot, and provider document. Links in the app menu
-behind the page title on phones swap like links in the column.
-It replaces the header, banners, warnings, page trail, main content, footer,
+Cloud keeps the rail, panel slot, and provider document. The workspace switcher,
+links in a row's menu, and the app menu behind the page title on phones use
+the same page swaps as links in the column. For a custom
+menu with a transient history entry, pass `beforeNavigate` to an enhanced
+`Link`. The loading bar starts at the click. Close the menu and await the
+return to the page in this callback. Returning `false` cancels the link
+and clears its pending state. Do the data read in `onNavigate` so
+that it receives the signal of the selected destination.
+Cloud starts enhanced links immediately, including links in menus rendered in portals.
+Its shell sets `data-nav-transition="none"` to skip view capture. For
+programmatic changes use `swapPage()` to show another page and
+`refreshCurrentPath()` to update the current one. Await the operation so a
+cancelled navigation also releases the pending button. Use `documentNavigate()`
+when leaving the document is required, for example to sign in again.
+
+A swap replaces the header, banners, warnings, page trail, main content, footer,
 and the page's shell data. Regular and full-page layouts can
 swap between each other.
 
@@ -505,22 +566,26 @@ page swap of the current URL. While unsaved work defers it, the shell shows
 "Newer data available" with a Refresh action until the page refreshed.
 
 Back and Forward restore the page scroller; a link opens the next page at the
-top, or at its hash target. When a swap takes longer than 200 ms, a thin blue bar at the top of
-the window shows that the page is changing. The old content stays until the
-new page arrives. The bar fills the remaining width before fading out. With
-reduced motion it stays full width while visible. Local state changes that
-do not start a page swap have no progress bar.
+top, or at its hash target. A pending navigation shows a thin bar immediately.
+After 200 ms the cursor also indicates progress. The previous page stays
+visible until the next one arrives. With reduced motion the bar stays full
+width. The shell starts enhanced links without a view capture. An island
+with independent panes can report their pending selections with
+`trackNavigation(pending)`. Exclude background refreshes and prefetches.
 
 The panel follows the arriving page's consent answer, and the rail and phone
 tab bar follow its rail preferences.
 
+Classic pages and pages with `Layout ui="v2"` can share one document. The
+body carries the app colours for both themes. The arriving column sets its
+own UI scope, header, and navigation controls.
+
 `focusMode` pages and links outside the current app route prefix load a
-document. So does a page whose kept shell would differ from a reload: another
-user, session kind, locale, theme preference, page theme, or build, a page on the other
-`@k2b/ui` generation (`Layout ui="v2"` or not), other panel providers,
-navigation entries, legal or search links, or profile, a new announcement, or
-other shell state. Every swap fetch passes through the same server route policies as a
-reload.
+document. Cloud also loads a document when the shell changes. This includes
+changes to the user, session, locale, theme preference, page theme, app
+appearance, build, panel providers, navigation entries, legal or search
+links, profile, or announcements. Every swap request passes through the same
+server route policies as a reload.
 
 Column islands use `listenPopState()` and `navigate()` for their own URL state.
 The loader mounts the shell islands that are used only outside the column
@@ -553,7 +618,9 @@ and each app's swap tests check it in Chromium and WebKit:
   then. Each fallback is reported with its reason.
 - **History:** Back and Forward swap the arriving page and restore its scroll;
   a new page opens at the top or its hash. Focus moves to the first visible heading,
-  and the title is announced to screen readers. If the person moved the focus
+  and the title is announced to screen readers. When an island replaces that
+  heading during mount or refresh, the matching heading keeps focus without
+  scrolling. If the person moved the focus
   while the page loaded to a part the swap keeps (a field of the shell), it
   stays there. A swap that a focused search
   field started (Enter) keeps that field instead: the only field of the new

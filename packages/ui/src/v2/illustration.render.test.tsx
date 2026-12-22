@@ -5,11 +5,11 @@ import { resolve } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
-import type { IllustrationName } from "./illustration";
+import type { IllustrationName } from "../internal/illustration";
 
-// The contract of the spot illustrations (approved set "Spot-Illustrationen v3"): one fixed 4:3 grid drawn at 1:1, no
+// The contract of the spot illustrations: one fixed 4:3 grid drawn at 1:1, no
 // colour of their own (every shape names a role, the stylesheet mixes the role from the app's colour in each theme),
-// exactly one strong element per motif, and hidden from assistive technology. The browser test measures the same in
+// one accent colour per motif, and hidden from assistive technology. The browser test measures the same in
 // light and dark (illustration.browser.test.ts).
 
 const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-illustration-"));
@@ -18,14 +18,28 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
 const { Empty, Failed, Illustration } = await import("./index");
 
-const names: IllustrationName[] = ["folder", "inbox", "search", "error", "upload", "calendar", "lock", "welcome"];
-const roles = ["back", "tint", "front", "paper", "edge", "text", "dot", "accent", "spark"];
+const names: IllustrationName[] = [
+  "welcome",
+  "folder",
+  "done",
+  "inbox",
+  "calendar",
+  "search",
+  "filter",
+  "preview",
+  "upload",
+  "missing",
+  "error",
+  "lock",
+  "offline",
+];
+const roles = ["back", "tint", "front", "paper", "edge", "text", "dot", "accent", "spark", "surface", "gap"];
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const markup = (name: IllustrationName) => renderToString(() => createComponent(Illustration, { name }));
 
 describe("every motif", () => {
   for (const name of names)
-    test(`${name}: a 160 × 120 grid at 1:1, hidden, only roles, one strong element`, () => {
+    test(`${name}: a 160 × 120 grid at 1:1, hidden, only roles, accent ink`, () => {
       const svg = markup(name);
       const open = svg.match(/^<svg[^>]*>/)?.[0] ?? "";
       expect(open).toContain('viewBox="0 0 160 120"');
@@ -38,11 +52,11 @@ describe("every motif", () => {
       // no colour of its own: no paint attribute, no inline style, no colour value anywhere in the drawing
       expect(svg).not.toMatch(/\s(fill|stroke|style|color|opacity)=/);
       expect(svg).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(|oklch\(/i);
-      // every shape names exactly one role, and the motif has exactly one strong element
+      // every shape names exactly one role, and the motif uses the same accent ink throughout
       const shapes = [...svg.matchAll(/<(path|rect|circle)\s[^>]*>/g)].map((shape) => shape[0]);
       expect(shapes.length).toBeGreaterThan(2);
       for (const shape of shapes) expect(shape).toMatch(new RegExp(`class="k2-ill-(${roles.join("|")})"`));
-      expect(shapes.filter((shape) => /k2-ill-(accent|spark)"/.test(shape))).toHaveLength(1);
+      expect(shapes.some((shape) => /k2-ill-(accent|spark)"/.test(shape))).toBe(true);
     });
   test("the names are the whole set: a motif that is not drawn is a type error, not an empty picture", () => {
     // @ts-expect-error not a motif of the set
@@ -126,4 +140,27 @@ describe("Empty and Failed with an illustration", () => {
     expect(failed).toContain("k2-sign");
     expect(failed).not.toContain("k2-ill");
   });
+});
+
+test("a translated sentence can place a real link in the middle and keeps untrusted words inert", () => {
+  const html = renderToString(() =>
+    createComponent(Empty, {
+      illustration: createComponent(Illustration, { name: "filter" }),
+      text: "In „{action}“ kannst du {action} und <alles> sehen.",
+      inlineAction: { label: "die Filter löschen", href: "/items" },
+    }),
+  );
+  expect(html).toMatch(/In „\{action\}“ kannst du .*<a [^>]*href="\/items"[^>]*>die Filter löschen<\/a>.* und &lt;alles/);
+});
+
+test("an inline action that is saving remains focusable and announces its busy state", () => {
+  const html = renderToString(() =>
+    createComponent(Empty, {
+      illustration: createComponent(Illustration, { name: "welcome" }),
+      text: "You can {action} here.",
+      inlineAction: { label: "create a mailbox", onClick: () => {}, busy: true },
+    }),
+  );
+  expect(html).toMatch(/<button [^>]*aria-busy="true"[^>]*aria-disabled="true"[^>]*>create a mailbox<\/button>/);
+  expect(html).not.toMatch(/<button [^>]* disabled/);
 });

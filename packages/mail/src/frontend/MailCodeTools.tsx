@@ -1,6 +1,7 @@
 import { invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities";
 import { type CodeEventCatchupInput, CodeEventCatchupInputSchema, CodeEventCatchupStatusSchema } from "@k2b/cloud/code/events";
 import type { CodePageData } from "@k2b/cloud/ssr/code-page";
+import { navigate, swapPage } from "@k2b/ssr/nav";
 import { Button, ButtonLink, DatePicker, NoticeCard, ProgressBar, Section, Select, StatusBadge, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { z } from "zod";
@@ -240,7 +241,7 @@ export default function MailCodeCatchUp(props: {
       operationId: progress() || pending() || pendingResume() || issue()?.kind === "read-failed" ? operationId() : null,
       next: next(),
     });
-    if (`${location.pathname}${location.search}` !== address) history.replaceState(history.state, "", address);
+    if (`${location.pathname}${location.search}` !== address) navigate(address, { scroll: "manual", replace: true });
   });
 
   const run = async (action: () => Promise<void>) => {
@@ -273,7 +274,13 @@ export default function MailCodeCatchUp(props: {
     );
     return read.ok && (read.data.data.code.state !== "active" || read.data.data.code.activeVersionId !== data.version?.id);
   };
-  const reloadAt = (state: Parameters<typeof catchUpAddress>[1]) => location.assign(catchUpAddress(data.codeHref, state));
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+  });
+  const reloadAt = (state: Parameters<typeof catchUpAddress>[1]) => {
+    if (!disposed) void swapPage(catchUpAddress(data.codeHref, state));
+  };
 
   const refresh = async () => {
     const id = operationId();

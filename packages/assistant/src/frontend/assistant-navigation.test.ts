@@ -27,6 +27,12 @@ describe("Assistant conversation navigation", () => {
     );
   });
 
+  test("a workspace tab belongs to one chat and stays on a link to the same chat", () => {
+    const here = "/app/assistant/panel?conversation=chat-1&workspace=first";
+    expect(assistantConversationHref(here, "chat-1")).toBe(here);
+    expect(assistantConversationHref(here, "chat-2")).toBe("/app/assistant/panel?conversation=chat-2");
+  });
+
   test("leaves the approvals view for a chat or a Project", () => {
     expect(assistantApprovalsOpenFromHref(ASSISTANT_APPROVALS_HREF)).toBe(true);
     expect(assistantApprovalsOpenFromHref("/app/assistant?approvals=0")).toBe(false);

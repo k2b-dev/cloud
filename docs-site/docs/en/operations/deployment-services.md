@@ -207,6 +207,12 @@ own persistent volume. Keep the instance dedicated to Pulse: ClickHouse user
 management is instance-wide, so the service user can alter any user, including
 ClickHouse admins. Whoever operates ClickHouse as admin can read all Pulse data.
 
+On virtual machines, test `SELECT JSONExtractString('{"key":"value"}', 'key')`
+with the same CPU features and ClickHouse image as the service. If it reports
+`UNSUPPORTED_ARCHITECTURE` from simdjson, set `allow_simdjson = 0` in
+ClickHouse for all Pulse readers. Repeat the check with each read profile.
+The read-only users cannot change this setting in a query.
+
 Budget memory for the selected read profile and expected parallel work:
 **small** allows 1 GB per read, **normal** 2 GB, and **large** 4 GB. The
 maintenance profile allows 1 GB. Pulse admits three concurrent reads per

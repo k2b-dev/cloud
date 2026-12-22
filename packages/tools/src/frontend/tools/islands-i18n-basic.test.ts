@@ -32,7 +32,7 @@ describe("tool island catalogs", () => {
 
   test("German messages resolve for every island", () => {
     expect(uuidMessages.resolve(["de"]).t.copyAll).toBe("Alle kopieren");
-    expect(hashMessages.resolve(["de"]).t.inputLabel).toBe("Eingabe");
+    expect(hashMessages.resolve(["de"]).t.inputPlaceholder).toBe("Text zum Hashen...");
     expect(loremMessages.resolve(["de"]).t.countDescriptionParagraphs).toBe("Absätze pro Durchlauf");
     expect(colorMessages.resolve(["de"]).t.invalidHex).toBe("Gib einen gültigen HEX-Wert an.");
     expect(encodingMessages.resolve(["de"]).t.formatInputLabel({ format: "Base64" })).toBe("Base64-Eingabe");

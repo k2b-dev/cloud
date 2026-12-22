@@ -1,11 +1,12 @@
+import { query } from "@k2b/stdlib/solid";
 import {
   Avatar,
   announce,
   Button,
-  ChoiceTiles,
   ColorChoices,
   dialogCore,
   FileDropzone,
+  IconButton,
   ImageCropper,
   type ImageCropState,
   PanelDialog,
@@ -15,28 +16,26 @@ import {
   Tabs,
   useLocale,
 } from "@k2b/ui";
-import { createEffect, createMemo, createResource, createSignal, For, type JSX, Match, on, Show, Switch } from "solid-js";
+import { TileButton } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, createUniqueId, For, type JSX, Match, on, Show, Switch } from "solid-js";
 import { chooseFiles } from "../browser/files";
 import {
-  AVATAR_BACKGROUNDS,
   type AvatarConfig,
   AvatarConfigSchema,
   type AvatarKind,
+  canonicalAvatarConfig,
   PERSON_BEARDS,
   PERSON_BROWS,
   PERSON_EXTRAS,
   PERSON_EYES,
   PERSON_FACES,
   PERSON_GLASSES,
-  PERSON_HAIR_COLORS,
   PERSON_HAIRSTYLES,
   PERSON_HEADWEAR,
   PERSON_MOUTHS,
-  PERSON_SKIN_TONES,
   type PersonAvatar,
   ROBOT_ANTENNAS,
   ROBOT_BODIES,
-  ROBOT_COLORS,
   ROBOT_EYES,
   ROBOT_HEADS,
   ROBOT_MOUTHS,
@@ -45,7 +44,7 @@ import {
   randomRobotAvatar,
   startPersonAvatar,
 } from "../contracts/avatar";
-import { avatarSwatches, renderAvatarSvg } from "../shared/avatar-art";
+import { type AvatarCrop, avatarHairCovered, avatarSwatches, personClothes, renderAvatarSvg } from "../shared/avatar-art";
 import { AvatarUploadError, createAvatarDataUrlFromFile, validateAvatarSourceFile } from "./avatar-upload";
 import { profilePictureMessages } from "./profile-picture-messages";
 
@@ -72,259 +71,261 @@ export type ProfilePictureDialogOptions = {
 
 type Way = "photo" | "built" | "initials";
 type Messages = ReturnType<typeof profilePictureMessages.resolve>["t"];
-type Part = { key: string; label: string; options: readonly string[]; labels: string; color?: Record<string, string> };
+type Part = { key: keyof PersonAvatar | keyof RobotAvatar; label: string; options: readonly string[]; labels?: string; crop?: AvatarCrop };
 type Category = { id: string; label: string; parts: Part[] };
 
-const SIZES = [64, 40, 32, 24, 20] as const;
+const PHOTO_TYPES = "image/png,image/jpeg,image/webp";
+const templateBase: PersonAvatar = {
+  v: 1,
+  kind: "person",
+  face: "oval",
+  skin: "s2",
+  hair: "short",
+  hairColor: "dark",
+  eyes: "dots",
+  brows: "arched",
+  mouth: "smile",
+  beard: "none",
+  glasses: "none",
+  head: "none",
+  extra: "none",
+  bg: "sky",
+  shirt: "blue",
+  headColor: "sapphire",
+};
+const templates: PersonAvatar[] = [
+  { ...templateBase, beard: "stubble", glasses: "round" },
+  {
+    ...templateBase,
+    hair: "curly",
+    hairColor: "black",
+    skin: "s5",
+    eyes: "happy",
+    mouth: "grin",
+    head: "hijab",
+    headColor: "plum",
+    bg: "peach",
+    shirt: "berry",
+  },
+  { ...templateBase, hair: "bob", hairColor: "red", skin: "s1", glasses: "square", bg: "mint", shirt: "teal" },
+  {
+    ...templateBase,
+    hair: "buzz",
+    hairColor: "black",
+    skin: "s6",
+    mouth: "soft",
+    beard: "full",
+    head: "cap",
+    headColor: "jade",
+    bg: "lilac",
+    shirt: "navy",
+  },
+  {
+    ...templateBase,
+    hair: "long",
+    hairColor: "blond",
+    skin: "s1",
+    eyes: "happy",
+    mouth: "grin",
+    extra: "earrings",
+    bg: "rose",
+    shirt: "purple",
+  },
+  { ...templateBase, hair: "none", hairColor: "white", skin: "s3", beard: "moustache", glasses: "round", bg: "sand", shirt: "red" },
+];
+
+// A legacy colour derived from the background and the same explicit swatch look identical.
+const appearance = (config: AvatarConfig | null | undefined) =>
+  config && canonicalAvatarConfig(config.kind === "person" ? { ...config, ...personClothes(config) } : config);
 
 const partValue = (config: AvatarConfig, key: string): string => {
+  if (config.kind === "person" && (key === "shirt" || key === "headColor")) return personClothes(config)[key];
   const record: Record<string, unknown> = config;
   return String(record[key] ?? "");
 };
-/** A config with one part changed, validated against its shape set. */
-const withPart = (config: AvatarConfig, key: string, value: string): AvatarConfig => AvatarConfigSchema.parse({ ...config, [key]: value });
-const PHOTO_TYPES = "image/png,image/jpeg,image/webp";
 
-/** A built avatar drawn inline from its config; the markup holds only shapes from fixed ids. */
-function Drawing(props: { config: AvatarConfig; size: number | "fill"; crop?: "full" | "thumbnail"; label?: string }): JSX.Element {
-  const sizeStyle = () =>
-    props.size === "fill" ? { width: "100%", height: "100%" } : { width: `${props.size}px`, height: `${props.size}px` };
-  const markup = () => renderAvatarSvg(props.config, props.crop ?? "full");
-  const shape = () => (props.config.kind === "robot" ? "square" : "circle");
-  return (
-    <Show
-      when={props.label}
-      fallback={
-        <span class="cloud-profile-picture__drawing" data-shape={shape()} style={sizeStyle()} aria-hidden="true" innerHTML={markup()} />
-      }
-    >
-      {(label) => (
-        <span
-          class="cloud-profile-picture__drawing"
-          data-shape={shape()}
-          style={sizeStyle()}
-          role="img"
-          aria-label={label()}
-          innerHTML={markup()}
-        />
-      )}
-    </Show>
-  );
+/** Render the same change in the tile that choosing it will make. */
+function withPart(config: AvatarConfig, key: string, value: string): AvatarConfig {
+  const uncover = key === "hair" && avatarHairCovered(config);
+  if (!uncover && partValue(config, key) === value) return config;
+  // Freeze legacy colours when the person starts choosing a background independently.
+  const colours = key === "bg" && config.kind === "person" ? personClothes(config) : {};
+  return AvatarConfigSchema.parse({ ...config, ...colours, ...(uncover ? { head: "none" } : {}), [key]: value });
 }
 
-function Initials(props: { name: string; size: number }): JSX.Element {
+function Drawing(props: { config: AvatarConfig; crop?: AvatarCrop; label?: string; title?: string }): JSX.Element {
   return (
-    <Avatar
-      name={props.name}
-      style={{ width: `${props.size}px`, height: `${props.size}px`, "font-size": `${Math.round(props.size * 0.36)}px` }}
+    <span
+      class="cloud-profile-picture__drawing"
+      data-shape={props.config.kind === "robot" ? "square" : props.crop && props.crop !== "full" ? "detail" : "circle"}
+      role="img"
+      aria-label={props.label}
+      title={props.title}
+      aria-hidden={props.label ? undefined : "true"}
+      innerHTML={renderAvatarSvg(props.config, props.crop)}
     />
   );
 }
 
-function Photo(props: { src: string; size: number; square: boolean }): JSX.Element {
-  return (
-    <img
-      class="cloud-profile-picture__photo"
-      data-shape={props.square ? "square" : "circle"}
-      src={props.src}
-      alt=""
-      style={{ width: `${props.size}px`, height: `${props.size}px` }}
-    />
-  );
-}
-
-const personCategories = (t: Messages): Category[] => {
-  const part = (key: keyof PersonAvatar, label: string, options: readonly string[], color?: Record<string, string>): Part => ({
-    key,
-    label,
-    options,
-    labels: key,
-    color,
-  });
-  const colorMap = (list: { id: string; color: string }[]) => Object.fromEntries(list.map((swatch) => [swatch.id, swatch.color]));
-  return [
-    {
-      id: "face",
-      label: t.face,
-      parts: [part("face", t.faceShape, PERSON_FACES), part("skin", t.skin, PERSON_SKIN_TONES, colorMap(avatarSwatches.skin))],
-    },
-    {
-      id: "hair",
-      label: t.hair,
-      parts: [
-        part("hair", t.hairstyle, PERSON_HAIRSTYLES),
-        part("hairColor", t.hairColor, PERSON_HAIR_COLORS, colorMap(avatarSwatches.hairColor)),
-      ],
-    },
-    { id: "eyes", label: t.eyes, parts: [part("eyes", t.eyes, PERSON_EYES)] },
-    { id: "brows", label: t.brows, parts: [part("brows", t.eyebrows, PERSON_BROWS)] },
-    { id: "mouth", label: t.mouth, parts: [part("mouth", t.mouth, PERSON_MOUTHS)] },
-    { id: "beard", label: t.beard, parts: [part("beard", t.beard, PERSON_BEARDS)] },
-    { id: "glasses", label: t.glasses, parts: [part("glasses", t.glasses, PERSON_GLASSES)] },
-    { id: "head", label: t.head, parts: [part("head", t.headwear, PERSON_HEADWEAR)] },
-    { id: "extra", label: t.extra, parts: [part("extra", t.extra, PERSON_EXTRAS)] },
-    { id: "bg", label: t.colour, parts: [part("bg", t.backgroundAndClothes, AVATAR_BACKGROUNDS, colorMap(avatarSwatches.bg))] },
-  ];
-};
-
-const robotCategories = (t: Messages): Category[] => {
-  const colorMap = (list: { id: string; color: string }[]) => Object.fromEntries(list.map((swatch) => [swatch.id, swatch.color]));
-  const part = (
-    key: keyof RobotAvatar,
-    label: string,
-    options: readonly string[],
-    labels: string,
-    color?: Record<string, string>,
-  ): Part => ({
-    key,
-    label,
-    options,
-    labels,
-    color,
-  });
-  return [
-    { id: "head", label: t.head, parts: [part("head", t.head, ROBOT_HEADS, "robotHead")] },
-    { id: "antenna", label: t.antenna, parts: [part("antenna", t.antenna, ROBOT_ANTENNAS, "antenna")] },
-    { id: "eyes", label: t.eyes, parts: [part("eyes", t.eyes, ROBOT_EYES, "robotEyes")] },
-    { id: "mouth", label: t.mouth, parts: [part("mouth", t.mouth, ROBOT_MOUTHS, "robotMouth")] },
-    { id: "body", label: t.body, parts: [part("body", t.body, ROBOT_BODIES, "body")] },
-    {
-      id: "colors",
-      label: t.colours,
-      parts: [
-        part("color", t.casing, ROBOT_COLORS, "color", colorMap(avatarSwatches.robotColor)),
-        part("bg", t.background, AVATAR_BACKGROUNDS, "bg", colorMap(avatarSwatches.bg)),
-      ],
-    },
-  ];
-};
+const personCategories = (t: Messages): Category[] => [
+  { id: "hair", label: t.hair, parts: [{ key: "hair", label: t.hairstyle, options: PERSON_HAIRSTYLES }] },
+  { id: "eyes", label: t.eyes, parts: [{ key: "eyes", label: t.eyes, options: PERSON_EYES, crop: "eyes" }] },
+  { id: "mouth", label: t.mouth, parts: [{ key: "mouth", label: t.mouth, options: PERSON_MOUTHS, crop: "mouth" }] },
+  { id: "beard", label: t.beard, parts: [{ key: "beard", label: t.beard, options: PERSON_BEARDS, crop: "beard" }] },
+  { id: "glasses", label: t.glasses, parts: [{ key: "glasses", label: t.glasses, options: PERSON_GLASSES, crop: "glasses" }] },
+  {
+    id: "extra",
+    label: t.extra,
+    parts: [
+      { key: "head", label: t.headwear, options: PERSON_HEADWEAR },
+      { key: "extra", label: t.extra, options: PERSON_EXTRAS },
+    ],
+  },
+  {
+    id: "face",
+    label: t.face,
+    parts: [
+      { key: "face", label: t.faceShape, options: PERSON_FACES },
+      { key: "brows", label: t.eyebrows, options: PERSON_BROWS, crop: "eyes" },
+    ],
+  },
+];
+const robotCategories = (t: Messages): Category[] => [
+  { id: "head", label: t.head, parts: [{ key: "head", label: t.head, options: ROBOT_HEADS, labels: "robotHead" }] },
+  { id: "antenna", label: t.antenna, parts: [{ key: "antenna", label: t.antenna, options: ROBOT_ANTENNAS }] },
+  { id: "eyes", label: t.eyes, parts: [{ key: "eyes", label: t.eyes, options: ROBOT_EYES, labels: "robotEyes" }] },
+  { id: "mouth", label: t.mouth, parts: [{ key: "mouth", label: t.mouth, options: ROBOT_MOUTHS, labels: "robotMouth" }] },
+  { id: "body", label: t.body, parts: [{ key: "body", label: t.body, options: ROBOT_BODIES }] },
+];
 
 function Builder(props: {
   subject: "person" | "agent";
   draft: AvatarConfig;
-  base: AvatarConfig;
-  canUndo: boolean;
-  category: string;
-  onCategory: (id: string) => void;
-  onChange: (key: string, value: string, label: string) => void;
+  onChange: (config: AvatarConfig, label: string) => void;
   onRandom: () => void;
-  onUndo: () => void;
-  onReset: () => void;
   t: Messages;
 }): JSX.Element {
-  const categories = createMemo(() => (props.subject === "person" ? personCategories(props.t) : robotCategories(props.t)));
-  const changed = () => JSON.stringify(props.draft) !== JSON.stringify(props.base);
-  const hairHidden = () => props.draft.kind === "person" && (props.draft.head === "hijab" || props.draft.head === "turban");
+  const person = props.subject === "person";
+  const categories = createMemo(() => (person ? personCategories(props.t) : robotCategories(props.t)));
+  const [category, setCategory] = createSignal(person ? (avatarHairCovered(props.draft) ? "extra" : "hair") : "head");
+  const active = () => categories().find((item) => item.id === category());
+  const selectedTemplate = createMemo(() => {
+    const current = appearance(props.draft);
+    return String(templates.findIndex((template) => appearance(template) === current));
+  });
+  const label = (part: Part, id: string) => props.t.option({ part: part.labels ?? part.key, id });
   const value = (key: string) => partValue(props.draft, key);
-  const label = (part: Part, id: string) => props.t.option({ part: part.labels, id });
-
-  const partControl = (part: Part) =>
-    part.color ? (
-      <ColorChoices
-        label={part.label}
-        value={value(part.key)}
-        options={part.options.map((id) => ({ value: id, label: label(part, id), color: part.color?.[id] ?? "transparent" }))}
-        onValueChange={(next) => props.onChange(part.key, next, label(part, next))}
-      />
-    ) : (
-      <ChoiceTiles
-        label={part.label}
-        description={
-          part.key === "hair" && hairHidden()
-            ? props.t.hairHidden({
-                cover: props.draft.kind === "person" && props.draft.head === "hijab" ? props.t.hijabCover : props.t.turbanCover,
-              })
-            : part.key === "beard"
-              ? props.t.beardColour
-              : undefined
-        }
-        dimmed={part.key === "hair" && hairHidden()}
-        value={value(part.key)}
-        options={part.options.map((id) => ({
-          value: id,
-          label: label(part, id),
-          visual: <Drawing config={withPart(props.draft, part.key, id)} size={60} crop="thumbnail" />,
-        }))}
-        onValueChange={(next) => props.onChange(part.key, next, label(part, next))}
-      />
-    );
-
+  const caption = () => {
+    if (category() === "hair" && avatarHairCovered(props.draft)) return props.t.option({ part: "head", id: value("head") });
+    return active()
+      ?.parts.filter((part) => part.key !== "extra" || value("extra") !== "none")
+      .map((part) => label(part, value(part.key)))
+      .join(" · ");
+  };
+  const partsId = createUniqueId();
+  const tiles = (part: Part) => (
+    <div class="k2-ui cloud-profile-picture__options" role="radiogroup" aria-label={part.label}>
+      <For each={part.options}>
+        {(id) => (
+          <TileButton
+            type="radio"
+            name={partsId + part.key}
+            value={id}
+            label={label(part, id)}
+            labelHidden
+            checked={!(part.key === "hair" && avatarHairCovered(props.draft)) && value(part.key) === id}
+            visual={<Drawing config={withPart(props.draft, part.key, id)} crop={part.crop} title={label(part, id)} />}
+            onChange={() => props.onChange(withPart(props.draft, part.key, id), label(part, id))}
+          />
+        )}
+      </For>
+    </div>
+  );
+  const palette = (key: string, title: string, swatches: typeof avatarSwatches.skin) => (
+    <ColorChoices
+      label={title}
+      value={value(key)}
+      options={swatches.map(({ id, color }) => ({ value: id, color, label: props.t.option({ part: key, id }) }))}
+      onValueChange={(id) => props.onChange(withPart(props.draft, key, id), props.t.option({ part: key, id }))}
+    />
+  );
   return (
     <div class="cloud-profile-picture__builder">
       <div class="cloud-profile-picture__preview">
         <span class="cloud-profile-picture__big">
-          <Drawing config={props.draft} size="fill" label={props.t.preview} />
+          <Drawing config={props.draft} label={props.t.preview} />
         </span>
-        <div class="cloud-profile-picture__stack">
-          <div class="cloud-profile-picture__sizes" role="group" aria-label={props.t.previewSizes}>
-            <For each={SIZES}>
-              {(size) => (
-                <figure>
-                  <Drawing config={props.draft} size={size} />
-                  <figcaption>{size}</figcaption>
-                </figure>
-              )}
-            </For>
+        <div class="cloud-profile-picture__tools">
+          <div class="cloud-profile-picture__caption">
+            <span>{active()?.label}</span> {caption()}
           </div>
-          <div
-            class="k2b-ui cloud-profile-picture__sizes cloud-profile-picture__sizes--dark"
-            data-theme="dark"
-            role="group"
-            aria-label={props.t.previewDark}
-          >
-            <For each={SIZES}>
-              {(size) => (
-                <figure>
-                  <Drawing config={props.draft} size={size} />
-                  <figcaption>{size}</figcaption>
-                </figure>
-              )}
-            </For>
-          </div>
-          <div class="cloud-profile-picture__tools">
-            <Button type="button" variant="ghost" size="sm" onClick={props.onRandom}>
-              <i class="ti ti-dice-5" aria-hidden="true" />
-              {props.t.random}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={props.onUndo}
-              disabled={!props.canUndo}
-              aria-label={props.t.undo}
-              title={props.t.undo}
-            >
-              <i class="ti ti-arrow-back-up" aria-hidden="true" />
-              <span class="cloud-profile-picture__tool-label">{props.t.undo}</span>
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={props.onReset}
-              disabled={!changed()}
-              aria-label={props.t.reset}
-              title={props.t.reset}
-            >
-              <i class="ti ti-restore" aria-hidden="true" />
-              <span class="cloud-profile-picture__tool-label">{props.t.reset}</span>
-            </Button>
-          </div>
+          <Button type="button" variant="secondary" size="md" onClick={props.onRandom} aria-label={props.t.random} title={props.t.random}>
+            <i class="ti ti-dice" aria-hidden="true" />
+            <span>{props.t.random}</span>
+          </Button>
         </div>
       </div>
       <div class="cloud-profile-picture__parts">
+        <Show when={person}>
+          <div class="cloud-profile-picture__templates">
+            <div>
+              <strong>{props.t.templates}</strong>
+              <small>{props.t.customize}</small>
+            </div>
+            <div class="k2-ui cloud-profile-picture__options" role="radiogroup" aria-label={props.t.templates}>
+              <For each={templates}>
+                {(template, index) => (
+                  <TileButton
+                    type="radio"
+                    name={partsId + "template"}
+                    value={String(index())}
+                    label={props.t.template({ number: index() + 1 })}
+                    labelHidden
+                    visual={<Drawing config={template} title={props.t.template({ number: index() + 1 })} />}
+                    checked={selectedTemplate() === String(index())}
+                    onChange={() => props.onChange(template, props.t.template({ number: index() + 1 }))}
+                  />
+                )}
+              </For>
+            </div>
+          </div>
+        </Show>
         <Tabs
           ariaLabel={props.t.parts}
-          variant="pill"
-          value={props.category}
-          onValueChange={props.onCategory}
-          options={categories().map((category) => ({
-            value: category.id,
-            label: category.label,
-            panel: <div class="cloud-profile-picture__panel">{category.parts.map(partControl)}</div>,
+          value={category()}
+          onValueChange={setCategory}
+          options={categories().map((item) => ({
+            value: item.id,
+            label: item.label,
+            panel: (
+              <Show when={category() === item.id}>
+                <div class="cloud-profile-picture__panel">
+                  <For each={item.parts}>
+                    {(part) => (
+                      <div class="cloud-profile-picture__choices">
+                        <Show when={item.parts.length > 1}>
+                          <span>{part.label}</span>
+                        </Show>
+                        {tiles(part)}
+                      </div>
+                    )}
+                  </For>
+                </div>
+              </Show>
+            ),
           }))}
         />
+        <div class="cloud-profile-picture__colours">
+          <Show when={person} fallback={palette("color", props.t.casing, avatarSwatches.robotColor)}>
+            <Show when={value("head") !== "none"}>
+              {palette("headColor", props.t.option({ part: "head", id: value("head") }), avatarSwatches.headColor)}
+            </Show>
+            {palette("hairColor", props.t.hairColor, avatarSwatches.hairColor)}
+            {palette("skin", props.t.skin, avatarSwatches.skin)}
+            {palette("shirt", props.t.shirt, avatarSwatches.shirt)}
+          </Show>
+          {palette("bg", props.t.background, person ? avatarSwatches.personBg : avatarSwatches.bg)}
+        </div>
       </div>
     </div>
   );
@@ -337,24 +338,26 @@ function ProfilePictureDialog(
   },
 ): JSX.Element {
   const locale = useLocale();
-  const t = () => profilePictureMessages.resolve([locale()]).t;
-  const [state, { refetch, mutate }] = createResource(() => props.load());
-  // Reading a failed resource throws; every reader goes through this guard and the error branch shows the retry.
-  const loaded = () => (state.state === "ready" || state.state === "refreshing" ? state() : undefined);
+  const t = createMemo(() => profilePictureMessages.resolve([locale()]).t);
+  // The dialog opens on demand. A confirmed deletion replaces the initial picture even when the user cancels.
+  const [changedOnServer, setChangedOnServer] = createSignal<ProfilePictureState>();
+  const state = query.create({
+    source: () => props.subject,
+    enabled: () => !changedOnServer(),
+    load: () => props.load(),
+  });
+  const loaded = () => changedOnServer() ?? state.data();
   const [way, setWay] = createSignal<Way | null>(null);
   const [openWay, setOpenWay] = createSignal<Way>("built");
   const [draft, setDraft] = createSignal<AvatarConfig | null>(null);
   const [base, setBase] = createSignal<AvatarConfig | null>(null);
   const [history, setHistory] = createSignal<AvatarConfig[]>([]);
-  const [category, setCategory] = createSignal(props.subject === "person" ? "face" : "head");
   const [photoSource, setPhotoSource] = createSignal<File | null>(null);
   const [crop, setCrop] = createSignal<ImageCropState | null>(null);
   const [photoError, setPhotoError] = createSignal<string | null>(null);
   const [saving, setSaving] = createSignal(false);
   const [deleting, setDeleting] = createSignal(false);
   const [saveError, setSaveError] = createSignal(false);
-  // A deleted photo changed the server state even when the person then closes without saving.
-  let changedOnServer: ProfilePictureState | undefined;
   const square = props.subject === "agent";
 
   // The first load decides where the dialog opens: a person without a built avatar starts on a random first draft.
@@ -373,14 +376,14 @@ function ProfilePictureDialog(
 
   const current = () => way() ?? openWay();
   const photoReachable = () => current() !== "photo" || Boolean(loaded()?.hasPhoto) || photoSource() !== null;
-  const same = (a: AvatarConfig | null | undefined, b: AvatarConfig | null | undefined) => JSON.stringify(a) === JSON.stringify(b);
+  const same = (a: AvatarConfig | null | undefined, b: AvatarConfig | null | undefined) => appearance(a) === appearance(b);
   // Changed by the person in this dialog: closing asks first, and the footer says it is not saved yet.
   const touched = () => photoSource() !== null || (current() !== openWay() && photoReachable()) || !same(draft(), base());
   // Different from what is stored: only then does Save send anything. A first draft of a new avatar counts.
   const differsFromStored = () => {
     const stored = loaded();
     if (!stored) return false;
-    if (photoSource()) return true;
+    if (current() === "photo" && photoSource()) return true;
     if (current() === "built") return stored.kind !== "built" || !same(draft(), stored.built);
     return current() !== stored.kind && photoReachable();
   };
@@ -389,7 +392,7 @@ function ProfilePictureDialog(
     ready() &&
     !busy() &&
     // A new photo needs its crop; without a stored photo there is nothing else to show.
-    (photoSource() ? crop() !== null : !(current() === "photo" && !loaded()?.hasPhoto));
+    (current() !== "photo" || (photoSource() ? crop() !== null : Boolean(loaded()?.hasPhoto)));
 
   const requestClose = async () => {
     if (busy()) return;
@@ -402,15 +405,15 @@ function ProfilePictureDialog(
       });
       if (!discard || busy()) return;
     }
-    props.close(changedOnServer);
+    props.close(changedOnServer());
   };
   props.setDismissHandler(requestClose);
 
-  const change = (key: string, value: string, label: string) => {
+  const change = (next: AvatarConfig, label: string) => {
     const before = draft();
-    if (!before || partValue(before, key) === value) return;
+    if (!before || same(before, next)) return;
     setHistory((list) => [...list, before]);
-    setDraft(withPart(before, key, value));
+    setDraft(next);
     setSaveError(false);
     announce(t().chosen({ name: label }));
   };
@@ -428,6 +431,7 @@ function ProfilePictureDialog(
     if (!previous) return;
     setHistory(list.slice(0, -1));
     setDraft(previous);
+    setSaveError(false);
     announce(t().undone);
   };
   const reset = () => {
@@ -436,6 +440,7 @@ function ProfilePictureDialog(
     if (!before || !original) return;
     setHistory((list) => [...list, before]);
     setDraft(original);
+    setSaveError(false);
     announce(t().resetDone);
   };
 
@@ -443,6 +448,7 @@ function ProfilePictureDialog(
     const file = files[0];
     if (!file) return;
     setPhotoError(null);
+    setSaveError(false);
     try {
       validateAvatarSourceFile(file);
       setPhotoSource(file);
@@ -464,7 +470,7 @@ function ProfilePictureDialog(
   const save = async () => {
     if (!loaded() || !canSave()) return;
     if (!differsFromStored()) {
-      props.close(changedOnServer);
+      props.close(changedOnServer());
       return;
     }
     setSaving(true);
@@ -493,13 +499,21 @@ function ProfilePictureDialog(
 
   const deletePhoto = async () => {
     if (busy()) return;
+    const confirmed = await prompts.confirm(t().deleteQuestion, {
+      title: t().photoDelete,
+      variant: "danger",
+      confirmText: t().photoDelete,
+      cancelText: t().cancel,
+    });
+    if (!confirmed || busy()) return;
     setDeleting(true);
+    setSaveError(false);
     setPhotoError(null);
     try {
       const next = await props.deletePhoto();
-      changedOnServer = next;
-      mutate(next);
+      setChangedOnServer(next);
       setPhotoSource(null);
+      setCrop(null);
       if (openWay() === "photo") setOpenWay(next.kind);
       announce(t().photoDeleted);
     } catch {
@@ -509,87 +523,108 @@ function ProfilePictureDialog(
     }
   };
 
-  const wayOptions = () => {
-    const current = loaded();
-    const visual = (kind: Way) => {
-      if (kind === "photo") {
-        return current?.photo ? (
-          <Photo src={current.photo} size={36} square={square} />
-        ) : (
-          <span class="cloud-profile-picture__empty" data-shape={square ? "square" : "circle"}>
-            <i class="ti ti-photo" />
-          </span>
-        );
-      }
-      if (kind === "built") return <Show when={draft()}>{(config) => <Drawing config={config()} size={36} />}</Show>;
-      return <Initials name={props.name} size={36} />;
-    };
-    const ways: Way[] = props.subject === "person" ? ["photo", "built", "initials"] : ["photo", "built"];
-    return ways.map((kind) => ({
-      value: kind,
-      label: kind === "photo" ? t().photo : kind === "built" ? (props.subject === "person" ? t().avatar : t().robot) : t().initials,
-      status: current?.kind === kind ? t().active : "",
-      visual: visual(kind),
-    }));
-  };
+  const ways: Way[] = props.subject === "person" ? ["built", "photo", "initials"] : ["built", "photo"];
+  const wayId = createUniqueId();
 
-  const photoPane = () => {
-    const current = loaded();
-    const file = photoSource();
-    return (
-      <div class="cloud-profile-picture__pane">
-        <Show
-          when={file || current?.photo}
-          fallback={
-            <FileDropzone
-              accept={PHOTO_TYPES}
-              multiple={false}
-              choose={() => chooseFiles({ accept: PHOTO_TYPES })}
-              error={photoError}
-              icon="ti ti-photo-up"
-              title={t().photoDrop}
-              subtitle={t().photoFormats}
-              hint={t().photoChoose}
-              onDrop={choosePhoto}
-            />
-          }
-        >
-          <Show when={file} fallback={<Photo src={current?.photo ?? ""} size={160} square={square} />}>
-            <div class="cloud-profile-picture__cropper">
-              <ImageCropper
-                source={file as File}
-                aspect={{ width: 1, height: 1 }}
-                previewShape={square ? "rect" : "circle"}
-                onValueChange={setCrop}
-              />
-            </div>
-          </Show>
-          <Show when={photoError()}>
-            <p role="alert">{photoError()}</p>
-          </Show>
-          <p>{file ? t().photoNew : current?.kind === "photo" ? t().photoActive : t().photoHidden}</p>
-          <div class="cloud-profile-picture__row">
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => void chooseFiles({ accept: PHOTO_TYPES }).then(choosePhoto)}
-              disabled={deleting()}
+  const photoPane = () => (
+    <div class="cloud-profile-picture__pane">
+      <Show
+        when={photoSource() || loaded()?.photo}
+        fallback={
+          <FileDropzone
+            accept={PHOTO_TYPES}
+            multiple={false}
+            choose={() => chooseFiles({ accept: PHOTO_TYPES })}
+            error={photoError}
+            icon="ti ti-photo-plus"
+            title={t().photoDrop}
+            subtitle={t().photoFormats}
+            hint={t().photoChoose}
+            onDrop={choosePhoto}
+          />
+        }
+      >
+        <div class="cloud-profile-picture__builder">
+          <div class="cloud-profile-picture__preview">
+            <Show
+              when={photoSource()}
+              fallback={
+                <img
+                  class="cloud-profile-picture__big"
+                  data-shape={square ? "square" : "circle"}
+                  src={loaded()?.photo ?? ""}
+                  alt={t().preview}
+                />
+              }
             >
-              <i class="ti ti-replace" aria-hidden="true" />
-              {t().photoOther}
-            </Button>
-            <Show when={current?.hasPhoto}>
-              <Button type="button" variant="danger" size="sm" onClick={deletePhoto} disabled={deleting()}>
-                <i class="ti ti-trash" aria-hidden="true" />
-                {t().photoDelete}
-              </Button>
+              {(file) => (
+                <div class="cloud-profile-picture__cropper">
+                  <ImageCropper
+                    source={file()}
+                    aspect={{ width: 1, height: 1 }}
+                    previewShape={square ? "rect" : "circle"}
+                    onValueChange={setCrop}
+                  />
+                </div>
+              )}
             </Show>
           </div>
-        </Show>
-      </div>
-    );
-  };
+          <div class="cloud-profile-picture__parts">
+            <strong>{photoSource() ? t().crop : t().photo}</strong>
+            <p>{photoSource() ? t().photoNew : loaded()?.kind === "photo" ? t().photoActive : t().photoHidden}</p>
+            <Show when={photoError()}>
+              <p role="alert">{photoError()}</p>
+            </Show>
+            <div class="cloud-profile-picture__row">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  void chooseFiles({ accept: PHOTO_TYPES })
+                    .then(choosePhoto)
+                    .catch(() => setPhotoError(t().photoProcessFailed))
+                }
+              >
+                <i class="ti ti-upload" aria-hidden="true" />
+                {t().photoOther}
+              </Button>
+              <Show
+                when={photoSource()}
+                fallback={
+                  <Button
+                    type="button"
+                    variant="danger"
+                    size="sm"
+                    onClick={deletePhoto}
+                    loading={deleting()}
+                    loadingLabel={t().photoDelete}
+                  >
+                    <i class="ti ti-trash" aria-hidden="true" />
+                    {t().photoDelete}
+                  </Button>
+                }
+              >
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setPhotoSource(null);
+                    setCrop(null);
+                    setPhotoError(null);
+                    setSaveError(false);
+                  }}
+                >
+                  {t().discardPhoto}
+                </Button>
+              </Show>
+            </div>
+          </div>
+        </div>
+      </Show>
+    </div>
+  );
 
   return (
     <PanelDialog>
@@ -598,10 +633,10 @@ function ProfilePictureDialog(
         {/* While a save or a deletion runs, the choices hold still, so the saved picture is the one on screen. */}
         <div class="cloud-profile-picture" inert={busy() ? true : undefined} aria-busy={busy() ? "true" : undefined}>
           <Switch>
-            <Match when={state.error}>
+            <Match when={state.error()}>
               <div class="cloud-profile-picture__pane" role="alert">
                 <p>{t().loadFailed}</p>
-                <Button type="button" variant="secondary" size="sm" onClick={() => void refetch()}>
+                <Button type="button" variant="secondary" size="sm" onClick={() => void state.refresh()}>
                   {t().retry}
                 </Button>
               </div>
@@ -612,42 +647,54 @@ function ProfilePictureDialog(
               </div>
             </Match>
             <Match when={ready()}>
-              <ChoiceTiles
-                aria-label={t().ways}
-                layout="row"
-                value={current()}
-                options={wayOptions()}
-                onValueChange={(next) => {
-                  setWay(next);
-                  setSaveError(false);
-                }}
-              />
+              <div class="k2-ui cloud-profile-picture__ways" role="radiogroup" aria-label={t().ways}>
+                <For each={ways}>
+                  {(kind) => (
+                    <TileButton
+                      type="radio"
+                      name={wayId}
+                      value={kind}
+                      label={
+                        kind === "photo"
+                          ? t().photo
+                          : kind === "built"
+                            ? props.subject === "person"
+                              ? t().avatar
+                              : t().robot
+                            : t().initials
+                      }
+                      description={loaded()?.kind === kind ? t().active : undefined}
+                      icon={kind === "photo" ? "photo" : kind === "initials" ? "abc" : square ? "robot" : "user-circle"}
+                      checked={current() === kind}
+                      onChange={(next) => {
+                        setWay(next);
+                        setSaveError(false);
+                      }}
+                    />
+                  )}
+                </For>
+              </div>
               {/* Every kind stays mounted, so a crop or a draft survives a look at another kind. */}
               <div class="cloud-profile-picture__body">
                 <div hidden={current() !== "photo"}>{photoPane()}</div>
                 <div hidden={current() !== "built"}>
                   <Show when={draft()}>
-                    {(config) => (
-                      <Builder
-                        subject={props.subject}
-                        draft={config()}
-                        base={base() ?? config()}
-                        canUndo={history().length > 0}
-                        category={category()}
-                        onCategory={setCategory}
-                        onChange={change}
-                        onRandom={randomize}
-                        onUndo={undo}
-                        onReset={reset}
-                        t={t()}
-                      />
-                    )}
+                    {(config) => <Builder subject={props.subject} draft={config()} onChange={change} onRandom={randomize} t={t()} />}
                   </Show>
                 </div>
                 <div hidden={current() !== "initials"}>
                   <div class="cloud-profile-picture__pane">
-                    <Initials name={props.name} size={160} />
-                    <p>{t().initialsInfo}</p>
+                    <div class="cloud-profile-picture__builder">
+                      <div class="cloud-profile-picture__preview">
+                        <span class="cloud-profile-picture__big">
+                          <Avatar name={props.name} style={{ width: "100%", height: "100%", "font-size": "0.38em" }} />
+                        </span>
+                      </div>
+                      <div class="cloud-profile-picture__parts">
+                        <strong>{t().yourInitials}</strong>
+                        <p>{t().initialsInfo}</p>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -656,6 +703,16 @@ function ProfilePictureDialog(
         </div>
       </PanelDialog.Body>
       <PanelDialog.Footer>
+        <div class="cloud-profile-picture__history">
+          <Show when={current() === "built" && ready()}>
+            <IconButton type="button" size="sm" label={t().undo} onClick={undo} disabled={busy() || !history().length}>
+              <i class="ti ti-arrow-back-up" aria-hidden="true" />
+            </IconButton>
+            <IconButton type="button" size="sm" label={t().reset} onClick={reset} disabled={busy() || same(draft(), base())}>
+              <i class="ti ti-restore" aria-hidden="true" />
+            </IconButton>
+          </Show>
+        </div>
         <div class="cloud-profile-picture__status" role={saveError() ? "alert" : "status"} data-error={saveError() ? "true" : undefined}>
           <Show when={saveError()} fallback={touched() ? t().unsaved : props.subject === "person" ? t().visiblePerson : t().visibleAgent}>
             <i class="ti ti-alert-circle" aria-hidden="true" />
@@ -666,21 +723,21 @@ function ProfilePictureDialog(
           </Show>
         </div>
         <div class="cloud-profile-picture__actions">
-          <Button type="button" variant="secondary" size="sm" onClick={requestClose} disabled={busy()}>
+          <Button type="button" variant="ghost" size="md" onClick={requestClose} disabled={busy()}>
             {t().cancel}
           </Button>
           <Button
             type="button"
             variant="primary"
-            size="sm"
+            size="md"
             class="cloud-profile-picture__save"
             onClick={() => void save()}
             disabled={!canSave()}
+            loading={saving()}
+            loadingLabel={t().saving}
           >
-            <Show when={saving()} fallback={t().save}>
-              <i class="ti ti-loader-2" aria-hidden="true" />
-              {t().saving}
-            </Show>
+            <i class="ti ti-check" aria-hidden="true" />
+            {t().save}
           </Button>
         </div>
       </PanelDialog.Footer>

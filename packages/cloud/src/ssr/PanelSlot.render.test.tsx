@@ -69,7 +69,10 @@ const server = new Hono<Environment>()
           context:
             c.req.query("context") === "false"
               ? false
-              : { scope: { type: "fixture.place", id: c.req.query("invalidScope") ? "" : "public01" } },
+              : {
+                  scope: { type: "fixture.place", id: c.req.query("invalidScope") ? "" : "public01" },
+                  open: c.req.query("detail") ? [{ type: c.req.query("detail")!, id: "open01" }] : undefined,
+                },
           panel: c.req.query("panel") === "false" ? false : undefined,
           focusMode: c.req.query("focus") === "true",
           children: "Application",
@@ -193,6 +196,18 @@ test("SSR asks in the server frame only for an open unanswered foreign provider"
     ["core=1", "cloud_panel=1:core:24"],
   ]) {
     expect(await render(query, cookie)).not.toContain('data-consent="ask"');
+  }
+});
+
+test("the allowed provider sees the committed detail only for the owning app", async () => {
+  const cookie = "cloud_panel=1:fixture:24";
+  const allowed = await render("answer=allow&detail=fixture.note", cookie);
+  expect(JSON.parse(frameContext(allowed)!)).toMatchObject({ scope: { id: "public01" }, open: [{ type: "fixture.note", id: "open01" }] });
+  const foreign = await render("answer=allow&detail=another.note", cookie);
+  expect(JSON.parse(frameContext(foreign)!)).not.toHaveProperty("open");
+  expect(shellPanel(foreign).context.scope.id).toBe("public01");
+  for (const query of ["answer=deny", "context=false&answer=allow", "answer=ask"]) {
+    expect(frameContext(await render(query + "&detail=fixture.note", cookie))).toBeNull();
   }
 });
 

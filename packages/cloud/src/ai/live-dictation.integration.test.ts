@@ -112,7 +112,7 @@ suite("live dictation server", () => {
             if (earlyDone) ws.send(JSON.stringify({ type: "transcription.done", text: finalText }));
           }
           if (event.type === "input_audio_buffer.commit" && event.final && finishProvider)
-            ws.send(JSON.stringify({ type: "transcription.done", text: finalText }));
+            ws.send(JSON.stringify({ type: "transcription.done", text: finalText, usage: { cost: 0.03, currency: "USD" } }));
         },
         close() {
           providerClosed++;
@@ -132,13 +132,14 @@ suite("live dictation server", () => {
     await database?.drop();
   });
 
+  type Booking = { status: Parameters<LiveDictationAccounting["finish"]>[2]; usage: Parameters<LiveDictationAccounting["finish"]>[1] };
   const setup = (patch: Partial<LiveDictationOptions> = {}) => {
     const namespace = `test:live-dictation:${crypto.randomUUID()}`;
     namespaces.add(namespace);
     const clock = new Clock();
     const messages: Record<string, unknown>[] = [];
     const closes: { code: number; reason?: string }[] = [];
-    const booked: Parameters<LiveDictationAccounting["finish"]>[0][] = [];
+    const booked: Booking[] = [];
     const options: LiveDictationOptions = {
       userId: crypto.randomUUID(),
       profile: { ...profile, baseURL: `http://127.0.0.1:${server.port}/v1` },
@@ -153,11 +154,13 @@ suite("live dictation server", () => {
       accounting: {
         async begin() {
           starts++;
-          return crypto.randomUUID();
+          return { id: crypto.randomUUID(), maxOutputTokens: undefined };
         },
-        async finish(input) {
-          booked.push(input);
+        async finish(_id, usage, status) {
+          booked.push({ usage, status });
         },
+        async heartbeat() {},
+        async record() {},
       },
       ...patch,
     };
@@ -343,7 +346,7 @@ suite("live dictation server", () => {
       true,
     );
     expect(current.closes.at(-1)?.code).toBe(1000);
-    expect(current.booked[0]?.audioMs).toBe(100);
+    expect(current.booked[0]?.usage?.audioSeconds).toBe(0.1);
   });
   test("abort closes the model immediately without waiting for final text", async () => {
     const current = setup();
@@ -396,20 +399,22 @@ suite("live dictation server", () => {
     }
   });
   test("abort during accounting begin claims finish once even while lease release is pending", async () => {
-    const begin = Promise.withResolvers<string>();
+    const begin = Promise.withResolvers<ReturnType<typeof crypto.randomUUID>>();
     const release = Promise.withResolvers<void>();
     let beginning = false;
     let releasing = false;
-    const booked: Parameters<LiveDictationAccounting["finish"]>[0][] = [];
+    const booked: Booking[] = [];
     const current = setup({
       accounting: {
         async begin() {
           beginning = true;
-          return begin.promise;
+          return { id: await begin.promise, maxOutputTokens: undefined };
         },
-        async finish(input) {
-          booked.push(input);
+        async finish(_id, usage, status) {
+          booked.push({ usage, status });
         },
+        async heartbeat() {},
+        async record() {},
       },
     });
     const limits = current.options.limits!;
@@ -429,7 +434,7 @@ suite("live dictation server", () => {
       release.resolve();
       await current.session.settled();
       expect(booked).toHaveLength(1);
-      expect(booked[0]).toMatchObject({ status: "aborted", durationMs: 0, audioMs: 0 });
+      expect(booked[0]).toMatchObject({ status: "aborted", usage: { input: 0, output: 0 } });
     } finally {
       begin.resolve(crypto.randomUUID());
       release.resolve();
@@ -691,7 +696,11 @@ suite("live dictation server", () => {
     const before = await sql<
       { files: number; conversations: number; messages: number }[]
     >`SELECT (SELECT count(*)::int FROM ai.files) AS files,(SELECT count(*)::int FROM ai.conversations) AS conversations,(SELECT count(*)::int FROM ai.messages) AS messages`;
-    const current = setup({ userId, accounting: undefined });
+    const current = setup({
+      userId,
+      accounting: undefined,
+      profile: { ...profile, baseURL: `http://127.0.0.1:${server.port}/v1`, pricing: { audioPerSecond: 0.02 } },
+    });
     try {
       await current.start();
       const [running] = await sql<{ leaseSeconds: number }[]>`
@@ -706,7 +715,7 @@ suite("live dictation server", () => {
       const [call] = await sql<
         { kind: string; audio_ms: number; cost: string | null }[]
       >`SELECT kind,audio_ms,cost::text FROM ai.inference_calls WHERE user_id=${userId}::uuid`;
-      expect(call).toMatchObject({ kind: "live-transcription", audio_ms: 100, cost: null });
+      expect(call).toMatchObject({ kind: "live-transcription", audio_ms: 100, cost: "0.002000000000" });
       const [run] = await sql<
         { mode: string; audio_ms: number; error: string | null }[]
       >`SELECT mode,audio_ms,error FROM ai.structured_runs WHERE user_id=${userId}::uuid`;
@@ -715,6 +724,8 @@ suite("live dictation server", () => {
         await sql`SELECT (SELECT count(*)::int FROM ai.files) AS files,(SELECT count(*)::int FROM ai.conversations) AS conversations,(SELECT count(*)::int FROM ai.messages) AS messages`;
       expect(after).toEqual(before);
       const report = await aiUsage.report("24h", { userId });
+      expect(report.runs.items[0]).toMatchObject({ audioMs: 100, cost: 0.002, reportedCost: { amount: 0.03, currency: "USD" } });
+      expect(report.overview.cost).toBe(0.002);
       expect(report.chat.runs).toBe(0);
       expect(report.background.runs).toBe(0);
       expect(report.timeline.every((point) => point.turns === 0)).toBe(true);
@@ -727,7 +738,7 @@ suite("live dictation server", () => {
       const calls = await sql`SELECT status,cancelled,error_code FROM ai.inference_calls WHERE user_id=${userId}::uuid ORDER BY started_at`;
       expect(calls).toEqual([
         { status: "ok", cancelled: false, error_code: null },
-        { status: "ok", cancelled: true, error_code: null },
+        { status: "aborted", cancelled: true, error_code: null },
       ]);
       const runs = await sql`SELECT status,error_code FROM ai.structured_runs WHERE user_id=${userId}::uuid`;
       expect(runs).toEqual([

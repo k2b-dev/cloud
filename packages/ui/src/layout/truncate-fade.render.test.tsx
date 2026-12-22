@@ -11,7 +11,7 @@ const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-truncate-fade-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
-const { AppWorkspace, SettingsModal, SpotlightButton, TabBar, Tabs } = await import("../index");
+const { AppWorkspace, SpotlightButton, TabBar, Tabs } = await import("../index");
 const message = "navigation labels fade with `k2b-truncate-fade`, they never end in an ellipsis";
 
 describe("navigation label markup", () => {
@@ -46,18 +46,6 @@ describe("navigation label markup", () => {
         switchLabel: "Switch",
         options: [],
       }),
-      createComponent(SettingsModal, {
-        title: "Settings",
-        activeTab: "general",
-        get children() {
-          return createComponent(SettingsModal.Group, {
-            title: "Personal",
-            get children() {
-              return createComponent(SettingsModal.Tab, { id: "general", title: "General", children: "Settings content" });
-            },
-          });
-        },
-      }),
       createComponent(TabBar, { label: "Apps", items: [{ id: "home", label: "Home", href: "/", icon: "ti ti-home" }] }),
       createComponent(SpotlightButton, { variant: "sidebar", onClick: () => {} }),
       createComponent(SpotlightButton, { variant: "default", onClick: () => {} }),
@@ -80,8 +68,6 @@ describe("navigation label markup", () => {
         [".k2b-app-workspace__level-title p", "k2b-truncate-fade", 1],
         [".k2b-sidebar-switcher__copy > span", "k2b-truncate-fade-lines", 1],
         [".k2b-sidebar-switcher__copy > small", "k2b-truncate-fade", 1],
-        [".k2b-settings__tabs button > span", "k2b-truncate-fade-lines", 1],
-        [".k2b-settings__tab-group-label", "k2b-truncate-fade", 1],
         [".k2b-tab-bar a > span", "k2b-truncate-fade", 1],
         ['.k2b-spotlight-button[data-variant="sidebar"] > span', "k2b-truncate-fade", 1],
         ['.k2b-tabs[data-variant="pill"] [role="tab"] > span', "k2b-truncate-fade", 1],

@@ -1,5 +1,6 @@
 import { reloadOnce } from "@k2b/cloud/browser/reload";
 import type { AccessEntry } from "@k2b/cloud/contracts";
+import { swapPage } from "@k2b/ssr/nav";
 import { Canvas, createDraft, Dialog, Notice, Pane, UnsavedBar, useLocale, useToast } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import type { RetentionSummary } from "../../../v2/retention-contracts";
@@ -92,7 +93,7 @@ export default function BaseSettings(props: BaseSettingsProps) {
     if (!yes) return;
     try {
       await basesApi.remove(stored().id, { failed: t().deleteFailed, needsManage: t().needsManage });
-      location.assign(GRIDS_BASE);
+      void swapPage(GRIDS_BASE);
     } catch (failure) {
       toast(failure instanceof Error ? failure.message : t().deleteFailed, { status: "bad" });
     }
@@ -154,7 +155,6 @@ export default function BaseSettings(props: BaseSettingsProps) {
               tab={props.tab}
               manages={manages()}
               identity={draft.value()}
-              savedIcon={identity().icon}
               onChange={change}
               storage={props.storage}
               retention={retention()}

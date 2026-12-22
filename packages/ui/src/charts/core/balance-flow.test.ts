@@ -115,8 +115,15 @@ test("server frame contains all months and starts at the newest scroll origin ac
   }
   const invalid = renderBalanceFlowHtml({ ...balanceFixture, periods: [{ ...balanceFixture.periods[0]!, closing: 99 }] });
   expect(invalid).toContain('data-state="error"');
+  expect(invalid).toContain('data-name="error"');
+  expect(invalid).not.toContain("data-balance-retry");
   expect(invalid).toContain("The amounts do not balance");
   expect(renderBalanceFlowHtml({ currency: "EUR", periods: [] })).toContain("No periods to show.");
+  expect(renderBalanceFlowHtml({ currency: "EUR", periods: [] })).toContain('data-name="filter"');
+  const retry = renderBalanceFlowHtml(balanceFixture, "error", "<b>Unavailable</b>", "chart", true);
+  expect(retry).toContain("&lt;b&gt;Unavailable&lt;/b&gt;");
+  expect(retry).toContain('class="k2-state-inline" data-balance-retry');
+  expect(retry.match(/role="alert"/g)).toHaveLength(1);
   expect(balanceFlowLayout({ currency: "EUR", periods: [] }).nodes).toEqual([]);
   const zero = renderBalanceFlowSvg({ currency: "EUR", periods: [{ label: "Zero", opening: 0, inflows: [], outflows: [], closing: 0 }] });
   expect(zero).toContain(">Opening ·");

@@ -1,4 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { Button, Canvas, Failed, Figures, Icon, Menu, type NavProps, Pane, useLocale } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../messages";
@@ -137,11 +138,12 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                   label: option.label,
                   checked: option.value === range(),
                   onClick: () =>
-                    location.assign(
+                    void swapPage(
                       overviewHref(query(), {
                         ...props.state,
                         filters: { ...props.state.filters, range: { kind: "preset", preset: option.value } },
                       }),
+                      { replace: true },
                     ),
                 }))}
               >
@@ -247,7 +249,10 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                       </span>
                     </a>
                   </div>
-                  <Show when={!props.routes.error} fallback={<Failed text={props.routes.error ?? ""} onRetry={() => location.reload()} />}>
+                  <Show
+                    when={!props.routes.error}
+                    fallback={<Failed text={props.routes.error ?? ""} onRetry={() => void refreshCurrentPath()} />}
+                  >
                     <Show when={props.routes.rows.length > 0} fallback={<p class="gw-ov-empty">{t().noFailingRoutes}</p>}>
                       <table class="gw-ov-tbl gw-ov-hide-p">
                         <thead>
@@ -326,7 +331,7 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                           </span>
                         </a>
                       </div>
-                      <Show when={!logs().error} fallback={<Failed text={logs().error ?? ""} onRetry={() => location.reload()} />}>
+                      <Show when={!logs().error} fallback={<Failed text={logs().error ?? ""} onRetry={() => void refreshCurrentPath()} />}>
                         <Show when={logs().warnings.length > 1} fallback={<p class="gw-ov-empty">{t().noLogEntries}</p>}>
                           <div class="gw-ov-legend" aria-hidden="true">
                             <span>
@@ -405,7 +410,7 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                       {(note) => <em>{note()}</em>}
                     </Show>
                   </div>
-                  <Show when={props.apps} fallback={<Failed text={t().unavailable} onRetry={() => location.reload()} />}>
+                  <Show when={props.apps} fallback={<Failed text={t().unavailable} onRetry={() => void refreshCurrentPath()} />}>
                     {(apps) => (
                       <ul class="gw-ov-slist" aria-label={t().apps}>
                         <For each={apps()}>

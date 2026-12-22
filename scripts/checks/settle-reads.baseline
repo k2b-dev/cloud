@@ -12,7 +12,6 @@ packages/cloud/src/ssr/PwaLayout.browser.test.ts | 1
 packages/cloud/src/ssr/app-badges.browser.test.ts | 1
 packages/cloud/src/ssr/app-icon-tiles.browser.test.ts | 1
 packages/cloud/src/ssr/compact-shell.browser.test.ts | 5
-packages/cloud/src/ssr/dialog-app-colors.browser.test.ts | 3
 packages/cloud/src/ssr/layout-viewport.browser.test.ts | 2
 packages/cloud/src/ssr/page-trail.browser.test.ts | 23
 packages/cloud/src/ssr/panel-slot.browser.test.ts | 8
@@ -39,9 +38,8 @@ packages/notebooks/src/frontend/[id]/_components/book/book-links.browser.test.ts
 packages/notebooks/src/frontend/[id]/_components/book/book-lists.browser.test.ts | 1
 packages/notebooks/src/frontend/[id]/_components/book/book-notices.browser.test.ts | 1
 packages/notebooks/src/frontend/[id]/_components/book/book-tables.browser.test.ts | 5
-packages/notebooks/src/frontend/[id]/_components/editor/EditorToolbar.browser.test.ts | 12
+packages/notebooks/src/frontend/[id]/_components/editor/EditorToolbar.browser.test.ts | 8
 packages/notebooks/src/frontend/[id]/_components/editor/note-preview.browser.test.ts | 3
-packages/notebooks/src/frontend/[id]/_components/full-width.browser.test.ts | 2
 packages/notebooks/src/frontend/[id]/_components/graph/notebook-graph.browser.test.ts | 9
 packages/notebooks/src/frontend/[id]/_components/sidebar/notebook-sidebar.browser.test.ts | 13
 packages/notebooks/src/frontend/[id]/_components/versions/version-history.browser.test.ts | 1
@@ -89,7 +87,6 @@ packages/ui/src/layout/page-title.browser.test.ts | 7
 packages/ui/src/layout/panel-dialog-sections.browser.test.ts | 7
 packages/ui/src/layout/property-rows.browser.test.ts | 19
 packages/ui/src/layout/row-action-reveal.browser.test.ts | 9
-packages/ui/src/layout/settings-modal.browser.test.ts | 5
 packages/ui/src/layout/sidebar-compact.browser.test.ts | 3
 packages/ui/src/layout/sidebar-hidden.browser.test.ts | 4
 packages/ui/src/layout/sidebar-inset.browser.test.ts | 4

@@ -1,10 +1,10 @@
 # Media preview
 
-`Lightbox` is the one large view of a file or of a view the page already shows: an image, a PDF, a video, an audio file, text, Markdown, code, or a document through its preview PDF. `VideoPlayer` plays one video with the browser's own controls. `PdfViewer` shows a PDF, from its bytes, its address, or a request, with pdf.js. `ZoomPanViewport` makes any content, such as a diagram, zoomable, pannable, and viewable fullscreen. The caller owns media access, URLs, and generation.
+`Lightbox` previews files and existing views in a pane or over the whole page. `VideoPlayer` plays one video with the browser's own controls. `PdfViewer` shows a PDF, from its bytes, its address, or a request, with pdf.js. `ZoomPanViewport` makes any content, such as a diagram, zoomable, pannable, and viewable fullscreen. The caller owns media access, URLs, and generation.
 
 ## Use media preview
 
-Use `Lightbox` whenever a file opens large: an attachment, a stored file, an image in a text, a result. Do not build an own dialog, `PanelDialog`, or modal that shows a file large; a dialog's buttons go into the Lightbox's action pill. The repository check `file-previews` enforces this for Cloud apps; third-party apps follow the same convention. On a page built with `@k2b/ui/v2`, use the `Lightbox` of `@k2b/ui/v2` with `renderers={lightboxRenderers}` from `@k2b/ui`; it takes the same items and loads its frame only when it opens.
+Use [`Lightbox`](#lightbox) for attachments, stored files, and images in text. Put file commands in the viewer so they stay available in full screen. Cloud's `file-previews` check flags custom file dialogs. The same viewer can expand a chart or table that the page already shows.
 
 Use `VideoPlayer` wherever a stored video should play in place on the page. Use `PdfViewer` wherever a PDF is read in place on a page or inside a working flow, such as a document a user action generates. Use a normal download link when inline inspection is not part of the task.
 
@@ -13,11 +13,8 @@ Use `ZoomPanViewport` when content has detail that does not fit its box, such as
 ## Import
 
 ```tsx
+import { Lightbox, type LightboxAction, type LightboxItem, type LightboxProps } from "@k2b/ui/v2";
 import {
-  Lightbox,
-  type LightboxAction,
-  type LightboxItem,
-  type LightboxProps,
   type LightboxRenderers,
   lightboxRenderers,
   PdfThumbnails,
@@ -39,23 +36,60 @@ import {
 
 ## Lightbox
 
-Pass `items`, the shown `index`, `onIndexChange`, and `onClose`; the caller owns the index, so it can follow a selection behind the Lightbox, and removes the component on close. The Lightbox fades in without moving. On close, focus returns to the opener and `onClose` runs at once, so the owner can open the next file right away; the Lightbox leaves without a fade. Each `LightboxItem` has a `name` (it never wraps; the pill gives way with an ellipsis) and gives what the file has:
+Import the viewer and its props, item, and action types from `@k2b/ui/v2`. When migrating from the package root, add the v2 stylesheet and choose `renderers` explicitly.
 
-- `src`: an address on this site the browser reads directly, for an image, a video, an audio file, or a PDF; a function resolves it when the file is shown, such as a short-lived signed address, and **Try again** asks it for a fresh one;
-- `load`: text, Markdown, code, or a PDF's bytes, drawn by the `FileView` renderers;
-- `preview`: a preview PDF, such as one converted from an Office file; a rejection shows **Preview not possible** with Open and Download;
-- `file`: path, media type, and size, which choose the renderer as in `FileView`; it defaults to the name.
-- `content`: anything else shown large that the page already holds, such as a chart, table, or row of key figures; it stands on one surface in the middle of the stage, a dashboard frame inside it drops its own edge, and nothing loads again. Render the Lightbox inside the view that opens it, so the content keeps that view's context. Keys typed into a field inside the content stay in the field: only Escape closes from there, so a search never steps to the next item.
+For pictures, PDFs, video, audio, spreadsheets, or an existing view, pass `renderers={null}`. Include the icons and the v2 styles in the page stylesheet.
 
-Each loader receives an `AbortSignal` that aborts when the person moves to another file, closes the Lightbox, or tries again; pass it to `fetch` so nothing keeps loading. A video plays in `VideoPlayer`, which asks a `src` function for a fresh address when a signed one runs out and goes on at the same time. On a video or audio file, ← and → seek five seconds and Space plays and pauses, wherever the focus is and in every engine; the edge buttons and the film strip step to the next file.
+```css
+@import "@k2b/ui/icons/tabler.css";
+@import "@k2b/ui/v2.css";
+```
 
-Anything else shows its icon, **There is no preview for this file**, and Download. The Lightbox loads the file itself: a placeholder appears after a short wait, a failure offers **Try again**, and nothing around the file moves.
+For text, Markdown, or code, pass `renderers={lightboxRenderers}` from `@k2b/ui`. Place the viewer inside `.k2b-ui`. In this case use the full stylesheet, which already includes the icons, alongside the v2 styles. Without the text renderer these files show their details and any download action.
 
-The head holds the name pill on the left, with `meta` such as "PDF · 412 KB", and the action pill on the right: the blue **Open** pill when `open` names where the file opens, the caller's own control from `actions={(item) => …}` such as **Select** in a file chooser, the item's `actions` (a short `label`, a Tabler `icon`, and `onClick`; Cloud apps use one for **Save to Files**), Download from `downloadUrl` (or `onDownload` for a file the app hands out itself, such as through a short-lived lease), and Close. Markdown lifts its first heading into the name pill. The action pill and the zoom pill are pills of small controls (`k2b-pill`, see [Layers and shadows](/en/ui/surfaces/elevation#floating-pills)), and the name pill has their 38 px height.
+```css
+@import "@k2b/ui/global.css";
+@import "@k2b/ui/v2.css";
+```
 
-Large round buttons at the screen edges step between files on the middle of the document; the first and last file hide theirs. ← and →, a [`ThumbnailStrip`](#thumbnail-strip) from two files on, and a swipe on a phone step too; there is no "2 / 8" counter. The only pill at the bottom holds zoom (−, +, 0 fits) and the page or sheet of a PDF or document; it keeps its place for other files. Escape, Close, a press beside the file, or a pull down from the top on a phone close it, and focus returns to the opener. A veil keeps the page visible: light in the light theme, dark in the dark theme.
+**In a pane**, give the parent a height and set `embedded`. **Full screen** and **Restore size** keep the document mounted. Omit `onClose`. The viewer tracks the file index itself unless you supply `index` and `onIndexChange`.
 
-The file has the whole screen, on a phone too; every pill floats above it and takes no room. A PDF or document starts as wide as the screen, never wider than its natural size, below the head; the zoom pill counts from this width as 100 %. It scrolls under the pills and its last page ends above them. A picture starts whole on the full screen. Zoomed in, a document scrolls and a picture pans across the whole screen; a document keeps what shows at the left edge of the view, where its text starts. Over a document the pills are solid; over a picture or video they are glass. Video, text and notices sit between the pills, so a player's own controls stay free.
+```tsx
+import { Lightbox, type LightboxProps } from "@k2b/ui/v2";
+
+export function ReportPreview() {
+  const preview = {
+    embedded: true,
+    items: [{ name: "Report.pdf", src: "/api/reports/42/pdf" }],
+    initialFit: "page",
+    initialPages: "closed",
+    renderers: null,
+  } satisfies LightboxProps;
+
+  return (
+    <div style={{ height: "70dvh" }}>
+      <Lightbox {...preview} />
+    </div>
+  );
+}
+```
+
+**For an overlay**, mount the viewer when someone opens a file. Pass a zero-based `index`, update it in `onIndexChange`, and remove the viewer in `onClose`. The [attachment example](#example) keeps the last selection when the viewer closes.
+
+Keep each `LightboxItem` object stable while switching files so the viewer can restore the reading position, zoom, and rotation. Give each item a `name`. If the name alone does not identify the format, supply `file` with its path, media type, and size.
+
+| Source | What to provide |
+| --- | --- |
+| `src` | A URL for a picture, video, audio file, PDF, CSV, TSV, or XLSX file. A function can request a fresh URL on each attempt. |
+| `load` | An async function returning `FileViewContent`. Use `utf8` for text or `base64` to preserve the original bytes of a PDF or spreadsheet. |
+| `preview` | An async function returning a PDF `Blob`, for example after converting an office document. |
+| `content` | A function returning a view the page already has. Mount the viewer inside the same context as the original view. |
+
+Forward the loader's `AbortSignal` to `fetch`. Switching files, closing, and retrying cancel the previous request. A failed load offers **Try again**. If conversion fails, the viewer shows **Preview not possible**. Supply `open`, `downloadUrl`, or `onDownload` so people can still access the original.
+
+Use the item's `actions` for commands such as **Save to Files**. Each action needs a label, a Tabler icon class such as `ti ti-download`, and an `onClick` handler. On narrow screens the commands move into a menu. The viewer's `actions` callback returns an extra control such as **Select** in a file chooser.
+
+With several files the strip wraps from the last file to the first. Its counter opens the complete file list. The PDF thumbnails navigate pages within the current file. See the [Lightbox reference](/en/ui/v2/content#lightbox) for PDF sizing, scan limits, spreadsheet settings, and all props.
 
 ## Thumbnail strip
 
@@ -78,7 +112,7 @@ The host decides where the strip sits, also on a phone, and its surface: over a 
 
 ## PDF thumbnails
 
-`PdfThumbnails` shows small pictures of a PDF's pages, drawn by pdf.js in the browser from its bytes. `size="sm"` (default) is a strip of 36 px pages beside a name, such as a file in a merge order; `size="md"` is a grid of pages with their numbers, such as pages to pick. `limit` shows at most that many pages and a quiet "+n" for the rest. With `selected` (zero-based indexes) and `onToggle`, every page is a toggle button that keeps the 2 px edge of every choice and shows a check once chosen. `onPages` reports the page count once the document opened; `onError` reports a document that cannot be opened, and the tiles say so in place.
+`PdfThumbnails` shows small pictures of a PDF's pages, drawn by pdf.js in the browser from its bytes. `size="sm"` (default) is a strip of 36 px pages beside a name, such as a file in a merge order. Use `size="md"` for a grid of numbered pages to choose from. `limit` shows at most that many pages and a quiet "+n" for the rest. With `selected` (zero-based indexes) and `onToggle`, every page is a toggle button that keeps the 2 px edge of every choice and shows a check once chosen. `onPages` reports the page count once the document opens. If the document cannot open or a page cannot be drawn, `onError` reports the failure and a message replaces the tiles.
 
 Pass `data={null}` while the host still loads the bytes: placeholders hold the place. Every tile keeps its page's proportions as soon as the document opens, and pages draw one after another only when they come near the view, so nothing moves and a long document stays light. pdf.js loads with the first document.
 
@@ -125,9 +159,11 @@ Pass `fit="page"` where the viewer is a preview beside other content, such as a 
 
 Pass `open` to add "Open in new tab" at the end of the pill, for printing, forms, or the browser's own viewer. `open` alone opens a temporary copy of the shown document; it has no file name and does not survive a reload. Pass a stable same-origin address instead, one that returns the PDF with `Content-Disposition: inline`, and the tab opens that address, reloads it, and shows its file name. When the browser blocks the tab, a short alert says so and the document stays. A host that already offers open and download actions, such as a dialog header, leaves `open` out.
 
-When pdf.js cannot draw a document (broken, encrypted, without pages, or past the limits of 100 MiB and 2,000 pages), the area says "This PDF cannot be shown here" and offers the open action when `open` is set, and for an on-demand request also the action that renders again; `onError` reports it. There is no second viewer in a frame.
+The viewer accepts up to 100 MiB, 2,000 pages, and 36 million pixels per source image. An A4 scan at 600 dpi fits. Each page uses a canvas of at most 16 million pixels and at most 4,096 pixels across, even at high zoom.
 
-pdf.js loads only when a document shows. The @k2b/ui build ships it with its worker as two files that a host's bundler copies next to its chunks; neither enters a page's bundle, also not a classic script. pdf.js runs no code from the document and fetches nothing beyond the given bytes.
+If the document exceeds a limit or pdf.js cannot draw it, the viewer shows "This PDF cannot be shown here" and calls `onError`. This also applies when a later page contains an image the viewer cannot decode. Pass `open` to offer the original PDF in a new tab. An on-demand request also offers another attempt.
+
+The host's bundler copies the pdf.js engine, its worker, and two image decoder modules next to the app's chunks. The engine and worker load with the first document. The viewer loads the relevant decoder on demand for JPEG 2000, JBIG2, and CCITT fax images. It runs no scripts from the PDF and needs no external service.
 
 ```tsx
 <PdfViewer data={blob} title="Rental agreement" />
@@ -166,27 +202,15 @@ Without a height, the viewport takes the height of its content. Give it a height
 
 ## API reference
 
+Use the exported [`LightboxProps`](/en/ui/v2/content#lightbox) to check which controls a pane or overlay takes. Both require `items` and `renderers`.
+
 ```ts
-type LightboxItem = {
-  name: string; meta?: string; file?: FileViewFile; src?: string | ((signal: AbortSignal) => Promise<string>);
-  load?: (signal: AbortSignal) => Promise<FileViewContent>; preview?: (signal: AbortSignal) => Promise<Blob>; thumbnail?: string;
-  downloadUrl?: string; onDownload?: () => void; open?: { label?: string; onOpen: () => void };
-  actions?: readonly LightboxAction[];
-};
-
-type LightboxProps = {
-  items: readonly LightboxItem[]; index: number; onIndexChange: (index: number) => void;
-  onClose: () => void; actions?: (item: LightboxItem) => JSX.Element;
-};
-
 type ThumbnailStripItem = { id: string; name: string; thumbnail?: string | (() => JSX.Element); dirty?: boolean };
 
 type ThumbnailStripProps = {
   items: readonly ThumbnailStripItem[]; currentItem?: string; onSelectItem: (id: string) => void;
   onAddItems?: () => void; label: string; class?: string;
 };
-
-type LightboxAction = { label: string; icon: string; onClick: () => void };
 
 type PdfViewerRequest = () => Promise<Response | Blob>;
 
@@ -226,11 +250,13 @@ type ZoomPanViewportProps = {
 };
 ```
 
-`Lightbox` requires `items`, `index`, `onIndexChange`, and `onClose`. Omitted labels use localized defaults; without `autoLoad`, `request` runs only after the load action.
+Omitted labels use localized defaults; without `autoLoad`, `request` runs only after the load action.
 
 ## Accessibility
 
-The Lightbox is a native modal dialog named after the shown file. Its edge buttons, film strip, zoom controls, and actions are labeled controls; ← and → step (on video and audio they seek), `+`, `-`, and `0` zoom, Space closes it (on video and audio it plays and pauses). Focus starts on the file, so the keys work at once, and returns to the opener on close. Loading is a polite status and a failure an alert with **Try again**. A dialog that an action opens above the Lightbox keeps its own keys: Escape closes that dialog, and arrow keys stay in its fields.
+The full-screen dialog takes its accessible name from the file. Focus moves to the preview and returns to the opener on close. Escape closes an overlay or restores an expanded pane. In a PDF it first closes the search field or, on a narrow screen, the page list. An embedded viewer handles keys only while the focus is inside it.
+
+With focus on the preview, use the left and right arrow keys to switch files. Use `+` and `-` to zoom and `0` to return to actual size. For audio and video, the arrows seek and Space pauses or resumes the recording. Use the file strip to switch files during playback. Text fields keep their editing keys.
 
 `PdfViewer` names its page area with `title`. The pill's icons carry their names as tooltips and accessible names; the state actions are native buttons named by their visible labels. Keep `loadLabel` specific when several documents appear on one page. The loading state is a polite status and the error state an alert; when a document turns out not to be drawable, the viewer announces that politely. While a new document loads behind the shown pages, the viewer carries `aria-busy="true"`; the top line is decorative. While a placeholder shows, the viewer itself holds keyboard focus that would otherwise drop; once the first page is drawn, focus moves on to the pages.
 
@@ -240,7 +266,9 @@ The Lightbox is a native modal dialog named after the shown file. Its edge butto
 
 ## Runtime
 
-`Lightbox` and `PdfViewer` require browser code. `Lightbox` calls `showModal()` after mount. `PdfViewer` renders its loading or empty state on the server and loads in the browser; a late response after unmount shows nothing. Only "Open in new tab" with `open` alone creates a temporary object URL, which it revokes after a minute.
+`Lightbox` loads its frame in the browser after mounting. An embedded preview starts in the page. Only the full-screen view opens a modal dialog.
+
+`PdfViewer` renders its loading or empty state on the server and loads in the browser; a late response after unmount shows nothing. Only "Open in new tab" with `open` alone creates a temporary object URL, which it revokes after a minute.
 
 The server may render their initial markup, but modal behavior, network requests, Blob URLs, and navigation controls run in the browser.
 
@@ -250,19 +278,46 @@ The server may render their initial markup, but modal behavior, network requests
 
 ## Example
 
+This attachment viewer opens a picture or a Markdown file. Include both stylesheets from the [text preview setup](#lightbox). The component keeps its items and current file index when the overlay closes.
+
 ```tsx
-const [shown, setShown] = createSignal<number | null>(null);
+import { createSignal, Show } from "solid-js";
+import { Button, lightboxRenderers } from "@k2b/ui";
+import { Lightbox, type LightboxItem } from "@k2b/ui/v2";
 
-const items: LightboxItem[] = [
-  { name: "Cover.png", meta: "PNG · 1.2 MB", src: "/api/files/cover/preview", downloadUrl: "/api/files/cover/download" },
-  // A short-lived address, resolved when the file is shown and again on Try again.
-  { name: "Report.pdf", meta: "PDF · 412 KB", src: () => leaseFor("report.pdf"), onDownload: () => saveReport() },
-];
+export function Attachments() {
+  const [open, setOpen] = createSignal(false);
+  const [index, setIndex] = createSignal(0);
+  const items: LightboxItem[] = [
+    { name: "Cover.png", src: "/api/files/cover/preview", downloadUrl: "/api/files/cover/download" },
+    {
+      name: "Notes.md",
+      async load(signal) {
+        const response = await fetch("/api/files/notes", { signal });
+        if (!response.ok) throw new Error("Could not load notes");
+        return { encoding: "utf8", content: await response.text(), mediaType: "text/markdown" };
+      },
+    },
+  ];
 
-<Show when={shown() !== null}>
-  <Lightbox items={items} index={shown()!} onIndexChange={setShown} onClose={() => setShown(null)} />
-</Show>
+  return (
+    <div class="k2b-ui">
+      <Button onClick={() => setOpen(true)}>Preview attachments</Button>
+      <Show when={open()}>
+        <Lightbox
+          items={items}
+          index={index()}
+          onIndexChange={setIndex}
+          onClose={() => setOpen(false)}
+          renderers={lightboxRenderers}
+        />
+      </Show>
+    </div>
+  );
+}
+```
 
+```tsx
 <PdfViewer
   title="Generated report"
   request={() => fetch("/api/reports/42/pdf")}

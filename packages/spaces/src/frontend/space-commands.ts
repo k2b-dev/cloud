@@ -1,6 +1,7 @@
 import { consumeCommandLink, registerCommandHandler } from "@k2b/cloud/browser/commands";
 import { invokeCapabilityWithDataSchema, listCapabilityCatalog } from "@k2b/cloud/capabilities";
 import { type CloudResourceRef, resolveCapabilityResourceReader } from "@k2b/cloud/contracts";
+import { swapPage } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { createSignal, onCleanup, onMount } from "solid-js";
@@ -106,7 +107,7 @@ export const createSpaceCommands = (options: { current?: () => SpaceDetail | und
                 });
                 if (!active) return;
                 if (!choice) {
-                  if (commandOptions.returnTo) window.location.assign(commandOptions.returnTo);
+                  if (commandOptions.returnTo) void swapPage(commandOptions.returnTo);
                   return;
                 }
                 spaceId = choice;
@@ -144,7 +145,7 @@ export const createSpaceCommands = (options: { current?: () => SpaceDetail | und
           const { openEventInvitation } = await import("./[id]/_components/detail/EventInvitations.port");
           if (!active) return;
           await openEventInvitation(event.data.data.spaceId, input.itemId, event.data.data.title, input.method, locale(), abort.signal);
-          if (active && commandOptions.returnTo) window.location.assign(commandOptions.returnTo);
+          if (active && commandOptions.returnTo) void swapPage(commandOptions.returnTo);
         } finally {
           pending = false;
         }

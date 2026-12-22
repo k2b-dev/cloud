@@ -5,6 +5,7 @@ import type { SQL } from "bun";
 import { z } from "zod";
 import type { CoreNotificationSender } from "../notifications";
 import { type CodeContext, CodeDataError, codePerson } from "./access";
+import type { UnusedDatabaseSchema } from "./admin-list-contracts";
 import { CodeIdSchema } from "./contracts";
 import { lockNamespaceChange, readCodeDatabaseConfig } from "./database";
 import {
@@ -198,16 +199,7 @@ export const codeDatabaseDeletionOutbox = createPgOutbox<DeletionRow>({
   publish: processDatabaseDeletion,
 });
 
-export type UnusedCodeDatabase = {
-  codeId: string;
-  title: string;
-  owner: string;
-  bytes: number | null;
-  since: string;
-  deleteAt: string | null;
-  lastAccess: string | null;
-  namespace: string;
-};
+export type UnusedCodeDatabase = z.infer<typeof UnusedDatabaseSchema>;
 export async function listUnusedCodeDatabases(context: CodeContext, cursor?: string) {
   requireCodePolicyAdmin(context);
   const after = cursor ? CodeIdSchema.parse(cursor) : null;

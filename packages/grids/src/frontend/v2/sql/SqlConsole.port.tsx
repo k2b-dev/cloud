@@ -1,5 +1,24 @@
+import { navigate } from "@k2b/ssr/nav";
 import { downloadFileFromContent } from "@k2b/stdlib/browser";
-import { Button, Dialog, Field, Icon, Input, Mark, Menu, type MenuEntry, SplitButton, Tabs, useLocale, useToast } from "@k2b/ui/v2";
+import {
+  type ActivityEntry,
+  Button,
+  Dialog,
+  Digest,
+  Field,
+  Icon,
+  Input,
+  Mark,
+  Menu,
+  type MenuEntry,
+  Seam,
+  SplitButton,
+  Tabs,
+  Text,
+  useLocale,
+  useToast,
+  VirtualTableBody,
+} from "@k2b/ui/v2";
 import { batch, createMemo, createSignal, For, type JSX, Match, onCleanup, Show, Switch } from "solid-js";
 import { v2Messages } from "../messages";
 import type { FieldType } from "../model";
@@ -8,7 +27,6 @@ import { SqlCallError, sqlApi } from "./api";
 import { sqlMessages } from "./messages";
 import {
   csvOf,
-  ROWS_SHOWN,
   type SavedSql,
   type SqlConsoleData,
   type SqlFieldInfo,
@@ -22,6 +40,8 @@ import SqlEditor, { type SqlEditorHandle } from "./SqlEditor.port";
 export type Side = "tables" | "saved" | "history";
 
 export type SqlWorkspaceProps = {
+  sidebar: number;
+  onSidebarChange: (width: number) => void;
   data: SqlConsoleData;
   /** The side the phone shows as a sheet, opened from the bar's "…"; the screen owns it. */
   phoneSide: Side | null;
@@ -111,7 +131,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
   // the address names the open saved query, so a reload opens it again
   const remember = (id: string | null) => {
     setOpenId(id);
-    history.replaceState(history.state, "", v2Paths.sql(props.data.baseId, id ?? undefined));
+    navigate(v2Paths.sql(props.data.baseId, id ?? undefined), { scroll: "manual", replace: true });
   };
 
   const typeOf = (field: SqlFieldInfo): string => {
@@ -495,16 +515,13 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
             </Show>
             {/* a keyboard reaches the table to scroll it sideways and down */}
             <div class="sq-tbl" tabIndex={0} role="region" aria-label={t().resultTable}>
-              <table>
+              <table aria-rowcount={state().rows.length + 1}>
                 <thead>
                   <tr>
                     <th class="idx sq-wide">#</th>
                     <For each={state().columns}>
                       {(column) => (
-                        <th
-                          title={column.name.length > 40 ? column.name : undefined}
-                          classList={{ num: column.type === "INTEGER" || column.type === "REAL" }}
-                        >
+                        <th title={column.name} classList={{ num: column.type === "INTEGER" || column.type === "REAL" }}>
                           {column.name}{" "}
                           <Show when={column.type}>
                             <span class="ty sq-wide">{column.type}</span>
@@ -514,38 +531,33 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
                     </For>
                   </tr>
                 </thead>
-                <tbody>
-                  <For each={state().rows.slice(0, ROWS_SHOWN)}>
-                    {(row, index) => (
-                      <tr>
-                        <td class="idx sq-wide">{index() + 1}</td>
-                        <For each={row}>
-                          {(value) => (
-                            <td
-                              title={typeof value === "string" && value.length > 60 ? value : undefined}
-                              classList={{
-                                num: typeof value === "number",
-                                mono: typeof value === "string" && monoText(value),
-                              }}
-                            >
-                              <Show when={value !== null} fallback={<span class="nul">NULL</span>}>
-                                {typeof value === "string" || typeof value === "number" ? String(value) : JSON.stringify(value)}
-                              </Show>
-                            </td>
-                          )}
-                        </For>
-                      </tr>
-                    )}
-                  </For>
-                  <Show when={state().rows.length > ROWS_SHOWN}>
-                    <tr class="more">
-                      <td class="idx sq-wide" />
-                      <td colSpan={state().columns.length}>
-                        {t().moreRows({ count: state().rows.length - ROWS_SHOWN, cut: !!state().truncated })}
-                      </td>
+                {/* SQL can return identical rows. Their ordinals are permanent within this immutable run. */}
+                <VirtualTableBody
+                  items={state().rows.map((values, ordinal) => ({ key: `${runId}:${ordinal}`, values }))}
+                  rowKey={(row) => row.key}
+                  columns={state().columns.length + 1}
+                  estimate={() => 34}
+                  row={(row, index) => (
+                    <tr>
+                      <td class="idx sq-wide">{index() + 1}</td>
+                      <For each={row().values}>
+                        {(value) => (
+                          <td
+                            title={typeof value === "string" ? value : undefined}
+                            classList={{
+                              num: typeof value === "number",
+                              mono: typeof value === "string" && monoText(value),
+                            }}
+                          >
+                            <Show when={value !== null} fallback={<span class="nul">NULL</span>}>
+                              {typeof value === "string" || typeof value === "number" ? String(value) : JSON.stringify(value)}
+                            </Show>
+                          </td>
+                        )}
+                      </For>
                     </tr>
-                  </Show>
-                </tbody>
+                  )}
+                />
               </table>
             </div>
           </>
@@ -719,19 +731,26 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
   const historyPane = () => (
     <div class="sq-hist">
       <Show when={runs().length > 0} fallback={<p class="sq-none">{t().historyEmpty}</p>}>
-        <For each={runs()}>
-          {(item) => (
-            <button type="button" class="h" classList={{ on: item.sql === text() }} onClick={() => load(item.sql, null)}>
-              <span class="q">{firstLine(item.sql)}</span>
-              <span class="w at">{whenText(item.at, props.data.now, props.data.timeZone, locale(), yesterday())}</span>
-              <span class="w" classList={{ bad: item.summary.outcome === "error" }}>
-                {item.summary.outcome === "rows"
+        <Digest
+          timeline
+          label={t().historyTitle}
+          activity={runs().map(
+            (item): ActivityEntry => ({
+              id: item.id,
+              text: <Text mono>{firstLine(item.sql).slice(0, 120)}</Text>,
+              at: item.at,
+              time: whenText(item.at, props.data.now, props.data.timeZone, locale(), yesterday()),
+              icon: item.summary.outcome === "error" ? "alert-circle" : "check",
+              tone: item.summary.outcome === "error" ? "bad" : undefined,
+              description:
+                item.summary.outcome === "rows"
                   ? t().runRows({ rows: item.summary.rows, ms: item.summary.ms, cut: item.summary.truncated })
-                  : t().runError({ line: item.summary.line })}
-              </span>
-            </button>
+                  : t().runError({ line: item.summary.line }),
+              selected: item.sql === text(),
+              onOpen: () => load(item.sql, null),
+            }),
           )}
-        </For>
+        />
         <Show when={runsNext() !== null}>
           <div class="sq-more">
             <Button variant="ghost" icon="chevron-down" onClick={() => void more("runs")}>
@@ -754,7 +773,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
   const sideTitle = (which: Side) => (which === "tables" ? t().tables : which === "saved" ? t().saved : t().history);
 
   return (
-    <div class="sq" data-port="">
+    <>
       <div class="sq-main">
         <div class="sq-bar">
           {qname()}
@@ -782,6 +801,15 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
         />
         <div class="sq-res">{result()}</div>
       </div>
+      <Seam
+        label={t().sideTabs}
+        after
+        min={260}
+        reset={280}
+        value={props.sidebar}
+        onChange={props.onSidebarChange}
+        max={(row) => Math.max(260, row.clientWidth - 401)}
+      />
       <aside class="sq-side" aria-label={t().sideTabs}>
         <div class="sq-seg">
           <Tabs
@@ -835,6 +863,6 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
           </Field>
         </form>
       </Dialog>
-    </div>
+    </>
   );
 }

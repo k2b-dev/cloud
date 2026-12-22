@@ -35,6 +35,20 @@ const empty = document.createElement("div");
 empty.id = "empty";
 document.body.append(empty);
 render(() => createComponent(MarkdownEditor, { "aria-label": "empty", variant: "embedded", noToolbar: true, showStats: false, font: "sans", placeholder: "Nachricht schreiben", value: "" }), empty);
+const compact = document.createElement("div");
+compact.id = "compact";
+compact.style.cssText = "width:240px";
+document.body.append(compact);
+render(() => createComponent(MarkdownEditor, { "aria-label": "compact", value: "**Wort**", onSave() {}, onClose() {} }), compact);
+const note = document.createElement("div");
+note.id = "note";
+note.style.cssText = "width:240px;--k2b-markdown-height:128px";
+document.body.append(note);
+render(() => createComponent(MarkdownEditor, { label: "Note", variant: "subtle", value: "**Lamp**", font: "sans" }), note);
+const locked = document.createElement("div");
+locked.id = "locked";
+document.body.append(locked);
+render(() => createComponent(MarkdownEditor, { label: "Locked", variant: "subtle", value: "A *fixed* value", disabled: true }), locked);
 `;
 const build = await Bun.build({ entrypoints: [entry], files: { [entry]: fixture }, target: "browser", format: "iife" });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the editor font fixture for the browser.");
@@ -93,6 +107,74 @@ const caretAtPreview = (page: Page, editor: string, indices: number[]) =>
     },
     { editor, indices },
   );
+
+test("the subtle editor respects its parent's height, keyboard focus inside the bar, disabled state and the unsaved value", async () => {
+  const page = await load();
+  try {
+    const textarea = page.getByRole("textbox", { name: "Note", exact: true });
+    const bar = page.locator("#note").getByRole("toolbar");
+    const editor = page.locator("#note .k2b-markdown-editor");
+    await page.locator("#note strong").waitFor();
+    expect(await editor.evaluate((field) => field.clientHeight)).toBeLessThan(60);
+    await textarea.focus();
+    await bar.waitFor();
+    expect(await editor.evaluate((field) => field.getBoundingClientRect().height)).toBe(128);
+    await textarea.fill("First line\nSecond line");
+    await textarea.press("Shift+Tab");
+    await bar.locator("button:focus").waitFor();
+    await page.keyboard.press("End");
+    expect(
+      await bar
+        .getByRole("button")
+        .last()
+        .evaluate((control) => control === document.activeElement),
+    ).toBe(true);
+    await page.keyboard.press("Tab");
+    expect(await textarea.evaluate((input) => input === document.activeElement)).toBe(true);
+    await textarea.press("Escape");
+    await bar.waitFor({ state: "hidden" });
+    expect(await textarea.inputValue()).toBe("First line\nSecond line");
+    const locked = page.getByRole("textbox", { name: "Locked" });
+    await page.locator("#locked em").click();
+    expect(await locked.isDisabled()).toBe(true);
+    expect(await page.locator("#locked .ti-pencil, #locked [role=toolbar]").count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+});
+
+test("the narrow standalone field keeps all formats on one line beside Save and Close", async () => {
+  const page = await load();
+  try {
+    const toolbar = page.locator("#compact [role=toolbar]");
+    await toolbar.scrollIntoViewIfNeeded();
+    const tools = toolbar.locator(".k2b-markdown-editor__tools");
+    const buttons = tools.getByRole("button");
+    await settled(page);
+    const shape = await toolbar.evaluate((bar) => {
+      const box = bar.getBoundingClientRect();
+      const buttons = [...bar.querySelectorAll("button")].map((button) => button.getBoundingClientRect());
+      return {
+        height: box.height,
+        inset: buttons[0]!.left - box.left,
+        rows: new Set(buttons.map((button) => button.top)).size,
+        visibleActions: buttons.slice(-2).every((button) => button.left >= box.left && button.right <= box.right),
+        buttons: buttons.length,
+      };
+    });
+    expect(shape).toEqual({ height: 26, inset: 3, rows: 1, visibleActions: true, buttons: 12 });
+    await buttons.first().focus();
+    await page.keyboard.press("End");
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("ArrowLeft");
+    expect(await buttons.last().evaluate((button) => document.activeElement === button)).toBe(true);
+    expect(await tools.evaluate((row) => row.scrollLeft)).toBeGreaterThan(0);
+    await page.keyboard.press("Home");
+    expect(await tools.evaluate((row) => row.scrollLeft)).toBe(0);
+  } finally {
+    await page.close();
+  }
+});
 
 describe("MarkdownEditor font", () => {
   test("the v2 placeholder starts at the same inset as the caret", async () => {

@@ -1,3 +1,5 @@
+export const MAX_BULK_CONTACTS = 500;
+
 type NameLike = {
   label?: string | null;
   firstName?: string | null;

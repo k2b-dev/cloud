@@ -1,7 +1,8 @@
-import { crypto, i18n } from "@k2b/stdlib";
+import { i18n } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Facts, Field, Input, Section } from "@k2b/ui/v2";
-import { createEffect, createSignal } from "solid-js";
+import { Facts, Failed, Field, Input, Section } from "@k2b/ui/v2";
+import { createEffect, createSignal, onCleanup, Show } from "solid-js";
+import { checksums, hashText } from "../../checksums";
 import ToolsScreen, { ToolPane } from "../ToolsScreen";
 import { toolsWorkspaceMessages } from "../tools-messages";
 
@@ -9,13 +10,13 @@ export const hashMessages = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
-      inputLabel: "Input",
+      failed: "Could not calculate the checksums.",
       inputDescription: "The text will be hashed in real-time as you type",
       inputPlaceholder: "Text to hash...",
       notCryptographic: "Not cryptographic",
     },
     de: {
-      inputLabel: "Eingabe",
+      failed: "Die Prüfsummen konnten nicht berechnet werden.",
       inputDescription: "Der Hash wird während der Eingabe aktualisiert",
       inputPlaceholder: "Text zum Hashen...",
       notCryptographic: "Nicht kryptografisch",
@@ -23,21 +24,32 @@ export const hashMessages = i18n.define({
   },
 });
 
-/** Checksums on v2: the text in one field, both sums below as values to copy; FNV-1a says it is not cryptographic. */
 export default function HashGenerator() {
   const locale = useLocale();
   const t = () => hashMessages.resolve([locale()]).t;
   const w = () => toolsWorkspaceMessages.resolve([locale()]).t;
   const [input, setInput] = createSignal("");
-  const [sha256, setSha256] = createSignal("");
-  const fnv1a = () => (input() ? crypto.common.fnv1aHash(input()) : "");
+  const [values, setValues] = createSignal<string[]>([]);
+  const [failed, setFailed] = createSignal(false);
+  const [retry, setRetry] = createSignal(0);
   createEffect(() => {
     const text = input();
-    if (!text) return setSha256("");
-    void crypto.common.hash(text).then((sum) => {
-      // only the sum of the text that is still there
-      if (input() === text) setSha256(sum);
+    retry();
+    setValues([]);
+    setFailed(false);
+    if (!text) return;
+    let active = true;
+    onCleanup(() => {
+      active = false;
     });
+    void Promise.all(checksums.map(({ id }) => hashText(id, text))).then(
+      (next) => {
+        if (active) setValues(next);
+      },
+      () => {
+        if (active) setFailed(true);
+      },
+    );
   });
   return (
     <ToolsScreen tool="hash">
@@ -46,27 +58,25 @@ export default function HashGenerator() {
         scrollKey="tools-hash"
         label={w().result}
         input={
-          <Section icon="cursor-text" title={w().input} measure>
-            <Field label={t().inputLabel} hint={t().inputDescription}>
-              <Input multiline placeholder={t().inputPlaceholder} value={input()} onInput={setInput} />
+          <Section title={w().input} measure>
+            <Field hint={t().inputDescription}>
+              <Input multiline label={w().input} placeholder={t().inputPlaceholder} value={input()} onInput={setInput} />
             </Field>
           </Section>
         }
         result={
-          <Section icon="hash" title={w().result} summary={input() ? undefined : w().nothingYet} measure>
-            {/* before any text, one quiet line where the result will stand */}
-            <Facts
-              items={[
-                { label: "SHA-256", value: input() ? sha256() || "…" : "–", mono: true, copy: (input() && sha256()) || undefined },
-                {
-                  label: "FNV-1a",
-                  value: input() ? fnv1a() : "–",
-                  hint: t().notCryptographic,
+          <Section title={w().result} summary={input() ? undefined : w().nothingYet} measure>
+            <Show when={!failed()} fallback={<Failed text={t().failed} onRetry={() => setRetry((n) => n + 1)} />}>
+              <Facts
+                items={checksums.map(({ id, label }, index) => ({
+                  label,
+                  value: values()[index] ?? (input() ? "…" : "–"),
+                  hint: id === "fnv1a" ? t().notCryptographic : undefined,
                   mono: true,
-                  copy: input() ? fnv1a() : undefined,
-                },
-              ]}
-            />
+                  copy: values()[index],
+                }))}
+              />
+            </Show>
           </Section>
         }
       />

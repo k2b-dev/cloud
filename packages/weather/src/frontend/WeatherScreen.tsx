@@ -1,6 +1,6 @@
 import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
-import { navigateTo } from "@k2b/ssr/nav";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import {
   type Action,
@@ -100,8 +100,7 @@ export default function WeatherScreen(props: WeatherScreenProps) {
         const response = await apiClient.locations[":id"].$delete({ param: { id } }, { init: { signal: abortSignal } });
         if (!response.ok) throw new Error(t().notRemoved);
         toast(t().locationRemoved, { status: "ok" });
-        navigateTo("/app/weather");
-        return new Promise<never>(() => {});
+        await swapPage("/app/weather");
       },
       // Menu actions have no bound Button.
       onError: (_error, _context, call) => toast(t().notRemoved, { status: "bad", retry: () => void call.retry() }),
@@ -224,7 +223,7 @@ export default function WeatherScreen(props: WeatherScreenProps) {
                           <Icon name="cloud-off" />
                           <h2>{t().weatherUnavailable}</h2>
                           <p>{t().weatherUnavailableGermany}</p>
-                          <Button icon="refresh" onClick={() => window.location.reload()}>
+                          <Button icon="refresh" onClick={() => void refreshCurrentPath()}>
                             {t().retry}
                           </Button>
                         </div>
@@ -403,8 +402,7 @@ function AddLocationDialog(props: { open: boolean; onOpenChange: (open: boolean)
       const body = await response.json().catch(() => null);
       if (!body || !("id" in body)) throw new Error(t().addLocationFailed);
       toast(t().locationAdded, { status: "ok" });
-      navigateTo(`/app/weather/${body.id}`);
-      return new Promise<never>(() => {});
+      await swapPage(`/app/weather/${body.id}`);
     },
     onError: (error) => setSearchError(error.message),
   });

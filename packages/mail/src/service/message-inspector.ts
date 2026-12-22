@@ -478,7 +478,7 @@ export const openMessageSource = async ({
       blob.chunkSize <= 0 ||
       !Number.isSafeInteger(blob.chunkCount) ||
       blob.chunkCount < 0 ||
-      (blob.byteLength === 0 ? blob.chunkCount !== 0 : blob.chunkCount === 0)
+      (!blob.object && (blob.byteLength === 0 ? blob.chunkCount !== 0 : blob.chunkCount === 0))
     ) {
       return fail(err.internal("Message source metadata is invalid"));
     }
@@ -488,6 +488,7 @@ export const openMessageSource = async ({
       total: blob.byteLength,
       chunkSize: blob.chunkSize,
       chunkCount: blob.chunkCount,
+      object: blob.object,
       contentHash: blob.contentHash,
       contentType: "message/rfc822",
       filename: `${loaded.data.subject.trim() || "message"}.eml`,

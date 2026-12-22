@@ -1,6 +1,8 @@
-import { type JSX, Show } from "solid-js";
+import { createMemo, type JSX, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { Button } from "../actions/Button";
+import { type InlineStateAction, StateAction } from "../internal/state-action";
+import { StateSentence } from "../internal/state-sentence";
 import { useUiMessages } from "../intl/messages";
 import { Paper } from "./Paper";
 
@@ -12,19 +14,29 @@ export type PlaceholderVariant = "compact" | "inline" | "panel";
 
 export type PlaceholderProps = {
   title?: JSX.Element;
-  description?: JSX.Element;
+  /** Use a heading when the state names its pane or section. */
+  titleLevel?: 2 | 3 | 4;
+  /** A shared Illustration in the free space of a page, pane or section. Replaces the icon. */
+  illustration?: JSX.Element;
   icon?: string;
   action?: JSX.Element;
-  onRetry?: () => void;
   align?: PlaceholderAlign;
   surface?: PlaceholderSurface;
   state?: PlaceholderState;
   variant?: PlaceholderVariant;
   class?: string;
-};
+} & (
+  | { description?: JSX.Element; inlineAction?: never; onRetry?: () => void }
+  /** One underlined action at the last `{action}` in the description or after the sentence. */
+  | { description: string; inlineAction: InlineStateAction | undefined; onRetry?: never }
+);
 
 export default function Placeholder(props: PlaceholderProps): JSX.Element {
   const messages = useUiMessages();
+  const inline = createMemo(() => {
+    const action = props.inlineAction;
+    return action && { action, text: props.description };
+  });
   const align = () => props.align ?? "center";
   const state = () => props.state ?? "empty";
   const variant = () => props.variant ?? "compact";
@@ -52,25 +64,40 @@ export default function Placeholder(props: PlaceholderProps): JSX.Element {
       aria-live={state() === "loading" ? "polite" : undefined}
       aria-busy={state() === "loading" ? "true" : undefined}
     >
-      <Show when={icon()}>
-        {(iconClass) => (
-          // Quiet states share the chip; loading and error keep the same icon box without it.
-          <span
-            class={
-              ["empty", "no-results", "no-access"].includes(state()) && variant() !== "inline"
-                ? "k2b-placeholder__icon k2b-icon-tile"
-                : "k2b-placeholder__icon"
-            }
-          >
-            <i class={iconClass()} aria-hidden="true" />
-          </span>
+      {props.illustration ?? (
+        <Show when={icon()}>
+          {(iconClass) => (
+            // Quiet states share the chip; loading and error keep the same icon box without it.
+            <span
+              class={
+                ["empty", "no-results", "no-access"].includes(state()) && variant() !== "inline"
+                  ? "k2b-placeholder__icon k2b-icon-tile"
+                  : "k2b-placeholder__icon"
+              }
+            >
+              <i class={iconClass()} aria-hidden="true" />
+            </span>
+          )}
+        </Show>
+      )}
+      <Show when={props.title}>
+        {(title) => (
+          <Dynamic component={props.titleLevel ? `h${props.titleLevel}` : "p"} class="k2b-placeholder__title">
+            {title()}
+          </Dynamic>
         )}
       </Show>
-      <Show when={props.title}>
-        <p class="k2b-placeholder__title">{props.title}</p>
-      </Show>
-      <Show when={props.description}>
-        <div class="k2b-placeholder__description">{props.description}</div>
+      <Show
+        when={inline()}
+        fallback={<Show when={props.description}>{(text) => <div class="k2b-placeholder__description">{text()}</div>}</Show>}
+      >
+        {(sentence) => (
+          <div class="k2b-placeholder__description">
+            <StateSentence text={sentence().text}>
+              <StateAction action={sentence().action} />
+            </StateSentence>
+          </div>
+        )}
       </Show>
       <Show when={props.action || (state() === "error" && props.onRetry)}>
         <div class="k2b-placeholder__action">

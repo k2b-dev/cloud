@@ -1,5 +1,6 @@
 import { formatDateTime } from "@k2b/cloud/shared";
 import { createSettingsDraft, oneStepFailure } from "@k2b/cloud/ssr/settings-draft";
+import { swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import { Band, Bar, Button, Check, Choice, Field, Input, Notice, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
@@ -80,7 +81,7 @@ export default function WebhookForm(props: { webhook: HealthWebhook | null; apps
         );
       const saved = await readHealthWebhookResponse(response, g().unexpectedWebhookResponse);
       // A created alert opens as itself, so its address names it.
-      if (!props.webhook) location.assign(webhookHref(saved.id));
+      if (!props.webhook) void swapPage(webhookHref(saved.id));
       return toInput(saved);
     },
   });

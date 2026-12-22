@@ -93,6 +93,7 @@ const portableDemoFiles = [
   "../src/ui/chart-explorer-data.ts",
   "../src/ui/chart-group-data.ts",
   "../src/ui/DemoCard.tsx",
+  "../src/ui/showcase/Preview.tsx",
 ];
 const portableDemoSources = await Promise.all(
   portableDemoFiles.map(async (path) => ({

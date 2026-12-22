@@ -27,7 +27,6 @@ const { default: DetailPanel } = await import("../layout/DetailPanel");
 const { Section } = await import("../surfaces/Section");
 const { default: Select } = await import("../inputs/Select");
 const { SettingsGroup } = await import("../layout/Settings");
-const { default: SettingsModal } = await import("../layout/SettingsModal");
 const { Chat } = await import("../chat");
 
 const css = readFileSync(resolve(import.meta.dir, "../../dist/styles.css"), "utf8");
@@ -386,38 +385,6 @@ describe("@k2b/ui touch hit areas on a phone", () => {
     try {
       expect(await takenPixels(page, inRow(row))).toEqual({});
       expect(await takenPixels(page, inRow(island(html(() => icon("Back"))) + wrapped))).toEqual({});
-    } finally {
-      await page.close();
-    }
-  });
-
-  test("give the SettingsModal close a 44 px hit area that keeps the category row's edges", async () => {
-    const modal = (titles: string[]) =>
-      `<div style="height:30rem">${html(() =>
-        createComponent(SettingsModal, {
-          title: "Base settings",
-          onClose: () => {},
-          get children() {
-            return titles.map((title) => createComponent(SettingsModal.Tab, { id: title.toLowerCase(), title, children: title }));
-          },
-        }),
-      )}</div>`;
-    const page = await browser.newPage(phone);
-    try {
-      // The close comes first in the DOM, but a category row that scrolls under its hit area keeps every visible tab pixel.
-      expect(await takenPixels(page, modal(["General", "Fields", "Access", "Automations", "Danger"]))).toEqual({});
-
-      await show(page, `<main style="width:22rem;padding:2rem">${modal(["General"])}</main>`);
-      const reach = await page.evaluate(() => {
-        const close = document.querySelector<HTMLElement>(".k2b-settings__close")!;
-        const box = close.getBoundingClientRect();
-        const reaches = (x: number, y: number) => document.elementFromPoint(x, y)?.closest("button") === close;
-        const midX = box.left + box.width / 2;
-        const midY = box.top + box.height / 2;
-        // 21 px from the centre in every direction: at least 42 px, which only the 2.75rem hit area reaches.
-        return [reaches(midX - 21, midY), reaches(midX + 21, midY), reaches(midX, midY - 21), reaches(midX, midY + 21)];
-      });
-      expect(reach).toEqual([true, true, true, true]);
     } finally {
       await page.close();
     }
@@ -881,8 +848,8 @@ describe("@k2b/ui touch hit areas on a phone", () => {
           unclipped: getComputedStyle(document.querySelector("[data-k2b-toast-container]")!).overflow === "visible",
           closeInside: close!.left > action!.right && close!.right < card!.right && close!.top >= rail!.top,
           order: title!.bottom <= bar!.top && bar!.bottom <= summary!.top,
-          // The action stays beside the text column, centred on it.
-          actionBeside: action!.left >= bar!.right && Math.abs(action!.top + action!.height / 2 - (card!.top + card!.height / 2)) <= 1,
+          // The action gets its own row below the summary, on the text edge.
+          actionBelow: action!.top > summary!.bottom && Math.abs(action!.left - bar!.left) <= 1 && action!.bottom <= card!.bottom,
           tabular: getComputedStyle(document.querySelector(".k2b-toast__description")!).fontVariantNumeric,
         };
       });
@@ -890,7 +857,7 @@ describe("@k2b/ui touch hit areas on a phone", () => {
         unclipped: true,
         closeInside: true,
         order: true,
-        actionBeside: true,
+        actionBelow: true,
         tabular: "tabular-nums",
       });
     } finally {

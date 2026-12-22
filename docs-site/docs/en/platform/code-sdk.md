@@ -111,9 +111,12 @@ bundle; those bytes count toward the existing bundle limit. Running that
 version does not fetch packages. Pure calculations add no capability permission
 and do not bypass the permissions on SDK calls.
 
-The finance entry counts as a whole even when you use only `einvoice.calculate`:
-its measured bundle contribution on 2026-12-04 is 877,984 bytes (about 857 KiB),
-including `pdf-lib` through the dynamic `einvoice.parsePdf` import.
+The finance entry counts as a whole even when you use only `einvoice.calculate`.
+On 2026-12-20 it contributed 889,801 bytes (about 869 KiB), including the
+incoming UBL reader and `pdf-lib` through the dynamic `einvoice.parsePdf` import.
+To read an XRechnung 3.0 UBL invoice, use `einvoice.parseXml(xml, { mode: "incoming" })`.
+For `format === "ubl-en16931"`, `pdfAttachments` contains the sender's embedded
+PDFs. Treat the bytes and filenames as untrusted input.
 
 Other stdlib entries, including `/finance/validate`, `/browser`, `/solid`
 and `/bun`, are rejected with `code_import_forbidden`. Dynamic imports also
@@ -641,15 +644,13 @@ original initiator; missing trigger information never grants chaining authority.
 
 Only `ai.generate`, `ai.decide` and `ai.chat.send` count as Code AI operations.
 `send` qualifies for automatic `ai_chat_you` only with a positive reference price
-and a fully reserved turn maximum. Zero-priced and unpriced models stop with
+and a known context window. Zero-priced and unpriced models stop with
 `host_rejected` and a localized explanation naming the automation and model.
 An administrator can configure the model's reference price.
 See [Code policy](/en/docs/platform/code-policy#ai-in-a-personal-chat).
-Chat reads use `read`. A priced Code-started turn uses `ai_chat_you` and
-reserves its whole maximum against the Code and owner daily limits at execution.
-The maximum includes 192,000 input tokens, one 32,000-token call for the last
-round's estimation margin, and 12,000 output tokens. Compaction shares the
-allowance. A missing context window refuses a priced turn. The Code
+Chat reads use `read`. Each provider request checks the remaining Code and
+owner allowances. The technical limits per turn are 192,000 input tokens,
+12 model calls and 12,000 output tokens, including compaction. The Code
 mandate never passes to the target chat's tools.
 
 ## Name an automation

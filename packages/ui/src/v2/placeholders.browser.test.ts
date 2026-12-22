@@ -24,7 +24,11 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (screen: "detail" | "done" | "done-split" | "dialog", width: number, run: (page: Page) => Promise<void>) => {
+const withPage = async (
+  screen: "detail" | "done" | "done-split" | "dialog" | "empty" | "empty-split" | "empty-no-action",
+  width: number,
+  run: (page: Page) => Promise<void>,
+) => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -41,6 +45,39 @@ const withPage = async (screen: "detail" | "done" | "done-split" | "dialog", wid
     await page.close();
   }
 };
+
+for (const screen of ["empty", "empty-split", "empty-no-action"] as const) {
+  for (const width of [390, 1024, 1440]) {
+    test(`Empty fill centres its picture and sentence in the free space in ${screen} at ${width} px`, () =>
+      withPage(screen, width, async (page) => {
+        const found = await page.evaluate(() => {
+          const pane = document.querySelector<HTMLElement>(".k2-pane")!;
+          const main = pane.closest(".k2-ws-main")!.getBoundingClientRect();
+          const scroll = pane.querySelector<HTMLElement>(".k2-scroll")!;
+          const picture = scroll.querySelector(".k2-ill")!.getBoundingClientRect();
+          const sentence = scroll.querySelector(".k2-state-text")!.getBoundingClientRect();
+          const button = document.querySelector(".k2-fab")?.getBoundingClientRect();
+          const room = Number.parseFloat(getComputedStyle(scroll, "::after").height) || 0;
+          return {
+            available: main.height,
+            height: pane.getBoundingClientRect().height,
+            centre: (picture.top + sentence.bottom) / 2 - main.top,
+            offset: picture.left + picture.width / 2 - (main.left + main.width / 2),
+            button: Boolean(button?.height),
+            room,
+            overflow: scroll.scrollHeight - scroll.clientHeight,
+          };
+        });
+        const floating = width < 1024 && screen !== "empty-no-action";
+        expect(found.button).toBe(floating);
+        expect(found.room).toBe(floating ? 80 : 0);
+        expect(found.height).toBeCloseTo(found.available, 0);
+        expect(Math.abs(found.centre - (found.available - found.room) / 2)).toBeLessThanOrEqual(1);
+        expect(Math.abs(found.offset)).toBeLessThanOrEqual(1);
+        expect(found.overflow).toBeLessThanOrEqual(1);
+      }));
+  }
+}
 
 /** A colour as the browser computes it, read from a probe. */
 const tone = (page: Page, value: string) =>
@@ -102,12 +139,12 @@ test("at 390: the empty detail's place is not drawn, the list is the page", asyn
 // phone lays out as a page whose panes keep their own height
 for (const screen of ["done", "done-split"] as const)
   for (const width of [1440, 390])
-    test(`${screen} at ${width}: nothing to do is a check in a green circle, without words, in the middle of the free place`, async () => {
+    test(`${screen} at ${width}: nothing to do is an illustrated check in a continuous circle, without words, in the middle of the free place`, async () => {
       await withPage(screen, width, async (page) => {
         const found = await page.evaluate(() => {
           const done = document.querySelector<HTMLElement>('[data-k2-part="Done"]')!;
           const scroll = done.closest<HTMLElement>(".k2-scroll")!;
-          const sign = done.querySelector<HTMLElement>(".k2-sign")!;
+          const sign = done.querySelector<SVGSVGElement>('.k2-ill[data-name="done"]')!;
           const box = (element: Element) => element.getBoundingClientRect();
           const centre = (rect: DOMRect) => ({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
           // the free place: the pane's content below its head and status row
@@ -123,10 +160,9 @@ for (const screen of ["done", "done-split"] as const)
             role: done.getAttribute("role"),
             words: done.textContent,
             seen: seen.map((element) => element.textContent),
-            icon: sign.querySelector(".ti")?.className,
+            closed: sign.querySelector("circle.k2-ill-front")?.getAttribute("r"),
+            stroke: getComputedStyle(sign.querySelector("circle.k2-ill-front")!).strokeDasharray,
             size: [Math.round(box(sign).width), Math.round(box(sign).height)],
-            background: getComputedStyle(sign).backgroundColor,
-            colour: getComputedStyle(sign).color,
             offset: [centre(box(sign)).x - free.x, centre(box(sign)).y - free.y],
             buttons: done.querySelectorAll("button, a").length,
             // the free place reaches the window's bottom: a pane that shrank to the check would centre it trivially
@@ -137,10 +173,9 @@ for (const screen of ["done", "done-split"] as const)
         expect(found.role).toBe("status");
         expect(found.words).toBe("Nichts zu tun");
         expect(found.seen).toEqual([]);
-        expect(found.icon).toContain("ti-check");
-        expect(found.size).toEqual([56, 56]);
-        expect(found.background).toBe(await tone(page, "var(--k2-ok-tint)"));
-        expect(found.colour).toBe(await tone(page, "var(--k2-ok)"));
+        expect(found.closed).toBe("39");
+        expect(found.stroke).toBe("none");
+        expect(found.size).toEqual([160, 120]);
         for (const offset of found.offset) expect(Math.abs(offset)).toBeLessThanOrEqual(1);
         expect(found.buttons).toBe(0);
       });

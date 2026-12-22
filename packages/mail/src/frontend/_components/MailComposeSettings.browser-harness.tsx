@@ -132,7 +132,6 @@ window.mountComposeSettings = (options) => {
         <SettingsDialog
           settings={createSettings()}
           title={messages.mailboxSettings}
-          icon="mail"
           onClose={() => {}}
           tabs={[
             {

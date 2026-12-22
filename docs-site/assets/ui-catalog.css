@@ -247,10 +247,10 @@
   min-width: 0;
 }
 
-.ui-demo-scope {
+/* Demo hosts share the page background in both themes. Controls and cards keep their own surfaces. */
+.k2b-ui:is(.ui-demo-scope, .ui-charts-playground, .ui-charts-dashboard, .ui-charts-group__header, .ui-v2-rules) {
   min-width: 0;
-  padding: clamp(0.75rem, 2vw, 1.25rem);
-  border-radius: 0.9rem;
+  background: transparent;
 }
 
 /* Cloud utility used by copyable examples inside the standalone catalog. */
@@ -330,8 +330,9 @@
 }
 
 .ui-settings-demo {
-  height: min(40rem, 80vh);
-  min-height: 32rem;
+  display: grid;
+  gap: 1.5rem;
+  min-width: 0;
 }
 
 .ui-demo-row {
@@ -804,7 +805,6 @@
 
 .ui-workspace-demo,
 .ui-panes-demo,
-.ui-settings-demo,
 .ui-template-demo {
   min-width: 0;
   overflow: hidden;
@@ -1205,10 +1205,6 @@
   opacity: 0.68;
 }
 
-.ui-settings-demo {
-  min-height: 24rem;
-}
-
 .ui-demo-pane {
   display: grid;
   min-height: 100%;
@@ -1399,8 +1395,7 @@
   color: var(--k2b-text-secondary);
 }
 
-/* Returns with a small path and a place per row, for the HoverCard demo. The
- * small path is app-owned; the card shows it large as a ProgressPath. */
+/* A progress indicator and a place per device. The hover card lists the dates for each stage. */
 .ui-hover-card-demo {
   display: grid;
   container-type: inline-size;
@@ -1482,11 +1477,6 @@
 .ui-hover-card-demo__next > strong {
   color: var(--k2b-text);
   font-weight: 600;
-}
-
-.ui-progress-path-demo__narrow {
-  max-width: 20rem;
-  margin-top: 1.5rem;
 }
 
 .ui-tooltip-demo {
@@ -1646,20 +1636,12 @@
   min-width: 0;
 }
 
-/*
- * Showcase framing. It deliberately sits on the canvas tone rather than the
- * package's own `--k2b-surface`, so a component that renders its own paper
- * surface stays visually distinct from the card that frames it.
- */
 .ui-demo-card {
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: 1rem;
-  padding: clamp(0.9rem, 2vw, 1.25rem);
-  border: 1px solid var(--k2b-border);
-  border-radius: var(--k2b-radius-surface);
-  background: var(--k2b-surface-canvas);
+  padding-block: 1rem;
 }
 
 .ui-demo-card__header,
@@ -1704,6 +1686,7 @@
 }
 
 .ui-demo-card__preview {
+  padding-block: 1rem;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
@@ -1738,28 +1721,6 @@
   padding: 1rem;
   border: 1px solid var(--c-line);
   color: var(--c-muted);
-}
-
-/*
- * Cloud's component stylesheet and Fibel both expose Tailwind utilities.
- * The component stylesheet loads later so its mobile-first utilities would
- * otherwise win over Fibel's desktop sidebar variants. Keep the Fibel shell
- * authoritative; Cloud styles are only here to render the live examples.
- */
-@media (min-width: 64rem) {
-  .fibel-app > div:has(> .fibel-sidebar) {
-    grid-template-columns: 19rem minmax(0, 1fr);
-  }
-
-  .fibel-sidebar {
-    position: sticky;
-    top: 4rem;
-    z-index: 20;
-    width: auto;
-    height: calc(100vh - 4rem);
-    translate: 0;
-    padding-top: 2.25rem;
-  }
 }
 
 @media (max-width: 40rem) {
@@ -2036,7 +1997,13 @@
 /* Overview, kind pages and example dashboards (docs-site/src/ui/ChartsShowcase.tsx). Frames follow the catalog
  * mockup: one light frame per panel (F4), 1rem inside, title 14 px and one subtitle line, no shadows. */
 .ui-charts-page {
-  gap: clamp(2.5rem, 5vw, 4rem);
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: clamp(2rem, 4vw, 3rem);
+}
+.ui-show__article > .ui-charts-page {
+  margin-top: 1.5rem;
 }
 
 .ui-charts-hero {
@@ -2054,8 +2021,7 @@
   max-width: 14ch;
 }
 
-.ui-charts-hero__intro > p,
-.ui-charts-kind-heading__summary {
+.ui-charts-hero__intro > p {
   max-width: 52ch;
   margin: 0;
   color: var(--c-muted);
@@ -2208,16 +2174,13 @@
   flex-direction: column;
   gap: 0.75rem;
   padding: 1rem;
-  /* A gallery card is an island (layers and shadows), like a DashboardFrame; everything in it is flat. */
-  border: 1px solid color-mix(in srgb, var(--k2b-border) 72%, transparent);
-  border-radius: var(--k2b-radius-surface);
-  background: var(--k2b-island-surface);
-  box-shadow: var(--k2b-island-shadow);
+  border-top: 1px solid var(--c-line);
+  background: transparent;
 }
 
 .ui-charts-card > *,
 .ui-charts-card .k2b-ui {
-  --k2b-island-shadow: 0 0 #0000;
+  --k2b-island-shadow: none;
   --k2b-surface-beneath: var(--k2b-island-surface);
 }
 
@@ -2403,35 +2366,6 @@
 }
 
 /* Kind pages ---------------------------------------------------------------------- */
-.ui-charts-kind-heading {
-  display: flex;
-  flex-direction: column;
-  gap: 0.9rem;
-}
-
-.ui-charts-kind-heading .ui-page-heading {
-  margin: 0;
-}
-
-.ui-charts-trail {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-  align-items: center;
-  color: var(--c-faint);
-  font-size: 0.8125rem;
-}
-
-.ui-charts-trail a {
-  color: var(--c-muted);
-  text-decoration: none;
-}
-
-.ui-charts-trail a:hover {
-  color: var(--c-accent-ink);
-  text-decoration: underline;
-}
-
 .ui-charts-playground {
   display: flex;
   min-width: 0;
@@ -2442,43 +2376,33 @@
 .ui-charts-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.75rem 1.5rem;
-  align-items: flex-end;
-}
-
-.ui-charts-control {
-  display: flex;
+  gap: 0 .75rem;
+  align-items: center;
+  justify-content: flex-end;
   min-width: 0;
   max-width: 100%;
-  flex-direction: column;
-  gap: 0.35rem;
 }
-
-.ui-charts-control > span {
-  color: var(--k2b-text-muted);
-  font-size: 0.75rem;
-  font-weight: 500;
+.ui-charts-controls .k2b-select-chip {
+  max-width: min(100%, 16rem);
 }
-
-.ui-charts-control > .k2b-segmented-control {
-  max-width: 100%;
-  overflow-x: auto;
+@container preview (width < 60rem) {
+  .ui-charts-playground .ui-preview__tools {
+    order: 1;
+    flex-basis: 100%;
+    padding-block: .25rem;
+  }
 }
-
-.ui-charts-stage {
-  padding: clamp(1rem, 3vw, 2rem);
-  border-radius: 0.9rem;
-  background: var(--k2b-surface-muted);
+/* The preview supplies the outer surface. Keep local controls and focus indicators intact. */
+.ui-charts-stage,
+.ui-charts-dashboard .ui-preview__stage {
+  padding: 1rem clamp(.5rem, 2cqi, 1rem);
+  --k2b-island-shadow: none;
 }
-
-/* "Phone" shows the frame at 390 px less the page margins, as on a phone. */
-.ui-charts-stage > :is(.k2b-dashboard-frame, .k2b-stat-grid) {
-  max-width: 100%;
-  margin-inline: auto;
-}
-
-.ui-charts-stage[data-width="phone"] > :is(.k2b-dashboard-frame, .k2b-stat-grid) {
-  max-width: 358px;
+:is(.ui-charts-stage, .ui-charts-dashboard .ui-preview__stage) :is(.k2b-dashboard-frame, .k2b-stat-cell) {
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 
 .ui-charts-stage__note {
@@ -2489,22 +2413,6 @@
   text-align: center;
 }
 
-.ui-charts-code {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 0.6rem;
-}
-
-.ui-charts-code__head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.ui-charts-code__head h2,
 .ui-charts-section h2,
 .ui-charts-guidance h2 {
   margin: 0;
@@ -2513,7 +2421,7 @@
   font-weight: 600;
 }
 
-.ui-charts-code > p {
+.ui-charts-hint {
   max-width: 70ch;
   margin: 0;
   color: var(--k2b-text-muted);
@@ -2567,8 +2475,7 @@
 
 .ui-charts-options {
   overflow-x: auto;
-  border: 1px solid var(--c-line);
-  border-radius: 0.75rem;
+  border-block: 1px solid var(--c-line);
 }
 
 .ui-charts-options table {
@@ -2678,17 +2585,12 @@
 }
 
 /* Dashboards: the box around DashboardGrid; the grid, sections and frames come from @k2b/ui. */
-/* The dashboard grid measures its own width (folding at 1000 and 600 px), so the box keeps its padding small and the
-   grid gets the room of the text column. */
 .ui-charts-dashboard {
   container: ui-charts-dashboard / inline-size;
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: 1.5rem;
-  padding: 1rem;
-  border-radius: 1rem;
-  background: var(--k2b-surface-muted);
 }
 
 .ui-charts-dashboard__bar {
@@ -2721,41 +2623,11 @@
   font-size: 0.8125rem;
 }
 
-.ui-charts-dashboard__json summary {
-  color: var(--c-accent-ink);
-  font-size: 0.875rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.ui-charts-dashboard__json[open] summary {
-  margin-bottom: 0.75rem;
-}
-
 @media (max-width: 760px) {
   .ui-charts-hero,
   .ui-charts-guidance {
     grid-template-columns: minmax(0, 1fr);
   }
-
-  .ui-charts-stage[data-width="phone"] > :is(.k2b-dashboard-frame, .k2b-stat-grid) {
-    max-width: 100%;
-  }
-
-  /* On a phone the frame already has phone width. */
-  .ui-charts-control[data-control="width"] {
-    display: none;
-  }
-
-  .ui-charts-stage {
-    margin-inline: -0.25rem;
-    padding: 0.75rem;
-  }
-}
-
-.ui-charts-code .k2b-content-doc-code__body {
-  max-height: 30rem;
-  overflow: auto;
 }
 
 .ui-charts-guidance ul,

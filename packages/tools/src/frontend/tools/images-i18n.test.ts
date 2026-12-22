@@ -25,7 +25,10 @@ describe("image tools i18n", () => {
     const { t } = imageProcessorMessages.resolve(["de"]);
     expect(t.resizeFromTopLeft).toBe("Größe von oben links ändern");
     expect(t.markupCanvas).toBe("Zeichenfläche für Markierungen");
-    expect(t.useColor({ color: t.colorRed })).toBe("Rot verwenden");
+    expect(t.colorRed).toBe("Rot");
+    expect(t.fill).toBe("Füllfarbe");
+    expect(t.editTextTitle).toBe("Text bearbeiten");
+    expect(t.layers).toBe("Ebenen");
     expect(t.exportStopped({ completed: 2, count: 5 })).toBe("Export nach 2 von 5 Bildern gestoppt.");
     expect(t.subtitleDimensionsSize({ width: 1200, height: 800, kb: "42" })).toBe("1200 × 800 px · 42 KB");
   });

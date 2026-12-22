@@ -39,6 +39,7 @@ import * as savedViews from "./saved-views";
 import * as scheduledSends from "./scheduled-sends";
 import { searchMessages } from "./search";
 import { listSenderIdentities } from "./sender-identities";
+import { seedSummary } from "./summary-fixture";
 import { loadMailboxConversationDetail, loadMailboxPageData } from "./workspace";
 
 const suite = suiteFor("database", "nats", "valkey");
@@ -136,9 +137,10 @@ suite("assigned-only Mail reads fail closed across services, HTTP and capabiliti
     const blob = await storeReadableBlob(Readable.from([bytes]), bytes.length);
     blobIds.push(blob.id);
     const [conversation] = await sql<{ id: string }[]>`
-      INSERT INTO mail.conversations (short_id, mailbox_id, subject, participant_summary, latest_message_at, summary)
-      VALUES (${shortId}, ${mailboxId}::uuid, ${subject}, 'Customer', now() - make_interval(mins => ${position}), ${subject}) RETURNING id
+      INSERT INTO mail.conversations (short_id, mailbox_id, subject, participant_summary, latest_message_at)
+      VALUES (${shortId}, ${mailboxId}::uuid, ${subject}, 'Customer', now() - make_interval(mins => ${position})) RETURNING id
     `;
+    await seedSummary(sql, mailboxId, conversation!.id, subject);
     const [message] = await sql<{ id: string }[]>`
       INSERT INTO mail.message_contents (short_id, mailbox_id, message_id, subject, normalized_subject, internal_date,
         size_bytes, content_hash, hydration_status, plain_text, source_blob_id)

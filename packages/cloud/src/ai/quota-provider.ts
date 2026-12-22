@@ -1,252 +1,239 @@
-import { setTimeout as delay } from "node:timers/promises";
-import { estimateTokens, type Provider } from "@k2b/nessi";
-import type { GenerateRequest, TransportReport } from "@k2b/nessi/ai";
+import { estimateTokens, type Provider, RequestBlockedError, RequestHookError, withRequestHooks } from "@k2b/nessi";
+import {
+  type DecisionQuestions,
+  type DecisionRequest,
+  estimateCost,
+  type GenerateRequest,
+  type RealtimeTranscriptionRequest,
+  type RequestHooks,
+  type TranscriptionRequest,
+  type TransportReport,
+  type Usage,
+} from "@k2b/nessi/ai";
 import { sql } from "../runtime/clients";
 import type { AccessSubject } from "../server/services/access";
 import { logger } from "../services/logging";
 import { startRuntimeHeartbeat } from "../services/runtime-lifecycle";
 import type { AiResolvedModelRef } from "../shared/ai-models";
-import { isAssistantChatTurn } from "./assistant-models";
-import { AiBackgroundAdmissionError, type AiCallContext, type AiCallDetails, beginAiCall, finishAiCall } from "./inference-calls";
+import { AiAutomationBudgetError } from "./automation-budget";
+import {
+  AiBackgroundCostError,
+  type AiCallContext,
+  type AiCallDetails,
+  beginAiCall,
+  finishAiCall,
+  storedDurationMs,
+} from "./inference-calls";
 import { aiOutputBudget } from "./output-budget";
+import { modelPricing } from "./provider-pricing";
 import { observeTransport, transportRefused } from "./provider-transport";
-import type { AiModelProfile } from "./types";
+import { AiQuotaError } from "./quotas";
+import { AiTurnFailure, AiTurnInferenceLimit } from "./turn-failure";
+import { isAssistantChatTurn } from "./turn-policy";
+import type { AiChatTurnRunConfig, AiModelProfile } from "./types";
 
 /** A dispatch guard refused the call before any provider request could leave. */
 export class AiProviderAdmissionError extends Error {}
 
 const log = logger("ai:quotas");
 
-/** One wrapper owns call accounting. */
 const callLifecycle = {
-  begin: beginAiCall,
-  finish: finishAiCall,
+  get begin() {
+    return beginAiCall;
+  },
+  get finish() {
+    return finishAiCall;
+  },
   heartbeat: async (id: string) => {
-    await sql`UPDATE ai.inference_calls SET lease_expires_at=now()+interval '2 minutes' WHERE id=${id}::uuid AND finished_at IS NULL`;
+    await sql`UPDATE ai.inference_calls SET lease_expires_at=GREATEST(lease_expires_at,now()+interval '2 minutes') WHERE id=${id}::uuid AND finished_at IS NULL`;
   },
 };
-export function inferenceProvider(
-  provider: Provider,
+
+export type AiCallLifecycle = typeof callLifecycle;
+
+type InferenceContext = AiCallContext & {
+  /** A caller stop differs from a provider deadline on the combined request signal. */
+  callerSignal?: AbortSignal | null;
+  decisionInput?: number;
+  beforeInference?: () => Promise<import("./automation-budget").AiAutomationBudget>;
+  onUsage?: (usage: Usage | undefined) => void;
+};
+type ModelRequest = GenerateRequest | DecisionRequest<DecisionQuestions> | TranscriptionRequest | RealtimeTranscriptionRequest;
+
+/** Never copy a provider's or hook's arbitrary metadata to a user, stored message or log. */
+export const blockedAiCall = (meta: unknown) => {
+  const reason = typeof meta === "object" && meta && "reason" in meta ? meta.reason : undefined;
+  if (reason === "code_ai_budget_limit" || reason === "code_ai_daily_budget_limit" || reason === "code_ai_owner_daily_budget_limit")
+    return new AiAutomationBudgetError(reason);
+  if (reason === "quota_exhausted") return new AiQuotaError("quota_exhausted", "Chat usage limit reached.");
+  if (reason === "ai_background_cost_stop") return new AiBackgroundCostError();
+  if (reason === "model_calls" || reason === "input_tokens" || reason === "output_tokens") return new AiTurnInferenceLimit(reason);
+  return new AiTurnFailure("not_allowed", "This model request is not allowed.");
+};
+
+export const aiRequestFailure = (error: unknown): unknown => {
+  if (error instanceof RequestBlockedError) return blockedAiCall(error.meta);
+  if (error instanceof RequestHookError && error.cause instanceof AiTurnFailure) return error.cause;
+  return error;
+};
+
+type Attempt = {
+  id: string;
+  stop: () => void;
+  started: number;
+  admissionMs: number;
+  notSent?: boolean;
+  transport?: TransportReport;
+};
+
+const refused = (error: unknown) => {
+  if (error instanceof AiProviderAdmissionError) return true;
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (("contextOverflow" in error && error.contextOverflow === true) || ("notSent" in error && error.notSent === true))
+  );
+};
+
+const failureMessage = (error: unknown) => {
+  if (typeof error === "object" && error && "kind" in error && error.kind === "timeout") return "AI provider request timed out.";
+  return error === undefined ? "The provider finished with error." : "AI provider request failed.";
+};
+
+/** A partial or missing usage report must not create invalid SQL counts, or turn into a free call. */
+const measuredUsage = (value: Usage | undefined): Usage | undefined => {
+  if (!value) return;
+  const { input, output, cacheRead, cacheWrite, audioSeconds, ...other } = value;
+  if (![input, output].every((n) => Number.isSafeInteger(n) && n >= 0)) return;
+  if (!input && !output && value.audioSeconds === undefined && !value.reportedCost && !value.cost) return;
+  const valid = (n: number | undefined) => n === undefined || (Number.isSafeInteger(n) && n >= 0);
+  const invalidDuration = audioSeconds !== undefined && storedDurationMs(audioSeconds * 1000) === null;
+  if (!valid(cacheRead) || !valid(cacheWrite) || (cacheRead ?? 0) + (cacheWrite ?? 0) > input)
+    return { input, output, ...other, ...(audioSeconds !== undefined && !invalidDuration && { audioSeconds }), cost: undefined };
+  if (invalidDuration) return { ...value, audioSeconds: undefined, cost: undefined };
+  return value;
+};
+
+/** One provider hook scope per actual attempt, inside retries. A repair or a summary is its own attempt. */
+export function inferenceHooks<R extends ModelRequest>(
   profile: AiModelProfile,
-  context: AiCallContext & {
-    onUsage?: (usage: { input: number; output: number; cacheRead?: number; estimated?: boolean } | undefined) => void;
-  },
+  context: InferenceContext,
   lifecycle = callLifecycle,
-): Provider {
-  // createAiProvider normalizes adapter diagnostics before trusted dispatch guards wrap it.
-  // Accounting must preserve those guards' error identity and zero-usage semantics.
-  const begin = async (request: GenerateRequest, ctx: AiCallContext) => {
-    const messages = request.messages.map((message) =>
-      message.role === "user"
-        ? {
-            ...message,
-            content: message.content.filter((part) => typeof part === "string" || part.type !== "file"),
-          }
-        : message,
-    );
-    const inputTokens =
-      estimateTokens(messages) +
-      Math.ceil(
-        ((request.systemPrompt?.length ?? 0) +
-          JSON.stringify(request.tools ?? []).length +
-          JSON.stringify(request.responseFormat ?? {}).length) /
-          4,
-      );
-    // Wait up to one reservation lease before delegating to the caller's retry policy.
-    // No provider request or new reservation exists while waiting; cancellation stays active.
-    const deadline = Date.now() + 120_000;
-    const admit = async () => {
-      for (;;) {
-        request.signal?.throwIfAborted();
-        try {
-          return await lifecycle.begin(
-            profile,
-            ctx,
-            inputTokens,
-            aiOutputBudget(profile, inputTokens, request),
-            provider.contextWindow,
-            request.messages.some(
-              (message) => message.role === "user" && message.content.some((part) => typeof part !== "string" && part.type === "file"),
-            ),
+): RequestHooks<R> {
+  const active = new Map<string, Attempt>();
+  return {
+    async beforeRequest({ requestId, request, signal }) {
+      const pending = Date.now();
+      signal?.throwIfAborted();
+      let input = 0;
+      let output: number | undefined;
+      let files = false;
+      if ("messages" in request) {
+        // These estimates enforce the technical context and turn limits only.
+        input =
+          estimateTokens(request.messages) +
+          Math.ceil(
+            ((request.systemPrompt?.length ?? 0) +
+              JSON.stringify(request.tools ?? []).length +
+              JSON.stringify(request.responseFormat ?? {}).length) /
+              4,
           );
-        } catch (error) {
-          if (!(error instanceof AiBackgroundAdmissionError) || !error.retryable || Date.now() >= deadline) throw error;
-          await delay(1_000, undefined, { signal: request.signal });
+        output = aiOutputBudget(profile, input, request);
+        files = request.messages.some((m) => m.role === "user" && m.content.some((p) => typeof p !== "string" && p.type === "file"));
+      } else if ("questions" in request) {
+        files = Boolean(request.images?.length);
+        input = context.decisionInput ?? Math.ceil(JSON.stringify([request.state, request.questions]).length / 4);
+        output = profile.contextWindow;
+      }
+      let call: Awaited<ReturnType<typeof beginAiCall>>;
+      try {
+        const automation = context.beforeInference ? await context.beforeInference() : context.automation;
+        signal?.throwIfAborted();
+        call = await lifecycle.begin(profile, { ...context, requestId, automation }, input, output, files);
+      } catch (error) {
+        if (error instanceof AiAutomationBudgetError) return { action: "stop", meta: { reason: error.limit } };
+        if (error instanceof AiTurnInferenceLimit) return { action: "stop", meta: { reason: error.reason } };
+        if (error instanceof AiQuotaError || error instanceof AiBackgroundCostError || error instanceof AiTurnFailure)
+          return { action: "stop", meta: { reason: error.code } };
+        throw error;
+      }
+      const heartbeat = startRuntimeHeartbeat({
+        run: () => lifecycle.heartbeat(call.id),
+        intervalMs: 30_000,
+        onError: () => log.warn("AI accounting heartbeat failed", { callId: call.id }),
+      });
+      const started = Date.now();
+      const attempt: Attempt = { id: call.id, stop: heartbeat.stop, started, admissionMs: started - pending, notSent: signal?.aborted };
+      active.set(requestId, attempt);
+      if ("messages" in request || "questions" in request) {
+        if ("questions" in request && call.maxOutputTokens !== undefined && output !== undefined && call.maxOutputTokens < output) {
+          // This adapter cannot lower its technical output limit.
+          attempt.notSent = true;
+          return { action: "stop", meta: { reason: "output_tokens" } };
+        }
+        const updated = observeTransport({ ...request, onTransport: request.onTransport }, (report) => {
+          attempt.transport = report;
+        });
+        return { action: "continue", request: "messages" in request ? { ...updated, maxOutputTokens: call.maxOutputTokens } : updated };
+      }
+    },
+    async afterRequest({ requestId, status, signal, usage: raw, error, firstTokenMs }) {
+      const attempt = active.get(requestId);
+      if (!attempt) return; // stopped before admission, or an already completed attempt
+      active.delete(requestId);
+      attempt.stop();
+      const { id, transport, started } = attempt;
+      const measured = measuredUsage(raw);
+      const notSent = !measured && (attempt.notSent || status === "blocked" || refused(error) || transportRefused(transport));
+      let usage = notSent ? { input: 0, output: 0, total: 0 } : measured;
+      if (!notSent && context.decisionInput !== undefined && !usage?.total) {
+        const input = context.decisionInput;
+        const estimate = { input, output: 0, total: input, estimated: true };
+        const pricing = modelPricing(profile);
+        usage = { ...usage, ...estimate, cost: pricing && estimateCost(pricing, estimate) };
+      }
+      const cancelled = status !== "completed" && (context.callerSignal === undefined ? signal : context.callerSignal)?.aborted === true;
+      const result = cancelled || (status === "aborted" && !signal?.aborted) ? "aborted" : status === "completed" ? "ok" : "failed";
+      const details: AiCallDetails = {
+        notSent,
+        cancelled,
+        error: result === "failed" ? failureMessage(error) : null,
+        requestStartedAt: started,
+        headersMs: transport?.headersAt === undefined ? undefined : transport.headersAt - started,
+        firstByteMs: transport?.firstByteAt === undefined ? undefined : transport.firstByteAt - started,
+        firstBlockMs: firstTokenMs === undefined ? undefined : Math.max(0, firstTokenMs - attempt.admissionMs),
+      };
+      // Retry only the idempotent settlement. Never turn a write failure into a second model call.
+      try {
+        await lifecycle.finish(id, usage, result, details);
+      } catch {
+        try {
+          await lifecycle.finish(id, usage, result, details);
+        } catch {
+          log.error("AI cost booking failed", { callId: id, code: "ai_cost_booking_failed" });
         }
       }
-    };
-    const call = await admit();
-    const heartbeat = startRuntimeHeartbeat({
-      run: () => lifecycle.heartbeat(call.id),
-      intervalMs: 30_000,
-      onError: () => log.warn("AI accounting heartbeat failed", { callId: call.id }),
-    });
-    return { ...call, inputTokens, stop: heartbeat.stop };
-  };
-  const finish = async (
-    id: string,
-    usage: Parameters<typeof finishAiCall>[1],
-    status: Parameters<typeof finishAiCall>[2],
-    details?: AiCallDetails,
-  ) => {
-    try {
-      await lifecycle.finish(id, usage, status, details);
-    } catch {
-      log.error("AI cost booking failed", { callId: id, code: "ai_cost_booking_failed" });
-    }
-  };
-  return {
-    name: provider.name,
-    family: provider.family,
-    model: provider.model,
-    contextWindow: provider.contextWindow,
-    capabilities: provider.capabilities,
-    stream: async function* (request) {
-      const call = await begin(request, context);
-      const id = call.id;
-      let usage: { input: number; output: number; cacheRead?: number; estimated?: boolean } | undefined;
-      let completed = false;
-      let failed = false;
-      let error: string | undefined;
-      const outputBlocks = new Map<string, number>();
-      /** Argument characters a call showed as previews, until its final block ends; and the call of each tool block. */
-      const previewChars = new Map<string, number>();
-      const toolBlockCalls = new Map<string, string>();
-      let generated = false;
-      const requestStartedAt = Date.now();
-      let transport: TransportReport | undefined;
-      let firstBlockAt: number | undefined;
-      const events = provider
-        .stream(observeTransport({ ...request, maxOutputTokens: call.maxOutputTokens }, (report) => (transport = report)))
-        [Symbol.asyncIterator]();
-      const next = () => events.next();
       try {
-        for (let step = await next(); !step.done; step = await next()) {
-          const event = step.value;
-          if (event.type === "issue" && (event.issue.kind === "provider_error" || event.issue.kind === "timeout")) {
-            failed = true;
-            error ??= event.issue.message;
-          }
-          if (
-            (event.type === "block_start" || event.type === "block_delta" || event.type === "tool_args_delta") &&
-            firstBlockAt === undefined
-          )
-            firstBlockAt = Date.now();
-          if (event.type === "block_delta") outputBlocks.set(event.blockId, (outputBlocks.get(event.blockId) ?? 0) + event.delta.length);
-          if (event.type === "tool_args_delta") previewChars.set(event.callId, (previewChars.get(event.callId) ?? 0) + event.delta.length);
-          if (event.type === "block_start" && event.kind === "tool_call" && event.callId) toolBlockCalls.set(event.blockId, event.callId);
-          if (event.type === "block_end") {
-            const block = event.block;
-            if (block.type === "tool_call") previewChars.delete(block.id);
-            const size =
-              block.type === "text"
-                ? block.text.length
-                : block.type === "thinking"
-                  ? block.thinking.length
-                  : block.name.length + JSON.stringify(block.args).length;
-            outputBlocks.set(event.blockId, size);
-          }
-          if (
-            event.type === "block_start" ||
-            event.type === "block_delta" ||
-            event.type === "block_end" ||
-            event.type === "tool_args_delta"
-          )
-            generated = true;
-          // A provider that refused the request, or never received it, did not process it.
-          if (
-            event.type === "issue" &&
-            event.issue.kind === "provider_error" &&
-            (event.issue.contextOverflow || event.issue.notSent || transportRefused(transport)) &&
-            !generated &&
-            !usage
-          )
-            usage = { input: 0, output: 0 };
-          if (event.type === "usage") {
-            if (event.finishReason === "aborted" || event.finishReason === "interrupted" || event.finishReason === "error") {
-              failed = true;
-              error ??= `The provider finished with ${event.finishReason}.`;
-            }
-            const { input, output, cacheRead } = event.usage;
-            // Some adapters synthesize all-zero usage when the endpoint reports none.
-            if (Number.isSafeInteger(input) && Number.isSafeInteger(output) && input >= 0 && output >= 0 && input + output > 0)
-              usage = {
-                input,
-                output,
-                ...(cacheRead !== undefined && Number.isSafeInteger(cacheRead) && cacheRead >= 0 && cacheRead <= input
-                  ? { cacheRead }
-                  : {}),
-              };
-          }
-          yield event;
-        }
-        completed = true;
-      } catch (thrown) {
-        if (thrown instanceof AiProviderAdmissionError) usage = { input: 0, output: 0 };
-        error ??= thrown instanceof Error ? thrown.message : String(thrown);
-        throw thrown;
-      } finally {
-        call.stop();
-        await events.return?.().catch(() => undefined);
-        if (id) {
-          try {
-            // Interrupted adapters commonly omit their final usage event. Charge an
-            // explicitly labelled estimate, never invent a measured zero.
-            const interrupted = !completed || failed || request.signal?.aborted;
-            if (!usage && interrupted) {
-              // Encoded files are not text tokens. Their provider-specific costs
-              // cannot be reconstructed after interruption.
-              const messages = request.messages.map((message) =>
-                message.role === "user"
-                  ? {
-                      ...message,
-                      content: message.content.filter((part) => typeof part === "string" || part.type !== "file"),
-                    }
-                  : message,
-              );
-              const instructionSize =
-                (request.systemPrompt?.length ?? 0) +
-                JSON.stringify(request.tools ?? []).length +
-                JSON.stringify(request.responseFormat ?? {}).length;
-              // A call's arguments count once: as its final block, or as previews where they reached further.
-              const canonical = new Map([...toolBlockCalls].map(([blockId, callId]) => [callId, outputBlocks.get(blockId) ?? 0]));
-              const previewOnly = [...previewChars].reduce(
-                (sum, [callId, size]) => sum + Math.max(0, size - (canonical.get(callId) ?? 0)),
-                0,
-              );
-              usage = {
-                input: estimateTokens(messages) + Math.ceil(instructionSize / 4),
-                output: Math.ceil((Array.from(outputBlocks.values()).reduce((sum, size) => sum + size, 0) + previewOnly) / 4),
-                estimated: true,
-              };
-            }
-            const cancelled = request.signal?.aborted === true;
-            await finish(id, usage, cancelled ? "aborted" : completed && !failed ? "ok" : "failed", {
-              error: cancelled ? null : (error ?? (completed ? null : "The provider stream ended before completion.")),
-              cancelled,
-              requestStartedAt,
-              headersMs: transport?.headersAt === undefined ? undefined : transport.headersAt - requestStartedAt,
-              firstByteMs: transport?.firstByteAt === undefined ? undefined : transport.firstByteAt - requestStartedAt,
-              firstBlockMs: firstBlockAt === undefined ? undefined : firstBlockAt - requestStartedAt,
-            });
-          } catch {
-            log.warn("Chat usage booking failed", { code: "quota_booking_failed", turnId: context.turnId, callId: id });
-          }
-          // Observe the same canonical usage even if its ledger write fails. Never retry inference for an observer.
-          try {
-            context.onUsage?.(usage);
-          } catch {
-            log.warn("AI usage observer failed", { callId: id });
-          }
-        }
+        context.onUsage?.(usage);
+      } catch {
+        log.warn("AI usage observer failed", { callId: id });
       }
     },
   };
 }
 
+export function inferenceProvider(
+  provider: Provider,
+  profile: AiModelProfile,
+  context: InferenceContext,
+  lifecycle = callLifecycle,
+): Provider {
+  return withRequestHooks(provider, inferenceHooks<GenerateRequest>(profile, context, lifecycle), modelPricing(profile));
+}
+
 export function assistantQuotaProvider(
   provider: Provider,
-  config: Parameters<typeof isAssistantChatTurn>[0],
+  config: AiChatTurnRunConfig,
   subject: AccessSubject | null,
   profile: AiModelProfile,
   turnId: string,

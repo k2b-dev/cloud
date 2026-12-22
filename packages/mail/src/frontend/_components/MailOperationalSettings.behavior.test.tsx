@@ -2,69 +2,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
-import type { Mailbox, MailboxOperationalHealth, MailboxOperatorOperations } from "../../contracts";
-
-const now = "2026-09-24T10:00:00.000Z";
-
-const mailbox: Mailbox = {
-  id: "Mbx123",
-  name: "Support",
-  description: null,
-  health: "active",
-  healthReason: null,
-  syncEnabled: true,
-  searchBackend: "auto",
-  automaticReplyManagementPermission: "admin",
-  accessScope: "mailbox",
-  draftEditMode: "lock",
-  composeSafety: { internalDomains: [], largeRecipientThreshold: 20 },
-  createdAt: now,
-  updatedAt: now,
-};
-
-const health: MailboxOperationalHealth = {
-  mailboxId: "Mbx123",
-  health: "active",
-  healthReason: null,
-  syncEnabled: true,
-  bindings: { total: 0, active: 0, degraded: 0, pending: 0, revoked: 0, lastVerifiedAt: null, rightsSources: {} },
-  discovery: { generation: 1, lastAt: now, activeFolders: 2, missingFolders: 0, ambiguousFolders: 0, subscribedFolders: 2 },
-  sync: { lastAt: now, lagSeconds: 0, runningRuns: 0, failedRuns: 0, folderStates: { current: 2 } },
-  hydration: { complete: 0, pending: 0, failed: 0 },
-  commands: { states: {}, maintenanceQueued: 0 },
-  outbox: { states: {} },
-  search: { configuredBackend: "auto", pgTextsearchInstalled: false, bm25Ready: false },
-};
-
-const folder = (id: string, name: string, path: string): MailboxOperatorOperations["folders"][number] => ({
-  id,
-  name,
-  path,
-  discoveryState: "active",
-  syncStatus: "current",
-  selectedForSync: true,
-  actions: [],
-});
-
-const operations: MailboxOperatorOperations = {
-  mailboxId: "Mbx123",
-  mailboxName: "Support",
-  health: "active",
-  syncEnabled: true,
-  sync: { lastAt: now, lagSeconds: 0, states: {} },
-  coverage: { hydration: { total: 0, covered: 0 }, search: { total: 0, covered: 0 }, threads: { total: 0, covered: 0 } },
-  queues: { commands: {}, outbox: {}, workflows: {}, automaticReplies: {}, automaticReplySuppressions: {} },
-  connectors: { activeBindings: 0, degradedBindings: 0, capabilities: {}, pushModes: {}, pushStates: {}, draftProjectionStates: {} },
-  search: { configuredBackend: "auto", effectiveBackend: "postgres", fallbackActive: false },
-  references: { configured: false, allocated: 0 },
-  folders: [folder("FdA111", "Archiv", "Archiv"), folder("FdB222", "Archiv", "Projekte / 2025 / Archiv")],
-  recentCommands: [],
-  attentionCommands: [],
-  attentionCount: 0,
-  nextAttentionCursor: null,
-  actions: [],
-  generatedAt: now,
-};
+import type { MailboxOperationalHealth } from "../../contracts";
+import { health, mailbox, operations } from "./mail-operations.test-fixture";
 
 describe("Mail folder maintenance", () => {
   if (isServer) {
@@ -105,6 +44,7 @@ describe("Mail folder maintenance", () => {
     );
     try {
       await Bun.sleep(30);
+      dom.document.querySelector<HTMLButtonElement>('[aria-expanded="false"]')?.click();
       const text = dom.document.body.textContent ?? "";
       expect(text).toContain("Folder maintenance");
       expect(text).toContain("Projekte / 2025 / Archiv");
@@ -190,7 +130,7 @@ describe("Mail folder maintenance", () => {
     const count = () => dom.document.querySelector("[data-mail-failed-message-count]");
     try {
       expect(count()?.textContent).toBe("1 Nachricht konnte nicht geladen werden");
-      expect(dom.document.querySelector(".k2b-status-badge")?.textContent).toBe("Aktiv");
+      expect(dom.document.querySelector('[data-k2-part="Row"]')?.textContent).toContain("Aktiv");
       expect(dom.document.body.textContent).not.toContain("Prüfung erforderlich");
       setFailed(3);
       expect(count()?.textContent).toBe("3 Nachrichten konnten nicht geladen werden");

@@ -1,3 +1,61 @@
+/* Keep the reading actions over the cover, with the text at the same measure below it. */
+.nb-book-host {
+  position: relative;
+  container: book-pane / inline-size;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.nb-book-host .nb-book-actions {
+  width: max-content;
+  max-width: calc(100% - 24px);
+}
+[data-nb-book-byline],
+[data-nb-book-changed] {
+  display: inline-flex;
+  gap: 8px;
+  min-width: 0;
+  max-width: min(28rem, calc(100cqi - 264px));
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.nb-book-host .notebook-book-main {
+  container-type: inline-size;
+}
+.nb-book-host .nb-look[data-book] .nb-cover-wrap {
+  width: 100cqi;
+  margin-inline: calc(50% - 50cqi);
+}
+.nb-book-host .nb-book-col:not(:has(.nb-look[data-cover])) {
+  padding-top: 64px;
+}
+.nb-book-host .nb-book-col:has(.nb-look[data-cover]) {
+  padding-top: 0;
+}
+.nb-book-col:has(.nb-look[data-cover]) .nb-book-crumb {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  z-index: 1;
+  max-width: 40%;
+  background: var(--k2-surface);
+  padding: 4px 8px;
+  border-radius: var(--k2-r-control);
+}
+@container k2b-app-area (max-width: 60rem) {
+  .nb-book-col:has(.nb-look[data-cover]) .nb-book-crumb {
+    position: static;
+    max-width: none;
+    padding-top: 60px;
+  }
+}
+@media print {
+  .nb-book-actions {
+    display: none;
+  }
+}
 /* Keep the chapter navigation and pager of the Book mockup. The reading column and
    text scale follow the rich editor, including one blank line between blocks. */
 .nb-book .nb-book-col {
@@ -245,5 +303,42 @@
   .nb-book .nb-book-col {
     max-width: none;
     padding: 0;
+  }
+}
+
+/* Match the editor's reading measure and margin on wide pages. The cover still spans the whole pane. */
+.nb-book .notebook-book-main {
+  position: relative;
+}
+.nb-book .nb-margin-contents {
+  display: none;
+}
+@container book-pane (min-width: 69.5rem) {
+  .nb-book:not([data-full-width]) .nb-margin-contents {
+    display: block;
+    position: absolute;
+    top: 6rem;
+    left: calc(50% + 13.25rem);
+    width: 16.5rem;
+  }
+  .nb-book:not([data-full-width]) .notebook-book-main:has(.nb-look[data-cover]) .nb-margin-contents {
+    top: calc(200px + 4rem);
+  }
+  .nb-book:not([data-full-width]) .nb-book-col {
+    margin-inline: calc(50% - 34.25rem) auto;
+  }
+  .nb-book:not([data-full-width]) .nb-look[data-book] .nb-cover-wrap {
+    margin-inline: calc(50% - 50cqi + 11.25rem) auto;
+  }
+}
+@container book-pane (min-width: 90rem) {
+  .nb-book:not([data-full-width]) .nb-margin-contents {
+    left: calc(50% + 24.5rem);
+  }
+  .nb-book:not([data-full-width]) .nb-book-col {
+    margin-inline: auto;
+  }
+  .nb-book:not([data-full-width]) .nb-look[data-book] .nb-cover-wrap {
+    margin-inline: calc(50% - 50cqi);
   }
 }

@@ -29,6 +29,41 @@ focus on the dropzone, when it closes.
 import { chooseFiles } from "@k2b/cloud/browser/files";
 ```
 
+## Choose or drop files in a v2 form
+
+Pass `choose` to `FileDrop` so **Choose files** opens the Cloud chooser.
+`FileDrop` accepts several files by default. Set `multiple: true` in
+`chooseFiles` to allow the same selection there.
+
+This example accepts PDFs up to 10 MiB each. Drops and pastes bypass the
+chooser, so apply the same type and size limits to both controls.
+
+```tsx
+import { chooseFiles } from "@k2b/cloud/browser/files";
+import { FileDrop, useToast } from "@k2b/ui/v2";
+
+export function PdfAttachments(props: { onAttach: (files: File[]) => void }) {
+  const toast = useToast();
+  const accept = "application/pdf";
+  const maxBytes = 10 * 1024 * 1024;
+  return (
+    <FileDrop
+      hint="PDFs up to 10 MiB each"
+      accept={accept}
+      maxSize={maxBytes}
+      choose={() => chooseFiles({ accept, maxBytes, multiple: true })}
+      onFiles={props.onAttach}
+      onReject={() => toast("Some files were skipped. Choose PDFs up to 10 MiB each.", { status: "bad" })}
+    />
+  );
+}
+```
+
+Drop a PDF and a text file together. `onAttach` receives the PDF and the
+toast explains the limit. Cancelling the chooser leaves the attachments
+unchanged. Check any limit on the combined size in `onAttach` and validate
+the files again on the server.
+
 ## Options
 
 - `accept` uses `<input accept>` syntax. Provider files that do not match are

@@ -1,11 +1,14 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import { Button, Placeholder, prompts, StatusBadge, toast, useLocale } from "@k2b/ui";
-import { createMemo, For, onCleanup, Show } from "solid-js";
+import { toast } from "@k2b/ui";
+import { Button, Failed, Loading, Notice, Row, Text, useLocale, usePhone, VirtualList } from "@k2b/ui/v2";
+import { createMemo, Show } from "solid-js";
+import { isServer } from "solid-js/web";
 import { apiClient } from "../../api/client";
 import type { AttachmentLink, AttachmentLinkPage } from "../../contracts";
 import { assertCursorProgress } from "../pagination";
 import { readApiError } from "./api-response";
+import { useMailSettings } from "./MailSettingsControls";
 import { mailSettingsMessages } from "./mail-settings-messages";
 
 const linkStatus = (link: AttachmentLink): "active" | "expired" | "exhausted" | "revoked" => {
@@ -15,7 +18,7 @@ const linkStatus = (link: AttachmentLink): "active" | "expired" | "exhausted" | 
   return "active";
 };
 
-export default function MailAttachmentLinksSettings(props: { mailboxId: string; dateConfig: DateContext }) {
+export default function MailAttachmentLinksSettings(props: { mailboxId: string; dateConfig: DateContext; onRevoke: () => void }) {
   const locale = useLocale();
   const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
   const linkStatusLabel = (status: ReturnType<typeof linkStatus>) => {
@@ -24,7 +27,9 @@ export default function MailAttachmentLinksSettings(props: { mailboxId: string; 
     if (status === "exhausted") return messages().linkStatusExhausted;
     return messages().linkStatusRevoked;
   };
+  const settings = useMailSettings();
   const linkPages = query.createInfinite<string, AttachmentLinkPage, string>({
+    enabled: () => !isServer,
     source: () => props.mailboxId,
     loadPage: async (mailboxId, { cursor, abortSignal }) => {
       const response = await apiClient.mailboxes[":mailboxId"]["attachment-links"].$get(
@@ -47,112 +52,99 @@ export default function MailAttachmentLinksSettings(props: { mailboxId: string; 
     return [...merged.values()];
   });
 
-  const revoke = mutations.create<string, AttachmentLink>({
-    mutation: async (link, context) => {
-      const confirmed = await prompts.confirm(
-        messages().revokeLinkDescription({ filename: link.filename ?? messages().attachmentFallback }),
-        { title: messages().revokePublicLink, confirmText: messages().revokeLink, variant: "danger" },
-      );
-      if (!confirmed) return "";
+  const revoke = mutations.keyed<string, void, void>((linkId) => ({
+    mutation: async (_, { abortSignal }) => {
       const response = await apiClient.mailboxes[":mailboxId"]["attachment-links"][":linkId"].$delete(
-        { param: { mailboxId: props.mailboxId, linkId: link.id } },
-        { init: { signal: context.abortSignal } },
+        { param: { mailboxId: props.mailboxId, linkId } },
+        { init: { signal: abortSignal } },
       );
       if (!response.ok) throw new Error(await readApiError(response, messages().failedRevokeAttachmentLink));
-      return link.id;
     },
-    onSuccess: (linkId) => {
-      if (!linkId) return;
+    onSuccess: () => {
       toast.success(messages().publicLinkRevoked);
-      void linkPages.invalidate().catch((error) =>
-        prompts.error(error instanceof Error ? error.message : messages().sharedLinksRefreshFailed, {
-          title: messages().linkRevokedRefreshFailed,
-        }),
-      );
+      props.onRevoke();
+      void linkPages.invalidate().catch(() => undefined);
     },
-    onError: (error) => prompts.error(error.message),
-  });
-
-  onCleanup(() => {
-    revoke.abort();
-  });
+    onError: (error) => toast.error(error.message),
+  }));
+  const confirm = async (link: AttachmentLink) => {
+    if (
+      await settings.confirm(messages().revokeLinkDescription({ filename: link.filename ?? link.contentType }), {
+        title: messages().revokePublicLink,
+        confirmText: messages().revokeLink,
+      })
+    )
+      await revoke(link.id).mutate();
+  };
+  const phone = usePhone();
+  const statusText = (link: AttachmentLink) => {
+    const status = linkStatus(link);
+    if (!link.expiresAt || status === "revoked" || status === "exhausted") return linkStatusLabel(status);
+    const date = dates.formatDate(link.expiresAt, props.dateConfig);
+    return status === "active" ? messages().activeUntil({ date }) : messages().expiredOn({ date });
+  };
+  const downloads = (link: AttachmentLink) =>
+    link.maxDownloads === null
+      ? messages().downloadCount({ count: link.downloadCount })
+      : messages().downloadLimit({ count: link.downloadCount, limit: link.maxDownloads });
 
   return (
-    <section class="flex flex-col gap-2">
-      <p class="text-xs text-dimmed">{messages().attachmentLinksDescription}</p>
-      <Show when={!linkPages.loading()} fallback={<Placeholder state="loading" title={messages().loadingSharedLinks} />}>
+    <>
+      <Text muted>{messages().attachmentLinksDescription}</Text>
+      <Show
+        when={linkPages.pages().length}
+        fallback={
+          <Show when={linkPages.error()} fallback={<Loading rows={3} />}>
+            {(error) => <Failed text={error().message} onRetry={() => void linkPages.refresh()} />}
+          </Show>
+        }
+      >
+        <Show when={linkPages.error()}>
+          <Notice tone="bad" primary={{ label: messages().retry, onClick: () => void linkPages.refresh() }}>
+            {messages().sharedLinksRefreshFailed}
+          </Notice>
+        </Show>
         <Show
-          when={!linkPages.error()}
+          when={links().length}
           fallback={
-            <Placeholder
-              state="error"
-              variant="panel"
-              icon="ti ti-alert-triangle"
-              title={messages().couldNotLoadSharedLinks}
-              description={linkPages.error()?.message}
-              action={
-                <Button variant="secondary" size="sm" type="button" onClick={() => void linkPages.refresh()}>
-                  {messages().retry}
-                </Button>
-              }
-            />
+            <Text muted>
+              {messages().noSharedLinks} · {messages().noSharedLinksDescription}
+            </Text>
           }
         >
-          <Show
-            when={links().length > 0}
-            fallback={
-              <Placeholder
-                variant="panel"
-                icon="ti ti-link-off"
-                title={messages().noSharedLinks}
-                description={messages().noSharedLinksDescription}
+          <VirtualList
+            label={messages().sharedLinks}
+            items={links()}
+            rowKey={(link) => link.id}
+            paging={linkPages}
+            lines={phone() ? 3 : 2}
+            row={(link) => (
+              <Row
+                icon={link().contentType === "application/pdf" ? "file-type-pdf" : "file"}
+                badge={link().passwordProtected ? { icon: "lock", label: messages().passwordProtected } : undefined}
+                lines={
+                  phone()
+                    ? [link().filename ?? link().contentType, statusText(link()), downloads(link())]
+                    : [
+                        link().filename ?? link().contentType,
+                        [statusText(link()), downloads(link()), link().passwordProtected ? messages().passwordProtected : ""]
+                          .filter(Boolean)
+                          .join(" · "),
+                      ]
+                }
+                end={
+                  linkStatus(link()) === "active" ? (
+                    <Button danger busy={revoke(link().id).loading()} disabled={!!linkPages.error()} onClick={() => void confirm(link())}>
+                      {messages().revoke}
+                    </Button>
+                  ) : undefined
+                }
               />
-            }
-          >
-            <div class="flex flex-col gap-2">
-              <For each={links()}>
-                {(link) => {
-                  const status = () => linkStatus(link);
-                  return (
-                    <div class="paper flex min-w-0 items-center gap-3 p-3">
-                      <i class="ti ti-file-symlink shrink-0 text-dimmed" aria-hidden="true" />
-                      <span class="min-w-0 flex-1">
-                        <span class="block truncate text-sm font-medium text-primary">{link.filename ?? link.contentType}</span>
-                        <span class="block text-xs text-dimmed">
-                          {messages().downloadCount({ count: link.downloadCount })}
-                          {link.maxDownloads === null ? "" : ` ${messages().downloadLimit({ count: link.maxDownloads })}`}
-                          {link.expiresAt
-                            ? ` · ${messages().expiresAt({ date: dates.formatDateTime(link.expiresAt, props.dateConfig) })}`
-                            : ` · ${messages().noExpiry}`}
-                          {link.passwordProtected ? ` · ${messages().passwordProtected}` : ""}
-                        </span>
-                      </span>
-                      <StatusBadge tone={status() === "active" ? "ok" : "neutral"} label={linkStatusLabel(status())} />
-                      <Show when={status() === "active"}>
-                        <Button variant="ghost" size="sm" type="button" disabled={revoke.loading()} onClick={() => revoke.mutate(link)}>
-                          <i class="ti ti-link-off" aria-hidden="true" /> {messages().revoke}
-                        </Button>
-                      </Show>
-                    </div>
-                  );
-                }}
-              </For>
-              <Show when={linkPages.hasMore()}>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  type="button"
-                  class="self-start"
-                  disabled={linkPages.loadingMore()}
-                  onClick={() => void linkPages.loadMore()}
-                >
-                  {linkPages.loadingMore() ? messages().loading : messages().loadMore}
-                </Button>
-              </Show>
-            </div>
-          </Show>
+            )}
+          />
         </Show>
       </Show>
-    </section>
+      <Text muted>{messages().attachmentLinksScope}</Text>
+    </>
   );
 }

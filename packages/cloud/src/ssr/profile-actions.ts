@@ -1,3 +1,4 @@
+import { documentNavigate } from "@k2b/ssr/nav";
 import { type DropdownChoice, type DropdownItem, toast, useLocale } from "@k2b/ui";
 import { createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { type IdleState, SHARED_WORKSTATION_EVENT, type SharedWorkstationEventDetail } from "../browser/idle-sign-out";
@@ -92,7 +93,7 @@ export function createProfileActions(initialTheme: CloudThemePreference, appHref
     }
     try {
       await loaded.signOutBrowserSession(userId, preferences.messages().signOutFailed);
-      window.location.href = "/auth/login?signedOut=1";
+      documentNavigate("/auth/login?signedOut=1");
     } catch {
       toast.error(preferences.messages().signOutFailed);
       setSigningOut(false);

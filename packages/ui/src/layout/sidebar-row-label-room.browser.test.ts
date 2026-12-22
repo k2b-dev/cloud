@@ -211,6 +211,37 @@ const hover = async (page: Page, id: string) => {
 };
 
 describe("sidebar row label room", () => {
+  test("resizing a sidebar reads all hover actions before setting the first label mask", async () => {
+    const page = await load();
+    try {
+      await settled(page);
+      const measured = await page.evaluate(async () => {
+        const rows = ["count-pin", "active", "pin", "count-pin-hide"].map(
+          (id) => document.querySelector<HTMLElement>(`.k2b-app-workspace__sidebar-item:has([href="#${id}"])`)!,
+        );
+        const covered = () => rows.filter((row) => row.style.getPropertyValue("--k2b-sidebar-item-cover")).length;
+        const reads = new Set<HTMLElement>();
+        let interleaved = false;
+        for (const row of rows) {
+          const actions = row.querySelector<HTMLElement>(".k2b-app-workspace__sidebar-item-actions")!;
+          const rect = actions.getBoundingClientRect.bind(actions);
+          actions.getBoundingClientRect = () => {
+            if (!reads.has(row) && covered()) interleaved = true;
+            reads.add(row);
+            return rect();
+          };
+          row.style.removeProperty("--k2b-sidebar-item-cover");
+          row.style.width = "160px";
+        }
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return { reads: reads.size, written: covered(), interleaved };
+      });
+      expect(measured).toEqual({ reads: 4, written: 4, interleaved: false });
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   for (const rtl of [false, true]) {
     test(`${rtl ? "right-to-left" : "left-to-right"}: a long label fades out right before the count or the revealed hover action, at rest, hovered and active`, async () => {
       const page = await load({ rtl });

@@ -9,12 +9,22 @@ const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const entry = resolve(import.meta.dir, "calm-states.fixture.ts");
 const fixture = `
 import { createComponent, render } from "solid-js/web";
-import { AppOverview, Placeholder, Skeleton } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
+import { createSignal } from "solid-js";
+import { AppOverview, Illustration, Placeholder, Skeleton } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
 render(() => createComponent(AppOverview.EmptyState, {title: 'Nothing here yet'}), document.getElementById('overview'));
 render(() => createComponent(Placeholder, {surface: 'paper', title: 'No matches', state: 'no-results'}), document.getElementById('workspace'));
 const skeletonHost = document.createElement('div');
 skeletonHost.id = 'skeleton'; document.body.append(skeletonHost);
 render(() => createComponent(Skeleton, {class:'h-10 w-full'}), skeletonHost);
+const artHost = document.createElement('section');
+artHost.id = 'art'; document.body.append(artHost);
+const [busy, setBusy] = createSignal(false);
+render(() => createComponent(Placeholder, {
+  state: 'error',
+  get illustration() { return createComponent(Illustration, { name: 'error' }); },
+  title: 'Folder unavailable', description: 'You can {action} here.',
+  get inlineAction() { return { label: 'try again', busy: busy(), onClick: () => { artHost.dataset.clicked = String(+(artHost.dataset.clicked || 0) + 1); setBusy(true); } }; }
+}), artHost);
 window.retries = 0;
 render(() => createComponent(Placeholder, {state: 'error', title: 'Could not load', onRetry: () => { window.retries++; document.body.dataset.retries = String(window.retries); }}), document.getElementById('error'));
 `;
@@ -59,6 +69,32 @@ for (const theme of ["light", "dark"])
         expect(style.borders).toEqual(["none", "none", "none", "none"]);
         expect(style.shadow).toBe("none");
       }
+      const art = page.locator("#art");
+      const picture = art.locator("svg");
+      const measure = async (width: number) => {
+        await art.evaluate((root, w) => (root.style.width = w + "px"), width);
+        return picture.evaluate((svg) => {
+          const box = svg.getBoundingClientRect();
+          const parent = svg.parentElement!.getBoundingClientRect();
+          return { width: box.width, height: box.height, centred: Math.abs(box.left + box.right - parent.left - parent.right) < 1 };
+        });
+      };
+      expect(await measure(420)).toEqual({ width: 160, height: 120, centred: true });
+      expect(await measure(144)).toEqual({ width: 112, height: 84, centred: true });
+      expect(
+        await picture
+          .locator(".k2-ill-edge")
+          .first()
+          .evaluate((el) => getComputedStyle(el).stroke),
+      ).not.toBe("none");
+      const inline = art.getByRole("button", { name: "try again", exact: true });
+      expect(await inline.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe("underline");
+      await inline.focus();
+      await page.keyboard.press("Enter");
+      expect(await inline.getAttribute("aria-busy")).toBe("true");
+      expect(await inline.evaluate((el) => document.activeElement === el)).toBe(true);
+      await page.keyboard.press("Enter");
+      expect(await art.getAttribute("data-clicked")).toBe("1");
       const retry = page.getByRole("button", { name: "Try again", exact: true });
       expect(await retry.isVisible()).toBe(true);
       await retry.click();

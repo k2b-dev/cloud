@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { toPgUuidArray } from "@k2b/cloud/services";
 import { z } from "zod";
 import { assertAdminMutationsRejectReadOAuth, withAdminOAuth } from "../../../../scripts/fixtures/admin-oauth";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
 import { oauth } from "../service/oauth";
@@ -43,6 +44,37 @@ suiteFor(
         }
       } finally {
         await sql`DELETE FROM oauth.clients WHERE id=${client!.id}::uuid`;
+      }
+    }));
+
+  test("connection summaries are opt-in, limited to the requested clients and loaded in one batch", () =>
+    withAdminOAuth(async ({ sessionHeaders }) => {
+      const fixture = await connectedClient();
+      try {
+        const path = `/?search=${fixture.clientId}&per_page=50`;
+        const get = (url: string) => routes.request(url, { headers: sessionHeaders });
+        const basic = await get(path);
+        expect(basic.status).toBe(200);
+        expect(await basic.json()).not.toHaveProperty("connections");
+        const meter = await meterSql();
+        try {
+          const statements = await meter.during(async () => {
+            const response = await get(`${path}&includeConnections=true`);
+            expect(response.status).toBe(200);
+            const data = await response.json();
+            expect(Object.keys(data.connections)).toEqual([fixture.clientId]);
+            const counts = data.connections[fixture.clientId];
+            expect(counts).toMatchObject({ active: 2, peopleCount: 2 });
+            expect(counts.perDay).toHaveLength(30);
+            expect(counts.people).toHaveLength(2);
+            expect(Object.keys(counts.people[0])).toEqual(["name"]);
+          });
+          expect(statements.filter((statement) => statement.includes("refresh_token_families"))).toHaveLength(1);
+        } finally {
+          await meter.close();
+        }
+      } finally {
+        await fixture.remove();
       }
     }));
 

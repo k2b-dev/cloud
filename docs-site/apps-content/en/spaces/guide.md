@@ -1,0 +1,254 @@
+---
+title: Plan work in Spaces
+navTitle: User guide
+section: Work
+order: 131
+description: Create your first board, share work, plan dates, and recover from common Spaces problems.
+tags: [spaces, tasks, calendar, guide]
+updated: 2026-12-21
+---
+
+# Plan work in Spaces
+
+Create a board and a task, then use **My work** to find what needs your attention.
+You need **Edit** access to change an existing Space. When you create a Space,
+you become its manager.
+
+## Create a project board
+
+1. Open **Spaces → New space**. On a phone, open **Spaces ⌄** first.
+2. Choose **Task board**, enter **Product** as the name and choose **Create**.
+3. Choose **New task** (the round **+** on phones). Enter **Review the homepage**,
+   select yourself under **Assigned**, and save.
+4. Open **My work → For me**. Your new task appears there as well as in Product.
+5. Open the task and choose **Mark complete**. It disappears from **For me**.
+   To undo the change, open the completed task in **Product** and choose
+   **Mark incomplete**.
+
+**Blank space**, **Event calendar** and **Project tracker** are alternative
+starters. You can change the Space's fields and workflow later.
+
+## Share a Space
+
+Open the Space's **… → Space settings → Access**, then **Edit access**. Add the
+person, group, or service account and save the access changes.
+
+| Access | What it permits |
+| --- | --- |
+| **View** (`read`) | Read items and discussions, set personal defaults, and view the calendar feed address if available |
+| **Edit** (`write`) | Also create and change items, comment, react, and edit the Space's name, statuses, tags, and templates |
+| **Manage** (`admin`) | Also manage access, API keys, GitHub previews, wormholes, and deletion |
+
+An assignment does not share the Space. If someone is absent from **Assigned**,
+check their access first. Service accounts need direct access. A Space API key
+can only be assigned within its own Space. Personal automation keys cannot be
+assignees.
+
+Give another account **Manage** before removing the last manager. Spaces refuses
+a change that would leave it without a manager. For integration credentials,
+see [share with an integration or agent](/en/apps/spaces/automation#share-a-space-with-an-integration-or-agent).
+
+## Use Spaces
+
+Open **My work** or a Space from the sidebar. Pinned Spaces come first.
+On phones, open the title's **⌄** menu.
+
+| In My work | What you will find |
+| --- | --- |
+| **For me** | Open tasks assigned to you, including tasks you claimed |
+| **Today** | Today's tasks and events |
+| **Upcoming** | Future tasks and events, excluding today and overdue work |
+| **Activity** | Recent changes you may read, including work changed through the CLI or automations |
+
+Use search and filters to narrow work by person, priority, tag, date, or state.
+**In progress** finds claimed tasks. **Inactive** finds open tasks without activity
+for 30 days. Use **Reset** to clear filters and **Load more** for further rows.
+Views and filters survive reload and Back.
+
+When you switch Spaces in the sidebar, the next Space opens in the same view. The table and an open item scroll independently.
+
+With task details open, the calendar adapts to the width left in its pane.
+Use the view, color and filter icons even when their labels no longer fit.
+A dot on the filter icon marks active filters. In a very narrow pane the
+controls move below the date.
+
+## Plan tasks and events
+
+Open an item to edit its description, priority, tags, assignees, and links.
+Tasks also have a checklist, attachments, work notes and dependencies. A checklist
+entry has a label and completion state. It has no separate assignee or date.
+Descriptions and comments support Markdown.
+
+Task deadlines start as all-day dates. **Add time** sets a timed deadline.
+**Remove time** restores an all-day date. An all-day task becomes overdue the
+following day in the application timezone.
+
+Use an event when you need a start and end, location, or meeting link. When
+editing a repeating event, choose how far the change applies:
+
+- **This occurrence** changes one instance.
+- **This and future** splits the series from that instance onward.
+- **Entire series** changes the source event and its generated occurrences.
+
+### Work together without taking the same task
+
+Choose **I'm on it** to claim an open, unblocked task and assign yourself.
+Your claim stays until it is released, the task is completed or the task moves
+to another Space. It does not prevent other people from editing the task.
+Choose **Release** when you stop. You can leave a handoff note.
+
+**Take over** makes you the current worker and replaces the previous worker's
+assignment. Completing or transferring another worker's claimed task asks for
+confirmation. **Latest status** and **Last result** show the latest work notes.
+Earlier notes remain in activity.
+
+A task with unfinished blockers cannot be completed. Finish those tasks first,
+or remove an incorrect dependency. Both tasks in a dependency must belong to
+the same Space.
+
+## Move cards and plan dates
+
+In Kanban, drag a card into a status column. Moving it into a done status
+completes it. Hold a card to drag on touchscreens. **Show n more** reveals further
+cards. Automatic **Blocked** and **Overdue** columns gather matching tasks from
+other statuses. They are not drop destinations. A task shown there still has its
+original status, shown on the card.
+
+Calendar has day, week, month, and year views. Week and month retain completed
+tasks crossed out. Select free time to create an event. Drag an undated
+task into free time to give it a timed deadline. Moving a dated task preserves
+its all-day or timed state. Use the date arrows to continue beyond the loaded
+range.
+
+To subscribe from another calendar app, open **Space settings → Integrations
+→ Calendar feed** and copy the iCal address. It is a read-only feed. A manager
+can choose **Regenerate URL** to invalidate the old address.
+
+Managers can configure **Wormholes** under **Space settings → Integrations**.
+Dropping an item into one transfers it to another Space, changing who can read
+it. You need Edit access to both Spaces. Recurring items cannot be transferred.
+Review the transfer notice for removed tags, assignments, or dependencies.
+
+## Templates
+
+For repeated work, choose a template from a **+** menu or the create form's
+**Template** choices. Edit the proposed date and fields before saving. Creating an item from a template does not make it
+repeat automatically.
+
+To reuse an existing item, choose **… → Save as template**. With Edit access,
+manage templates under **Space settings → Workflow → Templates**. Each Space
+can hold 100 task templates and 100 event templates, with unique names per kind.
+
+Templates can supply a title, description, priority, tags, assignees, checklist,
+or event details. `{{date}}`, `{{weekday}}` and `{{week}}` follow the selected date
+until you edit the text. A weekday or day-offset rule proposes dates. Selecting
+a time in the calendar takes precedence over the template's time. Assignees
+who no longer have access are left out.
+
+## Add attachments and resource links
+
+Open a task to see its status, deadline, assignees and tags. **Estimate** and
+**Depends on** stay visible even when empty. With write access you can set an
+estimate in minutes or clear the field and save to remove it. Only open
+dependencies count as outstanding. Events show their schedule, location and
+invitations.
+
+Use **+** beside **Checklist** to add the first step. The actions for images
+and videos, links and Cloud resources sit together below the task. Attached
+items appear above those actions. Open a file or linked resource from its row.
+The preview and the remove button have separate targets.
+
+Press **Enter** for a new line in a comment. **Ctrl+Enter** or **Cmd+Enter**
+sends it. The **@** button inserts the character at the cursor. If sending
+fails, you can edit the draft and try again.
+
+Expand **History** to load recent changes. Each entry shows its time and,
+when available, a link to the originating work. An authorized reader can
+open the corresponding run separately. Older changes load on request.
+
+**Add image or video** accepts device files, connected apps such as Files, or
+dropped files. A task holds up to **20 attachments**, **10 MB each**. The web
+reduces large images before upload. Supported video extensions are `.mp4`,
+`.m4v`, `.mov`, `.webm`, and `.ogv`. Your browser and codec determine whether a
+video plays.
+Download a video if it cannot play. After partial success, **Try again** resends
+only failed uploads.
+
+A task can link to Cloud resources and up to 20 external URLs. GitHub
+issues/PRs show `repo#number`, title, and state. Public repositories need no setup;
+a manager can store an encrypted, Space-specific token under **Space settings →
+Connections → GitHub** for private previews. The token is never redisplayed.
+Previews load after the page, are cached per Space for five minutes, and never
+write to GitHub. Without a token, private URLs remain plain links.
+
+## React to an item
+
+Open a task or event and choose an emoji below its properties. Choose it again
+to remove your reaction. **Add reaction** searches for another emoji.
+At 20 different emoji on an item, use one already present. Readers can see
+reactions but cannot change them. Generated calendar occurrences have none.
+A failed change restores the previous state and offers **Try again**.
+
+## Check off tasks in the Cloud app
+
+> **Preview:** the Cloud app is not released yet.
+
+In the [Cloud app](/en/docs/frontend/mobile-app-pages), Spaces offers
+**For me**, **Today**, and **Upcoming** for the `user` role. Guests do not see it.
+If the count exceeds the visible rows, follow the web link to see the rest.
+
+### Switch to a Space
+
+Open **My tasks** in the title to choose a Space. Tasks are grouped by status,
+with done groups folded. Search, **Assigned to me** and **Tag** narrow the list.
+**Reset filters** clears them. **…** opens the Space on the web or copies its link.
+
+### Add a task
+
+Choose **New task**, select a Space if needed, and enter a title. Set **Due**,
+**Assigned** and status before pressing Enter. In a Space, you can start from
+**Blank task** or a template. Closing keeps the device draft. If a new row says
+**Not confirmed**, use its retry action to repeat that create without a duplicate.
+Creation needs Edit access and an open status.
+
+### Open a task
+
+Tap a row to open it. Back returns to the list and its filters. Use the circle
+or checklist to save in place, or change **Status**, **Due**, **Assigned**, title
+and comments. **Undo** reopens a completed task. Another worker's claim needs a
+takeover confirmation. Blockers still prevent completion.
+
+Use **Open in Spaces** for other fields and events. Offline, loaded work stays
+readable and changes are disabled. Failed saves restore the saved state and
+offer **Retry**. Comment drafts remain on the device.
+
+## Fix common problems
+
+| What you see | What to check or do |
+| --- | --- |
+| A Space is missing or **Read only** | Ask its manager to check your View/Edit access. Assignment alone is not access. |
+| A task is missing from My work | For me needs your assignment and an open task. Upcoming excludes today and overdue work. Open the Space and reset filters. |
+| A task cannot be completed | Read its blockers and current claim. Complete blockers first. Confirm takeover only when you intend to end another worker's claim. |
+| New task is unavailable | Check Edit access and whether the Space has an open status. An editor can add one under Workflow → Statuses. |
+| A title changed while you edited | Compare your draft with the current title and choose which to save. |
+| A load or save failed | Use the offered Retry/Try again. Loaded rows and unfinished form values stay available. |
+| A save succeeded but refresh failed | Reload before repeating the change. The saved change may already be present. |
+| Settings changed elsewhere | Reload to see them. Copy unfinished edits before you reload. |
+
+## Commands in global search
+
+Open global search's **Actions** (or type `>`) to create a task or event. Outside
+a writable Space, it asks you to choose one. An open writable item also offers
+edit and completion actions.
+
+Outside inputs and dialogs, **Cmd/Ctrl+Shift+K** searches the current Space,
+**C** creates an item, **E** edits the selected item, **M** assigns yourself and
+**D** completes or reopens it. Kanban arrows move between cards and **Enter**
+opens one. The Space's **…** menu includes Kanban keyboard shortcuts.
+
+## Image upload privacy
+
+New JPEG, PNG, WebP, and GIF task attachments lose location and device metadata.
+Other formats and videos may retain it. Original files in Files and old uploads
+are unchanged. Check sensitive files before sharing. See
+[supported formats and limits](/en/docs/platform/image-upload-privacy).

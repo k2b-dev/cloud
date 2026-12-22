@@ -47,7 +47,6 @@ import {
   type CodePageTab,
   type CodePageTarget,
   type CodePageTargetRow,
-  type CodePageVersion,
   CodeReadSchema,
   type CodeRunFilter,
   coreQuery,
@@ -60,6 +59,7 @@ import {
   SecretListSchema,
   VersionListSchema,
   VersionReadSchema,
+  versionView,
 } from "./data";
 import { linkedRoutes } from "./launch";
 import { loadCodeOwnerPages } from "./owner-pages";
@@ -312,26 +312,6 @@ const loadManifest = async (invoke: CodePageInvoke, codeId: string, versionId: s
     return null;
   }
 };
-
-const versionView = (
-  receipt: Pick<z.infer<typeof VersionListSchema>["items"][number], "version"> &
-    Partial<Pick<z.infer<typeof VersionListSchema>["items"][number], "status" | "decision" | "active" | "summary">>,
-  people: Map<string, CodePagePerson>,
-  activeVersionId: string | null,
-): CodePageVersion => ({
-  id: receipt.version.id,
-  number: receipt.version.number,
-  status: receipt.status ?? null,
-  createdBy: receipt.version.createdBy ? (people.get(receipt.version.createdBy) ?? null) : null,
-  createdAt: receipt.version.createdAt,
-  decisionLabel: receipt.decision?.label ?? null,
-  decidedBy: receipt.decision?.decidedBy ? (people.get(receipt.decision.decidedBy) ?? null) : null,
-  decisionComment: receipt.decision?.comment ?? null,
-  decidedAt: receipt.decision?.decidedAt ?? null,
-  active: receipt.version.id === activeVersionId,
-  ran: receipt.active ?? null,
-  summary: receipt.summary ?? null,
-});
 
 /** Statuses that keep a newer version waiting to be switched on. */
 const WAITING = new Set(["submitted", "pending", "approved"]);
@@ -701,7 +681,7 @@ const loadReady = async (
             : []),
         ];
 
-  const versions = receipts.map((receipt) => versionView(receipt, people, code.activeVersionId));
+  const versions = receipts.map((receipt) => versionView(receipt, code.activeVersionId, people));
   /** Every read goes through Core's editor-only list; a failure on any page shows as an error, never as a shorter list. */
   const loadSecrets = async (): Promise<CodePageSecrets | null> => {
     // Without the versions a write could not tell whether it must submit one.
@@ -766,7 +746,7 @@ const loadReady = async (
   };
   const activeVersion =
     versions.find((version) => version.active) ??
-    (olderActive ? versionView({ version: olderActive }, people, code.activeVersionId) : null);
+    (olderActive ? versionView({ version: olderActive }, code.activeVersionId, people) : null);
   let run: CodePageRunDetail | null = null;
   if (runCalls)
     run = {
@@ -781,7 +761,7 @@ const loadReady = async (
   const selectedVersion = selectedVersionId
     ? (versions.find((version) => version.id === selectedVersionId) ??
       (selectedVersionId === activeVersion?.id ? activeVersion : null) ??
-      (olderSelected ? versionView({ version: olderSelected }, people, code.activeVersionId) : null))
+      (olderSelected ? versionView({ version: olderSelected }, code.activeVersionId, people) : null))
     : null;
   const diff: CodePageDiff | null = selectedVersion
     ? { version: selectedVersion, comparison: null, staleComparison: false, internet: null, files: [], permissions: [] }

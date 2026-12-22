@@ -87,7 +87,34 @@ export type DirectoryResult = {
   actions?: { create: boolean };
 };
 export type DownloadLease = { url: string; method: "GET"; expires: string };
-export type EntryResult = { base: BaseSummary; entry: FileEntry; favorite?: boolean; resourceId?: string };
+export type EntryResult = {
+  base: BaseSummary;
+  entry: FileEntry;
+  favorite?: boolean;
+  resourceId?: string;
+  /** Shared labels on this stable entry. Absent for a storage root or a backend without durable IDs. */
+  tags?: string[];
+};
+/** Use the same entry budget as Contacts and the same label budget as a Notebooks tag. */
+export const ENTRY_TAG_LIMIT = 100;
+export const ENTRY_TAG_LENGTH = 200;
+export const tagLabel = (label: string) => label.trim().replace(/\s+/gu, " ").normalize("NFC");
+export const tagKey = (label: string) => tagLabel(label).toLowerCase().normalize("NFC");
+const TagNameSchema = z
+  .string()
+  .max(ENTRY_TAG_LENGTH)
+  .refine((value) => !/\p{Cc}/u.test(value) && tagLabel(value).length > 0);
+export const TagChangeSchema = z.object({ tag: TagNameSchema, attached: z.boolean() }).strict();
+export const TagQuerySchema = z.object({
+  baseId: z.string().min(1).max(512).optional(),
+  tag: TagNameSchema.optional(),
+  cursor: z.string().min(1).max(8192).optional(),
+});
+export type TagPage = {
+  suggestions: string[];
+  items: { base: BaseSummary; entry: FileEntry }[];
+  next: string | null;
+};
 /** A recent or favorite pointer the user may still reach; the base is resolved fresh on every read. */
 export type MarkedEntry = {
   base: { id: string; name: string; kind: BaseKind; area: Area; owner?: MachineOwner };

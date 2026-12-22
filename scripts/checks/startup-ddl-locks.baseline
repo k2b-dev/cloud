@@ -20,7 +20,7 @@
 1 packages/cloud/src/services/links/store.ts
 1 packages/cloud/src/services/previews/store.ts
 7 packages/cloud/src/services/weather/migrate.ts
-32 packages/contacts/src/migrate.ts
+24 packages/contacts/src/migrate.ts
 1 packages/core/src/migrate/core/announcements.ts
 26 packages/core/src/migrate/core/app-approval.ts
 2 packages/core/src/migrate/core/app-bootstrap.ts
@@ -66,7 +66,7 @@
 11 packages/mail/src/schema.sql
 1 packages/mail/src/service/source-names-migrate.ts
 2 packages/mail/src/service/workflow-effect-order-schema.sql
-60 packages/notebooks/src/migrate.ts
+36 packages/notebooks/src/migrate.ts
 51 packages/oauth/src/migrate.ts
 2 packages/proxy-auth/src/migrate.ts
 5 packages/pulse/src/schema.ts

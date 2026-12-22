@@ -1,5 +1,5 @@
 import { mutation as mutations, optimistic } from "@k2b/stdlib/solid";
-import { Button, Check, confirm, Empty, Menu, type MenuEntry, Row, useToast } from "@k2b/ui/v2";
+import { Button, Check, confirm, Empty, Illustration, Menu, type MenuEntry, Row, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { type BoardColumn, boardColumnOrderId, orderBoardColumns } from "@/board-columns";
@@ -180,7 +180,7 @@ export function StatusesSection(props: {
           </Button>
         }
       >
-        <Show when={board().length > 0} fallback={<Empty icon="columns-3" text={m.noStatuses} />}>
+        <Show when={board().length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={m.noStatuses} />}>
           <For each={board()}>
             {(entry, index) => {
               const removal = entry.kind === "column" ? removals(entry.column.id) : undefined;

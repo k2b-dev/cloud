@@ -376,6 +376,72 @@ test.skipIf(isServer)("the version switcher in Files shows a chosen version's fi
   }
 });
 
+test.skipIf(isServer)("a file read loses its address and its remaining chunks when another tab takes over", async () => {
+  const dom = createDomTestHarness();
+  const { CodeProject, LocaleProvider, client, live, nav } = modules!;
+  const data = codePageFixture("code", "en");
+  dom.window.history.replaceState(null, "", "/app/mail/Mb4kd2/code?tab=code");
+  const gate = Promise.withResolvers<void>();
+  let signal: AbortSignal | undefined;
+  let reads = 0;
+  const invoke = spyOn(client, "invokeCapabilityWithDataSchema").mockImplementation(async (invocation, schema) => {
+    reads++;
+    signal = invocation.signal;
+    await gate.promise;
+    return {
+      ok: true,
+      data: capabilityResultSchema(schema).parse({
+        data: {
+          enabled: SOURCE_TAB_ENABLED,
+          path: "seite.tsx",
+          source: { text: "late", nextOffset: reads === 1 ? 4 : null },
+          difference: null,
+          versions: SOURCE_TAB_VERSIONS,
+        },
+      }),
+    };
+  });
+  const follow = spyOn(live, "followCodeRuns").mockImplementation(() => () => {});
+  delegateEvents(["click"]);
+  const dispose = render(
+    () =>
+      createComponent(LocaleProvider, {
+        locale: "en",
+        get children() {
+          return createComponent(CodeProject, { data });
+        },
+      }),
+    dom.root,
+  );
+  try {
+    await tick();
+    const length = dom.window.history.length;
+    dom.root.querySelector<HTMLAnchorElement>('.cp-tree a[href*="seite.tsx"]')!.click();
+    await tick();
+    expect(reads).toBe(1);
+    expect(dom.window.history.length).toBe(length);
+    expect(dom.root.querySelector(".cp-fileview")?.getAttribute("aria-busy")).toBe("true");
+    const pending = dom.document.documentElement.hasAttribute("data-nav-pending");
+    nav.navigate("/app/mail/Mb4kd2/code?tab=runs", { scroll: "manual", viewTransition: false });
+    gate.resolve();
+    await tick();
+    expect(dom.window.location.search).toBe("?tab=runs");
+    expect(reads).toBe(1);
+    expect(pending).toBe(true);
+    expect(signal?.aborted).toBe(true);
+    expect(dom.document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+    expect(dom.root.querySelector(".cp-fileview")?.hasAttribute("aria-busy")).toBe(false);
+    expect(dom.root.querySelector('.cp-tree a[aria-current="page"]')?.textContent).toContain("code.ts");
+  } finally {
+    gate.resolve();
+    dispose();
+    await dom.settlePopupTimers();
+    invoke.mockRestore();
+    follow.mockRestore();
+    dom.cleanup();
+  }
+});
+
 test.skipIf(isServer)("a version's unchanged rows unfold from their one line on request", async () => {
   const dom = createDomTestHarness();
   const { CodeProject, LocaleProvider, live } = modules!;

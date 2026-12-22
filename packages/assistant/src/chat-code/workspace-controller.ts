@@ -1,3 +1,4 @@
+import { replaceUrl } from "@k2b/ssr/nav";
 import type { PanesLayout, PanesNode } from "@k2b/ui";
 import { createSignal } from "solid-js";
 import type { ChatWorkspaceSnapshot, SaveChatWorkspaceInput, SaveChatWorkspaceResult } from "../chat-workspace";
@@ -149,12 +150,9 @@ export function createChatWorkspace(
   let chatId: string | null = options.initial?.chatId ?? null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let saving: Promise<void> = Promise.resolve();
+  // Reflect a tab choice in the current entry without cancelling a link that is still opening a chat.
   const syncUrl = () =>
-    window.history.replaceState(
-      window.history.state,
-      "",
-      workspaceSelectionHref(window.location.href, state().tabs.find((tab) => tab.key === state().active) ?? null),
-    );
+    replaceUrl(workspaceSelectionHref(window.location.href, state().tabs.find((tab) => tab.key === state().active) ?? null));
   /** Sends the chat's tabs after a short pause; a newer state of another device wins over an older one here. */
   const flush = (chat: string) => {
     clearTimeout(timer);
@@ -294,10 +292,15 @@ export function createChatWorkspace(
       dirty.clear();
       const known = next ? cache.get(next) : undefined;
       setState(known?.state ?? empty());
-      // The URL may name a tab of this chat, as after Back; it wins.
-      const named = workspaceSelectionFromHref(window.location.href);
-      if (named && belongs(named)) open(named);
-      else syncUrl();
+      // The chat can change before its link commits. Leave the previous entry untouched for Back.
+      // Once the address names this chat, its explicit tab wins over the saved selection.
+      const restoreSelection = () => {
+        if (new URL(window.location.href).searchParams.get("conversation") !== next) return;
+        const named = workspaceSelectionFromHref(window.location.href);
+        if (named && belongs(named)) open(named);
+        else syncUrl();
+      };
+      restoreSelection();
       if (!state().tabs.length) setMobile("chat");
       const store = options.store;
       if (!next || !store) return;
@@ -311,8 +314,7 @@ export function createChatWorkspace(
           cache.set(next, { state: replace ? theirs : state(), revision: snapshot.revision });
           if (replace) {
             setState(theirs);
-            if (named && belongs(named)) open(named);
-            else syncUrl();
+            restoreSelection();
           } else changed();
         })
         .catch(() => undefined);

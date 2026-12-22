@@ -8,13 +8,14 @@ import { launchBrowser } from "../../test/browser";
 // heuristic, which happy-dom does not model, so a real engine runs the shipped
 // browser build of the overlays.
 const ui = resolve(import.meta.dir, "../..");
-const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
+const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8") + readFileSync(resolve(ui, "dist/v2.css"), "utf8");
 // Lives only in memory; its path makes bare imports resolve from this package.
 const entry = resolve(import.meta.dir, "focus-return.fixture.ts");
 const fixture = `
 import { createSignal, Show } from "solid-js";
 import { createComponent, render } from "solid-js/web";
-import { AppWorkspace, Button, ContextMenu, DatePicker, Dropdown, Lightbox, MultiSelectInput, Select, dialogCore } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
+import { AppWorkspace, Button, ContextMenu, DatePicker, Dropdown, MultiSelectInput, Select, dialogCore } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
+import { Lightbox } from ${JSON.stringify(resolve(ui, "dist/browser/v2/index.js"))};
 
 const options = ["Apples", "Pears", "Plums"].map((label) => ({ value: label.toLowerCase(), label }));
 const openDialog = () =>
@@ -62,7 +63,7 @@ render(
         return photo();
       },
       get children() {
-        return createComponent(Lightbox, {
+        return createComponent(Lightbox, { renderers: null,
           items: [{ src: image, name: "Empty frame.svg" }],
           index: 0,
           onIndexChange: () => {},
@@ -218,8 +219,7 @@ describe("@k2b/ui overlays return focus with the ring they were opened with", ()
           await page.keyboard.press("Escape");
           await settle(page);
           expect(await hasFocus(overlay.trigger(page))).toEqual({ focused: true, ring: false });
-          // A Lightbox fades out before its owner removes it; only then can the keys open it again.
-          await page.waitForFunction(() => document.querySelector(".k2b-lightbox") === null);
+          await page.waitForFunction(() => document.querySelector(".k2-lightbox") === null);
 
           // Keys pressed on a silently focused control do not light its ring.
           for (const key of overlay.keys) {
@@ -321,9 +321,8 @@ describe("@k2b/ui overlays return focus with the ring they were opened with", ()
       const page = await load(options);
       try {
         await pointerOpen(page, viewport, "lightbox", lightbox);
-        await page.evaluate(() => document.querySelector<HTMLDialogElement>("dialog.k2b-lightbox")?.requestClose());
-        // The Lightbox fades out before its owner removes it.
-        await page.waitForFunction(() => document.querySelector(".k2b-lightbox") === null);
+        await page.evaluate(() => document.querySelector<HTMLDialogElement>("dialog.k2-lightbox")?.requestClose());
+        await page.waitForFunction(() => document.querySelector(".k2-lightbox") === null);
         expect(await hasFocus(lightbox.trigger(page))).toEqual({ focused: true, ring: false });
       } finally {
         await page.close();

@@ -1,4 +1,4 @@
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { toast, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
@@ -92,7 +92,7 @@ export function createMailDeliveryControl(props: {
   const openDraft = (draftId: string) => {
     if (props.onOpenDraft) return props.onOpenDraft(draftId);
     const returnHref = buildMailListHref(new URL(props.requestUrl, window.location.origin));
-    navigateTo(mailDraftHref(props.mailboxId, draftId, returnHref));
+    swapPage(mailDraftHref(props.mailboxId, draftId, returnHref));
   };
 
   const clearExpiryTimer = () => {

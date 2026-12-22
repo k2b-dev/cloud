@@ -80,7 +80,7 @@ const photo = (fill: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="240"><rect width="100%" height="100%" fill="${fill}"/><rect x="110" y="70" width="100" height="120" fill="#7c2d12"/></svg>`;
 
 const folder = "Angebote 2026";
-type Item = { name: string; size: number; body?: string; fill: string };
+type Item = { directory?: boolean; name: string; size: number; body?: string; fill: string };
 const initialItems = (): Item[] => [
   {
     name: "Angebot-0412-Sekretär-Biedermeier.pdf",
@@ -98,7 +98,7 @@ const initialItems = (): Item[] => [
 const entry = (item: Item) => ({
   name: item.name,
   path: `${folder}/${item.name}`,
-  directory: false,
+  directory: item.directory ?? false,
   size: item.size,
   modified: "2026-11-09T10:15:00.000Z",
   revision: `r-${item.name}`,
@@ -407,6 +407,62 @@ describe("Files selection pill in a browser", () => {
     }
   });
 
+  for (const options of [desktop, phone]) {
+    const width = options.viewport?.width;
+    test(`file tiles reserve equal preview space and keep the way up in the path at ${width}px`, async () => {
+      const { tab, errors } = await open(options, "", "en", [
+        { name: "Motifs", directory: true, size: 0, fill: "none" },
+        { name: "Portfolio.pdf", size: 284000, fill: "#0284c7" },
+        { name: "Coast.jpg", size: 1400000, fill: "#cbd5e1" },
+        { name: "Materials.md", size: 4000, fill: "none" },
+        { name: "Stock.xlsx", size: 21000, fill: "#0f766e" },
+      ]);
+      try {
+        await tab.getByRole("radio", { name: "Grid" }).click();
+        const grid = tab.locator(".k2b-file-grid");
+        const slots = grid.locator(".k2b-file-grid__preview");
+        await grid.locator("img[data-ready]").nth(2).waitFor();
+        await settled(tab);
+        if (shots) await tab.screenshot({ path: `${shots}/tiles-${width}.png`, scale: "css" });
+        expect(await slots.count()).toBe(5);
+        const up = tab.getByRole("button", { name: "Up to the parent folder “Büro”" });
+        await up.waitFor({ state: "visible" });
+        expect(await tab.locator(".filesv2-browser__header").getByRole("button", { name: "Up to the parent folder “Büro”" }).count()).toBe(
+          1,
+        );
+        const sizes = await slots.evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().height)));
+        expect(new Set(sizes).size).toBe(1);
+        const markdown = grid.locator(".k2b-file-grid__item", { hasText: "Materials.md" });
+        await markdown.locator(".ti-markdown").waitFor({ state: "visible" });
+        expect(await markdown.locator(".filesv2-thumbnail__text").count()).toBe(0);
+        const images = await grid.locator("img").evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const slot = node.closest(".k2b-file-grid__preview")!.getBoundingClientRect();
+            const rect = node.getBoundingClientRect();
+            return {
+              width: rect.width,
+              height: rect.height,
+              inset: Math.min(slot.bottom - rect.bottom, rect.top - slot.top),
+              centered: Math.abs(rect.x + rect.width / 2 - slot.x - slot.width / 2) < 1,
+            };
+          }),
+        );
+        expect(images).toHaveLength(3);
+        expect(images.every((image) => image.centered && image.inset >= 1 && image.width > 0)).toBe(true);
+        const photo = grid.locator(".k2b-file-grid__item", { hasText: "Coast.jpg" });
+        const box = await photo.locator("img").boundingBox();
+        expect(box?.width).toBeCloseTo(box?.height ?? 0, 0);
+        expect(await photo.locator(".k2b-file-grid__meta").textContent()).toBe("1.34 MiB");
+        expect(await grid.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+        await up.focus();
+        await tab.keyboard.press("Enter");
+        expect(await tab.locator("#root").getAttribute("data-opened")).toBe("");
+        expect(errors).toEqual([]);
+      } finally {
+        await tab.context().close();
+      }
+    });
+  }
   test("in the grid a file in the making shows its failure and recovery in its tile", async () => {
     const session = await open(desktop);
     const { tab } = session;
@@ -568,20 +624,19 @@ describe("Files selection pill at the bottom of the column", () => {
         }
       });
 
-  test("in the grid and the tree the pill sits at the column's end too", async () => {
+  test("in the grid the pill sits at the column's end too", async () => {
     const { tab, errors } = await open(desktop, "", "en", few());
     try {
-      for (const view of ["Grid", "Tree"]) {
-        await tab.getByRole("radio", { name: view }).click();
-        await settled(tab);
-        const item = view === "Grid" ? tab.locator(".k2b-file-grid > *", { hasText: "Expertise" }).first() : row(tab, "Expertise");
-        await item.click();
-        await pill(tab).waitFor();
-        await settled(tab);
-        expectAtBottom(await layout(tab));
-        await pill(tab).getByRole("button", { name: "Clear selection" }).click();
-        await settled(tab);
-      }
+      expect(await tab.getByRole("radio", { name: "Tree" }).count()).toBe(0);
+      await tab.getByRole("radio", { name: "Grid" }).click();
+      await settled(tab);
+      const item = tab.locator(".k2b-file-grid > *", { hasText: "Expertise" }).first();
+      await item.click();
+      await pill(tab).waitFor();
+      await settled(tab);
+      expectAtBottom(await layout(tab));
+      await pill(tab).getByRole("button", { name: "Clear selection" }).click();
+      await settled(tab);
       expect(errors).toEqual([]);
     } finally {
       await tab.context().close();

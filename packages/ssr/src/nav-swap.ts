@@ -1,8 +1,19 @@
-import { disposeIslands, islandsPending, mountedProps, mountIslands, onIslandMount, registered, serverProps } from "./mount";
+import {
+  disposeIslands,
+  islandsPending,
+  mountedProps,
+  mountIslands,
+  onIslandMount,
+  registered,
+  restoreHeading,
+  serverProps,
+} from "./mount";
 import type { ScrollSnapshot } from "./nav";
 import { captureScroll, documentNavigate, type RefreshOutcome, restoreScroll, swapKey } from "./nav-history";
-import { installPrefetch, islandOwnedLinks, type LoadedPage, loadPage, type Prefetcher, readCookie } from "./nav-prefetch";
+import { cancelIntent, hasIntent } from "./nav-intent";
+import { installPrefetch, islandOwnsLink, type LoadedPage, loadPage, type Prefetcher, readCookie } from "./nav-prefetch";
 import { allowsLeave, guardedIslands, holdsUnsavedInput, unsavedIslands } from "./nav-veto";
+import { PROPS_COMMENT } from "./props-comment";
 import { composingField, composingIn, focusTypedField, swapField, typedField } from "./typed-fields";
 
 type SwapState = {
@@ -249,11 +260,13 @@ const shellContext = (doc: Document) => {
   const roots = shell.querySelectorAll<HTMLElement>("[data-nav-root]");
   const scope = shell.getAttribute("data-nav-scope");
   if (roots.length !== 1 || !scope?.startsWith("/")) return;
-  return { shell, root: roots[0]!, scope };
+  return { shell, root: roots[0]!, scope, excluded: shell.getAttribute("data-nav-exclude") };
 };
-const inScope = (url: URL, scope: string): boolean =>
+const under = (path: string, prefix: string) => path === prefix || path.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`);
+const inScope = (url: URL, { scope, excluded }: { scope: string; excluded: string | null }): boolean =>
   url.origin === window.location.origin &&
-  (scope === "/" || url.pathname === scope || url.pathname.startsWith(scope.endsWith("/") ? scope : `${scope}/`));
+  under(url.pathname, scope) &&
+  !excluded?.split(/\s+/).some((prefix) => prefix.startsWith("/") && under(url.pathname, prefix));
 const hashJump = (url: URL): boolean =>
   url.origin === window.location.origin &&
   url.pathname === window.location.pathname &&
@@ -426,7 +439,11 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
     if (!stopWaiting) return;
     stopWaiting();
     stopWaiting = undefined;
-    for (const input of inputs) window.removeEventListener(input, stopRestore, true);
+  };
+  // Changing the window's wheel listeners during each traversal stalls two frames in WebKit.
+  // Keep the passive listeners for this installation, but cancel only a pending replay.
+  const onInput = (): void => {
+    if (stopWaiting) stopRestore();
   };
   const state: SwapState = {
     document,
@@ -448,9 +465,11 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
     decide: (event) => decide(event),
     refresh: () => {
       const context = shellContext(document);
-      if (!context || !inScope(new URL(window.location.href), context.scope)) return;
+      if (!context || !inScope(new URL(window.location.href), context)) return;
       // The page changed on the server: what was prefetched before may show the old state.
       state.prefetch?.invalidate();
+      // Re-rendering the old column would dispose the island that is loading the next selection.
+      if (hasIntent()) return Promise.resolve("loaded");
       state.deferred?.stop();
       let outcome: RefreshOutcome = "loaded";
       return runSwap(window.location.href, {
@@ -468,9 +487,11 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
       if (shared[swapKey] !== state) return;
       stopRestore();
       state.rollback = undefined;
+      for (const input of inputs) window.removeEventListener(input, onInput, true);
       window.removeEventListener("click", captureClick, true);
       window.removeEventListener("click", click);
       window.removeEventListener("submit", submit, true);
+      window.removeEventListener("submit", submitSearch);
       window.removeEventListener("popstate", popstate, { capture: true });
       window.removeEventListener("pageshow", pageshow);
       window.removeEventListener("pagehide", pagehide);
@@ -502,7 +523,6 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
         stopRestore();
         restoreScroll(snapshot);
       });
-      for (const input of inputs) window.addEventListener(input, stopRestore, { capture: true, passive: true });
     }
   }
   const captureClick = (event: MouseEvent): void => {
@@ -537,6 +557,7 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
     }
     if (hashJump(url)) {
       // A native jump on this page is still a newer navigation than a pending swap or a waiting refresh.
+      cancelIntent();
       abort(state);
       state.deferred?.stop();
       return;
@@ -544,14 +565,43 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
     const context = shellContext(document);
     const eligible =
       (!target || target === "_self") && !/(^|\s)external(\s|$)/i.test(anchor.rel) && !anchor.hasAttribute("data-nav-document");
-    if (eligible && context && inScope(url, context.scope)) {
+    if (eligible && context && inScope(url, context)) {
       event.preventDefault();
       // The activation of the pressed link may take the request its press started.
-      void runSwap(url.href, { replace: url.href === window.location.href, activation: anchor });
+      void runSwap(url.href, { replace: url.href === window.location.href || anchor.hasAttribute("data-nav-replace"), activation: anchor });
     } else {
       // A native same-tab navigation must not race a late swap commit.
+      cancelIntent();
       abort(state);
     }
+  };
+  // Server-rendered searches can opt in without a client island. Listen after the form's own handlers.
+  const submitSearch = (event: SubmitEvent): void => {
+    const form = event.target;
+    if (event.defaultPrevented || !event.cancelable || !(form instanceof HTMLFormElement) || !form.hasAttribute("data-nav-replace")) return;
+    if (
+      form.hasAttribute("data-nav-document") ||
+      (form.getAttribute("method") ?? "get").toLowerCase() !== "get" ||
+      (form.getAttribute("enctype") ?? "application/x-www-form-urlencoded").toLowerCase() !== "application/x-www-form-urlencoded" ||
+      /(^|\s)external(\s|$)/i.test(form.getAttribute("rel") ?? "") ||
+      event.submitter?.matches("[formaction],[formmethod],[formenctype],[formtarget],[name],input[type=image],[data-nav-document]")
+    )
+      return;
+    const target = form.getAttribute("target") ?? document.querySelector("base[target]")?.getAttribute("target");
+    if (target && target.toLowerCase() !== "_self") return;
+    const action = form.getAttribute("action") || window.location.href;
+    const url = parseUrl(action);
+    const context = shellContext(document);
+    if (!url || !context || !inScope(url, context)) return;
+    // GET replaces the action query. Preserve repeated fields, omit disabled controls and leave file forms native.
+    const params = new URLSearchParams();
+    for (const [name, value] of new FormData(form)) {
+      if (typeof value !== "string") return;
+      params.append(name, value);
+    }
+    url.search = params.toString();
+    event.preventDefault();
+    void swapPage(url.href, { replace: true });
   };
   const submit = (event: SubmitEvent): void => {
     if (!state.active && !state.pendingScroll) return;
@@ -745,7 +795,6 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
         state.pendingScroll = pending;
         // Keep the same input cancellation boundary as reload restoration; no timers or polling.
         stopWaiting = () => {};
-        for (const input of inputs) window.addEventListener(input, stopRestore, { capture: true, passive: true });
         let completed = false;
         completion = () => {
           if (completed) return;
@@ -778,7 +827,7 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
     const context = shellContext(document);
     const url = new URL(window.location.href);
     // Pending cross-page traversals were already allowed; an unknown or zero delta cannot be rolled back.
-    if (!pending && delta && context && inScope(url, context.scope)) {
+    if (!pending && delta && context && inScope(url, context)) {
       const writes = state.writes;
       const restored = allowsLeave(context.root, url, delta);
       if (restored) {
@@ -822,7 +871,7 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
   // The same links a click would swap, minus the ones marked for no prefetch and the page already shown.
   const prefetchTarget = (anchor: HTMLAnchorElement) => {
     if (shared[swapKey] !== state || anchor.hasAttribute("download") || anchor.hasAttribute("data-nav-document")) return;
-    if (/(^|\s)external(\s|$)/i.test(anchor.rel) || anchor.closest('[data-nav-prefetch="off"]') || islandOwnedLinks().has(anchor)) return;
+    if (/(^|\s)external(\s|$)/i.test(anchor.rel) || anchor.closest('[data-nav-prefetch="off"]') || islandOwnsLink(anchor)) return;
     const target = (
       anchor.hasAttribute("target") ? anchor.getAttribute("target") : document.querySelector("base[target]")?.getAttribute("target")
     )
@@ -836,12 +885,21 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
       return;
     }
     const context = shellContext(document);
-    if (!context || !inScope(url, context.scope) || hashJump(url) || url.href.split("#")[0] === window.location.href.split("#")[0]) return;
+    if (!context || !inScope(url, context) || hashJump(url) || url.href.split("#")[0] === window.location.href.split("#")[0]) return;
     return { url, scope: context.scope };
   };
   if (options.generationCookie !== undefined) state.generationCookie = options.generationCookie;
-  if (options.prefetch && options.generationCookie) state.prefetch = installPrefetch(prefetchTarget, inScope, options.generationCookie);
+  if (options.prefetch && options.generationCookie)
+    state.prefetch = installPrefetch(
+      prefetchTarget,
+      (url, scope) => {
+        const current = shellContext(document);
+        return current?.scope === scope && inScope(url, current);
+      },
+      options.generationCookie,
+    );
   shared[swapKey] = state;
+  for (const input of inputs) window.addEventListener(input, onInput, { capture: true, passive: true });
   window.addEventListener("popstate", popstate, { capture: true });
   window.addEventListener("pageshow", pageshow);
   window.addEventListener("pagehide", pagehide);
@@ -849,6 +907,7 @@ export function installPageSwap(options: PageSwapOptions = {}): () => void {
   window.addEventListener("click", captureClick, true);
   window.addEventListener("click", click);
   window.addEventListener("submit", submit, true);
+  window.addEventListener("submit", submitSearch);
   document.body.append(announcer);
   return state.uninstall;
 }
@@ -905,7 +964,11 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
   const state = shared[swapKey];
   const requested = parseUrl(href);
   const context = shellContext(document);
-  const swaps = requested !== undefined && state?.document === document && context !== undefined && inScope(requested, context.scope);
+  const swaps = requested !== undefined && state?.document === document && context !== undefined && inScope(requested, context);
+  // Retrying the page from code should leave the same Back destination as clicking its link.
+  if (swaps && !traversal && options.replace === undefined && requested.href === window.location.href) {
+    options = { ...options, replace: true };
+  }
   // A vetoed swap changes nothing, not even an older pending swap; document loads are left to beforeunload.
   // A soft refresh stays on the page and keeps unsaved input, and a swap that starts over was allowed already.
   if (swaps && !traversal && !options.refresh && !options.asked) {
@@ -915,6 +978,7 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
       return;
     }
   }
+  if (!options.refresh) cancelIntent(!!traversal);
   if (state) {
     state.stopRestore();
     abort(state);
@@ -935,7 +999,7 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
   const controller = new AbortController();
   state.active = controller;
   // Hosts can show that the page is changing; the attribute stays while any swap is pending.
-  context.shell.setAttribute("data-nav-pending", "");
+  if (!options.refresh) context.shell.setAttribute("data-nav-pending", "");
   // Mark the pressed link immediately, without claiming the destination is current.
   // An older request may settle after a second press on the very same link.
   let pressed = options.activation;
@@ -994,7 +1058,7 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
           requested.href,
           controller.signal,
           // A swap that is no longer the newest never reads its body.
-          (url) => active() && inScope(url, context.scope) && (!traversal || url.href.split("#")[0] === requested.href.split("#")[0]),
+          (url) => active() && inScope(url, context) && (!traversal || url.href.split("#")[0] === requested.href.split("#")[0]),
         ));
     } catch (error) {
       fail("network", error);
@@ -1007,7 +1071,7 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
         ? "status"
         : page.type !== "text/html"
           ? "content-type"
-          : !inScope(finalUrl, context.scope) || (traversal && finalUrl.href.split("#")[0] !== requested.href.split("#")[0])
+          : !inScope(finalUrl, context) || (traversal && finalUrl.href.split("#")[0] !== requested.href.split("#")[0])
             ? "redirect"
             : undefined;
     if (rejected || page.text === undefined) {
@@ -1022,7 +1086,8 @@ async function runSwap(href: string, options: RunOptions, traversal?: Traversal)
     const mismatch: SwapFallbackReason | undefined =
       !parsed ||
       parsed.shell.getAttribute("data-nav-shell") !== context.shell.getAttribute("data-nav-shell") ||
-      parsed.scope !== context.scope
+      parsed.scope !== context.scope ||
+      parsed.excluded !== context.excluded
         ? "shell"
         : prefix !== assetPrefix(document) || (!prefix && wrappers(parsed.root).length > 0)
           ? "assets"
@@ -1122,8 +1187,9 @@ const syncAttributes = (shown: Element, next: Element): void => {
     if (shown.getAttribute(name) !== value && !personal(shown, name)) shown.setAttribute(name, value);
 };
 /** Focuses the element at a place of the markup; -1 or a missing place focuses nothing. */
-const focusAt = (elements: HTMLCollectionOf<Element>, index: number): void => {
+const focusAt = (elements: HTMLCollectionOf<Element>, index: number, before: Element | null): void => {
   const element = index >= 0 ? elements[index] : undefined;
+  if (element instanceof HTMLElement) restoreHeading(before, element);
   if (element instanceof HTMLElement || element instanceof SVGElement) element.focus({ preventScroll: true });
 };
 /** A record's identity: `data-key` on the element that shows one record (a row, a card). */
@@ -1220,13 +1286,14 @@ const refreshIsland = (shown: HTMLElement, next: HTMLElement, inRecord: boolean,
     return inRecord;
   }
   if (!held) return true;
-  const focused = [...shown.getElementsByTagName("*")].indexOf(document.activeElement!);
+  const active = document.activeElement;
+  const focused = active && shown.contains(active) ? [...shown.getElementsByTagName("*")].indexOf(active) : -1;
   disposeIslands(shown, false);
   syncAttributes(shown, next);
   shown.replaceChildren(...next.childNodes);
   mountIslands(shown);
   // Focus carries no data: it goes to the same place rather than to the body.
-  focusAt(shown.getElementsByTagName("*"), focused);
+  focusAt(shown.getElementsByTagName("*"), focused, active);
   return true;
 };
 /**
@@ -1331,7 +1398,7 @@ const refreshColumn = (
     focused.focus({ preventScroll: true });
   else if (record?.isConnected && !context.root.contains(document.activeElement))
     // The focused element left its record: the element at its place in the same record takes the focus.
-    focusAt(record.getElementsByTagName("*"), placeInRecord);
+    focusAt(record.getElementsByTagName("*"), placeInRecord, focused);
   document.title = fetched.title;
   syncDescription(fetched);
   for (const name of context.shell.getAttribute("data-nav-attributes")?.split(/\s+/).filter(Boolean) ?? []) {
@@ -1463,6 +1530,14 @@ const commit = (
     state.currentPage = entry.page;
     state.currentEntry = entry;
     state.shown = entry;
+    // A fetched column has never been interactive. Each ready island will render synchronously below.
+    // Keep its props, but avoid connecting and laying out a second copy of its content (WebKit can force
+    // layout on the title write). Initial loads and soft refreshes still need their live server markup.
+    for (const island of wrappers(next.root)) {
+      const props = island.firstChild;
+      if (props?.nextSibling && props.nodeType === props.COMMENT_NODE && props.nodeValue?.startsWith(PROPS_COMMENT) && registered(island))
+        island.replaceChildren(props);
+    }
     const root = document.adoptNode(next.root);
     context.root.replaceWith(root);
     document.title = fetched.title;

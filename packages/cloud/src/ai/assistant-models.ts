@@ -15,7 +15,7 @@ import { aiUserPrefs } from "./prefs";
 import { aiQuotas } from "./quotas";
 import { listAiModels, readAiSettingsState, resolveAiModelRef, selectAiModelProfile, toPublicAiSettingsState } from "./settings";
 import { type AiResolvedAudioModel, AiTranscriptionError, resolveAiAudioModel } from "./transcription";
-import type { AiChatTurnRunConfig, AiDataBoundary, AiModelPolicy, AiSettingsState } from "./types";
+import type { AiDataBoundary, AiModelPolicy, AiSettingsState } from "./types";
 import { isAiSettingsError } from "./validate";
 
 export const aiChatAccessSubject = (actor: RequestActor | undefined): AccessSubject | null => {
@@ -24,7 +24,6 @@ export const aiChatAccessSubject = (actor: RequestActor | undefined): AccessSubj
   if (actor.delegatedUser) return { type: "user", userId: actor.delegatedUser.id, delegatedByServiceAccountId: actor.serviceAccount.id };
   return { type: "service_account", serviceAccountId: actor.serviceAccount.id };
 };
-export const isAssistantChatTurn = (config: AiChatTurnRunConfig): boolean => config.assistantChat === true && !config.mandate;
 /** Server-side list for permission-aware execution and the developer API. */
 export const listAssistantAiModels = async (
   subject: AccessSubject | null,

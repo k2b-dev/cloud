@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { toJSON } from "seroval";
 import { buildIslands } from "../../src/build";
 import { islandIdFromFile } from "../../src/island-id";
-import { disposeIslands, mount, mountIslands } from "../../src/mount";
+import { disposeIslands, mount, mountIslands, onIslandMount } from "../../src/mount";
 import { makeTempRoot } from "../temp-root";
 
 const roots: string[] = [];
@@ -54,6 +54,61 @@ const observeLifetime = () => {
   window.addEventListener("lifetime", listener);
   return { events, stop: () => window.removeEventListener("lifetime", listener) };
 };
+
+test("repeated islands install their markup together before measuring it or restoring scroll", async () => {
+  const bundle = await build(`
+    import { onMount } from "solid-js";
+    export default function Example(props) {
+      onMount(() => window.dispatchEvent(new CustomEvent("lifetime", {
+        detail: props.label + ":" + document.querySelectorAll("solid-island b").length,
+      })));
+      return <b>{props.label}</b>;
+    }
+  `);
+  const trace = observeLifetime();
+  const ready: string[][] = [];
+  const stop = onIslandMount(() => ready.push([...trace.events]));
+  try {
+    document.body.append(wrapper(bundle.id, "first"), wrapper(bundle.id, "second"));
+    await bundle.load();
+    expect(trace.events).toEqual(["first:2", "second:2"]);
+    expect(ready).toEqual([trace.events, trace.events]);
+  } finally {
+    stop();
+    trace.stop();
+  }
+});
+
+test("a failed measurement stays in its own island and the other instances still mount", async () => {
+  const bundle = await build(`
+    import { onMount } from "solid-js";
+    let first = true;
+    export default function Example(props) {
+      onMount(() => {
+        if (first) {
+          first = false;
+          throw new Error("Cannot measure");
+        }
+        window.dispatchEvent(new CustomEvent("lifetime", { detail: props.label }));
+      });
+      return <b>{props.label}</b>;
+    }
+  `);
+  const trace = observeLifetime();
+  const reported = spyOn(globalThis, "reportError").mockImplementation(() => {});
+  const failed = wrapper(bundle.id, "first");
+  document.body.append(failed, wrapper(bundle.id, "second"), wrapper(bundle.id, "third"));
+  try {
+    await bundle.load();
+    expect(reported).toHaveBeenCalledTimes(1);
+    expect(trace.events).toEqual(["second", "third"]);
+    failed.querySelector("button")!.click();
+    expect(trace.events).toEqual(["second", "third", "first"]);
+    expect(failed.textContent).toBe("first");
+  } finally {
+    trace.stop();
+  }
+});
 
 test("a loaded entry mounts late wrappers exactly once and respects root", async () => {
   const bundle = await build(`let renders = 0; export default () => <b>{++renders}</b>;`);

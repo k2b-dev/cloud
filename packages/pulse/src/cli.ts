@@ -5,7 +5,6 @@ import { createAlertCommands } from "./cli/alerts";
 import { baseCommands } from "./cli/bases";
 import { resolveBaseFromCommand, resolveSource } from "./cli/context";
 import { baseFlag, JSON_INPUT } from "./cli/flags";
-import { createQueryCommands } from "./cli/queries";
 import { schemaCommand } from "./cli/schema";
 import { jsonRequest, printJsonOrTable, readApi, readJsonInput } from "./cli/shared";
 import { sourceTokenCommands } from "./cli/source-tokens";
@@ -18,7 +17,7 @@ type IngestResult = { metrics: number; events: number; states: number };
 const pulseCommands = (locale?: string) =>
   defineCliCommands({
     name: "pulse",
-    summary: "Manage Pulse bases, SQL, saved queries, sources, alerts, and ingest.",
+    summary: "Manage Pulse bases, SQL, sources, alerts, and ingest.",
     groupSummaries: {
       admin: "Administer Pulse as a Cloud admin: data store, base policy, limits and internal targets",
       "admin store": "Manage the Pulse ClickHouse connection",
@@ -33,12 +32,10 @@ const pulseCommands = (locale?: string) =>
         en: "List, read, save, and delete SQL alert rules",
         de: "SQL-Alarmregeln auflisten, lesen, speichern und löschen",
       }),
-      queries: "List, read, save, and delete SQL queries",
     },
     commands: [
       sqlCommand,
       schemaCommand,
-      ...createQueryCommands(),
       ...createAlertCommands(locale),
       ...adminCommands,
       ...baseCommands,

@@ -15,7 +15,6 @@ import {
   type ToolCall,
 } from "@agentclientprotocol/sdk";
 import type {
-  AiConversation,
   AiConversationPage,
   AiDraftContentPart,
   AiLocalContext,
@@ -172,8 +171,8 @@ const coalesce = (last: SessionUpdate, next: SessionUpdate): SessionUpdate | und
 export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpSessionStore; calls?: LocalCallRecovery } = {}) => {
   const store = options.sessions ?? createAcpSessionStore(host.options);
   const sessions = new Map<string, Session>();
-  // How often each session was closed, so a resume still waiting cannot bring a closed session back.
-  const closes = new Map<string, number>();
+  // Only an outstanding load or resume needs an entry. Closing the thread invalidates that attempt.
+  const opening = new Map<string, symbol>();
   // Shared by every session, so a resumed thread never runs a local call that an earlier one ran.
   const receipts: ClientCallReceipts = new Map();
   const localRecovery = options.calls ?? createLocalCallRecovery(host.options);
@@ -181,7 +180,7 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
   let clientName: string | undefined;
   const getSession = (id: string) => {
     const s = sessions.get(id);
-    if (!s) throw RequestError.resourceNotFound(id);
+    if (!s || s.disconnected) throw RequestError.resourceNotFound(id);
     return s;
   };
   // Ends every request still open once the editor is gone, so nothing keeps the process alive.
@@ -218,13 +217,14 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
   };
   /** Resolves once every queued update reached the editor. While the editor is slow, queued updates coalesce. */
   const update = (s: Session, value: SessionUpdate): Promise<void> => {
+    if (s.disconnected) return Promise.resolve();
     const last = s.outbox.at(-1);
     const merged = last && coalesce(last, value);
     if (merged) s.outbox[s.outbox.length - 1] = merged;
     else s.outbox.push(value);
     s.sending ??= (async () => {
       try {
-        for (let next = s.outbox.shift(); next; next = s.outbox.shift())
+        for (let next = s.outbox.shift(); next && !s.disconnected; next = s.outbox.shift())
           await s.client.notify("session/update", { sessionId: s.id, update: next });
       } finally {
         s.sending = undefined;
@@ -442,7 +442,6 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
       disconnected: false,
       outbox: [],
     };
-    sessions.set(id, s);
     return s;
   };
   const commands = async (s: Session, refresh = false, signal?: AbortSignal) => {
@@ -992,6 +991,7 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
   let cleanup: Promise<void> | undefined;
   const close = () =>
     (cleanup ??= (async () => {
+      opening.clear();
       for (const s of sessions.values()) {
         s.disconnected = true;
         s.active?.abort();
@@ -1042,30 +1042,66 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
       await events.return(undefined);
     }
   };
-  /** Opens a session on a chat for resume and load, unless a close arrived while it waited. */
-  const install = async (
-    id: string,
-    cwd: string,
-    client: AgentContext,
-    profiles: AiPeopleModels["options"][number][],
-    closed: number,
-    conversation: AiConversation,
-  ) => {
-    const existing = sessions.get(id);
-    if (existing?.active) throw RequestError.invalidRequest(undefined, "This session already has a running prompt.");
-    if (existing) await existing.folder.close();
-    const s = await createSession(id, cwd, client, profiles);
-    // A close that arrived while this request waited wins; the session does not come back.
-    if ((closes.get(id) ?? 0) !== closed) {
-      sessions.delete(s.id);
-      await s.folder.close();
-      throw RequestError.invalidRequest(undefined, "This session was closed.");
+  const resumeDetail = async (chat: string) => {
+    const response = await api.fetch(`${AI_API}${conversationPath(chat)}`);
+    if (response.status === 404) return undefined;
+    return api.readJson<ConversationDetail>(response);
+  };
+  const reopen = async (id: string, cwd: string, client: AgentContext, mode: "load" | "resume") => {
+    const attempt = Symbol();
+    opening.set(id, attempt);
+    const checkOpen = () => {
+      if (opening.get(id) !== attempt) throw RequestError.invalidRequest(undefined, "This session was closed.");
+    };
+    try {
+      const profiles = await models();
+      const chat = await chatOf(id, cwd);
+      // Load replays history from the stream. Resume only needs the conversation and turn status.
+      const history = mode === "load" ? await savedState(chat) : undefined;
+      const detail = mode === "resume" ? await resumeDetail(chat) : history;
+      checkOpen();
+      if (!detail) {
+        await store.forget(id);
+        throw RequestError.resourceNotFound(id);
+      }
+      const s = await createSession(id, cwd, client, profiles);
+      // No await between checking the attempt and swapping sessions. A late reply must never evict a newer one.
+      checkOpen();
+      const existing = sessions.get(id);
+      if (existing?.active) throw RequestError.invalidRequest(undefined, "This session already has a running prompt.");
+      s.chat = detail.conversation.id;
+      s.project = detail.conversation.projectId ?? undefined;
+      sessions.set(id, s);
+      if (existing) {
+        existing.disconnected = true;
+        await existing.folder.close();
+        checkOpen();
+      }
+      await store.set(id, s.chat, cwd).catch((error: unknown) => diagnostic(`Could not remember this session: ${errorText(error)}`));
+      checkOpen();
+      if (history) {
+        s.title = detail.conversation.title;
+        for (const value of historyUpdates(history, { cwd, server: host.options.server, chatLink: chatLink(s) })) void update(s, value);
+        void update(s, { sessionUpdate: "session_info_update", title: terminalSafeText(s.title) });
+        if (history.activeTurn) {
+          void message(s, `${runningNotice(s)}\n`);
+          // The next prompt shows this turn's steps, then the chat counts as seen.
+          s.unseenTurn = history.activeTurn.turnId;
+        }
+        await flushed(s);
+        checkOpen();
+        afterResponse(s, { commands: true, viewed: !history.activeTurn });
+      } else {
+        afterResponse(s, {
+          commands: true,
+          title: detail.conversation.title,
+          notice: detail.activeTurn ? runningNotice(s) : undefined,
+        });
+      }
+      return { configOptions: config(s) };
+    } finally {
+      if (opening.get(id) === attempt) opening.delete(id);
     }
-    s.chat = conversation.id;
-    // The thread now works in this folder; a session opened by its chat ID becomes known too.
-    await store.set(id, s.chat, s.cwd).catch((error: unknown) => diagnostic(`Could not remember this session: ${errorText(error)}`));
-    s.project = conversation.projectId ?? undefined;
-    return s;
   };
   const app = agent()
     .onConnect(({ signal }) => {
@@ -1095,6 +1131,7 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
       const profiles = await models();
       if (params.mcpServers.length) diagnostic("cld acp ignores MCP servers from the editor; Assistant uses Cloud's own tools.");
       const s = await createSession(crypto.randomUUID(), params.cwd, client, profiles);
+      sessions.set(s.id, s);
       afterResponse(s, { commands: true });
       return { sessionId: s.id, configOptions: config(s) };
     })
@@ -1135,57 +1172,18 @@ export const createAcpAgent = (host: CloudCliContext, options: { sessions?: AcpS
         ...(pages.some((result) => result.hasNext) ? { nextCursor: String(page + 1) } : {}),
       };
     })
-    .onRequest("session/resume", async ({ params, client }) => {
-      const closed = closes.get(params.sessionId) ?? 0;
-      const profiles = await models();
-      const chat = await chatOf(params.sessionId, params.cwd);
-      const response = await api.fetch(`${AI_API}${conversationPath(chat)}`);
-      if (response.status === 404) {
-        await store.forget(params.sessionId);
-        throw RequestError.resourceNotFound(params.sessionId);
-      }
-      const detail = await api.readJson<Awaited<ReturnType<typeof readConversationDetail>>>(response);
-      const s = await install(params.sessionId, params.cwd, client, profiles, closed, detail.conversation);
-      afterResponse(s, {
-        commands: true,
-        title: detail.conversation.title,
-        notice: detail.activeTurn ? runningNotice(s) : undefined,
-      });
-      return { configOptions: config(s) };
-    })
-    .onRequest("session/load", async ({ params, client }) => {
-      const closed = closes.get(params.sessionId) ?? 0;
-      const profiles = await models();
-      const chat = await chatOf(params.sessionId, params.cwd);
-      // One request: the stream's saved state carries the recent messages and the running turn.
-      const state = await savedState(chat);
-      if (!state) {
-        await store.forget(params.sessionId);
-        throw RequestError.resourceNotFound(params.sessionId);
-      }
-      const s = await install(params.sessionId, params.cwd, client, profiles, closed, state.conversation);
-      s.title = state.conversation.title;
-      for (const value of historyUpdates(state, { cwd: s.cwd, server: host.options.server, chatLink: chatLink(s) })) void update(s, value);
-      void update(s, { sessionUpdate: "session_info_update", title: terminalSafeText(state.conversation.title) });
-      if (state.activeTurn) {
-        void message(s, `${runningNotice(s)}\n`);
-        // Its steps stay out of the replay; the next message shows them, then the chat counts as seen.
-        s.unseenTurn = state.activeTurn.turnId;
-      }
-      await flushed(s);
-      afterResponse(s, { commands: true, viewed: !state.activeTurn });
-      return { configOptions: config(s) };
-    })
+    .onRequest("session/resume", ({ params, client }) => reopen(params.sessionId, params.cwd, client, "resume"))
+    .onRequest("session/load", ({ params, client }) => reopen(params.sessionId, params.cwd, client, "load"))
     .onRequest("session/prompt", ({ params }) => prompt(getSession(params.sessionId), params.prompt))
     .onRequest("session/close", async ({ params }) => {
-      closes.set(params.sessionId, (closes.get(params.sessionId) ?? 0) + 1);
+      opening.delete(params.sessionId);
       const s = sessions.get(params.sessionId);
       if (!s) return {};
       // Like closing the editor: the prompt ends here, a Cloud turn keeps running in the chat.
       s.disconnected = true;
       s.active?.abort();
       await s.finished;
-      sessions.delete(s.id);
+      if (sessions.get(s.id) === s) sessions.delete(s.id);
       await s.folder.close();
       return {};
     })

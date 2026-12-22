@@ -344,7 +344,8 @@ none.
 
 The sign-in settings of an app: a `Field` with an `action` that resets it
 to its default, a `Select` the operator fixed (`disabled`), allowed
-domains in a `TagsInput`, a logo in an `ImageInput`, an accent colour in a
+domains in a `TagsInput`, a logo in an `ImageInput`, an icon in an
+`IconInput`, an accent colour in a
 `ColorInput`, how dark the background is in a `Slider`, a pairing code in a
 `CodeInput`, and two `Disclosure`s with questions in a `Section`.
 
@@ -673,7 +674,8 @@ answers with a toast with `status` `ok` or `bad`.
   `onOpenChange`).
 - One primary path. Form-changing alternatives go into a `Choice` at the
   top; alternatives using the same fields go into a quiet footer `Menu`.
-  Never tabs inside a dialog ([Dialog details](primitives.md#overlays-dialog-menu-popover-toast)).
+  Keep a single task in `Dialog` without tabs. For several categories of one
+  resource's settings, use [`SettingsDialog`](primitives.md#overlays-dialog-menu-popover-toast).
 
 ## dialog-form.tsx: a form in a dialog
 
@@ -758,27 +760,12 @@ words, in that place's font. The first bar has `said`.
 ![illustrated-states at 1440 px](../images/illustrated-states-1440.png)
 ![illustrated-states at 390 px](../images/illustrated-states-390.png)
 
-A main page whose whole place is empty: `Empty` with
-`illustration={<Illustration name="folder" />}`, a `title` ("Dieser Ordner
-ist leer"), one sentence and one way out, in the middle of the pane, under
-the head and a quiet `Facts inline` line with who shares the folder; both
-stay in every state. Its
-`states` are `failed` (`Failed` with `error` and "Erneut versuchen"),
-`no results` (`search`), `no access` (`lock`) and `first start`
-(`welcome`).
-
-- Pick the motif that says what the place is; the picture takes the app's
-  colour and the theme by itself. Never draw, colour or scale one.
-- Only for a main page's whole place. A dense list, a section, a table, a
-  toolbar, a menu or a dialog keeps the round sign (`states.tsx`).
-- The way out is a plain button: the one filled button stays the head's or
-  the floating one.
-- One main action per screen. When the way out is the action
-  `Workspace primary` repeats ("Hochladen"), mark it `floats`: on the
-  phone only the floating button offers it; on a large screen the state
-  keeps its button.
-- Nothing above the state repeats it: no "0 Dateien" above "Dieser
-  Ordner ist leer", and nothing there is louder than its title.
+A folder uses the same `Empty` in a pane or a section. Choose a shared
+`Illustration`, give a short title, and put the link in the sentence
+with `text="Drop files here or {action}."` and `inlineAction`. A failed
+load uses `Failed` and `retryLabel`. Keep the graphic at its natural
+size in the surrounding free space. [States](primitives.md#states)
+lists the available drawings.
 
 ## content.tsx: a page to read
 

@@ -1,8 +1,21 @@
 import type { DateContext } from "@k2b/stdlib";
-import { mutation as mutations } from "@k2b/stdlib/solid";
-import { IconInput } from "@k2b/ui";
-import { Combobox, createDraft, Disclosure, describeChanges, Input, Section, Setting, type Settings, Text, useLocale } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { mutation as mutations, query } from "@k2b/stdlib/solid";
+import {
+  Combobox,
+  createDraft,
+  Disclosure,
+  describeChanges,
+  Facts,
+  Failed,
+  IconInput,
+  Input,
+  Section,
+  Setting,
+  type Settings,
+  Text,
+  useLocale,
+} from "@k2b/ui/v2";
+import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { buildNoteTitleTemplateContext, renderNoteTitleTemplate } from "@/lib/note-title-template";
 import type { SidebarNote } from "../../../../lib/sidebar-tree";
@@ -57,23 +70,22 @@ export function GeneralSection(props: {
   });
 
   // Only the homepage's title is needed up front; every other note is found by searching.
-  const [storedTitle, setStoredTitle] = createSignal<{ id: string; title: string } | null>(null);
-  // client-only: the homepage label is only needed after opening this tab.
-  createEffect(() => {
-    const id = base().homepageNoteId;
-    if (!id) return;
-    const controller = new AbortController();
-    void apiClient[":id"].notes[":noteId"]
-      .$get({ param: { id: props.notebook.id, noteId: id } }, { init: { signal: controller.signal } })
-      .then(async (response) => {
-        if (response.ok) setStoredTitle({ id, title: ((await response.json()) as { title: string }).title || t().untitled });
-      })
-      .catch(() => undefined);
-    onCleanup(() => controller.abort());
+  const storedTitle = query.create({
+    source: () => base().homepageNoteId,
+    enabled: () => !!base().homepageNoteId,
+    load: async (id, { abortSignal }) => {
+      const response = await apiClient[":id"].notes[":noteId"].$get(
+        { param: { id: props.notebook.id, noteId: id } },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(t().loadNotesFailed);
+      return { id, title: (await response.json()).title || t().untitled };
+    },
   });
   const selectedLabel = () => {
     const id = homepageNoteId();
-    return id && storedTitle()?.id === id ? storedTitle()!.title : id ? `#${id}` : undefined;
+    const stored = storedTitle.data();
+    return id && stored?.id === id ? stored.title : id ? "#" + id : undefined;
   };
   const [typed, setTyped] = createSignal<string>();
   /** The top level until the person types, then the notes whose title or text match, as the notebook's search finds them. */
@@ -159,13 +171,7 @@ export function GeneralSection(props: {
         />
       </Setting>
       <Setting name="icon" label={t().icon}>
-        <IconInput
-          aria-label={t().icon}
-          value={icon}
-          onValueChange={(value) => setIcon(value ?? "")}
-          placeholder={t().searchIcons}
-          disabled={!props.canWrite}
-        />
+        <IconInput value={icon()} onChange={(value) => setIcon(value ?? "")} placeholder={t().searchIcons} disabled={!props.canWrite} />
       </Setting>
       <Section title={t().notes}>
         <Setting name="homepage" label={t().homepage} hint={t().homepageDescription}>
@@ -194,6 +200,9 @@ export function GeneralSection(props: {
             disabled={!props.canWrite}
           />
         </Setting>
+        <Show when={storedTitle.error() && homepageNoteId() && homepageNoteId() === base().homepageNoteId && typed() === undefined}>
+          <Failed text={t().loadNotesFailed} onRetry={() => void storedTitle.refresh()} />
+        </Show>
         <Setting
           name="template"
           required
@@ -214,10 +223,23 @@ export function GeneralSection(props: {
           {t().preview} · {titlePreview().title ?? t().unavailable}
         </Text>
         <Disclosure title={t().variables}>
-          <Text muted>
-            notebook.id, notebook.name, note.id, note.depth, parent.exists, parent.id, parent.title, parent.path, date, time, datetime{" "}
-            {t().and} timezone.
-          </Text>
+          <Text muted>{t().variableExample}</Text>
+          <Facts
+            items={[
+              { label: "notebook.name", value: t().notebookName },
+              { label: "notebook.id", value: t().notebookId },
+              { label: "note.id", value: t().noteId },
+              { label: "note.depth", value: t().noteDepth },
+              { label: "parent.exists", value: t().hasParent },
+              { label: "parent.title", value: t().parentTitle },
+              { label: "parent.id", value: t().parentId },
+              { label: "parent.path", value: t().parentPath },
+              { label: "date", value: t().creationDate },
+              { label: "time", value: t().creationTime },
+              { label: "datetime", value: t().creationDateTime },
+              { label: "timezone", value: t().creationZone },
+            ]}
+          />
         </Disclosure>
       </Section>
       <Show when={!props.canWrite}>

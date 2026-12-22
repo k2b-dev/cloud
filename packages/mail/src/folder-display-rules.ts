@@ -192,7 +192,9 @@ export const withOpenWork = (expression: MailSearchExpression): MailSearchExpres
 });
 
 /** Resolve a mailbox link against the folders the reader can already see. */
-export const mailInbox = (folders: readonly MailFolderView[]) =>
+export const mailInbox = <T extends Pick<MailFolderView, "role" | "selectable" | "discoveryState" | "effectiveDisplay">>(
+  folders: readonly T[],
+) =>
   folders.find(
     (folder) => folder.role === "inbox" && folder.selectable && folder.discoveryState === "active" && folder.effectiveDisplay !== "hidden",
   );

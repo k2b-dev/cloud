@@ -16,6 +16,14 @@
   box-shadow: 0 0 0 3px var(--k2-blue-ring);
 }
 
+.k2-mdfield-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 6px 6px;
+}
+
 /* ── the bar: the formats as the toolbar draws them while reading, the toolbar itself while editing, the same height ── */
 .k2-mdfield-bar {
   display: flex;

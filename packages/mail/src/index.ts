@@ -8,6 +8,7 @@ import { migrate, startMailIndexBuilds } from "./migrate";
 import { migrateSharedDrafts } from "./migrate-shared-drafts";
 import { createMailNotificationService } from "./notifications";
 import { router } from "./router";
+import { loadMailWriteBucket } from "./service/blob-objects";
 import { startDraftDocumentLogPolicy } from "./service/draft-document-log-policy";
 import { retryPendingDraftSendCloses } from "./service/draft-document-send";
 import { draftDocumentSnapshots } from "./service/draft-document-snapshots";
@@ -20,6 +21,7 @@ const result = await app.start({
   lifecycle: {
     setup: async () => {
       await migrate();
+      await loadMailWriteBucket();
       void startMailIndexBuilds();
     },
     ...createMailLifecycle(mailNotifications),

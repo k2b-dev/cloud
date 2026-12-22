@@ -1,4 +1,4 @@
-import { documentNavigate } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { Button, ButtonLink } from "@k2b/ui";
 import type { CloudThemePreference } from "../shared/theme";
 import { createProfileActions } from "./profile-actions";
@@ -14,22 +14,27 @@ export function MobileProfileActions(props: {
     props.profile.appHref,
     props.profile.userId,
   );
-  const navigate = (href: string) => (event: MouseEvent) => {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    void props.beforeSelect().then((allowed) => {
-      if (allowed) documentNavigate(href);
-    });
-  };
   return (
     <section class="cloud-mobile-profile" aria-label={preferences.messages().menuLabel}>
       <ThemeCycleButton preferences={preferences} variant="ghost" />
-      <ButtonLink href="/me" variant="ghost" onClick={navigate("/me")}>
+      <ButtonLink
+        href="/me"
+        variant="ghost"
+        navigation="enhanced"
+        beforeNavigate={props.beforeSelect}
+        onNavigate={({ href }) => swapPage(href)}
+      >
         <i class="ti ti-user-circle" aria-hidden="true" />
         {preferences.messages().profileSettings}
       </ButtonLink>
       {props.profile.appHref && (
-        <ButtonLink href={props.profile.appHref} variant="ghost" onClick={navigate(props.profile.appHref)}>
+        <ButtonLink
+          href={props.profile.appHref}
+          variant="ghost"
+          navigation="enhanced"
+          beforeNavigate={props.beforeSelect}
+          onNavigate={({ href }) => swapPage(href)}
+        >
           <i class="ti ti-device-mobile" aria-hidden="true" />
           {preferences.messages().app}
         </ButtonLink>

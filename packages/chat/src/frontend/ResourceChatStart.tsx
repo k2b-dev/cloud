@@ -1,5 +1,5 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
-import { Chat, IconButtonLink, PageTitle, Placeholder, Skeleton, useLocale } from "@k2b/ui";
+import { Chat, IconButtonLink, Illustration, PageTitle, Placeholder, Skeleton, useLocale } from "@k2b/ui";
 import { createSignal, type JSX, Show } from "solid-js";
 import { chatMessages } from "../messages";
 import { EmojiPopover } from "./emoji-popover";
@@ -51,8 +51,8 @@ export default function ResourceChatStart(props: {
           <Placeholder
             variant="panel"
             class="flex-1"
-            icon="ti ti-message-circle"
             description={props.canWrite ? t().resourceChatEmpty : t().resourceChatReadOnly}
+            illustration={<Illustration name={props.canWrite ? "welcome" : "lock"} />}
           />
         </Show>
       </div>

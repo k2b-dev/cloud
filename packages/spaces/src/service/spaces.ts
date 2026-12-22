@@ -285,7 +285,7 @@ export const listAdmin = async (params: {
       OR LOWER(s.name) LIKE ${pattern}
     )
     AND ${inView}
-    ORDER BY LOWER(s.name) ASC, s.created_at ASC
+    ORDER BY LOWER(s.name) ASC, s.created_at ASC, s.id ASC
     LIMIT ${params.pagination.limit}
     OFFSET ${params.pagination.offset}
   `;

@@ -16,6 +16,7 @@ import {
   FIXTURE_PEOPLE,
   fixtureApprovalDetail,
   fixtureCodeDetail,
+  fixtureCodes,
   fixtureData,
 } from "./CodeArea.fixture-data";
 import type { CodeScreenProps } from "./screen";
@@ -156,12 +157,14 @@ export async function codeAreaBrowserFixture(options: { port?: number } = {}) {
                 key: "core.code.wall_clock_ms",
                 label: locale === "de" ? "Laufzeit je Lauf" : "Wall-clock time per run",
                 who: "Lea Muster",
+                at: "2026-11-01T08:40:00.000Z",
                 when: "01.11.2026, 09:40",
               },
               {
                 key: "core.code.ai_daily_budget_usd",
                 label: locale === "de" ? "KI-Tagesbudget" : "Daily AI budget",
                 who: "Ben Schulz",
+                at: "2026-10-28T15:05:00.000Z",
                 when: "28.10.2026, 16:05",
               },
             ]
@@ -191,6 +194,19 @@ export async function codeAreaBrowserFixture(options: { port?: number } = {}) {
     const path = url.pathname.replace("/api/code/admin/", "");
     const body: unknown = await request.json().catch(() => null);
     requests.push({ path, body });
+    if (path === "list" && state === "huge") {
+      if (query.has("retry") && requests.length === 1) return Response.json({ message: "Unavailable" }, { status: 503 });
+      const base = fixtureCodes()[0]!;
+      const items = Array.from({ length: 21 }, (_, index) => ({
+        ...base,
+        id: `c_h${String(19 + index).padStart(5, "0")}`,
+        title: `Zweite Seite ${19 + index}`,
+        pending: null,
+      }));
+      return Response.json({ data: { items, total: 25000, owners: 640, nextCursor: null } });
+    }
+    if (path === "list" || url.pathname === "/api/code/cleanup") return Response.json({ data: { items: [], nextCursor: null } });
+
     if (state === "saving" && path !== "policy/preview") return new Promise(() => {});
     if (path === "decide" && state === "lost") return Response.json({ message: "Gateway timeout" }, { status: 504 });
     if (path === "/api/code/authoring/database/delete") {
@@ -347,7 +363,12 @@ export async function codeAreaBrowserFixture(options: { port?: number } = {}) {
         const path = resolve(root, `.${url.pathname}`);
         return path.startsWith(`${publicDir}/`) ? new Response(Bun.file(path)) : new Response(null, { status: 404 });
       }
-      if (url.pathname.startsWith("/api/code/admin/") || url.pathname === "/api/code/authoring/database/delete") return api(request, url);
+      if (
+        url.pathname === "/api/code/cleanup" ||
+        url.pathname.startsWith("/api/code/admin/") ||
+        url.pathname === "/api/code/authoring/database/delete"
+      )
+        return api(request, url);
       if (url.pathname.startsWith("/api/")) return Response.json({ message: "Synthetic fixture: service unavailable" }, { status: 503 });
       return pages.fetch(request);
     },

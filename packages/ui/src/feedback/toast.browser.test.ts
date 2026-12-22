@@ -66,7 +66,11 @@ for (const width of [390, 1440]) {
       await page.evaluate(() => {
         const { toast } = window as unknown as ToastWindow;
         (window as unknown as ToastWindow).job = toast.success("Kopiert", { duration: 60_000 });
-        toast.error("Inventur.xlsx", { title: "Upload fehlgeschlagen", action: { label: "Wiederholen", onClick: () => {} }, duration: 0 });
+        toast.error("Angebot für Versandkartons: Du hast nicht die erforderliche Berechtigung", {
+          title: "1 von 1 Unterhaltungen fehlgeschlagen",
+          action: { label: "Erneut versuchen", onClick: () => {} },
+          duration: 0,
+        });
       });
       await arrived(page);
       for (const theme of ["light", "dark"]) {
@@ -95,9 +99,19 @@ for (const width of [390, 1440]) {
         expect(mini).toMatchObject({ ...common, compact: true, height: 38, close: "0" });
         expect(mini!.width).toBeLessThan(full!.width);
         expect(full).toMatchObject({ ...common, compact: false, width: width === 390 ? 370 : 345, close: "1" });
-        expect(await page.locator(".k2b-toast__action").evaluate((action) => getComputedStyle(action).textDecorationLine)).toBe(
-          "underline",
-        );
+        const layout = await cards.last().evaluate((card) => {
+          const content = card.querySelector(".k2b-toast__content")!.getBoundingClientRect();
+          const close = card.querySelector(".k2b-toast__close")!.getBoundingClientRect();
+          const action = card.querySelector(".k2b-toast__action")!;
+          const box = action.getBoundingClientRect();
+          return {
+            underline: getComputedStyle(action).textDecorationLine,
+            aligned: box.left === content.left && box.top > content.bottom,
+            close: close.left >= content.right && close.top < content.top + 10,
+            overflow: card.scrollWidth > card.clientWidth,
+          };
+        });
+        expect(layout).toEqual({ underline: "underline", aligned: true, close: true, overflow: false });
       }
       const close = page.locator(".k2b-toast__close").first();
       await close.focus();
@@ -247,6 +261,29 @@ test("a toast lands clear of the control just pressed, and one under the resting
     await page.context().close();
   }
 }, 30_000);
+
+test("the last toast fades in place and the empty rail closes without moving through the page", async () => {
+  const page = await open({ reducedMotion: "no-preference" });
+  try {
+    await page.evaluate(() => (window as unknown as ToastWindow).toast("Message copied", { duration: 0 }));
+    await arrived(page);
+    const rail = page.locator("[data-k2b-toast-container]");
+    const before = await rail.boundingBox();
+    if (!before) throw new Error("The toast rail did not appear");
+    await page.evaluate(() => (window as unknown as ToastWindow).toast.dismissAll());
+    // Measure on the next painted frame while the card is leaving, before the removal timer fires.
+    const leaving = await rail.evaluate(async (element) => {
+      await new Promise(requestAnimationFrame);
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    });
+    expect(leaving).toEqual(before);
+    await rail.waitFor({ state: "hidden" });
+    await page.waitForFunction(() => !document.documentElement.style.getPropertyValue("--k2-stack-rail"));
+  } finally {
+    await page.context().close();
+  }
+});
 
 test("a lifted stack stays whole in the window when the window shrinks: it falls back to its place at rest", async () => {
   const page = await open();

@@ -1,5 +1,5 @@
 import { expect, mock, test } from "bun:test";
-import { defineTool, type Provider } from "@k2b/nessi";
+import { defineTool, type Provider, RequestBlockedError } from "@k2b/nessi";
 import type { GenerateRequest } from "@k2b/nessi/ai";
 import { z } from "zod";
 import { streamAnswer } from "./answer-stream.test-fixture";
@@ -48,6 +48,18 @@ function fixture(turns: Array<Array<{ name: string; args: Record<string, unknown
     });
   return { requests, execute, run, provider };
 }
+
+test("a policy stop in a structured tool loop neither retries nor masquerades as invalid output", async () => {
+  const f = fixture([]);
+  let attempts = 0;
+  f.provider.stream = async function* () {
+    attempts++;
+    throw new RequestBlockedError({ reason: "quota_exhausted", private: "provider metadata" });
+  };
+  await expect(f.run()).rejects.toMatchObject({ code: "quota_exhausted" });
+  expect(attempts).toBe(1);
+  expect(f.execute).not.toHaveBeenCalled();
+});
 
 test("structured loop executes typed tools and injects acquired images into the next model turn", async () => {
   const f = fixture([[{ name: "bound", args: {} }], [{ name: "submit_result", args: { answer: "ok" } }]]);

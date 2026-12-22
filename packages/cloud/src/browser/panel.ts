@@ -1,3 +1,4 @@
+import { createEffect, onCleanup, untrack } from "solid-js";
 import type { PanelPageContext } from "../contracts/panel-context";
 
 // Its own module keeps the consent prompt out of providers' eager bundles.
@@ -42,19 +43,38 @@ export function closePanel(): void {
   window.dispatchEvent(new CustomEvent<PanelRequest>("cloud.panel.request", { detail: { action: "close" } }));
 }
 
-/** Publish in a reactive effect; dispose the previous call when that source changes or unmounts. */
-export function publishPageContext(context: PageContextSource): () => void {
-  const source = { ...context, ...(context.scope ? { scope: { ...context.scope } } : {}) };
-  const collect = (event: Event) => (event as CustomEvent<PageContextCollection>).detail.sources.push(source);
-  window.addEventListener(PAGE_CONTEXT_COLLECT, collect);
-  window.dispatchEvent(new Event(PAGE_CONTEXT_CHANGED));
-  let active = true;
-  return () => {
-    if (!active) return;
-    active = false;
+/** An accessor follows the owning island. One publication changes in place, without
+ * momentarily revealing the server's old detail between two client-side views. */
+export function publishPageContext(read: () => PageContextSource): void;
+/** A standalone publication lives until the caller disposes it. */
+export function publishPageContext(value: PageContextSource): () => void;
+export function publishPageContext(context: PageContextSource | (() => PageContextSource)) {
+  let source: PageContextSource | undefined;
+  const collect = (event: Event) => {
+    if (source) (event as CustomEvent<PageContextCollection>).detail.sources.push(source);
+  };
+  const publish = (next: PageContextSource) => {
+    if (!source) window.addEventListener(PAGE_CONTEXT_COLLECT, collect);
+    source = {
+      ...next,
+      ...(next.scope ? { scope: { ...next.scope } } : {}),
+      ...(next.open ? { open: next.open.map((ref) => ({ ...ref })) } : {}),
+    };
+    untrack(() => window.dispatchEvent(new Event(PAGE_CONTEXT_CHANGED)));
+  };
+  const dispose = () => {
+    if (!source) return;
+    source = undefined;
     window.removeEventListener(PAGE_CONTEXT_COLLECT, collect);
     window.dispatchEvent(new Event(PAGE_CONTEXT_CHANGED));
   };
+  if (typeof context === "function") {
+    createEffect(() => publish(context()));
+    onCleanup(dispose);
+    return;
+  }
+  publish(context);
+  return dispose;
 }
 
 /** The validated URL snapshot, then the most recent accepted host message. */

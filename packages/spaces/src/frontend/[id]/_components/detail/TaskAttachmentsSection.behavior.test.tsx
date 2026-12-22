@@ -30,9 +30,9 @@ const attachment = (id: string, filename: string, mimeType: string): SpaceItemAt
   createdAt: "2026-10-08T09:00:00.000Z",
 });
 
-/** The tile of the named attachment: its open button and picture. */
+/** The row of the named attachment: its open button and picture. */
 const item = (root: HTMLElement, filename: string) =>
-  [...root.querySelectorAll<HTMLElement>(".k2-tile")].find((entry) => entry.querySelector(".k2-tile-title")?.textContent === filename);
+  [...root.querySelectorAll<HTMLElement>(".k2-row")].find((entry) => entry.querySelector(".k2-row-title")?.textContent === filename);
 
 const waitFor = async (condition: () => boolean, label: string) => {
   for (let attempt = 0; attempt < 300; attempt += 1) {
@@ -71,13 +71,15 @@ domTest("Add image or video chooses through the shared chooser and uploads like 
     dom.root,
   );
   try {
-    // In the browser the tile names its video and reads only its start, so the first frame shows.
+    // In the browser the row names its video and reads only its start, so the first frame shows.
     const frame = () => item(dom.root, "tour.mp4")?.querySelector<HTMLVideoElement>('[data-k2-part="Mark"] video');
     await waitFor(() => Boolean(frame()?.getAttribute("src")), "the video's address");
     expect(frame()?.getAttribute("src")).toBe("/api/spaces/Space1/items/Item01/attachments/Att001/content#t=0.001");
 
     const add = () =>
-      [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Add image or video"))!;
+      [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find(
+        (button) => button.getAttribute("aria-label") === "Add image or video",
+      )!;
 
     // Cancelling the chooser uploads nothing.
     nextChoice = [];

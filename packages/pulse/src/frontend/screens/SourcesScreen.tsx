@@ -1,6 +1,6 @@
 import { ResourceApiKeys } from "@k2b/cloud/access/v2";
 import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
-import { navigateTo } from "@k2b/ssr/nav";
+import { replaceUrl, swapPage } from "@k2b/ssr/nav";
 import { dates, text } from "@k2b/stdlib";
 import { clipboard } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
@@ -28,7 +28,7 @@ import {
   Text,
   useToast,
 } from "@k2b/ui/v2";
-import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { batch, createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { AlertRule } from "../../alert-contracts";
 import type { FetchMinute, PulseBaseRead, PulseSource, SourceAlert, SourceEvent } from "../../contracts";
@@ -41,7 +41,6 @@ import { launchPulseOverviewAssistant, launchPulseSqlAssistant } from "../worksp
 import { buildPulseWorkspaceHref } from "../workspace/routes";
 import { createSourceController } from "../workspace/source-controller";
 import { lastDelivery, sourceStatus } from "../workspace/source-helpers";
-import { SOURCES_PAGE } from "../workspace/source-page";
 import { installStoreRecheck } from "../workspace/store-recheck";
 import type { PulseWorkspaceProps, SourceCreateKind } from "../workspace/types";
 import { BaseGone, createPulseWorkspaceQueries } from "../workspace/workspace-queries";
@@ -112,6 +111,30 @@ const curlExample = (origin: string) => `curl -fsS -X POST ${origin}${INGEST_PAT
  * beside it. The address holds the open source and the search; the server renders the first picture with its data.
  */
 export default function SourcesScreen(props: SourcesScreenProps) {
+  const [gone, setGone] = createSignal(false);
+  const t = usePulseMessages();
+  const words = useScreenMessages();
+  // Dispose the old rows, detail and polling even if the next document takes time or never arrives.
+  const leave = () => {
+    setGone(true);
+    void swapPage("/app/pulse");
+  };
+  return (
+    <Show
+      when={!gone()}
+      fallback={
+        <Band>
+          <Text>{words().noAccessHead}</Text>
+          <Button href="/app/pulse">{t().appName}</Button>
+        </Band>
+      }
+    >
+      <SourcesWorkspace {...props} leave={leave} />
+    </Show>
+  );
+}
+
+function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
   const t = usePulseMessages();
   const words = useScreenMessages();
   const locale = useLocale();
@@ -176,22 +199,17 @@ export default function SourcesScreen(props: SourcesScreenProps) {
   let settle: ReturnType<typeof setTimeout> | undefined;
   onCleanup(() => clearTimeout(settle));
   // where the shown page starts: the address's page while its search stands, the first page of a new search
-  const pageOffset = () => (settled().trim() === (props.initialSearch ?? "").trim() ? (props.initialRouteState.offset ?? 0) : 0);
+  const [pageOffset, setPageOffset] = createSignal(props.initialRouteState.offset ?? 0);
   const queries = createPulseWorkspaceQueries(props, selectedSourceId, () => true, settled, pageOffset);
-  const sources = () => queries.baseData.data() ?? props.initialSources;
-  // the figures of all sources, read with their own aggregate; the list below is one page of them
+  const sources = () => queries.directory().items;
+  // The figures cover all sources, including those outside the loaded range.
   const figures = () => queries.figures.data() ?? props.initialFigures ?? null;
   const base = () => queries.base.data() ?? props.initialBase;
   const baseName = () => base()?.name ?? t().appName;
   const selected = () =>
     sources().find((source) => source.id === selectedSourceId()) ??
     (props.initialOpenSource?.id === selectedSourceId() ? props.initialOpenSource : null);
-  // k2b-ui gap: tables do not virtualize yet (lane MW); the list shows one page of SOURCES_PAGE rows, and the next page
-  // replaces it, so the DOM never holds more than one page.
-  const shown = sources;
-  // a full page may have one after it; without a search the figures know how many there are
-  const hasNext = () =>
-    search().trim() || !figures() ? shown().length === SOURCES_PAGE : pageOffset() + shown().length < (figures()?.total ?? 0);
+  const paging = queries.baseData;
   const readQueries = () =>
     // the figures belong to the page's reads, so a failed refresh of them shows like any other
     selectedSourceId()
@@ -200,7 +218,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
   const writeBlocked = () => readQueries().some((query) => query.loading() || query.stale() || query.error() !== null);
   const readError = () =>
     readQueries()
-      .find((query) => query.error())
+      .find((query) => query.error() && (query !== paging || !queries.appending()))
       ?.error() ?? null;
   const refreshing = () => readQueries().some((query) => query.loading() || query.refreshing());
   const dateContext = (): PulseDateContext => ({ ...props.initialDateConfig, now: props.initialNow });
@@ -240,7 +258,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
 
   // The source list follows collection while the page is visible; the open source with it.
   installPeriodicRefresh({
-    active: () => !loading(),
+    active: () => !loading() && !paging.loadingMore(),
     refresh: async () => {
       await Promise.all([
         queries.baseData.refresh(),
@@ -265,9 +283,9 @@ export default function SourcesScreen(props: SourcesScreenProps) {
   // A base the person lost access to leaves; Pulse opens the next base they can open in its place.
   createEffect(
     on(
-      queries.base.error,
-      (error) => {
-        if (error instanceof BaseGone) navigateTo("/app/pulse");
+      () => [queries.base, paging, queries.figures].some((query) => query.error() instanceof BaseGone),
+      (gone) => {
+        if (gone) props.leave();
       },
       { defer: true },
     ),
@@ -278,7 +296,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
     setAssistantPending(true);
     try {
       const result = await start();
-      if (!disposed) navigateTo(result.href);
+      if (!disposed) void swapPage(result.href);
     } catch {
       if (!disposed) toast(t().assistantRetry, { status: "bad" });
     } finally {
@@ -307,7 +325,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
   };
   const listHref = (offset?: number) => `${baseHref(baseId)}${listQuery(offset)}`;
   const sourceHref = (source: Pick<PulseSource, "id">) =>
-    `${buildPulseWorkspaceHref({ baseId, state: { view: "sources", sourceId: source.id } })}${listQuery()}`;
+    `${buildPulseWorkspaceHref({ baseId, state: { view: "sources", sourceId: source.id } })}${listQuery(queries.directory().offsets.get(source.id))}`;
   const controller = createSourceController({
     selectedBaseId: () => baseId,
     notify: (text, status) => toast(text, { status }),
@@ -316,7 +334,9 @@ export default function SourcesScreen(props: SourcesScreenProps) {
     setLoading,
     selectedSourceId,
     navigate: (state) =>
-      navigateTo(state.sourceId ? buildPulseWorkspaceHref({ baseId, state: { view: "sources", sourceId: state.sourceId } }) : listHref()),
+      void swapPage(
+        state.sourceId ? buildPulseWorkspaceHref({ baseId, state: { view: "sources", sourceId: state.sourceId } }) : listHref(),
+      ),
     writeBlocked,
     refreshBaseData: async () => {
       await Promise.all([queries.baseData.invalidate(), queries.figures.invalidate()]);
@@ -332,20 +352,25 @@ export default function SourcesScreen(props: SourcesScreenProps) {
   const changeSearch = (value: string) => {
     setSearch(value);
     clearTimeout(settle);
-    settle = setTimeout(() => setSettled(value.trim()), 250);
+    settle = setTimeout(() => {
+      batch(() => {
+        setPageOffset(0);
+        setSettled(value.trim());
+      });
+    }, 250);
     if (isServer) return;
     const url = new URL(location.href);
     if (value.trim()) url.searchParams.set("q", value.trim());
     else url.searchParams.delete("q");
     // a new search starts on its first page
     url.searchParams.delete("offset");
-    history.replaceState(history.state, "", `${url.pathname}${url.search}`);
+    replaceUrl(`${url.pathname}${url.search}`);
   };
   const dismissRemovedNotice = () => {
     setRemovedNotice(false);
     const url = new URL(location.href);
     url.searchParams.delete("notice");
-    history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    replaceUrl(`${url.pathname}${url.search}${url.hash}`);
   };
   const openAdd = (kind?: SourceCreateKind) => {
     if (!controller.requireWritable()) return;
@@ -406,7 +431,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
             search().trim() ? (
               <StatusRow
                 // while new words are asked for, the old count stands as loading, not as the answer
-                lead={words().matchesFound({ count: shown().length, more: hasNext() })}
+                lead={words().matchesFound({ count: pageOffset() + sources().length, more: paging.hasMore() })}
                 loading={refreshing() || queries.baseData.stale()}
               />
             ) : store.down() ? (
@@ -489,11 +514,21 @@ export default function SourcesScreen(props: SourcesScreenProps) {
               <SourceWays push={() => openAdd("http_ingest")} pull={() => openAdd("metrics")} disabled={loading()} />
             </Show>
           </Show>
-          {/* k2b-ui gap: v2 Table does not virtualize yet (lane MW); a base holds at most a few hundred sources. */}
+          <Show when={pageOffset() > 0}>
+            <Bar
+              start={
+                <Button icon="arrow-up" href={listHref(0)}>
+                  {words().fromStart}
+                </Button>
+              }
+            />
+          </Show>
           <Show when={!empty()}>
             <Table
               label={words().sources}
-              rows={shown()}
+              rows={sources()}
+              virtual={{ lines: 2, restoreKey: `pulse-sources-${baseId}-${pageOffset()}-${settled()}` }}
+              paging={paging.error() && !queries.appending() ? undefined : paging}
               rowKey={(source) => source.id}
               current={selectedSourceId() || undefined}
               open={(source) => ({ href: sourceHref(source) })}
@@ -578,35 +613,6 @@ export default function SourcesScreen(props: SourcesScreenProps) {
               ]}
             />
           </Show>
-          <Show when={pageOffset() > 0 || hasNext()}>
-            <Bar
-              start={
-                <Text type="meta" muted>
-                  {search().trim()
-                    ? `${number(pageOffset() + 1)}–${number(pageOffset() + shown().length)}`
-                    : words().rowsOf({
-                        from: number(pageOffset() + 1),
-                        to: number(pageOffset() + shown().length),
-                        total: number(figures()?.total ?? shown().length),
-                      })}
-                </Text>
-              }
-              end={
-                <>
-                  <Button
-                    icon="chevron-left"
-                    disabled={pageOffset() === 0}
-                    href={pageOffset() > 0 ? listHref(Math.max(0, pageOffset() - SOURCES_PAGE)) : undefined}
-                  >
-                    {words().previousPage}
-                  </Button>
-                  <Button icon="chevron-right" disabled={!hasNext()} href={hasNext() ? listHref(pageOffset() + SOURCES_PAGE) : undefined}>
-                    {words().nextPage}
-                  </Button>
-                </>
-              }
-            />
-          </Show>
           {/* someone who only reads the base: why there is nothing to add or change (concept v3, image 09) */}
           <Show when={!canWrite()}>
             <Band>
@@ -658,7 +664,7 @@ export default function SourcesScreen(props: SourcesScreenProps) {
         baseName={baseName()}
         timezone={base()?.timezone ?? "UTC"}
         create={controller.createSource}
-        inspect={() => navigateTo(listHref())}
+        inspect={() => void swapPage(listHref())}
         kind={addKind()}
       />
       <EditSourceDialog

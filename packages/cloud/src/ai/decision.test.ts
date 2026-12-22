@@ -175,7 +175,8 @@ test("HTTP System One call returns typed answers and books one measured call and
     workflowRunId: "workflow",
     modelRef: { id: "clef" },
   });
-  expect(begin.mock.calls[0]?.[4]).toBe(32768);
+  expect(begin.mock.calls[0]?.[3]).toBe(32768);
+  expect(begin.mock.calls[0]?.[1].requestId).toMatch(/.+/);
   expect(finish).toHaveBeenCalledWith("00000000-0000-4000-8000-000000000001", result.usage, "ok", expect.anything());
   expect(ledger).toHaveBeenCalledWith(expect.objectContaining({ mode: "decision", status: "ok", usage: result.usage, attempts: 1 }));
   expect(JSON.stringify(ledger.mock.calls)).not.toContain("Please help");
@@ -348,7 +349,7 @@ test("decision answer decoding preserves fallback probabilities and rejects inco
   ]) {
     reply = () => Response.json({ ...wire, answers: answer });
     await expect(runAiDecision({ task: "test", state: "test", questions })).rejects.toMatchObject({ code: "provider_error" });
-    expect(finish.mock.calls.at(-1)?.[1]).toMatchObject({ estimated: true });
+    expect(finish.mock.calls.at(-1)?.[1]).toMatchObject({ input: 23, output: 3, total: 26 });
   }
 });
 
@@ -359,13 +360,12 @@ test("missing usage is estimated, malformed answers fail visibly, and admission 
   await expect(runAiDecision({ task: "test", state: "test", questions })).rejects.toMatchObject({ code: "provider_error" });
   expect(ledger.mock.calls.at(-1)?.[0]).toMatchObject({ status: "failed", errorCode: "provider_error" });
   begin.mockResolvedValue({ id: "00000000-0000-4000-8000-000000000001", maxOutputTokens: 1 });
-  await expect(runAiDecision({ task: "test", state: "test", questions })).rejects.toMatchObject({
-    code: "ai_background_budget_insufficient",
-  });
+  await expect(runAiDecision({ task: "test", state: "test", questions })).rejects.toMatchObject({ reason: "output_tokens" });
   expect(finish.mock.calls.at(-1)?.[1]).toMatchObject({ input: 0, output: 0 });
   expect(requests).toHaveLength(2);
-  begin.mockRejectedValue(new calls.AiBackgroundAdmissionError(true));
-  await expect(runAiDecision({ task: "test", state: "test", questions })).rejects.toMatchObject({ code: "ai_background_budget_reserved" });
+  begin.mockRejectedValue(new calls.AiBackgroundCostError());
+  await expect(runAiDecision({ task: "test", state: "test", questions })).rejects.toMatchObject({ code: "ai_background_cost_stop" });
+  expect(requests).toHaveLength(2);
   expect(begin).toHaveBeenCalledTimes(4);
 });
 

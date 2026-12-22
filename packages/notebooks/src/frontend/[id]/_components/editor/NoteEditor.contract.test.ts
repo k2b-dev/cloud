@@ -5,8 +5,12 @@ describe("Note editor surface", () => {
   test("terminal sync errors end in the inline recovery bar, never in an automatic reload", async () => {
     // sync-ended.behavior.test.tsx covers the bar itself; this pins the editor's wiring to it.
     const source = await Bun.file(resolve(import.meta.dir, "NoteEditor.tsx")).text();
-    expect(source).toMatch(/onFatal: \(error\) => \{\s*syncState\.end\(\);\s*syncEnded\.end\(error\);/);
-    expect(source).not.toContain("refreshCurrentPath");
+    expect(source).toMatch(/onFatal: \(error\) => \{\s*syncState\.end\(\);\s*syncEnded\.end\(error\);\s*structureChanged\(\);\s*\},/);
+    // The only soft refresh is a deletion received before collaborative editing started.
+    expect(source.match(/\brefreshCurrentPath\(/g)).toHaveLength(1);
+    expect(source).toMatch(
+      /if \(props\.readOnly \|\| collabStarted\(\) \|\| event\.notebookId !== props\.notebookId\) return;[^{}]*if \(event\.type === "note\.deleted" && event\.noteId === props\.noteId\) \{\s*void refreshCurrentPath\(\);/,
+    );
   });
   test("moves the caret to the end only for presses that missed the editor", async () => {
     // Ticking a checklist box redraws the pressed box out of the editor, so a plain `.closest(".cm-editor")` check
@@ -22,9 +26,9 @@ describe("Note editor surface", () => {
     const source = await Bun.file(resolve(import.meta.dir, "NoteEditor.tsx")).text();
     const observer = source.match(/const onTextUpdate = \(\) => \{([\s\S]*?)\n {2}\};/)?.[1] ?? "";
     expect(observer).toContain("scheduleDerivedEmit()");
-    expect(observer).not.toMatch(/extractHeadingLines|toString\(\)|schedulePanelLocations/);
+    expect(observer).not.toMatch(/extractHeadingLines|toString\(\)|schedulePresenceLocations/);
     expect(source).toMatch(
-      /const emitDerivedDocState = \(\) => \{\s*const md = currentText\(\);\s*headingLines = extractHeadingLines\(md\);/,
+      /const emitDerivedDocState = \(\) => \{\s*const md = currentText\(\);\s*setHeadingLines\(extractHeadingLines\(md\)\);/,
     );
   });
   test("jumps to a heading found in the current document, not the debounced index", async () => {

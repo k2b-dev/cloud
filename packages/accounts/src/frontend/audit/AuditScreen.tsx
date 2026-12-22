@@ -1,18 +1,18 @@
 import { useLocale } from "@k2b/ui";
-import { Avatar, Bar, Button, Canvas, Empty, Failed, FilterBar, Icon, Input, Mark, Notice, Pane, Popover, Workspace } from "@k2b/ui/v2";
+import { Bar, Button, Canvas, Empty, Failed, FilterBar, Icon, Illustration, Input, Notice, Pane, Popover, Workspace } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, For, Show } from "solid-js";
-import { Dynamic } from "solid-js/web";
 import AccountsNav from "../AccountsNav";
 import ActivityTabs from "../activity/ActivityTabs";
 import { withKind } from "../activity/kind";
 import { usePageSwap } from "../lib/page-swap";
 import { useListMessages } from "../list-messages";
 import { useAccountsMessages } from "../messages";
+import AuditHistory from "./AuditHistory";
 import { entityLookup } from "./entities";
 import { useAuditMessages } from "./messages";
 import { AUDIT_PAGE_PATH, type AuditState, auditHref, auditQuery } from "./query";
-import { type AuditRow, targetMark } from "./rows";
+import type { AuditRow } from "./rows";
 
 export type AuditScreenProps = {
   state: AuditState;
@@ -53,20 +53,15 @@ export default function AuditScreen(props: AuditScreenProps) {
   const changed = () => query().serialize(state()).toString() !== query().serialize(query().reset()).toString();
   const href = (next: AuditState, page = 1) => auditHref(query(), next, { page });
 
-  /** The bar wrote the address; a new filter starts at page 1, and the server shows the log for it. */
+  // The arriving page owns the new address. A cancelled request keeps the existing entry.
   const change = (next: AuditState) => {
     setState(next);
-    const params = new URLSearchParams(location.search);
-    if (params.has("page")) {
-      params.delete("page");
-      history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
-    }
-    void showChanges();
+    void openPage(href(next), { replace: true });
   };
   const search = (text: string) => {
     const next = query().set(state(), "q", text.trim());
     if (next) {
-      void openPage(href(next));
+      void openPage(href(next), { replace: true });
     }
   };
   /** The log of one actor: a press on an actor's name narrows the log to that person. */
@@ -89,8 +84,6 @@ export default function AuditScreen(props: AuditScreenProps) {
     }
     return groups;
   });
-  /** Where a row leads: the thing that changed, else the log of the person who acted; a system entry leads nowhere. */
-  const rowHref = (row: AuditRow) => row.target.href ?? (row.actor.userId ? byActor(row.actor.userId) : undefined);
   const results = () => (props.rows ? words().events({ count: number(props.total) }) : words().loadFailed);
 
   return (
@@ -99,13 +92,12 @@ export default function AuditScreen(props: AuditScreenProps) {
       head={<Bar start={<ActivityTabs kind="audit" count={props.rows ? props.total : undefined} />} />}
     >
       <Pane label={t().auditLog}>
-        {/* MOCKUP PORT (accounts-v2-mockup v4, "act"): the filter row and the log are the mockup's markup, styled by
-            activity/activity.port.css; @k2b/ui gives the frame and the behaviour (FilterBar, Popover, Avatar, Mark,
-            Notice, Failed, Empty, Button). */}
         <Canvas label={t().auditLog} height="fill">
           <div class="acp acp-fill" data-scroll-preserve="accounts-audit">
             <div class="acp-tool">
               <FilterBar
+                history="manual"
+                statements="below"
                 search={
                   <Input
                     type="search"
@@ -169,18 +161,27 @@ export default function AuditScreen(props: AuditScreenProps) {
               )}
             </Show>
             {/* k2b-ui gap: virtualized list (lane MW). Until it lands the server pages the list (at most one page of rows in the DOM). */}
-            <Show when={props.rows} fallback={<Failed text={words().loadFailed} onRetry={() => void showChanges()} />}>
+            <Show
+              when={props.rows}
+              fallback={
+                <Failed illustration={<Illustration name="error" />} text={words().loadFailed} onRetry={() => void showChanges()} />
+              }
+            >
               <Show
                 when={days().length > 0}
                 fallback={
                   changed() || state().search ? (
                     <Empty
-                      icon="filter-off"
+                      illustration={<Illustration name="filter" />}
                       text={words().noMatches}
-                      action={{ label: list().resetFilters, icon: "filter-off", href: AUDIT_PAGE_PATH }}
+                      inlineAction={{
+                        label: list().resetFilters,
+                        href: AUDIT_PAGE_PATH,
+                        onNavigate: ({ href }) => openPage(href, { replace: true }),
+                      }}
                     />
                   ) : (
-                    <Empty icon="clipboard-list" text={t().noAuditEvents} />
+                    <Empty illustration={<Illustration name="folder" />} text={t().noAuditEvents} />
                   )
                 }
               >
@@ -190,40 +191,7 @@ export default function AuditScreen(props: AuditScreenProps) {
                       <h3 class="acp-day">
                         {group.day} <em>· {number(group.rows.length)}</em>
                       </h3>
-                      {/* one line per event: who, what, to whom, an exception, the reason or code quiet, the time */}
-                      <ul class="acp-list">
-                        <For each={group.rows}>
-                          {(row) => (
-                            <li>
-                              <Dynamic component={rowHref(row) ? "a" : "div"} class="acp-row" href={rowHref(row)}>
-                                <Avatar
-                                  decorative
-                                  {...(row.actor.userId
-                                    ? { name: row.actor.label }
-                                    : { name: row.actor.label, initials: "S", color: "#475569" })}
-                                />
-                                <span class="acp-who">{row.actor.label}</span>
-                                <span class="acp-what">{row.action.label}</span>
-                                <Show when={row.target.label !== "–"}>
-                                  <span class="acp-obj">
-                                    <Mark {...targetMark(row.target.type)} />
-                                    <span>{row.target.label}</span>
-                                  </span>
-                                </Show>
-                                <Show when={row.outcome !== "allowed"}>
-                                  <span class={row.outcome === "denied" ? "acp-state acp-warn" : "acp-state acp-bad"}>
-                                    <span class="acp-dot" aria-hidden="true" />
-                                    {row.outcome === "denied" ? t().denied : t().failed}
-                                  </span>
-                                </Show>
-                                {/* why it was refused or failed, else the action's code for whoever searches the log by it */}
-                                <span class="acp-code">{row.reason ?? row.action.code}</span>
-                                <span class="acp-t">{row.time}</span>
-                              </Dynamic>
-                            </li>
-                          )}
-                        </For>
-                      </ul>
+                      <AuditHistory view="day" label={group.day} rows={group.rows} byActor={byActor} />
                     </section>
                   )}
                 </For>

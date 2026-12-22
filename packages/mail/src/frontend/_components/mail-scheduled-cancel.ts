@@ -1,4 +1,4 @@
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { toast, useLocale } from "@k2b/ui";
 import { createMemo, createSignal, onCleanup } from "solid-js";
@@ -71,7 +71,7 @@ export function createMailScheduledCancel(props: {
       toast.success(disposition === "draft" ? t().cancelledDraftRestored : t().scheduledDiscarded);
       if (result.disposition === "draft") {
         const mailboxId = props.mailboxId();
-        navigateTo(mailDraftHref(mailboxId, result.draftId, `/app/mail/${mailboxId}?scheduled=1`));
+        swapPage(mailDraftHref(mailboxId, result.draftId, `/app/mail/${mailboxId}?scheduled=1`));
         return;
       }
       if (refreshError) reportRefreshFailure(refreshError);

@@ -137,15 +137,17 @@ const states: Record<string, (nav: AdminSpacesScreenProps["nav"]) => AdminSpaces
       lastChangeAt: "2026-04-28T09:00:00.000Z",
     },
   }),
-  worst: (nav) => ({ ...base(nav, worst), page: 3, pages: 14, summary: { total: 1384, orphaned: 213, active: 1001 } }),
+  worst: (nav) => ({
+    ...base(nav, worst),
+    initial: { page: 3, total: 1384, hasMore: true, items: worst },
+    summary: { total: 1384, orphaned: 213, active: 1001 },
+  }),
   empty: (nav) => ({ ...base(nav, []), search: "Lagerhalle", summary: { total: 0, orphaned: 0, active: 0 } }),
 };
 function base(nav: AdminSpacesScreenProps["nav"], rows: AdminSpaceRow[]): AdminSpacesScreenProps {
   return {
     nav,
-    rows,
-    page: 1,
-    pages: 1,
+    initial: { page: 1, total: rows.length, hasMore: false, items: rows },
     search: "",
     summary: {
       total: rows.length,

@@ -1,0 +1,26 @@
+import type { lightboxRenderers } from "../index";
+import type { Lightbox, LightboxAction, LightboxItem, LightboxProps } from "./index";
+
+declare const actions: LightboxAction[];
+declare const renderers: typeof lightboxRenderers;
+const items: LightboxItem[] = [{ name: "Report.pdf", src: "/report.pdf", actions }];
+const overlay = { items, index: 0, onIndexChange: (_index: number) => {}, onClose: () => {} };
+
+export const full: Parameters<typeof Lightbox>[0] = { ...overlay, renderers: null };
+export const inline: LightboxProps = { items, embedded: true, renderers: null, initialFit: "page" };
+export const text: LightboxProps = { ...overlay, renderers };
+
+// @ts-expect-error The package root only provides the text renderer.
+export type RootViewer = typeof import("../index").Lightbox;
+// @ts-expect-error The item type belongs to the v2 viewer.
+export type RootItem = import("../index").LightboxItem;
+// @ts-expect-error The per-file actions belong to the v2 viewer.
+export type RootAction = import("../index").LightboxAction;
+// @ts-expect-error There is only one contract for opening or embedding a file.
+export type RootProps = import("../index").LightboxProps;
+// @ts-expect-error Callers must choose the text renderer or explicitly pass null.
+export const missingRenderer: LightboxProps = overlay;
+// @ts-expect-error An overlay needs a controlled position and a close action.
+export const missingControls: LightboxProps = { items, renderers: null };
+// @ts-expect-error An embedded viewer restores its size when closed.
+export const conflictingModes: LightboxProps = { ...overlay, embedded: true, renderers: null };

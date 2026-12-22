@@ -3,13 +3,14 @@ import {
   focusSoon,
   type RowsHandle,
   shows,
+  useRowHeights,
   useVirtualPaging,
   useVirtualRows,
   type VirtualOptions,
   type VirtualPaging,
   virtualTailHeight,
 } from "./behavior/virtual";
-import { chooseInRange } from "./content";
+import { chooseInRange, ListRows } from "./content";
 import { Failed } from "./failed";
 import { ListGroupHead, type ListGroupProps } from "./list-group";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
@@ -51,6 +52,8 @@ export type VirtualListProps<T> = VirtualOptions &
      * of its lines is cut to one line with "…", and with two or three lines a mark or a person is 32 px at every width.
      */
     lines?: 1 | 2 | 3;
+    /** Three-line message links with read actions, separate selection boxes and previews of clipped words. */
+    messages?: boolean;
     /** Keep the full-width divider of a `List cut` beside a leading avatar or mark. Sections keep their spacing. */
     fullDividers?: boolean;
     /** A mark or avatar in a one-line row needs its standard 44 px place. */
@@ -80,10 +83,11 @@ export type VirtualListProps<T> = VirtualOptions &
      * height of their own (a screen ported from its mockup); not an estimate. The window, a restored place and the end
      * of the list use it instead of the height of `lines`. It is the slot's least height and the row fills it: where the
      * row's own styles make every row taller at a width (a port's container query on a narrow screen), the slots take
-     * that height in the server's markup already, and the list measures it. Leave it out for `Row`s: they take the
+     * that height in the server's markup already, and the list measures it. Use `"auto"` for rows that expand:
+     * `lines` gives the closed height and each visible row is measured by key. Leave it out for `Row`s: they take the
      * height of their `lines`. A value of 0 or less counts as left out.
      */
-    rowHeight?: number;
+    rowHeight?: number | "auto";
   };
 
 /** Whether a group's head says and does the same: its words, its count and every part of its action, its menu too. */
@@ -113,6 +117,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const t = useVirtualMessages();
+  const messages = untrack(() => props.lines === 3 && props.messages);
   const continuation = createMemo(() => props.paging);
   type Entry = { row: T; key: string } | { group: ListGroupProps & { key: string } };
   /** An entry's identity in the list: a row by its `rowKey`, a group's head by its key; never its place. */
@@ -162,8 +167,15 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     return { index, position };
   });
   const [measuredHeight, setMeasuredHeight] = createSignal<number>();
-  const rowHeight = () => ((props.rowHeight ?? 0) > 0 ? props.rowHeight : undefined);
-  const height = () => measuredHeight() ?? rowHeight() ?? (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
+  const rowHeight = () => {
+    const value = props.rowHeight;
+    return typeof value === "number" && value > 0 ? value : undefined;
+  };
+  const automatic = () => props.rowHeight === "auto";
+  const height = () =>
+    (automatic() ? undefined : measuredHeight()) ??
+    rowHeight() ??
+    (props.lines === 3 ? 73 : props.lines === 2 ? 53 : props.marked ? 44 : 40);
   let root: HTMLDivElement | undefined;
   let end: HTMLDivElement | undefined;
   const left = useRowFocusLeft();
@@ -200,7 +212,12 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       }),
     );
   });
+  const sizes = useRowHeights(
+    () => root,
+    () => places().position,
+  );
   const measure = () => {
+    if (automatic()) return sizes.measure();
     const sample = root?.querySelector<HTMLElement>(".k2-virtual-item:not([data-group])");
     const measured = sample?.getBoundingClientRect().height;
     if (measured) setMeasuredHeight(measured);
@@ -211,7 +228,11 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       const entry = entries()[index];
       return entry ? identity(entry) : undefined;
     },
-    height: (index) => ("group" in entries()[index]! ? 44 : height()),
+    height: (index) => {
+      const entry = entries()[index]!;
+      if ("group" in entry) return 44;
+      return (automatic() ? sizes.get(entry.key) : undefined) ?? height();
+    },
     endHeight: () => (continuation()?.hasMore() ? virtualTailHeight(height(), paging.failed()) : 0),
     root: () => root,
     sticky: (index) => "group" in entries()[index]!,
@@ -234,6 +255,12 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     undefined,
     { equals: (a, b) => a.length === b.length && a.every((key, at) => key === b[at]) },
   );
+  // A new window can have the same total height while different rows are open.
+  createEffect(() => {
+    if (!automatic()) return;
+    shown();
+    untrack(sizes.measure);
+  });
   const paging = useVirtualPaging({
     rows: () => props.items,
     key: (row) => props.rowKey(row),
@@ -327,7 +354,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
           if (index !== undefined) windowed.scrollToIndex(index);
           return false;
         }
-        row.scrollIntoView({ block: "nearest" });
+        windowed.revealRow(row);
         focusRow(row);
         return row.contains(document.activeElement);
       });
@@ -341,10 +368,11 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       class="k2-list k2-virtual"
       data-k2-part="VirtualList"
       data-lines={props.lines ?? 1}
-      data-full-dividers={props.fullDividers ? "" : undefined}
+      data-messages={messages ? "" : undefined}
+      data-full-dividers={messages || props.fullDividers ? "" : undefined}
       data-marked={props.marked ? "" : undefined}
       data-grouped={props.group ? "" : undefined}
-      data-row-height={rowHeight() ? "" : undefined}
+      data-row-height={automatic() ? "auto" : rowHeight() ? "" : undefined}
       style={rowHeight() ? { "--k2-virtual-row": `${rowHeight()}px` } : undefined}
       role="list"
       aria-label={props.label}
@@ -355,68 +383,70 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       <Show when={windowed.previousFailed()}>
         <Failed text={t().failed} onRetry={windowed.retryPrevious} />
       </Show>
-      <For each={shown()}>
-        {(key) => {
-          const index = () => places().index.get(key) ?? -1;
-          const entry = () => entries()[index()];
-          const row = () => {
-            const value = entry();
-            return value && "row" in value ? value : undefined;
-          };
-          const group = () => {
-            const value = entry();
-            return value && "group" in value ? value.group : undefined;
-          };
-          /** The row's place among the rows now; a row that left the data keeps its last one until it goes. */
-          const position = createMemo<number>((before) => {
-            const value = row();
-            return (value && places().position.get(value.key)) ?? before;
-          }, 0);
-          const content = (current: Accessor<{ row: T; key: string }>) => {
-            const make = props.row;
-            if (make) {
-              // made once for its key: the object and the place are read as they change
-              const item = createMemo(() => current().row);
-              return untrack(() => make(item, position));
-            }
-            // as `children` always did: made again for a new object or another place
-            const children = props.children;
-            if (!children) return undefined;
-            const made = createMemo(() => ({ entry: current(), at: position() }), undefined, {
-              equals: (a, b) => a.entry === b.entry && a.at === b.at,
-            });
+      <ListRows messages={messages} from={() => root}>
+        <For each={shown()}>
+          {(key) => {
+            const index = () => places().index.get(key) ?? -1;
+            const entry = () => entries()[index()];
+            const row = () => {
+              const value = entry();
+              return value && "row" in value ? value : undefined;
+            };
+            const group = () => {
+              const value = entry();
+              return value && "group" in value ? value.group : undefined;
+            };
+            /** The row's place among the rows now; a row that left the data keeps its last one until it goes. */
+            const position = createMemo<number>((before) => {
+              const value = row();
+              return (value && places().position.get(value.key)) ?? before;
+            }, 0);
+            const content = (current: Accessor<{ row: T; key: string }>) => {
+              const make = props.row;
+              if (make) {
+                // made once for its key: the object and the place are read as they change
+                const item = createMemo(() => current().row);
+                return untrack(() => make(item, position));
+              }
+              // as `children` always did: made again for a new object or another place
+              const children = props.children;
+              if (!children) return undefined;
+              const made = createMemo(() => ({ entry: current(), at: position() }), undefined, {
+                equals: (a, b) => a.entry === b.entry && a.at === b.at,
+              });
+              return (
+                <Show when={made()} keyed>
+                  {(value) => untrack(() => children(value.entry.row, value.at))}
+                </Show>
+              );
+            };
             return (
-              <Show when={made()} keyed>
-                {(value) => untrack(() => children(value.entry.row, value.at))}
-              </Show>
-            );
-          };
-          return (
-            <>
-              <Show when={windowed.gap(index()) > 0}>
-                <div class="k2-virtual-gap" role="presentation" aria-hidden="true" style={{ height: `${windowed.gap(index())}px` }} />
-              </Show>
-              {/* Every entry is an item of the list, a group's head too, and counts in one sequence: "3 of 14" says where
+              <>
+                <Show when={windowed.gap(index()) > 0}>
+                  <div class="k2-virtual-gap" role="presentation" aria-hidden="true" style={{ height: `${windowed.gap(index())}px` }} />
+                </Show>
+                {/* Every entry is an item of the list, a group's head too, and counts in one sequence: "3 of 14" says where
                   it stands among all that the list holds. */}
-              <div
-                class="k2-virtual-item"
-                role="listitem"
-                data-virtual-index={index()}
-                data-virtual-key={row()?.key}
-                data-group={group() ? "" : undefined}
-                data-last={index() === entries().length - 1 && !continuation()?.hasMore() ? "" : undefined}
-                aria-posinset={index() + 1}
-                aria-setsize={continuation()?.hasMore() ? -1 : entries().length}
-                // a group's head takes no focus; the keys move from row to row
-                tabindex={group() ? undefined : -1}
-              >
-                <Show when={group()}>{(head) => <ListGroupHead label={head().label} count={head().count} action={head().action} />}</Show>
-                <Show when={row()}>{(entry) => content(entry)}</Show>
-              </div>
-            </>
-          );
-        }}
-      </For>
+                <div
+                  class="k2-virtual-item"
+                  role="listitem"
+                  data-virtual-index={index()}
+                  data-virtual-key={row()?.key}
+                  data-group={group() ? "" : undefined}
+                  data-last={index() === entries().length - 1 && !continuation()?.hasMore() ? "" : undefined}
+                  aria-posinset={index() + 1}
+                  aria-setsize={continuation()?.hasMore() ? -1 : entries().length}
+                  // a group's head takes no focus; the keys move from row to row
+                  tabindex={group() ? undefined : -1}
+                >
+                  <Show when={group()}>{(head) => <ListGroupHead label={head().label} count={head().count} action={head().action} />}</Show>
+                  <Show when={row()}>{(entry) => content(entry)}</Show>
+                </div>
+              </>
+            );
+          }}
+        </For>
+      </ListRows>
       <Show when={windowed.tail() > 0}>
         <div class="k2-virtual-gap" role="presentation" aria-hidden="true" style={{ height: `${windowed.tail()}px` }} />
       </Show>

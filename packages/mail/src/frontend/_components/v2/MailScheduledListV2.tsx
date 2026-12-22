@@ -58,7 +58,16 @@ export default function MailScheduledListV2(props: {
 
   return (
     <>
-      <Show when={!props.error} fallback={<Failed text={`${t().scheduledUnavailable}. ${props.error}`} onRetry={props.onRetry} />}>
+      <Show
+        when={!props.error}
+        fallback={
+          <Failed
+            illustration={<Illustration name="error" />}
+            text={`${t().scheduledUnavailable}. ${props.error}`}
+            onRetry={props.onRetry}
+          />
+        }
+      >
         <Show
           when={props.page.items.length > 0}
           fallback={<Empty illustration={<Illustration name="inbox" />} title={t().noScheduled} text={t().noScheduledDescription} />}

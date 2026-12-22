@@ -1,7 +1,10 @@
 import type { AiComposerSendInput } from "@k2b/cloud/ai/ui";
+import type { PanelPageContext } from "@k2b/cloud/contracts";
 
 /** The server revision belongs to the local content, not the latest conversation fetch. */
 export type ComposerSession = {
+  /** undefined before input, null when the user types without a target or removes it. */
+  view?: ReturnType<typeof viewForDraft>;
   baseRevision: number;
   editGeneration: number;
   dirty: boolean;
@@ -67,3 +70,15 @@ export const sameComposerSubmission = (current: AiComposerSendInput, submitted: 
   submissionContent(current) === submissionContent(submitted) &&
   (current.files?.length ?? 0) === (submitted.files?.length ?? 0) &&
   (current.files ?? []).every((file, index) => file === submitted.files?.[index]);
+
+/** A view belongs to one draft, even when its chat receives a permanent ID. Keep only locators. */
+export function viewForDraft(page: PanelPageContext | null) {
+  if (!page?.open?.length) return null;
+  const { app, scope, open } = page;
+  return { app, open, ...(scope?.type.startsWith(app + ".") ? { scope } : {}) };
+}
+
+export function editDraftView(session: ComposerSession, text: string, page: PanelPageContext | null) {
+  if (!text.trim()) delete session.view;
+  else if (session.view === undefined) session.view = viewForDraft(page);
+}

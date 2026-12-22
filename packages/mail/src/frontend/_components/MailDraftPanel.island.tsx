@@ -1,5 +1,6 @@
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
-import { type Action, Empty, Notice, useLocale } from "@k2b/ui/v2";
+import { type Action, Empty, Illustration, Notice, useLocale } from "@k2b/ui/v2";
 import type { ComponentProps } from "solid-js";
 import { createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { apiClient } from "../../api/client";
@@ -101,8 +102,8 @@ export default function MailDraftPanel(props: MailDraftPanelProps) {
     const href = `/app/mail/${encodeURIComponent(props.mailboxId)}/compose/${encodeURIComponent(id)}/panel`;
     // Undo restores this same draft: refresh its server state without adding a duplicate history entry or
     // starting a cross-document navigation animation. A recovery copy has a different identity and navigates.
-    if (new URL(href, location.origin).href === location.href) location.reload();
-    else location.assign(href);
+    if (new URL(href, location.origin).href === location.href) void refreshCurrentPath();
+    else void swapPage(href);
   };
   /** Calls the send back into this draft. A failure keeps its band, with Retry waiting, until the next answer. */
   const reopen = async () => {
@@ -160,7 +161,7 @@ export default function MailDraftPanel(props: MailDraftPanelProps) {
     if (!callable() || reopenError()) return undefined;
     return { label: delivery()?.scheduledAt ? windowText().change : windowText().undo, busy: reopening(), onClick: () => void reopen() };
   };
-  const currentDraft = (): Action => ({ label: t().openCurrentDraft, href: props.returnHref });
+  const currentDraft = () => ({ label: t().openCurrentDraft, href: props.returnHref });
   return (
     <MailContactDirectoryProvider value={props.contactDirectory}>
       <Show when={reopenError()}>
@@ -178,9 +179,10 @@ export default function MailDraftPanel(props: MailDraftPanelProps) {
         <Match when={!props.editable || outcome()}>
           <Empty
             fill
-            icon={delivery() ? "send" : "mail"}
+            illustration={<Illustration name={delivery()?.scheduledAt ? "calendar" : delivery() ? "inbox" : "preview"} />}
             text={sentence()}
-            action={takeBack() ?? currentDraft()}
+            inlineAction={takeBack() ? undefined : currentDraft()}
+            action={takeBack()}
             secondary={takeBack() ? currentDraft() : undefined}
           />
         </Match>

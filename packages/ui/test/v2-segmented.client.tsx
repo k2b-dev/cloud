@@ -9,12 +9,15 @@ declare global {
   interface Window {
     __k2Mounted?: boolean;
     __k2Format?: string;
+    __compactSegments: (compact: boolean) => void;
     __disableSegments: (disabled: boolean) => void;
   }
 }
 
 const [format, setFormat] = createSignal("webp");
 window.__k2Format = format();
+const [compact, setCompact] = createSignal(false);
+window.__compactSegments = setCompact;
 const [disabled, setDisabled] = createSignal(false);
 window.__disableSegments = setDisabled;
 
@@ -29,6 +32,7 @@ render(
           <Section title="Format">
             <SegmentedControl
               label="Format"
+              compact={compact()}
               name="format"
               options={[
                 { value: "jpeg", label: "JPEG" },
@@ -47,7 +51,7 @@ render(
               <SegmentedControl
                 options={[
                   { value: "px", label: "Pixel", icon: "dimensions" },
-                  { value: "percent", label: "Prozent", icon: "percentage" },
+                  { value: "percent", label: "Prozent", icon: "percentage", iconOnly: compact() },
                 ]}
                 value="px"
               />
@@ -57,12 +61,13 @@ render(
             {/* the kind of account above a sign-in form: each value its own address, the whole width */}
             <SegmentedControl
               label="Kontoart"
+              compact={compact()}
               disabled={disabled()}
               wide
               value="cloud"
               options={[
-                { value: "cloud", label: "Cloud-Konto", href: "?method=cloud" },
-                { value: "freeipa", label: "FreeIPA", href: "?method=freeipa" },
+                { value: "cloud", label: "Cloud-Konto", iconOnly: compact(), href: "?method=cloud" },
+                { value: "freeipa", label: "FreeIPA", icon: compact() ? "key" : undefined, iconOnly: compact(), href: "?method=freeipa" },
               ]}
             />
           </Section>

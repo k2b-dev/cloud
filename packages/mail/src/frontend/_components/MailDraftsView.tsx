@@ -1,6 +1,6 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
-import { ButtonLink, Placeholder, prompts, ScrollArea, useLocale } from "@k2b/ui";
+import { ButtonLink, Illustration, Placeholder, prompts, ScrollArea, useLocale } from "@k2b/ui";
 import { createMemo, For, Show } from "solid-js";
 import type { DraftFolderItem, DraftFolderPage } from "../../contracts";
 import MailDraftRow from "./MailDraftRow";
@@ -26,6 +26,7 @@ export default function MailDraftsView(props: {
   onNavigate: (event: LinkNavigateEvent) => void | Promise<void>;
   /** Reloads the folder after a delete. */
   onRefresh: () => Promise<void>;
+  onRetry: () => void;
 }) {
   const locale = useLocale();
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);
@@ -75,11 +76,27 @@ export default function MailDraftsView(props: {
       <ScrollArea class="flex-1 pb-2" inset>
         <Show
           when={!props.error}
-          fallback={<Placeholder state="error" variant="panel" title={t().draftsUnavailable} description={props.error!} />}
+          fallback={
+            <Placeholder
+              state="error"
+              variant="panel"
+              title={t().draftsUnavailable}
+              description={props.error!}
+              illustration={<Illustration name="error" />}
+              inlineAction={{ label: t().retry, busy: props.loading, onClick: props.onRetry }}
+            />
+          }
         >
           <Show
             when={items().length > 0}
-            fallback={<Placeholder icon="ti ti-file-pencil" variant="panel" title={t().noDrafts} description={t().noDraftsDescription} />}
+            fallback={
+              <Placeholder
+                variant="panel"
+                title={t().noDrafts}
+                description={t().noDraftsDescription}
+                illustration={<Illustration name="welcome" />}
+              />
+            }
           >
             <div
               class="flex flex-col gap-0.5"

@@ -1,6 +1,6 @@
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Bar, Button, Menu, type Person, Tabs, Text } from "@k2b/ui/v2";
+import { Avatar, Button, Inline, Menu, type Person, Text } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { NotebookActivityActor } from "../../../../lib/activity-actions";
 import { withPresentationMode } from "../../../../lib/presentation-url";
@@ -8,7 +8,7 @@ import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
 import NoteViewMenu from "../NoteViewMenu";
 import { commentsHref } from "./book-comments";
-import { BOOK_SNAPSHOT_EVENT, type BookMetadata, requestBookState } from "./book-state";
+import { BOOK_SNAPSHOT_EVENT, type BookInitial, type BookMetadata, requestBookState } from "./book-state";
 import { bookMessages } from "./messages";
 
 export type BookHeadProps = {
@@ -16,7 +16,7 @@ export type BookHeadProps = {
   /** The server's full-width cookie value, so the first frame matches. */
   fullWidth: boolean;
   /** The note the page opened with; later notes arrive as snapshots without a new page. */
-  initial: BookMetadata;
+  initial: BookInitial;
   /** The server's time: the base of "vor 4 Min" for the first note, so server and browser say the same. */
   now: string;
 };
@@ -29,12 +29,7 @@ const person = (actor: NotebookActivityActor): Person => ({
       : undefined,
 });
 
-/**
- * Book's head, one row: the note's views (Bearbeiten, Lesen, Buch) for writers, then who changed the note last (for
- * a reader with when, for a writer by the face), and at the end the view menu and the note's open comments. The notebook is named once: by the
- * sidebar's switcher, and on the phone by the shell's title row. The note's own title is the article's first heading,
- * the page's hero. The reader moves between notes without a new page, so the head follows each note's snapshot.
- */
+/** The overlay follows each chapter's metadata as Book replaces the article in place. */
 export default function BookHead(props: BookHeadProps) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
@@ -80,9 +75,7 @@ export default function BookHead(props: BookHeadProps) {
       <Show when={lastChanged()}>{(line) => <Text type="meta">{line()}</Text>}</Show>
     </>
   );
-  // A writer's head gives its row to the views: the last change is its face, named on hover and to assistive technology,
-  // which stays where the row is short (the views give way into "Mehr" first). Where the head is wide (book.port.css,
-  // from 80rem), its words stand beside it as the mockup shows them.
+  // Keep the avatar on small screens where the full attribution does not fit.
   const changedFace = () => (
     <>
       <Show when={editor()}>
@@ -107,54 +100,38 @@ export default function BookHead(props: BookHeadProps) {
     </Button>
   );
   return (
-    <Bar
-      start={
-        // Readers stay in Book: only writers get the way into the workspace, as the note's head offers it.
-        // The sidebar's switcher names the notebook, on the phone the shell's title row does.
-        <>
-          <Show when={shown().canWrite}>
-            <Tabs
-              label={t().view}
-              items={[
-                shown().selectedNoteId && !shown().locked
-                  ? { label: t().openAsEdit, icon: "pencil", href: workspaceHref("write") }
-                  : { label: book().openWorkspace, icon: "layout-sidebar", href: workspaceHref("readonly") },
-                { label: book().book, icon: "book", current: true, href: withPresentationMode(shown().href, "book") },
-              ]}
-            />
+    <Inline>
+      <Show when={shown().canWrite}>
+        <span data-nb-book-view="">
+          <Show
+            when={shown().selectedNoteId && !shown().locked}
+            fallback={
+              <Button icon="layout-sidebar" label={book().openWorkspace} title={book().openWorkspace} href={workspaceHref("readonly")} />
+            }
+          >
+            <Button icon="pencil" label={t().openAsEdit} title={t().openAsEdit} href={workspaceHref("write")} />
           </Show>
-          {/* a reader's head has room for who changed the note last, also on the phone; without a note it names the
-              notebook, so the row's start is never empty */}
-          <Show when={!shown().canWrite}>
-            <Show when={shown().selectedNoteId} fallback={<Text>{shown().notebookName}</Text>}>
-              {changedBy()}
-            </Show>
+        </span>
+      </Show>
+      <Show when={!shown().canWrite}>
+        <span data-nb-book-byline="">
+          <Show when={shown().selectedNoteId} fallback={<Text>{shown().notebookName}</Text>}>
+            {changedBy()}
           </Show>
-        </>
-      }
-      end={
-        <>
-          {/* a writer's head leads with the views, so who changed the note last stands at the end as a face, also on the
-              phone */}
-          <Show when={shown().canWrite}>{changedFace()}</Show>
-          <NoteViewMenu
-            mode="read"
-            fullWidth={props.fullWidth}
-            initialRich
-            host={() => document.querySelector(".notebook-book-document")}
-          />
-          {/* the note's open comments: their sign and number, named in words; Read opens at the first of them. On the
+        </span>
+      </Show>
+      <Show when={shown().canWrite}>{changedFace()}</Show>
+      <NoteViewMenu mode="read" fullWidth={props.fullWidth} initialRich host={() => document.querySelector(".notebook-book-document")} />
+      {/* the note's open comments: their sign and number, named in words; Read opens at the first of them. On the
               phone a writer's row belongs to the views, so they stand in "…" (book.port.css shows the one or the other) */}
-          <Show when={openComments() > 0}>
-            <Show when={shown().canWrite} fallback={commentsButton()}>
-              <span data-nb-book-comments="row">{commentsButton()}</span>
-              <span data-nb-book-comments="menu">
-                <Menu label={t().moreActions} items={[{ label: entry(), icon: "message-circle", href: commentsHref(shown().href) }]} />
-              </span>
-            </Show>
-          </Show>
-        </>
-      }
-    />
+      <Show when={openComments() > 0}>
+        <Show when={shown().canWrite} fallback={commentsButton()}>
+          <span data-nb-book-comments="row">{commentsButton()}</span>
+          <span data-nb-book-comments="menu">
+            <Menu label={t().moreActions} items={[{ label: entry(), icon: "message-circle", href: commentsHref(shown().href) }]} />
+          </span>
+        </Show>
+      </Show>
+    </Inline>
   );
 }

@@ -117,7 +117,7 @@ describe("Spaces unavailable-view reloads", () => {
         render(
           () =>
             createComponent(BoardPane, {
-              head: null,
+              head: () => null,
               space: {
                 id: SPACE_ID,
                 name: "Space",

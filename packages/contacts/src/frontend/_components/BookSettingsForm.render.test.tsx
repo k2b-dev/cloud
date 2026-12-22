@@ -37,8 +37,8 @@ describe("Contact book settings", () => {
       />
     ));
 
-    expect(html).toContain('aria-label="Contact book settings sections"');
-    expect(html).toContain("Book");
+    expect(html).toContain('aria-label="Address book settings sections"');
+    expect(html).toContain("Address book");
     expect(html).toContain("Sharing");
     expect(html).toContain("Data");
     expect(html).not.toContain("Lifecycle");

@@ -7,18 +7,11 @@ import { gatewayOpsMessages } from "../../messages";
 import { observabilityAdminNav } from "../_components/admin-nav";
 import { readAttention } from "../_components/ObservabilityArea";
 import { legacySyncNatsHref, selectedFacets, syncQuery } from "../_components/sync-nats-query";
-import SyncScreen, { type SyncDeadLetterView, type Worded } from "./_components/SyncScreen.island";
+import SyncScreen, { type Worded } from "./_components/SyncScreen.island";
+import { deadLetterRow, STORE_LIMIT, type StoreSelector } from "./dead-letter-row";
 import { syncOpsMessages } from "./ops-messages";
 import { syncOpsService } from "./runtime";
-import {
-  isListedResource,
-  needsAttention,
-  type SyncAppRow,
-  type SyncDeadLetterRow,
-  type SyncResourceRow,
-  scheduleRows,
-  syncOpsCredentials,
-} from "./service";
+import { isListedResource, needsAttention, type SyncAppRow, type SyncResourceRow, scheduleRows, syncOpsCredentials } from "./service";
 
 const PATH = "/admin/observability/nats/sync";
 
@@ -57,7 +50,7 @@ export default ssr<AuthContext>(async (c) => {
   const storeApp = url.searchParams.get("storeApp");
   const store = url.searchParams.get("store");
   const kind = url.searchParams.get("kind");
-  const selector: Pick<SyncDeadLetterRow, "appId" | "store" | "kind"> | null =
+  const selector: StoreSelector | null =
     storeApp && store && (kind === "queue" || kind === "job" || kind === "topic") ? { appId: storeApp, store, kind } : null;
   const messageId = url.searchParams.get("message");
   const sequenceValue = Number(url.searchParams.get("sequence"));
@@ -66,7 +59,10 @@ export default ssr<AuthContext>(async (c) => {
     listApps(),
     syncOpsService.overview(credentials, filters),
     selector
-      ? syncOpsService.listDeadLetters({ ...selector, limit: 20, cursor: url.searchParams.get("cursor") || undefined }, credentials)
+      ? syncOpsService.listDeadLetters(
+          { ...selector, limit: STORE_LIMIT, cursor: url.searchParams.get("cursor") || undefined },
+          credentials,
+        )
       : Promise.resolve(null),
     selector && messageId ? syncOpsService.getDeadLetter({ ...selector, messageId, sequence }, credentials) : Promise.resolve(null),
     readAttention(),
@@ -84,34 +80,13 @@ export default ssr<AuthContext>(async (c) => {
   const date = (value: string | null | undefined) => (value ? formatDateTime(value, dateConfig) : "—");
   const closeEntry = href({ message: null, sequence: null });
 
-  const rows: SyncDeadLetterRow[] =
-    storePage?.ok && selector
-      ? storePage.data.store.entries.map((entry) => ({
-          ...entry,
-          ...selector,
-          appName: selector.appId,
-          description: storePage.data.store.description,
-        }))
-      : selector
-        ? []
-        : overview.deadLetters;
-  const deadLetters: SyncDeadLetterView[] = rows.map((row) => ({
-    key: `${row.appId}/${row.kind}/${row.store}/${row.messageId}`,
-    kind: row.kind,
-    appId: row.appId,
-    store: row.store,
-    messageId: row.messageId,
-    tenantId: row.tenantId,
-    consumer: row.consumer,
-    replayAvailable: row.replayAvailable,
-    appName: row.appName,
-    attempts: number(row.attempts),
-    failedAt: date(row.failedAt),
-    reason: row.error ? `${row.reason} — ${row.error}` : row.reason,
-    preview: row.dataPreview,
-    storeHref: href({ storeApp: row.appId, store: row.store, kind: row.kind, cursor: null, message: null, sequence: null }),
-    href: href({ storeApp: row.appId, store: row.store, kind: row.kind, message: row.messageId, sequence: row.streamSequence ?? null }),
-  }));
+  const deadLetters = selector
+    ? storePage?.ok
+      ? storePage.data.store.entries.map((entry) =>
+          deadLetterRow(entry, { ...selector, appName: selector.appId }, dateConfig, url.searchParams),
+        )
+      : []
+    : overview.deadLetters.map((row) => deadLetterRow(row, row, dateConfig, url.searchParams));
 
   const reachable = overview.apps.filter((app) => app.status === "ok");
   const failingSchedules = scheduleRows(overview).filter(
@@ -158,10 +133,10 @@ export default ssr<AuthContext>(async (c) => {
                 label: `${selector.appId} / ${selector.store}`,
                 clearHref: href({ storeApp: null, store: null, kind: null, cursor: null, message: null, sequence: null }),
                 firstHref: href({ cursor: null, message: null, sequence: null }),
-                nextHref:
-                  storePage?.ok && storePage.data.nextCursor
-                    ? href({ cursor: storePage.data.nextCursor, message: null, sequence: null })
-                    : null,
+                selector,
+                timeZone: dateConfig.timeZone,
+                cursor: url.searchParams.get("cursor"),
+                nextCursor: storePage?.ok ? storePage.data.nextCursor : null,
                 error: storePage && !storePage.ok ? storePage.error.message : null,
               }
             : null

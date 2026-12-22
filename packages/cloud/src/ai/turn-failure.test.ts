@@ -3,7 +3,7 @@ import { defineTool, memoryStore, nessi, type Provider } from "@k2b/nessi";
 import { complete, openAICompatible } from "@k2b/nessi/ai";
 import { z } from "zod";
 import { aiTurnErrorCanContinue, aiTurnErrorText } from "./chat/turn-error";
-import { AiBackgroundAdmissionError, AiBackgroundCostError } from "./inference-calls";
+import { AiBackgroundCostError } from "./inference-calls";
 import { AiQuotaError } from "./quotas";
 import {
   AiTurnFailure,
@@ -31,8 +31,6 @@ test("a thrown error names the reason a person can act on, not its text", () => 
   // A background budget stop keeps Cloud's own explanation for task runs, as a blocked mandate does.
   const stopped = new AiBackgroundCostError();
   expect(aiTurnReasonFromThrown(stopped)).toEqual({ error: { code: "not_allowed" }, message: stopped.message });
-  const insufficient = new AiBackgroundAdmissionError(false);
-  expect(aiTurnReasonFromThrown(insufficient)).toEqual({ error: { code: "not_allowed" }, message: insufficient.message });
   expect(aiTurnReasonFromThrown(new Error("socket hang up"))).toEqual({ error: { code: "failed" } });
 });
 
@@ -298,7 +296,9 @@ for (const kind of ["invalid-arguments", "unknown-tool"] as const)
     })) {
       if (event.type === "issue") issues.push(event.issue);
     }
-    expect(issues.some((issue) => issue.message.includes(marker))).toBe(true);
+    // The adapter may already have redacted validation details. Exercise Cloud's own boundary with untrusted text as well.
+    expect(issues.length).toBeGreaterThan(0);
+    for (const issue of issues) expect(JSON.stringify(aiIssueDiagnostic({ ...issue, message: marker }))).not.toContain(marker);
     expect(JSON.stringify(issues.map(aiIssueDiagnostic))).not.toContain(marker);
     expect(issues.map(aiIssueDiagnostic)).toContainEqual({ code: "tool_execution_error", message: "AI tool execution failed." });
   });

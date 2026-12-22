@@ -86,11 +86,23 @@ const party = z.strictObject({
     countryCode: z.string().refine(isInvoiceCountry, "Unsupported invoice country code (BR-CL-14/15)."),
   }),
 });
+const periodSchema = (scope: "invoice" | "line") =>
+  z.strictObject({ startDate: date.optional(), endDate: date.optional() }).superRefine((period, ctx) => {
+    if (!period.startDate && !period.endDate)
+      ctx.addIssue({
+        code: "custom",
+        path: [],
+        message: `A period requires a start or end date (${scope === "line" ? "BR-CO-20" : "BR-CO-19"}).`,
+      });
+    if (period.startDate && period.endDate && period.endDate < period.startDate)
+      ctx.addIssue({ code: "custom", path: ["endDate"], message: `Must not precede startDate (${scope === "line" ? "BR-30" : "BR-29"}).` });
+  });
 export const invoiceLineSchema = z
   .strictObject({
     id: text(100),
     name: text(200),
     description: text(4000).optional(),
+    period: periodSchema("line").optional(),
     quantity: decimal.pipe(z.string().refine((value) => new Decimal(value).gt(0), "Expected positive quantity.")),
     unitPrice: decimal,
     unitCode: z.enum(["C62", "HUR", "DAY", "KGM"]),
@@ -147,19 +159,13 @@ const paymentSchema = z
           ctx.addIssue({ code: "custom", path: [field], message: "Bank details are only supported for payment codes 30 and 58." });
       }
   });
-const periodSchema = z.strictObject({ startDate: date.optional(), endDate: date.optional() }).superRefine((period, ctx) => {
-  if (!period.startDate && !period.endDate)
-    ctx.addIssue({ code: "custom", path: [], message: "A period requires a start or end date (BR-CO-19)." });
-  if (period.startDate && period.endDate && period.endDate < period.startDate)
-    ctx.addIssue({ code: "custom", path: ["endDate"], message: "Must not precede startDate (BR-29)." });
-});
 export const invoiceSchema = z
   .strictObject({
     kind: z.enum(["invoice", "creditNote", "selfBilling", "selfBillingCreditNote"]),
     number: text(100),
     invoiceDate: date,
     serviceDate: date.optional(),
-    period: periodSchema.optional(),
+    period: periodSchema("invoice").optional(),
     dueDate: date,
     currency: z.literal("EUR"),
     seller: party.extend({ taxRegistrationId: text(100).optional() }),

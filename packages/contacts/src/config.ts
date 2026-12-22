@@ -28,6 +28,7 @@ export const app = defineApp({
     },
   },
   basePath: "/app/contacts",
+  pageSwap: ["/app/contacts", "/admin/contacts"],
   baseUrl: "http://app-contacts:3000",
   skills: SKILLS,
   adminHref: "/admin/contacts",

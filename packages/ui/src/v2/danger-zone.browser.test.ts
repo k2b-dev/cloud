@@ -70,7 +70,7 @@ for (const width of [1440, 1024, 390])
         edge: true,
         frame: ["1px", "solid"],
         lines: ["0px", "1px"],
-        button: "rgb(185, 28, 28)",
+        button: "rgb(184, 8, 32)",
         sectionLine: "0px",
         end: true,
       });
@@ -88,7 +88,7 @@ test("an unframed deed that destroys speaks in the colour of wrong on no ground 
         '<button class="k2-btn" data-variant="ghost" data-danger>Löschen</button>' +
         '<button class="k2-btn" data-variant="text" data-danger>Löschen</button>' +
         '<button class="k2-btn" data-variant="ghost">Abbrechen</button>' +
-        '<span id="bad" style="color: var(--k2-bad)">x</span>';
+        '<span id="bad" style="color: var(--k2-button-danger)">x</span>';
       document.body.append(root);
       const look = (element: Element) => {
         const style = getComputedStyle(element);

@@ -166,8 +166,7 @@ describe("Spaces claim take-over", () => {
         () => createComponent(DetailPaneFixture, { detail: () => detailOf(item), canWrite: true, currentUserId: writerId }),
         dom.root,
       );
-      const completeButton = () =>
-        [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Mark complete")!;
+      const completeButton = () => dom.root.querySelector<HTMLInputElement>('.it-mark input[type="checkbox"]')!;
       const dialog = () => dom.document.querySelector<HTMLElement>('[role="alertdialog"]');
       const dialogButton = (label: string) =>
         [...(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((button) => button.textContent?.trim() === label);
@@ -212,8 +211,7 @@ describe("Spaces claim take-over", () => {
         () => createComponent(DetailPaneFixture, { detail: () => detailOf(shown()), canWrite: true, currentUserId: writerId }),
         dom.root,
       );
-      const completeButton = () =>
-        [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Mark complete")!;
+      const completeButton = () => dom.root.querySelector<HTMLInputElement>('.it-mark input[type="checkbox"]')!;
       const dialog = () => dom.document.querySelector<HTMLElement>('[role="alertdialog"]');
       const dialogButton = (label: string) =>
         [...(dialog()?.querySelectorAll<HTMLButtonElement>("button") ?? [])].find((button) => button.textContent?.trim() === label);

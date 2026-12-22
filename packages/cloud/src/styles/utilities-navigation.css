@@ -1497,15 +1497,19 @@
   background: color-mix(in srgb, var(--color-blue-500) 8%, var(--ui-surface)) !important;
 }
 
-/* The pressed link responds even before the delayed progress bar appears. */
+/* Keep a fast activation from flashing a wait cursor. The page stays interactive. */
 .cloud-app-canvas a[data-nav-loading] {
-  cursor: progress;
   text-decoration: underline 1px;
   text-underline-offset: 3px;
 }
 
+.cloud-app-canvas[data-nav-wait],
+.cloud-app-canvas[data-nav-wait] :is(a, button, [role="button"], [role="link"], [role="tab"], [role="row"]) {
+  cursor: progress !important;
+}
+
 /* Keep the same bar through completion. Its glide is an estimate, never a claim about transferred bytes. */
-.cloud-app-canvas[data-nav-shell]::before {
+.cloud-app-canvas::before {
   content: "";
   position: fixed;
   inset-inline: 0;
@@ -1521,26 +1525,28 @@
   pointer-events: none;
 }
 
+:root[data-nav-pending] .cloud-app-canvas[data-nav-progress]::before,
 .cloud-app-canvas[data-nav-progress][data-nav-pending]::before {
   transform: scaleX(0.94);
   opacity: 1;
   transition: transform 7s cubic-bezier(0.07, 0.67, 0.14, 1);
 }
 
-.cloud-app-canvas[data-nav-progress]:not([data-nav-pending])::before {
+:root:not([data-nav-pending]) .cloud-app-canvas[data-nav-progress]:not([data-nav-pending])::before {
   transform: scaleX(1);
   opacity: 1;
   transition: transform 160ms ease-out;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cloud-app-canvas[data-nav-shell]::before,
+  .cloud-app-canvas::before,
+  :root[data-nav-pending] .cloud-app-canvas[data-nav-progress]::before,
   .cloud-app-canvas[data-nav-progress][data-nav-pending]::before,
-  .cloud-app-canvas[data-nav-progress]:not([data-nav-pending])::before {
+  :root:not([data-nav-pending]) .cloud-app-canvas[data-nav-progress]:not([data-nav-pending])::before {
     transform: scaleX(1);
     transition: none;
   }
-  .cloud-app-canvas[data-nav-progress]:not([data-nav-pending])::before {
+  :root:not([data-nav-pending]) .cloud-app-canvas[data-nav-progress]:not([data-nav-pending])::before {
     opacity: 0;
   }
 }

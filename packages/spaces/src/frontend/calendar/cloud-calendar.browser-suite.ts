@@ -534,7 +534,12 @@ describe("calendar of all Spaces and apps", () => {
   }, 60_000);
 
   test("choosing calendars loads only the added one, keeps it in the URL, and survives a reload", async () => {
-    const { page, close } = await open(desktop, "/app/spaces/calendar?view=week&date=2026-10-27", { locale: "de" });
+    const held = heldReads();
+    const { page, close } = await open(desktop, "/app/spaces/calendar?view=week&date=2026-10-27", {
+      locale: "de",
+      gate: held.gate,
+      onEvents: held.onEvents,
+    });
     try {
       const chip = page.getByRole("button", { name: /Kalender 9/ });
       const chipBefore = await chip.boundingBox();
@@ -543,8 +548,25 @@ describe("calendar of all Spaces and apps", () => {
       expect(await menu.getByText("Absences").count()).toBeGreaterThan(0);
       await shoot(page, "02-chooser-de");
       const before = requests.length;
-      await menu.getByRole("menuitemcheckbox", { name: /^My shifts/ }).click();
+      const historyLength = await page.evaluate(() => history.length);
+      const shifts = menu.getByRole("menuitemcheckbox", { name: /^My shifts/ });
+      const pending = page.locator("html[data-nav-pending]");
+      await shifts.click();
+      await held.firstRead;
+      expect(await pending.count()).toBe(1);
+      const loading = requests.length;
+      // The response for a removed source can still arrive. Reuse it if chosen again while it is in flight.
+      if (!(await menu.isVisible())) await page.getByRole("button", { name: /Kalender 10/ }).click();
+      await shifts.click();
+      expect(await pending.count()).toBe(0);
+      if (!(await menu.isVisible())) await chip.click();
+      await shifts.click();
+      expect(await pending.count()).toBe(1);
+      expect(requests.length).toBe(loading);
+      held.release();
       await page.getByText("Early shift").first().waitFor();
+      await pending.waitFor({ state: "detached" });
+      expect(await page.evaluate(() => history.length)).toBe(historyLength);
       const added = requests.slice(before);
       expect(added.length).toBeGreaterThan(0);
       for (const request of added) expect(request.searchParams.getAll("cal")).toEqual(["shifts:meine"]);
@@ -568,6 +590,7 @@ describe("calendar of all Spaces and apps", () => {
       const chipAfter = await page.getByRole("button", { name: /Kalender 9/ }).boundingBox();
       expect(chipAfter?.y).toBe(chipBefore?.y);
     } finally {
+      held.release();
       await close();
     }
   }, 60_000);
@@ -660,6 +683,7 @@ describe("calendar of all Spaces and apps", () => {
     try {
       const status = page.locator(STATUS);
       expect(await status.textContent()).toContain("Lädt 3 von 9 Kalendern");
+      expect(await page.locator("html[data-nav-pending]").count()).toBe(0);
       const chip = await box(page, CHOOSER);
       const statusBox = await box(page, STATUS);
       expect(await page.getByText("Forklift inspection").count()).toBeGreaterThan(0);

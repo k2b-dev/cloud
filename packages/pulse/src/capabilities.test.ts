@@ -12,11 +12,11 @@ import {
   SourceReadInputSchema,
 } from "./capability-contracts";
 import { withAuthority } from "./service/access.test-fixture";
-import { savedQueries } from "./service/saved-queries";
+import { alertRules } from "./service/alert-rules";
 import { adminFixtureIdentity } from "./store/admin-identity.test-fixture";
 import { fixturePolicy } from "./store/base-store.test-fixture";
 
-test("declares SQL and saved query capabilities with base and source readers", () => {
+test("declares SQL capabilities with base and source readers", () => {
   expect(Object.keys(pulseCapabilities.types).sort()).toEqual(["base", "source"]);
   expect(Object.keys(pulseCapabilities.queries).sort()).toEqual([
     "alert.list",
@@ -25,11 +25,9 @@ test("declares SQL and saved query capabilities with base and source readers", (
     "base.alert.read",
     "base.list",
     "base.read",
-    "base.saved_query.list",
     "base.search",
     "base.source.list",
     "base.sql.run",
-    "saved_query.list",
     "schema.read",
     "source.list",
     "source.read",
@@ -37,18 +35,11 @@ test("declares SQL and saved query capabilities with base and source readers", (
   ]);
   // G1: every Query that reads one base names it, as a target or as baseId (inputRefs), so Cloud checks it for each
   // visitor of a Code page. The app-wide forms stay available to Code until the removal release.
-  for (const id of ["alert.list", "alert.read", "saved_query.list", "source.list", "sql.run"] as const) {
+  for (const id of ["alert.list", "alert.read", "source.list", "sql.run"] as const) {
     expect(pulseCapabilities.queries[id].inputRefs).toEqual({ baseId: "base" });
     expect("code" in pulseCapabilities.queries[id]).toBe(false);
   }
-  for (const id of [
-    "base.alert.list",
-    "base.alert.read",
-    "base.saved_query.list",
-    "base.source.list",
-    "base.sql.run",
-    "schema.read",
-  ] as const)
+  for (const id of ["base.alert.list", "base.alert.read", "base.source.list", "base.sql.run", "schema.read"] as const)
     expect(pulseCapabilities.queries[id].target).toBe("base");
   expect(pulseCapabilities.code?.publicRoutes).toBe(false);
   expect(Object.keys(pulseCapabilities.actions).sort()).toEqual([
@@ -58,8 +49,6 @@ test("declares SQL and saved query capabilities with base and source readers", (
     "base.create",
     "base.delete",
     "ingest.write",
-    "saved_query.delete",
-    "saved_query.save",
     "source.create",
     "source.update",
   ]);
@@ -85,10 +74,6 @@ test("declares SQL and saved query capabilities with base and source readers", (
   expect(pulseCapabilities.types.base.reader).toBe("base.read");
   expect(pulseCapabilities.types.source.reader).toBe("source.read");
   expect(pulseCapabilities.protocolVersion).toBe(2);
-  expect(pulseCapabilities.actions["saved_query.save"].approval).toBe("rememberable");
-  expect(pulseCapabilities.actions["saved_query.save"].idempotency).toBe("required");
-  expect(pulseCapabilities.actions["saved_query.delete"].destructive).toBe(true);
-  expect("approval" in pulseCapabilities.actions["saved_query.delete"]).toBe(false);
   expect(pulseCapabilities.queries["base.search"].input).toBe(UniversalSearchInputSchema);
   expect(pulseCapabilities.queries["base.search"].data).toBe(UniversalSearchDataSchema);
   expect(BaseReadInputSchema.safeParse({ id: "00000000-0000-4000-8000-000000000001" }).success).toBe(false);
@@ -123,7 +108,7 @@ test("preserves the base result contract", () => {
 });
 
 test("delete capability returns its declared receipt when the service returns no data", async () => {
-  const remove = spyOn(savedQueries, "remove").mockResolvedValue(ok());
+  const remove = spyOn(alertRules, "remove").mockResolvedValue(ok());
   const context: CapabilityExecutionContext = withAuthority({
     ...adminFixtureIdentity(),
     user: null,
@@ -135,8 +120,8 @@ test("delete capability returns its declared receipt when the service returns no
     idempotencyKey: "delete-receipt-test",
   });
   try {
-    const action = pulseCapabilities.actions["saved_query.delete"];
-    const result = await action.run({ queryId: "Query1", expectedRevision: 1 }, context);
+    const action = pulseCapabilities.actions["alert.delete"];
+    const result = await action.run({ ruleId: "Rule01", expectedRevision: 1 }, context);
     expect(result).toEqual({ ok: true, data: { data: { deleted: true } } });
     if (!result.ok) throw new Error("DELETE_FAILED");
     expect(action.data.safeParse(result.data.data).success).toBe(true);
@@ -198,7 +183,7 @@ test("Pulse actions name the base once and retain subordinate IDs", () => {
   expect(source.inputSchema.properties).toHaveProperty("sourceId");
 });
 
-test("saved-query actions reject UUID Base targets instead of giving one Base two target identities", async () => {
+test("alert actions reject UUID Base targets instead of giving one Base two target identities", async () => {
   const context: CapabilityExecutionContext = withAuthority({
     ...adminFixtureIdentity(),
     user: null,
@@ -209,15 +194,12 @@ test("saved-query actions reject UUID Base targets instead of giving one Base tw
     signal: new AbortController().signal,
     idempotencyKey: "target-identity",
   });
-  const action = pulseCapabilities.actions["saved_query.delete"];
-  const input = { queryId: "Query1", expectedRevision: 1 };
+  const action = pulseCapabilities.actions["alert.delete"];
+  const input = { ruleId: "Rule01", expectedRevision: 1 };
   expect(await action.review(input, context)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
   expect(await action.run(input, context)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
 });
 
-test("saved queries carry no overview pin", () => {
-  const save = pulseCapabilities.actions["saved_query.save"].input;
-  expect(save.safeParse({ name: "CPU", sql: "SELECT 1" }).success).toBeTrue();
-  expect(save.safeParse({ name: "CPU", sql: "SELECT 1", pinned: true }).success).toBeFalse();
-  expect(JSON.stringify(compileCapabilityManifest("pulse", pulseCapabilities))).not.toContain("pinned");
+test("the Pulse manifest exposes no saved SQL operations", () => {
+  expect(JSON.stringify(compileCapabilityManifest("pulse", pulseCapabilities))).not.toContain("saved_query");
 });

@@ -7,13 +7,15 @@ export type FavoriteNoteId = {
   createdAt: string;
 };
 
-export const listIds = async (params: { notebookId: string; userId: string }): Promise<FavoriteNoteId[]> => {
+export const listIds = async (params: { notebookId: string; userId: string; shortIds?: string[] }): Promise<FavoriteNoteId[]> => {
+  if (params.shortIds?.length === 0) return [];
   const rows = await sql<{ note_id: string; created_at: Date }[]>`
     SELECT n.short_id AS note_id, f.created_at
     FROM notebooks.note_favorites f
     JOIN notebooks.notes n ON n.id = f.note_id
     WHERE f.notebook_id = ${params.notebookId}::uuid
       AND f.user_id = ${params.userId}::uuid
+    ${params.shortIds ? sql`AND n.short_id = ANY(${sql.array(params.shortIds, "TEXT")})` : sql``}
     ORDER BY f.created_at DESC
   `;
   return rows.map((row) => ({ noteId: row.note_id, createdAt: row.created_at.toISOString() }));

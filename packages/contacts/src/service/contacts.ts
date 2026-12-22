@@ -6,7 +6,7 @@ import { err, fail, ok, type PageParams, type Paginated, paginate, type Result }
 import type { SQLQuery } from "bun";
 import { contactEventState, contactEventStates, publishContactCreated, publishContactsUpdated, publishContactUpdated } from "../app-events";
 import { newShortId, withShortIdRetry } from "../lib/short-id";
-import { resolveContactName, resolveStoredContactLabel } from "../shared";
+import { MAX_BULK_CONTACTS, resolveContactName, resolveStoredContactLabel } from "../shared";
 import {
   type AddressGeoColumns,
   addressGeoColumns,
@@ -16,6 +16,7 @@ import {
   lockContactAddressGeo,
 } from "./address-location";
 import { contactsLive, publishContactChange } from "./live";
+import { attachPhoto, preparePhoto } from "./photos";
 import { emptyToNull, isUuid, type SqlExecutor, toDateOnly, toPgUuidArray } from "./shared";
 import * as tags from "./tags";
 import { buildContactTree, type ContactTreeRow } from "./tree";
@@ -41,7 +42,7 @@ import type {
   UpdateContactInput,
 } from "./types";
 
-export const MAX_BULK_CONTACTS = 500;
+export { MAX_BULK_CONTACTS };
 
 const normalizeContactIds = (ids: string[]): Result<string[]> => {
   const unique = [...new Set(ids)];
@@ -76,6 +77,8 @@ type DbContact = {
  * already have ContactRef-shaped objects (no row-mapping pass needed).
  */
 type DbContactWithRelations = DbContact & {
+  memo: string | null;
+  has_photo: boolean;
   parent_data: ContactRef | null;
   members_data: ContactRef[];
   tags_data: ContactTag[];
@@ -189,6 +192,8 @@ const mapContact = (config: {
   bankAccounts: ContactBankAccount[];
 }): Contact => ({
   id: config.row.id,
+  memo: config.row.memo,
+  hasPhoto: config.row.has_photo,
   bookId: config.row.book_id,
   label: config.row.label,
   firstName: config.row.first_name,
@@ -280,7 +285,7 @@ const mapBankAccount = (row: DbBankAccount): ContactBankAccount => ({
   updatedAt: row.updated_at.toISOString(),
 });
 
-const buildSearchPattern = (query: string | undefined): string | null => {
+export const buildSearchPattern = (query: string | undefined): string | null => {
   const trimmed = query?.trim().toLowerCase();
   if (!trimmed) return null;
   return `%${escapeLikePattern(trimmed)}%`;
@@ -435,6 +440,7 @@ const getManualContactsByIds = async (ids: string[], scope: SQLQuery, signal?: A
       c.pronouns,
       c.preferred_language,
       c.source,
+      c.memo, EXISTS (SELECT 1 FROM contacts.photos p WHERE p.contact_id=c.id) AS has_photo,
       c.parent_contact_id,
       c.created_at,
       c.updated_at,
@@ -674,30 +680,30 @@ const replaceBankAccounts = async (contactId: string, bankAccounts: ContactBankA
   }
 };
 
-const mapManualSearchCondition = (searchPattern: string | null) => sql`
-  (
-    ${searchPattern}::text IS NULL
-    OR LOWER(COALESCE(c.label, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(c.first_name, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(c.last_name, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(c.company_name, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(c.department, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(c.job_title, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(c.vat_id, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(c.salutation, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(c.pronouns, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(c.preferred_language, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(ce.email, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(cp.phone, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(ca.line1, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(ca.postal_code, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(ca.city, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(cba.account_holder_name, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(cba.iban, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(cba.bic, '')) LIKE ${searchPattern}
-    OR LOWER(COALESCE(cba.bank_name, '')) LIKE ${searchPattern}
-  )
-`;
+// buildSearchPattern only produces patterns with literal text, so a NULL field cannot match.
+const searchFields = (pattern: string) => ({
+  contact: sql`LOWER(c.label) LIKE ${pattern}
+    OR LOWER(c.first_name) LIKE ${pattern}
+    OR LOWER(c.last_name) LIKE ${pattern}
+    OR LOWER(c.company_name) LIKE ${pattern}
+    OR LOWER(c.department) LIKE ${pattern}
+    OR LOWER(c.job_title) LIKE ${pattern}
+    OR LOWER(c.vat_id) LIKE ${pattern}
+    OR LOWER(c.salutation) LIKE ${pattern}
+    OR LOWER(c.pronouns) LIKE ${pattern}
+    OR LOWER(c.preferred_language) LIKE ${pattern}`,
+  email: sql`LOWER(ce.email) LIKE ${pattern}`,
+  phone: sql`LOWER(cp.phone) LIKE ${pattern}`,
+  address: sql`LOWER(ca.line1) LIKE ${pattern} OR LOWER(ca.postal_code) LIKE ${pattern} OR LOWER(ca.city) LIKE ${pattern}`,
+  bank: sql`LOWER(cba.account_holder_name) LIKE ${pattern} OR LOWER(cba.iban) LIKE ${pattern}
+    OR LOWER(cba.bic) LIKE ${pattern} OR LOWER(cba.bank_name) LIKE ${pattern}`,
+});
+
+export const mapManualSearchCondition = (pattern: string | null) => {
+  if (!pattern) return sql`true`;
+  const fields = searchFields(pattern);
+  return sql`(${fields.contact} OR ${fields.email} OR ${fields.phone} OR ${fields.address} OR ${fields.bank})`;
+};
 
 const mapManualReadableAccessCondition = (subject: AccessSubject) => {
   const principalMatch = buildAccessPrincipalCondition({
@@ -1189,6 +1195,8 @@ export const create = async (config: { bookId: string; data: CreateContactInput;
   const prepared = await prepareContactCreate({ bookId: config.bookId, data: config.data });
   if (!prepared.ok) return prepared;
 
+  const photo = await preparePhoto(config.data.photo);
+  if (!photo.ok) return photo;
   const row = await withShortIdRetry(["contact"], () =>
     sql.begin(async (tx): Promise<{ id: string } | null> => {
       const shortId = newShortId();
@@ -1208,7 +1216,7 @@ export const create = async (config: { bookId: string; data: CreateContactInput;
         salutation,
         pronouns,
         preferred_language,
-        parent_contact_id
+        memo, parent_contact_id
       ) VALUES (
         ${shortId},
         ${config.bookId}::uuid,
@@ -1224,12 +1232,13 @@ export const create = async (config: { bookId: string; data: CreateContactInput;
         ${fields.salutation},
         ${fields.pronouns},
         ${fields.preferredLanguage},
-        ${prepared.data.parentContactId}
+        ${emptyToNull(config.data.memo)}, ${prepared.data.parentContactId}
       )
       RETURNING id
     `;
 
       if (!inserted) return null;
+      await attachPhoto(tx, inserted.id, photo.data);
 
       await replaceContactCollections(
         inserted.id,
@@ -1406,12 +1415,15 @@ export const update = async (config: {
   });
   if (!prepared.ok) return prepared;
 
+  const photo = await preparePhoto(config.data.photo);
+  if (!photo.ok) return photo;
   const row = await sql.begin(async (tx): Promise<{ id: string } | null> => {
     const before = await contactEventState(tx, config.id);
     const [updated] = await tx<{ id: string }[]>`
       UPDATE contacts.contacts
       SET
         label = ${nextLabel},
+        memo = CASE WHEN ${config.data.memo !== undefined} THEN ${emptyToNull(config.data.memo)} ELSE memo END,
         first_name = ${optionalText(existing.first_name, config.data.firstName)},
         last_name = ${optionalText(existing.last_name, config.data.lastName)},
         company_name = ${optionalText(existing.company_name, config.data.companyName)},
@@ -1436,6 +1448,7 @@ export const update = async (config: {
 
     if (!updated) return null;
 
+    await attachPhoto(tx, updated.id, photo.data);
     await replaceContactCollections(updated.id, config.data, tx);
     if (prepared.data.tagIds !== null) {
       await tags.replaceAssignments({ contactId: updated.id, tagIds: prepared.data.tagIds, db: tx });
@@ -1936,6 +1949,7 @@ export const mergeDuplicate = async (config: {
     await tx`
       UPDATE contacts.contacts target
       SET
+        memo = COALESCE(target.memo,source.memo),
         label = COALESCE(NULLIF(target.label, ''), NULLIF(source.label, '')),
         first_name = COALESCE(NULLIF(target.first_name, ''), NULLIF(source.first_name, '')),
         last_name = COALESCE(NULLIF(target.last_name, ''), NULLIF(source.last_name, '')),
@@ -1961,6 +1975,7 @@ export const mergeDuplicate = async (config: {
       WHERE contact_id = ${duplicate.id}::uuid
       ON CONFLICT DO NOTHING
     `;
+    if (!keep.hasPhoto && duplicate.hasPhoto) await tx`UPDATE contacts.photos SET contact_id=${keep.id} WHERE contact_id=${duplicate.id}`;
     await tx`UPDATE contacts.contact_notes SET contact_id = ${keep.id}::uuid WHERE contact_id = ${duplicate.id}::uuid`;
     await tx`
       UPDATE contacts.contacts
@@ -1988,6 +2003,69 @@ export const mergeDuplicate = async (config: {
   return contact ? ok(contact) : fail(err.internal("Failed to load merged contact"));
 };
 
+const matchBoundBook = (id: string | null) => (id ? sql`c.book_id = ${id}::uuid` : sql`true`);
+const searchSortName = () => sql`COALESCE(
+  NULLIF(c.label, ''),
+  NULLIF(TRIM(CONCAT_WS(' ', COALESCE(c.first_name, ''), COALESCE(c.last_name, ''))), ''),
+  NULLIF(c.company_name, '')
+)`;
+
+type PreviewRow = Pick<Contact, "id" | "bookId" | "label" | "firstName" | "lastName" | "companyName"> & {
+  email: string | null;
+  phone: string | null;
+};
+
+/** Universal Search only needs the first matches with public IDs and their first contact point. */
+export const searchPreview = async (config: {
+  subject: AccessSubject;
+  boundBookId: string | null;
+  query: string;
+  limit: number;
+  requireEmail: boolean;
+  requirePhone: boolean;
+}) => {
+  const pattern = buildSearchPattern(config.query);
+  const fields = pattern ? searchFields(pattern) : null;
+  // Combine IDs before sorting. UNION gives Postgres a useful size estimate even when
+  // a common city matches most contacts, and multiple contact points still yield one hit.
+  const match = fields
+    ? sql`c.id IN (
+        SELECT c.id FROM contacts.contacts c WHERE ${fields.contact}
+        UNION SELECT ce.contact_id FROM contacts.contact_emails ce WHERE ${fields.email}
+        UNION SELECT cp.contact_id FROM contacts.contact_phones cp WHERE ${fields.phone}
+        UNION SELECT ca.contact_id FROM contacts.contact_addresses ca WHERE ${fields.address}
+        UNION SELECT cba.contact_id FROM contacts.contact_bank_accounts cba WHERE ${fields.bank}
+      )`
+    : sql`true`;
+  const rows = await sql<PreviewRow[]>`
+    WITH hits AS (
+      SELECT c.id, LOWER(${searchSortName()}) AS ordering
+      FROM contacts.contacts c
+      WHERE ${matchBoundBook(config.boundBookId)}
+        AND EXISTS (
+          SELECT 1 FROM contacts.book_access ba JOIN auth.access a ON a.id = ba.access_id
+          WHERE ba.book_id = c.book_id AND ${mapManualReadableAccessCondition(config.subject)}
+        )
+        AND ${match}
+        AND ${config.requireEmail ? sql`EXISTS (SELECT 1 FROM contacts.contact_emails WHERE contact_id = c.id)` : sql`true`}
+        AND ${config.requirePhone ? sql`EXISTS (SELECT 1 FROM contacts.contact_phones WHERE contact_id = c.id)` : sql`true`}
+      ORDER BY ordering, c.id
+      LIMIT ${config.limit}
+    )
+    SELECT c.short_id AS id, b.short_id AS "bookId", c.label,
+      c.first_name AS "firstName", c.last_name AS "lastName", c.company_name AS "companyName",
+      (SELECT email FROM contacts.contact_emails WHERE contact_id=c.id ORDER BY position, created_at LIMIT 1) AS email,
+      (SELECT phone FROM contacts.contact_phones WHERE contact_id=c.id ORDER BY position, created_at LIMIT 1) AS phone
+    FROM hits JOIN contacts.contacts c ON c.id=hits.id JOIN contacts.books b ON b.id=c.book_id
+    ORDER BY hits.ordering, hits.id
+  `;
+  return rows.map(({ email, phone, ...contact }) => ({
+    ...contact,
+    emails: email === null ? [] : [{ email }],
+    phones: phone === null ? [] : [{ phone }],
+  }));
+};
+
 /** Global search across all readable persisted contact books. */
 export const search = async (config: {
   subject: AccessSubject;
@@ -2011,7 +2089,7 @@ export const search = async (config: {
   const phonePresence = config.filter?.phone ?? "all";
   const sort = config.filter?.sort ?? "name";
   const favoriteUserId = requestedFavoriteUserId ?? null;
-  const bindingMatch = config.boundBookId ? sql`c.book_id = ${config.boundBookId}::uuid` : sql`true`;
+  const bindingMatch = matchBoundBook(config.boundBookId);
 
   const [countRow] = await sql<{ count: number }[]>`
     SELECT COUNT(DISTINCT c.id)::int AS count
@@ -2048,11 +2126,7 @@ export const search = async (config: {
       SELECT DISTINCT
         c.id AS contact_id,
         c.book_id::text AS book_id,
-        COALESCE(
-          NULLIF(c.label, ''),
-          NULLIF(TRIM(CONCAT_WS(' ', COALESCE(c.first_name, ''), COALESCE(c.last_name, ''))), ''),
-          NULLIF(c.company_name, '')
-        ) AS sort_name,
+        ${searchSortName()} AS sort_name,
         LOWER(NULLIF(TRIM(c.company_name), '')) AS sort_company,
         c.created_at AS created_at,
         c.updated_at AS updated_at

@@ -1,3 +1,4 @@
+import type { LinkProps } from "@k2b/ssr/nav";
 import type { MutationResult } from "@k2b/stdlib/solid";
 import {
   createMemo,
@@ -48,8 +49,8 @@ type ButtonBase = {
    */
   failed?: string | false | ((error: Error) => string);
   /**
-   * The weight of the action: `primary` filled blue (one per page), `secondary` softly filled (default), `ghost` without a
-   * frame, `text` a quiet text button in a head or at the end of a row, `ai` filled plum for a deed the assistant
+   * The weight of the action: `primary` tinted (one per page), `secondary` softly filled (default), `ghost` without a
+   * frame, `text` a quiet text button in a head or at the end of a row, `ai` with a plum tint for a deed the assistant
    * does with the person ("Untersuchen" on a failed run), which is not the page's one primary action and may stand
    * beside it. The plum already says "the assistant", so its words are the verb alone, never the assistant's name
    * ("Untersuchen", not "Mit Gustav klären"); assistive technology hears "Assistant" as its description, unless
@@ -68,6 +69,8 @@ type ButtonBase = {
   href?: string;
   /** With `href`: opens the page in place on a plain click (see `OnNavigate`); a disabled link never calls it. */
   onNavigate?: OnNavigate;
+  /** Before an in-place click takes over navigation, finish an open interaction. Return false to decline. */
+  beforeNavigate?: LinkProps["beforeNavigate"];
   /**
    * With `href`: the browser saves what the address leads to instead of opening it; a text names the file
    * ("Angebot Küche.pdf"). Such a link never opens in place, and a disabled one downloads nothing.
@@ -135,8 +138,8 @@ type ButtonBase = {
    */
   wideOnly?: boolean;
   /**
-   * The deed destroys or cannot be taken back, such as "In den Papierkorb" at the end of a page's settings: a framed
-   * button's words and edge, and a filled one, in the colour of wrong. Ask with `Dialog.confirm` before it acts.
+   * For irreversible actions, use red ink with a subtle tint. A primary confirmation in a dialog stays solid red.
+   * Ask with `Dialog.confirm` before it acts.
    */
   danger?: boolean;
   /**
@@ -316,6 +319,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { descri
     <Dynamic
       component={linkOr(liveHref(), isLink() ? "a" : "button")}
       href={liveHref()}
+      beforeNavigate={props.beforeNavigate}
       // Only a live link uses these handlers. Link leaves downloads to the browser.
       onNavigate={onNavigate()}
       download={liveHref() === undefined || !props.download ? undefined : props.download === true ? "" : props.download}

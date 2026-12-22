@@ -5,7 +5,7 @@ section: Build an app
 order: 120
 description: Declare application identity, routes, navigation, and platform integrations with defineApp().
 tags: [applications, define-app, configuration]
-updated: 2026-12-06
+updated: 2026-12-21
 ---
 
 # Define an application
@@ -94,13 +94,13 @@ See [SSR pages and routing](/en/docs/frontend/ssr-pages-and-routing).
 
 Set `pageSwap: true` to swap `Layout` pages within the app. The default is
 off. The rail, panel slot, and provider document stay mounted.
-The next server page replaces the content column and its islands.
+The next server page replaces the content column and its islands. A classic
+page and a page with `Layout ui="v2"` can share the same shell.
 
-`focusMode` pages and links to other apps load a document. So does a page
-whose kept shell would differ from a reload: another user, locale, theme,
-or build, a v1 page next to a v2 page (`Layout ui="v2"`), other panel
-providers, navigation entries or profile, or a new announcement. Server route policies still authorize every
-request.
+`focusMode` pages and links to other apps load a document. Cloud also loads
+a document when the user, locale, theme, app appearance, build, panel
+providers, navigation entries, profile, or announcements change. Server route
+policies still authorize every request.
 
 To swap only in one area, list its paths instead of `true`. A segment
 `:name` stands for one path segment:

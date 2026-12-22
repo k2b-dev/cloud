@@ -1,5 +1,5 @@
 import type { BaseSummary, FileEntry, MarkedEntry } from "../../contracts";
-import type { FilesStartProps, StartNews, StartRow } from "./start-model";
+import type { FilesStartProps, StartRow } from "./start-model";
 
 // "Zuletzt" with invented, dense data (cloud-dev/files-v2-mockup v4, image 14): the states the browser test draws.
 export const fixtureNow = "2026-12-02T15:00:00.000Z";
@@ -52,51 +52,6 @@ export const recent: StartRow[] = [
   row("file.upload", mark("home", "Belege November.zip", "2026-11-30T07:05:00Z")),
 ];
 
-const news = (
-  id: string,
-  name: string | null,
-  action: string,
-  thing: string,
-  time: string,
-  target?: [string, string],
-  kind: StartNews["actor"]["kind"] = "user",
-): StartNews => ({
-  id,
-  actor: { kind, name },
-  action,
-  name: thing,
-  directory: !thing.includes("."),
-  target: target ? { baseId: target[0], path: target[1] } : null,
-  time,
-});
-export const others: StartNews[] = [
-  news("n1", "Felix Thal", "file.overwrite", "Ansicht Front Eiche.jpg", "2026-12-02T08:42:00Z", [
-    "werkstatt",
-    "Projekte/Küche Lindqvist/Ansicht Front Eiche.jpg",
-  ]),
-  {
-    ...news("n2", "Jonas Kern", "file.upload", "Fotos Baustelle", "2026-12-02T07:12:00Z", [
-      "werkstatt",
-      "Projekte/Küche Lindqvist/Fotos Baustelle",
-    ]),
-    upload: {
-      baseId: "werkstatt",
-      files: [4471, 4472, 4473, 4474, 4475, 4476].map((number) => ({
-        name: `IMG_${number}.jpg`,
-        path: `Projekte/Küche Lindqvist/Fotos Baustelle/IMG_${number}.jpg`,
-        directory: false,
-        size: 5_100_000,
-        modified: "2026-12-02T07:12:00Z",
-        revision: `r${number}`,
-      })),
-    },
-  },
-  news("n6", null, "file.upload", "Maße Nische.pdf", "2026-12-01T19:30:00Z", ["werkstatt", "Eingang/Maße Nische.pdf"], "visitor"),
-  news("n3", "Sami Yilmaz", "file.edit", "Preisliste 2027.xlsx", "2026-12-01T13:05:00Z", ["buero", "Einkauf/Preisliste 2027.xlsx"]),
-  news("n4", "Jonas Kern", "item.trash", "Alter Entwurf.pdf", "2026-12-01T07:40:00Z"),
-  news("n5", "Ada Renz", "share.create", "Lohnliste Okt.xlsx", "2026-12-01T06:20:00Z", ["buero", "Personal/Lohnliste Okt.xlsx"]),
-];
-
 /** The folders the sidebar's tree loads when a storage opens, by `baseId` and path. */
 export const folders: Record<string, FileEntry[]> = {
   "werkstatt\u0000": ["Projekte", "Vorlagen", "Lager"].map((name) => ({
@@ -123,7 +78,6 @@ const props = (patch: Partial<FilesStartProps>): FilesStartProps => ({
   favoriteCount: null,
   allFavorites: false,
   recent,
-  news: others,
   shareCount: 12,
   now: fixtureNow,
   timeZone: "Europe/Berlin",
@@ -132,8 +86,7 @@ const props = (patch: Partial<FilesStartProps>): FilesStartProps => ({
 
 export const startStates: Record<string, () => FilesStartProps> = {
   zuletzt: () => props({}),
-  leer: () => props({ favorites: [], favoriteCount: 0, recent: [], news: [], shareCount: 0 }),
-  // the FreeIPA storage could not be read, and neither could the changes of others
+  leer: () => props({ favorites: [], favoriteCount: 0, recent: [], shareCount: 0 }),
   // every favorite (`?favorites=all`): nine, so one stands alone in its row on the phone and is shown all the same
   alle: () =>
     props({
@@ -146,5 +99,5 @@ export const startStates: Record<string, () => FilesStartProps> = {
         mark("home", "Steuer/Belege 2026.pdf", "2026-11-24T09:00:00Z"),
       ],
     }),
-  teilfehler: () => props({ news: null, issues: [{ area: "freeipa", code: "unavailable" }] }),
+  teilfehler: () => props({ issues: [{ area: "freeipa", code: "unavailable" }] }),
 };

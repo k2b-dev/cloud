@@ -25,7 +25,13 @@ export class FileMaintenanceBudgetError extends GridsDbError {
   }
 }
 export type FileInput = { sha256: string; type: string; size: number; chunks: number };
-export type FileMetadata = FileInput & { createdAt: string; createdBy: string; lockedAt: string | null; lockedBy: string | null };
+export type FileMetadata = FileInput & {
+  objectId?: string;
+  createdAt: string;
+  createdBy: string;
+  lockedAt: string | null;
+  lockedBy: string | null;
+};
 /** `startedAt`/`startedBy` name the latest staging activity, including an identical block retry. */
 export type FileUpload = { uploadId: string; startedAt: string; startedBy: string };
 export const FILE_HASH = /^[0-9a-f]{64}$/;
@@ -95,7 +101,7 @@ export function fileCollectionPlan(
       sql: `INSERT INTO grids_meta (key, value)
         SELECT 'file_collection', json_group_array(json_object(
           'sha256', f.sha256, 'sort_key', f.sha256,
-          'bytes', coalesce((SELECT sum(length(data)) FROM grids_file_chunks c WHERE c.sha256 = f.sha256), 0),
+          'bytes', f.size,
           'eligible', f.locked_at IS NULL AND f.created_at < ? AND coalesce(f.claimed_at, f.created_at) < ?
             AND NOT EXISTS (SELECT 1 FROM grids_file_audit_refs a WHERE a.sha256 = f.sha256)
             AND NOT EXISTS (SELECT 1 FROM grids_file_trash_refs d WHERE d.sha256 = f.sha256)))
@@ -178,8 +184,8 @@ export function checkFileCollectionGrowth(next: Table[], current: Table[] = []):
   }
 }
 
-/** Engine-owned schema. A header is published only after all of its immutable BLOB chunks exist. */
-export const fileTables = [
+/** Metadata and audit rules are identical in the live base and in the self-contained transfer file. */
+const fileMetadata = [
   fileInstallGuard,
   `CREATE TABLE grids_files (sha256 TEXT PRIMARY KEY CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
     type TEXT NOT NULL CHECK (length(type) BETWEEN 1 AND 129),
@@ -194,16 +200,6 @@ export const fileTables = [
   `CREATE TRIGGER grids_file_audit_refs_no_update BEFORE UPDATE ON grids_file_audit_refs BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   `CREATE TRIGGER grids_file_audit_refs_no_delete BEFORE DELETE ON grids_file_audit_refs BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
   `CREATE TRIGGER grids_file_audit_refs_no_replace BEFORE INSERT ON grids_file_audit_refs WHEN EXISTS (SELECT 1 FROM grids_file_audit_refs WHERE sha256 = NEW.sha256 AND audit_id = NEW.audit_id) BEGIN SELECT RAISE(ABORT, 'grids:audit_append_only'); END`,
-  // Blocks precede their header while an upload is in progress, so this deliberately has no foreign key.
-  `CREATE TABLE grids_file_chunks (sha256 TEXT NOT NULL CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
-    n INTEGER NOT NULL CHECK (n >= 0), data BLOB NOT NULL CHECK (length(data) <= ${FILE_CHUNK}),
-    PRIMARY KEY (sha256, n)) STRICT, WITHOUT ROWID`,
-  `CREATE TRIGGER grids_files_insert BEFORE INSERT ON grids_files BEGIN
-    SELECT CASE WHEN ${ctx("actor")} IS NULL OR NEW.created_by IS NOT ${ctx("actor")} OR NEW.created_at IS NOT ${ctx("now")} OR NEW.claimed_at IS NOT ${ctx("now")} OR NEW.locked_at IS NOT NULL OR NEW.locked_by IS NOT NULL THEN RAISE(ABORT, 'grids:stamp')
-      WHEN EXISTS (SELECT 1 FROM grids_files WHERE sha256 = NEW.sha256) THEN RAISE(ABORT, 'grids:file_immutable')
-      WHEN NOT EXISTS (SELECT 1 FROM grids_file_uploads WHERE sha256 = NEW.sha256 AND upload_id IS NOT NULL AND upload_id = (SELECT value FROM grids_meta WHERE key = 'file_publish')) THEN RAISE(ABORT, 'grids:file_changed')
-      WHEN (SELECT count(*) = NEW.chunks AND coalesce(sum(length(data)), 0) = NEW.size AND min(n) = 0 AND max(n) = NEW.chunks - 1 AND sum(length(data) IS NOT CASE WHEN n = NEW.chunks - 1 THEN NEW.size - n * ${FILE_CHUNK} ELSE ${FILE_CHUNK} END) = 0 FROM grids_file_chunks WHERE sha256 = NEW.sha256) IS NOT 1 THEN RAISE(ABORT, 'grids:file_incomplete') END;
-    END`,
   `CREATE TRIGGER grids_files_update BEFORE UPDATE ON grids_files WHEN
     NEW.sha256 IS NOT OLD.sha256 OR NEW.type IS NOT OLD.type OR NEW.size IS NOT OLD.size OR NEW.chunks IS NOT OLD.chunks OR NEW.created_at IS NOT OLD.created_at OR NEW.created_by IS NOT OLD.created_by OR
     ${ctx("actor")} IS NULL OR NOT (
@@ -212,22 +208,67 @@ export const fileTables = [
     BEGIN SELECT RAISE(ABORT, 'grids:file_locked'); END`,
   `CREATE TRIGGER grids_files_delete BEFORE DELETE ON grids_files WHEN ${ctx("actor")} IS NULL OR OLD.locked_at IS NOT NULL
     BEGIN SELECT RAISE(ABORT, 'grids:file_locked'); END`,
+  `CREATE TRIGGER grids_files_publish AFTER INSERT ON grids_files BEGIN
+    DELETE FROM grids_file_uploads WHERE sha256 = NEW.sha256;
+    END`,
+];
+
+const publication = (incomplete: string) => `CREATE TRIGGER grids_files_insert BEFORE INSERT ON grids_files BEGIN
+    SELECT CASE WHEN ${ctx("actor")} IS NULL OR NEW.created_by IS NOT ${ctx("actor")} OR NEW.created_at IS NOT ${ctx("now")} OR NEW.claimed_at IS NOT ${ctx("now")} OR NEW.locked_at IS NOT NULL OR NEW.locked_by IS NOT NULL THEN RAISE(ABORT, 'grids:stamp')
+      WHEN EXISTS (SELECT 1 FROM grids_files WHERE sha256 = NEW.sha256) THEN RAISE(ABORT, 'grids:file_immutable')
+      WHEN NOT EXISTS (SELECT 1 FROM grids_file_uploads WHERE sha256 = NEW.sha256 AND upload_id IS NOT NULL AND upload_id = (SELECT value FROM grids_meta WHERE key = 'file_publish')) THEN RAISE(ABORT, 'grids:file_changed')
+      WHEN ${incomplete} THEN RAISE(ABORT, 'grids:file_incomplete') END;
+    END`;
+const cleanup = (payload: string) => `CREATE TRIGGER grids_files_cleanup AFTER DELETE ON grids_files BEGIN
+    DELETE FROM ${payload} WHERE sha256 = OLD.sha256;
+    DELETE FROM grids_file_uploads WHERE sha256 = OLD.sha256;
+    END`;
+
+/** Portable SQLite archives contain the actual bytes and never trust a storage location supplied by an importer. */
+export const archivePayload = `CREATE TABLE grids_file_chunks (sha256 TEXT NOT NULL CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
+    n INTEGER NOT NULL CHECK (n >= 0), data BLOB NOT NULL CHECK (length(data) <= ${FILE_CHUNK}),
+    PRIMARY KEY (sha256, n)) STRICT, WITHOUT ROWID`;
+export const archiveGuards = [
+  publication(
+    `(SELECT count(*) = NEW.chunks AND coalesce(sum(length(data)), 0) = NEW.size AND min(n) = 0 AND max(n) = NEW.chunks - 1 AND sum(length(data) IS NOT CASE WHEN n = NEW.chunks - 1 THEN NEW.size - n * ${FILE_CHUNK} ELSE ${FILE_CHUNK} END) = 0 FROM grids_file_chunks WHERE sha256 = NEW.sha256) IS NOT 1`,
+  ),
+  cleanup("grids_file_chunks"),
   `CREATE TRIGGER grids_file_chunks_insert BEFORE INSERT ON grids_file_chunks WHEN ${ctx("actor")} IS NULL OR EXISTS (SELECT 1 FROM grids_files WHERE sha256 = NEW.sha256)
     BEGIN SELECT RAISE(ABORT, 'grids:file_immutable'); END`,
   `CREATE TRIGGER grids_file_chunks_conflict BEFORE INSERT ON grids_file_chunks WHEN NOT EXISTS (SELECT 1 FROM grids_files WHERE sha256 = NEW.sha256) AND EXISTS (SELECT 1 FROM grids_file_chunks WHERE sha256 = NEW.sha256 AND n = NEW.n AND data IS NOT NEW.data)
     BEGIN SELECT RAISE(ABORT, 'grids:file_conflict'); END`,
-  `CREATE TRIGGER grids_files_cleanup AFTER DELETE ON grids_files BEGIN
-    DELETE FROM grids_file_chunks WHERE sha256 = OLD.sha256;
-    DELETE FROM grids_file_uploads WHERE sha256 = OLD.sha256;
-    END`,
-  `CREATE TRIGGER grids_files_publish AFTER INSERT ON grids_files BEGIN
-    DELETE FROM grids_file_uploads WHERE sha256 = NEW.sha256;
-    END`,
   `CREATE TRIGGER grids_file_chunks_update BEFORE UPDATE ON grids_file_chunks
     BEGIN SELECT RAISE(ABORT, 'grids:file_immutable'); END`,
   `CREATE TRIGGER grids_file_chunks_delete BEFORE DELETE ON grids_file_chunks WHEN ${ctx("actor")} IS NULL OR EXISTS (SELECT 1 FROM grids_files WHERE sha256 = OLD.sha256)
     BEGIN SELECT RAISE(ABORT, 'grids:file_locked'); END`,
 ];
+export const fileTables = [...fileMetadata, archivePayload, ...archiveGuards];
+
+/** A single verified, private object backs each hash in an installed base. Snapshots keep the same immutable id. */
+export const objectPayload = `CREATE TABLE grids_file_objects (
+  sha256 TEXT PRIMARY KEY CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
+  object_id TEXT NOT NULL UNIQUE CHECK(length(object_id) = 32 AND object_id NOT GLOB '*[^0-9a-f]*'),
+  size INTEGER NOT NULL CHECK(size >= 0)
+) STRICT, WITHOUT ROWID`;
+export const objectGuards = [
+  // An old reader treats every layout except 3 as unfinished and tries to reinstall the embedded tables.
+  `CREATE TRIGGER grids_object_layout BEFORE INSERT ON grids_meta WHEN NEW.key = 'file_install'
+    BEGIN SELECT RAISE(ABORT, 'grids:unavailable'); END`,
+  publication(`NOT EXISTS (SELECT 1 FROM grids_file_objects WHERE sha256 = NEW.sha256 AND size = NEW.size
+    AND object_id = (SELECT value FROM grids_meta WHERE key = 'file_publish'))`),
+  cleanup("grids_file_objects"),
+  `CREATE TRIGGER grids_file_objects_insert BEFORE INSERT ON grids_file_objects BEGIN
+    SELECT CASE WHEN ${ctx("actor")} IS NULL OR EXISTS (SELECT 1 FROM grids_files WHERE sha256 = NEW.sha256)
+      THEN RAISE(ABORT, 'grids:file_immutable')
+      WHEN NEW.size + (SELECT coalesce(sum(size), 0) FROM grids_file_objects) > coalesce((SELECT CAST(value AS INTEGER) FROM grids_meta WHERE key = 'file_room'), -1)
+      THEN RAISE(ABORT, 'grids:file_budget') END;
+    END`,
+  `CREATE TRIGGER grids_file_objects_update BEFORE UPDATE ON grids_file_objects
+    BEGIN SELECT RAISE(ABORT, 'grids:file_immutable'); END`,
+  `CREATE TRIGGER grids_file_objects_delete BEFORE DELETE ON grids_file_objects WHEN ${ctx("actor")} IS NULL OR EXISTS (SELECT 1 FROM grids_files WHERE sha256 = OLD.sha256)
+    BEGIN SELECT RAISE(ABORT, 'grids:file_locked'); END`,
+];
+export const objectFileTables = [...fileMetadata, objectPayload, ...objectGuards];
 
 /** Indexes keep upload's late-reference guard a lookup instead of a scan over finalised records. */
 export const fileIndexes = (t: Table) =>

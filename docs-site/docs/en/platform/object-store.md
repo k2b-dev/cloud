@@ -337,6 +337,19 @@ parts (see [Object store operations](/en/docs/operations/object-store)).
 reader cancels. If the operator lowers the limit below existing object sizes,
 check `stat()` before serving a stream to avoid a truncated response. Use
 `stat()` or `await file.size` to inspect metadata without downloading data.
+For a preview or a resumable download, request an exact interval. The start
+is zero-based and the end is exclusive. For example, this reads 512 bytes
+in a single S3 request after the app has checked access.
+
+```ts
+const preview = file.stream({ range: { start: 1024, endExclusive: 1536 }, signal, maxBytes: 512 });
+```
+
+An interval must be nonempty and fit both byte budgets. A missing byte, a
+different interval or a full response in place of HTTP 206 fails the read.
+Use `file.stream()` for an empty object. Only send range headers to the caller
+after validating the requested interval against the size of the authorized object.
+
 The wrapper exposes no raw S3 client, credentials, ACL controls, or transport
 overrides.
 

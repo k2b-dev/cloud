@@ -20,7 +20,7 @@ skill for them.
 
 - `createConfig()` options, Hono `basePath`, the Bun and Elysia adapters, and development reload: [Configuration and adapters](references/configuration.md)
 - Island error boundaries, `errorFallback`, and the `ssr:island-error` event: [Island errors](references/island-errors.md)
-- Progressive same-origin links, page swaps, and unsaved-input guards (`protectUnsavedInput`, `onBeforeLeave`) with `@k2b/ssr/nav`: [Navigation](references/navigation.md)
+- For progressive links, existing queries (`createNavigation`), page swaps and unsaved input (`protectUnsavedInput`, `onBeforeLeave`) with `@k2b/ssr/nav`, read [Navigation](references/navigation.md).
 
 ## Quick Start
 

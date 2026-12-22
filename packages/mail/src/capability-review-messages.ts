@@ -1,7 +1,7 @@
 import type { CapabilityActionCallReview } from "@k2b/cloud/contracts";
 
 const en = {
-  "conversation.summary.preserved": {
+  "conversation.note.preserved": {
     action: "Kept the person’s summary for {conversation} unchanged.",
     running: "Kept the person’s summary for {conversation} unchanged.",
     done: "Kept the person’s summary for {conversation} unchanged.",
@@ -25,7 +25,7 @@ const en = {
     decline: "Don't apply",
     rejected: "Change not applied.",
   },
-  "conversation.summary.write": {
+  "conversation.note.summary": {
     action: "Write a protected summary for {conversation}",
     running: "Write a protected summary for {conversation} …",
     done: "Processed the protected summary for {conversation}.",
@@ -382,7 +382,7 @@ const en = {
     decline: "Don't remind me",
     rejected: "Didn't set the reminder for {conversation} on {at}.",
   },
-  "conversation.comment.create": {
+  "conversation.note.create": {
     action: "Comment on the conversation {conversation}",
     running: "Commenting on the conversation {conversation} …",
     done: "Commented on the conversation {conversation}.",
@@ -487,7 +487,7 @@ const en = {
 } satisfies Record<string, CapabilityActionCallReview["sentence"]>;
 
 const de = {
-  "conversation.summary.preserved": {
+  "conversation.note.preserved": {
     action: "Zusammenfassung der Person für {conversation} beibehalten.",
     running: "Zusammenfassung der Person für {conversation} beibehalten.",
     done: "Zusammenfassung der Person für {conversation} beibehalten.",
@@ -511,7 +511,7 @@ const de = {
     decline: "Abbrechen",
     rejected: "Änderung nicht angewendet.",
   },
-  "conversation.summary.write": {
+  "conversation.note.summary": {
     action: "Geschützte Zusammenfassung für {conversation} schreiben",
     running: "Geschützte Zusammenfassung für {conversation} schreiben …",
     done: "Geschützte Zusammenfassung für {conversation} bearbeitet.",
@@ -868,7 +868,7 @@ const de = {
     decline: "Nicht erinnern",
     rejected: "Erinnerung an Unterhaltung {conversation} für {at} nicht gesetzt.",
   },
-  "conversation.comment.create": {
+  "conversation.note.create": {
     action: "Kommentar zu Unterhaltung {conversation} schreiben",
     running: "Kommentar zu Unterhaltung {conversation} wird geschrieben …",
     done: "Kommentar zu Unterhaltung {conversation} geschrieben.",

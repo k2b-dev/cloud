@@ -38,5 +38,8 @@ export default ssr<AuthContext>(async (c) => {
   if (!contact.data) return ssr.error(c, 404);
 
   const [projectedBook, projectedContact] = await Promise.all([projectBooks([book]), projectContacts([contact.data])]);
-  return c.redirect(`/app/contacts/${projectedBook[0]!.id}?contact=${projectedContact[0]!.id}&contactBook=${projectedBook[0]!.id}`, 302);
+  return c.redirect(
+    `/app/contacts/${projectedBook[0]!.id}?contact=${projectedContact[0]!.id}&contactBook=${projectedBook[0]!.id}&edit=1`,
+    302,
+  );
 });

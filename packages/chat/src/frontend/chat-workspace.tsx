@@ -6,11 +6,10 @@ import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { CloudResourcePickerOptions } from "@k2b/cloud/browser/resource-picker";
 import type { CloudResourceRef } from "@k2b/cloud/contracts";
 import { layout } from "@k2b/cloud/ssr/layout-runtime";
-import { Link, type LinkNavigateEvent, listenPopState, navigate, refreshCurrentPath } from "@k2b/ssr/nav";
+import { type LinkNavigateEvent, listenPopState, navigate, protectUnsavedInput, refreshCurrentPath, trackNavigation } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { clipboard } from "@k2b/stdlib/browser";
 import {
-  AppWorkspace,
   announce,
   Button,
   ButtonLink,
@@ -18,6 +17,7 @@ import {
   dialogCore,
   IconButton,
   IconButtonLink,
+  Illustration,
   InlineGuidance,
   type MessageRowStatus,
   NoticeCard,
@@ -55,13 +55,8 @@ import {
 } from "../service/contracts";
 import { messagePlainText, renderSystemMessage } from "../system-messages";
 import ChatConversation, { type ChatFeedItem } from "./ChatConversation";
-import ChatDeviceNotice from "./ChatDeviceNotice";
-import ChatList from "./ChatList";
-import ChatSystemChats, { createSystemChatList } from "./ChatSystemChats";
-import { ThreadMenu, ThreadPicker } from "./ChatThreads";
 import { createChatCommands } from "./chat-commands";
 import { ChatInfoPanel, ChatSearch, ChatThreadColumn, ChatThreadsPage, DiscoverChannels, ForYou } from "./chat-deferred-views";
-import * as v1Dialogs from "./chat-dialog-openers";
 import { ChatDraftConflict, chatDrafts } from "./chat-drafts";
 import { lastMessageLine, messageTime, sameDay } from "./chat-format";
 import type { DraftQuote } from "./chat-quote-selection";
@@ -69,6 +64,7 @@ import { createChatSearch } from "./chat-search-state";
 import { type ChatSend, createAttachmentUpload, createChatSends, createChatSendsApi } from "./chat-sends";
 import { ChatRequestError, createChatStore, type OpenChat } from "./chat-store";
 import { chatTitle } from "./chat-title";
+import type { chatV1Parts } from "./chat-v1-parts";
 import type { DeviceNotice } from "./device-notice";
 import { FollowToggle } from "./FollowToggle";
 import { createForYouApi } from "./for-you-api";
@@ -87,7 +83,14 @@ import {
   threadsPageHref as threadsPageAddress,
   UNREAD_COUNT_PATH,
 } from "./route";
-import { containerIcon, loadSystemThreads, openResourceDiscussion, openResourceThread, openSystemChat } from "./system-chats";
+import {
+  containerIcon,
+  createSystemChatList,
+  loadSystemThreads,
+  openResourceDiscussion,
+  openResourceThread,
+  openSystemChat,
+} from "./system-chats";
 import {
   chatHasThreads,
   isUnread,
@@ -223,10 +226,7 @@ const chatRoute = (chatId: string | null, view: ThreadView = "all", extra: Parti
  * Below 64 rem the list and a chat are separate pages.
  */
 export function ChatWorkspaceView(
-  props: ChatWorkspaceProps & {
-    /** The full page on @k2b/ui v2 (`/app/chat`) draws v2's frame; the panel and the Cloud app keep v1's for now. */
-    v2?: ChatV2Parts;
-  },
+  props: ChatWorkspaceProps & ({ v1: typeof chatV1Parts; v2?: never } | { v1?: never; v2: ChatV2Parts }),
 ): JSX.Element {
   // Each frame opens its own dialogs, with one signature for both.
   const {
@@ -237,7 +237,9 @@ export function ChatWorkspaceView(
     openMessageMutationDialog,
     openNewChatDialog,
     openThreadDialog,
-  } = props.v2?.dialogs ?? v1Dialogs;
+  } = (props.v2 ?? props.v1).dialogs;
+  // Only the PWA renders this list and conversation header. Both v2 frames supply their own.
+  const V1 = props.v1!;
   let disposed = false;
   onCleanup(() => {
     disposed = true;
@@ -338,6 +340,7 @@ export function ChatWorkspaceView(
   const [chat, setChat] = createSignal<OpenChat | null>(props.open ? initialChat(props.open, props.view) : null);
   const [liveStopped, setLiveStopped] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
+  trackNavigation(busy);
   // The latest open whose snapshot is still loading; an older one that a newer navigation superseded no longer counts.
   let openToken = 0;
   let pendingOpen = 0;
@@ -1030,7 +1033,7 @@ export function ChatWorkspaceView(
             own: false,
             discussion: {
               href: listHref(threadHref(current.id, thread.id)),
-              onOpen: () => void openView(current.id, thread.id),
+              onOpen: (navigation) => openView(current.id, thread.id, navigation),
               name: thread.name,
               icon: threadIcon(thread),
               state: resource.status ?? (resource.done ? t().threadsDone : t().threadsOpen),
@@ -1727,7 +1730,10 @@ export function ChatWorkspaceView(
     } catch {
       if (token === systemOpen) toast.error(t().openFailed);
     } finally {
-      if (token === systemOpen) setBusy(false);
+      if (token === systemOpen) {
+        setBusy(false);
+        runDeferredPanel();
+      }
     }
   };
   const openOverview = async (navigation?: LinkNavigateEvent) => {
@@ -2142,15 +2148,25 @@ export function ChatWorkspaceView(
   // message carries them instead of leaving them behind in the emptied field (#3702). The chain resolves with the
   // quotes whose code did not load. They stay with their draft until its next send or a later load, so that send never
   // goes out without them unasked (#3999).
-  type QuoteRequest = { item: ChatFeedItem; text: string; draft: string | null };
+  type QuoteRequest = { item: ChatFeedItem; text: string; draft: string | null; dismissNotice?: () => void };
   let quotesOnTheWay: Promise<readonly QuoteRequest[]> | undefined;
-  const loadQuoteCode = () => importOnDemand(() => import("./chat-quote-selection"));
+  const loadQuoteCode = (request?: QuoteRequest) =>
+    importOnDemand(
+      () => import("./chat-quote-selection"),
+      (dismiss) => {
+        // The draft needs a notice until a failed send offers its own recovery controls. Retry already has them.
+        if (request) request.dismissNotice = dismiss;
+        else dismiss();
+      },
+    );
   const quote = (item: ChatFeedItem, text: string) => {
     const draft = draftId(route());
     const landed = (quotesOnTheWay ?? Promise.resolve<readonly QuoteRequest[]>([])).then(async (missing) => {
-      const requests = [...missing.filter((request) => request.draft === draft), { item, text, draft }];
-      const module = await loadQuoteCode();
+      const pending: QuoteRequest = { item, text, draft };
+      const requests = [...missing.filter((request) => request.draft === draft), pending];
+      const module = await loadQuoteCode(pending);
       if (!module) return requests;
+      for (const request of requests) request.dismissNotice?.();
       if (draftId(route()) !== draft) return [];
       for (const request of requests) {
         const next = module.addQuote(quotes(), reply(), request.item, request.text, t().quotesReplaced);
@@ -2296,6 +2312,10 @@ export function ChatWorkspaceView(
         if (missing.length) {
           heldForQuotes.set(sent.clientId, held);
           outbox.fail(sent.clientId);
+          for (const request of missing) {
+            request.dismissNotice?.();
+            delete request.dismissNotice;
+          }
         } else outbox.release(sent.clientId, target(held.answered, held.quoted));
       }
       if (id !== null && (sent.quotes.length || heldForQuotes.has(sent.clientId))) sendDrafts.set(sent.clientId, id);
@@ -2390,21 +2410,35 @@ export function ChatWorkspaceView(
       }
     };
     let subscriptionsSeen = live.subscriptionsVersion;
-    onCleanup(live.subscribe(sync));
+    // Mark all sends one receipt per chat. Paint the latest counts once per frame,
+    // while open messages, access changes and navigation still update immediately.
+    let sidebarFrame: number | undefined;
+    const flush = () => {
+      sidebarFrame = undefined;
+      sync();
+    };
+    const unsubscribe = live.subscribe((change) => {
+      if (change === "sidebar-read") {
+        sidebarFrame ??= requestAnimationFrame(flush);
+        return;
+      }
+      if (sidebarFrame !== undefined) cancelAnimationFrame(sidebarFrame);
+      flush();
+    });
+    onCleanup(() => {
+      if (sidebarFrame !== undefined) cancelAnimationFrame(sidebarFrame);
+      unsubscribe();
+    });
     sync();
 
     const box = createChatSends({ post: createChatSendsApi(), onRejected: giveBack });
     outbox = box;
     onCleanup(onPanelBeforeLeave(() => !box.unsent() && unsavedDrafts.size === 0 && !dialogCore.isOpen() && pendingSends === 0));
     setComposerReady(true);
-    const leave = (event: BeforeUnloadEvent) => {
-      if (box.unsent() || unsavedDrafts.size > 0 || pendingSends > 0) {
-        event.preventDefault();
-        event.returnValue = "";
-      }
-    };
-    window.addEventListener("beforeunload", leave);
-    onCleanup(() => window.removeEventListener("beforeunload", leave));
+    protectUnsavedInput({
+      dirty: () => box.unsent() || unsavedDrafts.size > 0 || pendingSends > 0,
+      confirm: () => prompts.confirm(t().leaveUnsaved),
+    });
     const failed = new Set<string>();
     onCleanup(
       box.subscribe(() => {
@@ -2491,6 +2525,7 @@ export function ChatWorkspaceView(
           resourceChat,
           setResourceChat,
           atResource,
+          writing: () => Boolean(draft().trim() || quotes().length || pendingSends),
           setFollowPending,
           atStart: () => {
             const current = route();
@@ -2562,7 +2597,7 @@ export function ChatWorkspaceView(
         : undefined,
   });
   const systemSection = () => (
-    <ChatSystemChats
+    <V1.ChatSystemChats
       state={systemList}
       list={listProps()}
       current={conversation()}
@@ -2574,7 +2609,7 @@ export function ChatWorkspaceView(
     />
   );
   const list = (entries: () => readonly Conversation[], pinned = false): JSX.Element => (
-    <ChatList
+    <V1.ChatList
       rows={entries()}
       {...listProps()}
       activeId={openChat()?.id ?? null}
@@ -2664,11 +2699,19 @@ export function ChatWorkspaceView(
         : t().replyHint;
   const unreadHint = (item: ChatFeedItem) =>
     threaded() ? t().markUnreadThreadHint({ name: threadName(item.thread ?? "general") }) : t().markUnreadFromHereHint;
+  // Info belongs to the chat still on screen. While a new snapshot loads, defer this choice
+  // before Link takes ownership of the address. It only applies if the same chat stays open.
+  const deferInfo = () => {
+    const target = panel() === "info" ? closeInfo : openInfo;
+    deferPanel(() => target());
+    return false;
+  };
   const infoLink = (current: Conversation) => (
     <IconButtonLink
       label={t().chatInfo}
       href={listHref(routeAddress({ ...route(), chatId: current.id, panel: panel() === "info" ? null : "info" }, basePath))}
       navigation="enhanced"
+      beforeNavigate={busy() ? deferInfo : undefined}
       // The clicked address says what the person chose; the panel can change before the view transition calls back (#2116).
       onNavigate={(navigation) => (navigation.url.searchParams.get("panel") === "info" ? openInfo(navigation) : closeInfo(navigation))}
       aria-expanded={panel() === "info"}
@@ -2781,7 +2824,7 @@ export function ChatWorkspaceView(
                     </IconButton>
                   </Show>
                   <Show when={!system() && current().permission === "admin" && openThread() && !openThread()?.archived}>
-                    <ThreadMenu onRename={() => void renameThread()} onArchive={() => void archiveThread()} />
+                    <V1.ThreadMenu onRename={() => void renameThread()} onArchive={() => void archiveThread()} />
                   </Show>
                   <Show when={current().channel && current().member}>
                     <Dropdown.Root
@@ -2823,7 +2866,7 @@ export function ChatWorkspaceView(
               titleExtra={
                 threaded() ? (
                   <span class="chat-conversation__picker">
-                    <ThreadPicker
+                    <V1.ThreadPicker
                       chatId={current().id}
                       threads={openChat()?.threads ?? null}
                       unread={current().unread}
@@ -2997,23 +3040,18 @@ export function ChatWorkspaceView(
     <Placeholder
       variant="panel"
       class="flex-1"
-      icon="ti ti-lock"
       title={t().threadUnavailable}
+      inlineAction={props.app ? undefined : { label: t().backToChats, href: basePath, onNavigate: backToList }}
       action={
-        <Show
-          when={props.app}
-          fallback={
-            <Link href={basePath} onNavigate={backToList}>
-              {t().backToChats}
-            </Link>
-          }
-        >
+        <Show when={props.app}>
           <ButtonLink class="chat-app__to-list" variant="secondary" href={basePath} navigation="enhanced" onNavigate={backToList}>
             {t().backToChats}
           </ButtonLink>
         </Show>
       }
       description={t().noAccessDescription}
+      illustration={<Illustration name="lock" />}
+      state="no-access"
     />
   );
   /**
@@ -3071,9 +3109,9 @@ export function ChatWorkspaceView(
             <Placeholder
               variant="panel"
               class="flex-1"
-              icon="ti ti-message-circle"
               title={t().selectChatTitle}
               description={t().selectChatDescription}
+              illustration={<Illustration name="preview" />}
             />
           </Match>
         </Switch>
@@ -3096,7 +3134,7 @@ export function ChatWorkspaceView(
   };
   const discoverButton = () => (
     <>
-      <AppWorkspace.SidebarSectionAction visibility="always">
+      <V1.AppWorkspace.SidebarSectionAction visibility="always">
         <IconButton
           size="xs"
           variant="ghost"
@@ -3107,7 +3145,7 @@ export function ChatWorkspaceView(
         >
           <i class="ti ti-info-circle text-xs" aria-hidden="true" />
         </IconButton>
-      </AppWorkspace.SidebarSectionAction>
+      </V1.AppWorkspace.SidebarSectionAction>
     </>
   );
   // Section actions render once per sidebar form; the catalog lives once, beside the workspace.
@@ -3124,7 +3162,7 @@ export function ChatWorkspaceView(
     </Show>
   );
   const archiveLink = () => (
-    <AppWorkspace.SidebarItem
+    <V1.AppWorkspace.SidebarItem
       href={`${basePath}/archive`}
       navigation="enhanced"
       active={archived()}
@@ -3132,7 +3170,7 @@ export function ChatWorkspaceView(
       onNavigate={() => void changeList("archive")}
     >
       {t().archive}
-    </AppWorkspace.SidebarItem>
+    </V1.AppWorkspace.SidebarItem>
   );
   /** The list's view: all chats by default, or only unread ones, also in the archive; the order stays by recent activity. */
   const filterMenu = () => {
@@ -3228,7 +3266,7 @@ export function ChatWorkspaceView(
                 // The list's own row once the store holds it, so pinning, archiving and reading show at once.
                 const row = () => rows().find((candidate) => candidate.id === hit.id) ?? hit;
                 return (
-                  <ChatList
+                  <V1.ChatList
                     rows={[row()]}
                     {...listProps()}
                     threads={undefined}
@@ -3258,24 +3296,24 @@ export function ChatWorkspaceView(
       >
         {/* Without chats, or when they did not load, the list has more important things to say. */}
         <Show when={rows().length > 0 && !listError()}>
-          <ChatDeviceNotice notice={deviceNotice()} onNotice={setDeviceNotice} dateConfig={props.dateConfig} now={now} />
+          <V1.ChatDeviceNotice notice={deviceNotice()} onNotice={setDeviceNotice} dateConfig={props.dateConfig} now={now} />
         </Show>
         <Show when={!props.app && !props.embedded}>
-          <AppWorkspace.SidebarItem icon="ti ti-message-plus" onClick={() => void newChat()}>
+          <V1.AppWorkspace.SidebarItem icon="ti ti-message-plus" onClick={() => void newChat()}>
             {t().newChat}
-          </AppWorkspace.SidebarItem>
+          </V1.AppWorkspace.SidebarItem>
         </Show>
         <Show when={!props.app && !props.embedded}>
-          <AppWorkspace.SidebarItem
+          <V1.AppWorkspace.SidebarItem
             href={listHref(`${basePath}/for-you`)}
             navigation="enhanced"
             onNavigate={showForYou}
             active={route().forYou}
             icon="ti ti-at"
-            meta={<AppWorkspace.SidebarItemStatus unread={forYouUnread() || undefined} />}
+            meta={<V1.AppWorkspace.SidebarItemStatus unread={forYouUnread() || undefined} />}
           >
             {t().forYou}
-          </AppWorkspace.SidebarItem>
+          </V1.AppWorkspace.SidebarItem>
         </Show>
         <div class="chat-list-feedback">
           {/* Loading is quiet: the list keeps its rows and place, and only screen readers hear the progress. */}
@@ -3289,7 +3327,7 @@ export function ChatWorkspaceView(
           fallback={
             <>
               <Show when={pinnedRows().length > 0}>
-                <AppWorkspace.SidebarSection
+                <V1.AppWorkspace.SidebarSection
                   title={t().pinnedChats}
                   collapsible
                   open={!collapsed().includes("pinned")}
@@ -3298,9 +3336,9 @@ export function ChatWorkspaceView(
                   <ScrollArea class="chat-list-pins" scrollPreserveKey="chat-pins">
                     {list(pinnedRows, true)}
                   </ScrollArea>
-                </AppWorkspace.SidebarSection>
+                </V1.AppWorkspace.SidebarSection>
               </Show>
-              <AppWorkspace.SidebarSection
+              <V1.AppWorkspace.SidebarSection
                 title={t().chats}
                 actions={props.app ? undefined : chatsActions()}
                 collapsible
@@ -3317,8 +3355,8 @@ export function ChatWorkspaceView(
                 >
                   {list(() => listRows().filter((row) => row.pinnedRank === null && !row.channel && row.kind !== "system"))}
                 </Show>
-              </AppWorkspace.SidebarSection>
-              <AppWorkspace.SidebarSection
+              </V1.AppWorkspace.SidebarSection>
+              <V1.AppWorkspace.SidebarSection
                 title={t().channels}
                 actions={discoverButton()}
                 collapsible
@@ -3326,20 +3364,20 @@ export function ChatWorkspaceView(
                 onOpenChange={(open) => void collapse("channels", open)}
               >
                 {list(() => listRows().filter((row) => row.channel && row.pinnedRank === null && row.kind !== "system"))}
-              </AppWorkspace.SidebarSection>
+              </V1.AppWorkspace.SidebarSection>
             </>
           }
         >
-          <AppWorkspace.SidebarSection title={t().archive}>
+          <V1.AppWorkspace.SidebarSection title={t().archive}>
             <Show when={listRows().length > 0} fallback={<Placeholder variant="inline" align="left" description={t().archiveEmpty} />}>
               {list(listRows)}
             </Show>
-          </AppWorkspace.SidebarSection>
+          </V1.AppWorkspace.SidebarSection>
         </Show>
         <Show when={hasMore()}>
-          <AppWorkspace.SidebarItem disabled={listLoading() || listPending()} icon="ti ti-dots" onClick={() => void more()}>
+          <V1.AppWorkspace.SidebarItem disabled={listLoading() || listPending()} icon="ti ti-dots" onClick={() => void more()}>
             {t().showMoreChats}
-          </AppWorkspace.SidebarItem>
+          </V1.AppWorkspace.SidebarItem>
         </Show>
         {systemSection()}
         <Show when={includeArchive}>{archiveLink()}</Show>
@@ -3782,6 +3820,7 @@ export function ChatWorkspaceView(
       icon: "info-circle",
       pressed: panel() === "info",
       href: listHref(routeAddress({ ...route(), chatId: current.id, panel: panel() === "info" ? null : "info" }, basePath)),
+      beforeNavigate: busy() ? deferInfo : undefined,
       onNavigate: (navigation) => (navigation.url.searchParams.get("panel") === "info" ? openInfo(navigation) : closeInfo(navigation)),
     };
     const admin = !system() && current.permission === "admin";
@@ -3810,7 +3849,9 @@ export function ChatWorkspaceView(
           .map((button) =>
             button === follow
               ? { label: button.label, icon: button.icon, checked: button.pressed, disabled: button.busy, onClick: button.onClick }
-              : { label: button.label, icon: button.icon, href: button.href, onNavigate: button.onNavigate },
+              : button === info && busy()
+                ? { label: button.label, icon: button.icon, onClick: deferInfo }
+                : { label: button.label, icon: button.icon, href: button.href, onNavigate: button.onNavigate },
           );
         buttons = jump ? [jump] : [];
       } else {
@@ -3888,7 +3929,7 @@ export function ChatWorkspaceView(
             basePath={basePath}
             dateConfig={props.dateConfig}
             now={now}
-            onOpen={(item) => openView(item.conversation.id, item.thread.id, undefined, item.message.id)}
+            onOpen={(item, navigation) => openView(item.conversation.id, item.thread.id, navigation, item.message.id)}
           />
         )),
         drawing: false,
@@ -3966,6 +4007,7 @@ export function ChatWorkspaceView(
             keep: true,
             pressed: panel() === "info",
             href: listHref(`${threadsPageHref(threads.id)}${panel() === "info" ? "" : "?panel=info"}`),
+            beforeNavigate: busy() ? deferInfo : undefined,
             onNavigate: (navigation: LinkNavigateEvent) =>
               navigation.url.searchParams.get("panel") === "info" ? openInfo(navigation) : closeInfo(navigation),
           },
@@ -4089,7 +4131,7 @@ export function ChatWorkspaceView(
     };
   };
   const PanelFrame = V2?.ChatPanelFrameV2;
-  if (V2 && props.embedded && PanelFrame) {
+  if (V2 && PanelFrame) {
     const v2ListContent = () => (
       <Show
         when={!searchQuery().trim()}
@@ -4202,20 +4244,20 @@ export function ChatWorkspaceView(
       <Show when={props.embedded && !openChat() && !atResource() && resourceChat()}>
         <div class="flex shrink-0 justify-end p-1">{resourceChatButton()}</div>
       </Show>
-      <AppWorkspace
+      <V1.AppWorkspace
         mobileSurface="flush"
         class={`chat-workspace ${props.app ? "chat-workspace--app h-full" : props.embedded ? "flex-1 min-h-0" : "h-full"}`}
       >
         <Show when={!props.app}>
-          <AppWorkspace.Sidebar label={t().chats}>
-            <AppWorkspace.SidebarDesktop>
-              <AppWorkspace.SidebarBody scrollPreserveKey="chat-sidebar">{listContent(false)}</AppWorkspace.SidebarBody>
-              <AppWorkspace.SidebarFooter>{archiveLink()}</AppWorkspace.SidebarFooter>
-            </AppWorkspace.SidebarDesktop>
-          </AppWorkspace.Sidebar>
+          <V1.AppWorkspace.Sidebar label={t().chats}>
+            <V1.AppWorkspace.SidebarDesktop>
+              <V1.AppWorkspace.SidebarBody scrollPreserveKey="chat-sidebar">{listContent(false)}</V1.AppWorkspace.SidebarBody>
+              <V1.AppWorkspace.SidebarFooter>{archiveLink()}</V1.AppWorkspace.SidebarFooter>
+            </V1.AppWorkspace.SidebarDesktop>
+          </V1.AppWorkspace.Sidebar>
         </Show>
-        <AppWorkspace.Content>
-          <AppWorkspace.Main
+        <V1.AppWorkspace.Content>
+          <V1.AppWorkspace.Main
             scroll={false}
             aria-busy={busy()}
             class={`chat-workspace__main ${threaded() && !route().threads ? "chat-main chat-main--threads" : "chat-main"}`}
@@ -4224,7 +4266,7 @@ export function ChatWorkspaceView(
               {/* From a 1800 px window, a chat with threads shows them in a column of their own; CSS decides, so the server
                 render and the first frame agree, and crossing the width moves nothing in the reading column. The pane
                 stays in place for every chat, because a pane that appears later would take the conversation with it. */}
-              <AppWorkspace.MainPane
+              <V1.AppWorkspace.MainPane
                 id="chat-threads"
                 label={t().threadsIn({ title: conversation()?.title ?? "" })}
                 class="chat-thread-pane"
@@ -4253,7 +4295,7 @@ export function ChatWorkspaceView(
                     />
                   )}
                 </Show>
-              </AppWorkspace.MainPane>
+              </V1.AppWorkspace.MainPane>
               <Switch>
                 <Match when={route().forYou}>
                   <ForYou
@@ -4262,7 +4304,7 @@ export function ChatWorkspaceView(
                     basePath={basePath}
                     dateConfig={props.dateConfig}
                     now={now}
-                    onOpen={(item) => openView(item.conversation.id, item.thread.id, undefined, item.message.id)}
+                    onOpen={(item, navigation) => openView(item.conversation.id, item.thread.id, navigation, item.message.id)}
                     onBack={backToList}
                   />
                 </Match>
@@ -4324,16 +4366,16 @@ export function ChatWorkspaceView(
                     <Placeholder
                       variant="panel"
                       class="flex-1"
-                      icon="ti ti-messages"
                       title={rows().length ? t().selectChatTitle : t().noChatsTitle}
                       description={rows().length ? t().selectChatDescription : t().noChatsDescription}
+                      illustration={<Illustration name={rows().length ? "preview" : "welcome"} />}
                     />
                   </div>
                 </Match>
               </Switch>
             </Show>
-          </AppWorkspace.Main>
-          <AppWorkspace.Detail
+          </V1.AppWorkspace.Main>
+          <V1.AppWorkspace.Detail
             id="chat-info"
             phone="page"
             width="md"
@@ -4341,9 +4383,9 @@ export function ChatWorkspaceView(
             onClose={() => closeInfo()}
           >
             {infoView()}
-          </AppWorkspace.Detail>
-        </AppWorkspace.Content>
-      </AppWorkspace>
+          </V1.AppWorkspace.Detail>
+        </V1.AppWorkspace.Content>
+      </V1.AppWorkspace>
     </>
   );
 }

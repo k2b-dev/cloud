@@ -1,5 +1,6 @@
 import { formatCodeDay } from "@k2b/cloud/code/schedule";
 import { followCodeRuns } from "@k2b/cloud/ssr/code-live";
+import { replaceUrl } from "@k2b/ssr/nav";
 import { createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { isServer } from "solid-js/web";
 import { nextCodeRun } from "../code-summary";
@@ -44,7 +45,7 @@ const writeFilter = (filter: Filter) => {
   const url = new URL(window.location.href);
   if (filter === "all") url.searchParams.delete(FILTER_PARAM);
   else url.searchParams.set(FILTER_PARAM, filter);
-  window.history.replaceState(window.history.state, "", url);
+  replaceUrl(url);
 };
 
 export const codeHref = (codeId: string) => `/app/assistant/code/${codeId}`;

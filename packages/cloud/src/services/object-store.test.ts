@@ -180,6 +180,51 @@ describe("object-store key boundary", () => {
     await expect(file.write(new Response(data))).rejects.toMatchObject({ code: "storage_write_too_large", outcome: "not_written" });
     expect(cancelled).toBe(true);
   });
+  test("a range is one bounded GET and refuses a full, displaced, short or overlong answer", async () => {
+    const calls: (string | null)[] = [];
+    let status = 206;
+    let range = "bytes 7-9/10";
+    let body = "789";
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        calls.push(request.headers.get("range"));
+        return new Response(body, { status, headers: { "content-range": range } });
+      },
+    });
+    config["storage.endpoint"] = server.url.origin;
+    const file = storage.file("object.bin");
+    const read = (maxBytes = 3) => new Response(file.stream({ range: { start: 7, endExclusive: 10 }, maxBytes })).text();
+    try {
+      for (const [start, endExclusive] of [
+        [-1, 3],
+        [0, 0],
+        [1, 0],
+        [0, 1.5],
+        [0, Infinity],
+      ] as const)
+        expect(() => file.stream({ range: { start, endExclusive } })).toThrow(RangeError);
+      await expect(read(2)).rejects.toThrow("2-byte");
+      await expect(new Response(file.stream({ range: { start: 0, endExclusive: 33 } })).bytes()).rejects.toThrow("32-byte");
+      expect(calls).toEqual([]);
+      expect(await read()).toBe("789");
+      expect(calls).toEqual(["bytes=7-9"]);
+      status = 200;
+      await expect(read()).rejects.toThrow("InvalidRangeResponse");
+      status = 206;
+      for (range of ["bytes 6-8/10", "bytes 7-9/*", "bytes 7-9/9", ""]) await expect(read()).rejects.toThrow("InvalidRangeResponse");
+      range = "bytes 7-9/10";
+      for (body of ["78", "7890"]) await expect(read()).rejects.toThrow("InvalidRangeResponse");
+      const request = new AbortController();
+      const stream = file.stream({ range: { start: 7, endExclusive: 10 }, signal: request.signal });
+      request.abort(new Error("cancelled"));
+      await expect(new Response(stream).bytes()).rejects.toThrow("cancelled");
+      expect(calls).toHaveLength(8);
+    } finally {
+      await server.stop(true);
+    }
+  });
   test("returns a stable installation URL only for public objects", async () => {
     expect(() => storage.file("document.pdf").url).toThrow("Private");
     const file = storage.public.file("café/a?b#c.png");

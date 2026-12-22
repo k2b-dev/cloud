@@ -301,3 +301,44 @@ for (const theme of ["light", "dark"] as const)
       }
     });
   }
+
+for (const width of [390, 1440]) {
+  test(`CodePage versions at ${width}px retry a stalled cursor without losing the visible history`, async () => {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+    try {
+      const page = await context.newPage();
+      const errors = pageErrors(page);
+      const cursors: number[] = [];
+      await page.route("**/queries/core/code.version.list", (route) => {
+        const { input } = route.request().postDataJSON() as { input: { before: number } };
+        cursors.push(input.before);
+        if (cursors.length === 1) return route.fulfill({ json: { data: { items: [], nextBefore: input.before } } });
+        const items = [2, 1].map((number) => ({
+          version: { id: `history-${number}`, number, createdAt: "2026-09-10T12:00:00Z", createdBy: null },
+          status: "superseded",
+          decision: null,
+        }));
+        return route.fulfill({ json: { data: { items, nextBefore: null } } });
+      });
+      await page.goto(`${origin}/?versions`);
+      const list = page.locator(".cloud-code__list-island");
+      const retry = list.locator(".k2-virtual-end").getByRole("button");
+      await retry.waitFor();
+      expect(cursors).toEqual([3]);
+      expect(await list.getByRole("link", { name: /Version 7\b/ }).count()).toBe(1);
+      await retry.click();
+      const oldest = list.getByRole("link", { name: /Version 1\b/ });
+      await oldest.waitFor();
+      await settled(page);
+      expect(cursors).toEqual([3, 3]);
+      expect(await oldest.getAttribute("href")).toContain("?tab=versions&version=history-1");
+      expect(await list.locator('[data-k2-part="Digest.Entry"] time[datetime]').count()).toBe(7);
+      expect(await list.locator('[data-k2-part="Digest.Entry"][data-connected]').count()).toBe(6);
+      expect(await list.locator(".k2-virtual-end").count()).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 50_000);
+}

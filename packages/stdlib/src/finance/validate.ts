@@ -22,7 +22,7 @@ export async function validateSepaXml(xml: string): Promise<FinanceResult<void>>
 export const camtSchemaSha256 = "589b55980dd6e553de78ba036eb733308da201bda4c3158e10b22cb003911e8f";
 
 /** Validate ISO camt.052.001.08, not a bank-specific usage profile or accounting semantics. */
-export async function validateCamtXml(xml: string, options?: import("./camt-types").CamtParseOptions): Promise<FinanceResult<void>> {
+export async function validateCamtXml(xml: string, options?: import("./camt-types").CamtLimits): Promise<FinanceResult<void>> {
   // The JS reader enforces namespace, DTD and resource boundaries before invoking WASM.
   try {
     const { readCamtXml, CamtReadError } = await import("./camt-xml");

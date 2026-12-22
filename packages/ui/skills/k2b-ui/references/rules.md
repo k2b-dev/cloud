@@ -19,7 +19,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | an exception in the statement ("1 ohne Zugriff") | `StatusRow marks` with a `Chip status` | – |
 | many like records, one per line; a row selected for pairing | `List` of `Row`; a list without a bound: `VirtualList` with `paging`; pairing uses `Row select={{ selected, mode: "tint" }}`: whole-row blue tint, the same quiet divider as every row, no checkbox or border; distinct from `current` (open) and `tick` (done) | `mail.tsx` |
 | a record with a face (a base, a file, a table); an overview of such records with figures, people and a history; the first start of an app without data | `Mark` (`Row mark`, the `color` of a `Nav` item or of a tile); `Tiles variant="card"` (+ `create` for the new one); first start: `Pane center`, `Tiles perRow={4}` with `preview` and `onOpen`; tiles the person arranges (a start page's widgets): `Board` | `overview.tsx`, `start.tsx` |
-| who did what; several people at once (a team, who has access) | `Digest timeline activity`; `Avatar.Stack` | `overview.tsx`, `home.tsx` |
+| who did what; several people at once (a team, who has access) | `Digest activity`; `Avatar.Stack` | `overview.tsx`, `home.tsx` |
 | a short history beside a number | `Spark`; in a cell `Cells.Cell trend` | `home.tsx` |
 | many like records with columns; a row that unfolds in place (an article's stock per warehouse); a short table whose columns explain themselves (an order's positions) | `Table`; rows without a bound: `virtual` and `paging`; unfolding: `expand` with a `rowKey`; no visible column heads: `head={false}` (nothing sorts, sizes or selects all rows then) | `table.tsx`, `table-expand.tsx`, `table-without-head.tsx` |
 | grouped rows, selection across pages or a fixed first column | Give `Table` a stable `rowKey`. Use `group` for sections, `select` with `SelectionBar` for selection and `sticky` for the first column. | `article-table.tsx`, `receipt-table.tsx` |
@@ -46,9 +46,10 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | a form; a free text with suggestions while typing (a maker, a brand); a short form in a dialog, its labels beside the controls | `Field` / `Field.Row` with `Input`, `Select`, `DateInput`, `TimeInput`, `DateTimeInput`, `Check`, `Choice`; suggestions: `Combobox`, the app loads them; `Field.Beside` around a dialog's `Field`s | `form.tsx` (state `maker` for `Combobox`), `dialog-form.tsx` |
 | an editor for rows of several fields (positions, bank accounts) | `RowBox`: one box per row, states on its cells, `Input` and `Select` in them; one value per row: a `Field` per value | `row-box.tsx` |
 | several short values (domains, addresses), an image, a one-time code; code or a query, drawn by the app, with suggestions | `TagsInput`, `ImageInput`, `CodeInput` in a `Field`; `CodeField` (`line` with `CodeField.Token`, `popup` of `CodeField.Option`s) | `settings.tsx`, `code-field.tsx` |
-| a number on a range, a colour | `Slider`, `ColorInput` in a `Field` | `settings.tsx` |
+| a number on a range, a colour or an icon | `Slider`, `ColorInput` or `IconInput` in a `Field` | `settings.tsx` |
 | stars to rate something (a visit); a given rating shown | `Rating` in a `Field` (`required`, hint, error); `Rating readOnly` | – |
 | a settings page; a field that goes back to its default | `Cells` for the state over `Setting` rows (`was` for an unsaved change); `Field action` or `Setting action` ("Auf Standard zurücksetzen") | `settings-page.tsx`, `settings.tsx` |
+| several categories of settings for one resource | Use `createSettings` with `SettingsDialog` in a window or `SettingsBar` on a page with its own address. | [Settings in a dialog](primitives.md#overlays-dialog-menu-popover-toast) |
 | an answer that opens in place (a question in a FAQ) | `Disclosure` | `settings.tsx` |
 | reading text, an email body, a page of Markdown | `Prose` | `content.tsx`, `mail.tsx` |
 | attachments, media files, like records to press | `Tiles` | `content.tsx`, `mail.tsx` |
@@ -62,11 +63,11 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | a token, key or ID to read and copy; a command or code to copy (a terminal's output) | `Facts` item with `mono` and `copy`; `Code` (`terminal`) | – |
 | a free drawing (map, plan) | `Canvas` inside a primitive | `content.tsx`, `record.tsx` |
 | a chart in a v2 screen | `Chart` from `@k2b/ui` (data types in `@k2b/ui/charts`) with `style={{ height: "100%" }}` in a `Canvas` with `height`, directly in its `Section`; loading, failed or no data: `Loading`, `Failed` or `Empty` inside it | – |
-| nothing to show (yet) | `Empty` holds the sentence and one way out; the hero only the number + one short word; a table takes `empty`. A main page's whole place empty, failed or at first start: `Empty`/`Failed` with `illustration={<Illustration name="…" />}` and `title`, one motif of the set, never in a dense list, toolbar or dialog ([rule](primitives.md#states)). A detail column with nothing open: `Workspace detail` draws "Nichts ausgewählt" by itself, no `detailEmpty` text or icon. Nothing to do (open work cleared): `Done`, a check without words; after an action go straight to the next entry, never a screen between | `states.tsx` (state `done`), `table.tsx`, `illustrated-states.tsx`, `list-detail.tsx` |
+| nothing to show yet | `Empty` with a shared `Illustration` and an `inlineAction` in the sentence, including in a section | `illustrated-states.tsx` |
 | server data: a change, a later load | a mutation bound to `Button mutation` ([data](data.md)); a later load that replaces the result: `Loading rows lines`, `Table loading`, `Facts loading`, `Cells.Cell loading`; exact result geometry and reserved bands; quiet refetch, load-more and empty rules: [loading](look.md#loading-without-real-content) | `mockup/starter.html` |
 | data that never loaded; a failed refresh beside content that stays | `Failed` holds the sentence + retry; the hero only the number or "–" + one short word. Beside kept content a `Notice tone="bad"` with a retry, mounted through the retry; a failed next page under `paging` reports itself ([failed loads](data.md#failed-loads)) | `states.tsx` |
-| a search in a head | `HeadSearch` with `label`, `value`, `onInput` (its symbol, "/" and its words come with it); with `end` for a filter. The recipes `filtered-table`, `overview` and `home` draw a plain `Input type="search"` there: do not copy that part | – |
-| a search in a status row | `Input type="search"` with `icon`, `onKeyDown`, `ref`, `end` | – |
+| a simple search in a head | `HeadSearch` with `label`, `value` and `onInput`. It supplies the icon, keyboard shortcut and hint. For lists with filters, use the search row below the tabs | – |
+| a search beside the filter button | `Input type="search"` in `FilterBar search`, with `statements="below"` | `filtered-table.tsx` |
 | a link that opens in place | `href` plus `onNavigate` on rows, tabs, nav entries, actions, buttons, chips | – |
 | more actions behind "…", or a choice of actions behind a button; a shortcut (⌘ K, Strg + K) | `Menu` with `items` (submenus, ticks, `danger`, one `accent` entry in a palette colour, `keys: menuKeys("mod+d")`); a column's keys ("↑ ↓ Wählen") `StatusRow shortcuts` (not on touch); elsewhere `Kbd keys="mod+k"`; the page's head runs `keyboardPlatformScript` so a Mac shows ⌘ from the first paint | `actions.tsx`, `list-keys.tsx` |
 | the same actions on a right-click or a long press on a row | `Menu.Context` around the `Row`, plus a `Menu` in its `end` | `actions.tsx` |
@@ -89,17 +90,17 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 
 ## The main actions
 
-- A page MUST have at most one filled `Button variant="primary"`.
+- A page MUST have at most one `Button variant="primary"`. Use its light tint at rest and let the button fill on hover or press.
 - The action that creates a record MUST be `Nav primary`. Exception: a sidebar that serves many lists, such as the one `AdminWorkspace` builds, takes no `Nav primary`. The action of one list MUST then be a `Button` with `floats` in that list pane's `head`, at the end of its title row.
 - `Workspace primary` floats on the phone. On a list, it MUST be the creating action of that list, with the same `items`. While a record is open, it MUST be the main action of that record.
 - `Nav primary` SHOULD take a `label` that fits the view and SHOULD NOT take `items`. A draft changes its kind inside the draft. `items` MAY list actions that create different resources without a common draft, such as an upload and a new folder.
 - The recipe `files` passes only one of its two creating actions to `Workspace primary`. The recipe `actions` offers kinds of one draft as `items`. Do not copy those parts.
-- The main action of the open record MUST be the one filled button in its head.
+- The main action of the open record MUST be the primary button in its head.
 - A head that only names the place (a path, a search) MUST be left out, also when the mockup draws it.
 - An action of the assistant MUST be `Button variant="ai"`. Its label MUST be the verb alone and MUST NOT name the assistant. It MAY stand beside the primary button.
-- A page that changes stored settings MUST save with `UnsavedBar`. See `settings-page.tsx` in the [recipes](recipes.md).
+- A settings page MUST use `UnsavedBar` for one draft or `SettingsBar` for several forms that save together. See `settings-page.tsx` in the [recipes](recipes.md).
 - A form that creates a record MUST have its save as the one primary button in the `foot` of its pane.
-- A dialog or sheet MUST have one primary action and MUST NOT hold tabs. [Overlays](primitives.md#overlays-dialog-menu-popover-toast) owns the details.
+- A regular dialog or sheet MUST keep one primary action and MUST NOT hold tabs. For settings in several categories, use [`SettingsDialog`](primitives.md#overlays-dialog-menu-popover-toast).
 
 ## Address
 

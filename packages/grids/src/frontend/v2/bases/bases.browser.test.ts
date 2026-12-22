@@ -8,6 +8,7 @@ import {
   axeViolations,
   buildV2Browser,
   expectClean,
+  expectResizableColumn,
   openV2,
   origin,
   phone,
@@ -47,6 +48,16 @@ const api = async (tab: Page, answer: (call: Call) => { status?: number; json?: 
 };
 
 describe("Grids v2 › bases", () => {
+  test("the context column has a full-height draggable separator", async () => {
+    const { context, tab, errors } = await openV2(wide, HOME);
+    try {
+      await expectResizableColumn(tab, ".bh-feed");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("keeps the v2 rules and axe at 1440 and 390 px on every page", async () => {
     const pages: [string, string][] = [
       ["/app/grids", "bases-start"],
@@ -89,6 +100,27 @@ describe("Grids v2 › bases", () => {
         "Termine",
       ]);
       expect(await places.getByRole("link", { name: "Rechnungen" }).getAttribute("href")).toBe(`${HOME}/rechnungen`);
+      const feed = tab.locator(".bh-feed").getByRole("listitem");
+      expect(await feed.first().getAttribute("data-k2-part")).toBe("Digest.Entry");
+      expect(await feed.first().locator("time").getAttribute("datetime")).toBe("2026-11-30T09:28:00.000Z");
+      const latest = feed.first().getByRole("link", { name: /A-0418 Inspektion/ });
+      expect(await latest.getAttribute("href")).toContain("/auftraege/418");
+      expect(await feed.nth(2).innerText()).toContain("Automatisch");
+      expect(await feed.nth(2).getByRole("img", { name: "Code von Werkstatt" }).count()).toBe(1);
+      await settled(tab);
+      const edges = await tab.locator(".bh-feed").evaluate((root) => {
+        const left = root.getBoundingClientRect().left;
+        const heading = root.querySelector("h2")!;
+        const people = [...root.querySelectorAll('[role="listitem"]')];
+        return {
+          title: heading.getBoundingClientRect().left - left,
+          text: people.map((item) => item.querySelector("strong")!.getBoundingClientRect().left - left),
+          fits: people.every((item) => item.scrollWidth <= item.clientWidth + 1),
+        };
+      });
+      expect(edges.title).toBe(12);
+      expect(new Set(edges.text.map(Math.round))).toEqual(new Set([38]));
+      expect(edges.fits).toBe(true);
       // what waits: the drafts of a table that finalises, with the way to them
       const waits = tab.getByText("3 Rechnungen sind noch nicht finalisiert, die älteste seit Fr., 27.11.");
       await waits.waitFor({ state: "visible" });
@@ -255,7 +287,7 @@ describe("Grids v2 › bases", () => {
     }
   }, 60_000);
 
-  for (const view of [phone, { width: 1024, height: 768, touch: false, name: "1024" }]) {
+  for (const view of [wide, phone, { width: 1024, height: 768, touch: false, name: "1024" }]) {
     test(`at ${view.name} a base with more than a screen scrolls to its last table and its last change`, async () => {
       const { context, tab, errors } = await openV2(view, `${HOME}?viele`);
       try {
@@ -263,7 +295,11 @@ describe("Grids v2 › bases", () => {
         // `scroll`, or the window); a box that cuts its overflow away (`hidden`, as a Canvas does) hides it for good,
         // although a script could still scroll it there
         const scrolls = (element: Element | null) => {
-          for (let box = element?.parentElement; box; box = box.parentElement) {
+          if (!element) return false;
+          // On wide screens the entire activity column may already fit alongside the scrolling table.
+          const rect = element.getBoundingClientRect();
+          if (element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))) return true;
+          for (let box = element.parentElement; box; box = box.parentElement) {
             if (box === document.body || box === document.documentElement) return true;
             if (box.scrollHeight <= box.clientHeight + 1) continue;
             const overflow = getComputedStyle(box).overflowY;
@@ -279,10 +315,27 @@ describe("Grids v2 › bases", () => {
               () => false,
             ),
           );
-        expect(await reachable(tab.getByRole("table", { name: "Tabellen" }).getByRole("link", { name: "Tabelle 40", exact: true }))).toBe(
-          true,
-        );
-        expect(await reachable(tab.locator(".bh-feed li").last())).toBe(true);
+        const table = tab.getByRole("table", { name: "Tabellen" });
+        const links = table.locator("a.bh-open");
+        const first = table.getByRole("link", { name: "Tabelle 1", exact: true });
+        const last = table.getByRole("link", { name: "Tabelle 200", exact: true });
+        await first.waitFor();
+        expect(await links.count()).toBeLessThan(100);
+        expect(await table.getAttribute("aria-rowcount")).toBe("251");
+        await table.evaluate((element) => element.scrollIntoView({ block: "end" }));
+        await last.waitFor({ timeout: 5000 });
+        expect(await reachable(last)).toBe(true);
+        await last.scrollIntoViewIfNeeded();
+        await settled(tab);
+        await last.click({ trial: true });
+        expect(await last.getAttribute("href")).toBe(`${HOME}/tabelle_200`);
+        expect(await last.getAttribute("aria-description")).toBe("Gruppe 50");
+        expect(await links.count()).toBeLessThan(100);
+        expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+        await table.evaluate((element) => element.scrollIntoView({ block: "start" }));
+        await first.waitFor({ timeout: 5000 });
+        expect(await first.getAttribute("aria-description")).toBe("Gruppe 1");
+        expect(await reachable(tab.locator(".bh-feed").getByRole("listitem").last())).toBe(true);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -396,18 +449,13 @@ describe("Grids v2 › bases", () => {
       expect(page).toContain("334 MB von 1 GB · Dateien 310 MB");
       expect(page).toContain("Rechnungen und Zahlungen 10 Jahre · 4 Tabellen ohne Frist");
       expect(page).toContain("Betriebsprüfung 2026 · alle Tabellen · seit 27.11. von Anna Roth");
-      // the stored sign first, the common ones after it, the whole catalogue behind "…"
-      const icons = tab.getByRole("group", { name: "Symbol" });
-      expect(
-        await icons.getByRole("button", { name: /^Symbol / }).evaluateAll((all) => all.map((b) => b.getAttribute("aria-label"))),
-      ).toEqual(["Symbol Tool", "Symbol Archive", "Symbol Receipt", "Symbol Calendar", "Symbol Users"]);
-      expect(await icons.getByRole("button", { pressed: true }).getAttribute("aria-label")).toBe("Symbol Tool");
+      expect(page).toContain("Löschsperre");
+      const icons = tab.getByRole("button", { name: /^Symbol / });
       const calls = await api(tab, (call) => ({ json: { ...WERKSTATT_BASE, ...(call.body as object) } }));
-      await icons.getByRole("button", { name: "Weitere Symbole" }).click();
-      await tab.getByRole("menuitem", { name: "Truck" }).click();
-      // a sign from the catalogue takes the row's last place, chosen; the others keep theirs
-      expect(await icons.getByRole("button", { pressed: true }).getAttribute("aria-label")).toBe("Symbol Truck");
-      expect(await icons.getByRole("button", { name: /^Symbol / }).count()).toBe(5);
+      await icons.click();
+      await tab.getByRole("searchbox").fill("Truck");
+      await tab.getByRole("gridcell", { name: "Truck", exact: true }).click();
+      expect(await icons.innerText()).toContain("Truck");
       const bar = tab.getByRole("region", { name: "Ungespeicherte Änderungen" });
       await bar.getByRole("button", { name: "Speichern" }).click();
       await bar.waitFor({ state: "detached" });
@@ -787,7 +835,7 @@ describe("Grids v2 › bases", () => {
           expect(await tab.getByRole("textbox", { name: "Name" }).isDisabled()).toBe(true);
           expect(await tab.getByText("Nur wer die Base verwaltet, kann sie umbenennen.").count()).toBe(1);
           expect(await tab.getByRole("group", { name: "Farbe" }).getByRole("button", { name: "Rot" }).isDisabled()).toBe(true);
-          expect(await tab.getByRole("button", { name: "Weitere Symbole" }).count()).toBe(0);
+          expect(await tab.getByRole("button", { name: /^Symbol / }).isDisabled()).toBe(true);
           expect(await tab.getByRole("button", { name: "Sperre setzen" }).count()).toBe(0);
           expect(await tab.getByRole("button", { name: /^Aufheben/ }).count()).toBe(0);
         }

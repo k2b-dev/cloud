@@ -5,6 +5,7 @@ import { lazySync, sql } from "@k2b/cloud";
 const schedules = lazySync((sync) =>
   sync.scheduler({ id: "mail:workflow-schedules", delivery: { maxAttempts: 5, backoffMs: [5_000, 20_000, 60_000, 120_000] } }),
 );
+const summaryRecovery = lazySync((sync) => sync.scheduler({ id: "mail:conversation-summary-recovery" }));
 const backfills = lazySync((sync) =>
   sync.pump<unknown, never, { key: string }>({
     id: "mail:incoming-automation-backfill",
@@ -58,9 +59,17 @@ const readBackfills = (after: string): Promise<Backfill[]> => sql<Backfill[]>`
   ORDER BY id LIMIT 100
 `;
 
+const retireMailSchedules = async (_scheduler?: RetiredScheduler, signal?: AbortSignal) => {
+  await retireMailRuleSchedules(undefined, signal);
+  signal?.throwIfAborted();
+  const id = "mail:conversation-summary-recovery";
+  const scheduler = summaryRecovery();
+  if ((await scheduler.list()).some((entry) => entry.id === id)) await scheduler.delete({ id });
+};
+
 /** Each retry reads at most one history page, preserving successful cancellation progress. */
 export const createMailRuleBrokerRetirement = ({
-  retireSchedules = retireMailRuleSchedules,
+  retireSchedules = retireMailSchedules,
   read = readBackfills,
   cancel = (key: string) => backfills().cancel({ key }),
 }: {

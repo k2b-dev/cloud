@@ -78,12 +78,36 @@ describe("tool round limit", () => {
     const { policy, call } = setup({ maxToolRounds: 1 });
 
     expect(policy.maxTurns).toBe(4);
-    expect((await call()).tools).toEqual([tool]);
+    const last = await call();
+    expect(last.tools).toEqual([tool]);
+    expect(last.prompt).toContain("One tool round remains");
     policy.noteToolRound();
     const final = await call();
+    expect(final.prompt).not.toContain("One tool round remains");
     expect(final.tools).toEqual([]);
     expect(final.prompt).toContain("tool-round budget has been reached, so no more tools are available");
     expect(final.prompt).toContain("best result supported by the evidence already gathered");
+  });
+
+  test("a tight measured window gets a short budget hint until a checkpoint reduces the history", async () => {
+    const seen: ProviderRequest[] = [];
+    const provider: Provider = {
+      ...recordingProvider(seen, { count: 0 }),
+      contextWindow: 1000,
+      async *stream(input) {
+        seen.push(input);
+        yield { type: "usage", usage: { input: 800, output: 50, total: 850 }, finishReason: "stop" };
+      },
+    };
+    const { policy } = setup({ provider });
+    for (const text of ["x".repeat(4_000), "x".repeat(4_000), "Earlier conversation summary"]) {
+      for await (const _ of policy.provider.stream({ ...request, maxOutputTokens: 100, messages: [{ role: "user", content: [text] }] })) {
+        // Drain.
+      }
+    }
+    expect(seen[0]?.systemPrompt).toBe("Base prompt");
+    expect(seen[1]?.systemPrompt).toContain("Context is nearly full");
+    expect(seen[2]?.systemPrompt).toBe("Base prompt");
   });
 
   test("counts persisted tool rounds across resumed workers", async () => {

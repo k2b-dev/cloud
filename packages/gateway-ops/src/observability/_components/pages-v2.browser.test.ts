@@ -129,6 +129,170 @@ const ADDRESS: Record<string, string> = {
   capabilities: "/admin/observability/capabilities",
 };
 
+for (const view of [desktop, phone]) {
+  test(`gateway routes scroll through the snapshot in the page at ${view.width}px`, async () => {
+    const { tab, context, errors } = await open(view, "routes", ADDRESS.routes + "?many");
+    try {
+      const area = tab.locator('[data-scroll-preserve="gateway-ops-routes"]');
+      const links = area.locator('a[href="/admin/apps?app=mail"]');
+      const first = area.getByRole("link", { name: "/mail", exact: true });
+      const last = area.getByRole("link", { name: "/api/mail/1000", exact: true });
+      await first.waitFor();
+      expect(await links.count()).toBeLessThan(100);
+      expect(await last.count()).toBe(0);
+      await area.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await last.waitFor();
+      expect(await last.getAttribute("href")).toBe("/admin/apps?app=mail");
+      expect(await links.count()).toBeLessThan(100);
+      expect(await first.count()).toBe(0);
+      await area.evaluate((el) => {
+        el.scrollTop = 0;
+      });
+      await first.waitFor();
+      expect(await last.count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+  test(`execution history keeps the filter and the linked page at ${view.width}px`, async () => {
+    const { tab, context, errors } = await open(
+      view,
+      "capabilities",
+      ADDRESS.capabilities + "?many&app=mail&status=failed&window=7d&destructive=1&cursor=cursor-1",
+    );
+    try {
+      const calls: URL[] = [];
+      await tab.route("**/api/gateway/capabilities/rows?**", async (route) => {
+        calls.push(new URL(route.request().url()));
+        const items = [
+          {
+            id: "e-50",
+            requestId: "request-50",
+            app: { id: "mail", label: "Mail", icon: "mail" },
+            capability: "mail.resend",
+            origin: { label: "MCP", icon: "plug" },
+            status: "failed",
+            statusLabel: "Fehlgeschlagen",
+            destructive: true,
+            kind: "Aktion",
+            duration: "120 ms",
+            slow: false,
+            started: "26.11., 09:00:00",
+            user: null,
+          },
+        ];
+        await route.fulfill({ json: { items, nextCursor: null } });
+      });
+      const table = tab.locator(view.touch ? ".k2-table-phone:visible" : ".k2-table-scroll:visible").first();
+      await table.evaluate((element) => {
+        element.scrollIntoView({ block: "end" });
+        element.scrollTop = element.scrollHeight;
+      });
+      await table.getByText("mail.resend", { exact: true }).first().waitFor({ timeout: 5000 });
+      expect(calls).toHaveLength(1);
+      const params = new URL((await table.locator('a[href*="request=request-50"]').first().getAttribute("href"))!, origin).searchParams;
+      for (const search of [calls[0]!.searchParams, params]) {
+        expect(Object.fromEntries(search)).toMatchObject({
+          app: "mail",
+          status: "failed",
+          window: "7d",
+          cursor: "cursor-2",
+          destructive: "1",
+        });
+      }
+      expect(params.get("execution")).toBe("e-50");
+      expect(await tab.locator('a[href*="cursor=cursor-1"]:not([href*="request="])').count()).toBeGreaterThan(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+}
+
+test("execution history highlights the linked call among several in one request and clears details on loss of access", async () => {
+  const { tab, context, errors } = await open(desktop, "capabilities", ADDRESS.capabilities + "?many&request=request-0&execution=e-1");
+  try {
+    await tab.route("**/api/gateway/capabilities/rows?**", (route) => route.fulfill({ status: 403, json: { error: "denied" } }));
+    const table = tab.locator(".k2-table-scroll:visible").first();
+    expect(await table.locator('tr[aria-current] a[href*="execution=e-1"]').count()).toBe(1);
+    expect(await tab.getByText("smtp_refused", { exact: true }).count()).toBeGreaterThan(0);
+    await table.evaluate((element) => {
+      element.scrollIntoView({ block: "end" });
+      element.scrollTop = element.scrollHeight;
+    });
+    await tab
+      .getByText(/keine Berechtigung/)
+      .first()
+      .waitFor({ timeout: 5000 });
+    expect(await tab.getByText("smtp_refused", { exact: true }).count()).toBe(0);
+    expect(await tab.locator(".k2-table-scroll:visible").count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+for (const screen of ["registry", "legacy"] as const) {
+  for (const view of [desktop, phone]) {
+    test(`notification paging keeps the search and row address in ${screen} at ${view.width}px`, async () => {
+      const { tab, context, errors } = await open(view, screen, ADDRESS[screen] + "&many&q=Test");
+      const calls: URL[] = [];
+      const row =
+        screen === "registry"
+          ? {
+              id: "def-100",
+              label: "Test 101",
+              description: "",
+              kind: "mail.kind-100",
+              app: { id: "mail", label: "Mail", icon: "mail" },
+              recipientKind: "user",
+              recommended: [],
+              required: [],
+              events: "2",
+              failures: 0,
+              lastSeen: "—",
+              active: true,
+            }
+          : {
+              id: "n-100",
+              status: "sent",
+              recipient: "test@example.test",
+              subject: "Test 101",
+              sentBy: null,
+              created: "24.11., 09:44",
+              error: null,
+            };
+      try {
+        await tab.route("**/api/notifications/admin/rows**", (route) => {
+          calls.push(new URL(route.request().url()));
+          return route.fulfill({ json: { view: screen, items: [row], page: 2, total: 101 } });
+        });
+        const table = tab.locator(view.touch ? ".k2-table-phone:visible" : ".k2-table-scroll:visible").first();
+        await table.evaluate((element) => {
+          element.scrollIntoView({ block: "end" });
+          element.scrollTop = element.scrollHeight;
+        });
+        await table.getByText("Test 101", { exact: true }).first().waitFor({ timeout: 5000 });
+        expect(calls.map((url) => [url.searchParams.get("tab"), url.searchParams.get("page"), url.searchParams.get("q")])).toEqual([
+          [screen, "2", "Test"],
+        ]);
+        if (screen === "legacy") {
+          const href = await table.locator('a[href*="notification=n-100"]').first().getAttribute("href");
+          const params = new URL(href!, origin).searchParams;
+          expect([params.get("tab"), params.get("page"), params.get("q")]).toEqual(["legacy", "2", "Test"]);
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
+}
+
 describe("gateway routes, notifications and capabilities on v2", () => {
   test("an earlier notification keeps a rejected draft and blocks repeated saves while a write is pending", async () => {
     const { context, tab, errors } = await open(desktop, "legacy", "/admin/observability/deliveries?tab=legacy&notification=n-2");

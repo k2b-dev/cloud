@@ -7,7 +7,7 @@ const pageTopics: Record<string, string> = {
   "actions/tabs": "frame",
   "actions/drag-and-drop": "lists-and-tables",
   "actions/sortable-list": "lists-and-tables",
-  "layout/settings-modal": "dialogs-and-overlays",
+  "layout/settings": "forms-and-input",
   "layout/panel-dialog": "dialogs-and-overlays",
   "layout/bottom-sheet": "dialogs-and-overlays",
   "layout/anchored-popover": "dialogs-and-overlays",
@@ -20,11 +20,9 @@ const pageTopics: Record<string, string> = {
   "content/tables": "lists-and-tables",
   "content/pagination": "lists-and-tables",
   "content/load-more": "lists-and-tables",
-  "content/activity-list": "lists-and-tables",
   "content/message-rows": "lists-and-tables",
   "content/virtual-feed": "lists-and-tables",
   "content/steps": "record-and-detail",
-  "content/progress-path": "record-and-detail",
   "cloud/assistant-chat": "content",
 };
 

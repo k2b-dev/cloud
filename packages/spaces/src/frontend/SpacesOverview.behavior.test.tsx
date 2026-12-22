@@ -108,8 +108,9 @@ test.skipIf(isServer)("view invalidation refreshes overview work, counts and act
     expect(requests.map(({ url }) => url.pathname).sort()).toEqual(["/api/spaces/overview/activity", "/api/spaces/overview/work"]);
     expect(covered).toBe(false);
     expect(work()?.textContent).toContain("mine task");
-    // The sentence names who, then the item with its mark in place of the quotes.
-    expect(activity()?.textContent).toContain("System created mine task");
+    const first = activity()?.querySelector('[data-timeline] [data-k2-part="Digest.Entry"]');
+    expect(first?.querySelector("a")?.textContent).toContain("Created mine task");
+    expect(first?.querySelector("strong")?.textContent).toBe("mine task");
     expect(work()?.querySelector('[data-k2-part^="Loading"]')).toBeNull();
     expect(dom.root.textContent).not.toContain("No activity yet");
 
@@ -136,7 +137,7 @@ test.skipIf(isServer)("view invalidation refreshes overview work, counts and act
       );
     await refresh;
     expect(covered).toBe(true);
-    expect(activity()?.textContent).toContain("created Created task");
+    expect(activity()?.textContent).toContain("Created Created task");
   } finally {
     dispose();
     globalThis.fetch = originalFetch;
@@ -285,6 +286,7 @@ test.skipIf(isServer)("a failed older page keeps its rows and pager and offers o
     expect(pages).toEqual([]);
     const pager = button("Show more")!;
     pager.click();
+    expect(activity()?.querySelectorAll('[data-k2-part="Loading"] [data-timeline]')).toHaveLength(1);
     await Bun.sleep(30);
     expect(pages).toEqual(["next"]);
     // the next page is as long as the first one the frame shows (seven)

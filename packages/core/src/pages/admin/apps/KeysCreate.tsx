@@ -1,3 +1,4 @@
+import { replaceUrl } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import { Button } from "@k2b/ui/v2";
 import { createSignal, onMount, Show } from "solid-js";
@@ -38,7 +39,7 @@ export default function KeysCreate(props: {
     const url = new URL(window.location.href);
     if (url.searchParams.get("create") !== "1") return;
     url.searchParams.delete("create");
-    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    replaceUrl(`${url.pathname}${url.search}${url.hash}`);
     create();
   });
   return (

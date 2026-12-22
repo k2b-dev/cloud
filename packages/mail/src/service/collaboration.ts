@@ -61,7 +61,7 @@ export type ConversationCollaboration = {
 
 export type ConversationComment = {
   /** Only present on immutable summary entries in the combined internal timeline. */
-  summary?: { source: "person" | "workflow" | "manual_ai" | "automation" | null; ai: boolean; generatedAt: string | null };
+  summary?: { source: "person" | "automation" | null; generatedAt: string | null };
   id: string;
   conversationId: string;
   body: string | null;
@@ -1183,7 +1183,7 @@ const mapComment = (row: CommentRow, actor?: { kind: CommentActorKind; id: strin
   const summary = row.summary_metadata;
   const canMutate = !summary && canMutateComment(row, actor);
   return {
-    ...(summary ? { summary: { source: summary.source ?? null, ai: summary.ai ?? false, generatedAt: summary.generatedAt ?? null } } : {}),
+    ...(summary ? { summary: { source: summary.source ?? null, generatedAt: summary.generatedAt ?? null } } : {}),
     id: row.id,
     conversationId: row.conversation_id,
     body: row.deleted_at ? null : row.body_markdown,

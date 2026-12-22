@@ -37,4 +37,4 @@ Rules that hold here:
 
 Tests: `engine.test.ts` runs the suites (`*.suite.ts`) against SQLite in process; `engine.integration.test.ts` runs them against rsql when `CLOUD_TEST_RSQL_URL` is set. The suites need rsql 1.2.1 (triggers, FTS5, ALTER on STRICT tables, hardened import).
 
-Files: the engine owns grids_files metadata and grids_file_chunks BLOBs. Services stage bounded blocks and publish headers through GridsBase.stageFileChunk/publishFile after checking Write; these methods use the actor context and schema/restore fences. Finalisation locks referenced content in its record transaction. Backup copies retain bytes and locks; import hashes published chunks incrementally and rebuilds missing locks. See the Grids v2 base files reference.
+Files live in private S3 objects scoped to the base. The engine records immutable UUIDs in `grids_file_objects`. Services call `stageFile` and `publishFile` after checking Write. Finalisation locks referenced content in its record transaction. Backups share objects. Portable SQLite exports embed verified blocks, and import installs fresh objects. See the Grids v2 base files reference.

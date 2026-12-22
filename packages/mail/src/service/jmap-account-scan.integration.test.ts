@@ -42,14 +42,14 @@ const STATEMENT_BUDGET: Record<
   start5: 42,
   new1: 32,
   new7: 140,
-  known7: 11,
+  known7: 10,
   flags7: 13,
-  restart: 8,
+  restart: 7,
   verify1: 14,
   verify7: 14,
-  verifyNone: 8,
+  verifyNone: 7,
   // The whole scan call that yields to a pending delta: read, fence and removing its own run.
-  deltaRequired: 7,
+  deltaRequired: 6,
 };
 let sequence = 0;
 const uuid = () => `00000000-004c-4000-8000-${String(++sequence).padStart(12, "0")}`;

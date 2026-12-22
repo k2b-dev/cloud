@@ -1,0 +1,424 @@
+---
+title: Work with files
+navTitle: User guide
+section: Work
+order: 151
+description: Upload your first file, organize folders, share documents, and recover from common Files problems.
+tags: [files, storage, guide]
+updated: 2026-12-21
+---
+
+# Work with files
+
+You need readable storage to browse and download, and a writable folder to
+create or upload files. Your administrator sets up storage and access; the
+steps below do not need administration rights.
+
+## Upload and download your first file
+
+Use a small file without sensitive content, such as `meeting-notes.txt`.
+
+1. Open **Files**. The start page is **Recent**.
+2. Choose **Personal**, or a shared storage location you may write to.
+3. Choose **Add → New folder**, enter `First upload`, and choose **Create folder**.
+4. Open **First upload**, choose **Add → Upload**, and select your file. You can
+   also drop it from your computer into the folder.
+5. Wait for the upload to finish. The file appears in the folder. Use its info
+   button to open details, then choose **Download** and check the contents.
+
+To undo the example, select the file and move it to the trash through
+**Actions**. You can [restore it](#restore-a-deleted-file) before an
+administrator empties the trash.
+
+If no storage is available, or its status says it is missing or inaccessible,
+ask your administrator to check the assignment. An empty folder and unavailable
+storage are different states. If **Add** is disabled, leave search and open a
+writable folder, or ask for write access. For a stalled transfer, keep the same
+file and use **Try again**; see [upload recovery](#recover-an-interrupted-upload).
+
+## Browse, select, and preview
+
+The sidebar expands the current path after each navigation. The tree shows
+storage locations and folders. Click a folder to open it. Its icon spins while
+it loads. In both the list and the grid, the arrow and folder name before the
+title lead up one level. At a storage root with other locations available,
+they lead to **All storage**. Search results hide this button. Backspace in
+the listing and Alt+↑ also go up, including in search results.
+
+A file opens its details. Each list row has an info button. Drag the divider
+or use the arrow keys on it to adjust the width of the docked details panel.
+The grid gives every preview the same space. Photos appear square, document
+pages keep their proportions and Markdown files use the Markdown symbol.
+The storage root ends with a link to **Trash**.
+**List**, **Grid** and the tile size are remembered
+per storage location in a cookie. A saved Tree preference opens the list. Use the sidebar
+to expand folders and explore their contents without leaving the current folder.
+
+Open a file to see its preview and history. Editable documents open in their editor. Open the details panel to read a PDF.
+
+A readable `README.md` describes the current folder above List and Grid.
+**Show all** opens its full preview. The file remains in the listing. Detection ignores case, prefers `README.md` then
+`readme.md`, and stops at 10,000 immediate entries; an incomplete scan shows
+no folder description.
+
+**Load more** appends the next page and focuses its first entry. A failed load
+keeps the existing entries and offers **Try again**. Storage, folder, loaded
+pages, selection, and search filters stay in the URL, so reload and browser
+Back return to the same location. An expired cursor starts again at the first
+page with a notice.
+
+### Sort and find files
+
+**Sort and filter** offers name, modification date, size, order, and entry
+type. The default is name ascending with folders first. Turn off **Group
+folders** to sort folders and files together. Sorting and filtering apply
+before pagination.
+
+Search looks for file and folder names below the current folder, including
+names of folders along the path. It tolerates typos and abbreviations and
+shows the best matches first. It does not search file contents. Use up to
+eight words, or filter by **Type**, **Size**, or **Modified** without words.
+**Exact names only** narrows matching to entry names.
+
+A result count is exact only when storage can establish it. Best-match search
+can keep only its best hits, so narrow the query when you need the remainder.
+If **This search takes too long** appears, open a smaller folder or add a
+filter; indexed storage also offers **Search exact names**. Other failures
+keep your query and filters with a retry. The sidebar's **Search** opens
+Cloud search restricted to files.
+
+### Organize a selection
+
+Choose **Select** to show checkboxes in any view, then use **Actions** to
+download, move, copy, share, or trash the selection. One file downloads
+directly; folders and multiple entries download as a ZIP.
+
+Moves stay inside one storage location. Copies can cross Cloud and FreeIPA
+locations when you may read the source and create in the destination. Drag
+entries onto a folder or **Parent folder** to move them; pausing over a folder
+opens or expands it. A folder selected with its child is processed once.
+
+A batch reports each item's result. Successful changes remain if another item
+fails; retry only failed items. A batch is not an all-or-nothing transaction.
+The star in file details adds or removes a favorite. Recent checks current
+access and existence before showing favorites and recent files.
+
+Recent groups your latest actions by day in your time zone. **New from others**
+shows changes in your storage since the start of yesterday. **Show all** opens
+the full favorites list when the first row does not include them all.
+
+## Shared tags
+
+Open the details of a file or folder and choose **Add tag**. Type a name and
+press Enter, or choose a suggestion. The suggestions come from entries you can
+read, starting with the current storage. If there are more suggestions than the
+field can show, **Browse tags** opens the full list. Suggestions and search
+results load as you scroll. Each change saves immediately.
+Use **Edit tags** to remove a tag. Choose a tag or **Search by tag** next
+to the search field to find matching entries across your storage.
+
+A tag belongs to one file or folder. Everyone who can read the entry can see its
+tags. Anyone who can write it can add or remove a tag. A public download link
+never supplies tag metadata. Tags follow a rename or move inside the same
+storage. A copy or a new file under the old name starts without tags. Trash
+entries disappear from suggestions and results. The storage root and entries
+without stable object IDs have no tags.
+
+Each entry holds up to 100 free-text tags of up to 200 characters each.
+Surrounding and repeated spaces and case differences do not create extra tags.
+There is no setup step and no separate catalog to administer.
+
+## Create folders
+
+**Add → New folder** accepts a single name, a nested path such as
+`Projects/Launch`, or siblings such as `Projects/Drafts, Approved`. When you
+type a comma, choose whether it separates folders or belongs in the name.
+Check the preview, then create the folders.
+
+Existing folders are reused. One submission includes at most 100 folders,
+including intermediate folders. Each name is limited to 255 UTF-8 bytes and
+the full path to 4,096 characters. The preview marks invalid names and access
+conflicts before creation. If creation stops after a failure, earlier folders
+remain; correct the marked names or permissions before trying again.
+
+## Recover an interrupted upload
+
+Uploads show transferred bytes and progress. **Finishing…** means the bytes
+have arrived but publication is still being confirmed. An approximate time
+remaining appears once enough data has transferred; it is hidden while waiting
+or finishing. Name conflicts ask once per batch whether to replace existing
+files or upload only new ones.
+
+Temporary connection failures retain the upload session. The current file
+waits while offline; pending files stay pending. Returning online triggers a
+connection check. Busy or stalled requests retry five times, with waits of
+2, 5, 15, 30, and 60 seconds. A server-requested rate-limit wait has a separate
+budget of ten waits per file, each at most five minutes. After retries run out,
+the file shows its reason and the batch continues. **Try again** starts a new
+retry budget and resumes acknowledged segments of the same unchanged file.
+
+**Cancel** ends a wait immediately. Before publication, cancellation can abort
+the upload. Once commit has been sent, a lost response may already mean the
+file was published; Files keeps its upload identity to check the result.
+Leaving the workspace ends waits; moving between folders inside it does not
+stop queued uploads. A Filegate upload session lasts 24 hours, and terminal
+receipts are retained for seven days.
+
+| Symptom | Safe next step |
+| --- | --- |
+| No connection or no response | Restore the connection, then retry the unchanged file |
+| Busy file server or too many uploads | Let the displayed wait finish, or retry later |
+| Name or write conflict | Check the destination and choose whether replacement is intended |
+| Not enough space | Ask the administrator to free space, then retry |
+| Result unconfirmed or upload changed | Retry the same upload to check its receipt; inspect the destination before starting a separate copy |
+
+An unconfirmed result keeps its original upload key. Starting again under a
+different name can publish another copy. If storage or access settings changed
+since the upload began, retrying cannot repair the mismatch: ask the operator
+to restore the original settings or verify the destination before saving a
+separate copy.
+
+## Markdown workspace and file templates
+
+Choose **Add → Markdown document** to create a note without Collabora. UTF-8
+`.md` and `.markdown` files up to 2 MiB open in the Markdown workspace.
+Choose **Save** or press Ctrl/Cmd+S, then **Close** to return. Leaving with
+unsaved changes asks for confirmation. A failed save keeps the draft: reload
+the current file or save a copy under another name.
+
+On managed storage, saving checks the revision you opened and rejects newer
+content instead of silently overwriting it. Other storage checks observed
+metadata; this cannot prevent simultaneous writes outside Cloud. Avoid editing
+the same file through another filesystem client at the same time.
+
+**Add → Template** lists templates you may use. Choose one and a new filename
+in a writable folder. Existing files are never overwritten. Editable formats
+open after creation. If the response is lost, inspect the destination before
+retrying with the same name.
+
+Template access is separate from storage access. You need permission to read
+the template and write to the destination. A template's permissions do not
+become permissions on the new file. Changing or deleting a template leaves
+files already created from it unchanged.
+
+## Edit office documents
+
+When your administrator enables Collabora Online, open an `odt`, `ods`, `odp`,
+`docx`, `xlsx`, or `pptx` file for collaborative editing. **Add** also offers
+new text documents, spreadsheets, and presentations. New files use OpenDocument
+unless the administrator selects Microsoft Office formats. Read-only FreeIPA
+files open in view mode.
+
+Each save replaces the file; the storage root's versioning policy determines
+which saves become retained versions. Managed roots reject a changed revision
+at publication. Unmanaged roots check timestamp and size with no atomic
+protection against external writers. Resolve an editor conflict before saving
+over another person's work.
+
+The editor opens in the Cloud language and theme. Close and reopen it after
+a theme change; Files never reloads an active editor just to change its theme.
+If editing is unavailable, you can still download the document.
+
+## Download files
+
+Open file details and choose **Download**. Use **Actions** for a folder or a
+selection to download a ZIP. Files checks current access and issues a
+short-lived transfer lease. Ordinary transfers go directly through Filegate;
+you need to reach its public address as well as Cloud.
+
+Removing access or disabling storage prevents new leases. Ordinary leases
+already issued can remain usable until expiry. Machine-storage transfers
+[check access on each request](/en/docs/identity/files-machine-storage#transfers-and-revocation).
+If a ZIP contains an entry you cannot read, the archive fails rather than
+silently dropping it. Retry a failed download to request a fresh lease.
+
+## Play videos
+
+Open an `.mp4`, `.m4v`, `.mov`, `.webm`, or `.ogv` file in the preview and use
+the browser's playback controls. Seeking streams the requested range rather
+than downloading the whole video first. After a lease expires, Files requests
+a new one with current permissions and continues from the same point.
+
+Files does not convert video formats. Codec support depends on your browser.
+If playback is unsupported, use **Download** in the preview. If access or the
+connection fails, the preview shows the reason and **Retry**.
+
+## Restore a deleted file
+
+Open **Trash** for the storage location, or use **Storage** in the trash header
+to choose another location. Entries show their original location, who deleted
+them, and when. Choose **Restore** to put an entry back. An existing destination
+is never overwritten; choose another path or resolve the conflict.
+
+An unconfirmed deletion cannot be restored yet. Refresh before retrying if
+Files reports that the recorded item changed. Entries remain until an
+administrator empties the trash. Only administrators can permanently delete
+files or retained versions. The reserved top-level `trash` folder is excluded
+from ordinary browsing and downloads.
+
+## Public shares
+
+Use the selection's **Actions** to create a download link. A download share
+contains entries from one storage location and shows their current contents,
+including later additions to shared folders. Visitors can browse shared
+folders, download files, or request a ZIP.
+
+An upload inbox receives files in one folder without granting download access.
+Public uploads never replace existing files. Uploaded names are hidden by
+default; you can choose to show names of successful uploads through that inbox.
+This never reveals pre-existing folder contents.
+
+Before sharing, check the selected content and expiry. Choose 1, 7, 30, or
+90 days, or **No expiry**; the default is 30 days. An internal note stays
+private, while the public note appears to visitors. You may set a password of
+8–256 characters. Send it separately from the link. Visitors unlock the link
+for twelve hours in that browser, subject to expiry, revocation, and your
+current permissions.
+
+**Copy the public URL when you create the share.** It appears only once;
+Files cannot recover it from the stored token hash. If you lose it, create a
+new link and revoke the old one.
+
+### Manage your links and inboxes
+
+Open **Shares** for **Active** and **Ended** links. Links expiring within three
+days appear above the list. Open a link to inspect its content, visitor note,
+expiry, and access statistics for the last 30 days, or choose **Revoke**.
+You can revoke your own links after losing file access. Administrators can
+manage all links separately.
+
+Every new public action checks your current account, membership, storage,
+and permissions. Revocation prevents new actions; ordinary transfer leases
+already issued retain their short remaining lifetime. Machine-owned links
+have the stricter [transfer checks](/en/docs/identity/files-machine-storage#transfers-and-revocation).
+
+Inbox defaults are **100 MiB per file** and **1 GiB total**. Total usage is
+cumulative: deleting received files does not replenish it. Active uploads
+reserve their declared sizes. Confirmed aborts and expiry release reservations;
+uncertain results retain them until reconciled. If an unresolved reservation
+exhausts the budget, ask the administrator to investigate. You can revoke the
+link and create a fresh inbox with a new budget.
+
+Failed public reads and downloads offer a retry. A failed received-name refresh
+keeps the names already loaded. People behind one shared network address share
+the public request budget; an uploader may wait after a rate-limit response
+and then continue automatically.
+
+## History
+
+History is available for local Cloud storage. FreeIPA and other POSIX areas
+show a notice because current Unix permissions cannot authorize historical
+activity. File versions remain available according to the root's settings.
+
+You see history only in local areas you can currently access. Losing access
+also hides your earlier actions. A move or copy reveals only the locations
+you may read. Recorded history grants no access to the current file.
+
+Files records creation, uploads, edits, moves, copies, deletions, restores,
+versions, shares, and administration. Selected items have separate entries
+with a shared batch ID; a folder move records the whole tree once.
+
+| State | What it tells you |
+| --- | --- |
+| `pending` | The intent is recorded; the result is not confirmed |
+| `done` | Files has evidence of completion |
+| `failed` | A definite refusal made no change |
+| `unclear` | A missing response leaves the outcome unproven |
+| `not_done` | An upload was confirmed aborted or expired without publication |
+
+A plausible destination is not proof of completion. An uncertain restore or
+transfer does not authorize another move or overwrite. Pending work remains
+recorded until resolved, beyond normal retention if necessary. History is kept
+for 365 days by default; administrators can set 30–3,650 days.
+
+### Find changes in Activity
+
+Open **Activity** to see readable history across storage, newest first by day.
+From a storage location, Activity starts filtered to it. Filter by location,
+person, action, period, or words in names and old paths. Filters stay in the
+URL. **Today** starts at midnight in your time zone. **Try again** keeps your
+filters after a failed read; an empty page may still offer older entries.
+
+An empty file search offers **Search in history**. History can show an item's
+current location and **Go there**. Stable identity confirms a move; path-only
+evidence is marked probable. **Go there** checks the current location and
+access again. An old folder address may show **This folder has moved** but
+stays open until you choose to follow it.
+
+Available recovery actions include **Restore**, **Move back**, **Show in
+trash**, **Open old place**, and **Check now** for unclear entries. Each action
+rechecks rights and identity; a denial or conflict stays visible. **Message …**
+opens Chat with the recorded person selected. It sends nothing until you
+choose to start or continue a chat.
+
+File details show the four newest entries, older entries on request, and
+**All in Activity**. Folder history includes descendants. Batch counts cover
+retained visible events, not descendants of a selected folder; **at least**
+means the 500-event reading bound prevented an exact count.
+
+### Read an execution record
+
+Choose **View run** on a history entry to open **Execution in Files**. It shows
+that Files effect, its result, who acted and on whose behalf, the channel,
+time, readable paths, and available request and invocation references.
+
+It does not establish the result of the entire originating automation or expose
+its conversation. Each load checks current history access. Missing or
+inaccessible records reveal no details; failed loads offer **Try again**.
+Opening a record starts no changes or rechecks. Reload opens the same record,
+and Back returns to the preceding view with its filters.
+
+### Restore an earlier version
+
+Where storage retains versions, file details show the current file and saved
+versions. You can comment on a version, download it, restore it in place, or
+restore it as a new file. Restoring as a new file preserves the original and
+its history. Use it when an in-place restore has no current revision to guard
+against newer content.
+
+A failed version refresh keeps the last list and offers **Try again**; actions
+stay disabled until refresh succeeds. A comment's author is the person who
+wrote the comment, not necessarily the author of the file contents.
+
+## Understand changes without a Cloud entry
+
+For local Cloud storage, history may record that an item differs from its last
+confirmed Cloud change. It says what Files observed and when, not who caused
+the change or when it actually happened.
+
+Stable file IDs can identify an external move. Without them, the old path can
+only appear missing. Files cannot compare entries without retained history,
+and same-size changes may go unnoticed without revisions. An unfinished Cloud
+operation is resolved before a separate observation is recorded.
+
+Administrators can [export local Cloud history](/en/docs/operations/files-history#export-history-for-administration)
+as CSV or JSON Lines. Each export covers at most one calendar year and
+100,000 entries and is recorded in the security audit. POSIX-only events are
+excluded; cross-area operations include only the local side.
+
+## Discuss a folder or file
+
+Folders and storage roots have discussions in Chat. Each file has a thread in
+its current parent folder's discussion; moving it changes that container.
+Reading requires access to the file and folder. Posting also requires write
+access to the folder.
+
+Files supplies the browsed folder, or the single file open in its details panel
+or an editor, as panel context. Recent, Activity, shares, and trash supply no
+resource scope. Context itself grants no access.
+
+## Fix common problems
+
+| Problem | Check and recovery |
+| --- | --- |
+| Storage is missing, unassigned, or unavailable | Ask the administrator to check its displayed status; do not treat it as an empty folder |
+| A file is missing or unreadable | Check the path and current access; unreadable FreeIPA entries can appear as not found |
+| A search fails on FreeIPA | Open a smaller readable folder; an unreadable subtree can refuse the whole search |
+| An upload is unconfirmed | Keep the same upload and retry its receipt check before creating another copy |
+| Office editing is absent | Ask whether Collabora is configured; use Download in the meantime |
+| A shared link no longer opens | Check expiry, revocation, password, and the creator's current access |
+| A restored filename already exists | Choose another destination; Files never overwrites it during restoration |
+
+For terminal work, integrations, and storage administration, use
+[Files automation](/en/apps/filesv2/automation). Exact request schemas are in
+the [HTTP reference](/en/apps/filesv2/api).

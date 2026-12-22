@@ -8,6 +8,7 @@ import {
   axeViolations,
   buildV2Browser,
   expectClean,
+  expectResizableColumn,
   openV2,
   origin,
   phone,
@@ -59,6 +60,16 @@ const seiten = async (tab: Page) =>
 
 describe("Grids v2 › Automationen", () => {
   // One page per test: both widths in one test took 4.7 s of its 5 s in WebKit on the test VM and timed out in CI.
+  test("the context column has a full-height draggable separator", async () => {
+    const { context, tab, errors } = await openV2(wide, PAGE);
+    try {
+      await expectResizableColumn(tab, ".cp-ctx");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   for (const view of [wide, phone])
     test(`long event fallback labels stay inside the overview column at ${view.name} px`, async () => {
       const { context, tab } = await openV2(view, PAGE);

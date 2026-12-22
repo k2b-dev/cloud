@@ -82,6 +82,8 @@ export type MailListItem = {
   subject: string;
   participantSummary: string;
   participantLabels: string[];
+  /** The visible address of the first label, omitted for Bcc and summary-only rows. */
+  participantAddress?: string;
   latestMessageAt: string;
   preview: string | null;
   attachmentMatch: search.MessageSearchHit["attachmentMatch"];
@@ -188,7 +190,7 @@ const optionalUuidSearchParam = (url: URL, name: string): string | null => {
   return parsed.success ? parsed.data : null;
 };
 
-export type MailWorkspaceMessage = Omit<MessageDetail, "forwardText"> & { forwardText?: string };
+export type MailWorkspaceMessage = Omit<messages.ConversationMessageDetail, "forwardText"> & { forwardText?: string };
 
 const workspaceMessage = (message: MessageDetail): MailWorkspaceMessage => {
   if (!message.plainText?.trim()) return message;
@@ -358,6 +360,7 @@ const conversationToListItem = (conversation: ConversationSummary): MailListItem
   subject: conversation.subject,
   participantSummary: conversation.participantSummary,
   participantLabels: conversation.participantLabels,
+  ...(conversation.participantAddress ? { participantAddress: conversation.participantAddress } : {}),
   latestMessageAt: conversation.latestMessageAt,
   preview: conversation.preview,
   attachmentMatch: null,
@@ -412,6 +415,7 @@ export const searchHitToListItem = (item: search.MessageSearchHit, listMode: Mai
     subject: item.subject,
     participantSummary: item.participantSummary,
     participantLabels: item.participantLabels,
+    ...(item.participantAddress ? { participantAddress: item.participantAddress } : {}),
     latestMessageAt: item.latestMessageAt,
     preview: item.snippet,
     attachmentMatch: item.attachmentMatch,
@@ -1001,7 +1005,7 @@ export const workspaceRouteCounts = (requestUrl: URL, search: Pick<ResolvedMailS
 
 const buildMailboxListView = async (
   params: MailboxListParams,
-  folderResult: Awaited<ReturnType<typeof messages.listFolders>>,
+  folderResult: Awaited<ReturnType<typeof messages.listWorkspaceFolders>>,
   savedViewResult: Awaited<ReturnType<typeof savedViews.listSavedConversationViews>>,
 ): Promise<Omit<MailboxListView, "mailbox" | "permission" | "access" | "savedViews">> => {
   const t = workspaceMessages.resolve([params.locale ?? "en"]).t;
@@ -1137,7 +1141,7 @@ export const loadMailboxListView = async (listParams: MailboxListParams): Promis
   if (!permission.ok) return fail(permission.error);
   const [mailboxResult, folderResult, savedViewResult] = await Promise.all([
     mailboxes.getMailbox(params.context, params.mailboxId),
-    messages.listFolders(params.context, params.mailboxId),
+    messages.listWorkspaceFolders(params.context, params.mailboxId),
     savedViews.listSavedConversationViews({ context: params.context, mailboxId: params.mailboxId }),
   ]);
   if (!mailboxResult.ok) return fail(mailboxResult.error);

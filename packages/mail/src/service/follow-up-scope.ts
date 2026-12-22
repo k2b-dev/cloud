@@ -4,20 +4,25 @@ export { FOLLOW_UP_VIEWS } from "../folder-display-rules";
 
 type SqlFragment = Bun.SQL.Query<unknown>;
 
-/** Whether a folder has one of these roles, by its configured role or else the provider's, as the folder list shows it. */
-const hasFolderRole = (folderId: SqlFragment, roles: readonly string[]): SqlFragment => sql`EXISTS (
-  SELECT 1
+/** Resolve the configured role first, just as the folder list does. */
+const foldersWithRoles = (where: SqlFragment, roles: readonly string[]): SqlFragment => sql`
+  SELECT scope_folder.id
   FROM mail.folders scope_folder
   JOIN mail.remote_resources scope_resource ON scope_resource.id = scope_folder.remote_resource_id
   LEFT JOIN mail.folder_role_overrides scope_role
     ON scope_role.mailbox_id = scope_resource.mailbox_id
    AND scope_role.folder_id = scope_folder.id
-  WHERE scope_folder.id = ${folderId}
+  WHERE ${where}
     AND COALESCE(scope_role.role, scope_folder.role) IN (SELECT value FROM jsonb_array_elements_text(${roles}::jsonb))
-)`;
+`;
+
+const hasFolderRole = (folderId: SqlFragment, roles: readonly string[]): SqlFragment =>
+  sql`EXISTS (${foldersWithRoles(sql`scope_folder.id = ${folderId}`, roles)})`;
+
+const TRASH_OR_JUNK = ["trash", "junk"];
 
 /** Whether a folder is the mailbox's Trash or Junk. */
-export const isTrashOrJunkFolder = (folderId: SqlFragment): SqlFragment => hasFolderRole(folderId, ["trash", "junk"]);
+export const isTrashOrJunkFolder = (folderId: SqlFragment): SqlFragment => hasFolderRole(folderId, TRASH_OR_JUNK);
 
 /** Whether a folder holds mail not yet sent (Drafts) or not wanted (Junk). */
 export const isDraftsOrJunkFolder = (folderId: SqlFragment): SqlFragment => hasFolderRole(folderId, ["drafts", "junk"]);
@@ -36,10 +41,16 @@ export const isAllMailFolder = (folderId: SqlFragment): SqlFragment => hasFolder
  * puts its conversation in the follow-up views: the copy is filed outside Trash and Junk, or the
  * message has no copy yet and `hasOpenSubmission` says it is on its way out.
  */
-export const isFollowUpMessage = (placement: SqlFragment, hasOpenSubmission: SqlFragment): SqlFragment => sql`(
-  (${placement}.message_id IS NOT NULL AND NOT ${isTrashOrJunkFolder(sql`${placement}.folder_id`)})
-  OR (${placement}.message_id IS NULL AND ${hasOpenSubmission})
-)`;
+export const isFollowUpMessage = (placement: SqlFragment, hasOpenSubmission: SqlFragment, mailboxId?: string): SqlFragment => {
+  // A mailbox-wide count can hash its excluded folders once. Other readers can span several mailboxes.
+  const allowed = mailboxId
+    ? sql`${placement}.folder_id NOT IN (${foldersWithRoles(sql`scope_resource.mailbox_id = ${mailboxId}::uuid`, TRASH_OR_JUNK)})`
+    : sql`NOT ${isTrashOrJunkFolder(sql`${placement}.folder_id`)}`;
+  return sql`(
+    (${placement}.message_id IS NOT NULL AND ${allowed})
+    OR (${placement}.message_id IS NULL AND ${hasOpenSubmission})
+  )`;
+};
 
 /**
  * Whether a conversation belongs in the follow-up views and their counts: one of its messages is

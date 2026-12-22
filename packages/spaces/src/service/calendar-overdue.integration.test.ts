@@ -7,7 +7,17 @@ import { newShortId } from "../lib/short-id";
 import { countCalendarOverdue } from "./items";
 
 const suite = databaseSuite();
-afterEach(() => setSystemTime());
+const createdSpaces: string[] = [];
+let readerId: string | undefined;
+afterEach(async () => {
+  setSystemTime();
+  if (createdSpaces.length) await sql`DELETE FROM spaces.spaces WHERE id IN ${sql(createdSpaces.splice(0))}`;
+  if (readerId) {
+    await sql`DELETE FROM auth.access WHERE user_id = ${readerId}::uuid`;
+    await sql`DELETE FROM auth.users WHERE id = ${readerId}::uuid`;
+    readerId = undefined;
+  }
+});
 
 suite("Spaces calendar overdue count", () => {
   test("counts the open overdue tasks the reader may see, under the calendar's filter, in one statement", async () => {
@@ -16,9 +26,11 @@ suite("Spaces calendar overdue count", () => {
     const [reader] = await sql<{ id: string }[]>`
       INSERT INTO auth.users (uid, provider, profile, display_name)
       VALUES (${crypto.randomUUID()}, 'local', 'user', 'Overdue reader') RETURNING id`;
+    readerId = reader!.id;
     const space = async (name: string, granted: boolean) => {
       const [row] = await sql<{ id: string }[]>`
         INSERT INTO spaces.spaces (short_id, name, color) VALUES (${newShortId()}, ${name}, '#15803d') RETURNING id`;
+      createdSpaces.push(row!.id);
       const [column] = await sql<{ id: string }[]>`
         INSERT INTO spaces.columns (short_id, space_id, name, rank) VALUES (${newShortId()}, ${row!.id}::uuid, 'Open', 1024) RETURNING id`;
       if (granted) {

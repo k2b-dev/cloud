@@ -1,5 +1,6 @@
 import { liveConnection } from "@k2b/cloud/browser/live";
 import { reloadOnce } from "@k2b/cloud/browser/reload";
+import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { i18n } from "@k2b/stdlib";
 import { toast, useLocale } from "@k2b/ui";
 import { onCleanup, onMount } from "solid-js";
@@ -9,6 +10,7 @@ import { getSelectedContactFromUrl } from "./context";
 
 type Props = {
   scope: { kind: "all" } | { kind: "book"; bookId: string };
+  directory?: boolean;
   initialCursor: string | null;
 };
 
@@ -61,7 +63,7 @@ export default function ContactsLiveEvents(props: Props) {
       lifecycle.abort();
       subscription.close();
       if (reloadOnce(`contacts:live:${window.location.pathname}`)) return;
-      toast(t().liveUpdatesStopped, { duration: 0, action: { label: t().reload, onClick: () => window.location.reload() } });
+      toast(t().liveUpdatesStopped, { duration: 0, action: { label: t().reload, onClick: () => void refreshCurrentPath() } });
     };
 
     /** Book names, tags, and access shape the whole page: load it again once no editor is open. */
@@ -85,7 +87,7 @@ export default function ContactsLiveEvents(props: Props) {
       apply: async (events) => {
         for (const { data: event } of events) {
           if (reloading) return;
-          if (requiresContactsShellRefresh(event)) return reloadPage();
+          if (requiresContactsShellRefresh(event) && (!props.directory || event.type === "access.changed")) return reloadPage();
           await dispatchContactsLiveInvalidation(event, getCurrentSelection());
         }
       },

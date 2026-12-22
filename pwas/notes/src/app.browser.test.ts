@@ -225,7 +225,10 @@ describe("k2b notes · Produktions-SPA", () => {
     await page.getByRole("textbox", { name: "Willkommen", exact: true }).waitFor();
     await page.getByRole("button", { name: "Weitere Aktionen", exact: true }).click();
     await page.getByRole("menuitem", { name: "Notiz löschen", exact: true }).click();
-    await page.getByRole("dialog").getByRole("button", { name: "Löschen", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Löschen", exact: true }).click();
+    // The empty editor can appear behind the dialog before IndexedDB commits the deletion.
+    await dialog.waitFor({ state: "hidden" });
     await page.getByRole("textbox", { name: "Neue Notiz", exact: true }).waitFor();
     await page.reload();
     await page.getByRole("textbox", { name: "Neue Notiz", exact: true }).waitFor();

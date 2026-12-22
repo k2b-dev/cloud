@@ -1,7 +1,9 @@
-/* Global Button Styling */
-button,
-[role="button"] {
-  cursor: pointer;
+/* The default yields to an app's more specific affordance, e.g. a draggable button. */
+@layer base {
+  button,
+  [role="button"] {
+    cursor: pointer;
+  }
 }
 
 button[disabled],

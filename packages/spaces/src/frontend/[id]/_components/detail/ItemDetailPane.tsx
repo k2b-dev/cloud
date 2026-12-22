@@ -1,7 +1,7 @@
-import { accessMemberEntries } from "@k2b/cloud/access/ui";
 import { cloudAvatarImage } from "@k2b/cloud/account/ui";
 import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
+import { Link } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations, optimistic } from "@k2b/stdlib/solid";
 import { announce, useLocale } from "@k2b/ui";
@@ -10,14 +10,17 @@ import {
   Bar,
   Button,
   Canvas,
+  Check,
   Chip,
   confirm,
   DateInput,
   Dialog,
-  type Fact,
+  Disclosure,
   Facts,
   Failed,
   Field,
+  Icon,
+  Illustration,
   Inline,
   Input,
   Loading,
@@ -29,13 +32,18 @@ import {
   type Person,
   Popover,
   Prose,
-  Row,
   Text,
   useToast,
 } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
-import { isPlayableVideoType, type SpaceDetail, type SpaceItem, type WormholeTransferResult } from "@/contracts";
+import {
+  isPlayableVideoType,
+  MAX_ESTIMATED_DURATION_MINUTES,
+  type SpaceDetail,
+  type SpaceItem,
+  type WormholeTransferResult,
+} from "@/contracts";
 import { deadlineDayKey, formatDeadline, isDateOnlyDeadline } from "@/presentation/deadline";
 import { summarizeRecurrence } from "@/presentation/recurrence";
 import { spaceCommandMessages } from "../../../../commands";
@@ -59,12 +67,7 @@ import { setItemCompleted } from "../shared/completion";
 import { openEditItemDialog } from "../shared/editItem";
 import ItemReactions from "../shared/reactions/ItemReactions.port";
 import { createReactionToasts } from "../shared/reactions/reaction-toasts";
-import {
-  invalidateSpacesData,
-  requestSpacesRouteNavigation,
-  SPACES_DETAIL_POSITIONS_EVENT,
-  type SpacesDetailPosition,
-} from "../workspace/workspace-events";
+import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
 import type { SpaceItemDetail } from "../workspace/workspace-types";
 import { canTransferThroughWormhole, showWormholeTransferToast, transferThroughWormhole } from "../wormhole-transfer";
 import CommentsSection from "./CommentsSection.port";
@@ -83,8 +86,6 @@ type Shared = {
   dateConfig?: DateContext;
   canWrite: boolean;
   mailIntegrationAvailable: boolean;
-  /** Whether the edit form asks the assistant for a task estimate; decided on the server for this person. */
-  estimateSuggestions?: boolean;
   /**
    * The server's time of the page's snapshot. Due dates read against it on the server and in the first browser picture,
    * so both agree; the browser's clock takes over once the page is live.
@@ -97,8 +98,6 @@ type Props = Shared & {
   spaceName: string;
   /** List, Table and Kanban step with J and K; the Calendar does not. */
   steppable: boolean;
-  /** Where the item open on the server stands among the view's rows, for the head's first picture; none if unknown. */
-  initialPosition?: { itemId: string; position: number; count: number } | null;
 };
 
 /** "today", "tomorrow", "in 3 days" for a date-only deadline, counted in whole days from today in the app timezone. */
@@ -191,28 +190,24 @@ export default function ItemDetailPane(props: Props) {
           }
         >
           <Show when={props.route.error()} fallback={<Loading rows={6} lines={1} />}>
-            {(error) => <Failed text={`${t.couldNotLoadDetails}: ${error().message}`} onRetry={props.route.retry} />}
+            {(error) => (
+              <Failed
+                illustration={<Illustration name="error" />}
+                text={`${t.couldNotLoadDetails}: ${error().message}`}
+                onRetry={props.route.retry}
+              />
+            )}
           </Show>
         </Pane>
       }
     >
       {/* Not keyed: a refreshed snapshot of the same item keeps its editors, focus and drafts. */}
-      {(detail) => (
-        <ItemDetail
-          {...props}
-          detail={detail()}
-          close={closeButton}
-          // the head's arrows step as J and K do from inside the detail: the next item's name takes the focus
-          stepTo={(direction) => {
-            if (props.route.step(direction)) setTitleWanted(true);
-          }}
-        />
-      )}
+      {(detail) => <ItemDetail {...props} detail={detail()} close={closeButton} />}
     </Show>
   );
 }
 
-function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXElement; stepTo: (direction: 1 | -1) => void }) {
+function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXElement }) {
   const locale = useLocale();
   const t = useSpaceMessages();
   const toast = useToast();
@@ -518,7 +513,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         tags: props.space.tags,
         dateConfig: props.dateConfig,
         currentUserId: props.currentUserId,
-        estimateSuggestion: Boolean(props.estimateSuggestions) && !isEvent(),
       });
       if (saved) reconcileAfterWrite();
     } finally {
@@ -676,10 +670,36 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   });
 
   const cloudId = useCloudIdCopy();
-  /** An event shows its record (created, updated, ID), who has access and its history once asked for in "…" (the frame
+  /** An event shows its record (created, updated, ID) and its history once asked for in "…" (the frame
    * shows none of them); a task shows them always. */
   const [eventRecord, setEventRecord] = createSignal(false);
+  const claimedHere = () => {
+    const actor = item().claim?.actor;
+    return actor?.kind === "user" && actor.id === props.currentUserId;
+  };
+  const canClaim = () => !isEvent() && !isCompleted() && canEditItem();
   const itemMenu = (): MenuEntry[] => [
+    ...(canClaim() && !item().claim
+      ? [
+          {
+            label: t.imOnIt,
+            icon: "hand-stop",
+            disabled: claimMutation.loading() || completionBlocked(),
+            onClick: () => void claimMutation.mutate("claim"),
+          },
+        ]
+      : []),
+    ...(props.canWrite ? [{ label: t.comment, icon: "message", onClick: () => requestAnimationFrame(focusComment) }] : []),
+    ...(isEvent() && canEditItem()
+      ? [
+          {
+            label: isCompleted() ? t.reopen : t.markComplete,
+            icon: isCompleted() ? "arrow-back-up" : "circle-check",
+            disabled: busy() || completionBlocked(),
+            onClick: () => void toggleCompleted(),
+          },
+        ]
+      : []),
     ...(canEditItem()
       ? [
           { label: t.editItem, icon: "pencil", keys: menuKeys("e"), onClick: () => void handleEdit() },
@@ -709,7 +729,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           },
         ]
       : []),
-    ...(isEvent() && !eventRecord() ? [{ label: t.showDetailsAccessHistory, icon: "history", onClick: () => setEventRecord(true) }] : []),
+    ...(isEvent() && !eventRecord() ? [{ label: t.showDetailsHistory, icon: "history", onClick: () => setEventRecord(true) }] : []),
     ...(canEditItem() ? [{ label: t.deleteItem, icon: "trash", danger: true, onClick: () => void handleDelete() }] : []),
   ];
 
@@ -781,22 +801,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     );
   /** A stored colour goes into a style only as a hex colour (#4367). */
   const hex = (value: string | null | undefined) => (value && /^#[0-9a-f]{3,8}$/i.test(value) ? value : undefined);
-  /** Urgent and high stand out in their tone; medium and low are quiet words with the flag. */
-  const priorityChip = (priority: string | null) => {
-    const label = priorityLabel(priority);
-    if (!label) return t.noPriority;
-    return priority === "urgent" ? (
-      <Chip status="bad" icon="flag">
-        {label}
-      </Chip>
-    ) : priority === "high" ? (
-      <Chip status="warn" icon="flag">
-        {label}
-      </Chip>
-    ) : (
-      <Chip icon="flag">{label}</Chip>
-    );
-  };
+  const priorityChip = (priority: string | null) => (
+    <Text tone={priority === "urgent" ? "bad" : priority === "high" ? "warn" : undefined}>{priorityLabel(priority) ?? t.noPriority}</Text>
+  );
   const itemTags = () =>
     tagsEdit
       .value()
@@ -866,18 +873,22 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   /** The "Change due date" command's dialog, as main asked for the due date from the command palette. */
   const [dueDialog, setDueDialog] = createSignal(false);
   const [estimateText, setEstimateText] = createSignal("");
+  const [editingEstimate, setEditingEstimate] = createSignal(false);
+  const minutes = () => (estimateText() === "" ? null : Number(estimateText()));
+  const estimateValid = () => {
+    const value = minutes();
+    return value === null || (Number.isInteger(value) && value >= 1 && value <= MAX_ESTIMATED_DURATION_MINUTES);
+  };
+  const estimateLabel = () => (estimateEdit.value() ? formatEstimate(estimateEdit.value()!) : "—");
 
   /** A property's value, and for editors the control that changes it in place. */
   const editable = (text: JSXElement, control: () => JSXElement) => (canEditItem() ? control() : text);
   const names = () => itemPeople(item());
   const people = () => names().join(", ");
-  // A button keeps its whole label on one line: the first person and "+n" for the rest, all of them in the picker.
-  // The frame names them by their first names ("Robin, Sam"); from three on the first and "+n" (all of them in the picker).
-  const firstName = (name: string) => name.split(/\s+/)[0] ?? name;
-  const peopleLabel = () => (names().length > 2 ? `${firstName(names()[0]!)} +${names().length - 1}` : names().map(firstName).join(", "));
+  const peopleLabel = () => (names().length > 1 ? `${names()[0]} +${names().length - 1}` : names()[0]);
   // k2b-ui gap: no answer (RSVP) on an avatar; Spaces keeps no answers of participants yet either.
   const stack = () =>
-    names().length > 0 ? <Avatar.Stack people={names().map((name): Person => ({ name }))} max={4} label={people()} /> : undefined;
+    names().length > 0 ? <Avatar.Stack people={names().map((name): Person => ({ name }))} max={2} label={people()} /> : undefined;
   /** When an event takes place, as the frame writes it ("Tue 1 Dec, 13:00–14:00"): its day by the weekday, the year only
    * where it is another one, and its hours; a whole day stands without them. */
   const eventWhen = () => {
@@ -898,18 +909,17 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       ? `${day(start)}, ${dates.formatTime(start, props.dateConfig)}–${dates.formatTime(end, props.dateConfig)}`
       : `${day(start)}, ${dates.formatTime(start, props.dateConfig)} – ${day(end)}, ${dates.formatTime(end, props.dateConfig)}`;
   };
-  /** The quiet line under the name: its kind, its Space, and its state where it is not simply open. */
   const quietLine = () =>
     [
-      isEvent() ? t.event : t.task,
-      props.spaceName,
-      isCompleted() ? t.completed : completionBlocked() ? t.blockedByCount({ count: activeBlockerCount() }) : undefined,
+      isEvent() ? t.event : undefined,
+      isCompleted() ? t.completed : completionBlocked() ? t.openDependencies({ count: activeBlockerCount() }) : undefined,
       recurring() ? t.thisOccurrence : undefined,
       props.canWrite ? undefined : t.readOnly,
     ]
       .filter(Boolean)
       .join(" · ");
-  const facts = (): Fact[] => {
+  type ItemFact = { label: string; icon: string; value: JSXElement; wide?: boolean };
+  const facts = (): ItemFact[] => {
     const claim = item().claim;
     const dateConfig = { ...props.dateConfig, locale: props.dateConfig?.locale ?? locale() };
     const claimedWhen = claim
@@ -917,44 +927,20 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         ? dates.formatTime(claim.claimedAt, dateConfig)
         : dates.formatDate(claim.claimedAt, dateConfig)
       : "";
-    const schedule: Fact[] = isEvent()
+    const schedule: ItemFact[] = isEvent()
       ? [
-          ...(item().location ? [{ label: t.location, value: item().location! }] : []),
-          ...(item().url ? [{ label: t.url, value: <Text href={item().url!}>{item().url}</Text> }] : []),
-          ...(recurrenceSummary() ? [{ label: t.repeatTerm, value: recurrenceSummary()! }] : []),
+          ...(item().location ? [{ label: t.location, icon: "map-pin", wide: true, value: item().location! }] : []),
+          ...(item().url ? [{ label: t.url, icon: "link", wide: true, value: <Text href={item().url!}>{item().url}</Text> }] : []),
+          ...(recurrenceSummary() ? [{ label: t.repeatTerm, icon: "repeat", wide: true, value: recurrenceSummary()! }] : []),
         ]
       : [];
     return [
       ...schedule,
-      // Editors see the empty rows as places to set them in place; readers see only what is set. A Space without tags
-      // has nothing to add, so its empty Tags row stays away for editors too.
-      ...((canEditItem() && props.space.tags.length > 0) || tagNames()
-        ? [
-            {
-              label: t.tags,
-              value: editable(tagChips(), () => (
-                <Menu
-                  variant="text"
-                  disabled={props.space.tags.length === 0}
-                  items={props.space.tags.map((tag) => ({
-                    label: tag.name,
-                    checked: tagsEdit.value().includes(tag.id),
-                    onClick: () =>
-                      void tagsEdit.update(
-                        tagsEdit.value().includes(tag.id) ? tagsEdit.value().filter((id) => id !== tag.id) : [...tagsEdit.value(), tag.id],
-                      ),
-                  }))}
-                >
-                  {tagNames() ? tagChips(1) : t.addValue}
-                </Menu>
-              )),
-            },
-          ]
-        : []),
       ...(!isEvent() && (canEditItem() || priorityEdit.value())
         ? [
             {
               label: t.priority,
+              icon: "flag",
               value: editable(priorityChip(priorityEdit.value()), () => (
                 <Menu
                   variant="text"
@@ -979,30 +965,39 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
             },
           ]
         : []),
-      ...(!isEvent() && (canEditItem() || estimateEdit.value())
+      ...(!isEvent()
         ? [
             {
               label: t.estimate,
-              value: editable(estimateEdit.value() ? formatEstimate(estimateEdit.value()!) : "", () => (
+              icon: "clock",
+              value: editable(estimateLabel(), () => (
                 <Popover
                   variant="text"
                   title={t.estimate}
+                  open={editingEstimate()}
+                  onOpenChange={(open) => {
+                    if (open) setEstimateText(String(estimateEdit.value() ?? ""));
+                    setEditingEstimate(open);
+                  }}
                   content={
                     <>
-                      <Field label={t.estimate} name="estimate" optional="min">
+                      <Field label={t.estimate} name="estimate" optional="min" error={!estimateValid() ? t.validEstimate : undefined}>
                         <Input
                           type="number"
                           min={1}
-                          value={estimateText() || String(estimateEdit.value() ?? "")}
+                          max={MAX_ESTIMATED_DURATION_MINUTES}
+                          value={estimateText()}
                           onInput={setEstimateText}
                         />
                       </Field>
                       <Bar
                         end={
                           <Button
+                            disabled={!estimateValid()}
                             onClick={() => {
-                              const minutes = Number.parseInt(estimateText(), 10);
-                              void estimateEdit.update(Number.isFinite(minutes) && minutes > 0 ? minutes : null);
+                              if (!estimateValid()) return;
+                              setEditingEstimate(false);
+                              void estimateEdit.update(minutes());
                             }}
                           >
                             {t.save}
@@ -1012,8 +1007,34 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                     </>
                   }
                 >
-                  {estimateEdit.value() ? formatEstimate(estimateEdit.value()!) : t.noEstimate}
+                  {estimateLabel()}
                 </Popover>
+              )),
+            },
+          ]
+        : []),
+      // Editors see the empty rows as places to set them in place; readers see only what is set. A Space without tags
+      // has nothing to add, so its empty Tags row stays away for editors too.
+      ...((canEditItem() && props.space.tags.length > 0) || tagNames()
+        ? [
+            {
+              label: t.tags,
+              icon: "tags",
+              value: editable(tagChips(), () => (
+                <Menu
+                  variant="text"
+                  disabled={props.space.tags.length === 0}
+                  items={props.space.tags.map((tag) => ({
+                    label: tag.name,
+                    checked: tagsEdit.value().includes(tag.id),
+                    onClick: () =>
+                      void tagsEdit.update(
+                        tagsEdit.value().includes(tag.id) ? tagsEdit.value().filter((id) => id !== tag.id) : [...tagsEdit.value(), tag.id],
+                      ),
+                  }))}
+                >
+                  {tagNames() ? tagChips(1) : t.addValue}
+                </Menu>
               )),
             },
           ]
@@ -1022,6 +1043,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         ? [
             {
               label: t.claimed,
+              icon: "hand-stop",
+              wide: true,
               value: (
                 <>
                   <Avatar
@@ -1033,6 +1056,15 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                   <Text muted>
                     {t.claimedSince} {claimedWhen}
                   </Text>
+                  <Show when={canClaim()}>
+                    <Button
+                      variant="text"
+                      busy={claimMutation.loading()}
+                      onClick={() => void claimMutation.mutate(claimedHere() ? "release" : "take-over")}
+                    >
+                      {claimedHere() ? t.releaseClaim : t.takeOverClaim}
+                    </Button>
+                  </Show>
                 </>
               ),
             },
@@ -1064,168 +1096,68 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     initialPage: props.detail.comments,
     retryToast,
   });
-  /**
-   * The phone foot's Comment: the comment field of the open item, in view and focused. A field that still reads takes the
-   * focus as its text box, which starts its editor; an open editor takes it itself.
-   */
+  // The menu can jump to the editor even when the discussion is below a long checklist.
   const focusComment = () => {
     const composer = document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] .it-composer');
     composer?.scrollIntoView({ block: "center" });
     composer?.querySelector<HTMLElement>('[contenteditable="true"], textarea, [role="textbox"]')?.focus();
   };
-  // The server's answer for the item it opened, so its picture and the browser's first one agree; the drawn rows answer
-  // from the next frame on.
-  const [position, setPosition] = createSignal<SpacesDetailPosition | null>(
-    props.initialPosition && props.initialPosition.itemId === props.detail.item.id
-      ? { position: props.initialPosition.position, count: props.initialPosition.count }
-      : null,
+  const actions = () => (
+    <>
+      <Show when={isGeneratedOccurrence() && canEditShown()}>{editTrigger(t.editItem)}</Show>
+      <Menu label={t.moreItemActions} items={itemMenu()} />
+    </>
   );
-  createEffect(() => {
-    if (!props.steppable) return;
-    // the item shown and its refreshed snapshot: the view marks the new row in the same turn, so ask after it drew
-    props.detail;
-    const frame = requestAnimationFrame(() => setPosition(props.route.position() ?? position()));
-    onCleanup(() => cancelAnimationFrame(frame));
-  });
-  onMount(() => {
-    if (!props.steppable) return;
-    const again = () => setPosition(props.route.position());
-    window.addEventListener(SPACES_DETAIL_POSITIONS_EVENT, again);
-    onCleanup(() => window.removeEventListener(SPACES_DETAIL_POSITIONS_EVENT, again));
-  });
-  const claimAction = () => {
-    const claim = item().claim;
-    if (isEvent() || isCompleted() || !canEditItem()) return undefined;
-    if (!claim)
-      return (
-        <Button busy={claimMutation.loading()} disabled={completionBlocked()} onClick={() => void claimMutation.mutate("claim")}>
-          {t.imOnIt}
-        </Button>
-      );
-    return claim.actor.kind === "user" && claim.actor.id === props.currentUserId ? (
-      <Button busy={claimMutation.loading()} onClick={() => void claimMutation.mutate("release")}>
-        {t.releaseClaim}
-      </Button>
-    ) : (
-      <Button busy={claimMutation.loading()} onClick={() => void claimMutation.mutate("take-over")}>
-        {t.takeOverClaim}
-      </Button>
-    );
-  };
-
   return (
     <Pane
       detail
+      ownHead
+      backActions={actions()}
       width={{ min: 360, default: 480 }}
       label={item().title}
       scrollKey={props.route.scrollKey()}
       back={{ label: props.spaceName, href: baseHref(), onNavigate: () => props.route.close() }}
-      // No head of the pane: the item's own head (ItemHead.port.tsx) carries the mockup's bar on the Space's tint.
     >
-      {/* The open item's head, ported from the approved mockup v6 (frame "task", ItemHead.port.tsx, item.port.css): on
-          the Space's tint its bar – the step through the view, where it stands, its deeds – then its kind's mark, its
-          name, one quiet line, and the three key facts side by side: when, who and its status, each changed in place by
-          an editor. */}
       <Canvas label={t.keyFacts}>
-        {/* the Space's colour for the head's tint and its mark; a port writes no style, so its Canvas hands it down */}
-        <div class="it-scope" style={{ "--it-c": hex(props.space.color) }}>
+        <div class="it-scope">
           <ItemHead
-            icon={isEvent() ? "calendar-event" : "circle-check"}
+            space={props.spaceName}
+            mark={
+              <Show
+                when={!isEvent() && canEditItem()}
+                fallback={<Icon name={isEvent() ? "calendar-event" : isCompleted() ? "square-check" : "square"} tone="subtle" />}
+              >
+                <Check
+                  label={isCompleted() ? t.reopen : t.markComplete}
+                  labelHidden
+                  checked={isCompleted()}
+                  disabled={busy() || completionBlocked()}
+                  onChange={() => void toggleCompleted()}
+                />
+              </Show>
+            }
             title={item().title}
-            step={props.steppable ? { position: position(), go: props.stepTo } : undefined}
             meta={
-              <>
-                {quietLine()}
-                <Show when={recurring()}>
-                  {" · "}
-                  <a
-                    class="it-series"
-                    href={seriesHref()}
-                    onClick={(event) => {
-                      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                      event.preventDefault();
-                      open(seriesHref());
-                    }}
-                  >
-                    {t.viewSeries}
-                  </a>
-                </Show>
-              </>
+              quietLine() && (
+                <>
+                  {quietLine()}
+                  <Show when={recurring()}>
+                    {" · "}
+                    <Link class="it-series" href={seriesHref()} onNavigate={({ href }) => open(href)}>
+                      {t.viewSeries}
+                    </Link>
+                  </Show>
+                </>
+              )
             }
             actions={
               <>
-                {/* on the phone the claim stands in the foot (item.port.css), beside Comment and Mark complete */}
-                <span class="it-claim">{claimAction()}</span>
-                {/* Tasks and events alike are marked done, as on main; the D key does the same. On the phone the foot's
-                  Mark complete stands for it (`floats`). */}
-                <Show when={canEditItem()}>
-                  <Button
-                    icon={isCompleted() ? "arrow-back-up" : completionBlocked() ? "lock" : "circle-check"}
-                    disabled={busy() || completionBlocked()}
-                    floats
-                    onClick={() => void toggleCompleted()}
-                  >
-                    {isCompleted() ? t.reopen : t.markComplete}
-                  </Button>
-                </Show>
-                <Menu label={t.moreItemActions} items={itemMenu()} />
+                {actions()}
                 {props.close()}
               </>
             }
           >
             <dl class="it-dfacts">
-              <div>
-                <dt>{isEvent() ? t.when : t.due}</dt>
-                <dd>
-                  {isEvent()
-                    ? eventWhen()
-                    : editable(dueText(deadlineEdit.value()), () => (
-                        // k2b-ui gap: no date-time picker in a fact; the day and an optional time are edited in a panel.
-                        <Popover
-                          variant="text"
-                          title={t.due}
-                          content={
-                            <>
-                              {dueFields()}
-                              <Bar
-                                end={
-                                  <>
-                                    <Button onClick={() => void deadlineEdit.update(null)}>{t.clear}</Button>
-                                    <Button onClick={() => void saveDue()}>{t.save}</Button>
-                                  </>
-                                }
-                              />
-                            </>
-                          }
-                        >
-                          {dueText(deadlineEdit.value())}
-                        </Popover>
-                      ))}
-                </dd>
-              </div>
-              <div>
-                <dt>{isEvent() ? t.participants : t.assignedPeople}</dt>
-                <dd>
-                  {stack()}
-                  {editable((isEvent() ? names().length || undefined : people()) || "—", () => (
-                    <Popover
-                      variant="text"
-                      title={isEvent() ? t.participants : t.assignedPeople}
-                      content={
-                        <Lookup
-                          label={t.searchPeople}
-                          value={(item().assignees ?? []).map((assignee) => assignee.id)}
-                          known={(item().assignees ?? []).map((assignee) => ({ value: assignee.id, label: assignee.displayName }))}
-                          load={loadPeople}
-                          onChange={(ids) => void updateAssignees(ids)}
-                        />
-                      }
-                    >
-                      {(isEvent() ? names().length || undefined : peopleLabel()) || t.nobodyAssigned}
-                    </Popover>
-                  ))}
-                </dd>
-              </div>
               <div>
                 <dt>{t.status}</dt>
                 <dd>
@@ -1255,56 +1187,90 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                   )}
                 </dd>
               </div>
-            </dl>
-          </ItemHead>
-          {/* The frame's sections under the head (item.port.css): a head with the title, a quiet count and the section's
-            deed at its end; then the section's own form. */}
-          <section class="it-sec" aria-label={t.properties}>
-            <h3 class="it-sh">
-              {t.properties}
-              <Show when={canEditShown()}>
-                <span class="it-sh-act">{editTrigger(t.editItem)}</span>
-              </Show>
-            </h3>
-            <dl class="it-fl">
+              <div>
+                <dt>{isEvent() ? t.participants : t.assignedPeople}</dt>
+                <dd>
+                  <Show when={names().length} fallback={<Icon name="user" tone="subtle" />}>
+                    {stack()}
+                  </Show>
+                  {editable((isEvent() ? names().length || undefined : people()) || "—", () => (
+                    <Popover
+                      variant="text"
+                      title={isEvent() ? t.participants : t.assignedPeople}
+                      content={
+                        <Lookup
+                          label={t.searchPeople}
+                          value={(item().assignees ?? []).map((assignee) => assignee.id)}
+                          known={(item().assignees ?? []).map((assignee) => ({ value: assignee.id, label: assignee.displayName }))}
+                          load={loadPeople}
+                          onChange={(ids) => void updateAssignees(ids)}
+                        />
+                      }
+                    >
+                      {(isEvent() ? names().length || undefined : peopleLabel()) || t.nobodyAssigned}
+                    </Popover>
+                  ))}
+                </dd>
+              </div>
+              <div classList={{ "it-wide": isEvent() }}>
+                <dt>{isEvent() ? t.when : t.due}</dt>
+                <dd>
+                  <Icon name="calendar-event" tone="subtle" />
+                  {isEvent()
+                    ? eventWhen()
+                    : editable(dueText(deadlineEdit.value()), () => (
+                        // k2b-ui gap: no date-time picker in a fact; the day and an optional time are edited in a panel.
+                        <Popover
+                          variant="text"
+                          title={t.due}
+                          content={
+                            <>
+                              {dueFields()}
+                              <Bar
+                                end={
+                                  <>
+                                    <Button onClick={() => void deadlineEdit.update(null)}>{t.clear}</Button>
+                                    <Button onClick={() => void saveDue()}>{t.save}</Button>
+                                  </>
+                                }
+                              />
+                            </>
+                          }
+                        >
+                          {dueText(deadlineEdit.value())}
+                        </Popover>
+                      ))}
+                </dd>
+              </div>
               <For each={facts()}>
                 {(fact) => (
-                  <>
+                  <div classList={{ "it-wide": fact.wide }}>
                     <dt>{fact.label}</dt>
-                    <dd>{fact.value}</dd>
-                  </>
+                    <dd>
+                      <Icon name={fact.icon} tone="subtle" />
+                      <Show when={fact.icon === "clock"}>
+                        <span>{fact.label} ·</span>
+                      </Show>
+                      {fact.value}
+                    </dd>
+                  </div>
                 )}
               </For>
             </dl>
-            {/* The discussion starts with the reactions; a generated occurrence of a series has none of its own. The chips
-              and their lazy emoji picker come from the shared v2 Reactions part. */}
-            <Show when={!isGeneratedOccurrence() && (canEditItem() || (item().reactions?.length ?? 0) > 0)}>
-              <div class="it-reacts">
-                <ItemReactions
-                  spaceId={spaceId}
-                  itemId={item().id}
-                  reactions={item().reactions}
-                  canReact={canEditItem()}
-                  notices={reactionNotices}
-                />
-              </div>
-            </Show>
-          </section>
-
-          <Show
-            when={
-              !isEvent() && (canEditItem() || props.detail.blockedBy.length > 0 || props.detail.blocks.length > 0 || hiddenBlockers() > 0)
-            }
-          >
-            <section class="it-sec" aria-label={t.blockedBy}>
+          </ItemHead>
+          <Show when={!isEvent()}>
+            <section class="it-sec it-deps" aria-label={t.blockedBy}>
               <h3 class="it-sh">
+                <Icon name="git-branch" tone="subtle" />
                 {t.blockedBy}
-                <em>{props.detail.blockedBy.length + hiddenBlockers()}</em>
-                {/* the way to add a blocker is the section's deed, in its head as the frame's "Link task" */}
+                <Show when={!props.detail.blockedBy.length && !hiddenBlockers()}>
+                  <em>—</em>
+                </Show>
                 <Show when={canEditItem()}>
                   <span class="it-sh-act">
                     <Popover
                       icon="plus"
+                      label={t.addTaskBlocker}
                       title={t.addTaskBlocker}
                       content={
                         <Lookup
@@ -1324,9 +1290,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                           }}
                         />
                       }
-                    >
-                      {t.addBlockerShort}
-                    </Popover>
+                    />
                   </span>
                 </Show>
               </h3>
@@ -1336,19 +1300,14 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               <For each={visibleBlockers()}>
                 {(dependency) => (
                   <div class="it-drow">
-                    <i class={`ti ti-${dependency.blocker.completedAt ? "circle-check" : "lock"} it-lead`} aria-hidden="true" />
-                    <a
-                      class="it-nm"
-                      href={itemHref(dependency.blocker.id)}
-                      onClick={(event) => {
-                        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                        event.preventDefault();
-                        open(itemHref(dependency.blocker.id));
-                      }}
-                    >
+                    <Icon
+                      name={dependency.blocker.completedAt ? "square-check" : "square"}
+                      label={dependency.blocker.completedAt ? t.completed : t.active}
+                      tone={dependency.blocker.completedAt ? "app" : "subtle"}
+                    />
+                    <Link class="it-nm" href={itemHref(dependency.blocker.id)} onNavigate={({ href }) => open(href)}>
                       {dependency.blocker.title}
-                    </a>
-                    <span class="it-meta">{dependency.blocker.completedAt ? t.completed : t.active}</span>
+                    </Link>
                     <Show when={canEditItem()}>
                       <span class="it-end">
                         <Button
@@ -1367,38 +1326,32 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                 {(dependency) => (
                   <div class="it-drow">
                     <span class="it-meta">{t.blocks}</span>
-                    <a
-                      class="it-nm"
-                      href={itemHref(dependency.dependent.id)}
-                      onClick={(event) => {
-                        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                        event.preventDefault();
-                        open(itemHref(dependency.dependent.id));
-                      }}
-                    >
+                    <Link class="it-nm" href={itemHref(dependency.dependent.id)} onNavigate={({ href }) => open(href)}>
                       {dependency.dependent.title}
-                    </a>
+                    </Link>
                   </div>
                 )}
               </For>
               <Show when={orderedBlockers().length > 3}>
-                <button type="button" class="it-more" onClick={() => setBlockersOpen(!blockersOpen())}>
+                <Button variant="text" onClick={() => setBlockersOpen(!blockersOpen())}>
                   {blockersOpen() ? t.fewerDependencies : t.moreDependencies({ count: orderedBlockers().length - 3 })}
-                </button>
+                </Button>
               </Show>
             </section>
           </Show>
 
           <Show when={item().description}>
             {(description) => (
-              <section class="it-sec" aria-label={t.description}>
-                <h3 class="it-sh">
-                  {t.description}
-                  <Show when={canEditShown()}>
-                    <span class="it-sh-act">{editTrigger(t.editDescription)}</span>
-                  </Show>
-                </h3>
+              <section class="it-sec it-description" aria-label={t.description}>
                 <Prose markdown={description()} />
+                <Show when={canEditShown()}>
+                  <Show
+                    when={isGeneratedOccurrence()}
+                    fallback={<Button variant="ghost" icon="pencil" label={t.editDescription} onClick={() => void handleEdit()} />}
+                  >
+                    {editTrigger(t.editDescription)}
+                  </Show>
+                </Show>
               </section>
             )}
           </Show>
@@ -1437,27 +1390,43 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
             )}
           </Show>
 
-          <Show when={canEditItem() || references().length > 0 || props.detail.links.length > 0}>
-            <ItemLinksSection
-              spaceId={spaceId}
-              itemId={item().id}
-              references={references()}
-              links={props.detail.links}
-              canEdit={canEditItem()}
-              onChanged={reconcileAfterWrite}
-            />
+          <Show when={canEditItem() || references().length || props.detail.links.length || (!isEvent() && hasMedia())}>
+            <div class="it-resources" data-port="">
+              <TaskAttachmentsSection
+                spaceId={spaceId}
+                itemId={item().id}
+                attachments={isEvent() ? [] : props.detail.attachments}
+                canWrite={!isEvent() && canEditItem()}
+                onChanged={reconcileAfterWrite}
+              >
+                {(addMedia) => (
+                  <ItemLinksSection
+                    spaceId={spaceId}
+                    itemId={item().id}
+                    references={references()}
+                    links={props.detail.links}
+                    canEdit={canEditItem()}
+                    addMedia={addMedia}
+                    onChanged={reconcileAfterWrite}
+                  />
+                )}
+              </TaskAttachmentsSection>
+            </div>
           </Show>
 
-          <Show when={!isEvent() && (canEditItem() || hasMedia())}>
-            <TaskAttachmentsSection
-              spaceId={spaceId}
-              itemId={item().id}
-              attachments={props.detail.attachments}
-              canWrite={canEditItem()}
-              onChanged={reconcileAfterWrite}
-            />
+          {/* The discussion starts with the reactions; a generated occurrence of a series has none of its own. The chips
+              and their lazy emoji picker come from the shared v2 Reactions part. */}
+          <Show when={!isGeneratedOccurrence() && (canEditItem() || (item().reactions?.length ?? 0) > 0)}>
+            <div class="it-reacts">
+              <ItemReactions
+                spaceId={spaceId}
+                itemId={item().id}
+                reactions={item().reactions}
+                canReact={canEditItem()}
+                notices={reactionNotices}
+              />
+            </div>
           </Show>
-
           {/* What it is comes first, then who said and did what: comments, then the history. */}
           <Show when={props.canWrite || comments.page().total > 0}>
             <CommentsSection
@@ -1487,70 +1456,20 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           </Show>
 
           <Show when={!isEvent() || eventRecord()}>
-            <section class="it-sec" aria-label={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
-              <h3 class="it-sh">{isEvent() ? t.moreAboutEvent : t.moreAboutTask}</h3>
-              <Facts
-                items={[
-                  { label: t.created, value: dates.formatDateTime(item().createdAt, props.dateConfig) },
-                  { label: t.updated, value: dates.formatDateTime(item().updatedAt, props.dateConfig) },
-                  { label: "ID", value: item().id, mono: true, copy: item().id },
-                ]}
-              />
+            <section class="it-sec it-fold" aria-label={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
+              <Disclosure inline title={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
+                <Facts
+                  items={[
+                    { label: t.created, value: dates.formatDateTime(item().createdAt, props.dateConfig) },
+                    { label: t.updated, value: dates.formatDateTime(item().updatedAt, props.dateConfig) },
+                    { label: "ID", value: item().id, mono: true, copy: item().id },
+                  ]}
+                />
+              </Disclosure>
             </section>
-          </Show>
-          <Show when={(!isEvent() || eventRecord()) && props.route.access()}>
-            {(access) => (
-              <section class="it-sec" aria-label={t.accessTitle}>
-                <h3 class="it-sh">{t.accessTitle}</h3>
-                <p class="it-quiet">{t.accessWholeSpace}</p>
-                <Show when={access().state !== "error"} fallback={<Failed text={t.loadAccessFailed} onRetry={access().retry} />}>
-                  <Show when={access().state === "ready"} fallback={<Loading rows={3} lines={1} />}>
-                    <For each={accessMemberEntries(access().members, { currentUserId: props.currentUserId, locale: locale() })}>
-                      {(entry) =>
-                        entry.kind === "person" ? (
-                          <Row avatar={{ name: entry.name, image: entry.src ?? undefined }} lines={[entry.name, entry.role]} />
-                        ) : (
-                          <Row
-                            icon={entry.kind === "group" ? "users" : entry.kind === "service" ? "robot" : "world"}
-                            lines={[entry.name, entry.role]}
-                          />
-                        )
-                      }
-                    </For>
-                  </Show>
-                </Show>
-              </section>
-            )}
           </Show>
         </div>
       </Canvas>
-      {/* The frame's phone foot: Comment and Mark complete at the bottom, in reach of the thumb, from the first picture on
-          (item.port.css shows it only on the phone, where the pane's head keeps only its way back and its menu). An open
-          item has no floating main action (#4373), so nothing covers it. */}
-      <Show when={props.canWrite || canEditItem()}>
-        <Canvas label={t.moreItemActions}>
-          <div class="it-foot-reserve" />
-          <div class="it-foot">
-            <Show when={props.canWrite}>
-              <Button icon="message" onClick={focusComment}>
-                {t.comment}
-              </Button>
-            </Show>
-            {/* the claim of the head's bar, which the phone's head leaves out (mockup v6, frame "task" at 390) */}
-            {claimAction()}
-            <Show when={canEditItem()}>
-              {/* not the primary variant: the foot is hidden on wide screens, and a hidden primary reads as a lost main action */}
-              <Button
-                icon={isCompleted() ? "arrow-back-up" : completionBlocked() ? "lock" : "check"}
-                disabled={busy() || completionBlocked()}
-                onClick={() => void toggleCompleted()}
-              >
-                {isCompleted() ? t.reopen : t.markComplete}
-              </Button>
-            </Show>
-          </div>
-        </Canvas>
-      </Show>
       <Show when={dueDialog()}>
         <Dialog
           title={t.due}

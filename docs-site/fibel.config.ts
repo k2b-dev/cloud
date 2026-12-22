@@ -1,11 +1,14 @@
 import { defaultPlugins, defineFibel } from "@k2b/fibel";
 import { agentSkillsPlugin, assistantPlugin, imprintPlugin, mcpPlugin, providerFromEnv } from "@k2b/fibel/plugins";
+import { appNavigationPlugin } from "./plugins/app-navigation";
 import { cloudSitePlugin } from "./plugins/cloud-site";
 import { codeBlocksPlugin } from "./plugins/code-blocks";
 import { lessonsPlugin } from "./plugins/lessons";
+import { apiPages } from "./src/api/pages";
 import { docsPages } from "./src/docs/pages";
 import { siteFooterLinks, siteHeader, siteLocales, siteTheme, siteUrl } from "./src/site-config";
 import { uiPages } from "./src/ui/pages";
+import { uiBranches, uiFolded } from "./src/ui/showcase/collections";
 
 const assistantPlugins = process.env.FIBEL_AI_MODEL?.trim()
   ? [
@@ -35,7 +38,7 @@ export default defineFibel({
     {
       id: "apps",
       label: "Apps",
-      description: "Cloud applications and companion apps, their product boundaries, and their integration.",
+      description: "User guides, automation examples and HTTP APIs for Cloud apps.",
       content: "apps-content",
       path: "/apps",
     },
@@ -77,7 +80,7 @@ export default defineFibel({
   theme: siteTheme,
   header: siteHeader,
   footerLinks: [...siteFooterLinks],
-  pages: [...docsPages, ...uiPages],
+  pages: [...docsPages, ...uiPages, ...apiPages],
   plugins: [
     ...defaultPlugins({ layout: { reader: true, collectionNavigation: "mobile" } }),
     lessonsPlugin(),
@@ -86,8 +89,7 @@ export default defineFibel({
     ...assistantPlugins,
     imprintPlugin({ url: "https://impressum.k2b.dev" }),
     codeBlocksPlugin(),
-    cloudSitePlugin(["homepage.css", "docs-overview.css", "generated/cloud-ui.css", "ui-catalog.css", "ui-topics.css", "code-area.css"], {
-      preloadDisplayFont: true,
-    }),
+    cloudSitePlugin(),
+    appNavigationPlugin({ foldInactive: { ui: uiFolded }, branches: uiBranches }),
   ],
 });

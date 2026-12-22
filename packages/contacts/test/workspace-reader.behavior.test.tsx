@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { delegateEvents, isServer, render } from "solid-js/web";
+import { publishedDetails } from "../../../scripts/fixtures/panel-references";
 import { createDomTestHarness } from "../../ui/test/dom";
 import { feedbackContact } from "./fixtures/feedback-contact";
 
@@ -17,6 +18,7 @@ describe("Contacts workspace reader", () => {
     const originalFetch = globalThis.fetch;
     const contact = feedbackContact;
     let favorite = false;
+    let refused = false;
     globalThis.fetch = Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const path = String(input);
@@ -26,6 +28,10 @@ describe("Contacts workspace reader", () => {
         }
         if (path.endsWith("/notes")) return Response.json({ items: [], page: 1, perPage: 30, total: 0, hasNext: false });
         if (path.endsWith(`/contacts/${contact.id}`)) return Response.json(contact);
+        if (path.endsWith("/contacts/Gone02")) {
+          refused = true;
+          return new Response(null, { status: 403 });
+        }
         throw new Error(`Unexpected request: ${path}`);
       },
       { preconnect: originalFetch.preconnect },
@@ -83,9 +89,12 @@ describe("Contacts workspace reader", () => {
       const reader = () => dom.root.querySelector('[data-workspace-main-region="contacts-reader"]');
       const row = () => dom.root.querySelector<HTMLAnchorElement>("a[data-contact-row]")!;
       expect(reader()).toBeNull();
+      expect(publishedDetails()).toEqual([]);
       expect(dom.root.querySelector(".k2b-app-workspace__detail")).toBeNull();
       row().click();
       const selectedHref = location.href;
+      const reference = { type: "contacts.contact", id: contact.id };
+      expect(publishedDetails()).toEqual([reference]);
       expect(reader()?.textContent).toContain("Ada Lovelace");
       expect(new URL(selectedHref).searchParams.get("contact")).toBe(contact.id);
       const favoriteButton = () => reader()!.querySelector<HTMLButtonElement>("button[aria-pressed]")!;
@@ -95,6 +104,7 @@ describe("Contacts workspace reader", () => {
       expect(favoriteButton().getAttribute("aria-pressed")).toBe("true");
       reader()!.querySelector<HTMLButtonElement>('button[aria-label="Close contact"]')!.click();
       expect(reader()).toBeNull();
+      expect(publishedDetails()).toEqual([]);
       expect(location.search).toBe("?search=Ada&tag_id=work&page=2");
       row().click();
       expect(reader()?.textContent).toContain("Ada Lovelace");
@@ -107,9 +117,23 @@ describe("Contacts workspace reader", () => {
       expect(reader()?.textContent).toContain("Ada Lovelace");
       expect(favoriteButton().getAttribute("aria-pressed")).toBe("true");
       expect(row().getAttribute("aria-current")).toBe("true");
+      expect(publishedDetails()).toEqual([reference]);
       expect(reader()!.querySelector("a.k2b-app-workspace__level-back")?.getAttribute("href")).toBe(
         "/app/contacts/Book01?search=Ada&tag_id=work&page=2",
       );
+
+      const forbidden = new URL(selectedHref);
+      forbidden.searchParams.set("contact", "Gone02");
+      history.replaceState({}, "", forbidden);
+      window.dispatchEvent(new Event("popstate"));
+      // The old person is no longer visible. The URL alone cannot publish the new one.
+      expect(publishedDetails()).toEqual([]);
+      await Bun.sleep(0);
+      expect(refused).toBe(true);
+      expect(publishedDetails()).toEqual([]);
+      dispose();
+      dispose = undefined;
+      expect(publishedDetails()).toBeUndefined();
     } finally {
       dispose?.();
       globalThis.fetch = originalFetch;

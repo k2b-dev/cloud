@@ -25,10 +25,10 @@ export const sidebarMessages = i18n.define({
     },
     de: {
       contacts: "Kontakte",
-      newBook: "Neues Kontaktbuch",
+      newBook: "Neues Adressbuch",
       allContacts: "Alle Kontakte",
       favorites: "Favoriten",
-      books: "Kontaktbücher",
+      books: "Adressbücher",
     },
   },
 });

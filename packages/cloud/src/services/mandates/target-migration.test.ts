@@ -171,6 +171,21 @@ describe("legacy target migration", () => {
     expect(result.ok && result.changed).toBe(false);
   });
 
+  test.each(["conversation.comment.create", "conversation.summary.write", "conversation.note.create"])(
+    "the Mail cutover requires new authority for %s",
+    (capabilityId) => {
+      const previous = {
+        version: 1,
+        apps: ["mail"],
+        operations: [`capability.action.run:${capabilityId}`],
+        actions: "preapproved",
+        grants: [{ appId: "mail", capabilityId, kind: "action", fixedInput: { mailboxId: "Mail01" } }],
+      };
+      expect(migrateLegacyCapabilityPolicy(previous)).toEqual({ ok: false, capability: `mail.${capabilityId}` });
+      expect(legacyTargetOperation(`mail__action__${capabilityId.replaceAll(".", "_dot_")}`)).toBeUndefined();
+    },
+  );
+
   test("the upgrade snapshot matches every converted operation in the published frozen manifests", async () => {
     // Grids started again with new capabilities under the old IDs; the snapshot holds none of the old Grids' operations, so
     // a saved call of the old Grids never turns into a call of the new one.
@@ -181,6 +196,12 @@ describe("legacy target migration", () => {
         for (const operation of frozen[kind]) {
           if (!operation.target && !operation.refs) continue;
           const saved = legacyTargetOperation(`${appId}.${operation.localId}`, kind === "queries" ? "query" : "action");
+          // The new Mail writer has no pre-cutover grants. It must stay out of the legacy conversion.
+          if (appId === "mail" && kind === "actions" && operation.localId === "conversation.note.create") {
+            expect(operation.target).toBe("mailbox");
+            expect(saved).toBeUndefined();
+            continue;
+          }
           expect(saved?.target).toBe(operation.target);
           expect(Object.fromEntries(Object.entries(saved?.refs ?? {}).map(([key, ref]) => [key, ref.type]))).toEqual(operation.refs ?? {});
         }

@@ -1,10 +1,12 @@
 import { type AuthContext, auth, jsonResponse, requiresAdmin, resolveDisplayNames, respond, v } from "@k2b/cloud/server";
-import { audit } from "@k2b/cloud/services";
+import { accountsAppService, audit } from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
 import { createPagination, ErrorResponseSchema, PaginationQuerySchema, PaginationResponseSchema, parsePagination } from "@/contracts";
+import { DELETED_PAGE_MAX, DELETED_REASONS, DELETED_SEARCH_MAX } from "@/frontend/deleted-accounts/query";
+import { REMINDER_STATUSES, REMINDERS_PAGE_MAX, REMINDERS_SEARCH_MAX } from "@/frontend/reminders/query";
 
 const AuditOutcomeSchema = z.enum(["allowed", "denied", "failed"]);
 const AuditActionGroupSchema = z.enum(["service_accounts"]);
@@ -56,55 +58,169 @@ const AuditListResponseSchema = z.object({
   pagination: PaginationResponseSchema,
 });
 
-const app = new Hono<AuthContext>().use(auth.requireRole("admin")).get(
-  "/",
-  describeRoute({
-    tags: ["Audit"],
-    summary: "List account audit events",
-    description: "List Accounts audit events with search and server-side filters.",
-    ...requiresAdmin,
-    responses: {
-      200: jsonResponse(AuditListResponseSchema, "Paginated audit events"),
-      401: jsonResponse(ErrorResponseSchema, "Authentication required"),
-      403: jsonResponse(ErrorResponseSchema, "Admin access required"),
-    },
-  }),
-  v("query", AuditQuerySchema),
-  async (c) => {
-    const query = c.req.valid("query");
-    const pagination = parsePagination(query);
-    const eventsPage = await audit.list({
-      pagination: { page: pagination.page, perPage: pagination.perPage },
-      filter: {
-        search: query.search,
-        actor: query.actor,
-        target: query.target,
-        action: query.action,
-        actionGroup: query.actionGroup,
-        serviceAccountId: query.serviceAccountId,
-        outcome: query.outcome,
-        provider: query.provider,
-        days: query.days,
+// Project the service result through the response schema. A list needs neither deletion
+// metadata nor a reminder's mail address, even when the administrator searches by that address.
+const RemindersSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.string(),
+      uid: z.string().nullable(),
+      displayName: z.string().nullable(),
+      userId: z.string().nullable(),
+      avatarHash: z.string().nullable(),
+      status: z.string(),
+      thresholdDays: z.number(),
+      targetExpiryAt: z.string(),
+      attemptCount: z.number(),
+      lastAttemptAt: z.string().nullable(),
+      lastError: z.string().nullable(),
+    }),
+  ),
+  pagination: PaginationResponseSchema,
+});
+
+const DeletedAccountsSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.string(),
+      uid: z.string(),
+      displayName: z.string().nullable(),
+      mail: z.string().nullable(),
+      previousProvider: z.string().nullable(),
+      previousProfile: z.string().nullable(),
+      reason: z.string(),
+      deletedAt: z.string(),
+    }),
+  ),
+  pagination: PaginationResponseSchema,
+});
+
+export type ReminderEntry = z.infer<typeof RemindersSchema>["items"][number];
+export type DeletedAccountEntry = z.infer<typeof DeletedAccountsSchema>["items"][number];
+
+const historyErrors = {
+  400: jsonResponse(ErrorResponseSchema, "Invalid filter or page"),
+  401: jsonResponse(ErrorResponseSchema, "Authentication required"),
+  403: jsonResponse(ErrorResponseSchema, "Admin access required"),
+};
+
+const app = new Hono<AuthContext>()
+  .use(auth.requireRole("admin"))
+  .get(
+    "/",
+    describeRoute({
+      tags: ["Audit"],
+      summary: "List account audit events",
+      description: "List Accounts audit events with search and server-side filters.",
+      ...requiresAdmin,
+      responses: {
+        200: jsonResponse(AuditListResponseSchema, "Paginated audit events"),
+        401: jsonResponse(ErrorResponseSchema, "Authentication required"),
+        403: jsonResponse(ErrorResponseSchema, "Admin access required"),
       },
-    });
-    // Some writers record only the actor's user ID; name those actors in one batch.
-    const unnamed = [...new Set(eventsPage.items.flatMap((event) => (event.actor.userId && !event.actor.uid ? [event.actor.userId] : [])))];
-    const names = new Map(
-      (await resolveDisplayNames(unnamed.map((userId) => ({ principal: { type: "user" as const, userId } })))).flatMap((entry) =>
-        entry.principal.type === "user" && entry.displayName !== undefined ? [[entry.principal.userId, entry.displayName] as const] : [],
-      ),
-    );
-    return respond(
-      c,
-      ok({
-        events: eventsPage.items.map((event) => {
-          const displayName = event.actor.userId && !event.actor.uid ? names.get(event.actor.userId) : undefined;
-          return displayName === undefined ? event : { ...event, actor: { ...event.actor, displayName } };
+    }),
+    v("query", AuditQuerySchema),
+    async (c) => {
+      const query = c.req.valid("query");
+      const pagination = parsePagination(query);
+      const eventsPage = await audit.list({
+        pagination: { page: pagination.page, perPage: pagination.perPage },
+        filter: {
+          search: query.search,
+          actor: query.actor,
+          target: query.target,
+          action: query.action,
+          actionGroup: query.actionGroup,
+          serviceAccountId: query.serviceAccountId,
+          outcome: query.outcome,
+          provider: query.provider,
+          days: query.days,
+        },
+      });
+      // Some writers record only the actor's user ID; name those actors in one batch.
+      const unnamed = [
+        ...new Set(eventsPage.items.flatMap((event) => (event.actor.userId && !event.actor.uid ? [event.actor.userId] : []))),
+      ];
+      const names = new Map(
+        (await resolveDisplayNames(unnamed.map((userId) => ({ principal: { type: "user" as const, userId } })))).flatMap((entry) =>
+          entry.principal.type === "user" && entry.displayName !== undefined ? [[entry.principal.userId, entry.displayName] as const] : [],
+        ),
+      );
+      return respond(
+        c,
+        ok({
+          events: eventsPage.items.map((event) => {
+            const displayName = event.actor.userId && !event.actor.uid ? names.get(event.actor.userId) : undefined;
+            return displayName === undefined ? event : { ...event, actor: { ...event.actor, displayName } };
+          }),
+          pagination: createPagination(pagination, eventsPage.total),
         }),
-        pagination: createPagination(pagination, eventsPage.total),
+      );
+    },
+  )
+  .get(
+    "/reminders",
+    describeRoute({
+      tags: ["Audit"],
+      summary: "List account expiry reminders",
+      description: "Search the reminder history by name, login or email and filter by delivery status.",
+      ...requiresAdmin,
+      responses: {
+        200: jsonResponse(RemindersSchema, "Reminder history, newest first"),
+        ...historyErrors,
+      },
+    }),
+    v(
+      "query",
+      PaginationQuerySchema.extend({
+        page: z.coerce.number().int().min(1).max(REMINDERS_PAGE_MAX).default(1),
+        search: z.string().trim().max(REMINDERS_SEARCH_MAX).optional(),
+        status: z.enum(REMINDER_STATUSES).optional(),
       }),
-    );
-  },
-);
+    ),
+    async (c) => {
+      const query = c.req.valid("query");
+      const pagination = parsePagination(query);
+      const result = await accountsAppService.lifecycle.reminders.list({
+        page: pagination.page,
+        perPage: pagination.perPage,
+        status: query.status,
+        search: query.search,
+      });
+      return respond(c, ok(RemindersSchema.parse({ items: result.items, pagination: createPagination(pagination, result.total) })));
+    },
+  )
+  .get(
+    "/deleted-accounts",
+    describeRoute({
+      tags: ["Audit"],
+      summary: "List account deletions and demotions",
+      description: "Search the history by name, login or email and filter by reason. Details of the change stay on the record.",
+      ...requiresAdmin,
+      responses: {
+        200: jsonResponse(DeletedAccountsSchema, "Deletions and demotions, newest first"),
+        ...historyErrors,
+      },
+    }),
+    v(
+      "query",
+      PaginationQuerySchema.extend({
+        page: z.coerce.number().int().min(1).max(DELETED_PAGE_MAX).default(1),
+        search: z.string().trim().max(DELETED_SEARCH_MAX).optional(),
+        reason: z.enum(DELETED_REASONS).optional(),
+      }),
+    ),
+    async (c) => {
+      const query = c.req.valid("query");
+      const pagination = parsePagination(query);
+      const result = await accountsAppService.lifecycle.deletedAccounts.list({
+        page: pagination.page,
+        perPage: pagination.perPage,
+        reason: query.reason,
+        search: query.search,
+      });
+      return respond(c, ok(DeletedAccountsSchema.parse({ items: result.items, pagination: createPagination(pagination, result.total) })));
+    },
+  );
 
 export default app;

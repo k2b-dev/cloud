@@ -139,6 +139,10 @@ midnight in the installation's time zone, and is checked before start and on
 every charge at the five-second heartbeat while running. It measures active
 session seconds, including pauses. It does not consume the chat token allowance.
 The usage administration shows audio minutes grouped by person and app.
+With `audioPerSecond` set on the model, the call also records a reference
+charge based on reported duration, including partial usage on cancellation.
+An amount reported by the provider keeps its own currency. The minute
+allowance still controls admission.
 
 Session revocation, model access loss, lease loss, disconnect, or Core shutdown
 abort the model connection. After an interruption, start another dictation

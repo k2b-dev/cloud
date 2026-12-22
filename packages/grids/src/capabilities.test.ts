@@ -4,11 +4,11 @@ import type { CapabilityActionDefinition } from "@k2b/cloud/contracts";
 import { resolveCapabilityResourceReader } from "@k2b/cloud/contracts/capabilities";
 import { gridsCapabilities } from "./capabilities";
 
-test("declares only the new Grids: its base as the one type, no discussions, nothing of the old Grids", () => {
+test("declares bases and their current tables and records without reusing retired types", () => {
   const manifest = compileCapabilityManifest("grids", gridsCapabilities);
-  expect(Object.keys(gridsCapabilities.types)).toEqual(["base"]);
+  expect(Object.keys(gridsCapabilities.types)).toEqual(["base", "base-table", "base-record"]);
   expect(gridsCapabilities.types.base.pages).toEqual(["/app/grids/:id"]);
-  expect(manifest.types[0]?.assistant).toEqual({ provider: "base.context", tools: [], skills: [] });
+  expect(manifest.types.find((t) => t.localId === "base")?.assistant).toEqual({ provider: "base.context", tools: [], skills: [] });
   expect(gridsCapabilities.code.pages).toEqual({ base: "/app/grids/{id}/-/automationen" });
   expect("discussions" in gridsCapabilities).toBe(false);
   expect(Object.fromEntries(manifest.actions.map((action) => [action.localId, action.target]))).toEqual({
@@ -19,6 +19,8 @@ test("declares only the new Grids: its base as the one type, no discussions, not
   });
   // The new Grids reuses some of the old Grids' IDs (`base.read`, `record.*`); everything else of the old Grids is gone.
   expect(manifest.queries.map((query) => query.localId).sort()).toEqual([
+    "base-record.read",
+    "base-table.read",
     "base.context",
     "base.managers",
     "base.read",

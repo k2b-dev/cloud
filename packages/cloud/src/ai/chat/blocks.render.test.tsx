@@ -391,6 +391,21 @@ describe("capability tool presentation", () => {
 
   test.each([
     ["list_apps", {}, { apps: { contacts: "People and address books" } }, "People and address books"],
+    ["search_tools", { query: ["invoice", "attachment"] }, { tools: [] }, "invoice or attachment"],
+    ["current_view", {}, { app: "mail", open: [{ type: "mail.conversation", id: "hidden-reference" }] }, "One linked item"],
+    [
+      "current_view",
+      {},
+      {
+        app: "grids",
+        open: [
+          { type: "grids.base-record", id: "hidden-reference" },
+          { type: "grids.base-table", id: "hidden-parent" },
+        ],
+      },
+      "2 linked items",
+    ],
+    ["current_view", {}, null, "Page context unavailable"],
     [
       "load_tools",
       { names: ["mail.conversation.activity.list"] },
@@ -485,6 +500,11 @@ describe("capability tool presentation", () => {
     expect(html).not.toContain(">Response</p>");
     expect(html).not.toContain("k2b-content-structured-data");
     expect(hasOpenDetails(html)).toBe(name === "view_image");
+    if (name === "current_view") {
+      expect(html).toContain("Get page context");
+      expect(html).not.toContain("hidden-reference");
+      expect(html).not.toContain("hidden-parent");
+    }
     if (name === "load_tools") expect(html).not.toContain("mail.conversation.activity.list");
   });
 
@@ -775,8 +795,8 @@ describe("capability tool presentation", () => {
 
     const folded = renderSegment(blocks, { workedMs: 2_000 });
     expect(hasOpenDetails(folded)).toBe(false);
-    // The work line names the failure in its meta, in red; no row turns into a warning.
-    expect(folded).toContain('<span data-tone="danger">1 failed</span>');
+    // The failure belongs to the individual step.
+    expect(folded).not.toContain("1 failed");
     expect(folded).not.toContain('class="k2b-chat-activity ai-work-step" data-tone="danger"');
     expect(folded).not.toContain("Mailbox is required");
     expect(folded).toContain("I could not finish that.");
@@ -785,11 +805,10 @@ describe("capability tool presentation", () => {
     disclosureState.set("work:ai-turn:turn-1:0", true);
     disclosureState.set("failed-tool", true);
     const expanded = renderSegment(blocks, { disclosureState });
-    // Opened, the failed step says "Failed" in its meta and offers its details behind its ⓘ; the app's code and message
-    // stay in the data.
+    // Without an actionable detail the failed step needs only its outcome.
     expect(expanded).toContain("Unknown tool");
     expect(expanded).toMatch(/class="k2b-chat-activity__meta k2b-truncate-fade" data-tone="danger"[^>]*>Failed</);
-    expect(expanded).toContain('aria-label="Details: Unknown tool"');
+    expect(expanded).not.toContain('aria-label="Details: Unknown tool"');
     expect(expanded).not.toContain("Mailbox is required");
     expect(expanded).not.toContain("VALIDATION_FAILED");
   });

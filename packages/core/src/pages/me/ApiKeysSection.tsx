@@ -12,28 +12,35 @@ import {
   Empty,
   Facts,
   Field,
-  Inline,
+  Illustration,
   Input,
   Notice,
   Row,
   Section,
   Select,
+  Text,
   useLocale,
   useToast,
 } from "@k2b/ui/v2";
 import { createSignal, For, type JSX, onMount, Show } from "solid-js";
+import { z } from "zod";
 import { useAccountMessages } from "./AccountWorkspace";
 import { confirmIdentity, SignInNeededError, takeReturnIntent, throwIfSignInNeeded } from "./confirm-identity";
 import { useConnectSetup } from "./connect-setup";
-import { ACCOUNT_KINDS } from "./kinds";
+import { useSecurityMessages } from "./security-messages";
 
 const CREATE_INTENT = { key: "create", value: "api-key" };
 
-type ApiKeyAccess = "full" | "models";
-type ApiKeyDraft = { name: string; expiresAt: string | null; access?: ApiKeyAccess };
-/** How long a new key lives, in days; "never" for long-lived automation; "date" until the end of a chosen day. */
-const EXPIRY_CHOICES = ["30", "90", "365", "never", "date"] as const;
+const EXPIRY_CHOICES = ["15m", "1h", "30", "90", "365", "date", "never"] as const;
 type Expiry = (typeof EXPIRY_CHOICES)[number];
+const ApiKeyDraft = z.object({
+  name: z.string().max(120),
+  access: z.enum(["full", "models"]).optional(),
+  expiresAt: z.iso.datetime().nullable(),
+  // Older drafts kept only the instant. A relative lifetime starts when the key is actually created.
+  expiry: z.enum(EXPIRY_CHOICES).optional(),
+});
+type ApiKeyDraft = z.infer<typeof ApiKeyDraft>;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** A key that stops working within this time is marked at its row. */
 const SOON_MS = 30 * DAY_MS;
@@ -45,27 +52,14 @@ const endOfDay = (day: string, timeZone: string): string =>
 /** The instant a choice expires at; undefined for a chosen day that is missing or not in the future. */
 const expiryInstant = (choice: Expiry, day: string, timeZone: string, now = Date.now()): string | null | undefined => {
   if (choice === "never") return null;
+  if (choice === "15m" || choice === "1h") return new Date(now + (choice === "15m" ? 15 : 60) * 60_000).toISOString();
   if (choice !== "date") return new Date(now + Number(choice) * DAY_MS).toISOString();
   if (!day) return undefined;
   const end = endOfDay(day, timeZone);
   return Date.parse(end) > now ? end : undefined;
 };
 
-/** A draft restored after "Confirm identity"; anything else opens the dialog with its defaults. */
-const readApiKeyDraft = (value: unknown): { name: string; access?: ApiKeyAccess; expiresAt: string | null } | null => {
-  if (!value || typeof value !== "object") return null;
-  const name = "name" in value ? value.name : undefined;
-  const expiresAt = "expiresAt" in value ? value.expiresAt : undefined;
-  const access = "access" in value ? value.access : undefined;
-  if (typeof name !== "string" || (expiresAt !== null && typeof expiresAt !== "string")) return null;
-  return { name, expiresAt, ...(access === "full" || access === "models" ? { access } : {}) };
-};
-
-/**
- * Security & devices › API keys: the person's delegated keys, a new key (its token shown once in the dialog) and revoking one.
- * Creating needs a recent sign-in; after it the dialog opens again with what was entered. `primary` opens the dialog
- * from the page's head; `dialogs` must stand once in the screen.
- */
+/** Personal API keys, the one-time token and the CLI and MCP setup. */
 export const useApiKeys = (props: {
   initialKeys: ServiceAccountCredential[];
   openAiBaseUrl: string | null;
@@ -76,6 +70,7 @@ export const useApiKeys = (props: {
   connect: { mcpEndpoint: string; cloudUrl: string };
 }) => {
   const t = useAccountMessages();
+  const words = useSecurityMessages();
   const locale = useLocale();
   const toast = useToast();
   const base = new Date(props.now);
@@ -84,22 +79,21 @@ export const useApiKeys = (props: {
   const [keys, setKeys] = createSignal<ServiceAccountCredential[]>(props.initialKeys);
   const [open, setOpen] = createSignal(false);
   const [name, setName] = createSignal("");
-  const [access, setAccess] = createSignal<ApiKeyAccess>("full");
-  const [expiry, setExpiry] = createSignal<Expiry>("90");
+  const [access, setAccess] = createSignal<NonNullable<ApiKeyDraft["access"]>>("full");
+  const [expiry, setExpiry] = createSignal<Expiry>("15m");
   // the day a key chosen "until a day" works through, as a date key
   const [expiryDay, setExpiryDay] = createSignal("");
   const [tried, setTried] = createSignal(false);
   const busy = () => createMutation.loading();
   const [error, setError] = createSignal<string | null>(null);
   const [created, setCreated] = createSignal<{ token: string; baseUrl: string | null } | null>(null);
-  const [revoking, setRevoking] = createSignal<string | null>(null);
+  const unavailable = () => !modelsAvailable && access() === "models";
 
-  const openCreate = (draft?: ReturnType<typeof readApiKeyDraft>) => {
-    setName(draft?.name ?? "");
+  const openCreate = (draft?: ApiKeyDraft) => {
+    setName(draft?.name ?? words().testName);
     setAccess(draft?.access ?? "full");
-    // A draft back from "Confirm identity" keeps its exact end: forever, or the day it was chosen until.
     const expiresAt = draft?.expiresAt;
-    setExpiry(draft ? (expiresAt === null ? "never" : expiresAt ? "date" : "90") : "90");
+    setExpiry(draft?.expiry ?? (expiresAt === null ? "never" : expiresAt ? "date" : "15m"));
     setExpiryDay(expiresAt ? dates.instantToZonedInput(new Date(expiresAt), props.timeZone).slice(0, 10) : "");
     setTried(false);
     setError(null);
@@ -114,22 +108,21 @@ export const useApiKeys = (props: {
   };
 
   const createMutation = mutation.create({
-    onBefore: () => ({ intent: { name: name(), expiry: expiry(), expiryDay: expiryDay(), access: access(), keys: keys() } }),
+    onBefore: () => ({ intent: { name: name(), expiry: expiry(), expiryDay: expiryDay(), access: access() } }),
     mutation: async (_: void, { abortSignal, intent }) => {
       setTried(true);
       const trimmed = intent.name.trim();
       const expiresAt = expiryInstant(intent.expiry, intent.expiryDay, props.timeZone);
-      if (!trimmed || expiresAt === undefined) return;
+      if (!trimmed || expiresAt === undefined || (intent.access === "models" && !modelsAvailable)) return;
       const draft: ApiKeyDraft = { name: trimmed, expiresAt, ...(modelsAvailable ? { access: intent.access } : {}) };
 
       setError(null);
       try {
         const res = await apiClient.me["api-keys"].$post({ json: draft }, { init: { signal: abortSignal } });
         await throwIfSignInNeeded(res.clone());
-        const data = await res.json();
         if (!res.ok) throw new Error(t().apiKeyCreateFailed);
-        const result = data as { credential: ServiceAccountCredential; token: string };
-        setKeys([result.credential, ...intent.keys]);
+        const result = await res.json();
+        setKeys((list) => [result.credential, ...list]);
         setCreated({ token: result.token, baseUrl: isModelsOnlyApiKey(result.credential) ? props.openAiBaseUrl : null });
       } catch (cause) {
         if (abortSignal.aborted) throw cause;
@@ -139,12 +132,10 @@ export const useApiKeys = (props: {
             t().apiKeyReauthenticate,
             CREATE_INTENT,
             { title: t().confirmIdentity, confirm: t().confirmIdentity },
-            draft,
+            { ...draft, expiry: intent.expiry },
           );
         }
-        setError(
-          cause instanceof SignInNeededError ? t().browserSignInRequired : cause instanceof Error ? cause.message : t().apiKeyCreateFailed,
-        );
+        setError(cause instanceof SignInNeededError ? t().browserSignInRequired : t().apiKeyCreateFailed);
         throw cause;
       }
     },
@@ -154,9 +145,16 @@ export const useApiKeys = (props: {
   // Back from "Confirm identity": continue where the person started, with what they entered.
   onMount(() => {
     const returned = takeReturnIntent(CREATE_INTENT);
-    if (returned) openCreate(readApiKeyDraft(returned.draft));
+    if (returned) openCreate(ApiKeyDraft.safeParse(returned.draft).data);
   });
 
+  const revokeMutation = mutation.keyed((id: string) => ({
+    mutation: async (_: void, { abortSignal }) => {
+      const res = await apiClient.me["api-keys"][":id"].$delete({ param: { id } }, { init: { signal: abortSignal } });
+      if (!res.ok) throw new Error(t().apiKeyRevokeFailed);
+      setKeys((list) => list.filter((entry) => entry.id !== id));
+    },
+  }));
   const revoke = async (key: ServiceAccountCredential) => {
     const agreed = await confirm({
       title: t().revokeApiKey,
@@ -164,57 +162,57 @@ export const useApiKeys = (props: {
       confirm: t().revoke,
       cancel: t().cancel,
     });
-    if (!agreed || revoking()) return;
-    setRevoking(key.id);
-    const res = await apiClient.me["api-keys"][":id"].$delete({ param: { id: key.id } }).catch(() => null);
-    setRevoking(null);
-    if (!res?.ok) return toast(t().apiKeyRevokeFailed, { status: "bad" });
-    setKeys(keys().filter((entry) => entry.id !== key.id));
+    if (agreed && (await revokeMutation(key.id).mutate()) === "error") toast(t().apiKeyRevokeFailed, { status: "bad" });
   };
 
   const line = (key: ServiceAccountCredential) =>
     [
+      isModelsOnlyApiKey(key) ? t().modelsOnly : words().full,
+      key.expiresAt
+        ? t().expiresOn({ date: dates.formatDateTime(key.expiresAt, { locale: locale(), timeZone: props.timeZone }) })
+        : t().neverExpires,
       `${key.tokenPrefix}…`,
-      ...(isModelsOnlyApiKey(key) ? [t().modelsOnly] : []),
-      key.expiresAt ? t().expiresOn({ date: dates.formatDate(key.expiresAt, { locale: locale() }) }) : t().neverExpires,
-      key.lastUsedAt ? t().used({ date: dates.formatDateTimeRelative(key.lastUsedAt, { locale: locale(), base }) }) : t().neverUsed,
+      key.lastUsedAt
+        ? t().used({ date: dates.formatDateTimeRelative(key.lastUsedAt, { locale: locale(), timeZone: props.timeZone, base }) })
+        : t().neverUsed,
     ].join(" · ");
 
   const section = (): JSX.Element => (
-    <Section
-      icon="key"
-      title={t().apiKeys}
-      count={keys().length}
-      actions={[
-        { label: t().createApiKey, icon: "plus", onClick: () => openCreate() },
-        { label: t().connectAction, icon: "plug-connected", onClick: connect.open },
-      ]}
-    >
+    <Section title={words().personal}>
       <Show
         when={keys().length > 0}
-        fallback={<Empty icon="key" text={t().noApiKeys} action={{ label: t().createApiKey, icon: "plus", onClick: () => openCreate() }} />}
+        fallback={
+          <Empty
+            illustration={<Illustration name="welcome" />}
+            text={t().noApiKeys}
+            inlineAction={{ label: t().noApiKeysAction, onClick: () => openCreate() }}
+          />
+        }
       >
         <For each={keys()}>
           {(key) => (
             <Row
-              mark={isModelsOnlyApiKey(key) ? ACCOUNT_KINDS.modelsKey : ACCOUNT_KINDS.apiKey}
+              icon={isModelsOnlyApiKey(key) ? "sparkles" : "key"}
               lines={[key.name, line(key)]}
-              // the state chip stands beside the deed, so it never takes a line of its own
+              states={
+                <Show when={key.expiresAt && Date.parse(key.expiresAt) - base.getTime() < SOON_MS}>
+                  <Chip status={key.expiresAt && Date.parse(key.expiresAt) <= base.getTime() ? "bad" : "warn"}>
+                    {key.expiresAt && Date.parse(key.expiresAt) <= base.getTime() ? t().expired : t().expiresSoon}
+                  </Chip>
+                </Show>
+              }
               end={
-                <Inline>
-                  <Show when={key.expiresAt && Date.parse(key.expiresAt) - base.getTime() < SOON_MS}>
-                    <Chip status={key.expiresAt && Date.parse(key.expiresAt) <= base.getTime() ? "bad" : "warn"}>
-                      {key.expiresAt && Date.parse(key.expiresAt) <= base.getTime() ? t().expired : t().expiresSoon}
-                    </Chip>
-                  </Show>
-                  <Button
-                    variant="ghost"
-                    icon="key-off"
-                    label={t().revokeNamedApiKey({ name: key.name })}
-                    busy={revoking() === key.id}
-                    onClick={() => void revoke(key)}
-                  />
-                </Inline>
+                <Button
+                  variant="ghost"
+                  danger
+                  icon="trash"
+                  label={t().revokeNamedApiKey({ name: key.name })}
+                  mutation={revokeMutation(key.id)}
+                  failed={false}
+                  action={() => void revoke(key)}
+                >
+                  {t().revoke}
+                </Button>
               }
             />
           )}
@@ -223,12 +221,28 @@ export const useApiKeys = (props: {
     </Section>
   );
 
+  const hint = () => {
+    switch (expiry()) {
+      case "15m":
+        return words().testHint;
+      case "1h":
+        return words().hourHint;
+      case "never":
+        return words().unlimitedHint;
+      case "date":
+        return words().dateHint({ zone: props.timeZone });
+      default:
+        return words().expiryHint;
+    }
+  };
+
   const dialogs = (): JSX.Element => (
     <>
       {connect.dialog()}
       <Dialog
-        title={created() ? t().apiKeyCreated : t().createApiKey}
+        title={created() ? t().apiKeyCreated : words().create}
         open={open()}
+        busy={busy()}
         // While the token shows, a stray press outside would lose the one copy: only Done, × and Escape close.
         dismissible={created() === null}
         onOpenChange={(next) => {
@@ -244,7 +258,14 @@ export const useApiKeys = (props: {
                 <Button disabled={busy()} onClick={() => setOpen(false)}>
                   {t().cancel}
                 </Button>
-                <Button variant="primary" icon="plus" mutation={createMutation} failed={false} action={() => void create()}>
+                <Button
+                  variant="primary"
+                  icon="key"
+                  disabled={unavailable()}
+                  mutation={createMutation}
+                  failed={false}
+                  action={() => void create()}
+                >
                   {t().createKey}
                 </Button>
               </>
@@ -260,42 +281,53 @@ export const useApiKeys = (props: {
           when={created()}
           fallback={
             <>
-              <Field
-                name="name"
-                label={t().name}
-                hint={t().apiKeyNameDescription}
-                error={tried() && !name().trim() ? t().passkeyNameRequired : undefined}
-                required
-              >
-                <Input value={name()} onInput={setName} placeholder={t().apiKeyNamePlaceholder} />
+              <Field name="name" label={t().name} error={tried() && !name().trim() ? t().passkeyNameRequired : undefined} required>
+                <Input
+                  value={name()}
+                  onInput={setName}
+                  maxLength={120}
+                  autocomplete="off"
+                  placeholder={t().apiKeyNamePlaceholder}
+                  ref={(input) => input.addEventListener("focus", () => input.select(), { once: true })}
+                />
               </Field>
-              <Show when={modelsAvailable}>
-                <Field
-                  name="access"
-                  label={t().keyAccess}
-                  hint={access() === "models" ? t().modelsOnlyDescription : t().fullAccessDescription}
-                >
+              <Show
+                when={modelsAvailable}
+                fallback={
+                  <Show when={!unavailable()}>
+                    <Text icon="cloud">{words().fullDescription}</Text>
+                  </Show>
+                }
+              >
+                <Field name="access" label={t().keyAccess}>
+                  {/* k2b-ui gap: Choice cards stack on phones only. A desktop dialog always uses two columns. */}
                   <Choice
+                    cards
                     name="access"
                     value={access()}
                     onChange={(value) => setAccess(value === "models" ? "models" : "full")}
                     options={[
-                      { value: "full", label: t().fullAccess },
-                      { value: "models", label: t().modelsOnly },
+                      { value: "full", label: words().full, mark: { icon: "cloud" }, meta: words().fullDescription },
+                      { value: "models", label: t().modelsOnly, mark: { icon: "sparkles" }, meta: words().modelsDescription },
                     ]}
                   />
                 </Field>
               </Show>
-              <Field name="expires" label={t().expires} hint={t().apiKeyExpiryDescription}>
+              <Show when={unavailable()}>
+                <Notice tone="warn">{words().modelsUnavailable}</Notice>
+              </Show>
+              <Field name="expires" label={words().lifetime}>
                 <Select
                   value={expiry()}
-                  onChange={(value) => setExpiry(EXPIRY_CHOICES.find((choice) => choice === value) ?? "90")}
+                  onChange={(value) => setExpiry(EXPIRY_CHOICES.find((choice) => choice === value) ?? "15m")}
                   options={[
+                    { value: "15m", label: words().minutes15 },
+                    { value: "1h", label: words().hour1 },
                     { value: "30", label: t().days30 },
                     { value: "90", label: t().days90 },
-                    { value: "365", label: t().year1 },
-                    { value: "never", label: t().never },
+                    { value: "365", label: words().days365 },
                     { value: "date", label: t().customDate },
+                    { value: "never", label: words().unlimited },
                   ]}
                 />
               </Field>
@@ -303,13 +335,15 @@ export const useApiKeys = (props: {
                 <Field
                   name="expiresOn"
                   label={t().expiryDate}
-                  hint={t().expiryDateHint}
                   error={tried() && expiryInstant("date", expiryDay(), props.timeZone) === undefined ? t().expiryDateRequired : undefined}
                   required
                 >
                   <DateInput value={expiryDay()} onInput={setExpiryDay} timeZone={props.timeZone} />
                 </Field>
               </Show>
+              <Text icon="clock" muted={expiry() !== "never"} tone={expiry() === "never" ? "warn" : undefined} type="meta">
+                <span role="status">{hint()}</span>
+              </Text>
               <Show when={error()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
             </>
           }
@@ -342,5 +376,5 @@ export const useApiKeys = (props: {
     </>
   );
 
-  return { section, dialogs, create: () => openCreate(), list: keys };
+  return { section, dialogs, create: () => openCreate(), list: keys, connect: connect.open };
 };

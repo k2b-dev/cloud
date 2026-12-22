@@ -533,7 +533,7 @@ suite("mail sync recovery", () => {
     const runningRun = async () =>
       (
         await sql<{ count: number }[]>`
-          SELECT count(*)::int AS count FROM mail.sync_runs WHERE remote_resource_id = ${fixture.resourceId}::uuid AND state = 'running'`
+          SELECT count(*)::int AS count FROM mail.sync_activity WHERE remote_resource_id = ${fixture.resourceId}::uuid AND state = 'running'`
       )[0]!.count > 0;
 
     // The quiet check reads STATUS without a run; the batch then reads it again under its run,
@@ -860,7 +860,7 @@ suite("mail sync recovery", () => {
     ];
     for (const table of tables)
       await sql
-        .unsafe(`CREATE TRIGGER idle_write_probe AFTER INSERT OR UPDATE ON mail.${table}
+        .unsafe(`CREATE TRIGGER idle_write_probe AFTER INSERT OR UPDATE OR DELETE ON mail.${table}
       FOR EACH ROW EXECUTE FUNCTION mail.record_idle_write()`)
         .simple();
     const counter = await countPostgresRoundTrips(connections().database.url);
@@ -896,12 +896,11 @@ suite("mail sync recovery", () => {
         SELECT table_name, count(*)::int AS count FROM mail.idle_write_probe GROUP BY table_name ORDER BY table_name
       `;
       console.info("idle sync run", { statements, writes });
-      expect(statements).toBe(16); // Includes BEGIN/COMMIT for both fence claim and commit; the Drafts role rides on the folder lock.
+      expect(statements).toBe(14); // Includes BEGIN/COMMIT for both fence claim and commit; the Drafts role rides on the folder lock.
       expect(writes).toEqual([
         { table_name: "folders", count: 1 },
         { table_name: "provider_bindings", count: 1 },
         { table_name: "remote_resources", count: 2 },
-        { table_name: "sync_runs", count: 1 },
       ]);
       const health = await getMailboxOperationalHealth(ownerContext, fixture.mailboxId);
       const operations = await getMailboxOperations(ownerContext, fixture.mailboxId);
@@ -917,12 +916,18 @@ suite("mail sync recovery", () => {
         SELECT last_sync_snapshot FROM mail.folders WHERE id = ${fixture.folderId}::uuid`;
       expect(checkpoint?.last_sync_snapshot).toMatchObject({ uidValidity: "10", statusHighUid: 0, statusModseq: "1" });
 
-      // A removed temporary run cannot erase the previous checkpoint.
+      // Pruning history while a batch owns the resource cannot discard its start time.
+      let reservation: string | undefined;
       await commit(1, async () => {
         await sql`DELETE FROM mail.sync_runs WHERE remote_resource_id = ${fixture.resourceId}::uuid`;
+        const [claim] = await sql<{ started: string }[]>`
+          SELECT to_jsonb(started_at) #>> '{}' AS started FROM mail.sync_activity
+          WHERE remote_resource_id = ${fixture.resourceId}::uuid AND state = 'running'`;
+        reservation = claim?.started;
       });
+      expect(reservation).toBeDefined();
       const [preserved] = await sql`SELECT last_sync_snapshot FROM mail.folders WHERE id = ${fixture.folderId}::uuid`;
-      expect(preserved?.last_sync_snapshot).toEqual(checkpoint?.last_sync_snapshot);
+      expect(preserved?.last_sync_snapshot).toEqual({ ...checkpoint?.last_sync_snapshot, startedAt: reservation });
 
       // An upgraded folder starts with NULL; it remains pending until a new checkpoint commits.
       await sql`UPDATE mail.folders SET last_sync_snapshot = NULL WHERE id = ${fixture.folderId}::uuid`;
@@ -1026,7 +1031,8 @@ suite("mail sync recovery", () => {
           await sql<{ state: string }[]>`SELECT state FROM mail.sync_runs WHERE remote_resource_id = ${fixture.resourceId}::uuid`,
         ).toEqual([{ state: "completed" }]);
       }
-      // Rediscovery may have cleared all stored errors. The latest terminal run still needs a resolution.
+      // Only a folder predating the flag must recover from the last terminal run alone.
+      await sql`UPDATE mail.folders SET sync_recovery_pending = NULL WHERE id = ${fixture.folderId}::uuid`;
       await sql`DELETE FROM mail.sync_runs WHERE remote_resource_id = ${fixture.resourceId}::uuid`;
       await sql`INSERT INTO mail.sync_runs (remote_resource_id, binding_id, fence_token, generation, kind, state, stats)
         VALUES (${fixture.resourceId}::uuid, ${fixture.bindingId}::uuid, 1, 1, 'incremental', 'failed',
@@ -1043,6 +1049,15 @@ suite("mail sync recovery", () => {
           { state: string }[]
         >`SELECT state FROM mail.sync_runs WHERE remote_resource_id = ${fixture.resourceId}::uuid ORDER BY started_at, id`,
       ).toEqual([{ state: "failed" }, { state: "completed" }]);
+      const [success] = await sql`SELECT cursor_before, cursor_after, stats FROM mail.sync_runs
+        WHERE remote_resource_id = ${fixture.resourceId}::uuid AND state = 'completed'`;
+      expect(success).toMatchObject({ cursor_before: {}, cursor_after: null, stats: { folderId: fixture.folderId } });
+      // The three-day success expires before the thirty-day error. The folder remains healthy.
+      await sql`DELETE FROM mail.sync_runs WHERE remote_resource_id = ${fixture.resourceId}::uuid AND state = 'completed'`;
+      await commit();
+      expect(
+        await sql<{ state: string }[]>`SELECT state FROM mail.sync_runs WHERE remote_resource_id = ${fixture.resourceId}::uuid`,
+      ).toEqual([{ state: "failed" }]);
       // FK checks and hydration hold KEY SHARE; idle metadata must remain compatible.
       await measured`SET lock_timeout = '2s'`;
       try {

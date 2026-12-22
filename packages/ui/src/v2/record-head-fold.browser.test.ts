@@ -61,6 +61,7 @@ const withPage = async (
     /** The server's page carries the page's script (`foldScript`), which folds the head before the first paint. */
     prepaint?: boolean;
     drawn?: (page: Page) => Promise<void>;
+    beforeMount?: (page: Page) => Promise<void>;
   } = {},
 ) => {
   const { back = false, fitted = true, menu = true, prepaint = false, drawn } = options;
@@ -73,6 +74,7 @@ const withPage = async (
       `<!doctype html><html lang="de"><head><meta charset="utf-8">${sent.script}${prepaint ? `<script>${foldScript}</script>` : ""}<style>${css}</style><style>html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}${icons()}</style></head><body class="k2-ui"><div id="root">${sent.html}</div></body></html>`,
     );
     if (drawn) await drawn(page);
+    await options.beforeMount?.(page);
     await page.evaluate(
       ({ name, back, menu, meta }) => {
         window.__foldMeta = meta;
@@ -108,6 +110,43 @@ const row = (page: Page, selector: ".k2-ohead-top" | ".k2-ohead-line") =>
       folded: deeds.filter((deed) => deed.hasAttribute("data-k2-folded")).map(named),
     };
   }, selector);
+
+test("a client-only head reads its width only in the measuring layout", async () => {
+  await withPage(
+    780,
+    long,
+    async (page) => {
+      const reads = await page.evaluate(() =>
+        performance.getEntriesByName("head-width").map((entry) => entry instanceof PerformanceMark && entry.detail),
+      );
+      expect(reads.length).toBeGreaterThan(0);
+      expect(reads).not.toContain(false);
+    },
+    {
+      beforeMount: async (page) => {
+        await page.evaluate(() => {
+          // measureBar uses the fractional width. Watch the rounded read too to catch an extra layout before measuring.
+          const record = (node: Element) => {
+            if (node.matches(".k2-ohead-top")) performance.mark("head-width", { detail: node.hasAttribute("data-k2-measuring") });
+          };
+          const bounds = Element.prototype.getBoundingClientRect;
+          Element.prototype.getBoundingClientRect = function () {
+            record(this);
+            return bounds.call(this);
+          };
+          const width = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth")!;
+          Object.defineProperty(Element.prototype, "clientWidth", {
+            ...width,
+            get(this: Element) {
+              record(this);
+              return width.get!.call(this);
+            },
+          });
+        });
+      },
+    },
+  );
+});
 
 test("1440: a wrapped timestamp keeps the facts in place while actions fold", async () => {
   let before = { height: 0, facts: 0 };

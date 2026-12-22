@@ -44,6 +44,12 @@ On touch screens, a standalone `Text href` in a column or its `Inline` row reser
 
 <Props of="Text" />
 
+### Inline
+
+Keep related items on one line. Set `wrap` for a growing list, such as selected tags followed by an **Add** button.
+
+<Props of="Inline" />
+
 ### Hit
 
 A search's hit inside words, such as the letters of a row's title that match what was searched: a quiet tint of the app's colour behind it. The words keep their ink, weight and place, so a list whose hits are marked stands exactly as the same list without them. The app knows where its hits are and puts each one in a `Hit`, as `<Row lines={[<>Holz<Hit>werk</Hit> Brandt</>, …]} />`. It is never emphasis or a state. The conversations example in [Screens](/en/ui/v2/screens) shows it in its state "Searched".
@@ -53,6 +59,8 @@ A search's hit inside words, such as the letters of a row's title that match wha
 ### VisuallyHidden
 
 Words only for assistive technology: a screen reader reads them where they stand, the screen shows nothing and the layout stays. For words that complete a name the screen gives by place, such as "Belege offen" after a count, or a column head whose column shows no words of its own; never for an action or words a sighted person needs. A control names itself (`Button label`, `Check labelHidden`).
+
+When the navigation already names a page without a visible heading, use `<VisuallyHidden as="h1">` to give the page a heading for keyboard and screen reader navigation. Use the existing heading on pages with a `RecordHead`.
 
 <Props of="VisuallyHidden" />
 
@@ -88,9 +96,46 @@ A command, a line of code or a program's output in monospace, with a button that
 
 <Props of="Code" />
 
+### CodeFigure
+
+Show a public code for comparison on two screens. `<CodeFigure value="482913" label="Pairing code" />` displays **482 913**. Keep secrets out of this display. Use `CodeInput` on the screen where someone enters the code.
+
+<Props of="CodeFigure" />
+
+### FileDrop
+
+Click **Choose files**, drag files onto the control or paste them while it has focus. All three paths send accepted files to `onFiles`.
+
+<Props of="FileDrop" />
+
+Set `accept` and `maxSize` (bytes per file). A mixed drop can call both callbacks. Keep the accepted files and explain the rejected ones in `onReject`. Use `single` to take one file. In Cloud, [connect the file chooser](/en/ui/cloud/file-chooser#choose-or-drop-files-in-a-v2-form) to include files from other apps.
+
+### FileDropTarget
+
+Accept drops across a page or dialog. Keep a visible picker for keyboard and touch users. A drop directly on a `FileDrop` goes to that control only.
+
+<Props of="FileDropTarget DroppedFolders" />
+
+Place the target inside the pane that should highlight. In this example, both controls add attachments to the same draft. A drop on the page adds each file once.
+
+```tsx
+import { FileDrop, FileDropTarget } from "@k2b/ui/v2";
+
+export function Attachments(props: { add: (files: File[]) => void }) {
+  return (
+    <>
+      <FileDropTarget label="Drop to attach files" onFiles={props.add} />
+      <FileDrop onFiles={props.add} />
+    </>
+  );
+}
+```
+
+For folder uploads, set `folders.maxEntries` to the upload limit for files and folders combined. Use `folders.onTooMany` to explain why an oversized drop added nothing. Read each file’s `webkitRelativePath` to preserve its location. The optional second argument of `onFiles` lists all folders, including empty ones, in `folders` and skipped paths in `unreadable`.
+
 ### Tiles
 
-Like things to press, such as attachments and media files; each opens its file. A plain tile can carry its own deeds at its end: a copy button for a value (an endpoint's address) and its further deeds behind "…". `variant="media"` shows photos, pages and videos as a grid of pictures that people select. A video without a picture of its own gives its address as `video`: its first frame becomes the picture, and its symbol stands until the frame shows. Among other sections, such as the attachments of a task, `flat` draws the pictures wide and 72 px high. A media tile has no deeds of its own; it opens its file in the `Lightbox`, whose pill holds them (Download, Save to Files, Delete).
+Like things to press, such as attachments and media files; each opens its file. A plain tile can carry its own deeds at its end: a copy button for a value (an endpoint's address) and its further deeds behind "…". `variant="media"` shows photos, pages and videos as a grid of pictures that people select. A video without a picture of its own gives its address as `video`: its first frame becomes the picture, and its symbol stands until the frame shows. Among other sections, such as the attachments of a task, `flat` draws the pictures wide and 72 px high. Use `action` for one separate shortcut on the picture, such as a quick view. Give it an icon, a label that names the item and either an `href` or an `onClick` handler. The checkbox, shortcut and main link each have their own focus and touch target. File actions such as Download, Save to Files and Delete belong in the `Lightbox`.
 
 <Props of="Tiles Tile" />
 
@@ -102,20 +147,36 @@ The large picture of the open thing at the top of its detail, 4:3; its symbol st
 
 ### Lightbox
 
-A file or a view shown large over the page: an image, a PDF, a document through its preview PDF, a video, an audio file, or `content` the page already holds. The name and the commands stand in floating bars, the other files in a strip at the foot, and ← and → step. The page carries only a small shell; the rest loads when the Lightbox opens, and a failed load offers **Retry**. Text, Markdown and code need the text view of `@k2b/ui`: pass `renderers={lightboxRenderers}` from `@k2b/ui`, and give the page the `@k2b/ui` stylesheet with a `.k2b-ui` ancestor. Without them, such a file shows its icon, its facts and Download. On the phone, the file's own commands wait behind "…".
+Import `Lightbox`, `LightboxProps`, `LightboxItem` and `LightboxAction` from `@k2b/ui/v2`. When migrating from the package root, include `@k2b/ui/v2.css` and choose the `renderers` prop explicitly. The root still provides `lightboxRenderers` for text files.
+
+Use one viewer for the full screen and for a pane with a fixed height. Editors keep their editing surface. Mount the overlay to open it and remove it in `onClose`. In a pane, `embedded` adds controls to expand and restore the same document. Omit the index and its callback there to let the viewer track the file itself.
 
 ```tsx
 import { lightboxRenderers } from "@k2b/ui";
 import { Lightbox } from "@k2b/ui/v2";
 
-<Lightbox items={files} index={index()} onIndexChange={setIndex} onClose={close} renderers={lightboxRenderers} />;
+<Lightbox items={files} index={index()} onIndexChange={setIndex} onClose={close} renderers={lightboxRenderers} />
+
+<div style={{ height: "70dvh" }}>
+  <Lightbox embedded items={[receipt]} initialPages="closed" initialFit="page" renderers={null} />
+</div>
 ```
 
-`renderers` is a choice every caller makes: `null` on a page with `v2.css` alone. `actions` returns v2 `Button`s with `variant="ghost"`, the look of the other commands in the pill; a file's own `actions` stand there with their words, and on the phone behind "…".
+Keep the item objects stable when switching files. The strip appears for two or more files, wraps at both ends and shows up to nine neighbours. Its counter opens the complete list. The arrow keys step between files. In a playing video or audio file they seek instead. The thumbnails on the left always navigate pages of the current PDF.
+
+- **PDF** accepts `src` or `load`. Use `preview` for documents converted to PDF. `initialPages` accepts `"closed"`, `"open"` and `"auto"`. The default opens thumbnails for a multi-page document on a wide screen and keeps them closed in a pane. `initialFit` accepts `"page"` or `"width"`. By default the widest page fits up to 100%. The viewer keeps the scale when the browser zoom changes. Use Home and End, the page field or the scale menu to navigate. Use Ctrl or Command with F to find text, or with P to print. The print button passes large documents to the browser’s native PDF viewer.
+- **Scans** can contain images of up to 36 million pixels each, enough for an A4 page at 600 dpi. The viewer draws each page on a canvas of at most 16 million pixels. It loads the decoders for JPEG 2000, JBIG2 and CCITT fax images from the app only when needed. If an image exceeds the limit, the viewer offers to open the original PDF in a new tab. If a decoder fails to load, choose **Try again**.
+- **Tables** use the original CSV, TSV or XLSX bytes from `src` or `load`. Supply bytes as Base64 when a loader must preserve the original encoding. The viewer detects delimiters and character encoding and saves manual choices across files in browser storage. Only the settings are saved. A workbook has a tab per sheet. CSV and TSV previews accept up to 2 MiB. XLSX accepts up to 64 MiB with a 128 MiB limit on expanded data.
+- **Pictures, video and audio** use `src`. A function can resolve a temporary address. Forward the signal passed to each loader so switching files, closing and retrying cancel pending requests.
+- **Text, Markdown and code** use `load` with `renderers={lightboxRenderers}`, the full stylesheet of `@k2b/ui` and a `.k2b-ui` ancestor. Pass `renderers={null}` on a page with only `v2.css`. Text files then show their details and a download action when provided.
+
+Use `content` to expand a view the page already holds. The viewer loads on demand and offers **Retry** if loading fails. Put file commands in the item’s `actions`. They move into a menu on narrow screens. The component’s `actions` callback supplies extra v2 buttons with `variant="ghost"`.
 
 <Props of="Lightbox" />
 
 ### Canvas
+
+Use `appAccent` for a canvas whose primary actions and selected segments should inherit the application colour.
 
 The one place for a drawing of its own: a plan, a map, a chart. Inside it CSS is free, and the rules do not measure it.
 
@@ -219,4 +280,4 @@ Until they ship, use the nearest part and write `// k2b-ui gap: …` at that pla
 
 ## Next
 
-[Whole screens](/en/ui/v2/screens)
+[All examples](/en/ui/v2/screens)

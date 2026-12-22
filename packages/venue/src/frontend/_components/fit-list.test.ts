@@ -1,5 +1,7 @@
+import "../ssr-test-plugin";
 import { describe, expect, test } from "bun:test";
-import { blockMinimum, fittingCount } from "./fit-list";
+
+const { blockMinimum, fittingCount } = await import("./fit-list");
 
 describe("fittingCount", () => {
   // Rows 24 px high with 8 px gaps end at 24, 56, 88, 120, and 152.

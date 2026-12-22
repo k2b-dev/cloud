@@ -140,8 +140,10 @@ const mapContactSummary = (contact: Contact) => ({
   updatedAt: contact.updatedAt,
 });
 
-const mapContactResourceView = (contact: Contact, t: ContactCapabilityMessages): CloudResourceView => {
-  const primary = contact.emails[0]?.email ?? contact.phones[0]?.phone;
+type ContactPreview = Pick<Contact, "id" | "bookId"> & Parameters<typeof resolveContactName>[0];
+
+const mapContactResourceView = (contact: ContactPreview, t: ContactCapabilityMessages): CloudResourceView => {
+  const primary = contact.emails?.[0]?.email ?? contact.phones?.[0]?.phone;
   return {
     ref: { type: "contacts.contact", id: contact.id },
     title: resolveContactName(contact),
@@ -556,21 +558,17 @@ const boundedCapabilitySummary = (value: string): string => {
 
 const runSearch = async (input: UniversalSearchInput, context: CapabilityExecutionContext) => {
   const tags = new Set(input.tags);
-  const result = await contactsService.contact.search({
+  const result = await contactsService.contact.searchPreview({
     actor: context.actor,
     accessSubject: context.accessSubject,
-    pagination: { page: 1, perPage: input.limit },
-    filter: {
-      query: input.query,
-      email: tags.has("email") ? "yes" : "all",
-      phone: tags.has("phone") ? "yes" : "all",
-    },
+    query: input.query,
+    limit: input.limit,
+    requireEmail: tags.has("email"),
+    requirePhone: tags.has("phone"),
   });
   if (!result.ok) return result.error.code === "FORBIDDEN" ? ok({ data: [] }) : result;
-  const page = result.data;
-  const contacts = await projectContacts(page.items);
   const { t } = contactCapabilityMessages.resolve([context.locale]);
-  const data = contacts.map((contact) => mapContactResourceView(contact, t));
+  const data = result.data.map((contact) => mapContactResourceView(contact, t));
   return ok({ data });
 };
 

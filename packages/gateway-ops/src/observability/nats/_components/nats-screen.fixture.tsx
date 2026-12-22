@@ -1,7 +1,8 @@
 import { LocaleProvider } from "@k2b/ui";
 import { fixtureNav, LONG } from "../../_components/services-fixture-area";
 import { natsQuery } from "../../_components/sync-nats-query";
-import NatsScreen, { type NatsScreenProps, type NatsStreamRow } from "./NatsScreen.island";
+import type { NatsStreamRow } from "../rows";
+import NatsScreen, { type NatsScreenProps } from "./NatsScreen.island";
 
 const facets = { apps: ["mail", "spaces", "notebooks"], namespaces: ["cloud", "cloud-demo"] };
 
@@ -42,6 +43,9 @@ export const NatsScreenFixture = (props: { search?: string; worst?: boolean; loc
         stream("MAIL_DLQ", { deadLetters: { label: "12 Dead Letters", status: "warn" }, problem: true }),
         stream("KV_spaces_presence", { kind: "kv", owner: null, replicaState: { label: "Leader fehlt", status: "bad" } }),
       ];
+  const many = params.has("many");
+  const consumers = params.has("consumers");
+  if (many) for (let i = streams.length; i < 50; i++) streams.push(stream(`MAIL_${i}`));
   const props_: NatsScreenProps = {
     nav: fixtureNav,
     facets,
@@ -76,30 +80,34 @@ export const NatsScreenFixture = (props: { search?: string; worst?: boolean; loc
     ],
     inventoryNotice: null,
     streams,
-    streamsTotal: props.worst ? "1.000+" : "3",
+    streamsTotal: many ? "51" : props.worst ? "1.000+" : "3",
     facts: { problems: props.worst ? "999" : "2", deadLetters: "1", replication: "1", partial: Boolean(props.worst) },
-    previousHref: null,
-    nextHref: props.worst ? "/admin/observability/infrastructure/nats?offset=50" : null,
+    firstHref: null,
+    offset: 0,
+    nextOffset: many ? 50 : null,
     stream: open
       ? {
           name: open,
           row: streams.find((row) => row.name === open) ?? null,
-          consumers: [
-            {
-              name: "mail-sender",
-              numbers: "12 ausstehend · 3 warten auf Bestätigung · 1 erneut zugestellt",
-              leader: "nats-1",
-              replicas: { label: "Synchronisiert", status: "ok" },
-            },
-            {
-              name: props.worst ? LONG : "mail-audit",
-              numbers: "0 ausstehend · 0 warten auf Bestätigung · 0 erneut zugestellt",
-              leader: "",
-              replicas: null,
-            },
-          ],
+          consumers: consumers
+            ? Array.from({ length: 50 }, (_, i) => ({ name: `mail-consumer-${i}`, numbers: "0 ausstehend", leader: "", replicas: null }))
+            : [
+                {
+                  name: "mail-sender",
+                  numbers: "12 ausstehend · 3 warten auf Bestätigung · 1 erneut zugestellt",
+                  leader: "nats-1",
+                  replicas: { label: "Synchronisiert", status: "ok" },
+                },
+                {
+                  name: props.worst ? LONG : "mail-audit",
+                  numbers: "0 ausstehend · 0 warten auf Bestätigung · 0 erneut zugestellt",
+                  leader: "",
+                  replicas: null,
+                },
+              ],
           firstHref: null,
-          nextHref: null,
+          offset: 0,
+          nextOffset: consumers ? 50 : null,
           closeHref: "/admin/observability/infrastructure/nats",
         }
       : null,

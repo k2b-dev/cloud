@@ -1,5 +1,6 @@
 import { CloudAvatar } from "@k2b/cloud/account/ui";
 import { formatRelative } from "@k2b/cloud/shared";
+import { refreshCurrentPath } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { Discussion, IconButton } from "@k2b/ui";
@@ -189,7 +190,7 @@ export function ReviewCode(props: ReviewCodeProps) {
           onFileChange={props.setFile}
           status={props.files ? undefined : "error"}
           errorDescription={t().codeFailed}
-          onRetry={() => window.location.reload()}
+          onRetry={() => void refreshCurrentPath()}
           label={t().codeLabel}
           toolbarStart={<i class="ti ti-file-code core-code-review__files-icon" aria-hidden="true" />}
           lineAction={

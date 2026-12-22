@@ -71,14 +71,16 @@ const add = (page: Page, locale = "en") =>
 
 for (const view of [wide, phone]) {
   for (const locale of ["en", "de"])
-    test(`${view.name} ${locale}: Properties follow v7 with Claimed last before reactions`, async () => {
+    test(`${view.name} ${locale}: Claimed is the last task property and appears above reactions`, async () => {
       const { context, tab, errors } = await open(view, locale);
       try {
         await chip(tab, "👍").waitFor();
-        expect(await tab.locator(".it-fl > dt").allTextContents()).toEqual(
-          locale === "de" ? ["Tags", "Priorität", "Schätzung", "Übernommen"] : ["Tags", "Priority", "Estimate", "Claimed"],
+        expect(await tab.locator(".it-dfacts dt").allTextContents()).toEqual(
+          locale === "de"
+            ? ["Status", "Zugewiesen", "Fällig", "Priorität", "Schätzung", "Tags", "Übernommen"]
+            : ["Status", "Assigned", "Due", "Priority", "Estimate", "Tags", "Claimed"],
         );
-        const claimed = await tab.locator(".it-fl > dd").last().boundingBox();
+        const claimed = await tab.locator(".it-dfacts dd").last().boundingBox();
         const reactions = await group(tab).boundingBox();
         expect(claimed).not.toBeNull();
         expect(reactions).not.toBeNull();
@@ -103,7 +105,7 @@ for (const view of [wide, phone]) {
       expect(writes).toEqual(["DELETE 👍"]);
       await add(tab).focus();
       await settled(tab);
-      const section = tab.locator('.it-sec[aria-label="Properties"]');
+      const section = tab.locator(".it-dfacts");
       const before = await section.boundingBox();
       await tab.keyboard.press("Enter");
       const search = tab.getByRole("searchbox", { name: "Search emoji" });

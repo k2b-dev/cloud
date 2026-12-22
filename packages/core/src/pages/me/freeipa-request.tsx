@@ -1,4 +1,5 @@
 import { apiClient } from "@k2b/cloud/clients/core";
+import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { Button, Check, confirm, Dialog, Field, Input, Notice, Text, useToast } from "@k2b/ui/v2";
 import { createSignal, type JSX, Show } from "solid-js";
@@ -81,7 +82,11 @@ export const useFreeIpaRequest = (props: { givenname: string; sn: string; displa
     if (!agreed || withdrawing()) return;
     setWithdrawing(true);
     const res = await apiClient.me["account-request"].$delete().catch(() => null);
-    if (res?.ok) return window.location.reload();
+    if (res?.ok) {
+      await refreshCurrentPath();
+      setWithdrawing(false);
+      return;
+    }
     setWithdrawing(false);
     toast(t().withdrawFailed, { status: "bad" });
   };
@@ -140,10 +145,10 @@ export const useFreeIpaRequest = (props: { givenname: string; sn: string; displa
         title={t().requestSubmittedTitle}
         open={submitted()}
         onOpenChange={(next) => {
-          if (!next) window.location.reload();
+          if (!next) void refreshCurrentPath();
         }}
         foot={
-          <Button variant="primary" onClick={() => window.location.reload()}>
+          <Button variant="primary" onClick={() => void refreshCurrentPath()}>
             {t().close}
           </Button>
         }

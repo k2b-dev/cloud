@@ -5,7 +5,7 @@ section: Reference
 order: 545
 description: Export SQLite snapshots and resume checked imports through durable Grids v2 jobs.
 tags: [grids, sqlite, import, export]
-updated: 2026-12-05
+updated: 2026-12-21
 ---
 
 # Grids v2 transfers
@@ -24,7 +24,9 @@ base grant. Audit preserves the requesting `actor` identity separately.
 ## Export a base
 
 In a base's **Settings → General**, **Export** prepares a SQLite download.
-Attachments are already in that file; there is no separate ZIP download.
+The export reads and verifies the private S3 attachments and embeds
+them in the SQLite file. The recipient needs no access to the original
+bucket. Import assigns new private object IDs to the verified content.
 Access rights stay with the installation. The settings show the base's total
 storage use and, separately, the size of its published attachments, counted
 once per content hash. Unfinished uploads are excluded from the attachment
@@ -309,9 +311,10 @@ Postgres chunks.
 Provide a writable disk-backed temporary directory with space for the input,
 rebuilt output and SQLite sorting files. A memory-backed temporary
 directory counts these files against container memory. At startup and each
-minute, a bounded
-sweep checks at most 1,000 temporary-directory entries and removes at most 100
-abandoned scratch files within a two-second work budget. It removes only
+minute, Grids checks up to 1,000 directory entries and removes up to 100
+abandoned files within a two-second work budget. If the scan reaches a
+limit, the next pass continues from the same directory position. After
+reaching the end or restarting, Grids starts a new scan. It removes only
 regular mode-0600 files named `grids-transfer-*`, owned by the application user,
 whose modification time predates the current process start and is at least ten
 minutes old. This works even when a restarted container reuses PID 1; the age

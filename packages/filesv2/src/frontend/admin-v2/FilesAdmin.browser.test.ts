@@ -113,9 +113,24 @@ const expectations: Record<string, (page: import("playwright").Page, phone: bool
     await page.getByText("1,86 TB").first().waitFor({ state: "visible" });
     await page.getByText("1 persönliches Verzeichnis konnte nicht angelegt werden").waitFor({ state: "visible" });
   },
-  "ablagen-detail": async (page) => {
+  "ablagen-detail": async (page, phone) => {
     await page.getByRole("heading", { name: "Ina Berg" }).waitFor({ state: "visible" });
     await page.getByText("Konflikt.").waitFor({ state: "visible" });
+    if (!phone) {
+      // The detail narrows the table. Its longest action must still fit inside every clipping ancestor.
+      const retry = page.getByRole("table").getByRole("button", { name: "Erneut versuchen" });
+      expect(
+        await retry.evaluate((button) => {
+          const box = button.getBoundingClientRect();
+          for (let parent = button.parentElement; parent; parent = parent.parentElement) {
+            if (getComputedStyle(parent).overflowX === "visible") continue;
+            const clip = parent.getBoundingClientRect();
+            if (box.left < clip.left - 1 || box.right > clip.right + 1) return false;
+          }
+          return true;
+        }),
+      ).toBe(true);
+    }
   },
   anlage: async (page) => {
     await page.getByRole("heading", { name: "Persönliche Verzeichnisse" }).waitFor({ state: "visible" });

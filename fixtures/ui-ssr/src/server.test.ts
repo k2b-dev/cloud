@@ -20,6 +20,8 @@ describe("@k2b/ui standalone SSR fixture", () => {
     expect(html).toContain("Migration readiness");
     expect(html).toContain("Generic by design");
     expect(html).toContain("Composition");
+    expect(html).toContain("Open application settings");
+    expect(html).not.toContain("General package settings.");
     expect(html).toContain("Platform health");
     expect(html).toContain("All checks passed");
     expect(html).toMatch(/const p="\/_ssr\/\d+"/);
@@ -30,6 +32,7 @@ describe("@k2b/ui standalone SSR fixture", () => {
     expect(styles.status).toBe(200);
     expect(styles.headers.get("content-type")).toContain("text/css");
     expect(css).toContain(".k2b-ui");
+    expect(css).toContain(".k2-settings-rail");
     expect(css).toContain(".ti-settings");
 
     const fontName = css.match(/tabler-icons-[^)"']+\.(?:woff2|woff|ttf)/)?.[0];

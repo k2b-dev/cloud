@@ -1,5 +1,6 @@
 import { type AuthContext, getLocale, REQUEST_IDLE_TIMEOUT_SECONDS, setRequestTimeout } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
+import { readWidthCookie } from "@k2b/ui/v2";
 import { ssr } from "../../config";
 import { pulseMessages } from "../../messages";
 import { rememberBase } from "../base-cookie";
@@ -53,8 +54,8 @@ export default ssr<AuthContext>(async (c) => {
           sourceCount={data.sourceCount}
           route={props.initialRouteState}
           snapshot={props.initialSql}
-          saved={props.initialSaved}
-          canWrite={props.initialPermissions?.write ?? false}
+          widths={readWidthCookie(c.req.header("cookie"), "pulse-sql")}
+          timeZone={props.initialDateConfig.timeZone}
         />
       ) : (
         <SourcesScreen {...props} sourceCount={data.sourceCount} initialSearch={c.req.query("q")?.trim() ?? ""} />

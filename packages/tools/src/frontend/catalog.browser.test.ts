@@ -61,7 +61,8 @@ test("catalog keeps one ordered grouping and search through reload and Back with
       expect(await search.inputValue()).toBe("sha256");
       expect(await tab.locator('[data-k2-part="List"] [data-k2-part="Row"]').textContent()).toContain("Prüfsumme");
       await search.fill("zzzzzzzzzzzzzzzzzzzzzzzzzzzz");
-      await tab.getByRole("button", { name: "Suche zurücksetzen" }).click();
+      const state = tab.locator('.k2-state:has(> .k2-ill[data-name="search"])');
+      await state.getByRole("button", { name: "Suche zurücksetzen" }).press("Enter");
       await tab.waitForURL((url) => !url.searchParams.has("q"));
       expect(await search.inputValue()).toBe("");
       expect(await search.evaluate((element) => document.activeElement === element)).toBe(true);

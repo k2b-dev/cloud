@@ -3,12 +3,14 @@ import { mkdirSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../ui/test/browser";
+import { activityRange, adminRowId, shareRange, storageRange, templateRange, uploadRange } from "./files-admin.fixture";
 
 // The deeds of the Files administration with its islands running: what each sends, and what it asks first. The
 // pictures of every state are FilesAdmin.browser.test.ts.
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
 let sent: { method: string; path: string; body: unknown }[] = [];
+const pendingEvent = "[data-virtual-key] > [data-k2-part=Loading]";
 beforeAll(async () => {
   const ui = resolve(import.meta.dir, "../../../../ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
@@ -192,7 +194,7 @@ test.each([1440, 390])(
     });
     try {
       await page.setViewportSize({ width, height: 900 });
-      const rows = page.locator(width === 1440 ? "table" : ".fa-prow").first();
+      const rows = page.locator(".fa-events .k2-event").first();
       const original = await rows.elementHandle();
       const notice = page.locator('[data-k2-part="Notice"][data-tone="bad"]');
       await notice.waitFor();
@@ -286,11 +288,11 @@ test.each([1440, 390])(
       await versions.click();
       await loaded;
       const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
-      await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+      await dialog.getByRole("listitem").filter({ hasText: "Alte Fassung" }).waitFor();
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
       await shot(page, "versions-loaded", width);
-      const row = await dialog.getByRole("cell", { name: /Alte Fassung/ }).elementHandle();
+      const row = await dialog.getByRole("listitem").filter({ hasText: "Alte Fassung" }).elementHandle();
       await dialog.getByRole("button", { name: /^Version vom/ }).click();
       await dialog.getByRole("textbox").fill((await dialog.locator(".k2-fact-value[data-mono]").textContent())!);
       await dialog.getByRole("button", { name: "Endgültig löschen", exact: true }).click();
@@ -298,25 +300,12 @@ test.each([1440, 390])(
       await notice.waitFor();
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
-      const table = dialog.locator("table");
       expect(await notice.textContent()).toContain("Die Versionen konnten nicht geladen werden.");
-      const textShape = await table.evaluate((node) => ({
-        width: node.getBoundingClientRect().width,
-        available:
-          node.parentElement!.clientWidth -
-          Number.parseFloat(getComputedStyle(node.parentElement!).paddingLeft) -
-          Number.parseFloat(getComputedStyle(node.parentElement!).paddingRight),
-        cells: [...node.querySelectorAll("th:not(:last-child), tbody td:not(:last-child)")].map((cell) => {
-          const range = document.createRange();
-          range.selectNodeContents(cell);
-          const box = range.getBoundingClientRect();
-          return { text: cell.textContent, fits: box.width <= cell.clientWidth, height: box.height };
-        }),
-      }));
-      expect(textShape.width).toBeLessThanOrEqual(textShape.available + 1);
-      expect(textShape.cells.every((cell) => cell.fits)).toBe(true);
-      // The port keeps date, size and comment on one text line; on the phone a row takes two (comment over author).
-      expect(textShape.cells.every((cell) => cell.height <= (width < 1024 ? 37 : 21))).toBe(true);
+      const version = dialog.getByRole("listitem").filter({ hasText: "Alte Fassung" });
+      expect(await version.locator("time").count()).toBe(1);
+      expect(await version.locator(".k2-event-time").innerText()).toContain("Kommentar von Mira · ");
+      expect(await version.locator("[data-k2-part=Avatar]").count()).toBe(0);
+      expect(await version.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
       const strip = await notice.elementHandle();
       const height = (await notice.boundingBox())!.height;
       expect(await dialog.locator('[data-k2-part="Failed"]').count()).toBe(0);
@@ -346,21 +335,22 @@ test.each([1440, 390])(
 );
 
 test.each([1440, 390])(
-  "older activity failures keep the strip, focus and loaded rows during retry (%s)",
+  "scrolling through activity keeps focus and loaded rows during retry (%s)",
   async (width) => {
-    const page = await open("aktivitaet-grenzen");
+    const page = await open("aktivitaet-lang");
     const gate = responseGate();
     try {
       await page.setViewportSize({ width, height: 900 });
-      let calls = 0;
+      const cursors: (string | null)[] = [];
       await page.route("**/api/filesv2/activity?*", async (route) => {
-        if (++calls === 1) return route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
+        cursors.push(new URL(route.request().url()).searchParams.get("cursor"));
+        if (cursors.length === 1) return route.fulfill({ status: 503, json: { code: "unavailable", message: "Offline" } });
         await gate.hold();
         await route.fulfill({
           json: {
-            items: [],
+            items: activityRange(99, 51),
             next: null,
-            visibleCount: 0,
+            visibleCount: 51,
             batches: [],
             exhausted: true,
             scanLimitReached: false,
@@ -368,32 +358,41 @@ test.each([1440, 390])(
           },
         });
       });
-      const row = await page
-        .locator(width === 1440 ? "tbody tr:not([data-day])" : ".fa-prow")
-        .first()
-        .elementHandle();
-      await page.getByRole("button", { name: "Ältere Einträge laden" }).click();
-      const notice = page.locator('[data-k2-part="Notice"][data-tone="bad"]');
+      const drawn = page.locator(".fa-events [data-virtual-key]:visible");
+      expect(await drawn.count()).toBeGreaterThan(0);
+      expect(await drawn.count()).toBeLessThan(100);
+      expect(cursors).toEqual([]);
+      await page.locator(".fa").evaluate((port) => {
+        port.scrollTop = port.scrollHeight;
+      });
+      const notice = page.locator('.fa-events [data-k2-part="Failed"]');
       await notice.waitFor();
       await settled(page);
-      const strip = await notice.elementHandle();
-      const height = (await notice.boundingBox())!.height;
+      const row = await page.locator(".fa-events [data-virtual-key]").last().elementHandle();
+      expect(await row!.textContent()).toContain("Person 99");
+      expect(await drawn.count()).toBeLessThan(100);
+      const end = page.locator(".fa-events .k2-virtual-end");
+      const strip = await end.elementHandle();
       const retry = notice.getByRole("button", { name: "Erneut versuchen" });
       await retry.focus();
       await retry.press("Enter");
-      await page
-        .locator(width === 1440 ? "tbody tr[data-loading]" : ".fa-prow[data-loading]")
-        .first()
-        .waitFor();
+      await end.locator("[data-timeline]").first().waitFor();
       await settled(page);
       expect(await strip!.evaluate((node) => node.isConnected)).toBe(true);
       expect(await row!.evaluate((node) => node.isConnected)).toBe(true);
-      expect(await retry.isEnabled()).toBe(true);
-      expect(await retry.evaluate((node) => node === document.activeElement)).toBe(true);
-      expect((await notice.boundingBox())!.height).toBe(height);
+      expect(await end.evaluate((node) => node === document.activeElement)).toBe(true);
+      expect(await end.locator("[data-timeline]").count()).toBe(3);
       await gate.release();
-      await notice.waitFor({ state: "hidden" });
-      expect(calls).toBe(2);
+      await end.waitFor({ state: "hidden" });
+      expect(cursors).toEqual(["older", "older"]);
+      // The retry overlaps one event. The list includes one day and 150 unique entries.
+      expect(await drawn.last().getAttribute("aria-setsize")).toBe("151");
+      await page.locator(".fa").evaluate((port) => {
+        port.scrollTop = port.scrollHeight;
+      });
+      await page.locator('.fa-events [aria-posinset="151"]').waitFor();
+      expect(await drawn.last().textContent()).toContain("Person 149");
+      expect(await drawn.count()).toBeLessThan(100);
     } finally {
       gate.close();
       await page.close();
@@ -401,6 +400,52 @@ test.each([1440, 390])(
   },
   60_000,
 );
+
+test("losing access during an activity read hides the loaded history, filters and export", async () => {
+  const page = await open("aktivitaet-lang");
+  try {
+    await page.route("**/api/filesv2/activity?*", (route) => route.fulfill({ status: 403, body: "Forbidden" }));
+    const events = page.locator(".fa-events");
+    await events.waitFor();
+    await page.locator(".fa").evaluate((port) => {
+      port.scrollTop = port.scrollHeight;
+    });
+    await page.getByText("Du hast keine Berechtigung mehr, den Verlauf zu lesen.").waitFor({ timeout: 5000 });
+    expect(await events.count()).toBe(0);
+    expect(await page.getByRole("searchbox").count()).toBe(0);
+    expect(await page.getByRole("button", { name: /Export/ }).count()).toBe(0);
+    expect(await page.getByRole("button", { name: "Erneut versuchen" }).isEnabled()).toBe(true);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("losing access during a version deletion clears the old comments and the confirmation", async () => {
+  const page = await open("ablagen-inhalt");
+  try {
+    await page.route("**/api/filesv2/admin/versions*", (route) =>
+      route.request().method() === "DELETE"
+        ? route.fulfill({ status: 403, body: "Forbidden" })
+        : route.fulfill({
+            json: [{ id: "v1", created: "2026-11-29T12:00:00Z", size: 42, pinned: false, comment: "Alte Fassung", author: "Mira" }],
+          }),
+    );
+    const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
+    await versions.locator("xpath=ancestor::tr").hover();
+    await versions.click();
+    const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
+    await dialog.getByRole("button", { name: /^Version vom/ }).click();
+    await dialog.getByRole("textbox").fill((await dialog.locator(".k2-fact-value[data-mono]").textContent())!);
+    await dialog.getByRole("button", { name: "Endgültig löschen", exact: true }).click();
+    await dialog.getByText("Du hast keine Berechtigung mehr, Ablagen zu verwalten.").waitFor({ timeout: 5000 });
+    expect(await dialog.getByText("Alte Fassung").count()).toBe(0);
+    expect(await dialog.getByRole("textbox").count()).toBe(0);
+    expect(await dialog.getByRole("button", { name: "Endgültig löschen", exact: true }).count()).toBe(0);
+    expect(await dialog.getByRole("button", { name: "Erneut versuchen" }).isEnabled()).toBe(true);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
 
 test("a failed server activity read waits for Retry and reports a failed retry in place", async () => {
   const page = await open("aktivitaet-fehler");
@@ -415,7 +460,7 @@ test("a failed server activity read waits for Retry and reports a failed retry i
     const request = page.waitForRequest("**/api/filesv2/activity*");
     await page.getByRole("button", { name: "Erneut versuchen" }).click();
     await request;
-    await page.locator('table[aria-busy="true"]').waitFor();
+    await page.locator('.fa-events[aria-busy="true"]').waitFor();
     expect(await page.locator('[data-k2-part="Failed"]').count()).toBe(0);
     await gate.release();
     await page.locator('[data-k2-part="Failed"]').waitFor();
@@ -423,7 +468,7 @@ test("a failed server activity read waits for Retry and reports a failed retry i
     await page.getByRole("searchbox").fill("Another folder");
     await page.getByRole("searchbox").press("Enter");
     await filterRequest;
-    await page.locator('table[aria-busy="true"]').waitFor();
+    await page.locator('.fa-events[aria-busy="true"]').waitFor();
     expect(await page.getByText("Noch keine Aktivität", { exact: true }).count()).toBe(0);
     await gate.release();
     expect(await page.getByRole("searchbox").count()).toBe(1);
@@ -434,7 +479,66 @@ test("a failed server activity read waits for Retry and reports a failed retry i
 }, 60_000);
 
 test.each([1440, 390])(
-  "opening versions reserves its exact table rows without real values (%s)",
+  "long file versions stay bounded through the last revision and a pending reopen (%s)",
+  async (width) => {
+    const page = await open("ablagen-inhalt");
+    const gate = responseGate();
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      let reads = 0;
+      const records = Array.from({ length: 500 }, (_, index) => ({
+        id: `saved-version-${index}`,
+        created: new Date(Date.UTC(2026, 10, 29, 12, 0) - index * 60000).toISOString(),
+        size: 42,
+        pinned: false,
+        comment: `Stand ${index + 1}`,
+        author: "Mira",
+      }));
+      await page.route("**/api/filesv2/admin/versions*", async (route) => {
+        if (reads++ > 0) await gate.hold();
+        await route.fulfill({ json: records });
+      });
+      const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
+      await versions.evaluate((node: HTMLButtonElement) => node.click());
+      const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
+      const rows = dialog.locator(".fa-events [data-virtual-key]");
+      await dialog.getByText("Stand 1", { exact: true }).waitFor();
+      await settled(page);
+      expect(await rows.count()).toBeLessThan(50);
+      expect(await rows.first().getAttribute("aria-setsize")).toBe("500");
+      await dialog.locator(".k2-dialog-body").evaluate((body) => {
+        body.scrollTop = body.scrollHeight;
+      });
+      const last = dialog.getByText("Stand 500", { exact: true });
+      await last.waitFor({ timeout: 5000 });
+      await settled(page);
+      expect(await rows.count()).toBeLessThan(50);
+      expect(await last.locator("xpath=ancestor::*[@data-virtual-index]").getAttribute("aria-posinset")).toBe("500");
+      expect(await dialog.getByText("Stand 1", { exact: true }).count()).toBe(0);
+      await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
+      await dialog.waitFor({ state: "hidden" });
+      await versions.evaluate((node: HTMLButtonElement) => node.click());
+      const pending = dialog.locator('.fa-events[aria-busy="true"]');
+      await pending.waitFor();
+      await settled(page);
+      expect(await rows.count()).toBeLessThan(50);
+      expect(await pending.locator(pendingEvent).count()).toBeGreaterThan(0);
+      expect(await pending.innerHTML()).not.toContain("saved-version-");
+      expect(await pending.innerHTML()).not.toContain("Stand 500");
+      expect(await pending.getByRole("button").count()).toBe(0);
+      await gate.release();
+      await dialog.locator(".fa-events [data-virtual-key] button").first().waitFor();
+      expect(reads).toBe(2);
+    } finally {
+      gate.close();
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+test.each([1440, 390])(
+  "opening versions reserves its event rows without real values (%s)",
   async (width) => {
     const page = await open("ablagen-inhalt");
     const gate = responseGate();
@@ -449,69 +553,36 @@ test.each([1440, 390])(
       await versions.locator("xpath=ancestor::tr").hover();
       await versions.click();
       const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
-      await dialog.locator("table[data-loading]").waitFor();
+      await dialog.locator('.fa-events[aria-busy="true"]').waitFor();
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
-      const table = dialog.locator("table");
-      const before = (await table.boundingBox())!;
+      const table = dialog.locator(".fa-events");
       for (const phase of ["first", "later"]) {
-        expect(await table.locator("tbody").textContent()).toBe("");
+        // On a phone reopening presents a sheet. Compare within that presentation.
+        const before = (await table.boundingBox())!;
+        expect((await table.locator(pendingEvent).textContent())?.trim()).toBe("Wird geladen...");
         expect(await table.getByRole("button").count()).toBe(0);
-        const shape = await table.evaluate((node) => {
-          const content = node.closest(".fa-dlg")!.getBoundingClientRect();
-          const heads = [...node.querySelectorAll("th")];
-          return [...node.querySelectorAll("tbody td")].map((cell, index) => {
-            const box = cell.getBoundingClientRect();
-            const style = getComputedStyle(cell, "::after");
-            const head = heads[index]!;
-            const column = head.getBoundingClientRect();
-            const range = document.createRange();
-            range.selectNodeContents(head);
-            const text = range.getBoundingClientRect();
-            const left = box.left + Number.parseFloat(style.left);
-            const width = Number.parseFloat(style.width);
-            return {
-              left,
-              right: left + width,
-              width,
-              height: Number.parseFloat(style.height),
-              columnLeft: column.left,
-              columnRight: column.right,
-              textLeft: text.left,
-              textRight: text.right,
-              contentLeft: content.left,
-              contentRight: content.right,
-            };
-          });
-        });
-        expect(shape).toHaveLength(4);
-        for (const bar of shape) {
-          expect(bar.left).toBeGreaterThanOrEqual(bar.columnLeft);
-          expect(bar.right).toBeLessThanOrEqual(bar.columnRight);
-          expect(bar.left).toBeGreaterThanOrEqual(bar.contentLeft);
-          expect(bar.right).toBeLessThanOrEqual(bar.contentRight);
-          expect(bar.width).toBeGreaterThan(0);
-        }
-        expect(shape[0]!.left).toBe(shape[0]!.textLeft);
-        expect(shape[1]!.right).toBeCloseTo(shape[1]!.textRight, 3);
-        expect(shape[2]!.left).toBe(shape[2]!.textLeft);
-        expect(shape.slice(0, 3).every((bar) => bar.height === 10)).toBe(true);
-        expect(shape[3]!.width).toBe(16);
-        expect(shape[3]!.height).toBe(16);
+        const placeholder = table.locator(pendingEvent);
+        expect(await placeholder.count()).toBe(1);
+        const marker = placeholder.locator("[data-timeline] .k2-row-lead .k2-skel");
+        expect(await marker.count()).toBe(1);
+        const reserved = await marker.boundingBox();
+        expect(reserved).toMatchObject({ width: 17, height: 17 });
+        expect((await placeholder.boundingBox())!.width).toBeLessThanOrEqual(before.width);
         await shot(page, `versions-loading-${phase}`, width);
         await gate.release();
-        await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+        await dialog.getByRole("listitem").filter({ hasText: "Alte Fassung" }).waitFor();
         await settled(page);
-        const sign = (await table.locator("tbody button .k2-icon").boundingBox())!;
-        const actionCell = (await table.locator("tbody td").last().boundingBox())!;
-        // Native first-load columns can round differently once data arrives; the sign's inset belongs to its column.
-        expect(shape[3]!.columnRight - shape[3]!.right).toBeCloseTo(actionCell.x + actionCell.width - sign.x - sign.width, 3);
-        expect((await table.boundingBox())!.height).toBe(before.height);
+        expect(await table.getByRole("listitem").filter({ visible: true }).count()).toBe(1);
+        expect(await table.locator("time").count()).toBe(1);
+        expect(await table.locator(".k2-event-time").innerText()).toContain("Kommentar von Mira · ");
+        expect((await table.locator(".k2-row-lead").boundingBox())!.x).toBe(reserved!.x);
+        expect(await table.boundingBox()).toEqual(before);
         if (phase === "first") {
           await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
           await dialog.waitFor({ state: "hidden" });
           await versions.evaluate((node: HTMLButtonElement) => node.click());
-          await dialog.locator("table[data-loading]").waitFor();
+          await dialog.locator('.fa-events[aria-busy="true"]').waitFor();
           await settled(page);
         }
       }
@@ -541,22 +612,24 @@ test.each([1440, 390])(
       const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
       await versions.evaluate((node: HTMLButtonElement) => node.click());
       const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
-      await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
-      const table = dialog.locator("table");
-      const row = table.locator("tbody tr");
+      await dialog.getByRole("listitem").filter({ hasText: "Alte Fassung" }).waitFor();
+      const table = dialog.locator(".fa-events");
+      const row = table.locator(`[data-k2-part="Digest.Entry"], ${pendingEvent}`);
       await settled(page);
       const loaded = await row.boundingBox();
       expect(loaded!.height).toBeGreaterThan(40);
+      expect(await row.locator(".k2-event-time").innerText()).toContain(author);
+      expect(await row.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
       await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
       await dialog.waitFor({ state: "hidden" });
       await versions.evaluate((node: HTMLButtonElement) => node.click());
-      await dialog.locator("table[data-loading]").waitFor();
+      await dialog.locator('.fa-events[aria-busy="true"]').waitFor();
       await settled(page);
       expect(await row.boundingBox()).toEqual(loaded);
       expect(await table.innerHTML()).not.toContain("gemeinsame Projektverwaltung");
-      expect(await table.locator("tbody").textContent()).toBe("");
+      expect((await table.locator(pendingEvent).textContent())?.trim()).toBe("Wird geladen...");
       await gate.release();
-      await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+      await dialog.getByRole("listitem").filter({ hasText: "Alte Fassung" }).waitFor();
     } finally {
       gate.close();
       await page.close();
@@ -579,12 +652,12 @@ test("versions opened on a narrower screen do not retain the previous container 
     const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
     await versions.evaluate((node: HTMLButtonElement) => node.click());
     const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
-    await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+    await dialog.getByRole("listitem").filter({ hasText: "Alte Fassung" }).waitFor();
     await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
     await dialog.waitFor({ state: "hidden" });
     await page.setViewportSize({ width: 390, height: 900 });
     await versions.evaluate((node: HTMLButtonElement) => node.click());
-    const table = dialog.locator("table[data-loading]");
+    const table = dialog.locator('.fa-events[aria-busy="true"]');
     await table.waitFor();
     await settled(page);
     const widths = await table.evaluate((node) => ({
@@ -593,15 +666,14 @@ test("versions opened on a narrower screen do not retain the previous container 
     }));
     expect(widths.table).toBeLessThanOrEqual(widths.parent);
     await gate.release();
-    await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+    await dialog.getByRole("listitem").filter({ hasText: "Alte Fassung" }).waitFor();
   } finally {
     gate.close();
     await page.close();
   }
 }, 60_000);
 
-// The rows measured in one layout never shape the pending rows of another: the phone's two-line rows are 52 px, the
-// wide dialog's 40 px.
+// A shorter or wider layout must not inherit the previous list’s dimensions.
 test.each([1024, 1440])(
   "versions measured on the phone and reopened wider reserve the wide rows (%s)",
   async (width) => {
@@ -622,21 +694,24 @@ test.each([1024, 1440])(
       const versions = page.getByRole("button", { name: /^Versionen von/, includeHidden: true }).first();
       await versions.evaluate((node: HTMLButtonElement) => node.click());
       const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
-      await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+      await dialog.getByRole("listitem").filter({ hasText: "Alte Fassung" }).waitFor();
       await settled(page);
       await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
       await dialog.waitFor({ state: "hidden" });
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
       await versions.evaluate((node: HTMLButtonElement) => node.click());
-      const table = dialog.locator("table");
-      await dialog.locator("table[data-loading]").waitFor();
+      const table = dialog.locator(".fa-events");
+      await dialog.locator('.fa-events[aria-busy="true"]').waitFor();
       await settled(page);
-      const rows = () => table.locator("tbody tr").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+      const rows = () =>
+        table
+          .locator(`[data-k2-part="Digest.Entry"], ${pendingEvent}`)
+          .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
       const pending = await rows();
       const before = (await table.boundingBox())!.height;
       await gate.release();
-      await dialog.getByRole("cell", { name: /Alte Fassung/ }).waitFor();
+      await dialog.getByRole("listitem").filter({ hasText: "Alte Fassung" }).waitFor();
       await settled(page);
       expect({ rows: await rows(), table: (await table.boundingBox())!.height }).toEqual({ rows: pending, table: before });
     } finally {
@@ -648,7 +723,7 @@ test.each([1024, 1440])(
 );
 
 // break-ui: a path wider than the phone wraps inside the dialog's edge; the table and the confirmation keep that edge.
-test.each([1440, 390])(
+test.each([1440, 390, 320])(
   "versions show a long path inside the dialog's edge (%s)",
   async (width) => {
     const page = await open("ablagen-inhalt-lang");
@@ -682,7 +757,7 @@ test.each([1440, 390])(
         .first()
         .evaluate((node: HTMLButtonElement) => node.click());
       const dialog = page.getByRole("dialog", { name: "Versionen", exact: true });
-      await dialog.getByRole("cell", { name: /Erste Fassung/ }).waitFor();
+      await dialog.getByRole("listitem").filter({ hasText: "Erste Fassung" }).waitFor();
       await settled(page);
       await shot(page, "versions-long-path", width);
       const path = (await dialog.locator(".k2-fact-value[data-mono]").textContent())!;
@@ -707,13 +782,13 @@ test.each([1440, 390])(
               return rect.left < box.left - 0.5 || rect.right > box.right + 0.5;
             })
             .map((element) => element.className || element.tagName);
-          // the words of the path, the lead and the first column stand on the dialog's text edge, at both ends
+          // Facts and the lead use the dialog edge. The history has its own compact inset.
           const words = [
             body.querySelector(".k2-fact-value[data-mono]")!,
             body.querySelector(".k2-facts dt")!,
             body.querySelector(".k2-dialog-body > .k2-text")!,
-            body.querySelector("thead th")!,
-          ].map(textBox);
+            body.querySelector(".k2-event .k2-row-lead")!,
+          ].map((element, index) => (index === 3 ? element.getBoundingClientRect() : textBox(element)));
           return {
             outside,
             sideways: body.scrollWidth - body.clientWidth,
@@ -721,18 +796,18 @@ test.each([1440, 390])(
             starts: words.slice(1).map((rect) => Math.round(rect.left - box.left)),
             pathLines: Math.round(words[0]!.height / 16),
             pathEnd: Math.round(box.right - words[0]!.right),
-            signEnd: Math.round(box.right - body.querySelector("tbody td:last-child .k2-icon")!.getBoundingClientRect().right),
+            signEnd: Math.round(box.right - body.querySelector(".k2-event-end .k2-icon")!.getBoundingClientRect().right),
           };
         }, edge);
       const shown = await geometry();
       expect(shown.outside).toEqual([]);
       expect(shown.sideways).toBe(0);
       expect(shown.page).toBeLessThanOrEqual(0);
-      expect(shown.starts).toEqual([edge, edge, edge]);
+      expect(shown.starts).toEqual([edge, edge, 12]);
       // the path is whole: it wraps onto more lines rather than being cut, and never reaches past the edge
       expect(shown.pathLines).toBeGreaterThan(1);
       expect(shown.pathEnd).toBeGreaterThanOrEqual(edge);
-      expect(shown.signEnd).toBe(edge);
+      expect(shown.signEnd).toBe(12);
       // the confirmation asks for the same whole path and keeps the edge
       await dialog
         .getByRole("button", { name: /^Version vom/ })
@@ -763,8 +838,8 @@ test.each([1440, 390])(
     try {
       await page.setViewportSize({ width, height: 900 });
       await settled(page);
-      const footers = page.locator(".fa-lfoot, .fa-lnote");
-      expect(await footers.count()).toBe(2);
+      const footers = page.locator(".fa-lnote");
+      expect(await footers.count()).toBe(1);
       const boxes = () =>
         footers.evaluateAll((nodes) =>
           nodes.map((node) => {
@@ -792,9 +867,9 @@ test.each([1440, 390])(
       await page.getByRole("searchbox").press("Enter");
       await requested;
       await settled(page);
-      expect(await footers.count()).toBe(2);
+      expect(await footers.count()).toBe(1);
       expect(await boxes()).toEqual(loaded);
-      expect(await footers.allTextContents()).toEqual(["", ""]);
+      expect(await footers.allTextContents()).toEqual([""]);
       const markup = (await footers.evaluateAll((nodes) => nodes.map((node) => node.outerHTML))).join("");
       expect(markup).not.toContain("Ältere Einträge");
       expect(markup).not.toContain("200 Treffer");
@@ -815,8 +890,8 @@ const activityLoading = async (width: number) => {
     await page.setViewportSize({ width, height: 900 });
     await settled(page);
     expect(sent).toEqual([]);
-    const selector = width === 1440 ? "table tbody tr:not([data-day]):visible" : ".fa-prow:visible";
-    const block = page.locator(width === 1440 ? "table" : ".fa-pday:visible, .fa-prow:visible");
+    const selector = `.fa-events [data-virtual-key] > .k2-event, ${pendingEvent}`;
+    const block = page.locator(".fa-events [data-group], " + selector);
     const shape = () =>
       block.evaluateAll((nodes) =>
         nodes.map((node) => {
@@ -825,22 +900,11 @@ const activityLoading = async (width: number) => {
         }),
       );
     const loaded = await shape();
-    const slots = () =>
-      page.locator(".fa-prow:visible :is(.fa-actor, .fa-l1, .fa-l2, .fa-time)").evaluateAll((nodes) =>
-        nodes.map((node) => {
-          const box = node.getBoundingClientRect();
-          return { x: box.x, y: box.y, width: box.width, height: box.height };
-        }),
-      );
-    const loadedSlots = await slots();
+    expect(await page.locator(".fa-events [data-group]").count()).toBeGreaterThan(0);
+    expect(await page.locator(".fa-events .k2-event time").count()).toBeGreaterThan(0);
+    expect(await page.locator(".fa-events").evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
     await shot(page, "activity-loaded", width);
     const count = await page.locator(selector).count();
-    const columns = await page.locator("table th").evaluateAll((nodes) =>
-      nodes.map((node) => {
-        const box = node.getBoundingClientRect();
-        return { x: box.x, width: box.width };
-      }),
-    );
     await page.route("**/api/filesv2/activity*", async (route) => {
       await gate.hold();
       await route.fulfill({
@@ -859,70 +923,21 @@ const activityLoading = async (width: number) => {
     await page.getByRole("searchbox").fill("Missing file");
     await page.getByRole("searchbox").press("Enter");
     await requested;
-    await page.locator('table[aria-busy="true"]').waitFor({ state: "attached" });
+    await page.locator('.fa-events[aria-busy="true"]').waitFor({ state: "attached" });
     await settled(page);
     expect(await page.locator(selector).count()).toBe(count);
     expect(await page.locator(".fa").getByRole("status").count()).toBe(1);
     expect(await shape()).toEqual(loaded);
-    expect(
-      await page.locator("table th").evaluateAll((nodes) =>
-        nodes.map((node) => {
-          const box = node.getBoundingClientRect();
-          return { x: box.x, width: box.width };
-        }),
-      ),
-    ).toEqual(columns);
-    expect(await page.locator("table tbody, .fa-prow[data-loading], .fa-lfoot, .fa-lnote").allTextContents()).toEqual(
-      Array.from({ length: await page.locator("table tbody, .fa-prow[data-loading], .fa-lfoot, .fa-lnote").count() }, () => ""),
-    );
+    expect(await page.locator('.fa-events [data-k2-part="Digest.Entry"]').count()).toBe(0);
+    expect(await page.locator(`${pendingEvent} [data-timeline] .k2-row-lead .k2-skel`).count()).toBe(count);
+    expect(await page.locator(pendingEvent).count()).toBe(count);
+    expect((await page.locator(".fa-events").textContent())?.replaceAll("Wird geladen...", "").trim()).toBe("");
     expect(await page.locator(".fa").innerHTML()).not.toContain("Ansicht Front Eiche.jpg");
     expect(await page.locator(".fa").innerHTML()).not.toContain("Mira Sommer");
-    if (width === 390) {
-      expect(await slots()).toEqual(loadedSlots);
-      const rows = await page.locator(".fa-prow:visible").evaluateAll((nodes) =>
-        nodes.map((node) => ({
-          height: node.getBoundingClientRect().height,
-          bars: [...node.querySelectorAll(".fa-l1, .fa-l2, .fa-time")].map((slot) => {
-            const style = getComputedStyle(slot, "::after");
-            return {
-              width: Number.parseFloat(style.width),
-              height: Number.parseFloat(style.height),
-              left: Number.parseFloat(style.left),
-              slotWidth: slot.getBoundingClientRect().width,
-            };
-          }),
-          person: node.querySelector(".fa-actor[data-person]")
-            ? {
-                width: node.querySelector(".fa-actor")!.getBoundingClientRect().width,
-                height: node.querySelector(".fa-actor")!.getBoundingClientRect().height,
-                radius: getComputedStyle(node.querySelector(".fa-actor")!, "::after").borderRadius,
-              }
-            : null,
-        })),
-      );
-      for (const row of rows) {
-        expect(row.height).toBe(56);
-        expect(row.bars).toHaveLength(3);
-        expect(row.bars.every((bar) => bar.width > 0 && bar.height === 10)).toBe(true);
-        // Computed-style decimals round the layout engine's 1/64 px coordinates.
-        expect(row.bars[2]!.left + row.bars[2]!.width).toBeCloseTo(row.bars[2]!.slotWidth, 3);
-        if (row.person) expect(row.person).toEqual({ width: 24, height: 24, radius: "50%" });
-      }
-    } else {
-      const bars = await page.locator("table [data-day] td > span").evaluateAll((nodes) =>
-        nodes.map((node) => ({
-          visibility: getComputedStyle(node).visibility,
-          width: Number.parseFloat(getComputedStyle(node, "::after").width),
-          height: Number.parseFloat(getComputedStyle(node, "::after").height),
-        })),
-      );
-      expect(bars.length).toBeGreaterThan(0);
-      expect(bars.every((bar) => bar.visibility === "hidden" && bar.width > 0 && bar.height === 10)).toBe(true);
-    }
     await shot(page, "activity-placeholders", width);
     await gate.release();
     await page.getByText("Nichts gefunden", { exact: true }).waitFor();
-    expect(await page.locator("table[data-loading], .fa-prow[data-loading]").count()).toBe(0);
+    expect(await page.locator(pendingEvent).count()).toBe(0);
   } finally {
     gate.close();
     await page.close();
@@ -930,7 +945,7 @@ const activityLoading = async (width: number) => {
 };
 
 test.each([1440, 390])(
-  "activity source changes preserve port columns, groups and every row box while loading (%s)",
+  "activity source changes preserve days and every event box while loading (%s)",
   (width) => activityLoading(width),
   60_000,
 );
@@ -983,6 +998,207 @@ test("archiving asks for the archive path, with the configured one first", async
     await page.close();
   }
 }, 60_000);
+
+test("admin storage pages continue a partial search, retry a failed scan and hide results on lost access", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    const reads: string[] = [];
+    await page.route("**/api/filesv2/admin?**", async (route) => {
+      reads.push(new URL(route.request().url()).searchParams.get("after") ?? "");
+      if (reads.length === 1) return route.fulfill({ json: { items: [], issue: "unavailable", next: null } });
+      if (reads.length === 2) return route.fulfill({ json: { items: storageRange(51, 50).directories, issue: null, next: "fs:next" } });
+      await route.fulfill({ status: 403, json: { message: "Unavailable" } });
+    });
+    await page.goto(`${server.url.href}?state=ablagen-seiten&empty`);
+    const port = page.locator(".fa");
+    await port.getByRole("button", { name: "Erneut versuchen" }).click({ timeout: 5000 });
+    await port.getByText("Team 51", { exact: true }).filter({ visible: true }).waitFor({ timeout: 5000 });
+    await port.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await page.getByText(/keine Berechtigung/).waitFor({ timeout: 5000 });
+    expect(await page.getByText(/^Team \d+$/).count()).toBe(0);
+    expect(reads).toEqual([adminRowId(50), adminRowId(50), "fs:next"]);
+  } finally {
+    await page.close();
+  }
+}, 60000);
+
+for (const width of [1440, 390]) {
+  for (const [view, name, path] of [
+    ["ablagen", "directories", ""],
+    ["ablagen-inhalt", "entries", "/entries"],
+    ["archiv", "archives", "/archives"],
+    ["maschinen", "machines", "/machine-storage"],
+  ] as const) {
+    test(`admin storage pages keep filters and row targets for ${name} at ${width}px`, async () => {
+      const page = await open(view + "-seiten");
+      try {
+        await page.setViewportSize({ width, height: 800 });
+        const reads: Record<string, string>[] = [];
+        await page.route(`**/api/filesv2/admin${path}?**`, async (route) => {
+          reads.push(Object.fromEntries(new URL(route.request().url()).searchParams));
+          await route.fulfill({ json: { items: storageRange(51, 50)[name], next: null, issue: null } });
+        });
+        const port = page.locator(".fa");
+        const label = (n: number) => (name === "machines" ? `Ablage von Team ${n}` : `Team ${n}`);
+        const first = port.getByText(label(1), { exact: true }).filter({ visible: true });
+        await first.waitFor({ timeout: 5000 });
+        expect(reads).toEqual([]);
+        expect(await port.locator('a[href*="after="]').count()).toBe(0);
+        const end = async () =>
+          port.evaluate((el) => {
+            el.scrollTop = el.scrollHeight;
+          });
+        await end();
+        await port.locator('[aria-rowcount="101"], [aria-setsize="100"]').first().waitFor({ state: "attached", timeout: 5000 });
+        await end();
+        const last = port.getByRole("link", { name: new RegExp(label(100)) });
+        await last.waitFor({ timeout: 5000 });
+        const params = new URL((await last.getAttribute("href"))!, page.url()).searchParams;
+        expect(reads).toHaveLength(1);
+        expect(reads[0]?.after).toBe(adminRowId(50));
+        if (name === "directories") expect(reads[0]).toMatchObject({ q: "Team", status: "existing", area: "cloud", kind: "users" });
+        if (name === "archives") expect(reads[0]).toMatchObject({ q: "Team", area: "cloud" });
+        if (name === "entries") expect(reads[0]).toMatchObject({ name: "mira.sommer", kind: "users", path: "Projekte", area: "cloud" });
+        if (name === "directories" || name === "machines") {
+          expect(params.get("after")).toBe(adminRowId(50));
+          expect(params.get("open")).toBe(name === "directories" ? "team100" : adminRowId(100));
+        } else {
+          expect(params.has("after")).toBe(false);
+          expect(name === "entries" ? params.get("path") : params.get("archiveId")).toBe(
+            name === "entries" ? "Projekte/Team 100" : adminRowId(100),
+          );
+        }
+        expect(await first.count()).toBe(0);
+        await port.evaluate((el) => {
+          el.scrollTop = 0;
+        });
+        await first.waitFor({ timeout: 5000 });
+        expect(reads).toHaveLength(1);
+      } finally {
+        await page.close();
+      }
+    }, 60000);
+  }
+}
+
+for (const width of [1440, 390]) {
+  test(`admin templates keep the search and edit the next result at ${width}px`, async () => {
+    const page = await open("vorlagen-seiten");
+    try {
+      await page.setViewportSize({ width, height: 800 });
+      const reads: string[][] = [];
+      await page.route("**/api/filesv2/templates/admin?**", async (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        reads.push([params.get("q") ?? "", params.get("after") ?? ""]);
+        await route.fulfill({ json: { items: templateRange(51, 50), next: null } });
+      });
+      const port = page.locator(".fa");
+      const first = port.getByText("Angebot 1", { exact: true }).filter({ visible: true });
+      await first.waitFor();
+      expect(await port.locator('a[href*="after="]').count()).toBe(0);
+      expect(reads).toEqual([]);
+      await port.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await port.locator('[aria-rowcount="101"], [aria-setsize="100"]').first().waitFor({ state: "attached" });
+      await port.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      const last = port.getByRole("button", { name: /Angebot 100/ }).first();
+      await last.click({ timeout: 5000 });
+      const dialog = page.getByRole("dialog", { name: "Vorlage bearbeiten" });
+      await dialog.waitFor();
+      expect(await dialog.getByRole("textbox", { name: "Name", exact: true }).inputValue()).toBe("Angebot 100");
+      expect(await dialog.getByRole("button", { name: "Zugriff bearbeiten" }).isEnabled()).toBe(true);
+      await dialog.getByRole("button", { name: "Abbrechen" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      await settled(page);
+      expect(await last.evaluate((button) => document.activeElement === button)).toBe(true);
+      expect(await first.count()).toBe(0);
+      expect(reads).toEqual([["Angebot", adminRowId(50)]]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  for (const list of ["shares", "uploads"]) {
+    test(`admin share history follows the ${list} cursor and keeps row addresses at ${width}px`, async () => {
+      const state = list === "shares" ? "freigaben-seiten" : "uploads-seiten";
+      const page = await open(width === 390 ? state + "&after=" + adminRowId(0) : state);
+      try {
+        await page.setViewportSize({ width, height: 800 });
+        const reads: string[] = [];
+        await page.route("**/api/filesv2/admin/" + list + "**", async (route) => {
+          reads.push(new URL(route.request().url()).searchParams.get("after") ?? "");
+          await route.fulfill({ json: { items: list === "shares" ? shareRange(51, 50) : uploadRange(51, 50), next: null } });
+        });
+        const port = page.locator(".fa");
+        const beginning = port.getByText(list === "shares" ? "Freigabe 1" : "Datei 1.pdf", { exact: true }).filter({ visible: true });
+        await beginning.waitFor();
+        if (list === "shares") {
+          const first = await port.getByRole("link", { name: /Freigabe 1\b/ }).getAttribute("href");
+          expect(new URL(first!, page.url()).searchParams.get("after")).toBe(width === 390 ? adminRowId(0) : null);
+        }
+        expect(await port.locator('a[href*="after=' + adminRowId(50) + '"]').count()).toBe(0);
+        expect(reads).toEqual([]);
+        await port.evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+        });
+        const label = list === "shares" ? "Freigabe 100" : "Datei 100.pdf";
+        await port.locator('[aria-rowcount="101"], [aria-setsize="100"]').first().waitFor({ state: "attached" });
+        await port.evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+        });
+        await port.getByText(label, { exact: true }).filter({ visible: true }).waitFor();
+        expect(reads).toEqual([adminRowId(50)]);
+        expect(await beginning.count()).toBe(0);
+        if (list === "shares") {
+          const href = await port.getByRole("link", { name: label }).getAttribute("href");
+          expect(href).toContain("after=" + adminRowId(50));
+          expect(href).toContain("open=" + adminRowId(100));
+        }
+        await port.evaluate((el) => {
+          el.scrollTop = 0;
+        });
+        await beginning.waitFor();
+        expect(reads).toHaveLength(1);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+  }
+}
+
+for (const [view, name, path, item] of [
+  ["freigaben-seiten", "share history", "admin/shares", "Freigabe"],
+  ["vorlagen-seiten", "templates", "templates/admin", "Angebot"],
+] as const)
+  test(`admin ${name} can retry the same cursor and hide all results after access is withdrawn`, async () => {
+    const page = await open(view);
+    try {
+      const reads: string[] = [];
+      await page.route(`**/api/filesv2/${path}**`, async (route) => {
+        reads.push(new URL(route.request().url()).searchParams.get("after") ?? "");
+        await route.fulfill({ status: reads.length === 1 ? 503 : 403, json: { message: "Unavailable" } });
+      });
+      const port = page.locator(".fa");
+      await port.getByText(`${item} 1`, { exact: true }).first().waitFor();
+      await port.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      const retry = port.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor({ timeout: 5000 });
+      expect(await port.textContent()).toContain(`${item} 50`);
+      await retry.click();
+      await page.getByText(/keine Berechtigung/).waitFor();
+      expect(reads).toEqual([adminRowId(50), adminRowId(50)]);
+      expect(await page.getByText(/^(Freigabe|Angebot) \d+$/).count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 
 test("revoking a link asks first and sends only after yes", async () => {
   const page = await open("freigaben-detail");

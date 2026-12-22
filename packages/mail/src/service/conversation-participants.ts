@@ -1,4 +1,5 @@
 import { sql } from "@k2b/cloud";
+import { toPgUuidArray } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import { conversationVisibleTo, messageVisibleTo, requireMailboxAccess } from "./access";
 import type { MailRequestContext } from "./auth";
@@ -32,9 +33,22 @@ export const listConversationParticipants = async (params: {
   if (conversationIds.length === 0) return ok(new Map());
   if (conversationIds.length > 100) return fail(err.badInput("At most 100 conversations can be loaded at once"));
   const rows = await sql<{ conversation_id: string; kind: MailConversationParticipant["kind"] | null; name: string; total: number }[]>`
-    WITH writers AS (
+    -- Pick the visible messages of this page before looking up who sent each one. An inline join can
+    -- run the outbox lookup once per message in the entire mailbox, then filter to the requested IDs.
+    WITH visible AS MATERIALIZED (
+      SELECT cm.conversation_id, mc.id, mc.internal_date
+      FROM mail.conversations c
+      JOIN mail.conversation_messages cm ON cm.conversation_id = c.id
+      JOIN mail.message_contents mc ON mc.id = cm.message_id
+      WHERE c.mailbox_id = ${params.mailboxId}::uuid
+        AND c.id = ANY(${toPgUuidArray(conversationIds)}::uuid[])
+        AND ${conversationVisibleTo(allowed.data, sql`c.id`)}
+        AND ${messageVisibleTo(allowed.data, sql`mc.id`)}
+        AND NOT ${isUnsentOutboundMessage(sql`mc.id`)}
+    ),
+    writers AS (
       SELECT
-        cm.conversation_id,
+        mc.conversation_id,
         -- A workflow is one writer across its versions.
         CASE
           WHEN writer.actor_kind = 'workflow' THEN 'workflow:' || writer.workflow_id::text
@@ -45,9 +59,7 @@ export const listConversationParticipants = async (params: {
         COALESCE(writer.name, writer.from_label, sender.label) AS name,
         mc.internal_date,
         mc.id AS message_id
-      FROM mail.conversations c
-      JOIN mail.conversation_messages cm ON cm.conversation_id = c.id
-      JOIN mail.message_contents mc ON mc.id = cm.message_id
+      FROM visible mc
       LEFT JOIN LATERAL (
         SELECT
           command.actor_kind,
@@ -78,12 +90,7 @@ export const listConversationParticipants = async (params: {
         FROM mail.message_addresses address
         WHERE address.message_id = mc.id AND address.role = 'from' AND writer.actor_kind IS NULL
       ) sender ON true
-      WHERE c.mailbox_id = ${params.mailboxId}::uuid
-        AND c.id IN (SELECT value::uuid FROM jsonb_array_elements_text(${conversationIds}::jsonb))
-        AND ${conversationVisibleTo(allowed.data, sql`c.id`)}
-        AND ${messageVisibleTo(allowed.data, sql`mc.id`)}
-        AND NOT ${isUnsentOutboundMessage(sql`mc.id`)}
-        AND (writer.actor_kind IS NOT NULL OR sender.normalized_email IS NOT NULL)
+      WHERE (writer.actor_kind IS NOT NULL OR sender.normalized_email IS NOT NULL)
         AND COALESCE(writer.name, writer.from_label, sender.label) IS NOT NULL
     ),
     -- One row per writer with the name from their newest message, as the reader shows it; sorting, not arrays, so a

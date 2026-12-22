@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type Browser, type BrowserContextOptions, devices, type Page } from "playwright";
+import { appHostCss } from "../../../../../ui/test/app-host-fixture";
 import { browserName, launchBrowser } from "../../../../../ui/test/browser";
 import { solidTestPlugin } from "../../../../../ui/test/solid-test-plugin";
 import type {} from "./selection.browser-harness";
@@ -19,7 +20,8 @@ beforeAll(async () => {
   });
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the selection harness.");
   const bundle = await build.outputs[0]!.text();
-  const css = Bun.file(new URL("../../../../../ui/dist/styles.css", import.meta.url));
+  // The notebook stylesheet sets the heading scale that remote carets must follow.
+  const css = await appHostCss(new URL("../../../styles/app.css", import.meta.url).pathname);
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,

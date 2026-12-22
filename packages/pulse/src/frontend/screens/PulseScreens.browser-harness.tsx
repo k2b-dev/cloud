@@ -1,4 +1,5 @@
 import { LocaleProvider } from "@k2b/ui";
+import { readWidthCookie } from "@k2b/ui/v2";
 import type { JSX } from "solid-js";
 import { render } from "solid-js/web";
 import AdminScreen, { ADMIN_VIEWS } from "../admin/AdminScreen";
@@ -8,18 +9,14 @@ import { sqlTestLimits } from "../workspace/sql-test-fixtures";
 import DeletingScreen from "./DeletingScreen";
 import {
   fixtureAccess,
-  fixtureAuthors,
   fixtureBases,
   fixtureDeletingBases,
   fixtureNav,
-  fixtureQueries,
-  fixtureSources,
   manyBases,
-  manySources,
+  sourcesForVariant,
   sourcesProps,
   worstBases,
   worstDeletingBases,
-  worstSources,
 } from "./fixtures";
 import SettingsScreen from "./SettingsScreen";
 import SourcesScreen from "./SourcesScreen";
@@ -41,14 +38,7 @@ const nav =
     : variant === "worst"
       ? fixtureNav([...worstBases, ...fixtureBases], [...worstDeletingBases, ...fixtureDeletingBases])
       : fixtureNav();
-const sources =
-  variant === "huge"
-    ? manySources(1000)
-    : variant === "worst"
-      ? [...worstSources, ...fixtureSources]
-      : variant === "empty"
-        ? []
-        : fixtureSources;
+const sources = sourcesForVariant(variant);
 const baseId = fixtureBases[0]!.id;
 
 const screen = (): JSX.Element => {
@@ -81,20 +71,12 @@ const screen = (): JSX.Element => {
   };
   if (view === "sql") {
     const route = readWorkspacePathState(`${path}${location.search}`, baseId);
-    const query = item ? (fixtureQueries.find((entry) => entry.id === item) ?? null) : null;
-    if (query) route.sql = undefined;
     return (
       <SqlScreen
         {...frame}
+        widths={readWidthCookie(document.cookie, "pulse-sql")}
         route={route}
-        snapshot={{ limits: sqlTestLimits, query, error: null }}
-        saved={{
-          page: { items: fixtureQueries, total: fixtureQueries.length, nextOffset: null },
-          offset: 0,
-          authors: fixtureAuthors,
-          timeZone: "Europe/Berlin",
-        }}
-        canWrite
+        snapshot={{ limits: sqlTestLimits, error: null }}
       />
     );
   }

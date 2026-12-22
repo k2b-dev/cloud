@@ -3,8 +3,7 @@ import { sql } from "../runtime/clients";
 import { type AccessSubject, buildAccessPrincipalCondition } from "../server/services/access";
 import { hasBillableAiPricing } from "../shared/ai-costs";
 import { type AiQuotaConfig, AiQuotaConfigSchema, type AiQuotaIdentity, type AiQuotaSnapshot } from "../shared/ai-quotas";
-import { readAiConfigOnce } from "./config-reads";
-import { readAiSettingsState } from "./settings";
+import { readAiQuotaConfig, readAiSettingsState } from "./settings";
 import type { AiSettingsState } from "./types";
 
 export class AiQuotaError extends Error {
@@ -26,14 +25,7 @@ export const quotaWindow = (anchor: string, hours: number, now: Date) => {
   return { from: new Date(from), until: new Date(from + width) };
 };
 export const aiQuotas = {
-  async config(db: SQL = sql): Promise<AiQuotaConfig> {
-    const read = async (): Promise<AiQuotaConfig> => {
-      const [row] = await db<AiQuotaConfig[]>`SELECT enabled,revision,rules,unit,background FROM ai.cost_config WHERE singleton`;
-      return row ? { ...row, background: row.background ?? undefined } : { enabled: false, revision: 0, rules: [], unit: "EUR" };
-    };
-    // Read once per request through the shared client; a transaction reads its own state.
-    return db === sql ? readAiConfigOnce("quotas:config", read) : read();
-  },
+  config: readAiQuotaConfig,
   async save(input: AiQuotaConfig, actorId: string) {
     const config = AiQuotaConfigSchema.parse(input);
     return sql.begin(async (db) => {
@@ -88,7 +80,7 @@ export const aiQuotas = {
       const window = quotaWindow(rule.anchor, rule.hours, now);
       const [counts] = await db<{ input: number; output: number; used: number; unknown: number; estimated: number }[]>`
         SELECT COALESCE(sum(c.cost),0)::float8 AS used, COALESCE(sum(c.input),0)::float8 AS input, COALESCE(sum(c.output),0)::float8 AS output, count(*) FILTER(WHERE c.estimated)::int AS estimated,
-          count(*) FILTER(WHERE (COALESCE((c.pricing->>'inputPerMillion')::numeric,0)>0 OR COALESCE((c.pricing->>'outputPerMillion')::numeric,0)>0) AND c.cost IS NULL AND
+          count(*) FILTER(WHERE c.pricing IS NOT NULL AND c.cost IS NULL AND
             (c.finished_at IS NOT NULL OR (c.lease_expires_at <= now() OR (c.turn_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM ai.turns t WHERE t.id=c.turn_id AND t.attempt=c.turn_attempt AND t.status='running' AND t.lease_expires_at>now())))))::int AS unknown
         FROM ai.inference_calls c
         WHERE c.kind='chat' AND c.user_id IS NOT DISTINCT FROM ${identity.user}::uuid AND c.service_account_id IS NOT DISTINCT FROM ${identity.service}::uuid
@@ -137,11 +129,6 @@ export const aiQuotas = {
     const snapshot = await aiQuotas.snapshot(subject, model, undefined, db, { state, config });
     for (const b of snapshot.balances) {
       if (b.bypassed || b.limit === null) continue;
-      if (b.unknown)
-        throw new AiQuotaError(
-          "quota_usage_unknown",
-          "Chat usage could not be measured. Contact an administrator or wait for the quota reset.",
-        );
       if (b.used >= b.limit) throw new AiQuotaError("quota_exhausted", `Chat usage limit reached. Resets at ${b.resetsAt}.`);
     }
     return snapshot.balances.some((b) => !b.bypassed && b.limit !== null);

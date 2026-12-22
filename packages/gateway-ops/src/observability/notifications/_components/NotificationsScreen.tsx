@@ -1,4 +1,5 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -9,9 +10,11 @@ import {
   Dialog,
   Empty,
   Facts,
+  Failed,
   Field,
   FilterBar,
   Icon,
+  Illustration,
   Input,
   type NavProps,
   Notice,
@@ -26,6 +29,7 @@ import { createMemo, createSignal, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
 import { type KeyCell, KeyCells } from "../../_components/KeyCells";
 import { ListSearch } from "../../_components/ListSearch";
+import { createTablePages } from "../../_components/table-pages";
 import { apiClient } from "../api-client";
 import {
   type LegacyState,
@@ -89,6 +93,11 @@ export type NotificationsScreenProps = {
   opened: OpenedNotification | null;
 };
 
+type NotificationPage = { page: number; total: number; hasMore: boolean } & (
+  | { view: "registry"; items: DefinitionRow[] }
+  | { view: "legacy"; items: LegacyRow[] }
+);
+
 const CHANNEL_ICON: Record<string, string> = { email: "mail", browser: "browser", push: "device-mobile", chat: "message" };
 
 /**
@@ -102,23 +111,70 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
   const number = (value: number) => value.toLocaleString(locale());
   const definitions = createMemo(() => registryQuery(locale(), props.apps));
   const earlier = createMemo(() => legacyQuery(locale()));
-  const goRegistry = (next: RegistryState, page = 1) => location.assign(notificationsHref("registry", definitions().serialize(next), page));
-  const goLegacy = (next: LegacyState, page = 1) => location.assign(notificationsHref("legacy", earlier().serialize(next), page));
+  const goRegistry = (next: RegistryState) =>
+    void swapPage(notificationsHref("registry", definitions().serialize(next)), { replace: true });
+  const goLegacy = (next: LegacyState) => void swapPage(notificationsHref("legacy", earlier().serialize(next)), { replace: true });
   const searchFor = (text: string) => {
     const value = text.trim() || undefined;
     if (props.registry) goRegistry({ ...props.registry.state, search: value });
     if (props.legacy) goLegacy({ ...props.legacy.state, search: value });
   };
-  const total = () => props.registry?.total ?? props.legacy?.total ?? 0;
-  const pages = () => Math.min(NOTIFICATIONS_PAGE_MAX, Math.max(1, Math.ceil(total() / NOTIFICATIONS_PER_PAGE)));
-  const pageHref = (page: number) =>
+  const [denied, setDenied] = createSignal(false);
+  const hasMore = (page: number, total: number) => page < NOTIFICATIONS_PAGE_MAX && page * NOTIFICATIONS_PER_PAGE < total;
+  const total = props.registry?.total ?? props.legacy?.total ?? 0;
+  const initial: NotificationPage = {
+    page: props.page,
+    total,
+    hasMore: hasMore(props.page, total),
+    ...(props.registry ? { view: "registry", items: props.registry.rows } : { view: "legacy", items: props.legacy?.rows ?? [] }),
+  };
+  const { pages, paging } = createTablePages<NotificationPage>(initial, async (page, signal) => {
+    const state = props.registry?.state ?? props.legacy?.state;
+    const response = await apiClient.admin.rows.$get(
+      {
+        query: {
+          tab: props.view,
+          page: String(page),
+          q: state?.search,
+          status: state?.filters.status,
+          app: props.registry?.state.filters.app?.join(",") || undefined,
+        },
+      },
+      { init: { signal } },
+    );
+    if (!signal.aborted && [401, 403].includes(response.status)) setDenied(true);
+    if (!response.ok) throw new Error(t().apiOperationFailed);
+    const result = await response.json();
+    if (!("view" in result) || result.view !== props.view || result.page !== page) throw new Error(t().apiOperationFailed);
+    return { ...result, hasMore: hasMore(page, result.total) };
+  });
+  const rows = createMemo(() => {
+    const seen = new Set<string>();
+    const registry: DefinitionRow[] = [];
+    const legacy: (LegacyRow & { page: number })[] = [];
+    for (const page of pages()) {
+      if (page.view === "registry") {
+        for (const row of page.items) {
+          if (!seen.has(row.id)) registry.push(row);
+          seen.add(row.id);
+        }
+      } else {
+        for (const row of page.items) {
+          if (!seen.has(row.id)) legacy.push({ ...row, page: page.page });
+          seen.add(row.id);
+        }
+      }
+    }
+    return { registry, legacy, total: pages().at(-1)?.total ?? total };
+  });
+  const searchHref = () =>
     props.registry
-      ? notificationsHref("registry", definitions().serialize(props.registry.state), page)
-      : notificationsHref("legacy", earlier().serialize(props.legacy?.state ?? earlier().reset()), page);
+      ? notificationsHref("registry", definitions().serialize(props.registry.state))
+      : notificationsHref("legacy", earlier().serialize(props.legacy?.state ?? earlier().reset()));
 
   /** The earlier notifications' address on this page, with one of them open or none. */
-  const legacyHref = (extra: { open?: string | null } = {}) => {
-    const href = notificationsHref("legacy", earlier().serialize(props.legacy?.state ?? earlier().reset()), props.page);
+  const legacyHref = (extra: { open?: string | null; page?: number } = {}) => {
+    const href = notificationsHref("legacy", earlier().serialize(props.legacy?.state ?? earlier().reset()), extra.page ?? props.page);
     return extra.open ? `${href}&notification=${encodeURIComponent(extra.open)}` : href;
   };
   const opened = () => props.opened;
@@ -138,8 +194,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
       const response = await apiClient[":id"].resend.$post({ param: { id: row.id } }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(t().notSent);
       toast(t().notificationResent, { status: "ok" });
-      location.reload();
-      return new Promise<never>(() => {});
+      await refreshCurrentPath();
     },
   });
   const send = async (row: LegacyRow) => {
@@ -163,8 +218,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
       const response = await apiClient[":id"].$patch({ param: { id }, json }, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(t().updateNotificationFailed);
       toast(t().notificationUpdated, { status: "ok" });
-      location.reload();
-      return new Promise<never>(() => {});
+      await refreshCurrentPath();
     },
     onError: () => setFailure(t().updateNotificationFailed),
   });
@@ -185,8 +239,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
       const result = response.ok ? await response.json() : null;
       if (!result || !("sent" in result)) throw new Error(t().notSent);
       toast(t().sentNotifications({ count: result.sent }), { status: result.failed === 0 ? "ok" : "bad" });
-      location.reload();
-      return new Promise<never>(() => {});
+      await refreshCurrentPath();
     },
   });
   const sendAllPending = async () => {
@@ -209,9 +262,9 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
       <Chip icon="clock">{t().pending}</Chip>
     );
 
-  const searchField = () => <ListSearch label={t().search} href={pageHref(1)} onSearch={searchFor} />;
+  const searchField = () => <ListSearch label={t().search} href={searchHref()} onSearch={searchFor} />;
 
-  return (
+  const content = () => (
     <AdminWorkspace
       nav={props.nav}
       detail={props.view === "legacy" && props.open ? 440 : undefined}
@@ -255,6 +308,8 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
               <Show when={props.registry}>
                 {(registry) => (
                   <FilterBar
+                    history="manual"
+                    statements="below"
                     search={searchField()}
                     query={definitions()}
                     state={registry().state}
@@ -267,6 +322,8 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
               <Show when={props.legacy}>
                 {(legacy) => (
                   <FilterBar
+                    history="manual"
+                    statements="below"
                     search={searchField()}
                     query={earlier()}
                     state={legacy().state}
@@ -279,8 +336,8 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
               <StatusRow
                 lead={
                   props.registry
-                    ? t().definitionsCount({ count: number(props.registry.rows.length), total: number(props.registry.total) })
-                    : t().entriesCount({ count: number(props.legacy?.rows.length ?? 0), total: number(props.legacy?.total ?? 0) })
+                    ? t().definitionsCount({ count: number(rows().registry.length), total: number(rows().total) })
+                    : t().entriesCount({ count: number(rows().legacy.length), total: number(rows().total) })
                 }
                 facts={(props.legacy?.searchFacts ?? []).map((fact) => ({ after: fact }))}
               />
@@ -292,13 +349,23 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
               <>
                 <KeyCells cells={registry().cells} />
                 <Table
+                  virtual={{ lines: 2 }}
                   label={t().registeredNotificationKinds}
-                  rows={registry().rows}
+                  rows={rows().registry}
+                  paging={paging}
                   rowKey={(row) => row.id}
                   sticky
                   empty={
                     registry().state.search
-                      ? { icon: "filter-off", text: t().noMatchingRegisteredNotifications }
+                      ? {
+                          illustration: <Illustration name="filter" />,
+                          text: t().noMatchingRegisteredNotifications,
+                          inlineAction: {
+                            label: t().clear,
+                            href: notificationsHref("registry", new URLSearchParams()),
+                            onNavigate: () => goRegistry(definitions().reset()),
+                          },
+                        }
                       : { icon: "bell-off", text: t().noRegisteredDefinitions }
                   }
                   phone={(row) => ({
@@ -359,18 +426,24 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
               <>
                 <KeyCells cells={legacy().cells} />
                 <Table
+                  virtual={{ lines: 2 }}
                   label={t().legacyEmailEntries}
-                  rows={legacy().rows}
+                  rows={rows().legacy}
+                  paging={paging}
                   rowKey={(row) => row.id}
                   sticky
                   current={props.open ?? undefined}
-                  open={(row) => ({ href: legacyHref({ open: row.id }) })}
+                  open={(row) => ({ href: legacyHref({ open: row.id, page: row.page }) })}
                   empty={
                     legacy().state.search || legacy().state.filters.status
                       ? {
-                          icon: "filter-off",
+                          illustration: <Illustration name="filter" />,
                           text: t().noMatchingLegacyNotifications,
-                          action: { label: t().clear, icon: "filter-off", href: notificationsHref("legacy", new URLSearchParams()) },
+                          inlineAction: {
+                            label: t().clear,
+                            href: notificationsHref("legacy", new URLSearchParams()),
+                            onNavigate: () => goLegacy(earlier().reset()),
+                          },
                         }
                       : { icon: "mail-off", text: t().noLegacyNotifications }
                   }
@@ -384,21 +457,6 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
                 />
               </>
             )}
-          </Show>
-          <Show when={pages() > 1}>
-            <Bar
-              start={<Text type="meta">{`${props.page.toLocaleString(locale())} / ${pages().toLocaleString(locale())}`}</Text>}
-              end={
-                <>
-                  <Button icon="chevron-left" href={pageHref(props.page - 1)} disabled={props.page <= 1}>
-                    {t().previous}
-                  </Button>
-                  <Button href={pageHref(props.page + 1)} disabled={props.page >= pages()} forward>
-                    {t().next}
-                  </Button>
-                </>
-              }
-            />
           </Show>
         </Pane>
         <Show when={props.view === "legacy" && props.open}>
@@ -416,7 +474,11 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
             <Show
               when={opened()}
               fallback={
-                <Empty icon="mail-off" text={t().notificationNotFound} action={{ label: t().legacyEmailEntries, href: legacyHref() }} />
+                <Empty
+                  illustration={<Illustration name="missing" />}
+                  text={t().notificationNotFound}
+                  inlineAction={{ label: t().legacyEmailEntries, href: legacyHref() }}
+                />
               }
             >
               {(row) => (
@@ -479,5 +541,20 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
         </Field>
       </Dialog>
     </AdminWorkspace>
+  );
+
+  return (
+    <Show
+      when={!denied()}
+      fallback={
+        <AdminWorkspace nav={props.nav}>
+          <Pane label={t().notificationView}>
+            <Failed text={t().apiAccessDenied} onRetry={() => void refreshCurrentPath()} />
+          </Pane>
+        </AdminWorkspace>
+      }
+    >
+      {content()}
+    </Show>
   );
 }

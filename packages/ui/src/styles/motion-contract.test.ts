@@ -162,10 +162,6 @@ describe("@k2b/ui motion contract", () => {
       const large = rule(".k2b-ui .k2b-dialog:is(.k2b-dialog--full, .is-workspace)");
       expect(large.get("--k2b-dialog-shift-in")).toEqual(["0px"]);
       expect(large.get("--k2b-dialog-shift-out")).toEqual(["0px"]);
-      // The Lightbox fades in only: its owner removes it the moment it closes.
-      const lightbox = rule(".k2b-ui .k2b-lightbox[open]");
-      expect(transition(lightbox)).toBe("opacity var(--k2b-motion-base) var(--k2b-ease-out)");
-      expect(lightbox.has("translate")).toBe(false);
     });
 
     test("a phone sheet keeps its own motion and an adaptive dialog has no second entrance", () => {

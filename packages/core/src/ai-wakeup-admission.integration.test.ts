@@ -40,6 +40,7 @@ suiteFor(
   }, 30_000);
   beforeEach(async () => {
     setSystemTime(now);
+    await sql`DELETE FROM ai.inference_calls WHERE task='wakeup'`;
     await sql`DELETE FROM code.chat_turn_budgets`;
     await sql`DELETE FROM code.ai_daily_budget`;
     await sql`DELETE FROM ai.conversations WHERE created_by_user_id=${owner}::uuid`;
@@ -113,19 +114,18 @@ suiteFor(
   const validate = (f: Awaited<ReturnType<typeof fixture>>) =>
     sql.begin((db) => validateQueuedChatStart(f.submission, db, state, f.messageId));
 
-  test("valid queue admission reserves nothing; the worker reserves once and installs the automation allocation", async () => {
+  test("queue and worker leave a positive balance unreserved and install technical limits once", async () => {
     const f = await fixture();
     expect((await validate(f)).runConfig.actor).toMatchObject({ kind: "user", user: { id: owner } });
     expect(await sql`SELECT 1 FROM code.chat_turn_budgets WHERE turn_id=${f.worker.turnId}::uuid`).toHaveLength(0);
+    budgetSettings.mockResolvedValue(0.2);
     await admitCodeChatTurn(f.worker);
     await admitCodeChatTurn(f.worker);
-    expect(
-      await sql<
-        { reserved: number }[]
-      >`SELECT reserved::float8 AS reserved FROM code.chat_turn_budgets WHERE turn_id=${f.worker.turnId}::uuid`,
-    ).toEqual([{ reserved: 0.68 }]);
+    expect(await sql`SELECT 1 FROM code.chat_turn_budgets WHERE turn_id=${f.worker.turnId}::uuid`).toHaveLength(0);
     const saved = await aiConversations.getTurnRunConfig({ conversationId: f.chat.id, turnId: f.worker.turnId });
-    expect(saved).toMatchObject({ inferenceBudget: { modelProfileId: profile.id, modelCalls: 12 } });
+    expect(saved).toMatchObject({
+      inferenceBudget: { modelProfileId: profile.id, modelCalls: 12, automation: { codeId: `wakeup:${f.alarm.id}`, codeLimit: 0.2 } },
+    });
   });
 
   test("deleting an alarm rejects both the queue and worker admission", async () => {
@@ -147,15 +147,18 @@ suiteFor(
     const f = await fixture();
     await validate(f);
     budgetSettings.mockResolvedValue(0.2);
+    await sql`INSERT INTO ai.inference_calls (id,kind,task,model_profile_id,provider_model,code_id,automation_owner,cost,lease_expires_at,finished_at)
+      VALUES(gen_random_uuid(),'chat','wakeup',${profile.id},'test',${"wakeup:" + f.alarm.id},json_build_array('person',${owner}::text)::text,
+        0.2,now(),now())`;
     await expect(admitCodeChatTurn(f.worker)).rejects.toMatchObject({
       code: "host_budget_limit",
-      message: "code_ai_turn_exceeds_daily_budget",
+      message: "code_ai_owner_daily_budget_limit",
     });
     expect(
       await sql<
         { status: string; missed_reason: string | null }[]
       >`SELECT status,missed_reason FROM ai.wakeups WHERE id=${f.alarm.id}::uuid`,
-    ).toEqual([{ status: "missed", missed_reason: "code_ai_turn_exceeds_daily_budget" }]);
+    ).toEqual([{ status: "missed", missed_reason: "code_ai_owner_daily_budget_limit" }]);
     expect(
       await sql`SELECT 1 FROM ai.messages WHERE conversation_id=${f.chat.id}::uuid AND meta#>>'{wakeupEvent,kind}'='missed'`,
     ).toHaveLength(1);

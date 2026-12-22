@@ -11,7 +11,7 @@ registerSsrTestPlugin({ dev: true, rootDir: root });
 
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
-const { notificationMarks } = await import("./ChatList");
+const { notificationMarks } = await import("./chat-format");
 const { default: ChatNotificationSettings, FollowToggle } = await import("./ChatNotificationSettings");
 type Props = Parameters<typeof ChatNotificationSettings>[0];
 

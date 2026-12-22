@@ -1,3 +1,4 @@
+import { swapPage } from "@k2b/ssr/nav";
 import { Canvas, Empty, Pane, useLocale } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import GridsV2Frame from "../_frame/GridsV2Frame";
@@ -37,7 +38,7 @@ export default function ConfigPending(props: { base: Base; config: TableConfig; 
                 ]);
                 if (!read.ok) {
                   if (read.missing) {
-                    location.assign(v2Paths.base(base().id));
+                    void swapPage(v2Paths.base(base().id));
                     return;
                   }
                   throw new Error(read.reason);

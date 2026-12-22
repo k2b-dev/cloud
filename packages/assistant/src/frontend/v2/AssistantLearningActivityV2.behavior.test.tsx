@@ -3,7 +3,7 @@ import type { AiMemoryLearningRun } from "@k2b/cloud/ai";
 import { delegateEvents } from "solid-js/web";
 import { createDomTestHarness } from "../../../../ui/test/dom";
 
-// What Personalization learned, on v2: each run a row with its chat, what changed and its state; its details one press
+// What Personalization learned, on v2: each run keeps its chat link and status visible with the details one press
 // away; a failed read says so and reads again on Retry.
 const bootstrap = createDomTestHarness();
 const { openLearningActivityV2 } = await import("./AssistantLearningActivityV2");
@@ -53,7 +53,7 @@ test("the activity lists each run and opens its details; a failed read says so a
         run,
         { ...run, id: "run2", conversationTitle: "Wochenplan", status: "running" as const, addedCount: 0, changes: [] },
         { ...run, id: "run3", conversationTitle: "Mahnung", status: "failed" as const, addedCount: 0, error: "timeout", changes: [] },
-        { ...run, id: "run4", conversationTitle: "Rechnung", status: "skipped" as const, addedCount: 0, changes: [] },
+        { ...run, id: "run4", conversationId: null, conversationTitle: "Rechnung", status: "skipped" as const, addedCount: 0, changes: [] },
       ],
       page: 1,
       perPage: 20,
@@ -78,7 +78,7 @@ test("the activity lists each run and opens its details; a failed read says so a
   expect(text()).not.toContain("Next");
   // Each run says its state in words, not only by a dot's colour; a running run is not shown as finished.
   const row = (title: string) =>
-    [...dom.document.querySelectorAll<HTMLElement>('[data-k2-part="Row"]')].find((element) => element.textContent?.includes(title))
+    [...dom.document.querySelectorAll<HTMLElement>('[data-k2-part="Digest.Entry"]')].find((element) => element.textContent?.includes(title))
       ?.textContent ?? "";
   expect(row("Angebot Küche")).toContain("Learned");
   expect(row("Wochenplan")).toContain("Running");
@@ -86,13 +86,25 @@ test("the activity lists each run and opens its details; a failed read says so a
   expect(row("Mahnung")).toContain("Failed");
   expect(row("Rechnung")).toContain("No changes");
   expect(dom.document.querySelector('a[href*="chat01"]')).not.toBeNull();
-  [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Details")!.click();
+  const entries = dom.document.querySelectorAll<HTMLElement>('[data-k2-part="Digest.Entry"]');
+  expect(entries).toHaveLength(4);
+  expect(entries[3]!.querySelector("a")).toBeNull();
+  const first = entries[0]!;
+  expect(first.querySelector("time")?.getAttribute("datetime")).toBe(run.createdAt);
+  const toggle = first.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
+  expect(toggle.closest("a")).toBeNull();
+  toggle.focus();
+  toggle.click();
   await waitFor(() => text().includes("Learning run details"));
-  expect(text()).toContain("Prefers short answers");
-  expect(text()).toContain("flash");
+  expect(first.textContent).toContain("Prefers short answers");
+  expect(first.textContent).toContain("flash");
   expect(dom.document.querySelectorAll('[data-k2-part="Dialog"]')).toHaveLength(1);
-  [...dom.document.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === "Back")!.click();
-  await waitFor(() => text().includes("Angebot Küche") && !text().includes("Learning run details"));
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(dom.document.activeElement).toBe(toggle);
+  toggle.click();
+  await waitFor(() => !text().includes("Learning run details"));
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(dom.document.activeElement).toBe(toggle);
   expect(list).toHaveBeenCalledTimes(2);
   for (const dialog of [...dom.document.querySelectorAll<HTMLButtonElement>("button")].filter(
     (button) => button.textContent?.trim() === "Close",
@@ -107,12 +119,13 @@ test("Next and Previous page by cursor: the next page starts after the last run 
   delegateEvents(["click"]);
   const runs = (from: number, count: number) =>
     Array.from({ length: count }, (_, index) => ({ ...run, id: `run${from + index}`, conversationTitle: `Lauf ${from + index}` }));
-  const list = spyOn(assistantApi, "listMemoryLearningRuns").mockImplementation(async (input = {}) =>
-    input.before === "run20"
-      ? // a run arrived meanwhile: the count says 41 now, but the pages that follow stay two
-        { runs: runs(21, 20), perPage: 20, total: 41, nextCursor: null }
-      : { runs: runs(1, 20), page: 1, perPage: 20, total: 40, nextCursor: "run20" },
-  );
+  let failNext = true;
+  const list = spyOn(assistantApi, "listMemoryLearningRuns").mockImplementation(async (input = {}) => {
+    if (input.before !== "run20") return { runs: runs(1, 20), page: 1, perPage: 20, total: 40, nextCursor: "run20" };
+    if (failNext) throw new Error("offline");
+    // A run arrived meanwhile. The count says 41 now, but the pages that follow stay two.
+    return { runs: runs(21, 20), perPage: 20, total: 41, nextCursor: null };
+  });
   cleanups.push(async () => {
     list.mockRestore();
     await dom.settlePopupTimers();
@@ -126,6 +139,12 @@ test("Next and Previous page by cursor: the next page starts after the last run 
   expect(text()).toContain("40 runs · page 1 of 2");
   expect(button("Previous").disabled).toBe(true);
   button("Next").click();
+  await waitFor(() => text().includes("Could not load learning activity"));
+  expect(text()).not.toContain("Lauf 1");
+  expect(button("Next").disabled).toBe(true);
+  expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ before: "run20" });
+  failNext = false;
+  button("Retry").click();
   await waitFor(() => text().includes("Lauf 21"));
   expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ before: "run20" });
   // the count of the first page, and the last page is the last: never "page 2 of 3"
@@ -139,4 +158,26 @@ test("Next and Previous page by cursor: the next page starts after the last run 
   ))
     dialog.click();
   void closed;
+});
+
+test("closing the learning history cancels a page that is still loading", async () => {
+  const dom = createDomTestHarness();
+  delegateEvents(["click"]);
+  const list = spyOn(assistantApi, "listMemoryLearningRuns").mockImplementation(
+    ({ signal } = {}) => new Promise((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true })),
+  );
+  cleanups.push(async () => {
+    list.mockRestore();
+    await dom.settlePopupTimers();
+    dom.cleanup();
+  });
+  const closed = openLearningActivityV2("en");
+  await waitFor(() => list.mock.calls.length > 0);
+  const signal = list.mock.calls[0]?.[0]?.signal;
+  expect(signal?.aborted).toBe(false);
+  expect(dom.document.querySelectorAll('[data-k2-part="Loading"] [data-timeline]')).toHaveLength(4);
+  dom.document.querySelector<HTMLButtonElement>('[data-k2-part="Dialog"] button[aria-label="Close"]')!.click();
+  await closed;
+  expect(signal?.aborted).toBe(true);
+  expect(dom.document.querySelector('[data-k2-part="Dialog"]')).toBeNull();
 });

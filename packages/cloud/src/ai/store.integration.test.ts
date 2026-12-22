@@ -1,5 +1,5 @@
 import { beforeAll, expect, test } from "bun:test";
-import { defineTool, type LoopAggregate, type Message, nessi, type Provider, type ProviderRequest } from "@k2b/nessi";
+import { compact, defineTool, type LoopAggregate, type Message, nessi, type Provider, type ProviderRequest } from "@k2b/nessi";
 import { z } from "zod";
 import { collectPages, descending } from "../../../../scripts/fixtures/stable-paging";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
@@ -14,6 +14,7 @@ import { approvalArgsDigest, approvalReviewDigest, approvals } from "../services
 import { toPgTextArray } from "../services/postgres";
 import { session as authSession } from "../services/session";
 import { createTestSession } from "../services/session/session.test-fixture";
+import { streamAnswer } from "./answer-stream.test-fixture";
 import {
   forgetAiToolApproval,
   hasRememberedAiToolApproval,
@@ -56,7 +57,7 @@ const cleanupFixture = async (input: { userId: string; conversationIds: string[]
   await sql`DELETE FROM auth.users WHERE id = ${input.userId}::uuid`;
 };
 
-const userMessage = (text: string): Message => ({ role: "user", content: [{ type: "text", text }] });
+const userMessage = (text: string): Extract<Message, { role: "user" }> => ({ role: "user", content: [{ type: "text", text }] });
 const assistantMessage = (text: string): Message => ({
   role: "assistant",
   content: [{ type: "text", text }],
@@ -411,7 +412,7 @@ suite("AI conversation store integration", () => {
       const fork = await aiConversations.forkConversation({ sourceConversationId: source.id, ownerUserId: userId, throughSeq: last.seq });
       conversationIds.push(fork.id);
       expect((await aiConversations.listMessages({ conversationId: fork.id })).at(-1)?.meta?.codeAuthoringStop).toBeUndefined();
-      await store.append(assistantMessage("Summary"), { kind: "summary" });
+      await store.append(assistantMessage("Summary"), { kind: "summary", seq: last.seq });
       expect((await aiConversations.listMessages({ conversationId: source.id })).at(-1)?.meta?.codeAuthoringStop).toBeUndefined();
     } finally {
       await cleanupFixture({ userId, conversationIds });
@@ -460,7 +461,7 @@ suite("AI conversation store integration", () => {
       expect((await aiConversations.listMessages({ conversationId: fork.id })).at(-1)?.meta?.automationTurnStop).toEqual({
         reason: "model_calls",
       });
-      await store.append(assistantMessage("Summary"), { kind: "summary" });
+      await store.append(assistantMessage("Summary"), { kind: "summary", seq: answer.seq });
       expect((await aiConversations.listMessages({ conversationId: chat.id })).at(-1)?.meta?.automationTurnStop).toBeUndefined();
     } finally {
       await cleanupFixture({ userId, conversationIds });
@@ -2959,6 +2960,149 @@ suite("AI conversation store integration", () => {
       expect(terminal.ended_at).not.toBeNull();
     } finally {
       await cleanupFixture({ userId, conversationIds: [chat.id] });
+    }
+  });
+
+  test("an intra-task checkpoint keeps durable steering, session references and newer rows across resume and fork", async () => {
+    const userId = await insertUser();
+    const conversationIds: string[] = [];
+    try {
+      const { id: conversationId } = await aiConversations.createConversation({ ownerUserId: userId });
+      conversationIds.push(conversationId);
+      const { turn } = await aiConversations.submitChatTurn({
+        conversationId,
+        modelId: "test-model",
+        runConfig,
+        userMessage: userMessage("Prepare a report"),
+      });
+      const target = { conversationId, turnId: turn.id, leaseOwner: "compaction-worker" };
+      await aiConversations.claimTurn({ ...target, leaseMs: 60_000, from: "queue", maxAttempts: 5, runBudgetMs: 120_000 });
+      const current = aiConversations.createSessionStore({ ...target, turnInput: "Temporary inline file bytes" });
+      const batch = async (id: string) => {
+        await current.append({ role: "assistant", content: [{ type: "tool_call", name: "list", id, args: {} }] });
+        await current.append(
+          {
+            role: "tool_result",
+            name: "list",
+            callId: id,
+            result: {
+              data: { items: [{ label: "Count", value: 3 }], details: "x".repeat(4_000) },
+              view: { version: 1, blocks: [{ kind: "Stats", items: { from: ["items"] } }] },
+            },
+          },
+          { ref: "reference-" + id },
+        );
+      };
+      await batch("first");
+      const steer = await aiConversations.enqueueTurnSteer({
+        signedInSession: true,
+        conversationId,
+        turnId: turn.id,
+        clientRequestId: "instruction",
+        text: "For last month",
+        actor: userResourceContext({ type: "user", userId }).actor,
+      });
+      expect(steer.ok).toBe(true);
+      await aiConversations.takePendingTurnSteers(target);
+      await batch("second");
+      const active = await current.load();
+      expect(active[3]).toMatchObject({ steering: true, message: userMessage("For last month") });
+      expect(active[5]).toMatchObject({ ref: "reference-second", hidden: false });
+      const requests: ProviderRequest[] = [];
+      const provider: Provider = {
+        name: "test",
+        family: "openai-compatible",
+        model: "test",
+        capabilities: { streaming: true, tools: false, images: false, thinking: false, usage: true },
+        async *stream(request) {
+          requests.push(request);
+          // Another write between reading the prefix and committing the summary stays visible.
+          await current.append(assistantMessage("Arrived during summary"));
+          yield* streamAnswer({
+            message: { role: "assistant", content: [{ type: "text", text: "Reviewed receipts" }] },
+            finishReason: "stop",
+          });
+        },
+      };
+      const summarize = compact({ store: current, provider, context: { keepRecentRatio: 0 } });
+      for await (const event of summarize) {
+        if (event.type === "issue") throw new Error(event.issue.message);
+        if (event.type === "loop_end") expect(event.result.applied).toBe(true);
+      }
+      const transcript = JSON.stringify(requests[0]?.messages);
+      expect(transcript).toContain("viewSummary");
+      expect(transcript).toContain("Shown: stats (1)");
+      expect(transcript).not.toContain("blocks");
+      const context = await current.load();
+      expect(context[0]?.retained).toEqual([userMessage("Temporary inline file bytes"), userMessage("For last month")]);
+      expect(context.at(-1)?.message).toEqual(assistantMessage("Arrived during summary"));
+      const visible = await aiConversations.listMessages({ conversationId });
+      expect(JSON.stringify(visible)).not.toContain("Temporary inline file bytes");
+      expect(visible.find((entry) => entry.kind === "summary")?.meta).toMatchObject({ retainedSeqs: [1, 4] });
+      expect(visible[2]?.message).toMatchObject({ result: { view: { version: 1 } } });
+      await expect(current.setResultHidden!("reference-first", true)).rejects.toThrow("Unknown AI result");
+      await current.setResultHidden!("reference-second", true);
+      await expect(current.append(assistantMessage("Duplicate checkpoint"), { kind: "summary", seq: 4 })).rejects.toThrow("Stale");
+      const fork = await aiConversations.forkConversation({ sourceConversationId: conversationId, ownerUserId: userId, throughSeq: 7 });
+      const copy = await aiConversations.createConversation({ ownerUserId: userId });
+      conversationIds.push(fork.id, copy.id);
+      await aiConversations.copyMessages({ sourceConversationId: conversationId, targetConversationId: copy.id, throughSeq: 7 });
+      for (const id of [fork.id, copy.id, conversationId]) {
+        const session = aiConversations.createSessionStore({ conversationId: id });
+        const restored = await session.load();
+        expect(restored.map((entry) => entry.seq)).toEqual([4, 5, 6, 7]);
+        expect(restored[0]?.retained).toEqual([userMessage("Prepare a report"), userMessage("For last month")]);
+        expect(restored[2]).toMatchObject({ ref: "reference-second", hidden: true });
+        await session.setResultHidden!("reference-second", false);
+        expect((await session.load())[2]?.hidden).toBe(false);
+      }
+      await sql`UPDATE ai.turns SET lease_expires_at = now() - interval '1 minute' WHERE id = ${turn.id}`;
+      await expect(current.setResultHidden!("reference-second", true)).rejects.toThrow("Unknown AI result");
+      await expect(current.append(assistantMessage("Late summary"), { kind: "summary", seq: 6 })).rejects.toThrow("lost its lease");
+      expect((await current.load()).map((entry) => entry.seq)).toEqual([4, 5, 6, 7]);
+    } finally {
+      await cleanupFixture({ userId, conversationIds });
+    }
+  });
+
+  test("summary and result references cannot cross chats that reuse a tool call ID", async () => {
+    const userId = await insertUser();
+    const conversationIds: string[] = [];
+    try {
+      for (const ref of ["a", "b"]) {
+        const { id: conversationId } = await aiConversations.createConversation({ ownerUserId: userId });
+        conversationIds.push(conversationId);
+        await aiConversations.submitChatTurn({
+          conversationId,
+          modelId: "test-model",
+          runConfig,
+          userMessage: userMessage("Request " + ref),
+        });
+        const store = aiConversations.createSessionStore({ conversationId });
+        await store.append({ role: "assistant", content: [{ type: "tool_call", name: "list", id: "same", args: {} }] });
+        await store.append({ role: "tool_result", name: "list", callId: "same", result: ref }, { ref });
+      }
+      const a = aiConversations.createSessionStore({ conversationId: conversationIds[0]! });
+      const b = aiConversations.createSessionStore({ conversationId: conversationIds[1]! });
+      await a.setResultHidden!("a", true);
+      await expect(b.setResultHidden!("a", false)).rejects.toThrow("Unknown AI result");
+      const instruction = (await a.load())[0]?.message;
+      if (instruction?.role !== "user") throw new Error("Missing request");
+      await expect(b.append(assistantMessage("Wrong source"), { seq: 3, kind: "summary", retained: [instruction] })).rejects.toThrow(
+        "different AI session",
+      );
+      await expect(
+        aiConversations.compactMessages({
+          conversationId: conversationIds[1]!,
+          checkpointSeq: 3,
+          summary: assistantMessage("Wrong row"),
+          retainedSeqs: [2],
+        }),
+      ).rejects.toThrow("Missing retained AI input");
+      expect((await a.load())[2]).toMatchObject({ ref: "a", hidden: true });
+      expect((await b.load())[2]).toMatchObject({ ref: "b", hidden: false });
+    } finally {
+      await cleanupFixture({ userId, conversationIds });
     }
   });
 

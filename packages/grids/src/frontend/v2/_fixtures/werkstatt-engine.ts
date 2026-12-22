@@ -136,6 +136,7 @@ export const werkstattSchema: BaseSchema = {
       record: "Notiz",
       fields: [
         { name: "titel", label: "Titel", type: "text" },
+        { name: "notiz", label: "Notiz", type: "longtext" },
         { name: "wichtig", label: "Wichtig", type: "boolean" },
       ],
       rules: {},
@@ -227,7 +228,7 @@ export async function tableProps(engine: GridsBase, path: string, search: string
   const t = engine.schema.tables.find((x) => x.name === name);
   if (!t) return undefined;
   const table = viewTable(t, engine.schema.tables, engine.schema.version, true);
-  const { state } = tableQuery(BASE, table, "de", {}, { search: false }).parse(new URLSearchParams(search));
+  const { state } = tableQuery(BASE, table, "de").parse(new URLSearchParams(search));
   const page = await tablePage(engine, name, pageQueryOf(table, state));
   return { table, state, page: { ...page, people: PEOPLE }, today: "2026-12-01", timeZone: "Europe/Berlin" };
 }
@@ -238,7 +239,8 @@ export async function recordProps(engine: GridsBase, path: string) {
   const t = engine.schema.tables.find((x) => x.name === name);
   if (!t) return undefined;
   const table = viewTable(t, engine.schema.tables, engine.schema.version, true);
-  if (record === "neu") return { table, record: null, titles: {}, people: PEOPLE, history: [], changes: 0 };
+  const tableId = await activeTableIdentity(engine.store, name);
+  if (record === "neu") return { table, tableId, record: null, titles: {}, people: PEOPLE, history: [], changes: 0 };
   const read = /^\d+$/.test(record) ? await readRecord(engine, t, Number(record)) : null;
   // as the server reads them: the names of the people the record and its history name, no others
   const named =
@@ -249,7 +251,7 @@ export async function recordProps(engine: GridsBase, path: string) {
       read.history.map((change) => change.by),
     );
   return read && named
-    ? { table, ...read, people: Object.fromEntries([...named].flatMap((id) => (PEOPLE[id] ? [[id, PEOPLE[id]]] : []))) }
+    ? { table, tableId, ...read, people: Object.fromEntries([...named].flatMap((id) => (PEOPLE[id] ? [[id, PEOPLE[id]]] : []))) }
     : undefined;
 }
 
@@ -383,6 +385,7 @@ async function answer(
       return {
         status: error.code === "changed" || error.code === "number_changed" ? 409 : 400,
         json: {
+          ...(error.code === "changed" ? { current: await engine.get(table, Number(record)) } : {}),
           code: error.code === "changed" ? "RECORD_CHANGED" : error.code === "number_changed" ? "NUMBER_CHANGED" : error.code.toUpperCase(),
           message: error.message,
         },

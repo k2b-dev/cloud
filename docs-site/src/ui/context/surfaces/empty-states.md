@@ -7,23 +7,26 @@ The application owns the message and any recovery action.
 
 ## Use empty states
 
-Use `Placeholder` for an empty table, loading panel, or section that failed to
-load. Use the compact variant inside a section and the panel variant for a
-whole work area; the panel variant centers its content in the height it
-receives, such as `class="flex-1"` in a column. Use the inline variant with
-`align="left"` for an empty list or sidebar section: one line with a small icon
-where the first row would be.
+Give a section, a pane, and an empty table the same treatment. Leave the space
+open, place one `Illustration` above a short sentence and put the next action
+in that sentence. Leave `surface` at its default, even when the state fills
+the page. Use `variant="panel"` for a whole work area.
 
-`state` controls semantics and the default icon, while `variant` and `align`
-control layout independently. Name non-default layout choices in examples so
-different states are not mistaken for different component implementations.
+Choose the drawing by meaning. Use `done` for completed work and `inbox`
+only for messages. The other names are `welcome`, `folder`, `calendar`,
+`search`, `filter`, `preview`, `upload`, `missing`, `error`, `lock`, and
+`offline`. The library also provides these drawings in `@k2b/ui/v2` for
+`Empty` and `Failed`. The picture is decorative. The words must make sense
+on their own.
 
-Use `surface="paper"` only when the placeholder stands alone in a page area,
-such as an empty list that replaces a table. Inside a surface that already
-frames it, such as a section, dialog, detail panel, or `Paper`, leave
-`surface` at its default. One frame per surface: a paper placeholder inside
-`Paper`, `SettingsSection`, `PanelDialog`, a prompt dialog, or `DetailPanel`
-keeps its layout but draws no border, background, or shadow of its own.
+Give `inlineAction` a short label and either a real `href` or an `onClick`
+callback. The last `{action}` in the translated description sets the position
+of the underlined words. Without a marker the action follows the sentence.
+Use `busy` on a button to prevent a second click while retaining focus.
+
+Use `variant="inline"` with `align="left"` in a single list or sidebar row.
+Keep suggestions and other dense menus to one line, without a drawing.
+Reserve `state="loading"` for an initial read.
 
 Use `NotFoundState` when a requested page or resource cannot be shown. Display
 a code such as `404` only when it accurately describes the result.
@@ -34,7 +37,7 @@ Keep these states distinct so the next step is clear. They draw no box inside
 `AppWorkspace`, even with `surface="paper"`. `AppOverview.EmptyState` is a plain
 panel placeholder without a paper panel.
 
-Every load error offers **Try again** through `state="error"` and `onRetry`.
+Every load error offers **Try again** through an inline action or `onRetry`.
 Preserve the person's selection and filters during recovery. For tables, use
 [DataTable loading](/en/ui/content/tables#presentation) placeholders at the real
 row height and keep existing rows while refreshing.
@@ -43,7 +46,7 @@ row height and keep existing rows while refreshing.
 
 ```tsx
 import {
-  Button,
+  Illustration,
   NotFoundState,
   Placeholder,
 } from "@k2b/ui";
@@ -56,7 +59,10 @@ import {
 | Property | Type | Default | Purpose |
 | --- | --- | --- | --- |
 | `title` | `JSX.Element` | none | Names the state. |
-| `description` | `JSX.Element` | none | Explains the state or next step. |
+| `titleLevel` | `2` \| `3` \| `4` | none | Gives the title the heading level of its place. |
+| `description` | `JSX.Element` | none | Explains the state or next step. Pass a string with `inlineAction`. |
+| `illustration` | `JSX.Element` | none | Replaces the icon and centers the drawing and text in the available space. |
+| `inlineAction` | `{ label, href, onNavigate?, replace?, scroll? }` or `{ label, onClick, busy? }` | none | Puts a link or button in the sentence. Omit `onRetry` when using this. |
 | `icon` | `string` | state-dependent | Overrides the Tabler icon class. `empty` has no default icon; `no-results` uses search-off and `no-access` uses lock. |
 | `action` | `JSX.Element` | none | Adds a recovery or creation action. |
 | `onRetry` | `() => void` | none | Appends a localized Try again button after `action` for errors. |
@@ -114,25 +120,20 @@ browser code; an island owns any callback-based action.
 
 ```tsx
 <Placeholder
-  surface="paper"
+  illustration={<Illustration name="welcome" />}
   title="No notes yet"
-  description="Create the first note for this workspace."
-  action={<Button size="sm" onClick={createNote}>Create note</Button>}
+  description="You can {action} in this workspace."
+  inlineAction={{ label: "create a note", onClick: createNote }}
 />
 
-<Placeholder
-  surface="paper"
-  state="loading"
-  variant="panel"
-  title="Loading notes"
-/>
+<Placeholder state="loading" variant="panel" title="Loading notes" />
 
 <Placeholder
   state="error"
-  align="left"
+  illustration={<Illustration name="error" />}
   title="Notes unavailable"
-  description="Your selection is kept."
-  onRetry={reloadNotes}
+  description="Your selection is safe. {action}"
+  inlineAction={{ label: "Try again", onClick: reloadNotes }}
 />
 
 <Placeholder

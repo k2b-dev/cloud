@@ -108,7 +108,13 @@ export const resolveMailSecurityReportInputSchema = z
   })
   .strict();
 
-export const mailSecurityListQuerySchema = z.object({
+export const mailSecurityPageQuerySchema = z.object({
+  q: z.string().trim().max(500).optional(),
+  offset: z.coerce.number().int().nonnegative().max(2147483647).optional(),
+  limit: z.coerce.number().int().min(1).max(100).optional(),
+});
+
+export const mailSecurityListQuerySchema = mailSecurityPageQuerySchema.extend({
   status: mailSecurityReportStatusSchema.optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });

@@ -39,6 +39,29 @@ afterAll(async () => {
   }
 });
 
+test("the Fibel navigation starts at the viewport edge on a tablet and on a wide display", async () => {
+  const page = await browser!.newPage();
+  try {
+    for (const path of ["/en/ui/v2/forms-and-input", "/en/docs"]) {
+      await page.goto(origin + path);
+      const sidebar = page.locator(".fibel-app > .fibel-reader-grid > [data-sidebar]");
+      for (const width of [1024, 1366, 1920, 2560]) {
+        await page.setViewportSize({ width, height: 900 });
+        await settled(page);
+        const bounds = await sidebar.boundingBox();
+        expect(bounds?.x).toBe(0);
+        expect(bounds?.width).toBeGreaterThan(200);
+        expect(await sidebar.evaluate((el) => Number.parseFloat(getComputedStyle(el).paddingInlineStart))).toBeGreaterThan(0);
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      await settled(page);
+      expect(await sidebar.evaluate((el) => el.getBoundingClientRect().right)).toBeLessThanOrEqual(0);
+    }
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
 const states = ["Loading", "Empty", "Error", "Stale", "Data"];
 /**
  * Island markup in a canonical form: @k2b/ssr renders islands again in the browser, so attribute order and the
@@ -122,29 +145,29 @@ const frames = (page: Page, scope: string) =>
       ),
     scope,
   );
-/** Clicks a segment of the named switch until the hydrated island has taken it. */
+/** The shared menu is ready once the island has replaced its server markup. */
 const pick = async (page: Page, group: string, label: string) => {
-  // More than three examples read as one menu instead of segments.
-  if (!(await page.getByRole("radiogroup", { name: group }).count())) {
-    // the menu's name is the switch's name and then the value it shows
-    const trigger = page.getByRole("button", { name: new RegExp(`^${group} `) });
-    for (let attempt = 0; attempt < 40 && !(await trigger.textContent())?.includes(label); attempt++) {
-      await trigger.click();
-      const option = page.locator('[role="menuitemradio"], [role="option"]').filter({ hasText: label }).first();
-      if (await option.isVisible()) await option.click();
-      else await page.waitForTimeout(100);
-    }
-    expect(await trigger.textContent(), `${group}: ${label}`).toContain(label);
-    await settled(page);
-    return;
+  const trigger = page.getByRole("button", { name: new RegExp(`^${group} `) });
+  await page.waitForFunction(
+    () => document.querySelector(".ui-preview")?.closest("solid-island")?.firstChild?.nodeType === Node.ELEMENT_NODE,
+  );
+  if ((await trigger.innerText()).trim() !== label) {
+    await trigger.click();
+    await page.getByRole("menuitemradio", { name: label, exact: true }).click();
   }
-  const option = page.getByRole("radiogroup", { name: group }).getByRole("radio", { name: label, exact: true });
-  // A click before the island has mounted lands on server markup; try again until the island takes it.
-  for (let attempt = 0; attempt < 40 && (await option.getAttribute("aria-checked")) !== "true"; attempt++) {
-    await option.click();
-    if ((await option.getAttribute("aria-checked")) !== "true") await page.waitForTimeout(100);
+  expect((await trigger.innerText()).trim(), `${group}: ${label}`).toBe(label);
+  await settled(page);
+};
+
+const pickChartView = async (page: Page, view: "Table" | "Diagram") => {
+  const stage = page.locator(".ui-charts-stage");
+  const toggle = stage.getByRole("group", { name: "Chart view", exact: true });
+  if (await toggle.count()) {
+    await toggle.getByRole("button", { name: view }).click();
+  } else {
+    await stage.getByRole("button", { name: /^Chart view / }).click();
+    await page.getByRole("menuitemradio", { name: view, exact: true }).click();
   }
-  expect(await option.getAttribute("aria-checked"), `${group}: ${label}`).toBe("true");
   await settled(page);
 };
 
@@ -169,32 +192,49 @@ test("the overview hydrates its live cards without a console error", async () =>
   const { page, errors } = await open("/en/ui/charts", 1280);
   try {
     expect(await page.locator(".ui-charts-card").count()).toBe(chartShowcaseKinds.length);
-    // Each card is an island with the island shadow; nothing inside it casts a second one.
-    expect(
-      await page.evaluate(() => {
-        // The tokens live on `.k2b-ui`, so the probe takes the class, as each card does.
-        const probe = document
-          .querySelector(".ui-charts-cards")!
-          .appendChild(Object.assign(document.createElement("div"), { className: "k2b-ui" }));
-        probe.style.boxShadow = "var(--k2b-shadow-raised)";
-        const raised = getComputedStyle(probe).boxShadow;
-        probe.remove();
-        const cards = Array.from(document.querySelectorAll(".ui-charts-card"));
-        const lifted = cards.filter((card) => getComputedStyle(card).boxShadow === raised).length;
-        const nested = cards
-          .flatMap((card) => Array.from(card.querySelectorAll("*")))
-          .filter((element) => {
-            const shadow = getComputedStyle(element).boxShadow;
-            return shadow === raised;
-          }).length;
-        return { raised: raised !== "none", lifted: lifted === cards.length, nested };
-      }),
-    ).toEqual({ raised: true, lifted: true, nested: 0 });
+    const raised = await page
+      .locator(".ui-charts-card")
+      .evaluateAll((cards) =>
+        cards.filter((card) => getComputedStyle(card).boxShadow !== "none").map((card) => card.querySelector("h3")?.textContent),
+      );
+    expect(raised).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
     await page.close();
   }
 }, 120_000);
+
+test("the table and key figures have flat controls and no raised preview frame", async () => {
+  for (const [kind, selector] of [
+    ["table", ".k2b-dashboard-frame"],
+    ["stats", ".k2b-stat-cell"],
+  ] as const) {
+    const { page, errors } = await open(`/en/ui/charts/${kind}`, 1280);
+    try {
+      await pick(page, "State", "Data");
+      const state = page.getByRole("button", { name: /^State / });
+      expect(await state.evaluate((el) => getComputedStyle(el).boxShadow)).toBe("none");
+      await state.press("Enter");
+      await page.getByRole("menuitemradio", { name: "Loading" }).press("Enter");
+      expect(await state.innerText()).toBe("Loading");
+      await pick(page, "State", "Data");
+      expect(await page.getByRole("radiogroup", { name: "View", exact: true }).count()).toBe(0);
+      const panels = page.locator(`.ui-charts-stage ${selector}`);
+      expect(await panels.count()).toBeGreaterThan(0);
+      expect(
+        await panels.evaluateAll((els) =>
+          els.every((el) => {
+            const style = getComputedStyle(el);
+            return style.boxShadow === "none" && style.borderRadius === "0px" && style.borderTopWidth === "0px";
+          }),
+        ),
+      ).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }
+}, 60_000);
 
 for (const width of [1280, 390]) {
   test(`every kind's examples keep their frame in every state at ${width} px`, async () => {
@@ -218,13 +258,19 @@ for (const width of [1280, 390]) {
             expect((await tooltip.locator(".k2b-chart__tooltip-row").count()) > 0, example.id).toBe(true);
             await page.keyboard.press("Escape");
             // The table view lists the typed rows inside the same frame.
-            await pick(page, "View", "Table");
+            await pickChartView(page, "Table");
             expect(await page.locator(".ui-charts-stage tbody tr").count(), example.id).toBeGreaterThan(0);
             expect(await frames(page, ".ui-charts-stage > :first-child").then((boxes) => boxes[0]![0])).toEqual(before[0]![0]);
-            await pick(page, "View", "Chart");
+            await pickChartView(page, "Diagram");
           }
           for (const state of states) {
             await pick(page, "State", state);
+            if (!block && (state === "Empty" || state === "Error")) {
+              const stage = page.locator(".ui-charts-stage");
+              const motif = state === "Empty" ? "filter" : "error";
+              expect(await stage.locator(`svg.k2-ill[data-name="${motif}"]:visible`).count(), example.id).toBe(1);
+              if (state === "Error") expect(await stage.locator("button.k2-state-inline:visible").count(), example.id).toBe(1);
+            }
             expect({ example: example.id, state, frames: await frames(page, ".ui-charts-stage > :first-child") }).toEqual({
               example: example.id,
               state,
@@ -258,7 +304,7 @@ test("both dashboards keep every panel in place in every state", async () => {
         );
         expect({ dashboard: dashboard.slug, width, wrapped }).toEqual({ dashboard: dashboard.slug, width, wrapped: [] });
         for (const state of states) {
-          await pick(page, "Preview state", state);
+          await pick(page, "State", state);
           expect({
             dashboard: dashboard.slug,
             width,

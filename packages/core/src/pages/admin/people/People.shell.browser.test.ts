@@ -524,6 +524,11 @@ describe("Personen in the Cloud shell", () => {
     const { context, tab, errors } = await openPeople("", all, 1440, page(found));
     try {
       expect(await tab.locator(".k2-list-group:visible").allInnerTexts()).toEqual(["Brauchen dich\n5", "Alle anderen\n307"]);
+      // A prior visit to this list is already in history. Editing this visit must leave it untouched.
+      const visits = await tab.evaluate(() => {
+        history.pushState(history.state, "", location.href);
+        return history.length;
+      });
       const search = tab.locator(".k2-fbar-search").getByRole("searchbox", { name: "Name, E-Mail oder Kennung" });
       await search.focus();
       await search.fill("hannah");
@@ -539,10 +544,94 @@ describe("Personen in the Cloud shell", () => {
       // a narrowed list is one list by name, with how many of all it holds
       const heads = tab.locator(".k2-list-group:visible");
       expect(await heads.count()).toBe(0);
-      expect(await tab.getByText("1 von 312").filter({ visible: true }).count()).toBe(1);
+      const count = tab.locator('.k2-tab[aria-current="page"]:visible .k2-tab-count');
+      expect(await count.innerText()).toBe("1 von 312");
+      expect(await tab.locator(".k2-fbar-results:visible").count()).toBe(0);
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
       await tab.goBack();
       await heads.first().waitFor();
+      expect(await count.innerText()).toBe("312");
       expect(new URL(tab.url()).search).toBe("");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("an empty filter reset keeps the open person and view without a document or history entry", async () => {
+    const people = others.filter((entry) => entry.kind === "person");
+    const { context, tab, errors } = await openPeople("?view=people&admin=yes", { items: [], overview, open: milan }, 1440, page(people));
+    try {
+      const visits = await tab.evaluate(() => history.length);
+      const documents: string[] = [];
+      tab.on("request", (request) => {
+        if (request.isNavigationRequest()) documents.push(request.url());
+      });
+      const state = tab.locator('.k2-state:has(> .k2-ill[data-name="filter"])');
+      const reset = state.getByRole("link", { name: "die Filter zurücksetzen" });
+      const url = new URL(tab.url());
+      url.searchParams.delete("admin");
+      expect(await reset.getAttribute("href")).toBe(url.pathname + url.search);
+      await reset.press("Enter");
+      await tab.waitForURL(url.href);
+      await tab.getByRole("list", { name: "Personen" }).getByText("Hannah Stein").waitFor();
+      expect(documents).toEqual([]);
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a people tab uses the directory query and Back returns to the previous account kind", async () => {
+    const guests = others.filter((entry) => entry.kind === "guest");
+    const { context, tab, errors } = await openPeople("", all, 1440, page(guests));
+    try {
+      const visits = await tab.evaluate(() => history.length);
+      const requests: string[] = [];
+      await tab.route("**/api/admin/core/people**", async (route) => {
+        const url = new URL(route.request().url());
+        requests.push(url.searchParams.get("kind") ?? "all");
+        return route.fulfill({ json: page(url.searchParams.has("kind") ? guests : [...needing, ...others]) });
+      });
+      const link = tab.locator('.k2-tab[href*="view=guests"]:visible');
+      await link.press("Enter");
+      await tab.waitForURL((url) => url.searchParams.get("view") === "guests");
+      const list = tab.getByRole("list", { name: "Personen" });
+      await list.getByText("Karim Haddad").waitFor();
+      expect(await tab.evaluate(() => history.length)).toBe(visits + 1);
+      await tab.goBack();
+      await list.getByText("Ada Renz").waitFor();
+      expect(new URL(tab.url()).search).toBe("");
+      expect(requests).toEqual(["guest", "all"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a failed people search keeps the address and retries only the requested name", async () => {
+    const { context, tab, errors } = await openPeople("", all, 1440);
+    try {
+      const requests: string[] = [];
+      await tab.route("**/api/admin/core/people**", async (route) => {
+        requests.push(new URL(route.request().url()).searchParams.get("q") ?? "");
+        if (requests.length === 1) return route.fulfill({ status: 503 });
+        return route.fulfill({ json: page(others.filter((entry) => entry.name.startsWith("Hannah"))) });
+      });
+      const search = tab.locator(".k2-fbar-search").getByRole("searchbox");
+      const visits = await tab.evaluate(() => history.length);
+      await search.fill("hannah");
+      await search.press("Enter");
+      const retry = tab.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor();
+      expect(new URL(tab.url()).search).toBe("");
+      expect(requests).toEqual(["hannah"]);
+      await retry.click();
+      await tab.getByRole("list", { name: "Personen" }).getByText("Hannah Stein").waitFor();
+      expect(new URL(tab.url()).searchParams.get("q")).toBe("hannah");
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
+      expect(requests).toEqual(["hannah", "hannah"]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -552,7 +641,7 @@ describe("Personen in the Cloud shell", () => {
   test("a list that could not be loaded says so and loads on retry", async () => {
     const { context, tab, errors } = await openPeople("", { items: null, overview: null }, 1440, page([...needing, ...others], 22));
     try {
-      await tab.getByText("Die Personen ließen sich nicht laden.").waitFor();
+      await tab.locator('.k2-state:has(> .k2-ill[data-name="error"])').getByText("Die Personen ließen sich nicht laden.").waitFor();
       await tab.getByRole("button", { name: "Erneut versuchen" }).click();
       await tab.getByRole("list", { name: "Personen" }).getByText("Ada Renz").waitFor();
       expect(errors).toEqual([]);

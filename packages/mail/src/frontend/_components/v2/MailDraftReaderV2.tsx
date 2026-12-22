@@ -1,7 +1,7 @@
 import { Approvals } from "@k2b/cloud/approvals/ui";
 import type { ApprovalPage } from "@k2b/cloud/contracts/approvals";
 import { toast } from "@k2b/ui";
-import { Avatar, Button, Canvas, Empty, Icon, Pane, Prose, Section } from "@k2b/ui/v2";
+import { Avatar, Button, Canvas, Empty, Icon, Illustration, Pane, Prose, Section } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { apiClient } from "../../../api/client";
 import type { MailDraft } from "../../../contracts";
@@ -164,10 +164,9 @@ export function MailDraftReaderV2(props: { draft: MailDraftReaderData; mailboxId
         when={!d().changed}
         fallback={
           <Empty
-            icon="file-alert"
-            tone="warn"
+            illustration={<Illustration name="preview" />}
             text={d().changed?.text ?? ""}
-            action={{ label: d().changed?.current.label ?? "", href: d().changed?.current.href ?? "" }}
+            inlineAction={{ label: d().changed?.current.label ?? "", href: d().changed?.current.href ?? "" }}
           />
         }
       >

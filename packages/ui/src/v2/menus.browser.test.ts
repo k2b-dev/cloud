@@ -156,6 +156,32 @@ test("menu: keys open it, walk it, open the submenu to the side, skip nothing di
   });
 });
 
+test("menu: opening a side menu reveals its trigger even when focus did not scroll the parent", async () => {
+  await withPage(
+    async (page) => {
+      await headMenu(page).click();
+      const parent = page.locator(menu).first();
+      const trigger = parent.getByRole("menuitem", { name: "Verschieben nach" });
+      await trigger.evaluate((item) => item.focus({ preventScroll: true }));
+      await settled(page);
+      const original = await box(parent);
+      expect((await box(trigger)).y + (await box(trigger)).height).toBeGreaterThan(original.y + original.height);
+      await page.keyboard.press("ArrowRight");
+      const child = page.locator(menu).nth(1);
+      await child.locator('[role="menuitem"]:focus').waitFor();
+      await settled(page);
+      const [row, popup] = [await box(trigger), await box(child)];
+      expect(row.y).toBeGreaterThanOrEqual(original.y);
+      expect(row.y + row.height).toBeLessThanOrEqual(original.y + original.height);
+      expect(popup.y).toBeGreaterThanOrEqual(0);
+      expect(popup.y + popup.height).toBeLessThanOrEqual(132);
+      await page.keyboard.press("ArrowLeft");
+      await trigger.and(page.locator(":focus")).waitFor();
+    },
+    { height: 132, reducedMotion: true },
+  );
+});
+
 test("menu: a tick flips in place (the same element) and stands at the end of its entry", async () => {
   await withPage(async (page) => {
     await headMenu(page).click();
@@ -873,7 +899,7 @@ test("toast: at the bottom right with Undo; Undo runs and closes it", async () =
     const t = await box(toast);
     expect(Math.round(t.x + t.width)).toBe(1440 - 16);
     expect(Math.round(900 - (t.y + t.height))).toBe(16);
-    expect(t.height).toBe(54);
+    expect(t.height).toBe(80);
     expect(await toast.locator(".k2-toast-text").textContent()).toBe("Auftrag gespeichert");
     // the page's one region is the Workspace's, also for a toast asked for above the Workspace (no region of its own)
     expect(
@@ -911,6 +937,31 @@ const sheetAtRest = (page: Page) =>
     undefined,
     { polling: "raf", timeout: 5_000 },
   );
+
+test("phone: Undo stays above the next menu and returns when it closes", async () => {
+  await withPage(
+    async (page) => {
+      await page.getByRole("button", { name: "Speichern" }).tap();
+      const toast = page.locator(".k2-toast");
+      await toast.waitFor();
+      await settled(page);
+      const rest = await box(toast);
+      await headMenu(page).tap();
+      await sheetAtRest(page);
+      const sheet = await box(page.locator(menu));
+      const lifted = await box(toast);
+      expect(lifted.y).toBeGreaterThanOrEqual(8);
+      expect(lifted.y + lifted.height).toBeLessThanOrEqual(sheet.y - 8);
+      await page.keyboard.press("Escape");
+      await closed(page, menu);
+      await settled(page);
+      expect((await box(toast)).y).toBe(rest.y);
+      await toast.getByRole("button", { name: "Rückgängig" }).tap();
+      expect(await deeds(page)).toEqual(["save", "undo"]);
+    },
+    { width: 390, touch: true, reducedMotion: true },
+  );
+});
 
 test("phone: the head keeps the '…', its menu is a sheet at the bottom; a submenu is its next step, with the way back", async () => {
   await withPage(

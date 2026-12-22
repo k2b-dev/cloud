@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
-import { type AiModelProfile, type AiResolvedModel, AiRunReadInput, AiRunViewInput, createAiRunFiles } from "@k2b/cloud/ai";
+import { type AiResolvedModel, AiRunReadInput, AiRunViewInput, createAiRunFiles } from "@k2b/cloud/ai";
+import { AiAutomationBudgetError } from "@k2b/cloud/ai/runtime";
 import {
   CodeBridgeRefusal,
   type CodeFileObservationHost,
@@ -11,10 +12,9 @@ import type { CodeAiToolBinding } from "@k2b/cloud/code";
 import { createCodeAiTools } from "@k2b/cloud/code";
 import { CodeRunTokenClaimsSchema } from "@k2b/cloud/code/run-token";
 import { type CapabilityExecutionContext, CodeCheckedVersionManifestSchema } from "@k2b/cloud/contracts";
-import { aiCostUnits, aiDecimalUnits } from "@k2b/cloud/shared";
-import type { ContentPart, Provider } from "@k2b/nessi";
-import type { GenerateRequest } from "@k2b/nessi/ai";
+import { type ContentPart, RequestHookError } from "@k2b/nessi";
 import { z } from "zod";
+import { codeRunBudget } from "./ai-budget";
 import { authorizeCodeCall, createCodeBridgeHost, readCodeOwnOrigins, requireCodeRunFence } from "./bridge";
 
 /** Rehydrate only a signed direct Code invocation, fenced to its original generation and mandate. */
@@ -39,11 +39,10 @@ export async function codeAiRun(context: CapabilityExecutionContext) {
       bundle_hash: string;
       deadline_at: Date;
       manifest: unknown;
-      reserved: string;
       calls_limit: number;
     }[]
   >`
-    SELECT r.code_id,r.version_id,r.entrypoint,v.bundle_hash,r.deadline_at,v.manifest,r.ai_reserved_cost::text AS reserved,r.calls_limit
+    SELECT r.code_id,r.version_id,r.entrypoint,v.bundle_hash,r.deadline_at,v.manifest,r.calls_limit
     FROM code.runs r JOIN code.versions v ON v.id=r.version_id JOIN code.codes c ON c.id=r.code_id
       JOIN auth.mandates m ON m.id=${proof.mandateId}::uuid AND m.workload_type='code.version' AND m.workload_id=r.version_id::text
         AND m.owner_app_id IN ('core','runner') AND m.revision=${proof.mandateRevision}
@@ -71,7 +70,7 @@ export async function codeAiRun(context: CapabilityExecutionContext) {
     bundleHash: run.bundle_hash,
   });
   await sql.begin((tx) => requireCodeRunFence(claims, tx));
-  return { claims, manifest: CodeCheckedVersionManifestSchema.parse(run.manifest), reserved: run.reserved, maxTurns: run.calls_limit };
+  return { claims, manifest: CodeCheckedVersionManifestSchema.parse(run.manifest), maxTurns: run.calls_limit };
 }
 
 export async function prepareCodeAiLoop(
@@ -97,15 +96,11 @@ export async function prepareCodeAiLoop(
       signal,
       read: (ref, maxBytes) => readCodeAiFile({ ref, maxBytes, request, claims: run.claims, dependencies }),
     });
-  const check = () =>
-    sql.begin((tx) =>
-      authorizeCodeCall({ claims: run.claims, kind: "query", call: { capability: operation, target: null, refs: {}, input: {} } }, tx),
-    );
   return {
     run,
     signal,
     reader,
-    check,
+
     fileTool: <T>(name: "view_image" | "read_file", input: unknown, execute: () => Promise<T>) =>
       codeAiFileTool(run.claims, operation, name, input, execute, host),
     async tools(files: ReturnType<typeof createAiRunFiles>) {
@@ -135,43 +130,36 @@ export async function prepareCodeAiLoop(
   };
 }
 
-/** Reserve the worst case of each model attempt from the existing Code reservation, including repairs and vision fallback. */
-export function codeAiModelBudget(reserved: string, check?: () => Promise<unknown>) {
-  let remaining = aiDecimalUnits(reserved);
-  const reserve = (profile: AiModelProfile, input: number, output: number) => {
-    if (!profile.pricing) return;
-    const cost = aiCostUnits(profile.pricing, input, output);
-    if (cost > remaining) throw Object.assign(new Error("code_ai_budget_limit"), { code: "code_ai_budget_limit" });
-    remaining -= cost;
-  };
-  const wrap = (model: AiResolvedModel): AiResolvedModel => {
-    const guard = (request: GenerateRequest) => {
-      request.signal?.throwIfAborted();
-      if (!model.profile.pricing) return;
-      // Text and image token estimates are not upper bounds. Reserve the model's
-      // full advertised input window so a provider cannot overspend the run budget.
-      const input = model.profile.contextWindow ?? model.provider.contextWindow;
-      if (input === undefined) throw Object.assign(new Error("The model needs a known context window."), { code: "code_ai_budget_limit" });
-      const output =
-        request.maxOutputTokens ??
-        model.profile.maxOutputTokens ??
-        model.profile.outputTokenLimit ??
-        model.profile.contextWindow ??
-        model.provider.contextWindow;
-      if (output === undefined) throw Object.assign(new Error("The model needs a known token limit."), { code: "code_ai_budget_limit" });
-      reserve(model.profile, input, output);
+/** Resolve only signed stored Code. Re-check the generation, mandate and limits
+ * before every actual attempt, including file inspection and output repair. */
+export async function codeAiAdmission(
+  context: CapabilityExecutionContext,
+  operation: "core.ai.generate" | "core.ai.decide",
+  run?: Awaited<ReturnType<typeof codeAiRun>>,
+) {
+  const proof = context.actor.delegation;
+  if (!run && (proof?.credentialKind !== "mandate" || proof.workloadType !== "code.version")) return;
+  const { claims } = run ?? (await codeAiRun(context));
+  return () =>
+    sql.begin(async (tx) => {
+      await authorizeCodeCall({ claims, kind: "query", call: { capability: operation, target: null, refs: {}, input: {} } }, tx);
+      return codeRunBudget(claims, tx);
+    });
+}
+
+/** Expose only the code of a typed refusal. A provider cannot supply the message or status. */
+export function codeAiRefusal(
+  cause: unknown,
+): { ok: false; error: { code: string; message: string; status: 403 | 404 | 409 | 429 } } | undefined {
+  if (cause instanceof AiAutomationBudgetError) return { ok: false, error: { code: cause.limit, message: cause.limit, status: 429 } };
+  const failure = cause instanceof RequestHookError && cause.hook === "beforeRequest" ? cause.cause : cause;
+  if (failure instanceof CodeBridgeRefusal) {
+    const status = failure.errorStatus;
+    return {
+      ok: false,
+      error: { code: failure.code, message: failure.code, status: status === 409 || status === 429 || status === 404 ? status : 403 },
     };
-    const provider: Provider = {
-      ...model.provider,
-      async *stream(request) {
-        await check?.();
-        guard(request);
-        yield* model.provider.stream(request);
-      },
-    };
-    return { ...model, provider };
-  };
-  return Object.assign(wrap, { reserve });
+  }
 }
 
 export const codeAiFileToolOperation = (name: "view_image" | "read_file") =>

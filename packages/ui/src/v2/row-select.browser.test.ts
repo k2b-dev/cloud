@@ -84,6 +84,14 @@ const tints = (page: Page) =>
 test("hydration: the live list in a selection is what the server sent", async () => {
   await withPage(async (page) => {
     expect(await page.evaluate(sentVsLive)).toEqual([]);
+    const archive = page.getByRole("button", { name: "Archivieren", exact: true });
+    expect(await archive.getAttribute("title")).toBeNull();
+    await archive.hover();
+    const hint = page.locator(".k2-tip:visible").filter({ hasText: "Archivieren" });
+    await hint.waitFor();
+    expect(await hint.count()).toBe(1);
+    await page.mouse.move(0, 0);
+    await hint.waitFor({ state: "hidden" });
   });
 });
 

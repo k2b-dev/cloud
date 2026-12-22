@@ -19,7 +19,7 @@ import { assertPrivateDatabase } from "../../test/private-database";
 import api from "../api";
 import { filesCapabilities } from "../capabilities";
 import { app } from "../config";
-import type { DownloadLease, EntriesResult, OfficeEditorLaunch } from "../contracts";
+import type { DownloadLease, EntriesResult, EntryResult, OfficeEditorLaunch, TagPage } from "../contracts";
 import { entryRef } from "../data/references";
 import { uploads } from "../data/uploads";
 import { fileActions, fileQueries } from "../file-capabilities";
@@ -290,6 +290,34 @@ suite("Files machine storage through actual API tokens", () => {
       await sql`DELETE FROM auth.service_accounts WHERE id IN (${code!.id}::uuid,${owner.data.id}::uuid)`;
     }
   });
+  test("a shared file's tags, suggestions and search use current path grants, including a read-only grant", async () => {
+    const created = await serviceAccounts.createStandalone({ name: "Entry tags", kind: "agent", createdBy: admin.user.id });
+    if (!created.ok) throw new Error(created.error.code);
+    const credential = await token(created.data.id, ["admin"]);
+    const storage = await service.createMachineStorage(call(), { ownerId: created.data.id, area: "cloud" });
+    const principal = { type: "service_account" as const, serviceAccountId: created.data.id };
+    const grant = await service.grantStorage(call(), storage.id, { path: "", principal, permission: "admin" });
+    const req = (path: string, body?: unknown) => request(credential.token, path, body ? "POST" : "GET", body);
+    const make = async (path: string, tag: string) => {
+      const result = await data<{ entry: { resourceId: string } }>(await req(`/bases/${storage.baseId}/directories`, { path }));
+      const endpoint = `/entries/${encodeURIComponent(result.entry.resourceId)}`;
+      expect(await data<{ tags: string[] }>(await req(endpoint + "/tags", { tag, attached: true }))).toEqual({ tags: [tag] });
+      return endpoint;
+    };
+    const seen = await make("Invoices", "Office");
+    const hidden = await make("Invoices-private", "Private");
+    await service.revokeStorage(call(), storage.id, grant.id);
+    const scoped = await service.grantStorage(call(), storage.id, { path: "Invoices", principal, permission: "read" });
+    expect(await data<EntryResult>(await req(seen))).toMatchObject({ tags: ["Office"], entry: { actions: { write: false } } });
+    expect((await req(seen + "/tags", { tag: "Office", attached: false })).status).toBe(403);
+    expect([403, 404]).toContain((await req(hidden + "/tags", { tag: "Test", attached: true })).status);
+    expect(await data<TagPage>(await req("/tags"))).toEqual({ suggestions: ["Office"], items: [], next: null });
+    expect(await data<TagPage>(await req("/tags?tag=private"))).toEqual({ suggestions: [], items: [], next: null });
+    expect(await data<TagPage>(await req("/tags?tag=office"))).toMatchObject({ items: [{ entry: { path: "Invoices" } }] });
+    await service.revokeStorage(call(), storage.id, scoped.id);
+    expect(await data<TagPage>(await req("/tags"))).toEqual({ suggestions: [], items: [], next: null });
+  }, 30000);
+
   test("search lookup batches machine-storage path grants and omits revoked paths", async () => {
     const account = await serviceAccounts.createStandalone({ name: "Lookup storage", kind: "agent", createdBy: admin.user.id });
     if (!account.ok) throw new Error(account.error.code);

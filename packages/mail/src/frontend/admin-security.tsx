@@ -1,24 +1,15 @@
 import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { AdminLayout, adminNavigation } from "@k2b/cloud/ssr";
-import { dates } from "@k2b/stdlib";
 import { ssr } from "../config";
 import { requestContext } from "../request-context";
-import type { MailSecurityPolicy, MailSecurityReport } from "../security-contracts";
+import { mailSecurityPageQuerySchema } from "../security-contracts";
 import { security } from "../service";
 import { localizeMailError } from "../service/error-messages";
-import MailAdminSecurity, {
-  type SecurityReportRow,
-  type SecurityRuleRow,
-  type SecuritySearches,
-  type SecurityView,
-} from "./_components/v2/MailAdminSecurity.island";
+import { publicIds, requirePublicId } from "../service/public-resources";
+import MailAdminSecurity, { type SecuritySearches, type SecurityView } from "./_components/v2/MailAdminSecurity.island";
+import { ADMIN_PAGE_SIZE, reportRows, ruleRows, securityBatch } from "./admin-rows";
 import { mailAdminSections } from "./admin-sections";
 import { mailPageMessages } from "./pages-messages";
-
-const matchesSearch = (query: string, values: readonly (string | null | undefined)[]): boolean => {
-  const normalized = query.toLocaleLowerCase();
-  return normalized === "" || values.some((value) => value?.toLocaleLowerCase().includes(normalized));
-};
 
 /**
  * Cloud administration › Mail › Security on v2: reports, rules and protected identities, one tab each (`?view=`), each
@@ -29,72 +20,38 @@ export default ssr<AuthContext>(async (c) => {
   const { t } = mailPageMessages.resolve([locale]);
   const view: SecurityView = c.req.query("view") === "rules" ? "rules" : c.req.query("view") === "identities" ? "identities" : "reports";
   const searches: SecuritySearches = {
-    reports: (c.req.query("reports") ?? "").trim(),
-    rules: (c.req.query("rules") ?? "").trim(),
-    identities: (c.req.query("identities") ?? "").trim(),
+    reports: (c.req.query("reports") ?? "").trim().slice(0, 500),
+    rules: (c.req.query("rules") ?? "").trim().slice(0, 500),
+    identities: (c.req.query("identities") ?? "").trim().slice(0, 500),
   };
   const context = requestContext(c);
   const dateConfig = getDateConfig(c);
-  const [reportsResult, policiesResult, identitiesResult, settingsResult, perDayResult] = await Promise.all([
-    security.listReports(context, { limit: 100 }),
-    security.listPolicies(context),
-    security.listProtectedIdentities(context),
+  const q = searches[view];
+  const open = c.req.query("open") || undefined;
+  const start = mailSecurityPageQuerySchema.shape.offset.catch(0).parse(c.req.query("offset")) ?? 0;
+  const [overview, settingsResult, perDayResult] = await Promise.all([
+    security.adminOverview(context, { view, q, open }),
     security.getSettings(context),
     security.countReportsPerDay(context, { timeZone: dateConfig.timeZone }),
   ]);
-  const reports = reportsResult.ok ? reportsResult.data : [];
-  const policies = policiesResult.ok ? policiesResult.data : [];
-  const identities = identitiesResult.ok ? identitiesResult.data : [];
-
-  const reportState = (status: MailSecurityReport["status"]): SecurityReportRow["state"] => {
-    if (status === "new") return { label: t.reportStatusNew, status: "warn" };
-    if (status === "in_review") return { label: t.reportStatusInReview, status: "warn" };
-    if (status === "confirmed") return { label: t.reportStatusConfirmed, status: "bad" };
-    return { label: t.reportStatusDismissed };
-  };
-  const policyTarget = (target: MailSecurityPolicy["target"]): string => {
-    if (target === "sender_address") return t.targetSenderAddress;
-    if (target === "sender_domain") return t.targetSenderDomain;
-    return t.targetLinkDomain;
-  };
-  const findingTitle = (finding: MailSecurityReport["assessment"]["findings"][number]) => {
-    if (finding.code === "admin_deny_policy") return t.findingBlockedTitle;
-    if (finding.code === "authentication_failed") return t.findingAuthenticationTitle;
-    if (finding.code === "reply_to_mismatch") return t.findingReplyToTitle;
-    if (finding.code === "misleading_link") return t.findingLinkTitle;
-    if (finding.code === "protected_identity_mismatch") return t.findingIdentityTitle;
-    return finding.title;
-  };
-
-  const reportRows: SecurityReportRow[] = reports
-    .filter((report) =>
-      matchesSearch(searches.reports, [
-        report.status,
-        report.senderAddress,
-        report.senderDomain,
-        report.messageId,
-        report.mailboxId,
-        ...report.assessment.findings.flatMap((finding) => [finding.title, finding.explanation]),
-      ]),
-    )
-    .map((report) => ({
-      report,
-      state: reportState(report.status),
-      findings: report.assessment.findings.map(findingTitle).join(" · ") || t.reportedByUser,
-      updated: {
-        text: dates.formatDateTimeRelative(report.updatedAt, dateConfig),
-        title: dates.formatDateTime(report.updatedAt, dateConfig),
-        iso: report.updatedAt,
-      },
-    }));
-  const ruleRows: SecurityRuleRow[] = policies
-    .filter((policy) =>
-      matchesSearch(searches.rules, [policy.disposition, policy.target, policy.value, policy.note, policy.enabled ? "active" : "paused"]),
-    )
-    .map((policy) => ({ policy, rule: policy.disposition === "deny" ? t.block : t.trust, target: policyTarget(policy.target) }));
-  const identityRows = identities.filter((identity) =>
-    matchesSearch(searches.identities, [identity.name, identity.note, identity.enabled ? "active" : "paused", ...identity.allowedDomains]),
+  if (!overview.ok) return ssr.error(c, overview.error.code === "FORBIDDEN" ? 403 : 500);
+  const counts = overview.data;
+  const offset = counts.position === null ? start : Math.floor(counts.position / ADMIN_PAGE_SIZE) * ADMIN_PAGE_SIZE;
+  const query = { q, offset, limit: ADMIN_PAGE_SIZE + 1 };
+  // Only the active tab needs full rows. The extra entry tells the browser whether to continue.
+  const reports = view === "reports" ? await security.listReports(context, query) : null;
+  const policies = view === "rules" ? await security.listPolicies(context, query) : null;
+  const identities = view === "identities" ? await security.listProtectedIdentities(context, query) : null;
+  const active = reports ?? policies ?? identities;
+  if (active && !active.ok && active.error.code === "FORBIDDEN") return ssr.error(c, 403);
+  const initialReports = securityBatch(reports?.ok ? reports.data : [], offset);
+  const mailboxIds = await publicIds(
+    "mailboxes",
+    initialReports.rows.map((row) => row.mailboxId),
   );
+  const visibleReports = initialReports.rows.map((row) => ({ ...row, mailboxId: requirePublicId(mailboxIds, row.mailboxId) }));
+  const initialRules = securityBatch(policies?.ok ? policies.data : [], offset);
+  const initialIdentities = securityBatch(identities?.ok ? identities.data : [], offset);
 
   return () => (
     <AdminLayout c={c} title={t.securityTitle} ui="v2">
@@ -103,31 +60,32 @@ export default ssr<AuthContext>(async (c) => {
         view={view}
         searches={searches}
         reportsPerDay={perDayResult.ok ? perDayResult.data.map((day) => day.count) : null}
+        offset={offset}
+        nextCursor={initialReports.nextCursor ?? initialRules.nextCursor ?? initialIdentities.nextCursor}
         figures={{
-          open: reports.filter((report) => report.status === "new" || report.status === "in_review").length,
-          blocking: policies.filter((policy) => policy.disposition === "deny" && policy.enabled).length,
-          trusted: policies.filter((policy) => policy.disposition === "trust" && policy.enabled).length,
-          paused: policies.filter((policy) => !policy.enabled).length,
-          identities: identities.filter((identity) => identity.enabled).length,
+          open: counts.open,
+          blocking: counts.blocking,
+          trusted: counts.trusted,
+          paused: counts.paused,
+          identities: counts.protected,
         }}
-        // only the open tab's rows travel to the browser; the others give their counts
         reports={
-          reportsResult.ok
-            ? { rows: view === "reports" ? reportRows : [], total: reports.length }
-            : { failed: `${t.couldNotLoadReports}: ${localizeMailError(reportsResult.error, locale).message}` }
+          reports && !reports.ok
+            ? { failed: `${t.couldNotLoadReports}: ${localizeMailError(reports.error, locale).message}` }
+            : { rows: reportRows(visibleReports, locale, dateConfig), total: counts.reports }
         }
         rules={
-          policiesResult.ok
-            ? { rows: view === "rules" ? ruleRows : [], total: policies.length }
-            : { failed: `${t.couldNotLoadRules}: ${localizeMailError(policiesResult.error, locale).message}` }
+          policies && !policies.ok
+            ? { failed: `${t.couldNotLoadRules}: ${localizeMailError(policies.error, locale).message}` }
+            : { rows: ruleRows(initialRules.rows, locale), total: counts.rules }
         }
         identities={
-          identitiesResult.ok
-            ? { rows: view === "identities" ? identityRows : [], total: identities.length }
-            : { failed: `${t.couldNotLoadIdentities}: ${localizeMailError(identitiesResult.error, locale).message}` }
+          identities && !identities.ok
+            ? { failed: `${t.couldNotLoadIdentities}: ${localizeMailError(identities.error, locale).message}` }
+            : { rows: initialIdentities.rows, total: counts.identities }
         }
         trustedAuthservIds={settingsResult.ok ? settingsResult.data.trustedAuthservIds : null}
-        open={c.req.query("open") || null}
+        open={open ?? null}
         dateConfig={dateConfig}
       />
     </AdminLayout>

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mailV2DueTime, mailV2MessageTime, mailV2RowTime } from "./mail-v2-time";
+import { mailV2DueTime, mailV2MessageTime, mailV2RowTime, mailV2ThreadTime } from "./mail-v2-time";
 
 // A Friday morning in Berlin; the times below are UTC.
 const now = Date.parse("2026-11-27T09:00:00.000Z");
@@ -15,6 +15,13 @@ describe("Mail v2 times", () => {
   test("the day follows the reader's time zone, not UTC", () => {
     // 23:30 UTC on Thursday is already Friday in Berlin.
     expect(mailV2RowTime("2026-11-26T23:30:00.000Z", de, now)).toBe("00:30");
+  });
+
+  test("the thread omits today but keeps localized times and earlier dates", () => {
+    const stamp = "2026-11-26T23:30:00.000Z";
+    expect(mailV2ThreadTime(stamp, de, now)).toBe("00:30");
+    expect(mailV2ThreadTime(stamp, { ...de, locale: "en" }, now)).toBe("12:30 AM");
+    expect(mailV2ThreadTime(stamp, { ...de, timeZone: "UTC" }, now)).toBe("gestern, 23:30");
   });
 
   test("a message names its day and its time", () => {

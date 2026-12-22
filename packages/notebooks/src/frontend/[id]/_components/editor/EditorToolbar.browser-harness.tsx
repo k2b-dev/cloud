@@ -136,11 +136,23 @@ function Harness() {
   const pageHalf = new URLSearchParams(window.location.search).get("page") === "1";
   const frame = () => (
     // The same surface and frame as the note page (NoteWorkspace, NoteEditor): the pill floats over the note's bottom edge.
-    <div class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col">
+    <div data-comments="" class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col">
+      {pageHalf ? (
+        <NotePagePill
+          notebookId="Book01"
+          noteId={() => "Note01"}
+          mode="edit"
+          canEdit
+          me="me"
+          hasDetails
+          initialDetailsOpen={false}
+          fullWidth={false}
+          initialRich
+        />
+      ) : undefined}
       <div class="notebook-editor-frame relative flex flex-1 min-h-0 min-w-0 flex-col" data-notebook-pills="">
         <ScrollArea ref={scrollPort} style={{ "scroll-padding-block": pillScrollPadding }} class="flex-1 min-h-0" data-editor-scroller>
           <div ref={host} />
-          <div class="notebook-editor-endgap" aria-hidden="true" />
         </ScrollArea>
         <Show when={toolbarMounted()}>
           <Show
@@ -155,21 +167,6 @@ function Harness() {
                 format={format()}
                 // as on the note page, which always offers the comments: the page pill stands at the end
                 comments={{ open: 2, onOpen: () => {} }}
-                page={
-                  pageHalf ? (
-                    <NotePagePill
-                      notebookId="Book01"
-                      noteId={() => "Note01"}
-                      mode="edit"
-                      canEdit
-                      me="me"
-                      hasDetails
-                      initialDetailsOpen={false}
-                      fullWidth={false}
-                      initialRich
-                    />
-                  ) : undefined
-                }
                 // the phone's round button and its sheet, as the note page hands them in, with the writing tools
                 sheet={(writing) => (
                   <NotePageSheet

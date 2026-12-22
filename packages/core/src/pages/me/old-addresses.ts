@@ -11,7 +11,7 @@ const search = (c: Context) => new URL(c.req.url).search;
 /** `/me/access` (groups and the FreeIPA request) is part of the profile now, `?groups=all` included. */
 export const toGroups = (c: Context) => c.redirect(`/me${search(c)}#groups`, 302);
 
-/** `/me/developer` (API keys) and `/me/app` (the phones of the mobile app) are part of "Security & devices" now. */
+/** Paired phones from `/me/app` now appear in Sign-in and devices. */
 export const toSecurity = (c: Context) => c.redirect(`/me/security${search(c)}`, 302);
 
 /** `/me/approvals`, `/me/notifications/history` and `/me/security/activity` are kinds of the one activity list now. */
@@ -23,6 +23,13 @@ export const oldAccountAddresses = [
   ["/me/notifications/history", toActivity("deliveries")],
   ["/me/approvals", toActivity("open")],
   ["/me/access", toGroups],
-  ["/me/developer", toSecurity],
+  [
+    "/me/developer",
+    (c: Context) => {
+      const params = new URL(c.req.url).searchParams;
+      params.set("view", "keys");
+      return c.redirect(`/me/security?${params}`, 302);
+    },
+  ],
   ["/me/app", toSecurity],
 ] as const;

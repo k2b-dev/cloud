@@ -147,10 +147,10 @@ const server = Bun.serve({
       return Response.json(previewFor(match[1]));
     }
     return new Response(
-      // Mail's accent, which Cloud's layout sets for the app.
+      // Match Mail's layout. A Cloud shell with page swaps skips browser transition snapshots, also for links inside the list.
       '<!doctype html><html class="light" style="--app-accent:#0f766e"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
         '<link rel="stylesheet" href="/styles.css"></head><body class="k2b-ui" style="margin:0">' +
-        '<div id="root" style="position:fixed;inset:56px 8px 8px 56px;display:flex;flex-direction:column;container-type:inline-size;container-name:k2b-app-area"></div>' +
+        '<div id="root" data-nav-shell="mail" data-nav-transition="none" style="position:fixed;inset:56px 8px 8px 56px;display:flex;flex-direction:column;container-type:inline-size;container-name:k2b-app-area"></div>' +
         '<script src="/harness.js"></script></body></html>',
       { headers: { "Content-Type": "text/html" } },
     );
@@ -665,7 +665,7 @@ describe("Mail quick look", () => {
       expect(await chip.count()).toBe(1);
       expect(await chip.getAttribute("title")).toBe("Tags: Event, Offer, Accounting, Members");
       // settled: a style, not geometry; the chip's stylesheet decides it from the first frame.
-      expect(await chip.evaluate((element) => getComputedStyle(element).textOverflow)).toBe("ellipsis");
+      expect(await chip.locator(".k2-chip-text").evaluate((element) => getComputedStyle(element).textOverflow)).toBe("ellipsis");
     } finally {
       await close(page);
     }

@@ -138,7 +138,7 @@ test("retained quota maps an abort between inventory pages to a retryable storag
     controller.abort(new DOMException("Quota scan deadline", "TimeoutError"));
     return ["base:copy-20"];
   });
-  reply = () => Response.json({ storage: { used_bytes: 4096 } });
+  reply = () => Response.json(paths.at(-1)?.endsWith("/query") ? { data: [{ installed: 0 }] } : { storage: { used_bytes: 4096 } });
   try {
     await expect(host.checkCopyQuota("base", "base")).rejects.toMatchObject({ code: "unavailable" });
     expect(pages).toBe(2);

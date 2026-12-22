@@ -1,4 +1,4 @@
-import { listenPopState, navigate } from "@k2b/ssr/nav";
+import { listenPopState, trackNavigation } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation, query as queries } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -8,9 +8,11 @@ import {
   Button,
   Canvas,
   confirm,
+  Digest,
   Done,
   Failed,
   Icon,
+  Illustration,
   Loading,
   Menu,
   Notice,
@@ -31,7 +33,7 @@ import { invalidateSpacesData, subscribeToSpacesDataInvalidation } from "./[id]/
 import { readResponseError } from "./lib/response";
 import { type GroupKey, groupWork, nowIndex, type WorkEntry } from "./my-work-groups";
 import { overviewMessages } from "./overview-messages";
-import { toWorkPage, type WorkPage, type WorkRow } from "./overview-rows";
+import { avatarOf, toWorkPage, type WorkPage, type WorkRow } from "./overview-rows";
 import { createSpaceCommands } from "./space-commands";
 
 type ActivityItem = {
@@ -66,15 +68,8 @@ type Props = {
 
 const VIEWS = ["mine", "today", "upcoming"] as const;
 const viewHref = (view: OverviewView) => (view === "mine" ? "/app/spaces" : `/app/spaces?view=${view}`);
-/** Stands for the item's title in an activity message, a sign no title or message contains (Unicode private use). */
-const TITLE_SLOT = "\u{E000}";
-/** The quotes the catalogs put around a title, right before and right after its slot. */
-const OPENING_QUOTE = /[“„"«]$/u;
-const CLOSING_QUOTE = /^[”“"»]/u;
 /** A stored colour goes into a style only as a hex colour (#4367). */
 const hex = (value: string | null | undefined) => (value && /^#[0-9a-f]{3,8}$/i.test(value) ? value : undefined);
-const userAvatar = (id: string | null, hash: string | null) =>
-  id && hash ? `/api/accounts/users/${encodeURIComponent(id)}/avatar?rev=${encodeURIComponent(hash)}` : undefined;
 const itemHref = (item: WorkRow) => `/app/spaces/${item.space}?item=${item.id}`;
 const keyOf = (item: WorkRow) => `${item.space}/${item.id}`;
 
@@ -109,6 +104,7 @@ export default function SpacesOverview(props: Props) {
     },
     getNextCursor: (page) => page.nextOffset,
   });
+  trackNavigation(() => workReadIntent() === "replace" && (work.loading() || work.refreshing()));
   const firstPage = () => work.pages()[0];
   const retryWork = () => {
     if (firstPage()?.view === view()) {
@@ -239,12 +235,6 @@ export default function SpacesOverview(props: Props) {
   // The page's moment: the server's at first (so both renders agree), then the clock, a minute at a time. The now line
   // has no height, so moving it moves nothing else.
   const [now, setNow] = createSignal(props.initialWork.day?.at ?? props.now);
-  const selectView = (next: OverviewView) => {
-    if (view() === next) return;
-    setWorkReadIntent("replace");
-    setView(next);
-    navigate(viewHref(next), { scroll: "preserve" });
-  };
   onMount(() => {
     const clock = setInterval(() => setNow(new Date().toISOString()), 60_000);
     onCleanup(() => clearInterval(clock));
@@ -280,7 +270,8 @@ export default function SpacesOverview(props: Props) {
   createRenderEffect(() => setProjection(reconcile({ groups: groupRows(activeWork()?.rows ?? []) }, { key: "key" })));
   const groups = () => projection.groups;
   // nothing to do: `Done` takes the list pane's whole free place (styles/my-work.css)
-  const nothingToDo = () => Boolean(activeWork()) && groups().length === 0;
+  const workFailure = () => !activeWork() && !work.loading() && !work.refreshing() && work.error();
+  const freeList = () => (activeWork() ? groups().length === 0 : Boolean(workFailure()));
   const spaceOf = (item: WorkRow) => activeWork()?.spaces[item.space] ?? { name: "" };
   /** Ticked off here: the row stays, struck through, until the view is read again. */
   const [done, setDone] = createSignal<ReadonlySet<string>>(new Set());
@@ -403,46 +394,65 @@ export default function SpacesOverview(props: Props) {
   const spaceStyle = (color: string | undefined) => ({ "--xp-c": hex(color) });
 
   // ── the activity ──
-  const activityDescription = (entry: ActivityItem, slot?: string) => {
-    const text = t();
-    const title = slot ?? entry.item?.title ?? String(entry.metadata.itemTitle ?? entry.space.name);
-    const params = { title, space: entry.space.name };
-    const labels: Record<string, string> = {
-      "space.created": text.activityCreatedSpace({ space: entry.space.name }),
-      "space.updated": text.activityUpdatedSpace({ space: entry.space.name }),
-      "task.created": text.activityCreatedTask(params),
-      "event.created": text.activityCreatedEvent(params),
-      "task.updated": text.activityUpdatedTask(params),
-      "event.updated": text.activityUpdatedEvent(params),
-      "task.completed": text.activityCompletedTask(params),
-      "task.claimed": text.activityClaimed(params),
-      "task.released": text.activityReleased(params),
-      "task.taken_over": text.activityTakenOver({
-        ...params,
-        from: typeof entry.metadata.fromName === "string" ? entry.metadata.fromName : text.activityFormerHolder,
-      }),
-      "task.progress": text.activityProgress(params),
-      "task.reopened": text.activityReopenedTask(params),
-      "event.completed": text.activityCompletedEvent(params),
-      "event.reopened": text.activityReopenedEvent(params),
-      "task.deleted": text.activityDeletedTask(params),
-      "event.deleted": text.activityDeletedEvent(params),
-      "item.moved": text.activityMoved(params),
-      "comment.created": text.activityCommented(params),
-      "item.assignees.updated": text.activityAssignees(params),
-      "item.tags.updated": text.activityTags(params),
-      "comment.updated": text.activityCommentUpdated(params),
-      "comment.deleted": text.activityCommentDeleted(params),
-      "checklist.created": text.activityChecklistCreated(params),
-      "checklist.updated": text.activityChecklistUpdated(params),
-      "checklist.completed": text.activityChecklistCompleted(params),
-      "checklist.reopened": text.activityChecklistReopened(params),
-      "checklist.deleted": text.activityChecklistDeleted(params),
+  const actionLabels = createMemo<Record<string, string>>(() => ({
+    "space.created": t().activityCreatedSpace,
+    "space.updated": t().activityUpdatedSpace,
+    "task.created": t().activityCreatedTask,
+    "event.created": t().activityCreatedEvent,
+    "task.updated": t().activityUpdatedTask,
+    "event.updated": t().activityUpdatedEvent,
+    "task.completed": t().activityCompletedTask,
+    "task.claimed": t().activityClaimed,
+    "task.released": t().activityReleased,
+    "task.taken_over": t().activityTakenOver,
+    "task.progress": t().activityProgress,
+    "task.reopened": t().activityReopenedTask,
+    "event.completed": t().activityCompletedEvent,
+    "event.reopened": t().activityReopenedEvent,
+    "task.deleted": t().activityDeletedTask,
+    "event.deleted": t().activityDeletedEvent,
+    "item.moved": t().activityMoved,
+    "comment.created": t().activityCommented,
+    "item.assignees.updated": t().activityAssignees,
+    "item.tags.updated": t().activityTags,
+    "comment.updated": t().activityCommentUpdated,
+    "comment.deleted": t().activityCommentDeleted,
+    "checklist.created": t().activityChecklistCreated,
+    "checklist.updated": t().activityChecklistUpdated,
+    "checklist.completed": t().activityChecklistCompleted,
+    "checklist.reopened": t().activityChecklistReopened,
+    "checklist.deleted": t().activityChecklistDeleted,
+  }));
+  const activityEntry = (entry: ActivityItem) => {
+    const { actor, item, space, metadata } = entry;
+    const labels = actionLabels();
+    const label = Object.hasOwn(labels, entry.action) ? labels[entry.action] : undefined;
+    const title = entry.action.startsWith("space.") ? space.name : (item?.title ?? String(metadata.itemTitle ?? space.name));
+    const from = typeof metadata.fromName === "string" ? metadata.fromName : t().activityFormerHolder;
+    // Split only the catalog template. Names can contain any of its words or placeholders.
+    const [before, after] = label?.split("{object}") ?? [];
+    return {
+      id: entry.id,
+      actor: actor.kind === "system" ? null : actor.displayName,
+      person: actor.kind === "user" ? { name: actor.displayName, image: avatarOf(actor) } : undefined,
+      icon: "code",
+      text:
+        after === undefined ? (
+          entry.action.replaceAll(".", " ")
+        ) : (
+          <>
+            {before}
+            <strong>{title}</strong>
+            {after.replace("{from}", () => from)}
+          </>
+        ),
+      href: item ? `/app/spaces/${space.id}?item=${item.id}` : `/app/spaces/${space.id}`,
+      tag: entry.occurrenceCount > 1 ? `×${number(entry.occurrenceCount)}` : undefined,
+      time: dates.formatDateTimeRelative(entry.lastOccurredAt, { ...props.dateConfig, base: props.now }),
+      at: entry.lastOccurredAt,
+      place: space.name,
     };
-    return labels[entry.action] ?? text.activityOther({ action: entry.action.replaceAll(".", " ") });
   };
-  const activityHref = (entry: ActivityItem) =>
-    entry.item ? `/app/spaces/${entry.space.id}?item=${entry.item.id}` : `/app/spaces/${entry.space.id}`;
   return (
     <Workspace
       sidebar={<SpacesNav nav={nav} />}
@@ -456,7 +466,12 @@ export default function SpacesOverview(props: Props) {
                 count: number(counts()[id]),
                 href: viewHref(id),
                 current: view() === id,
-                onNavigate: () => selectView(id),
+                onNavigate: (navigation) => {
+                  if (view() === id) return;
+                  setWorkReadIntent("replace");
+                  setView(id);
+                  navigation.push(undefined, { scroll: "preserve" });
+                },
               }))}
             />
           }
@@ -473,12 +488,12 @@ export default function SpacesOverview(props: Props) {
         <Canvas label={t().myWork} height="fill">
           <div class="xp-mw" data-port="">
             <div class="xp-split">
-              <div class="xp-lpane" classList={{ "xp-nothing": nothingToDo() }}>
+              <div class="xp-lpane" classList={{ "xp-free": freeList() }}>
                 <Show
                   when={activeWork()}
                   fallback={
                     <Show
-                      when={!work.loading() && !work.refreshing() && work.error()}
+                      when={workFailure()}
                       fallback={
                         <For each={previousGroups()} fallback={<LoadingWork rows={[]} />}>
                           {(group, groupIndex) => (
@@ -494,9 +509,11 @@ export default function SpacesOverview(props: Props) {
                       }
                     >
                       {(error) => (
-                        <div class="xp-state">
-                          <Failed text={`${t().workLoadFailed}: ${error().message}`} onRetry={retryWork} />
-                        </div>
+                        <Failed
+                          illustration={<Illustration name="error" />}
+                          text={`${t().workLoadFailed}: ${error().message}`}
+                          onRetry={retryWork}
+                        />
                       )}
                     </Show>
                   }
@@ -696,9 +713,15 @@ export default function SpacesOverview(props: Props) {
                     fallback={
                       <Show
                         when={!activity.loading() && !activity.refreshing() && activityError()}
-                        fallback={<Loading rows={Math.max(1, activity.pages().at(-1)?.data.length ?? 1)} lines={2} lead="avatar" />}
+                        fallback={<Loading rows={Math.max(1, activity.pages().at(-1)?.data.length ?? 1)} lines={2} lead="timeline" />}
                       >
-                        {(message) => <Failed text={`${t().couldNotLoadActivity}: ${message()}`} onRetry={reloadActivity} />}
+                        {(message) => (
+                          <Failed
+                            illustration={<Illustration name="error" />}
+                            text={`${t().couldNotLoadActivity}: ${message()}`}
+                            onRetry={reloadActivity}
+                          />
+                        )}
                       </Show>
                     }
                   >
@@ -709,59 +732,14 @@ export default function SpacesOverview(props: Props) {
                         </Notice>
                       )}
                     </Show>
-                    <ol class="xp-tl">
-                      <For each={activityItems()}>
-                        {(entry) => (
-                          <li class="xp-tli">
-                            <Avatar
-                              name={entry.actor.displayName}
-                              image={entry.actor.kind === "user" ? userAvatar(entry.actor.id, entry.actor.avatarHash) : undefined}
-                              decorative
-                            />
-                            <div>
-                              <p>
-                                {(() => {
-                                  const title = entry.item?.title ?? String(entry.metadata.itemTitle ?? "");
-                                  const parts = title ? activityDescription(entry, TITLE_SLOT).split(TITLE_SLOT) : [];
-                                  const [before, after] = parts.length === 2 ? parts : [];
-                                  return (
-                                    <>
-                                      <b>{entry.actor.displayName}</b>{" "}
-                                      {before === undefined || after === undefined ? (
-                                        activityDescription(entry)
-                                      ) : (
-                                        <>
-                                          {before.replace(OPENING_QUOTE, "")}
-                                          <a class="xp-obj" href={activityHref(entry)}>
-                                            <span class="xp-mark" style={{ "--xp-c": hex(entry.space.color) }}>
-                                              <Icon name={SPACE_MARK_ICON} />
-                                            </span>
-                                            {title}
-                                          </a>
-                                          {after.replace(CLOSING_QUOTE, "")}
-                                        </>
-                                      )}
-                                      {entry.occurrenceCount > 1 ? ` ×${entry.occurrenceCount}` : ""}
-                                    </>
-                                  );
-                                })()}
-                              </p>
-                              <small>
-                                {dates.formatDateTimeRelative(entry.lastOccurredAt, { ...props.dateConfig, base: props.now })} ·{" "}
-                                {entry.space.name}
-                              </small>
-                            </div>
-                          </li>
-                        )}
-                      </For>
-                    </ol>
+                    <Digest timeline label={t().activity} activity={activityItems().map(activityEntry)} />
                     <Show when={activityPageFailed()}>
                       <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreActivity() }]}>
                         {t().couldNotLoadActivity}
                       </Notice>
                     </Show>
                     <Show when={activity.loadingMore()}>
-                      <Loading rows={Math.max(1, activity.pages().at(-1)?.data.length ?? 1)} lines={2} lead="avatar" />
+                      <Loading rows={Math.max(1, activity.pages().at(-1)?.data.length ?? 1)} lines={2} lead="timeline" />
                     </Show>
                   </Show>
                   <Show when={activity.hasMore()}>

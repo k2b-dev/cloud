@@ -1,27 +1,35 @@
+import { query as dataQuery } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Chip, FilterBar, Inline, Input, ListOrder, Mark, Notice, Pane, StatusRow, Table, Text, Workspace } from "@k2b/ui/v2";
+import {
+  Bar,
+  Button,
+  Chip,
+  Failed,
+  FilterBar,
+  Illustration,
+  Inline,
+  Input,
+  Mark,
+  Notice,
+  Pane,
+  StatusRow,
+  Table,
+  Text,
+  Workspace,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, Show } from "solid-js";
+import { apiClient } from "@/api/client";
 import AccountsNav from "../AccountsNav";
 import { usePageSwap } from "../lib/page-swap";
 import { useListMessages } from "../list-messages";
 import { groupDetailMessages } from "./detail/messages";
 import { groupTags, markOf } from "./group-mark";
+import { type GroupListEntry, groupListEntry } from "./list-entry";
 import NewGroupDialog from "./NewGroupDialog";
 import { useGroupCreated } from "./new-group";
-import { GROUPS_PAGE_PATH, type GroupScope, type GroupsState, groupsHref, groupsQuery } from "./query";
+import { GROUPS_PAGE_PATH, GROUPS_PER_PAGE, type GroupScope, type GroupsState, groupsHref, groupsListState, groupsQuery } from "./query";
 
-/** One group as the list shows it; the server words the name and builds the link with the list's context. */
-export type GroupListEntry = {
-  id: string;
-  name: string;
-  description: string | null;
-  provider: "ipa" | "local";
-  posix: boolean;
-  managed: boolean;
-  /** A personal Linux group that belongs to one user. */
-  personal?: boolean;
-  href: string;
-};
+type GroupPage = { rows: GroupListEntry[] | null; next: number | null; total: number };
 
 export type GroupsScreenProps = {
   state: GroupsState;
@@ -45,40 +53,82 @@ export type GroupsScreenProps = {
 export default function GroupsScreen(props: GroupsScreenProps) {
   const locale = useLocale();
   const t = useListMessages();
-  const { showChanges, openPage } = usePageSwap();
+  const { openPage } = usePageSwap();
   const groupCreated = useGroupCreated();
   // the form lives while the dialog is open: a new dialog starts empty
-  const [creating, setCreating] = createSignal(false);
+  const [dialogOpen, setDialogOpen] = createSignal(false);
   const query = createMemo(() => groupsQuery(locale(), props.defaultScope));
   const personal = () => groupDetailMessages.resolve([locale()]).t.personal;
   const [state, setState] = createSignal<GroupsState>(props.state);
   const [ignored, setIgnored] = createSignal(props.ignored);
-  const [refreshing, setRefreshing] = createSignal(false);
+  // Navigation is separate from loading another batch. A deferred swap leaves this island mounted.
+  const [navigation, setNavigation] = createSignal<Promise<unknown>>();
+  const navigate = (swap: Promise<unknown>) => {
+    setNavigation(swap);
+    void swap.finally(() => setNavigation((active) => (active === swap ? undefined : active)));
+  };
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const changed = () => query().serialize(state()).toString() !== query().serialize(query().reset()).toString();
 
-  /** The bar wrote the address; a new filter starts at page 1, and the server shows the list for it. */
+  // The page swap replaces the island when filters change. While it loads, continue only the displayed list.
+  const source = () => groupsHref(query(), props.state, props.page);
+  const first = (): GroupPage => ({ rows: props.groups, total: props.total, next: props.page < props.pages ? props.page + 1 : null });
+  const groups = dataQuery.createInfinite<string, GroupPage, number>({
+    source,
+    initial: { source: source(), pages: [first()] },
+    loadPage: async (_source, { cursor = props.page, abortSignal }) => {
+      const listState = groupsListState(props.state, props.page);
+      const response = await apiClient.groups.$get(
+        {
+          query: {
+            page: String(cursor),
+            per_page: String(GROUPS_PER_PAGE),
+            scope: listState.scope,
+            ...(listState.search ? { search: listState.search } : {}),
+            ...(listState.provider ? { provider: listState.provider } : {}),
+          },
+        },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) {
+        // The route declares its success response. Authentication can also reject it before the handler runs.
+        if ([401, 403].includes(response.status)) return { rows: null, total: 0, next: null };
+        throw new Error(t().loadFailed);
+      }
+      const data = await response.json();
+      if (data.pagination.page !== cursor) throw new Error(t().loadFailed);
+      const context = { locale: locale(), listState, defaultScope: props.defaultScope };
+      return {
+        rows: data.groups.map((group) => groupListEntry(group, context)),
+        total: data.pagination.total,
+        next: data.pagination.has_next ? cursor + 1 : null,
+      };
+    },
+    getNextCursor: (page) => page.next,
+  });
+  const rows = createMemo(() => {
+    const seen = new Map<string, GroupListEntry>();
+    for (const page of groups.pages()) {
+      if (!page.rows) return null;
+      for (const row of page.rows) seen.set(row.id, row);
+    }
+    return [...seen.values()];
+  });
+  const total = () => groups.pages().at(-1)?.total ?? props.total;
+
+  // Only an accepted page swap should update the address.
   const change = (next: GroupsState) => {
     setState(next);
-    setRefreshing(true);
-    const params = new URLSearchParams(location.search);
-    if (params.has("page") && query().serialize(next).toString() !== query().serialize(props.state).toString()) {
-      params.delete("page");
-      history.replaceState(history.state, "", `${location.pathname}${params.size ? `?${params}` : ""}${location.hash}`);
-    }
-    void showChanges();
+    navigate(openPage(groupsHref(query(), next), { replace: true }));
   };
   const search = (text: string) => {
     const next = query().set(state(), "q", text.trim());
-    if (next) {
-      setRefreshing(true);
-      void openPage(groupsHref(query(), next));
-    }
+    if (next) navigate(openPage(groupsHref(query(), next), { replace: true }));
   };
   const emptyText = () =>
     changed() || state().search ? t().noGroupMatches : state().filters.scope === "managed" ? t().groupsEmptyManaged : t().groupsEmptyView;
 
-  const newGroup = () => (props.isAdmin ? { label: t().newGroup, icon: "plus", onClick: () => setCreating(true) } : undefined);
+  const newGroup = () => (props.isAdmin ? { label: t().newGroup, icon: "plus", onClick: () => setDialogOpen(true) } : undefined);
 
   return (
     <Workspace
@@ -92,13 +142,13 @@ export default function GroupsScreen(props: GroupsScreenProps) {
       }
       primary={newGroup()}
     >
-      <Show when={creating()}>
+      <Show when={dialogOpen()}>
         <NewGroupDialog
           open
           freeIpaEnabled={props.freeIpaEnabled}
           linuxEnabled={props.linuxEnabled}
           close={(result) => {
-            setCreating(false);
+            setDialogOpen(false);
             if (result) void groupCreated(result);
           }}
         />
@@ -109,6 +159,8 @@ export default function GroupsScreen(props: GroupsScreenProps) {
         status={
           <>
             <FilterBar
+              history="manual"
+              statements="below"
               search={
                 <Input
                   type="search"
@@ -126,19 +178,17 @@ export default function GroupsScreen(props: GroupsScreenProps) {
                   }}
                 />
               }
-              resultsState={refreshing() ? "loading" : undefined}
+              resultsState={Boolean(navigation()) || groups.refreshing() ? "loading" : !rows() ? "error" : undefined}
               query={query()}
               state={state()}
               onChange={change}
               icons={{ scope: "users-group", provider: "building" }}
-              results={t().groupsCount({ count: number(props.total) })}
+              results={t().groupsCount({ count: number(total()) })}
             />
             <StatusRow
-              lead={t().managedOnPage({ count: number(props.groups.filter((group) => group.managed).length) })}
-              loading={refreshing()}
-              // what the page shows at a glance: the groups this person manages, and the POSIX groups
-              facts={[{ value: props.groups.filter((group) => group.posix).length, after: "POSIX" }]}
-              filters={<ListOrder query={query()} state={state()} onChange={change} />}
+              lead={rows() ? t().managedInList({ count: number(rows()?.filter((group) => group.managed).length ?? 0) }) : t().loadFailed}
+              loading={Boolean(navigation()) || groups.refreshing()}
+              facts={rows() ? [{ value: rows()?.filter((group) => group.posix).length ?? 0, after: "POSIX" }] : []}
             />
           </>
         }
@@ -150,83 +200,95 @@ export default function GroupsScreen(props: GroupsScreenProps) {
             </Notice>
           )}
         </Show>
-        <Table
-          label={t().groups}
-          rows={props.groups}
-          rowKey={(group) => group.id}
-          sticky
-          open={(group) => ({ href: group.href })}
-          empty={
-            changed() || state().search
-              ? { icon: "filter-off", text: emptyText(), action: { label: t().resetFilters, icon: "filter-off", href: GROUPS_PAGE_PATH } }
-              : { icon: "users-group", text: emptyText() }
-          }
-          phone={(group) => ({
-            lines: [group.name, group.description || t().noDescription],
-            mark: markOf(group),
-            marks: group.managed ? <Chip yours>{t().managed}</Chip> : undefined,
-          })}
-          columns={[
-            {
-              title: t().group,
-              width: { min: 180, default: 260 },
-              cell: (group) => (
-                <Inline>
-                  <Mark icon={markOf(group).icon} color={markOf(group).color} />
-                  <Text weight="strong">{group.name}</Text>
-                </Inline>
-              ),
-            },
-            { title: t().description, width: { min: 180, default: 320 }, cell: (group) => group.description || "–", drop: true },
-            {
-              title: t().managedBy,
-              width: { min: 100, default: 120 },
-              cell: (group) => (group.provider === "ipa" ? "FreeIPA" : t().local),
-              drop: true,
-            },
-            {
-              title: t().flags,
-              width: { min: 180, default: 200 },
-              // at most two chips: yours, then what the group is (personal, else POSIX)
-              cell: (group) => (
-                <Inline>
-                  <Show when={group.managed}>
-                    <Chip yours>{t().managed}</Chip>
-                  </Show>
-                  <Show
-                    when={group.personal}
-                    fallback={
-                      <Show when={group.posix}>
-                        <Chip tag icon={groupTags.posix.icon} color={groupTags.posix.color}>
-                          POSIX
-                        </Chip>
-                      </Show>
-                    }
-                  >
-                    <Chip tag icon={groupTags.personal.icon} color={groupTags.personal.color}>
-                      {personal()}
-                    </Chip>
-                  </Show>
-                </Inline>
-              ),
-              drop: true,
-            },
-          ]}
-        />
-        <Show when={props.pages > 1}>
+        <Show when={props.page > 1}>
           <Bar
-            start={<Text type="meta">{t().pageOf({ page: props.page, pages: props.pages })}</Text>}
-            end={
-              <>
-                <Button icon="chevron-left" href={groupsHref(query(), state(), props.page - 1)} disabled={props.page <= 1}>
-                  {t().previous}
-                </Button>
-                <Button href={groupsHref(query(), state(), props.page + 1)} disabled={props.page >= props.pages} forward>
-                  {t().next}
-                </Button>
-              </>
+            start={
+              <Button icon="arrow-up" href={groupsHref(query(), props.state)}>
+                {t().fromStart}
+              </Button>
             }
           />
+        </Show>
+        <Show
+          when={rows()}
+          fallback={<Failed illustration={<Illustration name="error" />} text={t().loadFailed} onRetry={() => void groups.refresh()} />}
+        >
+          {(loaded) => (
+            <Table
+              label={t().groups}
+              rows={loaded()}
+              virtual={{ restoreKey: source() }}
+              paging={groups}
+              loadingShape={{ lead: "avatar" }}
+              rowKey={(group) => group.id}
+              sticky
+              open={(group) => ({ href: group.href })}
+              empty={
+                changed() || state().search
+                  ? {
+                      illustration: <Illustration name={state().search ? "search" : "filter"} />,
+                      text: emptyText(),
+                      inlineAction: {
+                        label: t().resetFilters,
+                        href: GROUPS_PAGE_PATH,
+                        onNavigate: ({ href }) => openPage(href, { replace: true }),
+                      },
+                    }
+                  : { illustration: <Illustration name="welcome" />, text: emptyText() }
+              }
+              phone={(group) => ({
+                lines: [group.name, group.description || t().noDescription],
+                mark: markOf(group),
+                marks: group.managed ? <Chip yours>{t().managed}</Chip> : undefined,
+              })}
+              columns={[
+                {
+                  title: t().group,
+                  width: { min: 180, default: 260 },
+                  cell: (group) => (
+                    <Inline>
+                      <Mark icon={markOf(group).icon} color={markOf(group).color} />
+                      <Text weight="strong">{group.name}</Text>
+                    </Inline>
+                  ),
+                },
+                { title: t().description, width: { min: 180, default: 320 }, cell: (group) => group.description || "–", drop: true },
+                {
+                  title: t().managedBy,
+                  width: { min: 100, default: 120 },
+                  cell: (group) => (group.provider === "ipa" ? "FreeIPA" : t().local),
+                  drop: true,
+                },
+                {
+                  title: t().flags,
+                  width: { min: 180, default: 200 },
+                  // at most two chips: yours, then what the group is (personal, else POSIX)
+                  cell: (group) => (
+                    <Inline>
+                      <Show when={group.managed}>
+                        <Chip yours>{t().managed}</Chip>
+                      </Show>
+                      <Show
+                        when={group.personal}
+                        fallback={
+                          <Show when={group.posix}>
+                            <Chip tag icon={groupTags.posix.icon} color={groupTags.posix.color}>
+                              POSIX
+                            </Chip>
+                          </Show>
+                        }
+                      >
+                        <Chip tag icon={groupTags.personal.icon} color={groupTags.personal.color}>
+                          {personal()}
+                        </Chip>
+                      </Show>
+                    </Inline>
+                  ),
+                  drop: true,
+                },
+              ]}
+            />
+          )}
         </Show>
       </Pane>
     </Workspace>

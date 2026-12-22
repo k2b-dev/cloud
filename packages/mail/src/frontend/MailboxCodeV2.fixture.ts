@@ -48,11 +48,18 @@ export const mailboxCodeV2Mailbox = (locale: "de" | "en"): MailboxCodePageData =
 
 export const mailboxCodeV2Sidebar: MailSidebarData = {
   mailboxes: [
-    { id: "Mb4kd2", name: "Kontakt", health: "active", healthReason: null, receivingAddress: "kontakt@druckerei.example" },
-    { id: "Mb7rch", name: "Rechnungen", health: "active", healthReason: null, receivingAddress: null },
-    { id: "Mb9prs", name: "Personal", health: "active", healthReason: null, receivingAddress: null },
-    { id: "Mb2ms1", name: "Mira Solberg", health: "active", healthReason: null, receivingAddress: null },
-    { id: "Mb3old", name: "Archiv 2024", health: "active", healthReason: null, receivingAddress: null },
+    {
+      id: "Mb4kd2",
+      name: "Kontakt",
+      health: "active",
+      healthReason: null,
+      accessScope: "mailbox",
+      receivingAddress: "kontakt@druckerei.example",
+    },
+    { id: "Mb7rch", name: "Rechnungen", health: "active", healthReason: null, accessScope: "mailbox", receivingAddress: null },
+    { id: "Mb9prs", name: "Personal", health: "active", healthReason: null, accessScope: "mailbox", receivingAddress: null },
+    { id: "Mb2ms1", name: "Mira Solberg", health: "active", healthReason: null, accessScope: "mailbox", receivingAddress: null },
+    { id: "Mb3old", name: "Archiv 2024", health: "active", healthReason: null, accessScope: "mailbox", receivingAddress: null },
   ],
   pinnedMailboxIds: [],
   hiddenMailboxIds: ["Mb3old"],

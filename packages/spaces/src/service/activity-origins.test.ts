@@ -3,7 +3,7 @@ import * as capabilityServer from "@k2b/cloud/capabilities/server";
 import type { RequestAuthority } from "@k2b/cloud/server";
 import type { SpaceActivityEvent } from "./activity";
 import { presentActivityOrigins } from "./activity-origins";
-import { spaceActivityRow } from "./activity-timeline";
+import { itemActivityRow, spaceActivityRow } from "./activity-timeline";
 
 const origin = { type: "example.job", id: "v1~r1" };
 const event = (overrides: Partial<SpaceActivityEvent> = {}): SpaceActivityEvent => ({
@@ -53,6 +53,13 @@ test("a reader's answer names the work and carries its links, for any app, witho
   );
   const views = await presentActivityOrigins([event()], authority, caller, "de");
   const presented = row(event(), views.get("1"));
+  const options = { viewer: { kind: "user" as const, id: "u" }, assigneeId: "u", locale: "de", timeZone: "Europe/Berlin" };
+  expect(itemActivityRow(event(), { ...options, origin: views.get("1") })).toMatchObject({
+    by: "Job von info@",
+    summary: "Aufgabe erstellt · Lieferungen eintragen",
+  });
+  expect(itemActivityRow(event(), options)).toMatchObject({ by: "Automation", summary: "Aufgabe erstellt" });
+  expect(JSON.stringify(itemActivityRow(event(), options))).not.toContain("machine:name");
   expect(presented.sentence).toBe("Angelegt von Job von info@ (Lieferungen eintragen)");
   expect(presented.origin).toEqual({ name: "Job von info@", href: "/app/example/job", runHref: "/app/example/job?run=r1" });
 });

@@ -101,8 +101,8 @@ const routes = (worst: boolean): RouteRow[] => [
   })),
 ];
 
-const definitions = (worst: boolean): DefinitionRow[] =>
-  Array.from({ length: worst ? 3 : 12 }, (_, index) => ({
+const definitions = (worst: boolean, many = false): DefinitionRow[] =>
+  Array.from({ length: many ? 100 : worst ? 3 : 12 }, (_, index) => ({
     id: `def-${index}`,
     label:
       worst && index === 0
@@ -120,8 +120,8 @@ const definitions = (worst: boolean): DefinitionRow[] =>
     active: index !== 7,
   }));
 
-const earlier = (worst: boolean): LegacyRow[] =>
-  Array.from({ length: worst ? 3 : 14 }, (_, index) => ({
+const earlier = (worst: boolean, many = false): LegacyRow[] =>
+  Array.from({ length: many ? 100 : worst ? 3 : 14 }, (_, index) => ({
     id: `n-${index}`,
     status: index % 5 === 0 ? "error" : index % 3 === 0 ? "pending" : "sent",
     recipient:
@@ -137,10 +137,10 @@ const earlier = (worst: boolean): LegacyRow[] =>
     error: index % 5 === 0 ? "SMTP 550 mailbox unavailable" : null,
   }));
 
-const executions = (worst: boolean): ExecutionRow[] =>
-  Array.from({ length: worst ? 3 : 20 }, (_, index) => ({
+const executions = (worst: boolean, many: boolean): ExecutionRow[] =>
+  Array.from({ length: many ? 50 : worst ? 3 : 20 }, (_, index) => ({
     id: `e-${index}`,
-    requestId: `request-${index}`,
+    requestId: `request-${many && index === 1 ? 0 : index}`,
     app: { ...APPS[index % 4]! },
     capability:
       worst && index === 0
@@ -171,6 +171,10 @@ export const PagesFixture = (props: { screen: PagesFixtureScreen; search: string
   const screen = () => {
     if (props.screen === "routes") {
       const query = routesQuery("de", ROUTE_FILTER_APPS);
+      const prefixes = routes(worst);
+      if (params.has("many"))
+        for (let i = 1; i <= 1000; i++)
+          prefixes.push({ prefix: `/api/mail/${i}`, app: routeApp("mail"), requests: "1", errors: "0", failing: false });
       return (
         <RoutesScreen
           nav={routesNav}
@@ -192,12 +196,12 @@ export const PagesFixture = (props: { screen: PagesFixtureScreen; search: string
             caption: ["15:00", "jetzt"],
           }}
           figures={[
-            { label: "Präfixe", value: String(routes(worst).length), note: "Tabelle v412" },
+            { label: "Präfixe", value: String(prefixes.length), note: "Tabelle v412" },
             { label: "Router", value: "6 Tg.", note: "seit 09:12" },
           ]}
           warnings={worst ? [`${LONG} · werkstatt: shadowed (a longer prefix of another app answers first)`] : []}
-          rows={routes(worst)}
-          total={routes(worst).length}
+          rows={prefixes}
+          total={prefixes.length}
           trafficError={null}
           byApp={
             worst
@@ -222,14 +226,15 @@ export const PagesFixture = (props: { screen: PagesFixtureScreen; search: string
           ignored={null}
           failure={null}
           cells={cells(worst)}
-          rows={executions(worst)}
+          rows={executions(worst, params.has("many"))}
           groups={{
             apps: APPS.map((app, index) => ({ ...app, executions: String(1_000 - index * 100), failed: index, denied: 0, destructive: 0 })),
             capabilities: [{ id: "mail.send", label: "mail.send", icon: "plug", executions: "900", failed: 7, denied: 2, destructive: 1 }],
           }}
-          cursor={null}
-          nextCursor="cursor-2"
+          cursor={address.cursor}
+          nextCursor={params.has("many") ? "cursor-2" : null}
           request={address.request}
+          execution={address.execution}
           detail={
             address.request
               ? executionDetail(
@@ -267,6 +272,7 @@ export const PagesFixture = (props: { screen: PagesFixtureScreen; search: string
       );
     }
     const page = Number(params.get("page") ?? 1);
+    const many = params.has("many");
     return (
       <NotificationsScreen
         nav={nav}
@@ -282,8 +288,8 @@ export const PagesFixture = (props: { screen: PagesFixtureScreen; search: string
           props.screen === "registry"
             ? {
                 state: registryQuery("de", APPS).parse(params).state,
-                rows: definitions(worst),
-                total: worst ? 12_345 : 12,
+                rows: definitions(worst, many),
+                total: many ? 101 : worst ? 3 : 12,
                 cells: cells(worst).map((cell, index) => ({ ...cell, label: ["Definitionen", "Aktiv", "Apps", "Pflicht"][index]! })),
               }
             : null
@@ -292,8 +298,8 @@ export const PagesFixture = (props: { screen: PagesFixtureScreen; search: string
           props.screen === "legacy"
             ? {
                 state: legacyQuery("de").parse(params).state,
-                rows: earlier(worst),
-                total: worst ? 3 : 14,
+                rows: earlier(worst, many),
+                total: many ? 101 : worst ? 3 : 14,
                 cells: cells(worst).slice(0, 3),
                 pendingSystem: worst ? 1_234 : 2,
                 searchFacts: params.get("q") ? ["12.345 Treffer", "1.234 Fehler", "56 ausstehend"] : [],

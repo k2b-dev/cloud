@@ -39,8 +39,8 @@ const STATEMENT_BUDGET: Record<
   "unchanged" | "statesOnly" | "new1" | "new7" | "flags1" | "flags7" | "remove1" | "remove7" | "folders",
   number
 > = {
-  unchanged: 8,
-  statesOnly: 8,
+  unchanged: 7,
+  statesOnly: 7,
   new1: 32,
   new7: 140,
   flags1: 13,
@@ -711,9 +711,9 @@ suite("JMAP account commit", () => {
     const batch = await prepared(),
       before = await counts(),
       beforeState = await state();
-    const runs = () =>
-      sql<{ state: string; cursor_after: unknown }[]>`SELECT state, cursor_after FROM mail.sync_runs WHERE id = ${batch.fence.runId}::uuid`;
+    const runs = () => sql<{ state: string }[]>`SELECT state FROM mail.sync_activity WHERE id = ${batch.fence.runId}::uuid`;
     const beforeRun = await runs();
+    expect(beforeRun).toEqual([{ state: "running" }]);
     await expect(commitJmapAccountBatch(batch), "rollback: identity error").rejects.toMatchObject({
       code: "JMAP_MESSAGE_IDENTITY_CONFLICT",
     });
@@ -830,6 +830,15 @@ suite("JMAP account commit", () => {
       >`SELECT state FROM mail.sync_runs WHERE remote_resource_id = ${source.args.remoteResourceId}::uuid ORDER BY fence_token`,
       "recovery: failure and successful resolution retained",
     ).toEqual([{ state: "failed" }, { state: "completed" }]);
+    expect(
+      await sql<{ cursor_before: unknown; cursor_after: unknown }[]>`SELECT cursor_before, cursor_after FROM mail.sync_runs
+      WHERE remote_resource_id = ${source.args.remoteResourceId}::uuid AND state = 'completed'`,
+    ).toEqual([{ cursor_before: {}, cursor_after: null }]);
+    await sql`DELETE FROM mail.sync_runs WHERE remote_resource_id = ${source.args.remoteResourceId}::uuid AND state = 'completed'`;
+    expect(await run(), "after success expiry: still healthy").toMatchObject({ status: "committed" });
+    expect(
+      await sql<{ state: string }[]>`SELECT state FROM mail.sync_runs WHERE remote_resource_id = ${source.args.remoteResourceId}::uuid`,
+    ).toEqual([{ state: "failed" }]);
   });
   test("abort after fence: no state or projection survives, owned run ends visibly", async () => {
     const controller = new AbortController();
@@ -859,7 +868,7 @@ suite("JMAP account commit", () => {
     };
     await expect(run(), "replacement: reader error propagated").rejects.toMatchObject({ code: "JMAP_METHOD" });
     expect(
-      await sql<{ state: string }[]>`SELECT state FROM mail.sync_runs
+      await sql<{ state: string }[]>`SELECT state FROM mail.sync_activity
       WHERE remote_resource_id = ${source.args.remoteResourceId}::uuid ORDER BY fence_token`,
       "replacement: old stale, successor still owns work",
     ).toEqual([{ state: "stale_fence" }, { state: "running" }]);

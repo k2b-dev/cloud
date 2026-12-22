@@ -3,6 +3,7 @@ import { app } from "../config";
 import { GridsBase } from "../engine/base";
 import { MemoryHost } from "../engine/memory-store";
 import { type BaseStore, GridsDbError } from "../engine/store";
+import * as maintenance from "./attachment-maintenance";
 import * as directory from "./bases";
 import * as uploads from "./file-capabilities";
 import * as limits from "./file-limits";
@@ -17,6 +18,7 @@ afterEach(() => {
   mock.restore();
 });
 beforeEach(() => {
+  spyOn(maintenance, "sweepAttachmentAreas").mockResolvedValue();
   spyOn(uploads, "sweepFileUploads").mockResolvedValue(0);
   spyOn(app.settings, "get").mockResolvedValue(64 * 1024 * 1024);
   spyOn(directory, "fileSweepStart").mockResolvedValue(undefined);

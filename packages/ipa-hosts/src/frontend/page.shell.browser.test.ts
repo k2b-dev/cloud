@@ -15,8 +15,8 @@ import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { ipaHostsService } from "../service";
 import { denseGroups, denseUngrouped, LONG_GROUP, LONG_HOST, worstGroups, worstUngrouped } from "./_components/hosts-fixture-data";
 
-// The real page in the Cloud shell, from invented hosts: its first HTML with the shell's own stylesheets, Plex fonts and
-// icons keeps the v2 layout rules at 1440 and 390 px. `CLOUD_IPA_HOSTS_SHELL_SHOTS=<dir>` also saves light pictures.
+// The real page in the Cloud shell, from invented hosts: its first HTML with the shell's own stylesheets, Onest fonts and
+// icons keeps the v2 layout rules at four viewport widths. `CLOUD_IPA_HOSTS_SHELL_SHOTS=<dir>` also saves light pictures.
 const root = mkdtempSync(join(tmpdir(), "ipa-hosts-shell-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
@@ -179,23 +179,24 @@ afterAll(async () => {
 });
 
 describe("Hosts in the Cloud shell", () => {
-  test("the first picture keeps the v2 rules at 1440 and 390 px: groups, an open group and host, ungrouped, empty and worst case", async () => {
-    const cases: [string, string, Data][] = [
-      ["liste", "", "normal"],
-      ["host", "?host=pc-01.werkstatt.example", "normal"],
-      ["gruppe", "?group=server", "normal"],
-      ["filter", "?filter=nokey", "normal"],
-      ["ohne-gruppe", "?filter=ungrouped", "normal"],
-      ["flach", "?by=none", "normal"],
-      // a host's name finds its groups
-      ["suche", "?search=db1", "normal"],
-      ["leer", "", "empty"],
-      ["fehler", "", "overdue"],
-      ["worst-case", "", "worst"],
-      ["worst-case-gruppe", `?group=${LONG_GROUP}`, "worst"],
-      ["worst-case-host", `?host=${LONG_HOST}`, "worst"],
-    ];
-    for (const [name, search, data] of cases) {
+  const cases: [string, string, Data][] = [
+    ["liste", "", "normal"],
+    ["host", "?host=pc-01.werkstatt.example", "normal"],
+    ["gruppe", "?group=server", "normal"],
+    ["filter", "?filter=nokey", "normal"],
+    ["ohne-gruppe", "?filter=ungrouped", "normal"],
+    ["flach", "?by=none", "normal"],
+    // a host's name finds its groups
+    ["suche", "?search=db1", "normal"],
+    ["leer", "", "empty"],
+    ["fehler", "", "overdue"],
+    ["worst-case", "", "worst"],
+    ["worst-case-gruppe", `?group=${LONG_GROUP}`, "worst"],
+    ["worst-case-host", `?host=${LONG_HOST}`, "worst"],
+  ];
+  // Keep the four widths together per fixture. A single WebKit test for all 48 pages exceeds the test timeout.
+  for (const [name, search, data] of cases) {
+    test(`the first picture keeps the v2 layout at four widths for ${name}`, async () => {
       const html = await firstHtml(search, data);
       for (const width of [1920, 1440, 1024, 390]) {
         const { context, tab, errors } = await openShellPage(browser, assets, { path: `/admin/ipa-hosts${search}`, html, width });
@@ -210,8 +211,8 @@ describe("Hosts in the Cloud shell", () => {
           await context.close();
         }
       }
-    }
-  }, 300_000);
+    }, 300_000);
+  }
 
   test("a new group and adding a host to groups open their dialogs in the shell's frame", async () => {
     const nav = (await firstHtml("?nav", "normal")).replaceAll("<", "\\u003c");

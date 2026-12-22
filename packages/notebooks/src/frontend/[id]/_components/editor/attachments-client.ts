@@ -7,9 +7,9 @@
 
 import type { EditorView } from "@codemirror/view";
 import { tableAround } from "@k2b/editor";
-import { text } from "@k2b/stdlib";
 import { images } from "@k2b/stdlib/browser";
 import { apiClient } from "../../../../api/client";
+import { type AttachmentRef, attachmentMarkdown } from "../../../lib/editor/attachment-url";
 
 // =============================================================================
 // Auto-shrink oversize images
@@ -68,17 +68,13 @@ export const maybeShrinkOversizeImage = async (file: File): Promise<File | null>
 // flow and the click-to-download confirm. Underlying helpers live in
 // `lib/editor/attachment-url.ts` (browser-safe, no editor deps).
 export {
+  type AttachmentRef,
   buildAttachmentContentUrl,
   confirmAndDownload,
   extractAttachmentId,
   extractAttachmentIds,
+  formatBytes,
 } from "../../../lib/editor/attachment-url";
-
-export type AttachmentRef = {
-  id: string;
-  kind: "image" | "file";
-  filename: string;
-};
 
 export type Attachment = AttachmentRef & {
   notebookId: string;
@@ -102,13 +98,6 @@ export const uploadFile = async (notebookId: string, file: File, signal?: AbortS
   }
   return await res.json();
 };
-
-/** Human-readable file size — used by picker, detail panel, overview. */
-/** Markdown form for inserting an attachment reference. Image vs file.
- *  Uses the short-id `attach://` scheme — see `service/attachments.ts`
- *  for why we picked `attach://` over `file://`. */
-export const attachmentMarkdown = (att: AttachmentRef): string =>
-  att.kind === "image" ? `![${att.filename}](attach://${att.id})` : `[${att.filename}](attach://${att.id})`;
 
 /**
  * Insert an attachment reference at the current cursor position. Images
@@ -145,6 +134,3 @@ export const uploadAndInsert = async (view: EditorView, notebookId: string, file
   const att = await uploadFile(notebookId, file);
   insertAttachment(view, att);
 };
-
-/** A size in the locale of the request, in decimal units ("1,83 MB" in German), from stdlib. */
-export const formatBytes = (bytes: number, locale: string): string => text.pprintBytes(bytes, { mode: "si", locale });

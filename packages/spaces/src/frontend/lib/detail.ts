@@ -6,7 +6,6 @@ export const SPACE_OCCURRENCE_PARAM = "occurrence";
 
 export const getDetailItemFromUrl = () => detailPanel.getUrlParam(SPACE_DETAIL_PARAM);
 export const getDetailOccurrenceFromUrl = () => detailPanel.getUrlParam(SPACE_OCCURRENCE_PARAM);
-export const shouldHandleDetailClick = detailPanel.shouldHandleClick;
 
 /** Subscribe to the single detail owner after it has committed URL state. */
 export const subscribeToDetailSelection = (

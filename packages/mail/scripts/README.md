@@ -4,17 +4,21 @@
 
 Integration suites are gated by environment: `bun run --cwd packages/mail test:integration` runs them with the integration preload; the connector conformance suite runs with `bun test packages/mail/src/service/connectors/connector-conformance.integration.test.ts` from the repository root.
 
-The large-mailbox measurements need the integration preloads. From the repository root, with the `CLOUD_TEST_*` targets exported, run:
+Run each large-mailbox measurement with the Mail integration preload so the fixture and its statistics leave with the private database. From the repository root, export the `CLOUD_TEST_*` targets for PostgreSQL, NATS, and Valkey and run the suites separately.
 
 ```sh
-MAIL_PERFORMANCE_TESTS=1 MAIL_PERFORMANCE_MESSAGE_COUNT=100000 bun --no-env-file test --timeout 600000 \
-  --preload ./scripts/fixtures/test-infra.ts --preload ./packages/mail/test/integration-preload.ts \
-  packages/mail/src/service/performance.integration.test.ts packages/mail/src/service/view-counts.integration.test.ts \
-  packages/mail/src/service/focus-performance.integration.test.ts \
-  packages/mail/src/service/view-count-cache-large.integration.test.ts
+(
+  set -e
+  export MAIL_PERFORMANCE_TESTS=1 MAIL_PERFORMANCE_MESSAGE_COUNT=100000
+  for suite in performance view-counts focus-performance view-count-cache-large; do
+    bun run --cwd packages/mail test:integration "src/service/$suite.integration.test.ts" --timeout 600000
+  done
+)
 ```
 
 Without `MAIL_PERFORMANCE_TESTS=1`, the performance suite is skipped, and the view counts and Focus suites run with 25,000 messages as part of the integration suites; the Focus suite spreads them over four mailboxes. At that size PostgreSQL would compile the counts and the Focus reads with JIT inlining and optimization, so both suites fail if a read stops turning JIT off; smaller values of `MAIL_PERFORMANCE_MESSAGE_COUNT` are raised to it.
+
+To measure the transfer too, set the dedicated Garage test endpoint, bucket, region, and credentials (`CLOUD_TEST_S3_*` in [the test fixture](../../../scripts/fixtures/test-infra.ts)). The bucket name must end in `-test`. The performance suite then attaches 99 files to 990 messages, copies each file once, and verifies the stored bytes. It compares the first inbox and search pages before and after the transfer and reports the 95th percentile of 20 warm reads for each. Neither page may open an object.
 
 ## Measure Mail at mailbox scale
 

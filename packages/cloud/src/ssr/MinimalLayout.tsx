@@ -28,6 +28,8 @@ export type MinimalLayoutProps = {
    * (default), or `false` for embeds and fixed presentation surfaces.
    */
   preferences?: boolean | MinimalLayoutPreferencePosition;
+  /** Set to false on a form with no local dates. The browser still records its time zone for subsequent pages. */
+  reloadOnTimezoneChange?: boolean;
   /**
    * The page's content is built with `@k2b/ui/v2` (provisional), as `Layout ui="v2"`: it stands in a v2 scope in the
    * app's colour, filling the window above the footer (a visitor page, a form, a kiosk screen). No Cloud chrome; the
@@ -185,7 +187,7 @@ export default function MinimalLayout(props: MinimalLayoutProps) {
   if (props.preferences === false) {
     return (
       <LocaleProvider locale={locale}>
-        <TimezoneCookie renderedTimeZone={getTimeZone(props.c)} />
+        <TimezoneCookie renderedTimeZone={getTimeZone(props.c)} reload={props.reloadOnTimezoneChange} />
         {content(true, true)}
       </LocaleProvider>
     );
@@ -212,7 +214,7 @@ export default function MinimalLayout(props: MinimalLayoutProps) {
 
   return (
     <LocaleProvider locale={locale}>
-      <TimezoneCookie renderedTimeZone={getTimeZone(props.c)} />
+      <TimezoneCookie renderedTimeZone={getTimeZone(props.c)} reload={props.reloadOnTimezoneChange} />
       {/* On v2 the page and its footer are one v2 scope with v2 menus, so it needs no v1 stylesheet. */}
       {page(
         <>

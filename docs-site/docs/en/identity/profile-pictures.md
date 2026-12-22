@@ -5,7 +5,7 @@ section: Identity and access
 order: 353
 description: How people choose a photo, a built avatar, or initials, how agents get robots, and how applications show every picture through one URL.
 tags: [identity, profile, avatars, agents, service-accounts]
-updated: 2026-10-23
+updated: 2026-12-19
 ---
 
 # Profile pictures and built avatars
@@ -59,6 +59,11 @@ The schemas are `PersonAvatarSchema` and `RobotAvatarSchema` from
 stored config keeps rendering; new options only add ids. `v` changes only when
 the schema itself breaks, and each version keeps its own schema and drawing.
 
+People can set `shirt` and `headColor` independently of `bg`. Both colour ids
+are optional. The renderer derives missing colours from the background, so
+older version 1 configurations still work. Renderer revision 2 redraws
+people with their saved parts and keeps the original robot drawing.
+
 Server and browser draw the same SVG with `renderAvatarSvg(config)` from
 `@k2b/cloud/shared`. The output is a 96 × 96 flat drawing with its own
 background, so it reads the same on light and dark surfaces. It contains only
@@ -74,19 +79,22 @@ headwear.
 
 ## Change the picture: the dialog
 
-A person opens **Change profile picture** with a click on the large picture at
-the top of their account page (`/me`). The dialog shows the three kinds as a
-choice at the top, the active one marked **Active**:
+Open **Change profile picture** from the account page (`/me`). The choice at
+the top switches between three previews. Switching keeps the current draft
+and photo crop until you save or close the dialog.
 
-- **Photo**: drop or choose a PNG, JPEG, or WebP, then crop it. A stored photo
-  shows with **Other photo** and **Delete photo**, and says when it is stored but
-  not visible.
-- **Avatar**: the builder. Parts are tabs (face, hair, eyes, brows, mouth,
-  beard, glasses, head, extras, colour); every option shows the person's own
-  face with that change. A preview shows the avatar at 64, 40, 32, 24, and
-  20 px, light and dark, with **Random**, **Undo**, and **Reset**. A person
-  without an avatar starts from a random first draft.
-- **Initials**: built from the display name.
+- **Avatar** starts with your saved avatar or a random first draft. Choose one
+  of six templates or edit the current portrait. The eyes, mouth, beard and
+  glasses tabs show each option up close. **Face** includes eyebrows.
+  **Extras** includes headwear and details such as freckles and earrings.
+  Choosing a hairstyle removes a cap, beanie, headscarf or turban that covers
+  it. The beard takes the hair colour. Choose clothing, headwear and background
+  colours separately. **Undo** reverses one edit, including **Random** or a
+  template selection. **Reset** returns to the opening draft.
+- **Photo** lets you drop or choose a PNG, JPEG or WebP image and adjust the
+  crop. You can discard the selection before saving. To delete a stored photo,
+  choose **Delete photo** and confirm. Deletion takes effect immediately.
+- **Initials** uses the display name and updates when the name changes.
 
 **Save** stores and shows the chosen kind in one step. When saving fails, the
 choice stays and the footer offers **Retry**. Closing with unsaved changes asks
@@ -150,6 +158,7 @@ overwriting a save that happens at the same time.
 ```bash
 cld account avatar show --json
 cld account avatar set hair=curly hairColor=red
+cld account avatar set head=cap headColor=jade shirt=navy
 cld account avatar use initials
 cld admin agents avatar set "Release agent" head=round color=teal
 ```

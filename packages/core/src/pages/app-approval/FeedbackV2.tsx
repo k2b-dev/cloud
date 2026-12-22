@@ -1,3 +1,4 @@
+import { documentNavigate } from "@k2b/ssr/nav";
 import { Notice, useLocale } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { approvalErrorMessage, isRecentSignInRequired } from "./feedback-message";
@@ -25,7 +26,7 @@ export default function ApprovalFeedbackV2(props: {
       props.beforeReauthenticate?.();
       const target = new URL(props.returnTo ?? "/me/security", window.location.origin);
       target.searchParams.set("reauthenticate", "1");
-      window.location.assign(`/auth/login?${new URLSearchParams({ redirectTo: target.pathname + target.search })}`);
+      documentNavigate(`/auth/login?${new URLSearchParams({ redirectTo: target.pathname + target.search })}`);
     } catch {
       setFailed(true);
       setBusy(false);

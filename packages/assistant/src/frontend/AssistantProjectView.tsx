@@ -12,8 +12,6 @@ import {
   Format,
   IconButton,
   InlineGuidance,
-  Lightbox,
-  type LightboxItem,
   Placeholder,
   prompts,
   ScrollArea,
@@ -41,6 +39,7 @@ import {
   openAssistantMarkdown,
   saveAssistantContextFile,
 } from "./AssistantContextContent";
+import { AssistantFileGallery, type AssistantGallery } from "./AssistantFilePreview";
 import { AssistantProjectSkills } from "./AssistantProjectSkills";
 import { type AssistantLiveInvalidation, matchesAssistantInvalidation, useAssistantLive } from "./assistant-live";
 import { assistantConversationHref } from "./assistant-navigation";
@@ -127,7 +126,7 @@ export default function AssistantProjectView(props: Props) {
   let loadMoreSentinel: HTMLDivElement | undefined;
   const [contextAction, setContextAction] = createSignal<string | null>(null);
   const [contextPanel, setContextPanel] = createSignal<HTMLElement>();
-  const [lightbox, setLightbox] = createSignal<{ items: LightboxItem[]; index: number } | null>(null);
+  const [lightbox, setLightbox] = createSignal<AssistantGallery | null>(null);
   const projectFileSource = assistantProjectFileSource(props.project.id, () => context.data()?.files ?? []);
   const contextFiles = (): AssistantContextFile[] =>
     (context.data()?.files ?? []).map((file) => ({
@@ -578,18 +577,7 @@ export default function AssistantProjectView(props: Props) {
     </div>
   );
 
-  const lightboxView = () => (
-    <Show when={lightbox()}>
-      {(state) => (
-        <Lightbox
-          items={state().items}
-          index={state().index}
-          onIndexChange={(index) => setLightbox({ ...state(), index })}
-          onClose={() => setLightbox(null)}
-        />
-      )}
-    </Show>
-  );
+  const lightboxView = () => <AssistantFileGallery selection={lightbox()} onChange={setLightbox} />;
   const chatTotal = () => chats.pages()[0]?.total ?? chatItems().length;
   const settings = () => {
     const project = props.project;

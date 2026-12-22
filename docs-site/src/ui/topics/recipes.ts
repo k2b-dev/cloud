@@ -41,6 +41,10 @@ import * as tableWithoutHead from "../../../../packages/ui/skills/k2b-ui/recipes
 import * as tileButtons from "../../../../packages/ui/skills/k2b-ui/recipes/tile-buttons";
 import * as tree from "../../../../packages/ui/skills/k2b-ui/recipes/tree";
 
+// The skill's tsconfig resolves @k2b/ui/v2 to source. Its provider must share that Solid context,
+// otherwise recipes inherit the guide's English locale even when their sample data is German.
+export { LocaleProvider as RecipeLocaleProvider } from "../../../../packages/ui/src/intl";
+
 /**
  * One state a recipe offers beside its default screen, such as `empty`, `loading` or `failed`.
  *

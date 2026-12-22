@@ -361,6 +361,7 @@ export function DropdownItem(props: DropdownItemProps): JSX.Element {
       {(href) => (
         <a
           href={href()}
+          data-nav-prefetch={props.onSelect ? "off" : undefined}
           target={props.external ? "_blank" : undefined}
           rel={props.external ? "noopener noreferrer" : undefined}
           role={role()}
@@ -372,7 +373,12 @@ export function DropdownItem(props: DropdownItemProps): JSX.Element {
           onClick={(event) => {
             // With `onSelect`, a plain click runs it in place of the link; a modified click keeps its browser meaning.
             const select = props.onSelect;
-            if (select && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) {
+            if (
+              select &&
+              !event.defaultPrevented &&
+              event.button === 0 &&
+              !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+            ) {
               event.preventDefault();
               menu?.close();
               select();
@@ -433,6 +439,7 @@ function DropdownChoiceRow(props: DropdownChoice): JSX.Element {
       }}
       component={!props.disabled && props.href ? "a" : "button"}
       href={!props.disabled ? props.href : undefined}
+      data-nav-prefetch={props.href ? "off" : undefined}
       type={!props.disabled && props.href ? undefined : "button"}
       role={menu?.role === "option" ? "option" : props.choice === "checkbox" ? "menuitemcheckbox" : "menuitemradio"}
       aria-label={props.ariaLabel}

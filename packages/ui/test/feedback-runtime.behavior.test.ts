@@ -811,11 +811,10 @@ describe("@k2b/ui feedback runtime", () => {
     const [warning, undo, request] = Array.from(dom.document.querySelectorAll<HTMLElement>("[data-k2b-toast]"));
     expect(warning!.dataset.tone).toBe("warning");
     expect(warning!.querySelector(".k2b-toast__icon i")?.className).toBe("ti ti-alert-triangle");
-    // One action stays beside the message, framed unless it asks to be quiet.
-    expect(undo!.querySelector<HTMLElement>(".k2b-toast__end")!.hidden).toBe(false);
-    expect(undo!.querySelector<HTMLElement>(".k2b-toast__end .k2b-toast__action")!.dataset.variant).toBe("ghost");
-    // Two actions go to the row under the message, the first one primary.
-    expect(request!.querySelector<HTMLElement>(".k2b-toast__end")!.hidden).toBe(true);
+    expect(warning!.querySelector<HTMLElement>(".k2b-toast__actions")!.hidden).toBe(true);
+    expect(undo!.querySelector<HTMLElement>(".k2b-toast__actions")!.hidden).toBe(false);
+    expect(undo!.querySelector<HTMLElement>(".k2b-toast__actions .k2b-toast__action")!.dataset.variant).toBe("ghost");
+    expect(request!.querySelector<HTMLElement>(".k2b-toast__actions")!.hidden).toBe(false);
     expect(
       Array.from(request!.querySelectorAll<HTMLElement>(".k2b-toast__actions .k2b-toast__action"), (action) => [
         action.textContent,

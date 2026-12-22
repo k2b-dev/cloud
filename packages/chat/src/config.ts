@@ -20,6 +20,7 @@ export const app = defineApp({
   },
   appearance: { accent: "#7c3aed", background: { from: "#8b5cf6", to: "#a855f7", angle: 135 } },
   basePath: "/app/chat",
+  pageSwap: ["/app/chat", "/admin/chat"],
   baseUrl: "http://app-chat:3000",
   adminHref: "/admin/chat",
   nav: {

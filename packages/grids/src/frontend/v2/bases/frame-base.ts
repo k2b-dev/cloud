@@ -26,7 +26,7 @@ export const tableGroups = (base: Pick<BaseView, "tables" | "groups">, ungrouped
 
 /**
  * A stored base as the frame shows it: its own sign (icon and colour of the card palette), its
- * tables in their groups with their counts, and its Code as the server read it (`startBaseCode`), when the person sees it.
+ * tables in their groups, and its Code as the server read it (`startBaseCode`), when the person sees it.
  */
 export const frameBase = (
   base: Pick<BaseView, "id" | "name" | "icon" | "color" | "tables" | "groups">,
@@ -45,7 +45,6 @@ export const frameBase = (
       name: table.label,
       icon: kindIcon[table.view ?? "table"],
       color: GRIDS_ACCENT,
-      count: table.records,
     })),
   })),
   ...(code ? { code } : {}),

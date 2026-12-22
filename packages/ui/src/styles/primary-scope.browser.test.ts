@@ -306,16 +306,30 @@ for (const theme of ["light", "dark"] as const) {
           node.style.border = "1px solid #3b82f6";
           const style = document.createElement("style");
           style.id = "primary-focus-self-test";
-          style.textContent = "#portal-trigger:focus-visible{box-shadow:0 0 0 3px #2563eb!important}";
+          const tip = document.createElement("span");
+          tip.className = "k2b-chart__tooltip";
+          tip.setAttribute("role", "tooltip");
+          tip.style.cssText = "--k2b-chart-inspection-color:#2563eb;border:1px solid transparent";
+          node.setAttribute("data-inspecting", "series");
+          node.append(tip);
+          style.textContent = `
+            #portal-trigger:focus-visible{box-shadow:0 0 0 3px #2563eb!important}
+            #portal-trigger:focus-visible > .k2b-chart__tooltip{border-color:#2563eb!important;border-right-color:#3b82f6!important}
+          `;
           document.head.append(style);
         });
         await page.keyboard.press("Tab");
         await settled(page);
         const objectFocus = await page.evaluate(auditPrimaryColors, { selector: "#portal-trigger", focus: true });
         expect(objectFocus.some((leak) => leak.includes("box-shadow"))).toBe(true);
-        expect(objectFocus.some((leak) => leak.includes("border-"))).toBe(false);
+        // Only the three edges painted in the inspected series colour are exempt.
+        expect(objectFocus.filter((leak) => leak.includes("border-"))).toEqual([
+          expect.stringContaining("SPAN.k2b-chart__tooltip  border-right-color="),
+        ]);
         await page.locator("#portal-trigger").evaluate((node) => {
           node.classList.remove("k2b-chart");
+          node.removeAttribute("data-inspecting");
+          node.querySelector(".k2b-chart__tooltip")?.remove();
           node.style.removeProperty("border");
           document.getElementById("primary-focus-self-test")?.remove();
         });

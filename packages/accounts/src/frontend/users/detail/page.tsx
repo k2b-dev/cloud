@@ -204,6 +204,8 @@ export default ssr<AuthContext>(async (c) => {
       activity: events
         ? auditRows(events, { t, locale, timeZone, now, today: auditWords.today, yesterday: auditWords.yesterday, names: [] }).map(
             (row) => ({
+              id: row.id,
+              at: row.at,
               actor: row.actor.label,
               actorImage: row.actor.userId ? cloudAvatarImage({ kind: "user", userId: row.actor.userId }) : undefined,
               action: row.action.label,

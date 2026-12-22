@@ -227,11 +227,14 @@ describe("Mail folder settings", () => {
         try {
           if (process.env.CLOUD_MAIL_SETTINGS_SHOTS)
             await page.screenshot({ path: process.env.CLOUD_MAIL_SETTINGS_SHOTS + "/mail-" + name + "-" + theme + ".png" });
-          const rows = await page.evaluate(() =>
-            [...document.querySelectorAll(".mail-folder-tree__row")].map((row) => {
+          const panel = page.getByRole(context === phone ? "region" : "tabpanel", {
+            name: theme === "dark" ? "Ordner" : "Folders",
+            exact: true,
+          });
+          const rows = await panel.evaluate((body) =>
+            [...body.querySelectorAll(".mail-folder-tree__row")].map((row) => {
               const box = row.getBoundingClientRect();
               const state = row.querySelector(".mail-folder-tree__state")!.getBoundingClientRect();
-              const body = document.querySelector("[role=tabpanel]")!;
               return { height: box.height, right: Math.round(state.right), overflow: body.scrollWidth > body.clientWidth };
             }),
           );
@@ -270,7 +273,7 @@ describe("Mail folder settings", () => {
     test("folder roles keep a staged choice and the folder editor returns to the same panel at " + context.viewport?.width, async () => {
       const page = await load({ context });
       try {
-        const panel = page.getByRole("tabpanel");
+        const panel = page.getByRole(context === phone ? "region" : "tabpanel", { name: "Folders", exact: true });
         const add = panel.getByRole("button", { name: "New folder" });
         await add.focus();
         await add.press("Enter");
@@ -489,6 +492,7 @@ describe("Mail folder settings", () => {
     const page = await load({ context: phone, locale: "de" });
     try {
       await trigger(page, "Important", 0).tap();
+      await layoutSettled(page);
       const menu = (await page.evaluate(`(${openMenu.toString()})()?.getBoundingClientRect().toJSON()`)) as DOMRect;
       expect(menu.left).toBeGreaterThanOrEqual(0);
       expect(menu.right).toBeLessThanOrEqual(390);
@@ -546,14 +550,26 @@ for (const viewport of [desktop, phone, { ...phone, viewport: { width: 320, heig
         await page.evaluate((id) => window.openMailboxSettings(id), mailboxId);
       };
       await open();
-      const dialog = page.getByRole("dialog");
+      const dialog = page.getByRole("dialog", { name: "Mailbox settings" });
       const name = dialog.locator('input[name="mailbox-name"]');
-      const access = dialog.getByRole("tab", { name: "Access" });
-      await access.waitFor();
+      const picker = dialog.getByRole("combobox", { name: "Mailbox settings sections" });
+      const changeSection = async (label: string) => {
+        if (viewport.isMobile) await picker.selectOption({ label });
+        else await dialog.getByRole("tab", { name: label, exact: true }).click();
+      };
+      await name.waitFor();
+      await dialog.getByRole("button", { name: "Close", exact: true }).waitFor({ state: "visible" });
+      expect(await dialog.getByRole("button", { name: "Save", exact: true }).count()).toBe(0);
       await layoutSettled(page);
       if ((viewport.viewport?.width ?? 0) >= 1024 && (viewport.viewport?.height ?? 0) >= 800) {
         const tabs = dialog.getByRole("tablist");
         expect(await tabs.getByRole("tab").allTextContents()).toEqual([
+          "Mailbox",
+          "Status",
+          "Mailing lists",
+          "External images",
+          "Shared attachments",
+          "Email links",
           "Reading",
           "Writing",
           "General",
@@ -565,24 +581,31 @@ for (const viewport of [desktop, phone, { ...phone, viewport: { width: 320, heig
           "Access",
           "Delete",
         ]);
-        expect(await tabs.evaluate((rail) => rail.scrollHeight - rail.clientHeight)).toBe(0);
+        // Even when the added tools make the rail scroll, the chosen tab stays in view.
+        expect(
+          await tabs.evaluate((rail) => {
+            const tab = rail.querySelector('[aria-selected="true"]')!.getBoundingClientRect();
+            const box = rail.getBoundingClientRect();
+            return tab.top >= box.top && tab.bottom <= box.bottom;
+          }),
+        ).toBe(true);
       }
       const change = async () => {
         await name.fill("Sales");
-        await access.click();
+        await changeSection("Access");
         await dialog.getByRole("button", { name: /^View/ }).click();
         await page.getByRole("menuitemradio", { name: /^Edit assigned only/ }).click();
         expect(await page.getByRole("dialog").count()).toBe(1);
       };
       await change();
-      await dialog.getByRole("tab", { name: "Calendar invitations" }).click();
+      await changeSection("Calendar invitations");
       const destination = dialog.getByRole("combobox", { name: "Default Space" });
       await destination.click();
       await page.getByRole("option", { name: "Planning" }).click();
       expect(await destination.textContent()).toContain("Planning");
       await dialog.getByRole("button", { name: "Discard", exact: true }).click();
       expect(await destination.textContent()).toContain("No default Space");
-      await dialog.getByRole("tab", { name: "General" }).click();
+      await changeSection("General");
       expect(await name.inputValue()).toBe("Support");
       expect(writes).toEqual([]);
       await change();
@@ -596,27 +619,29 @@ for (const viewport of [desktop, phone, { ...phone, viewport: { width: 320, heig
       expect(lines).toBe(1);
       // The settings panel owns the gutter. A section or row must not indent its content a second time.
       const geometry = await dialog.evaluate((root) => {
-        const panel = root.querySelector('[role="tabpanel"]:not([hidden])')!;
+        const panel = root.querySelector(".k2-settings-panel:not([hidden])")!;
         const box = (el: Element) => el.getBoundingClientRect();
         const middle = (el: Element) => box(el).top + box(el).height / 2;
-        const mark = root.querySelector(".k2-bar-start > .k2-mk")!;
-        const name = root.querySelector(".k2-dialog-name")!;
-        const heading = panel.firstElementChild!;
+        const head = root.querySelector(".k2-settings-head")!;
+        const close = head.querySelector("button")!;
+        const heading = head.querySelector("h3,select")!;
         const field = panel.querySelector(".k2-input")!;
         const group = panel.querySelector("section .k2-sh")!;
         const avatar = panel.querySelector(".k2-av")!;
         return {
-          offset: Math.abs(middle(mark) - middle(name)),
-          below: box(root.querySelector('[role="tablist"]')!).top - box(name).bottom,
-          sizes: [heading, group.firstElementChild!].map((el) => getComputedStyle(el).fontSize),
-          edges: [field, group.firstElementChild!, avatar].map((el) => box(el).left - box(heading).left),
+          offset: Math.abs(middle(close) - middle(heading)),
+          closeAtEnd: box(close).left >= box(heading).right,
+          groupSize: getComputedStyle(group.firstElementChild!).fontSize,
+          edges: [field, group.firstElementChild!, avatar].map(
+            (el) => box(el).left - box(heading).left - parseFloat(getComputedStyle(heading).paddingLeft),
+          ),
           gap: box(group).top - box(field).bottom,
           groupHeight: box(group).height,
         };
       });
       expect(geometry.offset).toBeLessThan(1);
-      expect(geometry.below).toBeGreaterThanOrEqual(12);
-      expect(geometry.sizes).toEqual(["19px", "12px"]);
+      expect(geometry.closeAtEnd).toBeTrue();
+      expect(geometry.groupSize).toBe("12px");
       expect(geometry.edges).toEqual([0, 0, 0]);
       expect(geometry.gap).toBeLessThanOrEqual(16);
       expect(geometry.groupHeight).toBeLessThanOrEqual(22);
@@ -627,7 +652,7 @@ for (const viewport of [desktop, phone, { ...phone, viewport: { width: 320, heig
       expect(writes).toEqual(["Sales", { permission: "write", scope: "assigned" }]);
       await open();
       expect(await name.inputValue()).toBe("Sales");
-      await access.click();
+      await changeSection("Access");
       await dialog.getByRole("button", { name: /^Edit assigned only/ }).waitFor();
       expect(errors).toEqual([]);
     } finally {

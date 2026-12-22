@@ -20,7 +20,7 @@ test("verification rejects empty, skipped and failed reports", () => {
 });
 
 test("verification rejects remote, malformed and wrong-protocol infrastructure without leaking credentials", () => {
-  for (const service of ["PostgreSQL", "NATS", "Gotenberg"] as const) {
+  for (const service of ["PostgreSQL", "NATS", "Gotenberg", "S3"] as const) {
     for (const value of [undefined, "invalid", "https://user:private-password@example.com", "file://localhost/tmp/data"]) {
       expect(() => localVerificationUrl(service, value)).toThrow(`Grids verification requires local ${service}`);
     }
@@ -28,6 +28,7 @@ test("verification rejects remote, malformed and wrong-protocol infrastructure w
   expect(localVerificationUrl("PostgreSQL", "postgres://user:password@localhost/test").hostname).toBe("localhost");
   expect(localVerificationUrl("NATS", "nats://127.0.0.1:4222").port).toBe("4222");
   expect(localVerificationUrl("Gotenberg", "http://gotenberg:3000").hostname).toBe("gotenberg");
+  expect(localVerificationUrl("S3", "http://127.0.0.1:3900").port).toBe("3900");
 });
 
 test("verification selects phases by name and by shard", () => {

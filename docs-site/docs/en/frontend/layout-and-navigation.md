@@ -239,34 +239,31 @@ print, presentation, or public pages that use `Layout`. Anonymous pages have
 no slot. `PanelLayout` renders the provider page itself, without shell chrome.
 See [Offer a panel](/en/docs/platform/panels).
 
-`context?: { scope?: CloudResourceRef } | false` reports the current place to
-the visible panel, for example
-`context={{ scope: { type: "inventory.warehouse", id: warehouse.id } }}`.
-Use the public ID the owning app's resource reader accepts. Cloud adds the
-current app ID. An invalid scope is omitted;
-`context={false}` disables all context for the document. With no current app
-or no panel slot, there is no context.
+Set the place with `context={{ scope: { type: "inventory.warehouse", id: warehouse.id } }}`.
+The shell can infer a detail from a declared resource page. For an optional
+detail, pass `open` from the actual result, including an empty array when
+the detail is closed. Use the public IDs the owning readers accept.
+`context={false}` disables sharing for this page.
 
-When the place changes inside one document, publish its current scope from a
-reactive effect in browser code. Dispose that effect's previous publication
-when it changes or unmounts:
+Publish the same information as the view changes inside a Solid island.
+The accessor follows its owner and updates in place, including when a
+request is superseded. Read only the committed result.
 
 ```ts
 import { publishPageContext } from "@k2b/cloud/browser/panel";
-import { createEffect, onCleanup } from "solid-js";
 
-createEffect(() => {
-  onCleanup(publishPageContext({ scope: currentScope() }));
+publishPageContext(() => {
+  const item = currentItem();
+  return {
+    scope: currentScope(),
+    open: item ? [{ type: "inventory.item", id: item.id }] : [],
+  };
 });
 ```
 
-Use `publishPageContext({ scope: null })` when navigating to an overview with
-no resource. It clears the server scope while that publication is active;
-disposing it restores the next source or server scope. An omitted scope does
-not override another source.
-
-Each call owns one source. The most recent active source with a scope wins;
-disposing it reveals the next source, then the server scope. Publishers work
+Outside Solid, `publishPageContext({ scope: null, open: [] })` returns a
+disposer. Calling it reveals the previous source or the server context.
+Use this form for a temporary overview. Publishers work
 before the lazy panel controller loads and across independent islands. Cloud
 asks consent per provider app before sharing; Core providers need no consent.
 See [Page context](/en/docs/platform/panels#page-context) for reading it and
@@ -303,7 +300,9 @@ it open over the head. The Tab key reaches the
 field only through that button. The head keeps its room for its views. The global
 search then leads the app menu (the ⠿ sheet) as its first entry, “Search
 everywhere”. Without such a field, or while an open detail hides the head, the
-button opens the global search, and the app menu has no such entry. The app changes nothing for this: Layout marks the v2 content with
+button opens the global search. If the mounted workspace supplies a
+[search action](/en/docs/frontend/application-shells) it opens with the
+application selected. The app menu has no duplicate entry. Layout marks the v2 content with
 `data-k2-host-search`, and `@k2b/ui/v2` folds the head's search away there.
 
 A v2 page can also give its own menu to the phone bar. Pass the same
@@ -562,7 +561,13 @@ return () => (
 ```
 
 `MinimalLayout` installs the request locale, persisted theme, and browser
-timezone wiring expected by Cloud and `@k2b/ui`. It ends the page with a
+time zone expected by Cloud and `@k2b/ui`. When the browser's time zone
+differs from the one used on the server, the page normally reloads once
+to show local times. On a form without local dates, such as sign-in, set
+`reloadOnTimezoneChange={false}` to keep the form open. The browser still
+records the time zone for the next page.
+
+`MinimalLayout` ends the page with a
 footer that holds the legal links of all running applications and the
 language and theme settings for visitors. The legal links come from the
 runtime registry, so they appear when the router installs

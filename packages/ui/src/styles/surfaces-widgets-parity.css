@@ -770,6 +770,90 @@
 .k2b-ui .k2b-placeholder[data-variant="panel"] .k2b-placeholder__action { margin-top: 0.25rem; }
 .k2b-ui .k2b-placeholder[data-variant="inline"] .k2b-placeholder__action { margin-top: 0; }
 
+/* The same Illustration as Empty in v2, here in the colours of the enclosing v1 surface.
+   A section gives it the same free space as a pane. A menu or list row keeps its plain icon. */
+.k2b-ui .k2b-placeholder:has(> .k2-ill) {
+  flex: 1 0 auto;
+  min-width: 0;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  padding: 2rem 1rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.k2b-ui .k2b-placeholder:has(> .k2-ill) > .k2b-placeholder__title {
+  margin: 0.25rem 0 0.375rem;
+  color: var(--k2b-text);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  text-wrap: balance;
+}
+.k2b-ui .k2b-placeholder:has(> .k2-ill) > .k2b-placeholder__description {
+  max-width: min(100%, 22rem);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  text-wrap: balance;
+}
+.k2b-ui .k2b-placeholder:has(> .k2-ill) > .k2b-placeholder__action { margin-top: 0.5rem; }
+.k2b-ui .k2b-placeholder .k2-state-inline {
+  color: var(--k2b-action);
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: 500;
+  vertical-align: baseline;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.k2b-ui .k2b-placeholder .k2-state-inline[aria-busy="true"] { cursor: progress; }
+.k2b-ui .k2b-placeholder .k2-state-inline:not([aria-disabled]):hover { text-decoration-thickness: 2px; }
+.k2b-ui .k2b-placeholder .k2-state-inline:focus-visible {
+  outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
+  outline-offset: var(--k2b-focus-offset);
+}
+.k2b-ui .k2b-placeholder > .k2-ill {
+  --k2b-ill-front: color-mix(in srgb, var(--k2b-app-workspace-active) 8%, var(--k2b-surface));
+  --k2b-ill-back: color-mix(in srgb, var(--k2b-app-workspace-active) 16%, var(--k2b-surface));
+  --k2b-ill-line: color-mix(in srgb, var(--k2b-app-workspace-active) 25%, var(--k2b-border));
+  display: block;
+  flex: 0 var(--k2b-ill-shrink, 0) auto;
+  min-height: 0;
+  width: min(100%, var(--k2b-ill-width, 160px));
+  height: auto;
+  aspect-ratio: 4 / 3;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* Keep the shared type and action, but let the drawing yield space to text in a short plot. */
+.k2b-ui .k2b-placeholder.k2b-chart-explorer__state {
+  --k2b-ill-width: 96px;
+  --k2b-ill-shrink: 1;
+  justify-content: safe center;
+  padding: .5rem 1rem;
+}
+.k2b-ui .k2b-placeholder .k2-ill-surface { fill: var(--k2b-surface); }
+.k2b-ui .k2b-placeholder .k2-ill-gap { stroke: var(--k2b-surface); stroke-width: 8; }
+.k2b-ui .k2b-placeholder .k2-ill-back { fill: var(--k2b-ill-back); }
+.k2b-ui .k2b-placeholder .k2-ill-tint { fill: var(--k2b-ill-front); }
+.k2b-ui .k2b-placeholder .k2-ill-front { fill: var(--k2b-ill-front); stroke: var(--k2b-ill-line); stroke-width: 2; }
+.k2b-ui .k2b-placeholder .k2-ill-paper { fill: var(--k2b-surface); stroke: var(--k2b-ill-line); stroke-width: 2; }
+.k2b-ui .k2b-placeholder .k2-ill-edge { stroke: var(--k2b-ill-line); stroke-width: 2; }
+.k2b-ui .k2b-placeholder .k2-ill-text { stroke: var(--k2b-ill-line); stroke-width: 3; }
+.k2b-ui .k2b-placeholder .k2-ill-dot { fill: var(--k2b-ill-line); }
+.k2b-ui .k2b-placeholder .k2-ill-accent { stroke: var(--k2b-action); stroke-width: 4; }
+.k2b-ui .k2b-placeholder .k2-ill-spark { fill: var(--k2b-action); }
+@media (forced-colors: active) {
+  .k2b-ui .k2b-placeholder > .k2-ill { display: none; }
+}
+
 /* ----------------------------------------------------------- ProgressBar -- */
 .k2b-ui .k2b-progress { display: flex; min-width: 0; flex-direction: row; align-items: center; gap: 0.5rem; }
 .k2b-ui .k2b-progress__track { min-width: 0; height: 0.625rem; flex: 1; overflow: hidden; border-radius: 999px; background: var(--k2b-border-strong); }

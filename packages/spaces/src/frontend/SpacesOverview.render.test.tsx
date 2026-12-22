@@ -31,6 +31,8 @@ const textOf = (html: string) => {
 
 type Extra = {
   itemTitle?: string;
+  action?: string;
+  fromName?: string;
   activitySpace?: string;
   initialView?: "mine" | "today";
   day?: OverviewWork["day"];
@@ -92,9 +94,9 @@ const render = (initialActivityError: string | null = null, locale = "en", extra
                 space: { id: "Space1", name: extra.activitySpace ?? "Launch", color: "#3b82f6" },
                 item: { id: "Item01", title: extra.itemTitle ?? "Ship overview" },
                 actor: { kind: "user", id: "00000000-0000-4000-8000-000000000001", displayName: "Sofie", avatarHash: null },
-                action: "task.completed",
-                metadata: {},
-                occurrenceCount: 1,
+                action: extra.action ?? "task.completed",
+                metadata: { fromName: extra.fromName },
+                occurrenceCount: 3,
                 createdAt: "2026-08-20T10:00:00.000Z",
                 lastOccurredAt: "2026-08-20T10:00:00.000Z",
               },
@@ -115,8 +117,8 @@ describe("Spaces overview", () => {
     const html = render(null, "de-CH");
     expect(html).toContain("Für mich");
     expect(html).toContain("Meine Arbeit");
-    // The item's mark and name stand where the quotes were.
-    expect(textOf(html)).toContain("Sofie erledigte Ship overview");
+    expect(textOf(html)).toContain("Ship overview erledigt");
+    expect(textOf(html)).toContain("Sofie");
     expect(textOf(html)).not.toContain("Completed");
   });
 
@@ -134,11 +136,17 @@ describe("Spaces overview", () => {
     expect(html).toMatch(/<a[^>]*class="k2-tab "[^>]*aria-current="page"[^>]*href="\/app\/spaces"/);
     expect(html).toContain('aria-label="Search Spaces"');
     expect(html).toContain('aria-label="New task"');
-    // The work opens its item; the activity is a sentence: who, the deed, and the item with its mark, linked to it.
+    // Both the work and the timeline open the same item. The actor is metadata, separate from the action.
     expect(html).toContain("Ship overview");
     expect(html.match(/href="\/app\/spaces\/Space1\?item=Item01"/g)).toHaveLength(2);
-    expect(textOf(html)).toContain("Sofie completed Ship overview");
-    expect(textOf(html)).toContain("2 hours ago · Launch");
+    const feed = html.split('<aside class="xp-aside"')[1]!.split("</aside>")[0]!;
+    expect(feed).toContain("data-timeline");
+    expect(feed).toMatch(/<strong>Ship overview<\/strong>/);
+    expect(textOf(feed)).toContain("Completed Ship overview");
+    expect(textOf(feed).match(/Sofie/g)).toHaveLength(1);
+    expect(textOf(feed)).toContain("2 hours ago");
+    expect(textOf(feed)).toContain("Launch");
+    expect(textOf(feed)).toContain("×3");
     expect(html).not.toContain('data-k2-part="Loading"');
   });
 
@@ -147,21 +155,26 @@ describe("Spaces overview", () => {
     expect(textOf(html)).toContain("Could not load activity: Activity unavailable");
     expect(html).toContain("Retry");
     expect(html).not.toContain("Space and item changes will appear here.");
-    expect(html.indexOf("Activity unavailable")).toBeLessThan(html.indexOf("completed"));
-    expect(html.indexOf("completed")).toBeGreaterThan(-1);
+    expect(html.indexOf("Activity unavailable")).toBeLessThan(html.indexOf("Completed"));
+    expect(html.indexOf("Completed")).toBeGreaterThan(-1);
   });
 
   test("puts the item's name where the sentence names it, also when the deed says the same word", () => {
-    // "completed “completed”": the title is the slot of the message, not the first place its words appear.
-    expect(textOf(render(null, "en", { itemTitle: "completed" }))).toContain("Sofie completed completed");
-    expect(textOf(render(null, "de", { itemTitle: "erledigte" }))).toContain("Sofie erledigte erledigte");
+    expect(textOf(render(null, "en", { itemTitle: "Completed" }))).toContain("Completed Completed");
+    expect(textOf(render(null, "de", { itemTitle: "erledigt" }))).toContain("erledigt erledigt");
   });
 
-  test("keeps the whole sentence when a Space's name contains the sign that marks the title's place", () => {
-    // A Space name is free input; with the slot sign in it the sentence would split in three and lose its end.
-    const text = textOf(render(null, "en", { activitySpace: "A\u{E000}B" }));
-    expect(text).toContain("Sofie completed Ship overview");
-    expect(text).toContain("2 hours ago · A\u{E000}B");
+  test("names are never parsed as templates, including a previous holder's name", () => {
+    const html = render(null, "en", {
+      action: "task.taken_over",
+      activitySpace: "A\u{E000}B",
+      itemTitle: "Write {from} and {object}",
+      fromName: "A$&B",
+    });
+    // HTMLRewriter returns the source text, including escaped ampersands.
+    expect(textOf(html)).toContain("Took over Write {from} and {object} from A$&amp;B");
+    expect(textOf(html)).toContain("A\u{E000}B");
+    expect(textOf(render(null, "en", { action: "constructor" }))).toContain("constructor");
   });
 
   test("says each thing once: no line about the activity, and one search place on the phone", () => {

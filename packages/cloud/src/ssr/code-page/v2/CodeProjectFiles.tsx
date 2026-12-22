@@ -1,24 +1,16 @@
+import { Link, type LinkNavigateEvent, replaceUrl } from "@k2b/ssr/nav";
 import { highlight } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
 import { Button, Menu, type MenuChoiceItem, type MenuEntry, useToast } from "@k2b/ui/v2";
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createSignal, For, onMount, Show } from "solid-js";
 import { invokeCapabilityWithDataSchema } from "../../../capabilities/client";
 import type { CodePageData, CodePageInvoke, CodePageReady, CodePageVersion } from "../data";
 import { versionStatus, withQuery } from "../page-kit";
-import {
-  type CodeSourceTabInitial,
-  type CodeSourceTabReady,
-  type CodeSourceTabSelection,
-  loadSourceTabInitial,
-  loadSourceTabView,
-  readVersionFiles,
-} from "../source-tab-load";
+import { createSourceReader } from "../source-reader";
+import { type CodeSourceTabInitial, type CodeSourceTabReady, type CodeSourceTabSelection, readVersionFiles } from "../source-tab-load";
 import type { CodeProjectText } from "./CodeProject";
 import { CodeProjectVersions } from "./CodeProjectVersions";
 import { copyText, Empty } from "./parts";
-
-/** The browser asks Core with the person's own session, like the rest of the page. */
-const browserInvoke: CodePageInvoke = (invocation, schema) => invokeCapabilityWithDataSchema(invocation, schema);
 
 /** A version in the switcher, with its number for the order. */
 type Choice = { id: string; number: number; entry: MenuChoiceItem };
@@ -134,7 +126,7 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
   const v = props.text.v;
   const toast = useToast();
   const [view, setView] = createSignal<CodeSourceTabInitial | null>(props.state.sourceTab ?? null);
-  const [pending, setPending] = createSignal(false);
+  const { pending, read } = createSourceReader(props.state.code.id);
   // The shown version's files as one archive, read in Core's bounded chunks, as `cld code pull` would write them.
   // Leaving the files ends the reads in flight, starts no further one and downloads nothing.
   const zip = mutation.create({
@@ -156,8 +148,6 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
       );
     },
   });
-  let request = 0;
-  onCleanup(() => request++);
   const ready = (): CodeSourceTabReady | null => {
     const current = view();
     return current?.state === "ready" ? current : null;
@@ -176,26 +166,21 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
     compare: current.compare,
     version: current.shown?.id ?? null,
   });
-  const show = async (selection: CodeSourceTabSelection) => {
-    const token = ++request;
-    setPending(true);
-    window.history.replaceState(window.history.state, "", href(selection));
-    const result = await loadSourceTabView(browserInvoke, props.state.code.id, selection).catch(() => ({ state: "error" }) as const);
-    if (token !== request) return;
-    setPending(false);
-    if (result.state === "ready") window.history.replaceState(window.history.state, "", href(selectionOf(result)));
+  const accept = (result: CodeSourceTabInitial) => {
+    if (result.state === "ready") replaceUrl(href(selectionOf(result)));
     setView(result);
   };
-  const retry = async () => {
-    const token = ++request;
-    setPending(true);
-    const result = await loadSourceTabInitial(browserInvoke, props.state.code.id, new URL(window.location.href)).catch(
-      () => ({ state: "error" }) as const,
-    );
-    if (token !== request) return;
-    setPending(false);
-    setView(result);
+  onMount(() => {
+    const current = ready();
+    const params = new URL(window.location.href).searchParams;
+    if (current && (params.has("file") || params.has("compare") || params.has("version"))) replaceUrl(href(selectionOf(current)));
+  });
+  const show = (selection: CodeSourceTabSelection, link?: LinkNavigateEvent) => {
+    if (link) link.replaceWith(undefined, { scroll: "manual" });
+    else replaceUrl(href(selection));
+    return read(selection, accept, link);
   };
+  const retry = () => read(null, accept);
   /** The chosen file's rows: its own lines, or in a comparison the difference with added and removed lines. */
   const rows = (): readonly { kind: "same" | "add" | "del"; text: string }[] => {
     const current = ready();
@@ -327,19 +312,15 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
                       {entry.name}
                     </span>
                   ) : (
-                    <a
+                    <Link
                       href={href({ ...selectionOf(current()), file: entry.path })}
                       style={{ "padding-left": `${8 + entry.depth * 18}px` }}
                       aria-current={entry.path === current().file ? "page" : undefined}
-                      onClick={(event) => {
-                        if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
-                        event.preventDefault();
-                        void show({ ...selectionOf(current()), file: entry.path });
-                      }}
+                      onNavigate={(link) => show({ ...selectionOf(current()), file: entry.path }, link)}
                     >
                       <i class={`ti ti-${fileIcon(entry.name)}`} aria-hidden="true" />
                       {entry.name}
-                    </a>
+                    </Link>
                   )
                 }
               </For>

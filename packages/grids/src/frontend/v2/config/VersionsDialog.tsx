@@ -1,5 +1,4 @@
-import { Avatar, Button, Canvas, Dialog, useLocale } from "@k2b/ui/v2";
-import { For, Show } from "solid-js";
+import { Button, Dialog, Digest, useLocale } from "@k2b/ui/v2";
 import { v2Messages } from "../messages";
 import type { SchemaVersion } from "../model";
 
@@ -24,29 +23,24 @@ export default function VersionsDialog(props: {
       onOpenChange={props.onOpenChange}
       foot={<Button onClick={() => props.onOpenChange(false)}>{t().close}</Button>}
     >
-      <Canvas label={t().versionsOf({ table: props.table })}>
-        <ul class="gv-vers">
-          <For each={props.versions}>
-            {(version) => (
-              <li>
-                <span class="gv-ver">v{version.version}</span>
-                <Avatar name={version.by.name} color={version.by.color} decorative />
-                <span class="gv-vers-what">
-                  {version.words[0]}
-                  <b>{version.words[1]}</b>
-                  {version.words[2]}
-                </span>
-                <span class="gv-vers-end">
-                  <span class="gv-tiny">{version.at}</span>
-                  <Show when={version.backup}>
-                    <Button onClick={() => props.onRestore(version.version)}>{t().restoreBackup}</Button>
-                  </Show>
-                </span>
-              </li>
-            )}
-          </For>
-        </ul>
-      </Canvas>
+      <Digest
+        timeline
+        label={t().versionsOf({ table: props.table })}
+        activity={props.versions.map((version) => ({
+          id: String(version.version),
+          actor: version.by.name,
+          person: version.by,
+          text: (
+            <>
+              <strong>v{version.version}</strong> {version.words[0]}
+              <strong>{version.words[1]}</strong>
+              {version.words[2]}
+            </>
+          ),
+          time: version.at,
+          end: version.backup ? <Button onClick={() => props.onRestore(version.version)}>{t().restoreBackup}</Button> : undefined,
+        }))}
+      />
     </Dialog>
   );
 }

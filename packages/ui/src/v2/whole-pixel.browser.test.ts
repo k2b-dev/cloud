@@ -51,7 +51,9 @@ for (const [width, column] of [
           await page.addScriptTag({ content: client });
           await page.waitForFunction(() => window.__k2Mounted === true);
           if (overlay === "dialog") await page.locator('[role="dialog"]').waitFor();
-          if (overlay === "toast") await page.getByText("Lieferung 4711 angenommen").waitFor();
+          if (overlay === "toast") {
+            await page.getByRole("region", { name: "Benachrichtigungen" }).getByText("Lieferung 4711 angenommen").waitFor();
+          }
           const { pixel } = await measureV2Layout(page);
           expect(pixel).toEqual([]);
           expect(errors).toEqual([]);

@@ -9,6 +9,7 @@ import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { launchBrowser, pageErrors, settled } from "../../../../../../ui/test/browser";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
+import { bookLookHtml } from "../../../../service/book";
 import { bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
 import "../detail/ssr-test-plugin";
 
@@ -169,6 +170,8 @@ const SAMPLES: Record<string, Sample> = {
       "## Zwei",
       "### Drei",
       "#### Vier",
+      "##### Fünf",
+      "###### Sechs",
       "- [ ] Offen\n- [x] Erledigt\n- [x] Mit Unterpunkten\n  - [ ] Darin offen\n  - [x] Darin erledigt",
       "1. Anders\n\n- [x] Locker erledigt\n\n  Ein Absatz dazu.\n\n  - [ ] Locker darin offen\n\n- [ ] Locker offen\n\n  Noch ein Absatz.",
       "1. Anders\n\n- [x] Mit Zitat\n  > - [ ] Im Zitat offen\n\n2. Wieder anders\n\n- [x] Lockeres Zitat\n\n  > - [ ] Im lockeren Zitat offen",
@@ -178,6 +181,7 @@ const SAMPLES: Record<string, Sample> = {
     ]),
     noteTitle: "Blöcke",
   },
+  cover: { html: bookLookHtml({ icon: "emoji:🎒", cover: { kind: "image", value: "Att001" } }, "book01") + OVERVIEW },
   // a notebook without notes
   empty: {
     notebookName: "Leer",
@@ -295,6 +299,10 @@ beforeAll(async () => {
       // the next note arrives as a snapshot, without a new page
       if (url.pathname === "/api/notebooks/book01/book" && url.searchParams.get("href")?.includes("/notes/note02"))
         return Response.json(second);
+      if (url.pathname.endsWith("/attachments/Att001/content"))
+        return new Response('<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="220"/>', {
+          headers: { "Content-Type": "image/svg+xml" },
+        });
       if (url.pathname.startsWith("/api/")) return new Response("Not found", { status: 404 });
       const cookie = request.headers.get("cookie") ?? "";
       const collapsed = cookie.includes("book-sidebar=hidden");
@@ -360,7 +368,34 @@ const open = async (
   return page;
 };
 const close = (page: Page) => page.context().close();
-const tabs = (page: Page) => page.locator('[data-k2-part="Tabs"] a');
+// The cover overlay lives inside Canvas, outside the generic pane measurements.
+async function expectBookActionsFit(page: Page) {
+  const actions = await page.locator(".nb-book-actions").evaluate((host) => {
+    const bounds = host.getBoundingClientRect();
+    const controls = Array.from(host.querySelectorAll("button,a"))
+      .filter((element) => !element.closest('[role="menu"]'))
+      .map((element) => element.getBoundingClientRect())
+      .filter((rect) => rect.width > 0);
+    return {
+      visible: controls.length,
+      bounds: bounds.toJSON(),
+      controls: controls.map((rect) => rect.toJSON()),
+      fits:
+        bounds.left >= 0 &&
+        bounds.right <= window.innerWidth &&
+        controls.every(
+          (rect) =>
+            rect.left >= bounds.left - 1 &&
+            rect.right <= bounds.right + 1 &&
+            rect.top >= bounds.top - 1 &&
+            rect.bottom <= bounds.bottom + 1,
+        ),
+    };
+  });
+  expect(actions.visible).toBeGreaterThan(0);
+  expect(actions.fits, JSON.stringify(actions)).toBe(true);
+}
+const tabs = (page: Page) => page.locator("[data-nb-book-view] a");
 const main = ".notebook-book-main";
 /** Where the character at `share` of a block's text sits below the top of Book's scroll port: the line being read. */
 const lineAt = (block: Locator, share: number) =>
@@ -396,10 +431,10 @@ for (const width of [1440, 390]) {
       await page.locator("#notebook-book-content h1", { hasText: "Überblick" }).waitFor();
       // the article is plain markup, in no island; the head and the navigation stand in theirs
       expect(await page.locator("solid-island #notebook-book-content").count()).toBe(0);
-      expect(await page.locator('solid-island[data-file="BookHead.island.tsx"] [data-k2-part="Tabs"]').count()).toBe(1);
+      expect(await page.locator('solid-island[data-file="BookHead.island.tsx"] [data-nb-book-view]').count()).toBe(1);
       // a writer's head holds the views, as the note's head does, and the note's people; the notebook is named once, by
       // the sidebar's switcher (on the phone by the shell's title row), never again in the head
-      const head = page.locator('[data-k2-workspace] [data-slot="head"]');
+      const head = page.locator("[data-k2-workspace] .nb-book-actions");
       expect(await head.textContent()).not.toContain("Handbuch Lager");
       // the last change by its face: a writer's views take the row, so the one avatar of the head names the person
       expect(await head.locator('[data-k2-part="Avatar"]').count()).toBe(1);
@@ -417,7 +452,7 @@ for (const width of [1440, 390]) {
       expect(outline.includes("Problems (") ? outline : "").toBe("");
       // the pane; the sidebar keeps the v1 reading order (k2b-ui gap: Nav tree)
       expect((await measureV2Layout(page, { root: '[data-k2-part="Pane"]' })).problems).toEqual([]);
-      expect((await measureV2Layout(page, { root: '[data-k2-workspace] [data-k2-part="Bar"]' })).problems).toEqual([]);
+      await expectBookActionsFit(page);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       // a table stands on the text edge: its box (the row lines), its first words and the end of its last column
       const table = await page.evaluate(() => {
@@ -440,9 +475,14 @@ for (const width of [1440, 390]) {
       expect(await page.evaluate(() => (window as BookWindow).serverArticle === document.getElementById("notebook-book-content"))).toBe(
         true,
       );
-      expect(await tabs(page).evaluateAll((links) => links.map((link) => link.textContent?.trim()))).toEqual(["Bearbeiten", "Buch"]);
+      expect(await tabs(page).evaluateAll((links) => links.map((link) => link.getAttribute("title")))).toEqual(["Bearbeiten"]);
       expect(await tabs(page).first().getAttribute("href")).toBe("/app/notebooks/book01/notes/note01?mode=write");
 
+      if (width === 1440) {
+        const jump = page.locator(".nb-margin-contents").getByRole("link", { name: "Ablauf" });
+        await jump.waitFor({ state: "visible" });
+        expect(await jump.getAttribute("href")).toBe("#heading-ablauf");
+      }
       const nextLink = page.getByRole("link", { name: "Weiter zum Wareneingang" });
       await page.route("**/book01/notes/note02/excerpt*", (route) =>
         route.fulfill({ json: { title: "Wareneingang", section: null, text: "Tor 4" } }),
@@ -457,13 +497,13 @@ for (const width of [1440, 390]) {
       expect(new URL(page.url()).pathname).toBe("/app/notebooks/book01/notes/note02");
       expect(await page.evaluate(() => (window as BookWindow).bookPageMarker)).toBe("first load");
       await page.waitForFunction(
-        () => document.querySelector('[data-k2-part="Tabs"] a')?.getAttribute("href") === "/app/notebooks/book01/notes/note02?mode=write",
+        () => document.querySelector("[data-nb-book-view] a")?.getAttribute("href") === "/app/notebooks/book01/notes/note02?mode=write",
       );
+      expect(await page.locator(".nb-margin-contents").count()).toBe(0);
       // the head names who last changed the note it now shows
       await page.waitForFunction(
         () =>
-          document.querySelector('[data-k2-workspace] [data-slot="head"] [data-k2-part="Avatar"]')?.getAttribute("aria-label") ===
-          "Ada Renz",
+          document.querySelector('[data-k2-workspace] .nb-book-actions [data-k2-part="Avatar"]')?.getAttribute("aria-label") === "Ada Renz",
       );
       // the note's open comments: their sign and number, named in words, leading into Read at the first one
       // k2b-ui gap: a v2 Button with words takes `label` only as its title, not as its name, so the name is the number until
@@ -476,7 +516,7 @@ for (const width of [1440, 390]) {
         // on the phone a writer's views take the row: the comments wait in the head's "…", one press away, and lead to
         // the same place; the face of the last change stays beside the view menu
         await comments.waitFor({ state: "hidden" });
-        const face = (await page.locator('[data-k2-workspace] [data-slot="head"] [data-k2-part="Avatar"]').boundingBox())!;
+        const face = (await page.locator('[data-k2-workspace] .nb-book-actions [data-k2-part="Avatar"]').boundingBox())!;
         const more = page.locator("[data-nb-book-comments=menu] button");
         const dots = (await more.boundingBox())!;
         expect([face.width, face.height]).toEqual([24, 24]);
@@ -487,9 +527,10 @@ for (const width of [1440, 390]) {
         await entry.waitFor();
         await entry.waitFor({ state: "visible" });
         await page.keyboard.press("Escape");
+        await entry.waitFor({ state: "hidden" });
       }
       // with the comments in it, the head still fits
-      expect((await measureV2Layout(page, { root: '[data-k2-workspace] [data-k2-part="Bar"]' })).problems).toEqual([]);
+      await expectBookActionsFit(page);
       await page.goBack();
       await page.locator("#notebook-book-content h1", { hasText: "Überblick" }).waitFor();
       expect(await page.evaluate(() => (window as BookWindow).bookPageMarker)).toBe("first load");
@@ -505,9 +546,9 @@ for (const width of [1440, 390]) {
     try {
       // no views into the workspace; the head holds the note's people and the comments in the same row
       expect(await tabs(page).count()).toBe(0);
-      const head = page.locator('[data-k2-workspace] [data-slot="head"]');
+      const head = page.locator("[data-k2-workspace] .nb-book-actions");
       expect(await head.textContent()).not.toContain("Handbuch Lager");
-      const row = await head.locator('[data-k2-part="Bar"]').first().boundingBox();
+      const row = await head.boundingBox();
       const named = await head.locator('[data-k2-part="Avatar"]').boundingBox();
       // the small face of the mockup's line of words, not a record's 32 px identity
       expect([named!.width, named!.height]).toEqual([24, 24]);
@@ -520,13 +561,36 @@ for (const width of [1440, 390]) {
       expect(await comments.locator(".ti-message-circle").count()).toBe(1);
       expect((await comments.textContent())?.trim()).toBe("2");
       expect(await comments.getAttribute("href")).toBe("/app/notebooks/book01/notes/note01?mode=readonly&annotation=first");
-      expect((await measureV2Layout(page, { root: '[data-k2-workspace] [data-k2-part="Bar"]' })).problems).toEqual([]);
+      await expectBookActionsFit(page);
     } finally {
       await close(page);
     }
   }, 60_000);
 }
 
+for (const width of [320, 1440, 1920])
+  test(`at ${width} the cover fills the reading pane and the actions stay over it`, async () => {
+    const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&data=cover");
+    try {
+      await expectBookActionsFit(page);
+      const sizes = await page.locator(".nb-cover-img").evaluate((img) => {
+        const pane = img.closest(".notebook-book-main")!;
+        const box = img.getBoundingClientRect();
+        return {
+          height: box.height,
+          band: img.parentElement!.clientHeight,
+          width: box.width,
+          pane: pane.clientWidth,
+          offset: box.left - pane.getBoundingClientRect().left,
+        };
+      });
+      expect(sizes.height).toBe(sizes.band);
+      expect(Math.abs(sizes.width - sizes.pane)).toBeLessThanOrEqual(1);
+      expect(Math.abs(sizes.offset)).toBeLessThanOrEqual(1);
+    } finally {
+      await close(page);
+    }
+  }, 60000);
 const breakUi = [
   ["worst", "/app/notebooks/book01/notes/note01?mode=book&data=worst"],
   ["worst for a reader", "/app/notebooks/book01/notes/note01?mode=book&data=worst&reader=1"],
@@ -536,16 +600,12 @@ const breakUi = [
   ["no notes", "/app/notebooks/book01?mode=book&data=empty"],
 ] as const;
 for (const [sample, path] of breakUi)
-  for (const width of [390, 1440])
+  for (const width of [320, 390, 1440])
     test(`break-ui ${sample} at ${width}: the head and the pane keep the v2 rules, and nothing scrolls sideways`, async () => {
       const page = await open(width, path);
       try {
-        // the head and the pane; the sidebar keeps the v1 reading order (k2b-ui gap: Nav tree), and the article stands
-        // in a Canvas, which the measure skips: the reading surface and the page must not scroll sideways instead
-        const head = await measureV2Layout(page, { root: '[data-k2-workspace] [data-k2-part="Bar"]' });
-        const pane = await measureV2Layout(page, { root: '[data-k2-part="Pane"]' });
-        expect([...head.problems, ...pane.problems]).toEqual([]);
-        expect(head.measured.texts + pane.measured.texts).toBeGreaterThan(0);
+        await expectBookActionsFit(page);
+        expect((await measureV2Layout(page, { root: '[data-k2-part="Pane"]' })).problems).toEqual([]);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
         expect(await page.locator(main).evaluate((port) => port.scrollWidth <= port.clientWidth)).toBe(true);
       } finally {
@@ -554,7 +614,7 @@ for (const [sample, path] of breakUi)
     }, 60_000);
 
 for (const width of [1440, 390])
-  test(`${width}: the info boxes have the editor's measures, headings step down, tasks stand on the text edge, code keeps one type`, async () => {
+  test(`${width}: info boxes and headings match the editor, tasks stand on the text edge, code keeps one type`, async () => {
     const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&data=blocks");
     try {
       const measured = await page.evaluate(() => {
@@ -593,7 +653,7 @@ for (const width of [1440, 390])
           tones: new Set(grounds).size,
           title: getComputedStyle(titled.querySelector(".k2b-notice-card__title")!).color,
           sign: getComputedStyle(titled.querySelector(".k2b-callout__icon")!).color,
-          headings: ["h1", "h2", "h3", "h4"].map(size),
+          headings: ["h1", "h2", "h3", "h4", "h5", "h6"].map(size),
           task: [boxAt(0).querySelector("input")!.getBoundingClientRect().left - edge, getComputedStyle(boxAt(0)).listStyleType],
           // each entry's own words: struck and quiet by its own state, never by the entry above it
           states: [...article.querySelectorAll<HTMLElement>("li")]
@@ -652,7 +712,7 @@ for (const width of [1440, 390])
       // five types, each with its own ground
       expect(measured.tones).toBe(5);
       expect(measured.title).toBe(measured.sign);
-      expect(measured.headings).toEqual([30, 24, 20, 18]);
+      expect(measured.headings).toEqual([30, 18, 14, 14, 14, 14]);
       expect(measured.task).toEqual([0, "none"]);
       const opened = ["none", "text", false];
       const done = ["line-through", "quiet", false];
@@ -758,11 +818,10 @@ for (const [who, query] of [
       // the rights hold after the move: the head names the new note's person, and only a writer gets the views
       await page.waitForFunction(
         () =>
-          document.querySelector('[data-k2-workspace] [data-slot="head"]')?.textContent?.includes("Ada Renz") ||
-          document.querySelector('[data-k2-workspace] [data-slot="head"] [data-k2-part="Avatar"]')?.getAttribute("aria-label") ===
-            "Ada Renz",
+          document.querySelector("[data-k2-workspace] .nb-book-actions")?.textContent?.includes("Ada Renz") ||
+          document.querySelector('[data-k2-workspace] .nb-book-actions [data-k2-part="Avatar"]')?.getAttribute("aria-label") === "Ada Renz",
       );
-      expect(await tabs(page).count()).toBe(query ? 0 : 2);
+      expect(await tabs(page).count()).toBe(query ? 0 : 1);
       const ways = page.locator("[data-k2-workspace] a[href*='mode=write']");
       expect(await ways.count()).toBe(query ? 0 : 1);
     } finally {

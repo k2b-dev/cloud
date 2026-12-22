@@ -1,7 +1,19 @@
 import { downloadArchive } from "@k2b/filegate/utils";
 import { fileIcons, text } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
-import { Button, Failed, Icon, Loading, Notice, useLocale, useToast, VirtualList, type VirtualPaging } from "@k2b/ui/v2";
+import {
+  Button,
+  Empty,
+  Failed,
+  Icon,
+  Illustration,
+  Loading,
+  Notice,
+  useLocale,
+  useToast,
+  VirtualList,
+  type VirtualPaging,
+} from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { ErrorSchema, type PublicShare } from "../contracts";
 import { entryPictureKind } from "../entry-picture";
@@ -205,12 +217,16 @@ export default function PublicShareList(props: { token: string; share: PublicSha
                 notices={null}
                 failure={
                   <div class="fp-failed">
-                    <Failed text={failedMessage()} onRetry={() => setRevision((value) => value + 1)} />
+                    <Failed
+                      text={failedMessage()}
+                      illustration={<Illustration name="error" />}
+                      onRetry={() => setRevision((value) => value + 1)}
+                    />
                   </div>
                 }
                 filled={false}
                 rows={null}
-                empty=""
+                empty={null}
               />
             }
           >
@@ -290,7 +306,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
                   />
                 </Show>
               }
-              empty={p().empty}
+              empty={<Empty text={p().empty} illustration={<Illustration name="folder" />} />}
             />
           </Show>
         }

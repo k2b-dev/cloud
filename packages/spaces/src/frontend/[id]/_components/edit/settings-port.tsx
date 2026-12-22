@@ -1,3 +1,4 @@
+import { Link } from "@k2b/ssr/nav";
 import { For, type JSX, Show } from "solid-js";
 
 /*
@@ -26,19 +27,14 @@ export function PortHead(props: { title: string; color: string; icon: string; la
         <nav class="sp-tabs" aria-label={props.label}>
           <For each={props.tabs}>
             {(tab) => (
-              <a
+              <Link
                 href={tab.href}
                 aria-current={tab.current ? "page" : undefined}
-                classList={{ "sp-on": tab.current }}
-                onClick={(event) => {
-                  // a plain click opens the tab in place; a new tab or window keeps the browser's own way
-                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                  event.preventDefault();
-                  tab.onOpen();
-                }}
+                class={tab.current ? "sp-on" : undefined}
+                onNavigate={() => tab.onOpen()}
               >
                 {tab.label}
-              </a>
+              </Link>
             )}
           </For>
         </nav>

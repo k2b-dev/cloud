@@ -25,8 +25,8 @@ const button = (index) => {
   return element;
 };
 const mainContent = () => {
-  if (params.has("nested-shadow")) return [button(0), createComponent(AppWorkspace, {
-    resizable:false, class:"nested-shadow-workspace", get children() { return createComponent(AppWorkspace.Content, {
+  if (params.has("nested-detail")) return [button(0), createComponent(AppWorkspace, {
+    resizable:false, class:"nested-detail-workspace", get children() { return createComponent(AppWorkspace.Content, {
       get children() { return [createComponent(AppWorkspace.Main, {children:"Nested main"}), createComponent(AppWorkspace.Detail, {
         id:"nested-record", width:"sm", open:true, children:"Nested detail",
       })]; },
@@ -99,6 +99,7 @@ render(() => createComponent(PageTrailProvider, { trail:{title:"Devices",ancesto
     createComponent(AppWorkspace.Content, { get children() { return [
       createComponent(AppWorkspace.Main, { class:"fixture-main", minWidth:params.has("moved-hint") || params.has("request-control") ? 760 : undefined, scroll:!params.has("trail") && !params.has("table"), get children() { return mainContent(); } }),
       createComponent(AppWorkspace.Detail, {
+        minWidth: Number(params.get("detail-min")) || undefined,
         id:"record", onOpen:params.has("reopen") ? () => setOpen(true) : undefined, available:!params.has("unavailable"), openOnChoice:!params.has("request-control"), phone:params.has("phone-page") ? "page" : "sheet", width:params.get("width") || "md", get open() { return open(); }, onClose:params.has("fixed") ? undefined : close, onStep:direction => {
           document.body.dataset.steps = String(Number(document.body.dataset.steps || 0) + direction);
           const count = document.querySelectorAll('[id^="row-"]').length;
@@ -450,6 +451,27 @@ describe("floating workspace detail", () => {
     }
   });
 
+  test("crossing the phone breakpoint fits Detail after the sidebar takes its column", async () => {
+    const page = await load(1023, 900, "initial&width=xl", { hasTouch: true });
+    try {
+      await settled(page);
+      const panel = page.locator(".k2b-app-workspace__detail");
+      await panel.waitFor({ state: "visible" });
+      await page.setViewportSize({ width: 1024, height: 900 });
+      await settled(page);
+      expect((await geometry(page)).main.width).toBe(816);
+      await panel.waitFor({ state: "hidden" });
+      await page.locator("[data-app-workspace-detail-toggle]").waitFor({ state: "visible" });
+      await page.locator('[data-app-workspace-resize="detail"]').waitFor({ state: "hidden" });
+      await page.setViewportSize({ width: 1023, height: 900 });
+      await settled(page);
+      await panel.waitFor({ state: "visible" });
+      await page.locator(".k2b-app-workspace__detail-grabber").waitFor({ state: "visible" });
+    } finally {
+      await page.close();
+    }
+  });
+
   test("fits a preferred width while keeping Main at 320 px", async () => {
     const page = await load(1024, 900, "sidebar=208&persisted=640");
     try {
@@ -505,7 +527,7 @@ describe("floating workspace detail", () => {
     [1920, 1080, "table=1&card=1"],
     [2560, 1440, "table=1&card=1"],
   ] as const) {
-    test(`${width}×${height}: full-height detail, rounded table, unclipped shadow and stable columns`, async () => {
+    test(`${width}×${height}: full-height detail, rounded table, unclipped panel and stable columns`, async () => {
       const page = await load(width, height, params);
       try {
         const table = () =>
@@ -1387,52 +1409,63 @@ for (const theme of ["light", "dark"] as const)
       }
     });
 
-// A column's paint belongs to the workspace edge, not the inset scrollport.
+const detailHandle = (page: Page) => page.getByRole("separator", { name: "Resize detail panel" });
+
+// The line spans the workspace independently of the inset scrollport.
+const expectDetailLine = async (page: Page) => {
+  const { root, border, detail, main } = await geometry(page);
+  expect(detail.left).toBe(main.right);
+  const bounds = await detailHandle(page).boundingBox();
+  if (!bounds) throw new Error("Missing Detail handle");
+  expect(bounds.y).toBe(root.top + border);
+  expect(bounds.y + bounds.height).toBe(root.bottom - border);
+  expect(bounds.x + bounds.width / 2).toBe(detail.left);
+  // Compare the line with the neighbouring surface at the top, then check every pixel down to the bottom.
+  const png = await page.screenshot({
+    clip: { x: detail.left - 2, y: bounds.y, width: 2, height: bounds.height },
+  });
+  const continuous = await page.evaluate(
+    async (src) => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      const pixels = new Uint32Array(context.getImageData(0, 0, image.width, image.height).data.buffer);
+      const line = pixels[1];
+      return line !== pixels[0] && pixels.every((pixel, index) => index % 2 === 0 || pixel === line);
+    },
+    `data:image/png;base64,${png.toString("base64")}`,
+  );
+  expect(continuous).toBe(true);
+};
+
 for (const theme of ["light", "dark"] as const) {
-  test(`${theme}: detail column shadow spans the workspace and retains a soft bottom edge`, async () => {
+  test(`${theme}: docked Detail keeps one full-height line with short and scrolling content`, async () => {
     const page = await load(2560, 900, `initial=1&reopen&request-control&width=lg&card${theme === "dark" ? "&island" : ""}`);
     try {
       await page.evaluate((dark) => document.documentElement.classList.toggle("dark", dark), theme === "dark");
-      await page.addStyleTag({
-        content:
-          ".fixture-main{background:var(--k2b-surface)}.fixture-main>*{visibility:hidden}.k2b-app-workspace__head>*{visibility:hidden}",
-      });
       await settlePanel(page);
       await settled(page);
       const before = await geometry(page);
-      const workspace = await page.locator("[data-k2b-app-workspace]").boundingBox();
-      if (!workspace) throw new Error("Workspace geometry missing");
-      const png = await page.screenshot({
-        clip: { x: Math.floor(before.detail.left) - 40, y: workspace.y + 1, width: 40, height: workspace.height - 2 },
+      const handle = detailHandle(page);
+      expect(await handle.getAttribute("aria-orientation")).toBe("vertical");
+      expect(await handle.getAttribute("data-workspace-resize-shadow")).toBeNull();
+      const body = page.locator(".k2b-detail-panel__body");
+      expect(await body.evaluate((element) => element.scrollHeight <= element.clientHeight)).toBe(true);
+      await expectDetailLine(page);
+      await page.locator("#detail-text").evaluate((text) => {
+        text.textContent = text.textContent.repeat(200);
       });
-      const contrast = await page.evaluate(
-        async (src) => {
-          const image = new Image();
-          image.src = src;
-          await image.decode();
-          const canvas = document.createElement("canvas");
-          canvas.width = image.width;
-          canvas.height = image.height;
-          const context = canvas.getContext("2d")!;
-          context.drawImage(image, 0, 0);
-          const mean = (x: number, y: number) => {
-            const data = context.getImageData(x, y, 2, 4).data;
-            let sum = 0;
-            for (let i = 0; i < data.length; i += 4) sum += (data[i]! + data[i + 1]! + data[i + 2]!) / 3;
-            return sum / 8;
-          };
-          const edge = (y: number) => mean(2, y) - mean(38, y);
-          return { top: edge(0), middle: edge(100), bottom: edge(image.height - 4) };
-        },
-        `data:image/png;base64,${png.toString("base64")}`,
-      );
-      console.info(`column shadow ${theme}: ${JSON.stringify(contrast)}`);
-      // 55 % of the #1672 shadow, the one every column boundary uses.
-      expect(contrast.top).toBeGreaterThan(theme === "light" ? 2.5 : 0.5);
-      expect(contrast.top).toBeLessThan(theme === "light" ? 7.5 : 3);
-      expect(Math.abs(contrast.top - contrast.middle)).toBeLessThan(1);
-      expect(contrast.bottom).toBeGreaterThan(theme === "light" ? 1 : 0.2);
-      expect(contrast.bottom).toBeLessThan(contrast.middle);
+      await body.evaluate((element) => {
+        element.scrollTop = element.scrollHeight;
+      });
+      await settled(page);
+      expect(await body.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+      await expectDetailLine(page);
       // Removing paint alone must not change the panel or Main geometry.
       const suppress = await page.addStyleTag({ content: ".k2b-app-workspace__content::after{content:none!important}" });
       await settled(page);
@@ -1446,12 +1479,11 @@ for (const theme of ["light", "dark"] as const) {
           return { content: style.content, width: parseFloat(style.width), pointerEvents: style.pointerEvents };
         });
       expect((await paint()).pointerEvents).toBe("none");
-      const handle = page.locator('[data-app-workspace-resize="detail"]');
       await handle.focus();
       await page.keyboard.press("ArrowLeft");
       await settled(page);
       expect((await geometry(page)).detail.width).toBeGreaterThan(before.detail.width);
-      expect((await paint()).width).toBe(24);
+      expect((await paint()).width).toBe(1);
       await page.locator("#close").click();
       await settlePanel(page);
       await settled(page);
@@ -1459,31 +1491,96 @@ for (const theme of ["light", "dark"] as const) {
       await page.locator("[data-app-workspace-detail-toggle]").click();
       await settlePanel(page);
       await settled(page);
-      expect((await paint()).width).toBe(24);
-      await page.setViewportSize({ width: 834, height: 900 });
+      expect((await paint()).width).toBe(1);
+      await page.setViewportSize({ width: 1194, height: 900 });
       await settlePanel(page);
       await settled(page);
-      // Waiting tracks collapse before the drawer opens; no column paint leaks.
+      // Waiting tracks collapse before the drawer opens. The drawer and phone sheet keep their own shadows.
       expect((await paint()).width || 0).toBe(0);
+      await handle.waitFor({ state: "hidden" });
       await page.locator("[data-app-workspace-detail-toggle]").click();
       await settlePanel(page);
       await settled(page);
+      const panel = page.locator(".k2b-app-workspace__detail");
+      expect(await panel.getAttribute("data-workspace-detail-drawer")).toBe("open");
       expect((await paint()).content).toBe("none");
       await page.setViewportSize({ width: 390, height: 900 });
       await settlePanel(page);
       await settled(page);
       expect((await paint()).content).toBe("none");
+      await handle.waitFor({ state: "hidden" });
+      expect(await panel.evaluate((element) => getComputedStyle(element).boxShadow)).not.toBe("none");
+      await page.locator(".k2b-app-workspace__detail-grabber").waitFor({ state: "visible" });
     } finally {
       await page.close();
     }
   });
 }
 
-test("a nested fixed Detail owns only its own column shadow", async () => {
-  const page = await load(2560, 900, "nested-shadow&card");
+test("a Detail wider than its token waits until its minimum fits beside Main", async () => {
+  const page = await load(1024, 900, "initial&detail-min=520");
   try {
     await settled(page);
-    const inner = page.locator(".nested-shadow-workspace");
+    const toggle = page.locator("[data-app-workspace-detail-toggle]");
+    const panel = page.locator(".k2b-app-workspace__detail");
+    const waiting = (await geometry(page)).main;
+    expect(waiting.width).toBe(816);
+    await panel.waitFor({ state: "hidden" });
+    await detailHandle(page).waitFor({ state: "hidden" });
+    await toggle.click();
+    await settled(page);
+    expect(await panel.getAttribute("data-workspace-detail-drawer")).toBe("open");
+    expect((await geometry(page)).main).toEqual(waiting);
+    await page.keyboard.press("Escape");
+    // 208 sidebar + 320 Main + 520 Detail + 8 inset. The threshold is inclusive.
+    await page.setViewportSize({ width: 1055, height: 900 });
+    await settled(page);
+    await panel.waitFor({ state: "hidden" });
+    await page.setViewportSize({ width: 1056, height: 900 });
+    await settled(page);
+    const column = await geometry(page);
+    expect(column.main.width).toBe(320);
+    expect(column.detail.width).toBe(520);
+    await expectDetailLine(page);
+  } finally {
+    await page.close();
+  }
+});
+
+// Chromium exposes native touch drags through CDP.
+test.skipIf(browserName === "webkit")("the Detail line resizes by mouse at the top and by touch at the bottom", async () => {
+  const page = await load(1440, 900, "initial&card&drawer", { hasTouch: true });
+  try {
+    await settled(page);
+    const handle = detailHandle(page);
+    const { root, detail, border } = await geometry(page);
+    const top = root.top + border + 2;
+    await page.mouse.move(detail.left, top);
+    await page.mouse.down();
+    await page.mouse.move(detail.left - 32, top);
+    await page.mouse.up();
+    await settled(page);
+    const resized = (await geometry(page)).detail;
+    expect(resized.width).toBe(detail.width + 32);
+    const cdp = await page.context().newCDPSession(page);
+    const y = root.bottom - border - 2;
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: resized.left, y }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: resized.left + 48, y }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await settled(page);
+    expect((await geometry(page)).detail.width).toBe(resized.width - 48);
+    expect(await handle.getAttribute("aria-valuenow")).toBe(String(resized.width - 48));
+    expect(await handle.getAttribute("data-workspace-resize-active")).toBeNull();
+  } finally {
+    await page.close();
+  }
+});
+
+test("a nested fixed Detail owns only its own line", async () => {
+  const page = await load(2560, 900, "nested-detail&card");
+  try {
+    await settled(page);
+    const inner = page.locator(".nested-detail-workspace");
     const paints = () =>
       page.locator(".k2b-app-workspace__content").evaluateAll((elements) =>
         elements.map((element) => {
@@ -1492,7 +1589,7 @@ test("a nested fixed Detail owns only its own column shadow", async () => {
         }),
       );
     expect((await paints())[0]!.content).toBe("none");
-    expect((await paints())[1]!.width).toBe(24);
+    expect((await paints())[1]!.width).toBe(1);
     expect(await inner.locator('[data-app-workspace-resize="detail"]').count()).toBe(0);
     await inner.evaluate((element) => {
       element.style.width = "500px";

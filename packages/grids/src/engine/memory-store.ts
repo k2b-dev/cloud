@@ -2,12 +2,8 @@ import { Database } from "bun:sqlite";
 import { type BaseStore, gridsError, type Host, type Result, type Statement } from "./store";
 
 /** The same SQL as rsql, in process. Used by unit tests and by the import check. */
-class MemoryBase implements BaseStore {
-  constructor(
-    readonly name: string,
-    readonly db: Database,
-    private readonly host: MemoryHost,
-  ) {}
+export class SQLiteStatements {
+  constructor(readonly db: Database) {}
   async transaction(statements: Statement[]): Promise<Result[]> {
     let index = 0;
     try {
@@ -30,6 +26,16 @@ class MemoryBase implements BaseStore {
     } catch (e) {
       throw gridsError(String((e as Error).message));
     }
+  }
+}
+
+class MemoryBase extends SQLiteStatements implements BaseStore {
+  constructor(
+    readonly name: string,
+    db: Database,
+    private readonly host: MemoryHost,
+  ) {
+    super(db);
   }
   async exportFile() {
     return new Uint8Array(this.db.serialize());

@@ -1,3 +1,4 @@
+import type { LinkProps } from "@k2b/ssr/nav";
 import type { Action } from "@k2b/ui/v2";
 import { type Accessor, createMemo, For, type JSX } from "solid-js";
 
@@ -6,6 +7,7 @@ export type ChatHeadButton = Action & {
   /** Which deed it is, the same while its words and state change: the head keeps its element, and so its focus. */
   key?: string;
   pressed?: boolean;
+  beforeNavigate?: LinkProps["beforeNavigate"];
   busy?: boolean;
   words?: boolean;
   keep?: boolean;

@@ -50,7 +50,6 @@ import {
   SettingsCollection,
   SettingsField,
   SettingsGroup,
-  SettingsModal,
   SettingsPage,
   SettingsPanelFooter,
   SettingsSaveBar,
@@ -985,252 +984,106 @@ const DataPanelDemo = () => (
 );
 
 const SettingsDemo = () => {
-  const [active, setActive] = createSignal("preferences");
-  const [savedPreferences, setSavedPreferences] = createSignal({ readingFormat: "automatic", composeFormat: "rich", undoSend: "10" });
-  const [readingFormat, setReadingFormat] = createSignal(savedPreferences().readingFormat);
-  const [composeFormat, setComposeFormat] = createSignal(savedPreferences().composeFormat);
-  const [undoSend, setUndoSend] = createSignal(savedPreferences().undoSend);
-  const changeCount = () => {
-    const saved = savedPreferences();
-    return (
-      Number(readingFormat() !== saved.readingFormat) +
-      Number(composeFormat() !== saved.composeFormat) +
-      Number(undoSend() !== saved.undoSend)
-    );
+  const defaults = ["Open conversations", "Waiting for reply", "Archived"];
+  const [savedFormat, setSavedFormat] = createSignal("automatic");
+  const [format, setFormat] = createSignal(savedFormat());
+  const [savedViews, setSavedViews] = createSignal(defaults);
+  const [views, setViews] = createSignal(savedViews());
+  const move = (index: number, direction: -1 | 1) => {
+    const next = views().slice();
+    const [view] = next.splice(index, 1);
+    next.splice(index + direction, 0, view);
+    setViews(next);
   };
-  const loading = () => false;
+  const changed = () => format() !== savedFormat();
+  const sameOrder = (order: string[]) => views().every((view, index) => order[index] === view);
   const discard = () => {
-    const saved = savedPreferences();
-    setReadingFormat(saved.readingFormat);
-    setComposeFormat(saved.composeFormat);
-    setUndoSend(saved.undoSend);
+    setFormat(savedFormat());
+    setViews(savedViews());
   };
-  const save = () => setSavedPreferences({ readingFormat: readingFormat(), composeFormat: composeFormat(), undoSend: undoSend() });
+  const save = () => {
+    setSavedFormat(format());
+    setSavedViews(views());
+  };
   return (
     <DemoCard
-      id="settings-modal"
+      id="settings-groups"
       chip={[
-        { kind: "component", name: "SettingsModal", from: "@k2b/ui" },
         { kind: "component", name: "SettingsGroup", from: "@k2b/ui" },
         { kind: "component", name: "SettingsCollection", from: "@k2b/ui" },
         { kind: "component", name: "SettingsField", from: "@k2b/ui" },
         { kind: "component", name: "SettingsPanelFooter", from: "@k2b/ui" },
       ]}
-      description="Grouped category navigation, flat form groups, compact entity collections, boundary-aware reorder controls, and a panel-owned save footer."
-      code={`<SettingsModal title="Mailbox settings" activeTab={active()} onTabChange={setActive}>
-  <SettingsModal.Group title="Personal">
-    <SettingsModal.Tab id="preferences" title="Preferences" icon="ti ti-adjustments" description="Defaults for this browser.">
-      <SettingsGroup title="Reading" description="Choose how messages are displayed.">
-        <SettingsField label="Message format" description="Choose the preferred representation for incoming messages." error={() => readingFormat() ? undefined : "Choose a message format."} changed={() => readingFormat() !== savedPreferences().readingFormat}>
-          {(control) => <Select aria-label="Message format" aria-describedby={control.describedBy()} value={readingFormat()} onValueChange={(value) => setReadingFormat(value ?? "")} clearable options={[{ value: "automatic", label: "Automatic — Recommended" }, { value: "html", label: "HTML" }, { value: "plain", label: "Plain text" }]} />}
-        </SettingsField>
-      </SettingsGroup>
-      <SettingsGroup title="Writing" description="Defaults for new messages and replies.">
-        <SettingsField label="Compose format" description="Used when you open the composer." error={() => undefined} changed={() => composeFormat() !== savedPreferences().composeFormat}>
-          <Select aria-label="Compose format" value={composeFormat()} onValueChange={(value) => value && setComposeFormat(value)} options={[{ value: "rich", label: "Rich text" }, { value: "plain", label: "Plain text" }]} />
-        </SettingsField>
-        <SettingsField label="Undo send" description="Delay delivery so a message can still be recalled." error={() => undefined} changed={() => undoSend() !== savedPreferences().undoSend}>
-          <Select aria-label="Undo send" value={undoSend()} onValueChange={(value) => value && setUndoSend(value)} options={[{ value: "0", label: "Off" }, { value: "5", label: "5 seconds" }, { value: "10", label: "10 seconds" }, { value: "30", label: "30 seconds" }]} />
-        </SettingsField>
-      </SettingsGroup>
-      <SettingsModal.Footer>
-        <SettingsPanelFooter changeCount={changeCount} loading={loading} saveDisabled={() => !readingFormat()} onDiscard={discard} onSave={save} />
-      </SettingsModal.Footer>
-    </SettingsModal.Tab>
-  </SettingsModal.Group>
-  <SettingsModal.Group title="Mailbox">
-    <SettingsModal.Tab id="organization" title="Organization" icon="ti ti-tags" description="Reusable views and shared vocabulary.">
-      <SettingsCollection title="Saved views" description="Reusable filters shown in navigation." empty="No saved views yet.">
-        <SettingsCollection.Action><Button size="xs">New view</Button></SettingsCollection.Action>
-        <SettingsCollection.Item title="Open conversations" description="Private view · 3 filters" icon={<i class="ti ti-filter" />}>
-          <SettingsCollection.Item.Status><StatusBadge tone="neutral" label="Private" variant="text" /></SettingsCollection.Item.Status>
-          <SettingsCollection.Item.Actions>
-            <SettingsCollection.Item.Reorder label="Open conversations" index={0} count={2} onMove={() => {}} />
-            <IconButton size="xs" label="Edit Open conversations"><i class="ti ti-pencil" /></IconButton>
-          </SettingsCollection.Item.Actions>
-        </SettingsCollection.Item>
-        <SettingsCollection.Item title="Waiting on customer" description="Shared view · 2 filters" icon={<i class="ti ti-filter" />}>
-          <SettingsCollection.Item.Status><StatusBadge tone="neutral" label="Shared" variant="text" /></SettingsCollection.Item.Status>
-          <SettingsCollection.Item.Actions>
-            <SettingsCollection.Item.Reorder label="Waiting on customer" index={1} count={2} onMove={() => {}} />
-            <IconButton size="xs" label="Edit Waiting on customer"><i class="ti ti-pencil" /></IconButton>
-          </SettingsCollection.Item.Actions>
-        </SettingsCollection.Item>
-      </SettingsCollection>
-      <SettingsCollection title="Conversation tags" description="Shared across views and automations." empty="No tags yet.">
-        <SettingsCollection.Action><Button size="xs" variant="secondary">Add tag</Button></SettingsCollection.Action>
-      </SettingsCollection>
-    </SettingsModal.Tab>
-    <SettingsModal.Tab id="delivery" title="Delivery" icon="ti ti-send" description="Accounts and sender identities.">
-      <SettingsCollection title="Connected accounts" empty="No account connected.">
-        <SettingsCollection.Item title="support@example.test" description="IMAP and SMTP" icon={<i class="ti ti-mail" />}>
-          <SettingsCollection.Item.Status><StatusBadge tone="ok" label="Connected" /></SettingsCollection.Item.Status>
-          <SettingsCollection.Item.Actions><Button size="xs" variant="ghost">Manage</Button></SettingsCollection.Item.Actions>
-        </SettingsCollection.Item>
-      </SettingsCollection>
-    </SettingsModal.Tab>
-  </SettingsModal.Group>
-  <SettingsModal.Group title="Lifecycle">
-    <SettingsModal.Tab id="danger" title="Danger zone" icon="ti ti-alert-triangle" tone="danger">
-      <SettingsGroup title="Disable mailbox" description="Stop new mail without deleting retained messages.">
-        <SettingsGroup.Action><Button size="sm" variant="danger">Disable mailbox</Button></SettingsGroup.Action>
-      </SettingsGroup>
-    </SettingsModal.Tab>
-  </SettingsModal.Group>
-</SettingsModal>`}
+      description="Change the message format or move a saved view. Save keeps both settings for this demo. Discard restores the last saved values."
+      code={`<SettingsCollection title="Saved views">
+  <For each={views()}>
+    {(view, index) => (
+      <SettingsCollection.Item title={view}>
+        <SettingsCollection.Item.Actions>
+          <SettingsCollection.Item.Reorder
+            label={view}
+            index={index()}
+            count={views().length}
+            onMove={direction => move(index(), direction)}
+          />
+        </SettingsCollection.Item.Actions>
+      </SettingsCollection.Item>
+    )}
+  </For>
+</SettingsCollection>`}
     >
       <div class="ui-settings-demo">
-        <SettingsModal title="Mailbox settings" activeTab={active()} onTabChange={setActive}>
-          <SettingsModal.Group title="Personal">
-            <SettingsModal.Tab id="preferences" title="Preferences" icon="ti ti-adjustments" description="Defaults for this browser.">
-              <SettingsGroup title="Reading" description="Choose how messages are displayed.">
-                <SettingsField
-                  label="Message format"
-                  description="Choose the preferred representation for incoming messages."
-                  error={() => (readingFormat() ? undefined : "Choose a message format.")}
-                  changed={() => readingFormat() !== savedPreferences().readingFormat}
-                >
-                  {(control) => (
-                    <Select
-                      aria-label="Message format"
-                      aria-describedby={control.describedBy()}
-                      value={readingFormat()}
-                      onValueChange={(value) => setReadingFormat(value ?? "")}
-                      clearable
-                      options={[
-                        { value: "automatic", label: "Automatic — Recommended" },
-                        { value: "html", label: "HTML" },
-                        { value: "plain", label: "Plain text" },
-                      ]}
-                    />
-                  )}
-                </SettingsField>
-              </SettingsGroup>
-              <SettingsGroup title="Writing" description="Defaults for new messages and replies.">
-                <SettingsField
-                  label="Compose format"
-                  description="Used when you open the composer."
-                  error={() => undefined}
-                  changed={() => composeFormat() !== savedPreferences().composeFormat}
-                >
-                  {(control) => (
-                    <Select
-                      aria-label="Compose format"
-                      aria-describedby={control.describedBy()}
-                      value={composeFormat()}
-                      onValueChange={(value) => value && setComposeFormat(value)}
-                      options={[
-                        { value: "rich", label: "Rich text" },
-                        { value: "plain", label: "Plain text" },
-                      ]}
-                    />
-                  )}
-                </SettingsField>
-                <SettingsField
-                  label="Undo send"
-                  description="Delay delivery so a message can still be recalled."
-                  error={() => undefined}
-                  changed={() => undoSend() !== savedPreferences().undoSend}
-                >
-                  {(control) => (
-                    <Select
-                      aria-label="Undo send"
-                      aria-describedby={control.describedBy()}
-                      value={undoSend()}
-                      onValueChange={(value) => value && setUndoSend(value)}
-                      options={[
-                        { value: "0", label: "Off" },
-                        { value: "5", label: "5 seconds" },
-                        { value: "10", label: "10 seconds" },
-                        { value: "30", label: "30 seconds" },
-                      ]}
-                    />
-                  )}
-                </SettingsField>
-              </SettingsGroup>
-              <SettingsModal.Footer>
-                <SettingsPanelFooter
-                  changeCount={changeCount}
-                  loading={loading}
-                  saveDisabled={() => !readingFormat()}
-                  onDiscard={discard}
-                  onSave={save}
-                />
-              </SettingsModal.Footer>
-            </SettingsModal.Tab>
-          </SettingsModal.Group>
-          <SettingsModal.Group title="Mailbox">
-            <SettingsModal.Tab id="organization" title="Organization" icon="ti ti-tags" description="Reusable views and shared vocabulary.">
-              <SettingsCollection title="Saved views" description="Reusable filters shown in navigation." empty="No saved views yet.">
-                <SettingsCollection.Action>
-                  <Button size="xs">New view</Button>
-                </SettingsCollection.Action>
-                <SettingsCollection.Item
-                  title="Open conversations"
-                  description="Private view · 3 filters"
-                  icon={<i class="ti ti-filter" />}
-                >
-                  <SettingsCollection.Item.Status>
-                    <StatusBadge tone="neutral" label="Private" variant="text" />
-                  </SettingsCollection.Item.Status>
-                  <SettingsCollection.Item.Actions>
-                    <SettingsCollection.Item.Reorder label="Open conversations" index={0} count={2} onMove={() => undefined} />
-                    <IconButton size="xs" label="Edit Open conversations">
-                      <i class="ti ti-pencil" />
-                    </IconButton>
-                  </SettingsCollection.Item.Actions>
-                </SettingsCollection.Item>
-                <SettingsCollection.Item
-                  title="Waiting on customer"
-                  description="Shared view · 2 filters"
-                  icon={<i class="ti ti-filter" />}
-                >
-                  <SettingsCollection.Item.Status>
-                    <StatusBadge tone="neutral" label="Shared" variant="text" />
-                  </SettingsCollection.Item.Status>
-                  <SettingsCollection.Item.Actions>
-                    <SettingsCollection.Item.Reorder label="Waiting on customer" index={1} count={2} onMove={() => undefined} />
-                    <IconButton size="xs" label="Edit Waiting on customer">
-                      <i class="ti ti-pencil" />
-                    </IconButton>
-                  </SettingsCollection.Item.Actions>
-                </SettingsCollection.Item>
-              </SettingsCollection>
-              <SettingsCollection title="Conversation tags" description="Shared across views and automations." empty="No tags yet.">
-                <SettingsCollection.Action>
-                  <Button size="xs" variant="secondary">
-                    Add tag
-                  </Button>
-                </SettingsCollection.Action>
-              </SettingsCollection>
-            </SettingsModal.Tab>
-            <SettingsModal.Tab id="delivery" title="Delivery" icon="ti ti-send" description="Accounts and sender identities.">
-              <SettingsCollection title="Connected accounts" empty="No account connected.">
-                <SettingsCollection.Item title="support@example.test" description="IMAP and SMTP" icon={<i class="ti ti-mail" />}>
-                  <SettingsCollection.Item.Status>
-                    <StatusBadge tone="ok" label="Connected" />
-                  </SettingsCollection.Item.Status>
-                  <SettingsCollection.Item.Actions>
-                    <Button size="xs" variant="ghost">
-                      Manage
-                    </Button>
-                  </SettingsCollection.Item.Actions>
-                </SettingsCollection.Item>
-              </SettingsCollection>
-            </SettingsModal.Tab>
-          </SettingsModal.Group>
-          <SettingsModal.Group title="Lifecycle">
-            <SettingsModal.Tab id="danger" title="Danger zone" icon="ti ti-alert-triangle" tone="danger">
-              <SettingsGroup title="Disable mailbox" description="Stop new mail without deleting retained messages.">
-                <SettingsGroup.Action>
-                  <Button size="sm" variant="danger">
-                    Disable mailbox
-                  </Button>
-                </SettingsGroup.Action>
-              </SettingsGroup>
-            </SettingsModal.Tab>
-          </SettingsModal.Group>
-        </SettingsModal>
+        <SettingsGroup title="Reading">
+          <SettingsField
+            label="Message format"
+            description="Choose how to display incoming messages."
+            changed={changed}
+            error={() => (format() ? undefined : "Choose a message format.")}
+          >
+            {(control) => (
+              <Select
+                aria-label="Message format"
+                aria-describedby={control.describedBy()}
+                value={format()}
+                onValueChange={(value) => setFormat(value ?? "")}
+                clearable
+                options={[
+                  { value: "automatic", label: "Automatic" },
+                  { value: "html", label: "HTML" },
+                  { value: "plain", label: "Plain text" },
+                ]}
+              />
+            )}
+          </SettingsField>
+        </SettingsGroup>
+        <SettingsCollection title="Saved views" description="Choose the order in the sidebar.">
+          <SettingsCollection.Action>
+            <Button size="xs" disabled={sameOrder(defaults)} onClick={() => setViews(defaults)}>
+              Reset order
+            </Button>
+          </SettingsCollection.Action>
+          <For each={views()}>
+            {(view, index) => (
+              <SettingsCollection.Item title={view}>
+                <SettingsCollection.Item.Actions>
+                  <SettingsCollection.Item.Reorder
+                    label={view}
+                    index={index()}
+                    count={views().length}
+                    onMove={(direction) => move(index(), direction)}
+                  />
+                </SettingsCollection.Item.Actions>
+              </SettingsCollection.Item>
+            )}
+          </For>
+        </SettingsCollection>
+        <SettingsPanelFooter
+          changeCount={() => Number(changed()) + Number(!sameOrder(savedViews()))}
+          loading={() => false}
+          saveDisabled={() => !format()}
+          onDiscard={discard}
+          onSave={save}
+        />
       </div>
     </DemoCard>
   );
@@ -2705,7 +2558,7 @@ const items = [
       <DataPanelDemo />
     </DemoGrid>
   ),
-  "settings-modal": () => (
+  settings: () => (
     <DemoGrid columns="one">
       <SettingsPageDemo />
       <SettingsDemo />

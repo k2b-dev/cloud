@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { datevXmlExample, samplePdf } from "../examples/datev-xml";
 import { invoice } from "../examples/einvoice";
 import { marginInvoice } from "../examples/einvoice-margin";
-import { additionalInvoice, additionalSelfBilling, creditNote, selfBillingCreditNote } from "../examples/einvoice-options";
+import { additionalInvoice, additionalSelfBilling, creditNote, salesByDay, selfBillingCreditNote } from "../examples/einvoice-options";
 import { datevExample, sepaExample } from "../examples/finance";
 import { loadDatevXmlSchemas } from "../src/bun";
 import { datev, einvoice, type Invoice, sepa } from "../src/finance";
@@ -92,6 +92,18 @@ try {
   cases["period-end"] = { ...invoice, serviceDate: undefined, period: { endDate: "2026-08-15" } };
   cases["period-both"] = { ...invoice, period: { startDate: "2026-08-01", endDate: "2026-08-15" } };
   const line = invoice.lines[0]!;
+  cases["line-sales"] = salesByDay;
+  for (const kind of ["invoice", "creditNote", "selfBilling", "selfBillingCreditNote"] as const) {
+    cases[`line-periods-${kind}`] = {
+      ...cases[kind]!,
+      serviceDate: undefined,
+      lines: [
+        { ...line, period: { startDate: "2026-08-01" } },
+        { ...invoice.lines[1]!, period: { endDate: "2026-08-15" } },
+        { ...line, id: "3", period: { startDate: "2026-08-03", endDate: "2026-08-10" } },
+      ],
+    };
+  }
   cases.rounding = {
     ...invoice,
     lines: Array.from({ length: 3 }, (_, i) => ({ ...line, id: String(i), quantity: "1.0000", unitPrice: "1.0050" })),
@@ -204,6 +216,7 @@ try {
     await Bun.write(join(work, "invoices", `${name}.xml`), file.xml);
   }
   const xml = unwrap(einvoice.serialize(invoice, { format: "zugferd-2.5-en16931" })).xml;
+  const sales = unwrap(einvoice.serialize(salesByDay, { format: "zugferd-2.5-en16931" })).xml;
   // Schematron must reject each business-rule violation. Missing payment TypeCode
   // is also rejected by XSD; the remaining mutations must stay XSD-valid.
   const invalid: Record<string, string> = {
@@ -215,6 +228,11 @@ try {
       "20260801",
       "20260816",
     ),
+    "bad-line-period-empty": sales.replace(
+      /<ram:BillingSpecifiedPeriod>.*?<\/ram:BillingSpecifiedPeriod>/,
+      "<ram:BillingSpecifiedPeriod/>",
+    ),
+    "bad-line-period-order": sales.replace("20260803", "20260804"),
     "bad-reference-id": unwrap(einvoice.serialize(additionalInvoice, { format: "zugferd-2.5-en16931" })).xml.replace(
       /<ram:IssuerAssignedID>.*?<\/ram:IssuerAssignedID>/,
       "<ram:IssuerAssignedID/>",

@@ -1,4 +1,5 @@
 import { afterEach, expect, mock, test } from "bun:test";
+import { createRoot, createSignal } from "solid-js";
 import { createDomTestHarness } from "../../../ui/test/dom";
 import { getContext, onContextChange, publishPageContext } from "./panel";
 import { PAGE_CONTEXT_COLLECT, type PageContextCollection } from "./panel-context-bridge";
@@ -100,4 +101,29 @@ test("publishers are independently collectible before the controller and dispose
   expect(collect()).toEqual([{}]);
   metadata();
   expect(collect()).toEqual([]);
+});
+
+test("an island switches details in one publication and disposes with its owner", async () => {
+  mount();
+  const snapshots: string[][] = [];
+  const changed = () => {
+    const detail: PageContextCollection = { sources: [] };
+    window.dispatchEvent(new CustomEvent(PAGE_CONTEXT_COLLECT, { detail }));
+    snapshots.push(detail.sources.flatMap((source) => (source.open ?? []).map((ref) => ref.id)));
+  };
+  window.addEventListener("cloud.page-context.changed", changed);
+  try {
+    const [id, setId] = createSignal("one");
+    const dispose = createRoot((dispose) => {
+      publishPageContext(() => ({ open: [{ type: "mail.message", id: id() }] }));
+      return dispose;
+    });
+    setId("two");
+    setId("three");
+    dispose();
+    setId("four");
+    expect(snapshots).toEqual([["one"], ["two"], ["three"], []]);
+  } finally {
+    window.removeEventListener("cloud.page-context.changed", changed);
+  }
 });

@@ -171,6 +171,12 @@ export const reduceProjection = (state: AiChatProjection, event: AiStreamEvent):
     };
   }
 
+  if (event.type === "next_message") {
+    const last = state.messages.at(-1);
+    if (state.activeTurn || last?.shortId !== event.messageId || last.message.role !== "assistant" || last.suggestedNextMessage)
+      return state;
+    return { ...state, messages: [...state.messages.slice(0, -1), { ...last, suggestedNextMessage: event.suggestion }] };
+  }
   return reduceWireEvent(state, event);
 };
 

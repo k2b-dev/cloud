@@ -1,6 +1,7 @@
 // biome-ignore assist/source/organizeImports: Resolve test targets before runtime imports.
 import { requireDatabaseUrl, requireInfraUrl, suiteFor, testSyncNamespace } from "../../../../scripts/fixtures/test-infra";
 import { expect, spyOn, test } from "bun:test";
+import { mkdtempDisposableSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import * as objectStoreConfig from "../_internal/object-store-config";
@@ -38,7 +39,10 @@ suiteFor(
   });
 
   test("app.start bounds API, CLI-through-API and SSR overload before application error handling", async () => {
+    // app.start writes a development island build under cwd. Keep it private to the child.
+    using fixture = mkdtempDisposableSync(new URL("../../node_modules/.pool-admission-", import.meta.url).pathname);
     const child = Bun.spawn({
+      cwd: fixture.path,
       cmd: [process.execPath, "--no-env-file", new URL("./request-sql-app.test-fixture.ts", import.meta.url).pathname],
       env: {
         ...process.env,

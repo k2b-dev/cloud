@@ -32,6 +32,8 @@ export const VIEW_PAGE_PARAMS = ["art", "woche", "nach", "stand"] as const;
 /** Names the list query keeps for itself and the page's own: a field of one of these names sorts and groups, but filters not. */
 const TAKEN = new Set<string>(["view", "q", "sort", "group", STATE, ...VIEW_PAGE_PARAMS]);
 
+export const filterableCode = (code: string) => !TAKEN.has(code);
+
 /** A table has no order of its own: without a chosen one, its newest records come first by id. */
 const ID = "id";
 /** When a record was made: an order a person picks, kept so the addresses that name it keep their meaning. */
@@ -89,7 +91,7 @@ export const tableQuery = (
       ],
     });
   for (const field of table.fields) {
-    if (TAKEN.has(codeOf(field.name))) continue;
+    if (!filterableCode(codeOf(field.name))) continue;
     const label = labelOf(field);
     switch (field.type) {
       case "select":

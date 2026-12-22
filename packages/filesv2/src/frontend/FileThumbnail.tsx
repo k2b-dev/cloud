@@ -1,6 +1,7 @@
 import { createDelayedLoading, FileTypeIcon } from "@k2b/ui";
 import { createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { FileEntry } from "../contracts";
+import { isMarkdown } from "../document-assets";
 import { loadPreview, previewRevision, previewSource, previewUrl } from "./preview-client";
 
 type ThumbnailProps = { baseId: string; locationKey?: string; entry: FileEntry; large?: boolean; hero?: boolean };
@@ -12,14 +13,20 @@ type ThumbnailProps = { baseId: string; locationKey?: string; entry: FileEntry; 
  */
 export default function FileThumbnail(props: ThumbnailProps) {
   return (
-    <Show keyed when={JSON.stringify([props.baseId, props.locationKey, props.entry.path, previewRevision(props.entry), props.hero])}>
+    <Show
+      keyed
+      when={JSON.stringify([props.baseId, props.locationKey, props.entry.path, previewRevision(props.entry), props.large, props.hero])}
+    >
       {(_key) => <Thumbnail {...props} />}
     </Show>
   );
 }
 
 function Thumbnail(props: ThumbnailProps) {
-  const kind = previewSource(props.entry);
+  // Markdown source has no useful miniature. Keep the document steady and avoid fetching its text in the grid.
+  const tile = props.large && !props.hero;
+  const markdown = tile && !props.entry.directory && isMarkdown(props.entry.name);
+  const kind = markdown ? null : previewSource(props.entry);
   const variant = kind === "text" ? "text" : props.hero ? "large" : "small";
   const url = kind ? previewUrl(props.baseId, props.entry, variant) : null;
   // The versioned address goes straight into the first HTML, so a cached preview stands in the first frame.
@@ -75,6 +82,14 @@ function Thumbnail(props: ThumbnailProps) {
       aria-hidden="true"
     >
       <Switch>
+        <Match when={tile && props.entry.directory}>
+          <i class="ti ti-folder" />
+        </Match>
+        <Match when={markdown}>
+          <span class="filesv2-thumbnail__page">
+            <i class="ti ti-markdown" />
+          </span>
+        </Match>
         <Match when={state() === "icon"}>
           <FileTypeIcon name={props.entry.name} folder={props.entry.directory} size={props.large || props.hero ? "lg" : "md"} />
         </Match>

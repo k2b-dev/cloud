@@ -110,7 +110,6 @@ export function sectionFolding(labels: Labels) {
         color: "inherit",
         cursor: "pointer",
         opacity: "0.55",
-        borderRadius: "5px",
       },
       ".note-section-arrow::before": {
         content: "''",
@@ -118,13 +117,14 @@ export function sectionFolding(labels: Labels) {
         height: "6px",
         borderInlineEnd: "1.5px solid",
         borderBottom: "1.5px solid",
-        transform: "rotate(45deg)",
+        transform: "translateY(-1px) rotate(45deg)",
       },
       ".note-section-arrow[aria-expanded=false]::before": { transform: "rotate(-45deg)" },
-      ".note-section-arrow:hover, .note-section-arrow:focus-visible": {
-        opacity: "1",
-        background: "color-mix(in srgb, currentColor 9%, transparent)",
+      "@media (hover: hover) and (pointer: fine)": {
+        ".note-section-heading .note-section-arrow": { opacity: "0" },
+        ".note-section-heading:hover .note-section-arrow": { opacity: "0.55" },
       },
+      ".note-section-heading .note-section-arrow:hover, .note-section-heading .note-section-arrow:focus-visible": { opacity: "1" },
     }),
   ];
 }

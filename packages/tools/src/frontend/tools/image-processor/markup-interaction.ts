@@ -62,14 +62,18 @@ export const markupElementsEqual = (left: MarkupElement, right: MarkupElement): 
     );
   }
   if (left.kind === "text" && right.kind === "text") {
-    return left.text === right.text && left.size === right.size && pointsEqual(left.position, right.position);
+    return left.text === right.text && left.font === right.font && left.size === right.size && pointsEqual(left.position, right.position);
   }
   if (left.kind === "redaction" && right.kind === "redaction") {
     return pointsEqual(left.start, right.start) && pointsEqual(left.end, right.end);
   }
   if (left.kind === "shape" && right.kind === "shape") {
     return (
-      left.shape === right.shape && left.size === right.size && pointsEqual(left.start, right.start) && pointsEqual(left.end, right.end)
+      left.shape === right.shape &&
+      left.fill === right.fill &&
+      left.size === right.size &&
+      pointsEqual(left.start, right.start) &&
+      pointsEqual(left.end, right.end)
     );
   }
   return false;
@@ -99,7 +103,7 @@ export const markupBounds = (element: MarkupElement, width: number, height: numb
 
   if (element.kind === "text") {
     const fontSize = Math.max(1, element.size * minDimension);
-    const textWidth = Math.max(fontSize * 0.6, element.text.length * fontSize * 0.62);
+    const textWidth = element.widthEm * fontSize;
     return { x: element.position.x, y: element.position.y, w: textWidth / safeWidth, h: (fontSize * 1.2) / safeHeight };
   }
 
@@ -122,7 +126,14 @@ export const markupBounds = (element: MarkupElement, width: number, height: numb
   return expandBounds(bounds, pad / safeWidth, pad / safeHeight);
 };
 
-const elementContainsPoint = (element: MarkupElement, point: MarkupPoint, width: number, height: number, tolerancePx: number) => {
+const elementContainsPoint = (
+  element: MarkupElement,
+  point: MarkupPoint,
+  width: number,
+  height: number,
+  tolerancePx: number,
+  erasing = false,
+) => {
   const safeWidth = Math.max(1, width);
   const safeHeight = Math.max(1, height);
   const minDimension = Math.min(safeWidth, safeHeight);
@@ -149,13 +160,21 @@ const elementContainsPoint = (element: MarkupElement, point: MarkupPoint, width:
     const edge = toPixels(element.end, safeWidth, safeHeight);
     const current = toPixels(point, safeWidth, safeHeight);
     const radius = Math.hypot(edge.x - center.x, edge.y - center.y);
-    return Math.hypot(current.x - center.x, current.y - center.y) <= radius + tolerancePx + (element.size * minDimension) / 2;
+    const distance = Math.hypot(current.x - center.x, current.y - center.y) - radius;
+    const edgeDistance = erasing && !element.fill ? Math.abs(distance) : distance;
+    return edgeDistance <= tolerancePx + (element.size * minDimension) / 2;
   }
 
   if (element.shape === "arrow") {
     return pointSegmentDistance(point, element.start, element.end, safeWidth, safeHeight) <= tolerancePx + element.size * minDimension * 2;
   }
 
+  if (erasing && !element.fill) {
+    const bounds = rectFromPoints(element.start, element.end);
+    const line = tolerancePx + (element.size * minDimension) / 2;
+    const inset = expandBounds(bounds, -line / safeWidth, -line / safeHeight);
+    if (pointInBounds(point, inset)) return false;
+  }
   return pointInBounds(point, markupBounds(element, safeWidth, safeHeight), toleranceX, toleranceY);
 };
 
@@ -174,10 +193,8 @@ export const findMarkupAtPoint = (
   return null;
 };
 
-export const strokeIdsAtPoint = (elements: MarkupElement[], point: MarkupPoint, width: number, height: number, tolerancePx = 10) =>
-  elements
-    .filter((element) => element.kind === "stroke" && elementContainsPoint(element, point, width, height, tolerancePx))
-    .map((element) => element.id);
+export const erasedMarkupIds = (elements: MarkupElement[], point: MarkupPoint, width: number, height: number, tolerancePx = 10) =>
+  elements.filter((element) => elementContainsPoint(element, point, width, height, tolerancePx, true)).map((element) => element.id);
 
 export const translateMarkupElement = (element: MarkupElement, delta: MarkupPoint): MarkupElement => {
   const translate = (point: MarkupPoint) => ({ x: point.x + delta.x, y: point.y + delta.y });
@@ -252,7 +269,7 @@ export const resizeMarkupElement = (
     const minDimension = Math.min(Math.max(1, width), Math.max(1, height));
     const widthPx = Math.max(1, (point.x - element.position.x) * width);
     const heightPx = Math.max(1, (point.y - element.position.y) * height);
-    const byWidth = widthPx / Math.max(0.62, element.text.length * 0.62);
+    const byWidth = widthPx / element.widthEm;
     const byHeight = heightPx / 1.2;
     return { ...element, size: clamp(Math.max(byWidth, byHeight) / minDimension, 0.008, 0.25) };
   }

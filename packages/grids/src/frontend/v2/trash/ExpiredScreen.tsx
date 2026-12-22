@@ -7,6 +7,7 @@ import {
   Dialog,
   Empty,
   Failed,
+  Illustration,
   List,
   Loading,
   Notice,
@@ -249,6 +250,7 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
                 <Loading rows={3} lines={2} lead="mark" />
               ) : (
                 <Failed
+                  illustration={<Illustration name="error" />}
                   text={t().expiredFailed}
                   onRetry={() => {
                     setEnabled(true);
@@ -263,11 +265,10 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
                 when={page().entries.length}
                 fallback={
                   <Empty
-                    icon="hourglass-empty"
-                    tone="app"
+                    illustration={<Illustration name="done" />}
                     title={t().expiredEmptyTitle}
                     text={t().expiredEmpty}
-                    action={{ label: t().toRetention, href: v2Paths.settings(props.base.id) }}
+                    inlineAction={{ label: t().toRetention, href: v2Paths.settings(props.base.id) }}
                   />
                 }
               >

@@ -149,7 +149,7 @@ the proposed version in your browser.
 
 | Operation | Example |
 | --- | --- |
-| `core.ai.decide` | [Classify a message](/en/code/shared-inbox#see-it) and tag it when it meets a confidence threshold. |
+| `core.ai.decide` | [Classify a message](/en/code/shared-inbox#write-the-rule-in-typescript) and tag it when it meets a confidence threshold. |
 | `core.ai.generate` | [Summarize overdue tasks](/en/code/use-cases#get-a-monday-report-in-your-gustav-chat) or [extract fields from a file](/en/code/use-cases#let-ai-read-invoice-attachments). |
 
 The default policy requires administrator approval for AI. Actions that

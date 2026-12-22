@@ -194,28 +194,46 @@ for (const { name, column, label, sort, search } of tables) {
   }, 30_000);
 }
 
-test("the embedded order headers stay pinned and a standalone article sort keeps its focused heading", async () => {
+test("the order headers stay pinned in the inline and tablet previews", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
   const errors = pageErrors(page);
   const origin = `http://127.0.0.1:${server.port}`;
-  page.setDefaultTimeout(7500);
   try {
     await page.goto(`${origin}/en/ui/v2/lists-and-tables?display=list&sort=person.desc`, { waitUntil: "domcontentloaded" });
-    const example = page.locator("figure#editable-table[data-measured] iframe");
-    await example.scrollIntoViewIfNeeded();
-    const frame = example.contentFrame();
-    await frame.locator('[data-recipe="ready"]').waitFor();
-    const orders = frame.getByRole("table", { name: "Aufträge" });
-    await orders.evaluate((table) => table.closest(".k2-scroll")!.scrollTo(0, 220));
+    const example = page.locator("figure#editable-table[data-measured]");
+    await example.evaluate((node) => node.scrollIntoView({ block: "center", behavior: "instant" }));
     await settled(page);
-    const position = await orders.evaluate((table) => {
-      const pane = table.closest(".k2-scroll")!;
-      return [pane.scrollTop, table.querySelector("thead")!.getBoundingClientRect().top - pane.getBoundingClientRect().top];
-    });
-    expect(position).toEqual([220, 0]);
-    await orders.getByRole("button", { name: "Brutto", exact: true }).press("Enter");
-    expect(await orders.locator("th[aria-sort]").textContent()).toBe("Brutto");
+    for (const device of ["Browser", "Tablet"]) {
+      if (device === "Tablet") {
+        await example.getByRole("radio", { name: device }).click();
+        await example.frameLocator("iframe").locator('[data-recipe="ready"]').waitFor();
+      }
+      const root = device === "Browser" ? example : example.frameLocator("iframe");
+      const orders = root.getByRole("table", { name: "Aufträge" });
+      await orders.evaluate((table) => table.closest(".k2-scroll")!.scrollTo(0, 220));
+      await settled(page);
+      const position = () =>
+        orders.evaluate((table) => {
+          const pane = table.closest(".k2-scroll")!;
+          return [pane.scrollTop, table.querySelector("thead")!.getBoundingClientRect().top - pane.getBoundingClientRect().top];
+        });
+      expect(await position()).toEqual([220, 0]);
+      await orders.getByRole("button", { name: "Brutto", exact: true }).press("Enter");
+      await settled(page);
+      expect(await orders.locator("th[aria-sort]").textContent()).toBe("Brutto");
+      expect(await position()).toEqual([220, 0]);
+    }
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
 
+test("a standalone article sort keeps its focused heading", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+  const errors = pageErrors(page);
+  const origin = `http://127.0.0.1:${server.port}`;
+  try {
     await page.goto(`${origin}${base}article-table?display=list&sort=consignment.desc`, { waitUntil: "domcontentloaded" });
     await ready(page);
     const sort = button(page, "Einlieferung");

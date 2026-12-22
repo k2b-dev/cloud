@@ -1,4 +1,4 @@
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { prompts, toast, useLocale } from "@k2b/ui";
 import { createSignal, onCleanup } from "solid-js";
@@ -24,7 +24,7 @@ export function createBookController() {
     },
     onSuccess: (book) => {
       toast.success(t().bookCreated);
-      navigateTo(`/app/contacts/${book.id}`);
+      void swapPage(`/app/contacts/${book.id}`);
     },
     onError: (error) => {
       prompts.error(error.message);

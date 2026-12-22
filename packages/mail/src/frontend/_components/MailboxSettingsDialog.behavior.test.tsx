@@ -25,6 +25,7 @@ type DialogProps = {
 let editor: DialogProps | undefined;
 if (!isServer)
   mock.module("@k2b/cloud/access/v2", () => ({
+    PermissionEditor: () => null,
     AccessEditor: (props: DialogProps) => {
       editor = props;
       return null;
@@ -136,7 +137,16 @@ describe("Mailbox settings dialog query lifecycle", () => {
     try {
       await settle();
       const tabs = Array.from(dom.document.querySelectorAll('[role="tab"]'), (tab) => tab.textContent);
-      expect(tabs.slice(0, 2)).toEqual(["Reading", "General"]);
+      expect(tabs.slice(0, 8)).toEqual([
+        "Mailbox",
+        "Status",
+        "Mailing lists",
+        "External images",
+        "Shared attachments",
+        "Email links",
+        "Reading",
+        "General",
+      ]);
       expect(dom.document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe("General");
       const input = dom.document.querySelector<HTMLInputElement>('input[name="mailbox-name"]')!;
       expect(input.value).toBe("Support");
@@ -171,7 +181,7 @@ describe("Mailbox settings dialog query lifecycle", () => {
       expect(input.value).toBe("Sales North");
       expect(save()).toBeUndefined();
       close();
-      expect(await result).toEqual({ deleted: false, workspaceChanged: true });
+      expect(await result).toEqual({ deleted: false, workspaceChanged: "settings" });
     } finally {
       close();
       await result;

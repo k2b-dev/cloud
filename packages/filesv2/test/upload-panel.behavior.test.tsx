@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, jest, test } from "bun:test";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { UploadOutcome, UploadQueue } from "../src/frontend/upload-queue";
@@ -96,6 +96,10 @@ describe("upload panel", () => {
   }
   afterEach(async () => {
     cleanup();
+    if (jest.isFakeTimers()) {
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
     transfers.length = 0;
     const { toast } = await import("@k2b/ui");
     toast.dismissAll();
@@ -312,6 +316,10 @@ describe("upload panel", () => {
     // The slot's round close button appears once nothing runs and takes the focus.
     expect(ui.dom.document.activeElement?.getAttribute("aria-label")).toBe("Close: Upload");
     cleanup();
+    if (jest.isFakeTimers()) {
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    }
     transfers.length = 0;
 
     const done = await mount();
@@ -383,19 +391,27 @@ describe("upload panel", () => {
   test("a finished upload leaves after eight seconds, like a toast with an action", async () => {
     const ui = await mount();
     await ui.add(file("a.pdf", 1));
-    await ui.finish();
-    await wait(8300);
-    expect(ui.panel()).toBeNull();
+    jest.useFakeTimers();
+    ui.current().resolve({ status: "uploaded", path: "a.pdf" });
+    await ui.until(() => ui.queue().batch.phase === "done");
+    jest.advanceTimersByTime(7999);
+    expect(ui.panel()?.isConnected).toBeTrue();
+    jest.advanceTimersByTime(1);
     expect(ui.queue().batch.rows).toHaveLength(0);
+    // The toast can finish its exit transition after the queue closes.
+    jest.runOnlyPendingTimers();
+    expect(!!ui.panel()).toBeFalse();
   }, 15_000);
 
   test("a finished upload stays while the pointer rests on it", async () => {
     const ui = await mount();
     await ui.add(file("a.pdf", 1));
-    await ui.finish();
+    jest.useFakeTimers();
+    ui.current().resolve({ status: "uploaded", path: "a.pdf" });
+    await ui.until(() => ui.queue().batch.phase === "done");
     const panel = ui.panel()!;
     panel.dispatchEvent(new ui.dom.window.Event("pointerenter") as unknown as Event);
-    await wait(8300);
+    jest.advanceTimersByTime(8300);
     expect(panel.isConnected).toBeTrue();
   }, 15_000);
 });

@@ -799,3 +799,40 @@ test.if(browserName === "webkit")(
     }
   },
 );
+
+test(`${browserName}: a swap connects static content only once and skips the disposable server copy of a ready island`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.addInitScript(() => {
+      customElements.define(
+        "connection-probe",
+        class extends HTMLElement {
+          connectedCallback() {
+            document.documentElement.dataset.connected = (document.documentElement.dataset.connected ?? "") + this.id;
+          }
+        },
+      );
+    });
+    for (const label of ["old", "B"]) {
+      await page.route(`${origin}/app/${label}`, (route) =>
+        route.fulfill({
+          contentType: "text/html",
+          body: html(label, { extra: '<connection-probe id="static"></connection-probe>' }).replace(
+            `server ${label}`,
+            '<connection-probe id="server"></connection-probe>',
+          ),
+        }),
+      );
+    }
+    await open(page);
+    expect(await page.locator("html").getAttribute("data-connected")).toBe("serverstatic");
+    const documents = trackDocuments(page);
+    await page.click("#B");
+    await page.waitForFunction(() => document.querySelector("main [data-mounted]")?.textContent === "B");
+    expect(await page.locator("html").getAttribute("data-connected")).toBe("serverstaticstatic");
+    expect(documents).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});

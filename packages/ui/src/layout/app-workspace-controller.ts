@@ -1,4 +1,4 @@
-import { isComposingKey } from "@k2b/stdlib/browser";
+import { onResizeEscape, resizeKey } from "../internal/resize-key";
 import { suppressTextSelection } from "../internal/text-selection";
 import { prefersReducedMotion } from "../motion";
 import {
@@ -49,6 +49,8 @@ type ActiveResize = {
   hiding: boolean;
   direction: 1 | -1;
   releaseTextSelection: () => void;
+  stopEscape: () => void;
+  restore: () => void;
 };
 
 const HANDLE_SELECTOR = "[data-app-workspace-resize]";
@@ -100,6 +102,8 @@ const FOCUSABLE_SELECTOR = [
   "[tabindex]:not([tabindex='-1'])",
 ].join(",");
 /** Text entry, menus, dialogs, and open popups keep their own keys. */
+// An embedded preview stays open in the page. Only its maximised dialog owns keys outside the preview.
+const OVERLAY_SELECTOR = "dialog[open]:not([data-inline]), [aria-modal='true']";
 const KEY_OWNER_SELECTOR =
   "input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox'], [role='combobox'], [role='searchbox'], [role='spinbutton'], [role='menu'], [role='listbox'], [role='dialog'], dialog, [aria-haspopup]:not([aria-haspopup='false'])[aria-expanded='true']";
 const ITEM_SELECTOR = ".k2b-app-workspace__sidebar-item";
@@ -649,7 +653,7 @@ export const installAppWorkspaceController = (options: AppWorkspaceControllerOpt
       // Focus outside an open phone page, on the body after a load or on chrome the page covers, enters the page.
       // Dialogs and popovers keep their own Tab order.
       const page = phone?.matches ? allRoots().flatMap(openDetails).find(phonePage) : undefined;
-      if (!page || ownerDocument.querySelector("dialog[open], [aria-modal='true']") || target.closest("[popover]")) return;
+      if (!page || ownerDocument.querySelector(OVERLAY_SELECTOR) || target.closest("[popover]")) return;
       if (target !== ownerDocument.body) {
         const rect = target.getBoundingClientRect();
         const hit = ownerDocument.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
@@ -1376,7 +1380,7 @@ export const installAppWorkspaceController = (options: AppWorkspaceControllerOpt
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     const target = eventElement(event);
     if (!target || target.closest(KEY_OWNER_SELECTOR)) return;
-    if (ownerDocument.querySelector("dialog[open], [aria-modal='true']")) return;
+    if (ownerDocument.querySelector(OVERLAY_SELECTOR)) return;
     try {
       // Passive hints and tooltips do not own J/K or F6. Keep Escape with an undismissed tooltip.
       if (event.key === "Escape" && ownerDocument.querySelector("[role='tooltip']:popover-open")) return;
@@ -1834,14 +1838,19 @@ export const installAppWorkspaceController = (options: AppWorkspaceControllerOpt
     if (resizeFrame !== null) return;
     resizeFrame = requestAnimationFrame(flushPointerMove);
   };
-  const stopResize = (event?: Event) => {
+  const stopResize = (event?: Event, canceled = false) => {
     if (!active || (event instanceof PointerEvent && event.pointerId !== active.pointerId)) return;
+    if (canceled) pendingClient = null;
     flushPointerMove();
     const finished = active;
     active = null;
+    finished.stopEscape();
     delete finished.root.dataset.workspaceResizeActive;
     delete finished.handle.dataset.workspaceResizeActive;
-    if (finished.hiding) {
+    if (canceled) {
+      if (finished.hiding) previewSidebarHidden(finished.root, false);
+      if (finished.moved) finished.restore();
+    } else if (finished.hiding) {
       // The request comes first, while the layout is still the one on screen,
       // so the host sees the sidebar disappear in a single change. The width
       // before the drag then stays the remembered width for the next time it
@@ -1871,12 +1880,30 @@ export const installAppWorkspaceController = (options: AppWorkspaceControllerOpt
     const handle = resizeHandle(event);
     const kind = handle ? resizeKind(handle) : null;
     const root = handle ? workspaceRoot(handle) : null;
-    if (!handle || !kind || !root || !workspaceResizable(root) || !controlsResizableRegion(root, handle, kind) || event.button !== 0)
+    if (
+      !handle ||
+      !kind ||
+      !root ||
+      !workspaceResizable(root) ||
+      !controlsResizableRegion(root, handle, kind) ||
+      event.button !== 0 ||
+      active
+    )
       return;
     event.preventDefault();
-    stopResize();
     pendingClient = null;
     const startSize = currentSize(root, handle, kind);
+    // A fitted column and its neighbours can be narrower than their remembered widths.
+    // Keep the actual preferences and inline declarations, including absent defaults, for Escape.
+    const before = layoutState;
+    const collapsed = root.dataset.sidebarCollapsed;
+    const previous = new Map<string, string>();
+    for (const other of rootElements(root, HANDLE_SELECTOR)) {
+      const otherKind = resizeKind(other);
+      if (!otherKind || (handle !== other && otherKind !== "pane")) continue;
+      const variable = resizeVariable(other, otherKind);
+      previous.set(variable, root.style.getPropertyValue(variable));
+    }
     active = {
       handle,
       root,
@@ -1889,6 +1916,17 @@ export const installAppWorkspaceController = (options: AppWorkspaceControllerOpt
       hiding: false,
       direction: resizeDirection(handle, kind),
       releaseTextSelection: suppressTextSelection(event.pointerId),
+      stopEscape: onResizeEscape(ownerDocument, () => stopResize(undefined, true)),
+      restore: () => {
+        layoutState = before;
+        for (const [variable, value] of previous) root.style.setProperty(variable, value);
+        if (kind === "sidebar") {
+          if (collapsed === undefined) delete root.dataset.sidebarCollapsed;
+          else root.dataset.sidebarCollapsed = collapsed;
+          scheduleHostSync();
+        }
+        reconcile();
+      },
     };
     root.dataset.workspaceResizeActive = kind;
     handle.dataset.workspaceResizeActive = "true";
@@ -1903,44 +1941,26 @@ export const installAppWorkspaceController = (options: AppWorkspaceControllerOpt
     const kind = handle ? resizeKind(handle) : null;
     const root = handle ? workspaceRoot(handle) : null;
     if (!handle || !kind || !root || !workspaceResizable(root) || !controlsResizableRegion(root, handle, kind)) return;
-    if (
-      event.key === "Enter" &&
-      !event.defaultPrevented &&
-      !isComposingKey(event) &&
-      !event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !active
-    ) {
-      event.preventDefault();
+    const key = resizeKey(event, kind !== "drawer");
+    if (key === undefined || key === "Escape" || active) return;
+    event.preventDefault();
+    if (key === "Enter") {
       onPanelDoubleClick(event);
       return;
     }
     const current = currentSize(root, handle, kind);
     const { min, max } = sizeLimits(root, handle, kind);
     const step = event.shiftKey ? 32 : 8;
-    let requested: number | null = null;
+    let requested: number;
     const direction = resizeDirection(handle, kind);
     const collapsibleSidebar = kind === "sidebar" && sidebarCollapsible(root);
-    if (event.key === "Home") requested = min;
-    else if (event.key === "End") requested = max;
-    // The drawer arrows follow the handle's edge like every other kind; the
-    // hard-coded +/- here inverted for a handle on the `end` edge.
-    else if (kind === "drawer" && event.key === "ArrowUp") requested = current - step * direction;
-    else if (kind === "drawer" && event.key === "ArrowDown") requested = current + step * direction;
-    // A collapsible sidebar is already at its minimum when the rail is the
-    // next step: without these two branches a keyboard step of 8 (or 32) is
-    // clamped straight back to the minimum, so the handle is simply stuck and
-    // collapse/expand is unreachable without a pointer.
-    else if (kind !== "drawer" && event.key === "ArrowLeft")
-      requested = collapsibleSidebar && current <= APP_WORKSPACE_SIDEBAR_MIN ? APP_WORKSPACE_SIDEBAR_COLLAPSED : current - step * direction;
-    else if (kind !== "drawer" && event.key === "ArrowRight")
-      requested =
-        collapsibleSidebar && current <= APP_WORKSPACE_SIDEBAR_COLLAPSED
-          ? (layoutState.sidebarWidth ?? APP_WORKSPACE_SIDEBAR_MIN)
-          : current + step * direction;
-    if (requested === null) return;
-    event.preventDefault();
+    if (key === "Home") requested = min;
+    else if (key === "End") requested = max;
+    // One step past the sidebar minimum reaches the rail. The opposite step restores its saved width.
+    else if (collapsibleSidebar && key * direction < 0 && current <= APP_WORKSPACE_SIDEBAR_MIN) requested = APP_WORKSPACE_SIDEBAR_COLLAPSED;
+    else if (collapsibleSidebar && key * direction > 0 && current <= APP_WORKSPACE_SIDEBAR_COLLAPSED)
+      requested = layoutState.sidebarWidth ?? APP_WORKSPACE_SIDEBAR_MIN;
+    else requested = current + key * step * direction;
     if (kind === "pane" && levelsMain(handle)) {
       // A step that the limits stop changes no preference, also not a sibling's.
       if (clamp(requested, min, max) === Math.round(current)) return;

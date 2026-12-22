@@ -31,9 +31,11 @@ import { listRows } from "./behavior/list-keys";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useGrip } from "./behavior/resize";
 import { measureColumnGrip } from "./behavior/table-grip";
+import { useTip } from "./behavior/tip";
 import { announceBranch, announceText, type TreegridRow, treegridStep } from "./behavior/treegrid";
 import {
   focusSoon,
+  overflowsVertically,
   type RowsHandle,
   shows,
   useVirtualPaging,
@@ -49,6 +51,7 @@ import { linkOr } from "./link";
 import { Avatar, custom, Dot, Icon, Mark, type MarkProps } from "./marks";
 import { type MenuEntry, RowDeedsButton, RowsMenu, rowFocus } from "./menu";
 import { noMemo } from "./no-memo";
+import { PageLayer } from "./page-layer";
 import { carry } from "./row-drag";
 import { keepRowFocus, useRowFocusLeft } from "./row-focus";
 import { safeProps } from "./safe-props";
@@ -158,6 +161,8 @@ export const Hit = (props: HitProps) => (
 );
 
 export type VisuallyHiddenProps = {
+  /** A page title when the visible navigation already names the page. Defaults to inline text. */
+  as?: "span" | "h1";
   /** The words assistive technology reads; they take no room on screen. */
   children: JSX.Element;
 };
@@ -168,11 +173,16 @@ export type VisuallyHiddenProps = {
  * whose column shows no words. Never a hiding place for an action or for words a sighted person needs; a control
  * names itself (`Button label`, `Check labelHidden`).
  */
-export const VisuallyHidden = (props: VisuallyHiddenProps) => (
-  <span class="k2-hidden-text" data-k2-part="VisuallyHidden">
-    {props.children}
-  </span>
-);
+export const VisuallyHidden = (props: VisuallyHiddenProps) =>
+  props.as === "h1" ? (
+    <h1 class="k2-hidden-text" data-k2-part="VisuallyHidden">
+      {props.children}
+    </h1>
+  ) : (
+    <span class="k2-hidden-text" data-k2-part="VisuallyHidden">
+      {props.children}
+    </span>
+  );
 
 /** The links reading text may carry; any other target shows as text. */
 const proseLinks = ["https:", "http:", "mailto:"] as const;
@@ -497,8 +507,56 @@ export const Facts = (props: FactsProps) => {
 
 // ── Row and List ─────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** What a `List` tells its rows: nothing for a plain list; for one the keyboard walks, its tab stop and its selection. */
+// One floating preview per message list. Bind only the clipped words. The link still handles every way of opening
+// the conversation, including middle click, and its accessible name includes the full sender, subject and state.
+function messageHints() {
+  const [shown, show] = createSignal<string>();
+  const tip = useTip(() => ({ closeDelay: 150, onPayloadChange: (value) => show(String(value)) }), "visual");
+  const fields = new Map<string, { preview: () => JSX.Element; unbind?: () => void }>();
+  const observer = isServer
+    ? undefined
+    : new ResizeObserver((entries) => {
+        for (const { target } of entries) {
+          const field = fields.get(target.id);
+          if (!field || !(target instanceof HTMLElement)) continue;
+          if (target.clientWidth && target.scrollWidth > target.clientWidth + 1) {
+            field.unbind ??= tip.bindTrigger(target, target.id);
+          } else {
+            field.unbind?.();
+            field.unbind = undefined;
+          }
+        }
+      });
+  onCleanup(() => observer?.disconnect());
+  return {
+    watch(element: HTMLElement, preview: () => JSX.Element) {
+      onMount(() => {
+        const key = element.id;
+        fields.set(key, { preview });
+        observer?.observe(element);
+        onCleanup(() => {
+          observer?.unobserve(element);
+          fields.get(key)?.unbind?.();
+          fields.delete(key);
+          if (untrack(shown) === key) show(undefined);
+        });
+      });
+    },
+    popup: () => (
+      <tip.Popup class="k2-tip" data-k2-part="Popover" data-preview="" side="top" sideOffset={6} collisionPadding={8}>
+        <Show when={shown()} keyed>
+          {(id) => fields.get(id)?.preview()}
+        </Show>
+      </tip.Popup>
+    ),
+  };
+}
+
+/** What a List tells its rows about previews, its tab stop and selection. */
 type ListScope = {
+  /** The window already owns the list item and its set position. */
+  virtual?: boolean;
+  messages?: ReturnType<typeof messageHints>;
   walk?: {
     role: () => "option" | "treeitem";
     /** The row the Tab key enters the list on. */
@@ -512,6 +570,18 @@ type ListScope = {
   };
 };
 const ListContext = createContext<ListScope | undefined>();
+
+/** Share one preview and a single observation of the visible fields between all the rows in a list. */
+export function ListRows(props: { scope?: ListScope; messages?: boolean; from: () => HTMLDivElement | undefined; children: JSX.Element }) {
+  const scope: ListScope = props.scope ?? { virtual: true };
+  if (untrack(() => props.messages)) scope.messages = messageHints();
+  return (
+    <>
+      <ListContext.Provider value={scope}>{props.children}</ListContext.Provider>
+      <Show when={scope.messages}>{(hints) => <PageLayer from={props.from}>{hints().popup()}</PageLayer>}</Show>
+    </>
+  );
+}
 let warnedListRow = false;
 /**
  * The hint of a row whose deeds a table holds (internal to `Table menu`): its link, or the row itself where it opens
@@ -523,6 +593,8 @@ const RowDeeds = createContext<RowDeedsState | undefined>();
 export type ListProps = {
   /** The entries, each a `Row`. */
   children: JSX.Element;
+  /** Three-line message links. In a tabular pane the subject shares its space with the preview. */
+  messages?: boolean;
   /** A name for the list, for assistive technology. */
   label?: string;
   /**
@@ -673,6 +745,7 @@ export const List = (props: ListProps) => {
         },
       }
     : {};
+  const messages = untrack(() => props.messages);
   const focusRow = (value: string) => {
     const row = rowOf(value);
     if (!row) return;
@@ -725,6 +798,7 @@ export const List = (props: ListProps) => {
       ref={list}
       class="k2-list"
       data-k2-part="List"
+      data-messages={messages ? "" : undefined}
       data-k2-owner={props.color ? "" : undefined}
       data-tree-lines={props.treeLines ? "" : undefined}
       data-flush={props.flush ? "" : undefined}
@@ -760,7 +834,9 @@ export const List = (props: ListProps) => {
       }
       onKeyDown={walks ? keyDown : undefined}
     >
-      <ListContext.Provider value={scope}>{props.children}</ListContext.Provider>
+      <ListRows scope={scope} messages={messages} from={() => list}>
+        {props.children}
+      </ListRows>
     </div>
   );
 };
@@ -816,6 +892,8 @@ export type RowProps = {
   badge?: { icon: string; label: string };
   /** Unread: a dot leads and the first two lines turn 600. */
   unread?: boolean;
+  /** In a List of messages: the accessible read state, its optional action, and a detail under the clipped sender. */
+  message?: { state: string; toggle?: { label: string; disabled?: boolean; onClick: () => void }; detail?: string };
   /** The title in 600. */
   strong?: boolean;
   /** The open one (its detail is shown), in the tint of the app; like `current` of `Nav`, `Tabs` and `Table`. */
@@ -970,7 +1048,7 @@ export const Row = (incoming: RowProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const scope = useContext(ListContext);
-  const inList = scope !== undefined;
+  const inList = scope !== undefined && !scope.virtual;
   // in a list the keyboard walks: the row takes the focus itself, and its words are what assistive technology reads
   const walk = scope?.walk;
   const value = () => (walk ? props.value : undefined);
@@ -1007,6 +1085,7 @@ export const Row = (incoming: RowProps) => {
   const states = resolveChildren(() => props.states);
   const ownTitle = createUniqueId();
   const title = () => props.titleId ?? ownTitle;
+  const message = () => (lines() === 3 && props.href !== undefined && props.message ? scope?.messages : undefined);
   const reason = createUniqueId();
   const whyNot = () => (chosen()?.unavailable !== undefined ? reason : undefined);
   // Shift held on the click that changes the box (read on the lead before the box changes)
@@ -1083,6 +1162,7 @@ export const Row = (incoming: RowProps) => {
       }
       data-open={props.href !== undefined || props.onOpen ? "" : undefined}
       data-lines={String(lines())}
+      data-message={message() ? "" : undefined}
       data-level={level()}
       aria-level={inList && walk?.role() !== "option" ? level() : undefined}
       data-unread={props.unread ? "" : undefined}
@@ -1195,13 +1275,51 @@ export const Row = (incoming: RowProps) => {
             draggable={props.drag ? false : undefined}
             tabindex={value() !== undefined ? -1 : undefined}
             href={props.href ?? ""}
-            aria-labelledby={title()}
+            aria-labelledby={message() ? `${title()} ${ownTitle}-subject ${ownTitle}-state` : title()}
             aria-describedby={whyNot()}
             aria-keyshortcuts={deeds ? "Shift+F10" : undefined}
-            aria-description={deeds?.hint}
+            aria-description={
+              message() && props.message?.detail ? [props.message.detail, deeds?.hint].filter(Boolean).join(" · ") : deeds?.hint
+            }
             onNavigate={props.onNavigate}
             onClick={() => props.onOpen?.()}
-          />
+          >
+            <Show when={message()}>
+              {(hints) => (
+                <>
+                  <span class="k2-hidden-text" id={`${ownTitle}-state`}>
+                    {props.message?.state}
+                  </span>
+                  <span class="k2-row-l1">
+                    <span
+                      class="k2-row-title"
+                      id={title()}
+                      ref={(el) =>
+                        hints().watch(el, () => (
+                          <span class="k2-message-contact">
+                            <Show when={props.avatar}>{(person) => <Avatar {...person()} decorative />}</Show>
+                            <strong>{el.textContent}</strong>
+                            <Show when={props.message?.detail}>{(detail) => <span>{detail()}</span>}</Show>
+                          </span>
+                        ))
+                      }
+                    >
+                      {text()[0]}
+                    </span>
+                    <Show when={meta() !== undefined}>
+                      <span class="k2-row-meta">{meta()}</span>
+                    </Show>
+                  </span>
+                  <span class="k2-message-snippet">
+                    <span class="k2-row-l2" id={`${ownTitle}-subject`} ref={(el) => hints().watch(el, () => el.textContent)}>
+                      {text()[1]}
+                    </span>
+                    <span class="k2-row-l3">{text()[2]}</span>
+                  </span>
+                </>
+              )}
+            </Show>
+          </Link>
         </Show>
       </Show>
       {/* biome-ignore lint/a11y/useKeyWithClickEvents lint/a11y/noStaticElementInteractions: the click only notes Shift for the box inside, whose own keys arrive here as a click too */}
@@ -1301,21 +1419,38 @@ export const Row = (incoming: RowProps) => {
           )}
         </Show>
       </span>
-      <span class="k2-row-l1">
-        <span class="k2-row-title" id={title()}>
-          {text()[0]}
+      <Show
+        when={!message()}
+        fallback={
+          <Show when={props.message?.toggle} fallback={<span class="k2-message-read" aria-hidden="true" />}>
+            {(toggle) => (
+              <button
+                type="button"
+                class="k2-message-read"
+                aria-label={toggle().label}
+                disabled={toggle().disabled}
+                onClick={() => toggle().onClick()}
+              />
+            )}
+          </Show>
+        }
+      >
+        <span class="k2-row-l1">
+          <span class="k2-row-title" id={title()}>
+            {text()[0]}
+          </span>
+          <Show when={meta() !== undefined}>
+            <span class="k2-row-meta">{meta()}</span>
+          </Show>
         </span>
-        <Show when={meta() !== undefined}>
-          <span class="k2-row-meta">{meta()}</span>
+        <Show when={lines() > 1}>
+          <span class="k2-row-l2" data-wrap={lines() === 3 && props.wrapMiddle ? "" : undefined}>
+            {text()[1]}
+          </span>
         </Show>
-      </span>
-      <Show when={lines() > 1}>
-        <span class="k2-row-l2" data-wrap={lines() === 3 && props.wrapMiddle ? "" : undefined}>
-          {text()[1]}
-        </span>
-      </Show>
-      <Show when={lines() > 2}>
-        <span class="k2-row-l3">{text()[2]}</span>
+        <Show when={lines() > 2}>
+          <span class="k2-row-l3">{text()[2]}</span>
+        </Show>
       </Show>
       <Show when={time() !== undefined}>
         <span class="k2-row-time">{time()}</span>
@@ -1457,6 +1592,8 @@ export type OpenTarget =
   | { href?: undefined; onNavigate?: undefined; onOpen: () => void };
 
 type TableBase<T> = {
+  /** A unique history key for the table’s own scroller. Use a different Pane.scrollKey for its surrounding column. */
+  scrollKey?: string;
   /** Declare columns in order, or share a personal layout with ColumnMenu. */
   columns: readonly Column<T>[] | TableLayout<T>;
   /** Bind column filter buttons to the visible list with tableFilters({ query, state, onChange }). */
@@ -1522,7 +1659,8 @@ type TableBase<T> = {
   /**
    * While the rows load: the head stays and square placeholders hold the place of the rows, so nothing moves when they
    * come; `rows` (3 when not set) and `lines` (1 or 2) say how many and how high. With existing grouped rows,
-   * the visible group heads and their row counts stay during later loads. Existing phone rows supply their lead,
+   * the visible group heads and their row counts stay during later loads. A flat virtual table without expandable
+   * rows keeps its window when the loading count matches the existing row count. Existing phone rows supply their lead,
    * time and marks. Extra loading rows repeat the last shape. A selection box replaces a person's avatar
    * and sits beside a product picture. It keeps its place even before the first page arrives.
    */
@@ -1810,7 +1948,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // a row that unfolds (`expand`); a tree's rows unfold into their children instead
   const expandConfig = createMemo(() => (props.tree ? undefined : props.expand));
   const pageRows = () => props.rows;
-  const virtualized = () => virtual() !== undefined || (!treeConfig() && continuation() !== undefined);
+  // A new options object for the same mode must not reconnect the scrollport and replay an old position on append.
+  const virtualized = createMemo(() => virtual() !== undefined || (!treeConfig() && continuation() !== undefined));
   // The phone form (a column narrower than 480 px or than the table's columns, `fitPx`) stands in the server's markup beside the table, so the first
   // picture is right at any width. In the browser its rows are built only once it shows: a wide table would build
   // about ten hidden elements a row for it (#4942). Its frame is always there, so the stylesheet still knows the table
@@ -1822,12 +1961,14 @@ export const Table = <T,>(incoming: TableProps<T>) => {
       setPhoneShown(true);
       return;
     }
-    // it reports before the frame is painted, so its rows are there in the same picture
-    const observer = new ResizeObserver(() => {
+    const reveal = () => {
       if (element.getClientRects().length === 0) return;
       setPhoneShown(true);
       observer.disconnect();
-    });
+    };
+    const observer = new ResizeObserver(reveal);
+    // History restores scroll before the first resize notification. A visible phone list must already have its height.
+    if (props.scrollKey) onMount(reveal);
     observer.observe(element);
     onCleanup(() => observer.disconnect());
   };
@@ -1945,7 +2086,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     const shape = props.loading;
     return shape === true ? { rows: 3, lines: 1 as const } : shape ? { rows: shape.rows ?? 3, lines: shape.lines ?? 1 } : undefined;
   };
-  const retainingGroups = () => !!(loading() && props.group && !props.tree && props.rows.length > 0);
+  // Keep the window and its spacers when the placeholders replace the same number of rows.
+  // Drawing every placeholder as well as the window's tail would count offscreen rows twice.
+  const retainingRows = () => {
+    const shape = loading();
+    return (
+      !!shape &&
+      !props.tree &&
+      props.rows.length > 0 &&
+      (!!props.group || (virtualized() && !expandConfig() && shape.rows === props.rows.length))
+    );
+  };
   // A thing's picture stays beside its box. A person's avatar gives way to it.
   const PhonePlaceholder = (shape: { form?: ReturnType<NonNullable<TableProps<T>["phone"]>> }) => {
     const time = resolveChildren(() => shape.form?.time);
@@ -2028,7 +2179,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // sideways, a pane that is still short) leaves the scroll to the boxes around it.
   const scrollerOf = (element: Element) => {
     for (let parent = element.parentElement; parent; parent = parent.parentElement)
-      if (/^(auto|scroll)$/.test(getComputedStyle(parent).overflowY) && parent.scrollHeight > parent.clientHeight) return parent;
+      if (/^(auto|scroll)$/.test(getComputedStyle(parent).overflowY) && overflowsVertically(parent)) return parent;
     return document.scrollingElement ?? undefined;
   };
   const measureDetail = (where: "desktop" | "phone") => (element: HTMLElement) => {
@@ -2695,7 +2846,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         // its window item, which keeps it below a sticky group head (its scroll margin); the focus then does not scroll:
         // WebKit brings a focused element into view only at its next rendering update, and would pull a scroll made
         // before it back to the row (#6053)
-        (row.closest<HTMLElement>("[data-virtual-index]") ?? row).scrollIntoView({ block: "nearest" });
+        (phone ? phoneWindow : windowed).revealRow(row.closest<HTMLElement>("[data-virtual-index]") ?? row);
         return focusRowNow(rowKey, phone, false);
       });
       return true;
@@ -3298,6 +3449,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           setScroller(element);
         }}
         class="k2-table-scroll"
+        data-scroll-preserve={props.scrollKey}
         data-k2-part="Table"
         data-layout={layout() ? "" : undefined}
         data-k2-owner={props.color ? "" : undefined}
@@ -3512,10 +3664,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                 </td>
               </tr>
             </Show>
-            <Show when={!retainingGroups() && loading()}>
+            <Show when={!retainingRows() && loading()}>
               {(shape) => <For each={Array.from({ length: shape().rows }, (_, index) => index)}>{() => loadingRow()}</For>}
             </Show>
-            <For each={loading() && !retainingGroups() ? [] : visibleItems()}>
+            <For each={loading() && !retainingRows() ? [] : visibleItems()}>
               {(item) => (
                 <>
                   <Show when={windowed.gap(itemPositions().get(item) ?? 0) > 0}>
@@ -3533,7 +3685,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                         <td colSpan={span()}>
                           {/* while the rows load again the head is the old result's: its place stays, its words go
                               under a bar and out of reach */}
-                          <TableGroupRow group={item.group} folds={folds} held={retainingGroups()} />
+                          <TableGroupRow group={item.group} folds={folds} held={retainingRows()} />
                         </td>
                       </tr>
                     ) : "detail" in item ? (
@@ -3617,7 +3769,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                         const ownName = createUniqueId();
                         const nameId = () => (unfolded() ? `${detailId}-name` : ownName);
                         return (
-                          <Show when={!retainingGroups()} fallback={loadingRow(itemPositions().get(item))}>
+                          <Show when={!retainingRows()} fallback={loadingRow(itemPositions().get(item))}>
                             <tr
                               data-virtual-index={virtualized() ? itemPositions().get(item) : undefined}
                               data-last={virtualized() && ends(itemPositions().get(item), items()) ? "" : undefined}
@@ -3743,7 +3895,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                 </>
               )}
             </For>
-            <Show when={windowed.tail() > 0}>
+            <Show when={(!loading() || retainingRows()) && windowed.tail() > 0}>
               <tr class="k2-virtual-gap" aria-hidden="true">
                 <td colSpan={span()} style={{ height: `${windowed.tail()}px` }} />
               </tr>
@@ -3777,7 +3929,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
         {(phone) => (
           // biome-ignore lint/a11y/noStaticElementInteractions: delegates linear navigation from the nested list row controls.
           <div
-            class={retainingGroups() ? "k2-table-phone k2-loading" : "k2-table-phone"}
+            class={retainingRows() ? "k2-table-phone k2-loading" : "k2-table-phone"}
             onKeyDown={(event) => {
               closeOnEscape(event, true);
               virtualKey(event, true);
@@ -3810,11 +3962,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
               <Show when={phoneWindow.previousFailed()}>
                 <Failed text={virtualWords().failed} onRetry={phoneWindow.retryPrevious} />
               </Show>
-              <Show when={retainingGroups()}>
+              <Show when={retainingRows()}>
                 <LoadingStatus />
               </Show>
               <Show
-                when={!loading() || retainingGroups()}
+                when={!loading() || retainingRows()}
                 fallback={
                   <Show when={props.rows.length > 0} fallback={<LoadingRows rows={loading()?.rows} lines={2} selection={!!selection()} />}>
                     <div class="k2-list k2-loading" data-k2-part="Loading">
@@ -3837,7 +3989,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   <For each={phoneWindow.indices().map((index) => phoneItems()[index]!)}>
                     {(item) => (
                       <>
-                        <Show when={phoneWindow.gap(phonePositions().get(item) ?? 0) > 0}>
+                        {/* In WebKit, inserting a spacer before a retained row detaches its checkbox.
+                            Leave the focused element mounted and reserve the gap on the row itself. */}
+                        <Show when={!("row" in item) && phoneWindow.gap(phonePositions().get(item) ?? 0) > 0}>
                           <div
                             class="k2-virtual-gap"
                             aria-hidden="true"
@@ -3854,7 +4008,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               data-group=""
                               data-virtual-index={virtualized() ? phonePositions().get(item) : undefined}
                             >
-                              <TableGroupRow group={item.group} folds={folds} held={retainingGroups()} />
+                              <TableGroupRow group={item.group} folds={folds} held={retainingRows()} />
                             </div>
                           ) : "detail" in item ? (
                             (() => {
@@ -3908,7 +4062,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               );
                               const nameId = () => (openKey() === key(current(), item.index) ? `${phoneDetailId}-name` : ownName);
                               const row = () => (
-                                <Show when={!retainingGroups()} fallback={<PhonePlaceholder form={form()} />}>
+                                <Show when={!retainingRows()} fallback={<PhonePlaceholder form={form()} />}>
                                   <PhoneRow
                                     shortcut={props.rowAction?.(current())}
                                     deeds={
@@ -3977,7 +4131,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                       data-last={ends(phonePositions().get(item), phoneItems()) ? "" : undefined}
                                       aria-posinset={item.tree ? places().get(key(current(), item.index))?.position : phonePosition(item)}
                                       aria-setsize={item.tree ? places().get(key(current(), item.index))?.size : phoneSize()}
-                                      style={{ height: "56px" }}
+                                      style={{ height: "56px", "margin-top": `${phoneWindow.gap(phonePositions().get(item) ?? 0)}px` }}
                                     >
                                       {row()}
                                     </div>

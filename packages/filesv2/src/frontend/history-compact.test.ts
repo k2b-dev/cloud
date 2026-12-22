@@ -135,6 +135,13 @@ describe("a run of changes by one person at one time collapses", () => {
     expect(runDestination(run.rows, env)).not.toBeNull();
   });
 
+  test("appending the older part of an open run preserves its identity", () => {
+    const rows = bulk(12);
+    const first = historyRuns(rows.slice(0, 6))[0]!;
+    if (first.kind !== "run") throw new Error("expected a run");
+    expect(historyRuns(rows)[0]).toMatchObject({ kind: "run", key: first.key });
+  });
+
   test("another actor, a gap over a minute or an unfinished change ends the run", () => {
     const rows = bulk(6);
     const lukas = { kind: "user" as const, userId: "lukas", name: "Lukas Pohl" };

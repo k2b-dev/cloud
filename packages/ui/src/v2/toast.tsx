@@ -1,10 +1,11 @@
+import { Link } from "@k2b/ssr/nav";
 import { onCleanup, onMount, Show } from "solid-js";
 import { isServer, render } from "solid-js/web";
-import { type ToasterParts, type ToastKind, useToaster } from "./behavior/toast";
+import { type ToasterParts, type ToastInput, type ToastKind, useToaster } from "./behavior/toast";
 import { Icon } from "./marks";
 import { type OverlayMessages, useOverlayMessages } from "./overlay-messages";
 import { hostKey, pageToaster } from "./toast-host";
-import { liftAboveColumnBars, measureToasts } from "./tray-stack";
+import { liftAboveBars, measureToasts } from "./tray-stack";
 
 export type ToastOptions = {
   /**
@@ -110,7 +111,7 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
   onMount(() => {
     if (!region) return;
     onCleanup(measureToasts(region));
-    onCleanup(liftAboveColumnBars(region));
+    onCleanup(liftAboveBars(region));
     const onKey = undoByKey(region);
     document.addEventListener("keydown", onKey);
     onCleanup(() => document.removeEventListener("keydown", onKey));
@@ -169,9 +170,9 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
               >
                 {/* a way somewhere is a link (opens in a new tab, shows its address); it closes the toast it leaves */}
                 {(link) => (
-                  <a class="k2-btn" data-variant="text" href={link().href} onClick={() => props.parts.toaster.dismiss(view().id)}>
+                  <Link class="k2-btn" data-variant="text" href={link().href} onClick={() => props.parts.toaster.dismiss(view().id)}>
                     <span class="k2-btn-label">{label()}</span>
-                  </a>
+                  </Link>
                 )}
               </Show>
             )}
@@ -191,9 +192,19 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
 };
 
 /** `id` (internal): the id a toast shown before the toaster loaded was promised (see `attachWorkspace`). */
-const showOf = (parts: ToasterParts, t: () => OverlayMessages) => {
-  // Coalesce identical acknowledgements within this owner. An action always has its own intent and id.
-  const reports = new Map<string, string>();
+const showOf = (parts: ToasterParts, t: () => OverlayMessages, reports = new Map<string, string>(), owned?: Set<string>) => {
+  const add = (input: ToastInput, report?: string) => {
+    const id = parts.toaster.show({
+      ...input,
+      onDismiss: () => {
+        owned?.delete(id);
+        if (report && reports.get(report) === id) reports.delete(report);
+      },
+    });
+    owned?.add(id);
+    if (report) reports.set(report, id);
+    return id;
+  };
   return (message: string, options: ToastOptions = {}, id?: string): string => {
     const undo = options.undo;
     const retry = options.retry;
@@ -203,11 +214,9 @@ const showOf = (parts: ToasterParts, t: () => OverlayMessages) => {
       const key = `${type}:${message}`;
       const previous = reports.get(key);
       if (previous) parts.toaster.dismiss(previous);
-      const current = parts.toaster.show({ id, title: message, type, onDismiss: () => reports.delete(key) });
-      reports.set(key, current);
-      return current;
+      return add({ id, title: message, type }, key);
     }
-    return parts.toaster.show({
+    return add({
       id,
       ...(options.title ? { title: options.title, description: message } : { title: message }),
       type,
@@ -233,41 +242,77 @@ export const Toasts = () => {
   return <ToastRegion parts={parts} host={(element) => Reflect.set(element, hostKey, show)} />;
 };
 
+// Two islands can load separate copies of the library. One region per document keeps their toasts in
+// one order, so only the newest Undo answers the keyboard. A Workspace supplies its own region.
+const detached = Symbol.for("k2b.ui.v2.detachedToasts");
+const mountDetached = (parts: ToasterParts) => {
+  const host = document.createElement("div");
+  host.className = "k2-ui";
+  host.style.display = "contents";
+  document.body.append(host);
+  const stop = render(() => <ToastRegion parts={parts} />, host);
+  return {
+    parts,
+    reports: new Map<string, string>(),
+    callers: 0,
+    dispose() {
+      stop();
+      host.remove();
+    },
+  };
+};
+
+const joinDetached = (parts: ToasterParts, t: () => OverlayMessages) => {
+  const page: Document & { [detached]?: ReturnType<typeof mountDetached> } = document;
+  page[detached] ??= mountDetached(parts);
+  const region = page[detached];
+  region.callers++;
+  const owned = new Set<string>();
+  const dismiss = region.parts.toaster.dismiss;
+  return {
+    show: showOf(region.parts, t, region.reports, owned),
+    dismiss,
+    leave() {
+      for (const id of owned) dismiss(id);
+      if (--region.callers === 0) {
+        delete page[detached];
+        region.dispose();
+      }
+    },
+  };
+};
+
 /**
  * The toast of the page: one sentence (`title` puts a short head over it) at the bottom for five seconds (`keep`: until closed); hovering or focusing it
  * pauses the time, a swipe or Escape closes it (a title, action or error adds a close button). `undo` adds "Undo", `retry` "Try again", `action` a deed or a link of
  * its own. A toast reports a deed; it never replaces an error at its place (something that failed to load is `Failed`, something to fix is a
  * `Notice`).
  *
- * It shows in the region of the page's `Workspace`. Without one, the caller owns a toaster of its own, and its
- * region goes to the end of the page with the first toast, in a v2 scope of its own, until the caller goes.
+ * It shows in the region of the page's `Workspace`. Without one, callers share the stack at the end of the page.
+ * Each caller takes its own messages away when it leaves.
  */
 export const useToast = (): ShowToast => {
   const t = useOverlayMessages();
   const parts = useToaster();
-  const own = showOf(parts, t);
-  let dispose: (() => void) | undefined;
-  onCleanup(() => dispose?.());
+  if (isServer) return Object.assign(showOf(parts, t), { dismiss: parts.toaster.dismiss });
+  let standalone: ReturnType<typeof joinDetached> | undefined;
+  let disposed = false;
+  onCleanup(() => {
+    disposed = true;
+    standalone?.leave();
+    standalone = undefined;
+  });
   const show = (message: string, options?: ToastOptions) => {
-    const page = isServer ? undefined : pageToaster();
+    const page = pageToaster();
     if (page) return page(message, options);
-    if (!isServer && !dispose) {
-      const host = document.createElement("div");
-      host.className = "k2-ui";
-      host.style.display = "contents";
-      document.body.append(host);
-      const stop = render(() => <ToastRegion parts={parts} />, host);
-      dispose = () => {
-        stop();
-        host.remove();
-      };
-    }
-    return own(message, options);
+    if (disposed) return "";
+    standalone ??= joinDetached(parts, t);
+    return standalone.show(message, options);
   };
   return Object.assign(show, {
     dismiss: (id: string) => {
-      if (!isServer) pageToaster()?.dismiss(id);
-      parts.toaster.dismiss(id);
+      pageToaster()?.dismiss(id);
+      standalone?.dismiss(id);
     },
   });
 };

@@ -1,6 +1,7 @@
 import { publishPageContext } from "@k2b/cloud/browser/panel";
+import { listenPopState } from "@k2b/ssr/nav";
 import { AppWorkspace, useLocale } from "@k2b/ui";
-import { type ComponentProps, createEffect, createSignal, onCleanup, onMount } from "solid-js";
+import { type ComponentProps, createSignal, onCleanup, onMount } from "solid-js";
 import ContactDetailPanel from "./ContactDetailPanel";
 import ContactsWorkspaceMain from "./ContactsWorkspaceMain";
 import CreateContactButton from "./CreateContactButton";
@@ -38,13 +39,13 @@ export default function ContactsWorkspace(props: Props) {
     return `${url.pathname}${url.search}`;
   };
 
+  // The URL may name a missing or unauthorized contact. Only the reader can confirm it.
+  const [shownContact, setShownContact] = createSignal(props.reader.initialContact?.id ?? null);
+  publishPageContext(() => {
+    const id = shownContact();
+    return { open: id && id === selection().contactId ? [{ type: "contacts.contact", id }] : [] };
+  });
   onMount(() => {
-    createEffect(() => {
-      if (props.list.scope !== "book" || !props.list.bookId) return;
-      const contactId = selection().contactId;
-      const scope = contactId ? { type: "contacts.contact", id: contactId } : { type: "contacts.book", id: props.list.bookId };
-      onCleanup(publishPageContext({ scope }));
-    });
     const sync = (event: Event) => {
       const { contactId, bookId, addressId } = getSelectedContactFromUrl();
       const payload = event.type === CONTACT_DETAIL_EVENT ? (event as CustomEvent<ContactDetailPayload>).detail : undefined;
@@ -57,10 +58,10 @@ export default function ContactsWorkspace(props: Props) {
       });
     };
     window.addEventListener(CONTACT_DETAIL_EVENT, sync);
-    window.addEventListener("popstate", sync);
+    const stopFollowing = listenPopState(({ event }) => sync(event));
     onCleanup(() => {
       window.removeEventListener(CONTACT_DETAIL_EVENT, sync);
-      window.removeEventListener("popstate", sync);
+      stopFollowing();
     });
   });
 
@@ -91,6 +92,7 @@ export default function ContactsWorkspace(props: Props) {
       <AppWorkspace.MainPane id="contacts-reader" label={t().kindContact} open={selected()} scroll={false}>
         <ContactDetailPanel
           {...props.reader}
+          onShown={setShownContact}
           initialContact={selection().contact}
           initialContactId={selection().contactId}
           initialBookId={selection().bookId}

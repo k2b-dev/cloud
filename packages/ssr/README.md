@@ -35,6 +35,11 @@ re-rendering follow:
 - server and client must render the same markup from the same props, or the
   page shifts when the island mounts.
 
+When one entry loads several instances of the same island, it installs their
+markup together before running their `onMount` effects. Each instance still
+owns its state, cleanup and error handling. Use `onMount` to measure the
+rendered content and `ResizeObserver` to follow later size changes.
+
 If the browser still marks a server-rendered link as active when the island
 loads, the island waits for the press to end before replacing the link.
 The browser handles the click, so releasing outside the link cancels it.
@@ -316,6 +321,56 @@ browser for same-origin, left-click navigation without modifier keys. Without
 `onNavigate`, the anchor keeps native document navigation, or a page swap
 when the host installed one, and ignores `replace` and `scroll`. With
 `onNavigate`, the island owns data loading and state updates, then calls `nav.push()`, `nav.replaceWith()`, or `nav.fallback()`.
+Pass `nav.signal` to the read. A newer navigation aborts it and makes those
+three helpers inert. Guard any local update after an await with the same signal.
+Set `viewTransition={false}` on the link or `data-nav-transition="none"` on
+its container to start the read immediately without a view capture. Set the
+attribute on the navigation shell to include menus rendered in portals and
+programmatic `navigate()` calls. An explicit `viewTransition` takes precedence.
+
+If the link lives in an overlay with its own history entry, pass
+`beforeNavigate={closeOverlay}`. The pending indicator starts with the
+click. Close the overlay and await the return to the underlying entry
+in this callback. The link takes ownership of history after the return.
+Return `false` to cancel the click and clear the pending indicator.
+Keep data loading in `onNavigate`, where the abort signal is available.
+
+An island with a reactive query can bind history directly to the query.
+
+```tsx
+import { createNavigation } from "@k2b/ssr/nav";
+
+const navigation = createNavigation({
+  source: filter,
+  setSource: setFilter,
+  href: (text) => "/demo?" + new URLSearchParams({ q: text }),
+  ready: () => !rows.stale() && rows.data()?.filter === filter(),
+  error: rows.error,
+});
+navigation.follow((url) => url.pathname === "/demo" ? url.searchParams.get("q") ?? "" : undefined);
+const search = (text: string) => navigation.navigate(text, { replace: true });
+```
+
+The existing query reads and owns its result. `ready` identifies the result
+that belongs to the requested source. On failure the source rolls back and
+`navigation.failed()` supplies the error and a retry. `navigation.cancel()`
+restores the committed source. When Back or Forward has already moved the
+address, cancellation or failure restores the address of the visible result
+as well. This also applies when another control interrupts the read. Another
+Back or Forward owns its own entry, even when both addresses are identical.
+Returning `undefined` from `follow` leaves an unrelated traversal alone.
+Omit `replace` for selections that Back should undo.
+
+For imperative reads, `beginNavigation()` returns an intent. Pass its signal
+to the request, check for abort before applying a result and call `finish()`
+in a finally block. `cancel()` also aborts the request. During Back or Forward
+use the event's `beginNavigation()` to retain its deferred scroll restoration.
+Independent panes that already coordinate their requests can call
+`trackNavigation(() => pendingSelection() !== null)` during island setup.
+It only contributes to progress. While any island navigation is pending,
+`<html>` carries `data-nav-pending`. Keep background reads out of this signal.
+Use `replaceUrl()` to reflect already applied query or fragment changes on the
+same path while preserving history state. It never loads another page.
 
 Use `listenPopState()` whenever `nav.push()` represents client state. Browser
 Back/Forward changes history but cannot infer how an island maps the URL back to
@@ -343,6 +398,7 @@ Available exports:
 
 - `Link`, `installPageSwap()`, `swapPage()`, `NAV_GENERATION_HEADER`, `onBeforeLeave()`, `protectUnsavedInput()`
 - `navigate()`, `navigateTo()`, `documentNavigate()`, `currentPathWithQuery()`, `refreshCurrentPath()`
+- `createNavigation()`, `beginNavigation()`, `trackNavigation()`, `replaceUrl()`, `NavigationIntent`, `QueryNavigationOptions`
 - `captureScroll()`, `restoreScroll()`, `listenPopState()`, `startViewTransition()`
 - `BeforeLeaveEvent`, `LinkNavigateEvent`, `LinkProps`, `EnhancedNavigateOptions`, `NavigationScrollMode`, `PopStateNavigationEvent`, `ScrollSnapshot`
 
@@ -367,9 +423,18 @@ navigation rail, an open side panel) stays. Declare the parts in server HTML:
   locale, layout kind, and build. Nav only compares it.
 - `data-nav-scope`: a path prefix. `/mail` takes `/mail`, `/mail/x`, and
   `/mail?x`, not `/mailbox`.
+- `data-nav-exclude` lists space-separated path prefixes owned by another
+  document inside the scope. A link there stays native from the press.
 - `data-nav-attributes`: optional names of shell attributes that the fetched
   page sets or removes.
 - `data-nav-root`: one element inside the shell, replaced as a whole.
+- `data-nav-replace` on an in-scope link or a plain GET search form replaces
+  the current history entry. For example, `<form action="/mail" method="get"
+  data-nav-replace>` sends the enabled fields, including repeated filters,
+  as the new query. Keep filters in hidden fields. The action may include a
+  fragment. A submit button with a name or form overrides, a file, an
+  external destination or another target keeps native submission. An island
+  that handles the submit event itself can call `preventDefault()`.
 - `data-nav-document`: keeps document navigation for one link. Use it (or
   `download`) on in-scope links to non-HTML resources; otherwise the swap
   fetch learns the type first and the server receives the request twice.
@@ -388,7 +453,9 @@ function; on the server it does nothing. It listens for clicks on `window`, so
 island handlers run first and a prevented click is never swapped. Modifier
 keys, other buttons, `target`, `download`, `rel="external"`, other origins,
 links outside the scope, and hash links on the same page stay native.
-`swapPage(href, { replace })` starts the same swap from code. After a change,
+`swapPage(href, { replace })` starts the same swap from code. For a swap to
+the current URL it replaces the current entry by default, as a link does.
+Pass `replace: false` to add a separate visit to the same URL. After a change,
 `swapPage(currentUrl, { replace: true, scroll: "preserve" })` shows the page
 again where it was: the window and keyed regions keep their scroll position.
 
@@ -418,7 +485,8 @@ keeps its older data. When unsaved work would be lost or could move into
 another record, the refresh is deferred, `window` receives
 `ssr:nav-refresh-deferred`, and nav refreshes by itself once the work ends. It
 resolves with `"refreshed"`, `"deferred"`, or `"loaded"`, drops the early
-request of a pressed link, and a failure loads the document once.
+request of a pressed link, and a failure loads the document once. Without
+a swap in scope, it reloads the same history entry, including any fragment.
 
 Any failure loads the requested URL once as a document and leaves the old
 column untouched until then. Right before, `window` receives `ssr:nav-fallback`
@@ -446,7 +514,14 @@ A swap fetches the page, then loads its island modules, and only then disposes
 the old islands. It pushes history, replaces the column, sets the title and
 the declared attributes, mounts the new islands, scrolls to the top or to
 the hash, focuses the first rendered heading of the column, and announces the title in
-a polite live region. If the person moved the focus while the page loaded to
+a polite live region. If an island replaces the focused heading during mount
+or refresh, the matching heading keeps focus without scrolling.
+
+On a direct visit, the browser shows the server HTML before the islands mount.
+During a swap, a ready island renders from its props without first connecting
+its server copy to the document. Static content outside the island stays intact.
+
+If the person moved the focus while the page loaded to
 an element the swap keeps (a field of the shell, say), the focus stays there. A `swapPage()` called while a single-line text field of
 the column has focus (Enter in a search, say) keeps that field for the person
 when it still has focus at the commit: the only field of the new page with the

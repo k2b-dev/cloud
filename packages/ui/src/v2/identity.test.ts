@@ -36,6 +36,23 @@ test("a mark is decoration beside its name, names itself with a label, and sends
   expect(picture).toMatch(/class="k2-mk-kind" data-k2-glyph(="")?>JPG</);
 });
 
+test("the server reserves a mark's video frame without its URL and sends only the image when both are given", () => {
+  const clip = { icon: "player-play", video: "/clips/tour.webm", kind: "2:14", label: "Rundgang" };
+  const frame = html(Mark, clip);
+  expect(frame).toContain('aria-label="Rundgang"');
+  expect(frame).toContain("ti-player-play");
+  expect(frame).toContain(">2:14<");
+  expect(frame).toContain("<video");
+  expect(frame).not.toContain(clip.video);
+  const row = html(Row, { lines: ["Rundgang"], mark: { icon: clip.icon, video: clip.video }, href: "/tour" });
+  expect(row).toMatch(/class="k2-mk"[^>]*data-preview[^>]*aria-hidden="true"/);
+  expect(row).not.toContain(clip.video);
+  const poster = html(Mark, { ...clip, image: "/tour.jpg" });
+  expect(poster).toContain('src="/tour.jpg"');
+  expect(poster).not.toContain("<video");
+  expect(poster).not.toContain(clip.video);
+});
+
 test("a stack shows three people and '+n', named once with every name", () => {
   const people = ["Felix Thal", "Jonas Kern", "Mira Solberg", "Tom Oswald", "Sami Yilmaz"].map((name) => ({ name }));
   const stack = html(Avatar.Stack, { people });

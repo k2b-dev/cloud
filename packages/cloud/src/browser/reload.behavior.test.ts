@@ -194,6 +194,26 @@ else {
     }
   });
 
+  test("a local retry can replace its reload notice without dismissing a later failure", async () => {
+    const { ui, reload } = modules!;
+    const dom = createDomTestHarness();
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const dismiss: Array<() => void> = [];
+      await reload.importOnDemand(missingChunk, (close) => dismiss.push(close));
+      await reload.importOnDemand(missingChunk, (close) => dismiss.push(close));
+      expect(dismiss).toHaveLength(2);
+      dismiss[0]!();
+      expect(dom.document.querySelectorAll(OPEN_TOAST)).toHaveLength(1);
+      dismiss[1]!();
+      expect(dom.document.querySelectorAll(OPEN_TOAST)).toHaveLength(0);
+    } finally {
+      warn.mockRestore();
+      ui.toast.dismissAll();
+      dom.cleanup();
+    }
+  });
+
   test("code that cannot load ends the action and offers one reload in the page's language", async () => {
     const { ui, reload } = modules!;
     const dom = createDomTestHarness();

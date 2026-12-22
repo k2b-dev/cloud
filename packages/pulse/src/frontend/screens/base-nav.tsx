@@ -1,4 +1,4 @@
-import { navigateTo } from "@k2b/ssr/nav";
+import { swapPage } from "@k2b/ssr/nav";
 import type { NavGroup, NavItem } from "@k2b/ui/v2";
 import { type Accessor, createSignal, type JSX } from "solid-js";
 import type { PulseBaseNav, PulseNav } from "../../contracts";
@@ -52,7 +52,7 @@ export const createBaseNav = (nav: PulseNav, currentId: Accessor<string>, onNew?
       onNew ?? (() => setCreating(true)),
     );
   const dialog = (): JSX.Element => (
-    <NewBaseDialog open={creating()} onOpenChange={setCreating} onCreated={(base) => navigateTo(baseHref(base.id))} />
+    <NewBaseDialog open={creating()} onOpenChange={setCreating} onCreated={(base) => void swapPage(baseHref(base.id))} />
   );
   return { groups, dialog };
 };

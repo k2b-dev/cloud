@@ -10,9 +10,9 @@ const messages = i18n.define({
         if (code === "code_ai_budget_unknown")
           return "The model's context or output limits are missing. Ask your administrator to enter the limits in model management, or choose a model with known limits.";
         if (code === "code_ai_budget_changed")
-          return "The model or its price changed after this response started. It cannot continue with the previous reservation.";
+          return "The model or its technical limits changed after this response started. Start a new response.";
         if (code === "code_ai_budget_settled") return "This alarm response has already ended. Set another time if needed.";
-        return "The daily budget for alarms and Code is spent or reserved by running work. This alarm was missed. Open the alarm to catch it up or choose another time.";
+        return "The daily budget for alarms and Code is spent. This alarm was missed. Open the alarm to catch it up or choose another time.";
       },
     },
     de: {
@@ -22,9 +22,9 @@ const messages = i18n.define({
         if (code === "code_ai_budget_unknown")
           return "Für das Modell fehlen Kontext- oder Ausgabegrenzen. Bitte die Administration, die Grenzen in der Modellverwaltung einzutragen, oder wähle ein Modell mit bekannten Grenzen.";
         if (code === "code_ai_budget_changed")
-          return "Das Modell oder sein Preis hat sich seit dem Start dieser Antwort geändert. Sie kann mit der bisherigen Reservierung nicht weiterlaufen.";
+          return "Das Modell oder seine technischen Grenzen haben sich seit dem Start dieser Antwort geändert. Starte die Antwort erneut.";
         if (code === "code_ai_budget_settled") return "Diese Wecker-Antwort ist bereits beendet. Stelle bei Bedarf eine neue Zeit ein.";
-        return "Das Tagesbudget für Wecker und Code ist verbraucht oder durch laufende Arbeit reserviert. Dieser Wecker wurde verpasst. Öffne den Wecker, um ihn nachzuholen oder eine neue Zeit zu wählen.";
+        return "Das Tagesbudget für Wecker und Code ist verbraucht. Dieser Wecker wurde verpasst. Öffne den Wecker, um ihn nachzuholen oder eine neue Zeit zu wählen.";
       },
     },
   },

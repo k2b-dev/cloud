@@ -1,4 +1,4 @@
-import { navigateTo } from "@k2b/ssr/nav";
+import { navigate, swapPage } from "@k2b/ssr/nav";
 import { inheritPresentationMode } from "../../lib/presentation-url";
 
 export const SOFT_NOTE_NAVIGATION_REQUEST_EVENT = "notebooks.note.softNavigationRequest";
@@ -22,7 +22,7 @@ export const navigateToNotebookNote = async (href: string, options: { selectInit
   href = inheritPresentationMode(href, window.location.href);
   if (options.selectInitialTitle) sessionStorage.setItem(SELECT_INITIAL_TITLE_KEY, options.selectInitialTitle);
   if ((await requestSoftNoteNavigation(href)).kind !== "fallback") return;
-  navigateTo(href);
+  await swapPage(href);
 };
 
 export const consumeInitialTitleSelection = (noteShortId: string): boolean => {
@@ -42,3 +42,10 @@ export const handleSoftNoteNavigationRequests = (
   window.addEventListener(SOFT_NOTE_NAVIGATION_REQUEST_EVENT, listener);
   return () => window.removeEventListener(SOFT_NOTE_NAVIGATION_REQUEST_EVENT, listener);
 };
+
+/** A local action wins over a page request still loading. Keep this entry, including its scroll and state. */
+export function stayOnNotebookPage(shownHref: string, shell = document.querySelector("[data-nav-shell]")) {
+  if (shell?.hasAttribute("data-nav-pending")) {
+    navigate(shownHref, { replace: true, scroll: "manual", viewTransition: false });
+  }
+}

@@ -2,7 +2,7 @@ import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/lang
 import { EditorSelection, Prec, type Range } from "@codemirror/state";
 import { Decoration, type DecorationSet, type EditorView, keymap, ViewPlugin, type ViewUpdate } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import { createEffect, untrack } from "solid-js";
+import { createEffect, Show, untrack } from "solid-js";
 import { markdownActions } from "./actions";
 import { Editor } from "./Editor";
 import { createEditor } from "./editor-state";
@@ -75,6 +75,8 @@ export function FieldEditor(props: {
   /** Ctrl or Cmd with Enter, before any other use of the keys; without it the keys go on to the editor. */
   onSubmit?: () => void;
   locale: string;
+  /** A host with its own actions can insert text where the person left the caret. */
+  onInsertReady?: (insert: (text: string) => void) => void;
   /** The selection it starts with, in the Markdown. */
   selection: { anchor: number; head: number };
   /** Whether it takes the focus: the textarea it replaces had it. */
@@ -123,15 +125,17 @@ export function FieldEditor(props: {
   );
   return (
     <>
-      <Toolbar
-        editor={editor}
-        class="k2-mdfield-bar k2-mdfield-tools"
-        groups={[
-          { items: [actions.bold, actions.italic, actions.code, actions.link] },
-          { items: [actions.heading1, actions.heading2, actions.heading3] },
-          { items: [actions.bulletList, actions.numberedList, actions.quote] },
-        ]}
-      />
+      <Show when={!props.onInsertReady}>
+        <Toolbar
+          editor={editor}
+          class="k2-mdfield-bar k2-mdfield-tools"
+          groups={[
+            { items: [actions.bold, actions.italic, actions.code, actions.link] },
+            { items: [actions.heading1, actions.heading2, actions.heading3] },
+            { items: [actions.bulletList, actions.numberedList, actions.quote] },
+          ]}
+        />
+      </Show>
       {/* Reading text while written: the type of Prose, so it keeps the lines it had while read. */}
       <div ref={frame} class="k2-mdfield-edit" data-k2-prose="">
         <Editor
@@ -152,6 +156,15 @@ export function FieldEditor(props: {
             // a value that changed while the editor started
             follow(untrack(() => props.value));
             const ready = controller.view;
+            props.onInsertReady?.((text) => {
+              if (props.readOnly || ready.composing || !ready.dom.isConnected) return;
+              // Match the native textarea. A refused action has no typed text to recover.
+              const change = ready.state.replaceSelection(text);
+              if (ready.state.changes(change.changes ?? []).newLength <= Math.max(ready.state.doc.length, props.maxLength)) {
+                ready.dispatch(change, { scrollIntoView: true, userEvent: "input" });
+              }
+              ready.focus();
+            });
             const { anchor, head } = props.selection;
             const top = props.scrollTop;
             const focus = props.focus;

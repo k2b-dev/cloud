@@ -54,6 +54,7 @@ describe("Notebook attachment preview", () => {
   beforeAll(async () => {
     // Delegated Solid handlers belong to the document used while modules load.
     dom = createDomTestHarness();
+    dom.document.body.style.setProperty("--k2b-surface", "white");
     modules = await loadModules();
   });
   afterAll(() => dom?.cleanup());
@@ -61,7 +62,7 @@ describe("Notebook attachment preview", () => {
   const originalFetch = globalThis.fetch;
   const closeAll = async () => {
     while (modules.dialogCore.isOpen()) modules.dialogCore.close();
-    for (const button of dom.document.querySelectorAll<HTMLButtonElement>("dialog.k2b-lightbox button[aria-label='Close']")) button.click();
+    for (const button of dom.document.querySelectorAll<HTMLButtonElement>("dialog.k2-lightbox button[aria-label='Close']")) button.click();
     await settle();
   };
   afterEach(async () => {
@@ -92,7 +93,7 @@ describe("Notebook attachment preview", () => {
       { preconnect: originalFetch.preconnect },
     );
     const dialog = () => dom.document.querySelector<HTMLElement>(".k2b-dialog[open]");
-    const lightbox = () => dom.document.querySelector<HTMLDialogElement>("dialog.k2b-lightbox");
+    const lightbox = () => dom.document.querySelector<HTMLDialogElement>("dialog.k2-lightbox");
     return { dom, requests, dialog, lightbox, closeAll };
   };
 
@@ -107,23 +108,24 @@ describe("Notebook attachment preview", () => {
       // Audio plays only from an inline address, which the content endpoint does not serve, so it keeps the download.
       expect(tile(5).getAttribute("aria-label")).toBe("Download Welcome.mp3");
 
-      const actions = () => [...(lightbox()?.querySelectorAll(".k2b-lightbox__action") ?? [])].map((button) => button.textContent);
+      const actions = () => [...(lightbox()?.querySelectorAll(".k2-lightbox-wide button") ?? [])].map((button) => button.textContent);
       tile(0).click();
       await settle();
       // The leading heading becomes the name and leaves the document; the file name moves into the facts.
       expect(lightbox()?.getAttribute("aria-label")).toBe("Summer party 2026");
-      const facts = lightbox()?.querySelector(".k2b-lightbox__name span")?.textContent;
+      const facts = lightbox()?.querySelector(".k2-lightbox-name span")?.textContent;
       expect(facts).toContain("Summer_party.md");
       expect(facts).toContain("120 B");
       expect(lightbox()?.querySelector(".k2b-content-markdown h1")).toBeNull();
       expect(lightbox()?.querySelector(".k2b-content-file-view")?.getAttribute("data-variant")).toBe("plain");
       // Save to Files and Download sit once in the action pill; Markdown has its own copy, so no Copy text.
-      const download = lightbox()?.querySelectorAll<HTMLAnchorElement>(".k2b-lightbox__actions a[download]");
+      const download = lightbox()?.querySelectorAll<HTMLAnchorElement>(".k2-lightbox-actions a[download]");
       expect(download).toHaveLength(1);
       expect(download?.[0]?.getAttribute("href")).toBe("/api/notebooks/nb0001/attachments/Att001/content?v=1");
       expect(actions()).toEqual(["Save to…"]);
       // Every attachment of the list is in the strip; the arrow key steps on to the plain text.
-      expect(lightbox()?.querySelectorAll(".k2b-thumbnail-strip__thumb")).toHaveLength(attachments.length);
+      expect(lightbox()?.querySelectorAll(".k2-lightbox-thumb")).toHaveLength(3);
+      expect(lightbox()?.querySelector(".k2-lightbox-strip")?.textContent).toContain(`1 / ${attachments.length}`);
       dom.document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
       await settle();
       // Plain text has no code box with its own Copy, so Copy text sits in the action pill.
@@ -139,13 +141,13 @@ describe("Notebook attachment preview", () => {
       expect(actions()).toEqual(["Open in new tab", "Save to…"]);
       expect(requests).toContain("/api/notebooks/nb0001/attachments/Att003/content?v=1&inline=true");
       // pdf.js cannot draw this stub here; the Lightbox then offers Try again and Download in its place.
-      expect(lightbox()?.querySelector(".k2b-pdf-viewer, .k2b-lightbox__notice a[download]")).not.toBeNull();
+      expect(lightbox()?.querySelector(".k2-lightbox-pdf, .k2-lightbox-notice a[download]")).not.toBeNull();
       await closeAll();
 
       // An image shows with its name and a download.
       tile(3).click();
       await settle();
-      expect(lightbox()?.querySelector("img.k2b-lightbox__image")?.getAttribute("src")).toBe(
+      expect(lightbox()?.querySelector("img.k2-lightbox-image")?.getAttribute("src")).toBe(
         "/api/notebooks/nb0001/attachments/Att004/content?v=1",
       );
       expect(lightbox()?.getAttribute("aria-label")).toBe("Stage.png");
@@ -157,10 +159,8 @@ describe("Notebook attachment preview", () => {
       tile(6).click();
       await settle();
       expect(actions()).toEqual(["Save to…"]);
-      lightbox()?.querySelector<HTMLButtonElement>("button[aria-label='CSV preview settings']")?.click();
-      await settle();
-      const encodingSelect = [...dom.document.querySelectorAll<HTMLElement>(".k2b-content-file-view__settings button")].find((control) =>
-        control.closest(".k2b-field")?.textContent?.includes("Encoding"),
+      const encodingSelect = [...dom.document.querySelectorAll<HTMLElement>(".k2-lightbox-format button")].find((control) =>
+        control.textContent?.includes("Encoding"),
       );
       expect(encodingSelect).toBeDefined();
       expect(encodingSelect?.hasAttribute("disabled")).toBeFalse();
@@ -190,14 +190,14 @@ describe("Notebook attachment preview", () => {
       expect(requests[0]).toBe("/api/notebooks/nb0001/attachments/Att003");
       expect(lightbox()?.getAttribute("aria-label")).toBe("Floor_plan.pdf");
       // A reference opens its own attachment only, without a strip.
-      expect(lightbox()?.querySelector(".k2b-thumbnail-strip")).toBeNull();
+      expect(lightbox()?.querySelector(".k2-lightbox-strip")).toBeNull();
       await closeAll();
 
       // An image the note shows reads its stored type too and opens in the Lightbox; an SVG the content endpoint
       // serves only as a download asks to download it.
       await openAttachmentById("nb0001", "Att004", "Stage");
       await settle();
-      expect(lightbox()?.querySelector("img.k2b-lightbox__image")?.getAttribute("src")).toBe(
+      expect(lightbox()?.querySelector("img.k2-lightbox-image")?.getAttribute("src")).toBe(
         "/api/notebooks/nb0001/attachments/Att004/content?v=1",
       );
       await closeAll();
@@ -241,7 +241,7 @@ describe("Notebook attachment preview", () => {
       held[0]!.answer();
       await first;
       await settle();
-      expect(dom.document.querySelectorAll("dialog.k2b-lightbox")).toHaveLength(1);
+      expect(dom.document.querySelectorAll("dialog.k2-lightbox")).toHaveLength(1);
       expect(lightbox()?.getAttribute("aria-label")).toBe("Floor_plan.pdf");
     } finally {
       globalThis.fetch = serve;

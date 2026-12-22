@@ -9,7 +9,6 @@ import { launchPulseSqlAssistant, type PulseAssistantLaunchInput } from "./pulse
 import type { WorkspaceRouteState } from "./routes";
 import {
   createSqlRunId,
-  type SavedQuery,
   type SqlClient,
   SqlClientError,
   type SqlErrorDetails,
@@ -32,16 +31,7 @@ export type SqlStatusBand = {
   title?: string;
   diagnosis?: { title: string; message: string; kind?: "error" };
   action?: {
-    kind:
-      | "retry"
-      | "cancel"
-      | "focus-parameter"
-      | "retry-assistant"
-      | "reload-saved"
-      | "retry-save"
-      | "retry-delete"
-      | "retry-limits"
-      | "save-as";
+    kind: "retry" | "cancel" | "focus-parameter" | "retry-assistant" | "retry-limits";
     label: string;
     run: () => void | Promise<unknown>;
     parameterName?: string;
@@ -50,26 +40,23 @@ export type SqlStatusBand = {
 export type SqlConsoleClock = { now: () => number; schedule: (callback: () => void, delayMs: number) => () => void };
 export type SqlConsoleControllerOptions = {
   base: { id: string; name: string };
-  initial?: { sql?: string; params?: SqlParams; query?: SavedQuery | null; limits?: SqlLimits | null; error?: SqlConsoleError | null };
+  initial?: { sql?: string; params?: SqlParams; limits?: SqlLimits | null; error?: SqlConsoleError | null };
   /** In a Solid owner the default is the inherited UI locale. */
   locale?: Accessor<string>;
   client?: SqlClient;
   clock?: SqlConsoleClock;
   newRunId?: () => string;
-  newOperationId?: () => string;
   launchAssistant?: (input: PulseAssistantLaunchInput) => Promise<AssistantLaunch>;
   onAssistantLaunched?: (launch: AssistantLaunch) => void;
   onRouteChange?: (state: WorkspaceRouteState) => void;
   focusParameter?: (name: string) => void;
-  onSaveAsRequested?: () => void | Promise<void>;
 };
 export const sqlConsoleInitialState = (
   route: WorkspaceRouteState,
-  snapshot?: { query: SavedQuery | null; limits: SqlLimits | null; error: SqlConsoleError | null },
+  snapshot?: { limits: SqlLimits | null; error: SqlConsoleError | null },
 ): NonNullable<SqlConsoleControllerOptions["initial"]> => ({
-  sql: route.sql ?? snapshot?.query?.sql ?? "",
-  params: { ...snapshot?.query?.params, ...route.params },
-  query: snapshot?.query ?? null,
+  sql: route.sql ?? "",
+  params: { ...route.params },
   limits: snapshot?.limits ?? null,
   error: snapshot?.error ?? null,
 });
@@ -114,18 +101,14 @@ export const createSqlConsoleController = (options: SqlConsoleControllerOptions)
   const client = options.client ?? sqlClient;
   const clock = options.clock ?? systemClock;
   const initial = options.initial;
-  const [sql, setText] = createSignal(initial?.sql ?? initial?.query?.sql ?? "");
-  const [parameterValues, setValues] = createSignal<SqlParams>({ ...initial?.query?.params, ...initial?.params });
-  const [saved, setSaved] = createSignal<SavedQuery | null>(initial?.query ?? null);
+  const [sql, setText] = createSignal(initial?.sql ?? "");
+  const [parameterValues, setValues] = createSignal<SqlParams>({ ...initial?.params });
   const [limits, setLimits] = createSignal<SqlLimits | null>(initial?.limits ?? null);
   const [state, setState] = createSignal<SqlRunState>({ kind: sql().trim() ? "ready" : "empty" });
   const [lastResult, setResult] = createSignal<SqlResult | null>(null);
   const [quotaResetAt, setQuotaResetAt] = createSignal<string | null>(null);
   const [limitsError, setLimitsError] = createSignal<SqlConsoleError | null>(initial?.error ?? null);
   const [limitsLoading, setLimitsLoading] = createSignal(false);
-  const [saving, setSaving] = createSignal(false);
-  const [saveError, setSaveError] = createSignal<SqlConsoleError | null>(null);
-  const [saveOperation, setSaveOperation] = createSignal<"save" | "delete">("save");
   const [assistantState, setAssistantState] = createSignal<"idle" | "launching" | "failed">("idle");
   const parameterNames = () => consoleSqlParameterNames(sql());
   const activeParams = (): SqlParams =>
@@ -134,24 +117,28 @@ export const createSqlConsoleController = (options: SqlConsoleControllerOptions)
         .filter((name) => Object.hasOwn(parameterValues(), name))
         .map((name) => [name, parameterValues()[name]!]),
     );
-  const equalParams = (a: SqlParams, b: SqlParams) =>
-    Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([key, value]) => b[key] === value);
-  const hasUnsavedChanges = () => {
-    const query = saved();
-    return query ? query.sql !== sql() || !equalParams(query.params, activeParams()) : !!sql().trim();
-  };
-  const chosenQuery = () => {
-    const query = saved();
-    return query
-      ? {
-          id: query.id,
-          name: query.name,
-          revision: query.revision,
-          dirty: query.sql !== sql() || !equalParams(query.params, activeParams()),
-        }
-      : null;
-  };
   let disposed = false;
+  // One bounded, in-memory history per mounted base. Never retain result data or write the list to storage.
+  type Run = { id: string; at: number; sql: string; params: SqlParams; status: "running" | "ok" | "error" | "cancelled" };
+  const [history, setHistory] = createSignal<Run[]>([]);
+  const finish = (id: string, status: Run["status"]) =>
+    setHistory((runs) => runs.map((entry) => (entry.id === id ? { ...entry, status } : entry)));
+  // Only warn before discarding work that the user cannot get back from this console.
+  const hasDraft = () => {
+    if (!sql().trim()) return false;
+    const params = activeParams();
+    const names = Object.keys(params);
+    return !history().some(
+      (run) =>
+        run.sql === sql() && names.length === Object.keys(run.params).length && names.every((key) => params[key] === run.params[key]),
+    );
+  };
+  const recall = (entry: Run) => {
+    if (disposed || activeRun || !history().includes(entry)) return;
+    setText(entry.sql);
+    setValues(entry.params);
+    edit();
+  };
   let activeRun: { id: string; abort: AbortController } | null = null;
   const [elapsedSeconds, setElapsedSeconds] = createSignal(0);
   let stopRunTimer: (() => void) | undefined;
@@ -159,18 +146,13 @@ export const createSqlConsoleController = (options: SqlConsoleControllerOptions)
   const lifetime = new AbortController();
   let limitsVersion = 0;
   let contentVersion = 0;
-  let lastSaveName: string | undefined;
-  let saveReceipt: { signature: string; key: string } | undefined;
-  let deleteReceipt: { queryId: string; revision: number; key: string } | undefined;
   const isStateError = (code: string) => {
     const current = state();
     return current.kind === "error" && current.code === code;
   };
   const quotaBlocked = () => quotaResetAt() !== null;
   const canRun = () => !disposed && !!sql().trim() && state().kind !== "running" && !quotaBlocked();
-  const canSave = () => !disposed && !!sql().trim() && !saving() && state().kind !== "running";
-  const syncRoute = () =>
-    options.onRouteChange?.({ view: "sql", sourceId: "", queryId: saved()?.id ?? "", sql: sql(), params: activeParams() });
+  const syncRoute = () => options.onRouteChange?.({ view: "sql", sourceId: "", sql: sql(), params: activeParams() });
   const blockUntil = (resetAt: string | undefined, retryAfter?: number) => {
     const at =
       resetAt && Number.isFinite(Date.parse(resetAt))
@@ -249,6 +231,8 @@ export const createSqlConsoleController = (options: SqlConsoleControllerOptions)
     setLimitsLoading(false);
     setState({ kind: "running", runId: id });
     const startedAt = clock.now();
+    // At most 20 drafts, each bounded by the SQL and parameter input limits.
+    setHistory((runs) => [{ ...input, id, at: startedAt, status: "running" as const }, ...runs.slice(0, 19)]);
     setElapsedSeconds(0);
     const tick = () => {
       if (disposed || activeRun?.id !== id) return;
@@ -259,6 +243,7 @@ export const createSqlConsoleController = (options: SqlConsoleControllerOptions)
     try {
       const result = await client.run(options.base.id, { ...input, runId: id }, abort.signal);
       if (disposed || activeRun?.id !== id) return;
+      finish(id, "ok");
       if (editAtRun === contentVersion) setResult(result);
       ++limitsVersion;
       setLimitsLoading(false);
@@ -266,6 +251,7 @@ export const createSqlConsoleController = (options: SqlConsoleControllerOptions)
       setState({ kind: editAtRun === contentVersion ? "ok" : sql().trim() ? "ready" : "empty" });
     } catch (error) {
       if (disposed || activeRun?.id !== id) return;
+      finish(id, "error");
       const failure = normalizeError(error);
       if (failure.code === "QUOTA") {
         blockUntil(failure.details.resetAt, failure.details.retryAfter);
@@ -288,101 +274,13 @@ export const createSqlConsoleController = (options: SqlConsoleControllerOptions)
     activeRun = null;
     stopRunTimer?.();
     stopRunTimer = undefined;
+    finish(running.id, "cancelled");
     running.abort.abort();
     setState({ kind: "error", code: "CANCELLED", details: {} });
     try {
       await cancellation;
     } catch (error) {
       if (!disposed && isStateError("CANCELLED")) setState({ kind: "error", ...normalizeError(error) });
-    }
-  };
-  const loadSaved = (query: SavedQuery, params: SqlParams = query.params) => {
-    if (disposed) return;
-    if (activeRun) void cancel();
-    setSaved(query);
-    setText(query.sql);
-    setValues({ ...query.params, ...params });
-    setResult(null);
-    setSaveError(null);
-    contentVersion++;
-    setState({ kind: query.sql.trim() ? "ready" : "empty" });
-    syncRoute();
-  };
-  const persist = async (name?: string) => {
-    if (!canSave()) return null;
-    const input = checkedInput();
-    if (!input) return null;
-    const query = saved();
-    if (!query && name === undefined) return null;
-    const snapshot = contentVersion;
-    const signature = JSON.stringify([query?.id, name, query?.revision, input]);
-    if (saveReceipt?.signature !== signature) saveReceipt = { signature, key: (options.newOperationId ?? createSqlRunId)() };
-    const idempotencyKey = saveReceipt.key;
-    setSaving(true);
-    setSaveError(null);
-    setSaveOperation("save");
-    lastSaveName = name;
-    try {
-      const value =
-        name !== undefined
-          ? await client.create(options.base.id, { ...input, name }, lifetime.signal, idempotencyKey)
-          : await client.update(
-              options.base.id,
-              query!.id,
-              { ...input, name: query!.name, expectedRevision: query!.revision },
-              lifetime.signal,
-              idempotencyKey,
-            );
-      if (disposed) return null;
-      // Edits made during save remain local and dirty; selecting another query never gets overwritten.
-      if (saved()?.id === query?.id) {
-        setSaved(value);
-        if (snapshot === contentVersion) setValues((previous) => ({ ...previous, ...value.params }));
-        syncRoute();
-      }
-      return value;
-    } catch (error) {
-      if (!disposed) setSaveError(normalizeError(error));
-      return null;
-    } finally {
-      if (!disposed) setSaving(false);
-    }
-  };
-  const deleteQuery = async () => {
-    const query = saved();
-    if (!query || saving() || disposed) return false;
-    setSaving(true);
-    setSaveError(null);
-    setSaveOperation("delete");
-    try {
-      if (deleteReceipt?.queryId !== query.id || deleteReceipt.revision !== query.revision)
-        deleteReceipt = { queryId: query.id, revision: query.revision, key: (options.newOperationId ?? createSqlRunId)() };
-      await client.delete(options.base.id, query.id, query.revision, lifetime.signal, deleteReceipt.key);
-      if (disposed) return false;
-      if (saved()?.id === query.id) {
-        setSaved(null);
-        syncRoute();
-      }
-      return true;
-    } catch (error) {
-      if (!disposed) setSaveError(normalizeError(error));
-      return false;
-    } finally {
-      if (!disposed) setSaving(false);
-    }
-  };
-  const reloadSaved = async () => {
-    const query = saved();
-    if (!query || disposed || saving()) return;
-    const snapshot = contentVersion;
-    setSaving(true);
-    try {
-      const value = await client.get(options.base.id, query.id, lifetime.signal);
-      if (!disposed && saved()?.id === query.id && snapshot === contentVersion) loadSaved(value);
-    } catch (error) {
-      if (!disposed) setSaveError(normalizeError(error));
-    } finally {
-      if (!disposed) setSaving(false);
     }
   };
   const launchAssistant = async () => {
@@ -393,7 +291,6 @@ export const createSqlConsoleController = (options: SqlConsoleControllerOptions)
         base: options.base,
         sql: sql(),
         params: activeParams(),
-        queryName: saved()?.name,
         locale: locale(),
       });
       if (disposed) return;
@@ -465,32 +362,6 @@ export const createSqlConsoleController = (options: SqlConsoleControllerOptions)
         message: messages.sqlAssistantFailureTitle,
         action: { kind: "retry-assistant", label: messages.sqlRetry, run: launchAssistant },
       };
-    return null;
-  };
-  const saveErrorBand = (): SqlStatusBand | null => {
-    const messages = t();
-    const writeError = saveError();
-    if (writeError) {
-      const conflict = writeError.cause instanceof SqlClientError && writeError.cause.status === 409;
-      const nameConflict = conflict && saveOperation() === "save" && lastSaveName !== undefined;
-      return {
-        kind: "error",
-        message: nameConflict
-          ? messages.sqlNameConflict
-          : conflict
-            ? messages.sqlConflict
-            : saveOperation() === "delete"
-              ? messages.sqlDeleteFailed
-              : messages.sqlSaveFailed,
-        action: nameConflict
-          ? { kind: "save-as", label: messages.sqlChooseName, run: () => options.onSaveAsRequested?.() }
-          : conflict
-            ? { kind: "reload-saved", label: messages.sqlReloadSaved, run: reloadSaved }
-            : saveOperation() === "delete"
-              ? { kind: "retry-delete", label: messages.sqlRetry, run: deleteQuery }
-              : { kind: "retry-save", label: messages.sqlRetry, run: () => persist(lastSaveName) },
-      };
-    }
     return null;
   };
   const quotaBand = (): SqlStatusBand | null => {
@@ -624,7 +495,7 @@ export const createSqlConsoleController = (options: SqlConsoleControllerOptions)
     const current = state();
     if (current.kind === "running")
       return { kind: "running", message: messages.sqlRunning, action: { kind: "cancel", label: messages.sqlCancel, run: cancel } };
-    const failure = assistantBand() ?? saveErrorBand() ?? quotaBand() ?? runErrorBand() ?? limitsErrorBand();
+    const failure = assistantBand() ?? quotaBand() ?? runErrorBand() ?? limitsErrorBand();
     if (failure) return failure;
     const result = lastResult();
     if (current.kind === "ok" && result)
@@ -652,11 +523,12 @@ export const createSqlConsoleController = (options: SqlConsoleControllerOptions)
   return {
     sql,
     setSql,
+    history,
+    hasDraft,
+    recall,
     parameterNames,
     parameterValues,
     setParameter,
-    chosenQuery,
-    hasUnsavedChanges,
     state,
     lastResult,
     limits,
@@ -666,7 +538,6 @@ export const createSqlConsoleController = (options: SqlConsoleControllerOptions)
     quotaResetAt,
     quotaBlocked,
     canRun,
-    canSave,
     inputBytes,
     inputBytesOverLimit,
     inputParametersOverLimit,
@@ -677,20 +548,12 @@ export const createSqlConsoleController = (options: SqlConsoleControllerOptions)
     runningElapsedText: () => t().sqlRequestElapsed({ seconds: number(elapsedSeconds(), 0) }),
     missingParameter,
     assistantBand,
-    saveErrorBand,
     quotaBand,
     runErrorBand,
     limitsErrorBand,
     run,
     cancel,
     retry: run,
-    loadSaved,
-    saving,
-    saveError,
-    save: () => persist(),
-    saveAs: (name: string) => persist(name),
-    delete: deleteQuery,
-    reloadSaved,
     assistantState,
     launchAssistant,
     retryAssistant: launchAssistant,

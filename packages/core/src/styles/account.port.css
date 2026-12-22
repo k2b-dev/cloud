@@ -1,0 +1,46 @@
+/* Mein Konto V5. The directory notice sits flush with its divider. 14px vertical padding, 8px gap to its icon. */
+.me-provider {
+  display:flex;
+  align-items:baseline;
+  gap:8px;
+  padding:14px var(--k2-edge);
+  border-bottom:var(--k2-hairline);
+  background:color-mix(in srgb, var(--k2-app) 7%, var(--k2-surface));
+  color:var(--k2-app-text);
+  font:var(--k2-t-row);
+  overflow-wrap:anywhere;
+}
+.me-provider strong {
+  font-weight:600;
+}
+.me-provider > div > div {
+  color:var(--k2-text);
+}
+
+/* The header's button sits over the picture. The initials belong to the picture, outside the button's name. */
+.me-picture {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+}
+.me-picture > * { grid-area: 1 / 1; }
+.me-picture > div {
+  z-index: 1;
+  opacity: 0;
+  background: var(--k2-surface);
+  border-radius: 50%;
+}
+.me-picture:is(:hover, :focus-within) > div { opacity: 1; }
+/* Keep room for the search on narrow panes and put it on its own line on a phone. */
+.me-activity-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 10px var(--k2-edge);
+}
+.me-activity-search {
+  flex: 1 1 190px;
+  min-width: 0;
+}

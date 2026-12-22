@@ -194,6 +194,7 @@ const mount = async (
           ? Response.json({ message: "Draft conflict" }, { status: 409 })
           : Response.json({ content: body.content, revision: body.expectedRevision + 1, updatedAt: now });
       }
+      if (url.pathname.endsWith("/dictations") && (init?.method ?? "GET") === "GET") return Response.json({ items: [], nextCursor: null });
       if (url.pathname === "/api/approvals") return Response.json({ items: [], nextCursor: null, count: 0, elsewhere: 0 });
       if (url.pathname.endsWith("/stream") || url.pathname.endsWith("/live"))
         return new Response(new ReadableStream(), { headers: { "content-type": "text/event-stream" } });
@@ -674,7 +675,7 @@ test("a real draft conflict shows only the conflict notice, naming an empty save
   await savePanelDrafts(h);
   await waitFor(() => h.root.textContent?.includes("Der gespeicherte Entwurf wurde geändert.") ?? false);
   // v2's Workspace holds an empty live region for news; no alert of the page itself.
-  expect(h.root.querySelector('[role="alert"]:not([data-k2-news])')).toBeNull();
+  expect([...h.root.querySelectorAll('[role="alert"]:not([data-k2-news])')].map((alert) => alert.textContent)).toEqual([]);
   expect(h.root.textContent).not.toContain("Draft conflict");
   expect(h.root.textContent).toContain("Der gespeicherte Entwurf ist leer.");
   const notice = h.root.querySelector(".k2b-notice-card[data-tone='warning'][role='status']");

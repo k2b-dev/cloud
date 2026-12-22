@@ -1,4 +1,4 @@
-import { navigateTo } from "@k2b/ssr/nav";
+import { navigate, replaceUrl, swapPage } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
 import { createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
@@ -72,7 +72,8 @@ export const useGraphView = (
       url.searchParams.set("note", centreId()!);
     }
     try {
-      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+      if (url.pathname === location.pathname) replaceUrl(url);
+      else navigate(url.href, { replace: true, scroll: "manual", viewTransition: false });
     } catch {
       urlTimer = setTimeout(writeUrl, URL_RETRY_MS);
     }
@@ -96,7 +97,7 @@ export const useGraphView = (
       url.pathname = url.pathname.replace(/\/notes\/[^/]+\/?$/, "");
       url.searchParams.set("note", id);
       flushUrl();
-      navigateTo(`${url.pathname}${url.search}`);
+      swapPage(`${url.pathname}${url.search}`);
       return;
     }
     setCentreId(id);
@@ -143,7 +144,7 @@ export const useGraphView = (
       return;
     }
     flushUrl();
-    navigateTo(noteHref(id));
+    swapPage(noteHref(id));
   };
   // The layout runs once, when the network first shows, and is kept while the frame lives, so returning from the list
   // or from an empty filter does not arrange the notes again or undo a drag.

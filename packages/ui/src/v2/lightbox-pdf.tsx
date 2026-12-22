@@ -1,29 +1,43 @@
-import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
+import { isComposingKey } from "@k2b/stdlib/browser";
+import { createEffect, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { openPdfDocument } from "../content/pdf-document";
-import { commonPageWidth, PDF_POINT, type PdfDocumentHandle, type PdfPageImage, pageImageWidth } from "../content/pdf-limits";
+import { PDF_POINT, PDF_TOO_LARGE, type PdfDocumentHandle, type PdfPageImage, pageImageWidth } from "../content/pdf-limits";
 import { usePdfMessages } from "../content/pdf-messages";
+import { Button } from "./button";
+import { useLightboxMessages } from "./lightbox-frame-messages";
+import { printDocument } from "./lightbox-print";
 
-/*
- * The pages of a PDF in the v2 Lightbox, loaded by its frame when a PDF or a document's preview PDF opens (#6153). The
- * same drawing as the pages of `PdfViewer` in @k2b/ui with the Lightbox's zoom: every page as wide as the stage, times
- * the Lightbox's `scale`, at most at 100 % of its own size before that; pages near the view are drawn, the others keep
- * their box; every page gets its invisible text, near pages first, so selecting and the browser's find reach the whole
- * document. The rules stand in v2.css under `.k2-lightbox-pdf`.
- */
+export type ReadingPlace = { zoom?: number; angle: number; scroll?: number; left?: number; top?: number; sidebar?: boolean };
+export type PdfControls = {
+  sidebar: () => boolean;
+  toggle: () => void;
+  fit: (mode: "width" | "page") => void;
+  jump: (page: number) => void;
+  find: () => void;
+  key: (event: KeyboardEvent) => boolean;
+  print: () => void;
+  open: () => void;
+};
 
 export type LightboxPdfProps = {
+  onPdf: (tools: PdfControls | undefined) => void;
+  onScale: (value: number) => void;
+  angle: number;
+  place: ReadingPlace;
+  initialPages: "closed" | "open" | "auto";
+  initialFit?: "width" | "page";
   /** The PDF; the Lightbox mounts the pages again for another file. */
   data: Blob;
   /** The file's name, for the scroll area and the page images. */
   title: string;
-  /** The Lightbox's zoom, a factor of the fitted width. */
+  /** The Lightbox's zoom, relative to 96 CSS pixels per inch. */
   scale: number;
   /** The first page is drawn; `pages` counts the document's pages. */
   onReady: (document: { pages: number }) => void;
   /** The page in the middle of the view changed (zero-based). */
   onPage: (index: number) => void;
-  /** The document could not be opened, or its first page could not be drawn. */
-  onError: (error: unknown) => void;
+  /** The document could not be opened, or a page could not be drawn. */
+  onError: (reason: "too-large" | "failed") => void;
 };
 
 /** The stack's padding beside the pages, both sides together (`.k2-lightbox-pdf-stack`). */
@@ -36,12 +50,37 @@ const KEPT_IMAGES = 24;
 const IDLE_TEXT_MS = 200;
 
 export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
+  const report = (cause: unknown) => props.onError(cause instanceof Error && cause.name === PDF_TOO_LARGE ? "too-large" : "failed");
   const messages = usePdfMessages();
   const [doc, setDoc] = createSignal<PdfDocumentHandle | null>(null);
   const pages = () => doc()?.pages ?? [];
   const [images, setImages] = createSignal<ReadonlyMap<number, PdfPageImage>>(new Map());
   const [near, setNear] = createSignal<ReadonlySet<number>>(new Set());
-  const [inner, setInner] = createSignal(0);
+  const t = useLightboxMessages();
+  const [sidebar, setSidebar] = createSignal(false);
+  const [narrow, setNarrow] = createSignal(false);
+  const [searching, setSearching] = createSignal(false);
+  const [query, setQuery] = createSignal("");
+  const [matches, setMatches] = createSignal<Range[]>([]);
+  const [hit, setHit] = createSignal(0);
+  const [notice, setNotice] = createSignal("");
+  let field: HTMLInputElement | undefined;
+  let rail: HTMLElement | undefined;
+  let print: (() => Promise<void>) | undefined;
+  let printing = false;
+  const printNow = () => {
+    if (!print || printing) return;
+    printing = true;
+    setNotice(t().printing);
+    void print()
+      .then(
+        () => setNotice(""),
+        () => setNotice(t().printError),
+      )
+      .finally(() => {
+        printing = false;
+      });
+  };
   const [current, setCurrent] = createSignal(0);
   createEffect(on(current, (index) => props.onPage(index)));
   const [ready, setReady] = createSignal(false);
@@ -51,14 +90,143 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   let drawTimer: ReturnType<typeof setTimeout> | undefined;
   let gone = false;
 
-  // Every page is as wide as the width most pages share fits the stage, so a landscape page among portrait ones never
-  // scrolls sideways; never past 100 % before the Lightbox's zoom.
-  const fitted = createMemo(() => {
-    const common = commonPageWidth(pages());
-    return Math.max(1, Math.floor(Math.min(Math.max(120, inner()), common * PDF_POINT)));
+  // A thumbnail can decode the same 600 dpi scan as a full page. Give the first visible page the worker first,
+  // then prepare one print page or thumbnail at a time. Scrolling and zooming never wait on this queue.
+  let startBackground!: () => void;
+  let background: Promise<unknown> = new Promise<void>((resolve) => {
+    startBackground = resolve;
   });
-  const pageWidth = () => Math.max(1, Math.floor(fitted() * props.scale));
+  const drawLater: PdfDocumentHandle["draw"] = (index, width, signal, intent) => {
+    const image = background.then(() => {
+      const handle = doc();
+      return gone || signal.aborted || !handle ? null : handle.draw(index, width, signal, intent);
+    });
+    // The caller handles this page's failure. Other pages can still run.
+    background = image.catch(() => null);
+    return image;
+  };
 
+  const rotated = () => props.angle % 180 !== 0;
+  const scale = () => props.scale * PDF_POINT;
+  const toggle = () => setSidebar((value) => !value);
+  const jump = (n: number) => {
+    if (!area || !Number.isInteger(n) || n < 0 || n >= pages().length) return;
+    const row = area.querySelector<HTMLElement>(`[data-pdf-page="${n}"]`);
+    if (!row) return;
+    if (narrow()) setSidebar(false);
+    area.scrollTop += row.getBoundingClientRect().top - area.getBoundingClientRect().top - INSET / 2;
+    setCurrent(n);
+  };
+  const fit = (mode: "width" | "page", initial = false) => {
+    const page = pages()[current()];
+    if (!page || !area) return;
+    const widest =
+      initial && !props.initialFit
+        ? Math.max(...pages().map((entry) => (rotated() ? entry.height : entry.width)))
+        : rotated()
+          ? page.height
+          : page.width;
+    const width = (area.clientWidth - INSET) / widest;
+    const height = (area.clientHeight - INSET) / (rotated() ? page.width : page.height);
+    const value = (mode === "page" ? Math.min(width, height) : width) / PDF_POINT;
+    props.onScale(Math.max(0.025, Math.min(initial && !props.initialFit ? 1 : 5, value)));
+    if (mode === "page") jump(current());
+  };
+  const find = () => {
+    setSearching(true);
+    field?.focus();
+    field?.select();
+  };
+  const closeSearch = () => {
+    setSearching(false);
+    setQuery("");
+    area?.focus({ preventScroll: true });
+  };
+  const move = (by: number) => {
+    if (!matches().length) return;
+    const n = (hit() + by + matches().length) % matches().length;
+    setHit(n);
+    const range = matches()[n];
+    if (!range || !area) return;
+    const rect = range.getBoundingClientRect(),
+      box = area.getBoundingClientRect();
+    area.scrollBy(rect.left - box.left - area.clientWidth / 2, rect.top - box.top - area.clientHeight / 2);
+    const selection = getSelection();
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  };
+  let timer: ReturnType<typeof setTimeout>;
+  const search = () => {
+    clearTimeout(timer);
+    const needle = query().trim().toLowerCase();
+    if (!needle) {
+      setMatches([]);
+      return;
+    }
+    timer = setTimeout(() => {
+      if (!area) return;
+      const found: Range[] = [];
+      for (const layer of area.querySelectorAll(".k2-lightbox-pdf-text")) {
+        const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+        let text = "";
+        const chunks: { node: Node; offset: number }[] = [];
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          chunks.push({ node, offset: text.length });
+          text += node.textContent ?? "";
+        }
+        const lower = text.toLowerCase();
+        let k = 0;
+        for (let at = lower.indexOf(needle); at >= 0; at = lower.indexOf(needle, at + needle.length)) {
+          while (chunks[k + 1] && chunks[k + 1]!.offset <= at) k++;
+          const start = chunks[k]!;
+          const end = at + needle.length;
+          while (chunks[k + 1] && chunks[k + 1]!.offset < end) k++;
+          const last = chunks[k]!;
+          if (end - last.offset > (last.node.textContent?.length ?? 0)) continue;
+          const range = new Range();
+          range.setStart(start.node, at - start.offset);
+          range.setEnd(last.node, end - last.offset);
+          found.push(range);
+        }
+      }
+      const first = matches().length === 0;
+      setMatches(found);
+      if (first && found.length) {
+        setHit(0);
+        move(0);
+      }
+    }, 120);
+  };
+  createEffect(on(query, search));
+  const key = (e: KeyboardEvent) => {
+    if (e.altKey) return false;
+    const command = e.ctrlKey || e.metaKey;
+    if (command && e.key.toLowerCase() === "p") printNow();
+    else if (command && e.key.toLowerCase() === "f") find();
+    else if (e.key === "Escape" && searching()) closeSearch();
+    else if (e.key === "Escape" && sidebar() && narrow()) setSidebar(false);
+    else if (command || e.target instanceof HTMLInputElement || (e.target instanceof Element && e.target.closest('[role="menu"]')))
+      return false;
+    else if (e.key === "Home") jump(0);
+    else if (e.key === "End") jump(pages().length - 1);
+    else if (e.key === "PageUp" || e.key === "PageDown") jump(current() + (e.key === "PageUp" ? -1 : 1));
+    else if (e.key === "ArrowUp" || e.key === "ArrowDown") area?.scrollBy(0, e.key === "ArrowUp" ? -48 : 48);
+    else return false;
+    e.preventDefault();
+    return true;
+  };
+  createEffect(() => {
+    const n = current();
+    if (sidebar() && rail) {
+      const thumb = rail.querySelector<HTMLElement>(`[data-page="${n}"]`);
+      if (thumb) {
+        const edge = rail.getBoundingClientRect(),
+          box = thumb.getBoundingClientRect();
+        if (box.top < edge.top) rail.scrollTop += box.top - edge.top;
+        else if (box.bottom > edge.bottom) rail.scrollTop += box.bottom - edge.bottom;
+      }
+    }
+  });
   // Pages with a text layer: near pages at once, the others one after another while the browser is idle.
   const [texted, setTexted] = createSignal<ReadonlySet<number>>(new Set());
   createEffect(on(near, (pagesNear) => setTexted((previous) => new Set([...previous, ...pagesNear])), { defer: true }));
@@ -89,6 +257,9 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   };
   onCleanup(() => {
     gone = true;
+    startBackground();
+    clearTimeout(timer);
+    props.onPdf(undefined);
     idleText?.();
     clearTimeout(drawTimer);
     drawRun?.abort();
@@ -110,17 +281,20 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
     for (const index of [...near()].sort((a, b) => a - b)) {
       const page = pages()[index];
       if (!page) continue;
-      const target = pageImageWidth(pageWidth(), window.devicePixelRatio, page.height / page.width);
+      const target = pageImageWidth(page.width * scale(), window.devicePixelRatio, page.height / page.width);
       const existing = images().get(index);
       if (existing && target <= existing.width * 1.15 && target >= existing.width * 0.5) continue;
-      const image = await handle.draw(index, target, run.signal).catch(() => "failed" as const);
-      if (run.signal.aborted || gone) {
-        if (image && image !== "failed") URL.revokeObjectURL(image.url);
-        return;
+      let image: PdfPageImage | null;
+      try {
+        image = await handle.draw(index, target, run.signal);
+      } catch (error) {
+        if (run.signal.aborted || gone) return;
+        if (existing) continue;
+        return report(error);
       }
-      if (image === "failed" || !image) {
-        if (existing || ready()) continue;
-        props.onError(new Error(`Page ${index + 1} could not be drawn`));
+      if (!image) return;
+      if (run.signal.aborted || gone) {
+        URL.revokeObjectURL(image.url);
         return;
       }
       setImages((previous) => {
@@ -139,6 +313,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
       if (existing) URL.revokeObjectURL(existing.url);
       if (!ready()) {
         setReady(true);
+        startBackground();
         props.onReady({ pages: pages().length });
       }
     }
@@ -147,7 +322,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
     clearTimeout(drawTimer);
     drawTimer = setTimeout(() => void redraw(), delay);
   };
-  createEffect(on(pageWidth, () => scheduleRedraw(200), { defer: true }));
+  createEffect(on(scale, () => scheduleRedraw(200), { defer: true }));
   createEffect(on(near, () => scheduleRedraw(0), { defer: true }));
 
   /*
@@ -157,11 +332,13 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   let place: { x: number; y: number } | undefined;
   const remember = () => {
     if (!area?.scrollWidth || !area.scrollHeight) return;
+    props.place.top = area.scrollTop;
+    props.place.left = area.scrollLeft;
     place = { x: area.scrollLeft / area.scrollWidth, y: (area.scrollTop + area.clientHeight / 2) / area.scrollHeight };
   };
   createEffect(
     on(
-      () => props.scale,
+      () => [props.scale, props.angle],
       () => {
         if (!area) return;
         const at = place ?? { x: 0, y: area.clientHeight / 2 / Math.max(1, area.scrollHeight) };
@@ -183,18 +360,32 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
         // A document without pages has nothing to draw; the Lightbox shows its failure instead of waiting forever.
         if (handle.pages.length === 0) {
           void handle.close();
-          return props.onError(new Error("The PDF has no pages"));
+          return props.onError("failed");
         }
+        setSidebar(
+          props.place.sidebar ?? (props.initialPages === "open" || (props.initialPages === "auto" && !narrow() && handle.pages.length > 1)),
+        );
         setDoc(handle);
+        const original = URL.createObjectURL(new Blob([props.data], { type: "application/pdf" }));
+        opening.signal.addEventListener("abort", () => URL.revokeObjectURL(original), { once: true });
+        print = printDocument({ ...handle, draw: drawLater }, scroller, opening.signal, original, t().printHint);
+        props.onPdf({ sidebar, toggle, fit, jump, find, key, print: printNow, open: () => window.open(original, "_blank", "noopener") });
+        if (!props.place.zoom) fit(props.initialFit ?? "width", true);
+        scroller.scrollTop = props.place.top ?? 0;
+        scroller.scrollLeft = props.place.left ?? 0;
+        remember();
       },
       (error: unknown) => {
-        if (!opening.signal.aborted) props.onError(error);
+        if (!opening.signal.aborted) report(error);
       },
     );
-    const measure = () => setInner(scroller.clientWidth - INSET);
+    const measure = () => setNarrow((scroller.parentElement?.clientWidth ?? 0) <= 880);
+    onCleanup(() => {
+      props.place.sidebar = sidebar();
+    });
     measure();
     const resize = new ResizeObserver(measure);
-    resize.observe(scroller);
+    resize.observe(scroller.parentElement ?? scroller);
     // Pages near the view draw and get their text first. Without an IntersectionObserver every page counts as near.
     if (typeof IntersectionObserver === "undefined") createEffect(() => setNear(new Set(pages().map((_, index) => index))));
     else
@@ -237,53 +428,120 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   });
 
   return (
-    // out of keyboard reach until the first page is drawn, so focus never lands on pages still being prepared
-    <div
-      ref={area}
-      class="k2-lightbox-pdf"
-      data-drawn={ready() ? "" : undefined}
-      data-fit={props.scale <= 1 ? "" : undefined}
-      inert={!ready()}
-      tabIndex={0}
-      role="document"
-      aria-label={props.title}
-    >
-      <div class="k2-lightbox-pdf-stack">
-        <For each={pages()}>
-          {(page, index) => {
-            const image = () => images().get(index());
-            return (
-              <div
-                ref={(element) => {
-                  nearPages?.observe(element);
-                  onCleanup(() => nearPages?.unobserve(element));
-                }}
-                class="k2-lightbox-pdf-page"
-                data-pdf-page={index()}
-                style={{
-                  width: `${pageWidth()}px`,
-                  "aspect-ratio": `${page.width} / ${page.height}`,
-                  "--total-scale-factor": String(pageWidth() / page.width),
-                }}
+    <div class="k2-lightbox-document">
+      <Show when={sidebar() && doc()}>
+        <aside class="k2-lightbox-pages" ref={rail} aria-label={t().pages}>
+          <For each={pages()}>
+            {(page, index) => (
+              <button
+                type="button"
+                aria-label={t().page({ number: index() + 1, total: pages().length })}
+                data-page={index()}
+                aria-current={current() === index() ? "page" : undefined}
+                onClick={() => jump(index())}
               >
-                <Show when={image()}>
-                  {(drawn) => (
-                    <img
-                      src={drawn().url}
-                      width={drawn().width}
-                      height={drawn().height}
-                      draggable={false}
-                      alt={`${props.title}: ${messages().pdfPage({ number: index() + 1, total: pages().length })}`}
-                    />
-                  )}
-                </Show>
-                <Show when={texted().has(index()) && doc()} keyed>
-                  {(handle) => <TextLayer document={handle} index={index()} onSettled={textNext} />}
-                </Show>
-              </div>
-            );
-          }}
-        </For>
+                <Thumbnail draw={drawLater} index={index()} ratio={page.width / page.height} angle={props.angle} />
+                {index() + 1}
+              </button>
+            )}
+          </For>
+        </aside>
+      </Show>
+      <Show when={searching()}>
+        <div class="k2-lightbox-search">
+          <input
+            type="search"
+            aria-label={t().search}
+            placeholder={t().search}
+            ref={field}
+            onInput={(e) => {
+              setHit(0);
+              setMatches([]);
+              setQuery(e.currentTarget.value);
+            }}
+            onKeyDown={(e) => {
+              if (isComposingKey(e)) return;
+              if (e.key === "Enter") move(e.shiftKey ? -1 : 1);
+            }}
+          />
+          <span role="status">
+            {matches().length ? hit() + 1 : 0} / {matches().length}
+          </span>
+          <Button variant="ghost" icon="chevron-up" label={t().back} onClick={() => move(-1)} />
+          <Button variant="ghost" icon="chevron-down" label={t().forward} onClick={() => move(1)} />
+          <Button variant="ghost" icon="x" label={t().close} onClick={closeSearch} />
+        </div>
+      </Show>
+      <Show when={notice()}>
+        <span class="k2-lightbox-status" role="status">
+          {notice()}
+        </span>
+      </Show>
+      <div
+        ref={area}
+        class="k2-lightbox-pdf"
+        data-drawn={ready() ? "" : undefined}
+        inert={!ready()}
+        tabIndex={0}
+        role="document"
+        aria-label={props.title}
+      >
+        <div class="k2-lightbox-pdf-stack">
+          <For each={pages()}>
+            {(page, index) => {
+              const image = () => images().get(index());
+              return (
+                <div
+                  ref={(element) => {
+                    nearPages?.observe(element);
+                    onCleanup(() => nearPages?.unobserve(element));
+                  }}
+                  class="k2-lightbox-pdf-page"
+                  data-pdf-page={index()}
+                  style={{
+                    width: `${Math.floor((rotated() ? page.height : page.width) * scale())}px`,
+                    height: `${Math.floor((rotated() ? page.width : page.height) * scale())}px`,
+                    "aspect-ratio": `${page.width} / ${page.height}`,
+                    "--total-scale-factor": String(scale()),
+                  }}
+                >
+                  <div
+                    class="k2-lightbox-sheet"
+                    style={{
+                      width: `${page.width * scale()}px`,
+                      height: `${page.height * scale()}px`,
+                      transform: `translate(-50%, -50%) rotate(${props.angle}deg)`,
+                    }}
+                  >
+                    <Show when={image()}>
+                      {(drawn) => (
+                        <img
+                          src={drawn().url}
+                          width={drawn().width}
+                          height={drawn().height}
+                          draggable={false}
+                          alt={`${props.title}: ${messages().pdfPage({ number: index() + 1, total: pages().length })}`}
+                        />
+                      )}
+                    </Show>
+                    <Show when={texted().has(index()) && doc()} keyed>
+                      {(handle) => (
+                        <TextLayer
+                          document={handle}
+                          index={index()}
+                          onSettled={() => {
+                            textNext();
+                            if (query()) search();
+                          }}
+                        />
+                      )}
+                    </Show>
+                  </div>
+                </div>
+              );
+            }}
+          </For>
+        </div>
       </div>
     </div>
   );
@@ -311,4 +569,53 @@ function TextLayer(props: { document: PdfDocumentHandle; index: number; onSettle
     );
   });
   return <div ref={layer} class="k2-lightbox-pdf-text" onPointerDown={() => layer?.setAttribute("data-selecting", "")} />;
+}
+
+function Thumbnail(props: { draw: PdfDocumentHandle["draw"]; index: number; ratio: number; angle: number }) {
+  const [src, setSrc] = createSignal("");
+  let image!: HTMLSpanElement;
+  onMount(() => {
+    let run: AbortController | undefined;
+    const clear = () => {
+      run?.abort();
+      if (src()) URL.revokeObjectURL(src());
+      setSrc("");
+    };
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry?.isIntersecting) return clear();
+        const controller = new AbortController();
+        run = controller;
+        void props.draw(props.index, 180, controller.signal).then(
+          (result) => {
+            if (!result) return;
+            if (controller.signal.aborted) URL.revokeObjectURL(result.url);
+            else setSrc(result.url);
+          },
+          () => {
+            /* The page number still opens the full page. */
+          },
+        );
+      },
+      { rootMargin: "180px" },
+    );
+    observer.observe(image);
+    onCleanup(() => {
+      observer.disconnect();
+      clear();
+    });
+  });
+  return (
+    <span ref={image} style={{ "aspect-ratio": String(props.ratio) }}>
+      <Show when={src()}>
+        {(url) => (
+          <img
+            alt=""
+            src={url()}
+            style={{ transform: `rotate(${props.angle}deg) scale(${props.angle % 180 ? Math.min(props.ratio, 1 / props.ratio) : 1})` }}
+          />
+        )}
+      </Show>
+    </span>
+  );
 }

@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { installPackedConsumer, runPackedConsumerCommand as run } from "../../../scripts/fixtures/packed-consumer-command";
 import { v1Leaks } from "./v2-sheet-v1-leaks";
 
@@ -103,6 +103,11 @@ try {
     "dist/licenses/geist-mono.txt",
     "dist/licenses/tabler-icons.txt",
     "dist/licenses/emojibase-data.txt",
+    "dist/licenses/pdfjs-dist.txt",
+    "dist/licenses/pdfjs-dist-LICENSE_OPENJPEG.txt",
+    "dist/licenses/pdfjs-dist-LICENSE_PDFJS_OPENJPEG.txt",
+    "dist/licenses/pdfjs-dist-LICENSE_JBIG2.txt",
+    "dist/licenses/pdfjs-dist-LICENSE_PDFJS_JBIG2.txt",
   ]) {
     if (!(await Bun.file(join(installedUi, file)).text()).trim()) throw new Error(`missing packed license: ${file}`);
   }
@@ -317,7 +322,7 @@ try {
   `;
   await run([process.execPath, "--no-install", "-e", v2TestingSmoke], consumer);
   const v2BrowserEntry = join(consumer, "v2-browser-entry.ts");
-  await Bun.write(v2BrowserEntry, 'export { typeRoles, Workspace, Row, Table } from "@k2b/ui/v2";\n');
+  await Bun.write(v2BrowserEntry, 'export { typeRoles, Workspace, Row, Table, Lightbox } from "@k2b/ui/v2";\n');
   const v2BrowserBuild = await Bun.build({
     entrypoints: [v2BrowserEntry],
     outdir: join(consumer, "v2-browser-dist"),
@@ -326,6 +331,10 @@ try {
     external: ["solid-js", "solid-js/*"],
   });
   if (!v2BrowserBuild.success) throw new Error(`packed v2 browser build failed\n${v2BrowserBuild.logs.join("\n")}`);
+  for (const name of ["engine", "worker", "openjpeg", "jbig2"]) {
+    if (!v2BrowserBuild.outputs.some((file) => file.kind === "asset" && basename(file.path).startsWith(`pdf-viewer-${name}-`) && file.size))
+      throw new Error(`Missing PDF asset in the packed browser build: ${name}`);
+  }
   for (const asset of ["html.css", "elements.css", "elements.js"]) {
     const file = import.meta.resolve(`@k2b/ui/${asset}`, join(consumer, "index.ts"));
     if (!file.endsWith("/node_modules/@k2b/ui/dist/" + asset) || !Bun.file(new URL(file)).size)

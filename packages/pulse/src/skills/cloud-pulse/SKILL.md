@@ -1,6 +1,6 @@
 ---
 name: cloud-pulse
-description: Set up Pulse bases, sources, Prometheus scrapes and filters, ingest metrics, events and states, query base measurements with SQL, save queries, inspect collection status, and guide Cloud administrators through ClickHouse setup and recovery.
+description: Set up Pulse bases, sources, Prometheus scrapes and filters, ingest metrics, events and states, query base measurements with SQL, inspect collection status, and guide Cloud administrators through ClickHouse setup and recovery.
 load-tools:
   - pulse.base.list
   - pulse.sql.run
@@ -9,7 +9,7 @@ load-tools:
 # Pulse
 
 Pulse collects metrics, events, and states in bases. Read measurements with
-`sql.run` or `cld pulse sql`. Save reusable SQL with saved-query actions.
+`sql.run` or `cld pulse sql`.
 The SQL console in the base uses the same service; **Ask AI** opens an unsent
 draft with the current SQL and values. Base settings use a modal.
 To show Pulse data to people, build a Code page that reads the base (see
@@ -46,7 +46,7 @@ the five newest entries of one kind. Confidential event data never appears.
 `pulse.sql.run` accepts `{baseId, sql, params?, cursor?}`; a full page returns a
 cursor for the next one, so use `ORDER BY` for stable pages. In Code pages and
 automations prefer the base target: `pulse.base(baseId).sql.run({ sql })` (also
-`.source.list`, `.alert.list`, `.savedQuery.list`, `.schema.read`). In either
+`.source.list`, `.alert.list`, `.schema.read`). In either
 form Cloud shows a page only to people who may read that base. Resolve the base first; read
 grants and credential scopes apply equally to agents and people. Query only
 that base's `samples`, `rollups`, `series`, `events`, `states`, and `sources`
@@ -90,14 +90,6 @@ reset time and `Retry-After`. Input errors and admission refusals do not count.
 On `SQL_ERROR`, fix the SQL at the supplied line/column. On `TIME_LIMIT`,
 `MEMORY_LIMIT`, or `RESULT_TOO_LARGE`, narrow or aggregate the query. On
 `STORE_UNAVAILABLE`, report the outage; do not repeatedly retry.
-
-`pulse.saved_query.list` reads saved SQL without approval.
-`pulse.saved_query.save` creates or updates SQL with an idempotency key and an
-expected revision on update; its approval can be remembered. A stale revision
-means reread before proposing a replacement. `pulse.saved_query.delete` is
-destructive and always asks. Neither action grants access. No capability
-changes source tokens or access rights. CLI equivalents are `queries
-list|get|save|delete`.
 
 ## Attention and alert rules
 
@@ -197,13 +189,11 @@ Shortening retention needs review and confirmation of its cutoff and affected
 data preview. Obtain explicit approval for clearing, deleting, recreating,
 revoking credentials, or removing access; inspect the exact target first.
 
-Deleting a saved query requires its current `expectedRevision`, including the delete Action. Read the query again after a revision conflict before requesting a new approval.
-
 ## Build a page with Pulse data
 
 Pulse has no dashboards. To show numbers or charts, build a Code page whose
 route reads the base through its target, such as
-`pulse.base(baseId).sql.run({ sql, params })`, `.savedQuery.list` or
+`pulse.base(baseId).sql.run({ sql, params })` or
 `.alert.list`, and returns `Stats`, `Chart.*` and `Table` blocks. Cloud checks
 each visitor against the base the route read: a person who may not read it
 gets **No access**, not the data. Pulse refuses its data on public Code routes,

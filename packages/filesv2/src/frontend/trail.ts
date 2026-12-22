@@ -8,7 +8,7 @@ type TrailBase = { id: string; label: string };
 /**
  * The title array Files gives the shell: the app root (which the shell's rule
  * drops) and the current page. A folder is one level at every depth: the
- * parent row in its listing is the way up, and the sidebar tree shows where it
+ * parent in its own header is the way up, and the sidebar tree shows where it
  * lies, so the shell draws no back link, path, or back arrow for it. Above a
  * storage root lies the overview of all storage, which is a level like a
  * folder. A document has no listing; its way up is its folder, with the

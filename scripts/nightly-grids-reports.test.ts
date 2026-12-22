@@ -9,7 +9,24 @@ const step = z.object({
   env: z.record(z.string(), z.string()).optional(),
   with: z.record(z.string(), z.string()).optional(),
 });
-const workflow = z.object({ jobs: z.object({ grids: z.object({ steps: z.array(step) }) }) });
+const workflow = z.object({ jobs: z.object({ grids: z.object({ env: z.record(z.string(), z.string()), steps: z.array(step) }) }) });
+
+for (const name of ["ci", "nightly"]) {
+  test(`${name} runs Grids certification against the isolated object store and removes it afterwards`, () => {
+    const yaml = readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8");
+    const { env, steps } = workflow.parse(Bun.YAML.parse(yaml)).jobs.grids;
+    expect(env.CLOUD_TEST_S3_ENDPOINT).toBe("http://127.0.0.1:3900");
+    expect(env.CLOUD_TEST_S3_BUCKET).toBe("cloud-test");
+    for (const key of ["ACCESS_KEY_ID", "SECRET_ACCESS_KEY", "REGION"]) expect(env[`CLOUD_TEST_S3_${key}`]).toBeTruthy();
+    const start = steps.findIndex((step) => step.run?.includes("docker compose -f compose.test-s3.yml up -d --wait"));
+    const verify = steps.findIndex((step) => step.run?.startsWith("bun run --cwd packages/grids test:all"));
+    const stop = steps.findIndex((step) => step.run?.includes("docker compose -f compose.test-s3.yml down --volumes"));
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(verify).toBeGreaterThan(start);
+    expect(stop).toBeGreaterThan(verify);
+    expect(steps[stop]?.if).toBe("always()");
+  });
+}
 
 test("Nightly preserves the failed Grids certification process logs and JUnit reports", () => {
   const nightly = workflow.parse(Bun.YAML.parse(readFileSync(new URL("../.github/workflows/nightly.yml", import.meta.url), "utf8")));

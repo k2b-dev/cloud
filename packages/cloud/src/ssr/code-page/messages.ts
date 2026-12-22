@@ -640,7 +640,6 @@ export const codePageMessages = i18n.define({
       happened: "Happened",
       pickVersion: "Choose a version. It says here what it changed.",
       versionLoadFailed: "This version could not be loaded.",
-      olderVersions: "Load older versions",
       versionMeta: ({ name, date, decision }: { name: string | null; date: string; decision: string | null }) =>
         [name ? `by ${name}` : null, date, decision].filter(Boolean).join(" · "),
       emptyCodeTitle: ({ name }: Name) => `There is no automation for ${name} yet.`,
@@ -1235,7 +1234,6 @@ export const codePageMessages = i18n.define({
       happened: "Passiert",
       pickVersion: "Eine Version auswählen, um ihre Änderungen zu sehen.",
       versionLoadFailed: "Diese Version konnte nicht geladen werden.",
-      olderVersions: "Ältere Versionen laden",
       versionMeta: ({ name, date, decision }) => [name ? `von ${name}` : null, date, decision].filter(Boolean).join(" · "),
       emptyCodeTitle: ({ name }) => `Für ${name} gibt es noch keine Automation.`,
       emptyCodeText: ({ editor }) =>

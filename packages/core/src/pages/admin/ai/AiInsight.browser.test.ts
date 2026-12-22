@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { browserName, launchBrowser, pageErrors } from "../../../../../ui/test/browser";
-import { aiAreaBrowserFixture } from "./AiArea.browser-fixture";
+import { aiAreaBrowserFixture, visibleLoaders } from "./AiArea.browser-fixture";
 
 // KI › Nutzung and Budgets › Nutzung je Person on v2: every view keeps the layout rules at every width with no loader
 // in the first picture; views, filters and the open run or person live in the address; a run opens in place and
@@ -69,7 +69,7 @@ test("each usage and people view keeps the v2 rules at every width, with no load
         (problem) => !(gripPixels && problem.startsWith("grip ") && problem.endsWith("in the screenshot at DPR 1")),
       );
       expect({ path, width, problems }).toEqual({ path, width, problems: [] });
-      expect(await page.locator('main [data-k2-part="Loading"], main [aria-busy="true"]').count()).toBe(0);
+      expect(await visibleLoaders(page)).toBe(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     }
   expect(errors).toEqual([]);
@@ -115,6 +115,15 @@ test("filters from the address read as statements with names, and Reset returns 
   expect(errors).toEqual([]);
 });
 
+test.each([390, 1440])("a request keeps reported and reference prices separate at %s", async (width) => {
+  await goto("sec=usage&view=runs&run=background:44444444-0000-4000-8000-000000000001", width);
+  await page.getByText("Reported by provider", { exact: true }).waitFor();
+  expect(await page.getByText("0.00052 USD", { exact: true }).count()).toBe(1);
+  expect(await page.getByText(/Reference cost \(EUR\)/).count()).toBe(1);
+  for (const label of ["Cache reads", "Cache writes"]) expect(await page.getByText(label, { exact: true }).count()).toBe(1);
+  expect(errors).toEqual([]);
+});
+
 test("a run opens beside the runs in place, keeps its address, and closes again; the address alone opens it too", async () => {
   await goto("sec=usage&view=runs");
   const requestsBefore = fixture.requests.length;
@@ -141,13 +150,7 @@ test("a run opens beside the runs in place, keeps its address, and closes again;
   expect(errors).toEqual([]);
 });
 
-test("pages keep the filters; the people report searches, sorts and opens a person with their allowances", async () => {
-  await goto("sec=usage&view=runs&state=worst&modelId=claude");
-  const next = await main().getByRole("link", { name: "Next", exact: true }).getAttribute("href");
-  expect(next).toContain("page=2");
-  expect(next).toContain("modelId=claude");
-  expect(next).toContain("view=runs");
-
+test("the people report searches, sorts and opens a person with their allowances", async () => {
   await goto("sec=budgets&rule=people");
   await main().locator(".k2-fbar-search").getByRole("searchbox", { name: "Find a user, agent or service account" }).fill("Ada");
   await main().locator(".k2-fbar-search").getByRole("searchbox", { name: "Find a user, agent or service account" }).press("Enter");
@@ -190,5 +193,89 @@ test("resetting an allowance asks first, is sent once with its scope, and a refu
   // the list pane beside the open account (720 px) is narrower than the table's 810 px of columns, so its rows
   // stand as a list (#6117)
   expect(await main().getByRole("list", { name: "Users", exact: true }).count()).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+const scrollTable = () =>
+  main()
+    .locator(".k2-table-scroll:visible, .k2-table-phone:visible")
+    .first()
+    .evaluate((element) => {
+      element.scrollIntoView({ block: "end" });
+      element.scrollTop = element.scrollHeight;
+    });
+for (const width of [1440, 390])
+  test(`quota continuation preserves the reporting period, search and account at ${width}px`, async () => {
+    const calls: URL[] = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (url.pathname === "/api/admin/core/ai-quotas/report") calls.push(url);
+    });
+    const until = "2026-11-26T12:00:00.000Z";
+    await goto(`sec=budgets&rule=people&state=boundary&search=Ada&model=claude&sort=cost&until=${until}`, width);
+    await scrollTable();
+    const next = main().locator('a[href*="identity=11111111-0000-4000-8000-000000000025"]:visible').first();
+    await next.waitFor({ timeout: 5000 });
+    const filter = { page: "2", search: "Ada", model: "claude", sort: "cost", until };
+    expect(calls).toHaveLength(1);
+    expect(Object.fromEntries(calls[0]!.searchParams)).toMatchObject(filter);
+    const target = new URL((await next.getAttribute("href"))!, fixture.url);
+    expect(Object.fromEntries(target.searchParams)).toMatchObject({ ...filter, rule: "people", identityType: "user" });
+    expect(errors).toEqual([]);
+  }, 60000);
+
+for (const [view, field, id] of [
+  ["runs", "run", "chat:44444444-0000-4000-8000-000000000050"],
+  ["feedback", "feedback", "22222222-0000-4000-8000-000000000050"],
+] as const)
+  for (const width of [1440, 390])
+    test(`usage continuation keeps the selected ${view} entry open across history and reload at ${width}px`, async () => {
+      const calls: URL[] = [];
+      page.on("request", (request) => {
+        const url = new URL(request.url());
+        if (url.pathname.includes("/ai-usage/report")) calls.push(url);
+      });
+      await goto(`sec=usage&view=${view}&state=boundary&modelId=profile`, width);
+      await scrollTable();
+      const last = main()
+        .locator(`a[href*="${field}=${encodeURIComponent(id)}"]:visible`)
+        .first();
+      await last.waitFor({ timeout: 5000 });
+      expect(calls.map((url) => url.pathname)).toEqual([`/api/admin/core/ai-usage/report/${view}`]);
+      const filters = { page: "2", modelId: "profile", view, until: "2026-11-26T12:00:00.000Z" };
+      expect(Object.fromEntries(calls[0]!.searchParams)).toMatchObject({ ...filters, perPage: "50" });
+      await last.click();
+      await page.waitForURL((url) => url.searchParams.get(field) === id);
+      expect(Object.fromEntries(params())).toMatchObject(filters);
+      const detail = main().getByRole("button", { name: "Copy details", exact: true });
+      await detail.waitFor();
+      await page.goBack();
+      await page.waitForURL((url) => !url.searchParams.has(field));
+      await detail.waitFor({ state: "hidden" });
+      await page.goForward();
+      await detail.waitFor();
+      await goto(params().toString() + "&state=boundary", width);
+      await detail.waitFor();
+      expect(errors).toEqual([]);
+    }, 60000);
+
+test("usage continuation retries the same batch and removes the open run on access loss", async () => {
+  const calls: string[] = [];
+  await page.route("**/api/admin/core/ai-usage/report/runs?*", (route) => {
+    calls.push(route.request().url());
+    return route.fulfill({ status: calls.length === 1 ? 503 : 403, json: { message: "Unavailable" } });
+  });
+  await goto(`sec=usage&view=runs&state=boundary&run=${RUN}`);
+  const details = main().getByRole("button", { name: "Copy details", exact: true });
+  await details.waitFor();
+  await scrollTable();
+  await main().getByRole("button", { name: "Retry", exact: true }).click();
+  await main()
+    .getByText(/No permission/)
+    .waitFor();
+  expect(calls).toHaveLength(2);
+  expect(calls[0]).toBe(calls[1]);
+  expect(await details.count()).toBe(0);
+  expect(await main().locator('[data-k2-part="Table"]').count()).toBe(0);
   expect(errors).toEqual([]);
 });

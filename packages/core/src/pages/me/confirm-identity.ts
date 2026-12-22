@@ -1,3 +1,4 @@
+import { documentNavigate, replaceUrl } from "@k2b/ssr/nav";
 import { confirm } from "@k2b/ui/v2";
 
 /** The stable codes Cloud answers when new access needs a recent browser sign-in. */
@@ -38,7 +39,7 @@ export const confirmIdentity = async (
   const target = new URL(window.location.href);
   target.searchParams.set(intent.key, intent.value);
   target.searchParams.set("reauthenticate", "1");
-  window.location.assign(`/auth/login?${new URLSearchParams({ redirectTo: target.pathname + target.search })}`);
+  documentNavigate(`/auth/login?${new URLSearchParams({ redirectTo: target.pathname + target.search })}`);
 };
 
 /**
@@ -50,7 +51,7 @@ export const takeReturnIntent = (intent: ReturnIntent): { draft: unknown } | nul
   if (url.searchParams.get(intent.key) !== intent.value) return null;
   url.searchParams.delete(intent.key);
   url.searchParams.delete("reauthenticate");
-  window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+  replaceUrl(url.pathname + url.search + url.hash);
   let draft: unknown = null;
   try {
     const stored = window.sessionStorage.getItem(draftKey(intent));

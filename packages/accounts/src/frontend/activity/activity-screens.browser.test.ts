@@ -8,7 +8,8 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../ui/test/browser";
 import "../../../../ui/test/solid-ssr-preload";
-import { BATCH_ID, RECIPIENTS } from "../notifications/render-fixture";
+import { BATCH_ID, batch, RECIPIENTS, recipient } from "../notifications/render-fixture";
+import { DELETED, REMINDERS } from "./render-fixture";
 
 // An administrator works on the activity page on v2: filters the audit log, switches the kind, starts a notification
 // batch beside the list and sends a draft after a second look. The test stands in for the server: every page answers
@@ -164,8 +165,7 @@ const expectClean = async (tab: Page) => {
 };
 
 /** The entries a list shows: table rows, or the sentences of the audit log. */
-// a table's rows, or the audit log's one-line rows under their day (the ported markup of activity.port.css)
-const ENTRY = "[data-k2-part=Table] tbody tr, .acp-list > li > .acp-row";
+const ENTRY = '[data-k2-part="Table"] tbody tr, [data-k2-part="Digest.Entry"]';
 const rows = (tab: Page) => tab.locator(ENTRY).count();
 
 describe("the activity page on v2", () => {
@@ -188,6 +188,19 @@ describe("the activity page on v2", () => {
         try {
           await shoot(tab, `${name}-light-${view.name}`);
           await expectClean(tab);
+          if (name === "audit") {
+            const changes = tab.locator('[data-k2-part="Digest.Entry"]');
+            expect(await changes.first().locator("time").getAttribute("datetime")).toBe("2026-11-20T15:30:00.000Z");
+            expect(await changes.first().getByRole("link").getAttribute("href")).toBe(
+              "/app/accounts/users/55555555-5555-4555-8555-000000000100",
+            );
+            for (const reason of ["Nur Administratoren dürfen Passwörter zurücksetzen.", "SMTP: connection refused"]) {
+              const note = changes.getByText(reason, { exact: true }).first();
+              expect(
+                await note.evaluate((n) => n.clientWidth > 0 && n.scrollWidth <= n.clientWidth && n.scrollHeight <= n.clientHeight),
+              ).toBe(true);
+            }
+          }
           expect(errors).toEqual([]);
         } finally {
           await context.close();
@@ -196,7 +209,7 @@ describe("the activity page on v2", () => {
     }
   }, 300_000);
 
-  test("a list of thousands of entries shows one page of rows: bounded DOM, ready within 1.5 s", async () => {
+  test("lists of thousands of entries keep a bounded DOM and are ready within 1.5 s", async () => {
     for (const [address, most] of [
       ["/app/accounts/activity", 100],
       ["/app/accounts/activity?kind=notifications", 50],
@@ -217,8 +230,13 @@ describe("the activity page on v2", () => {
         expect(await rows(tab)).toBeLessThanOrEqual(most);
         const elements = await tab.evaluate(() => document.querySelectorAll("*").length);
         expect(elements).toBeLessThan(8_000);
-        // the way to the other pages stands under the rows
-        await tab.getByRole("link", { name: "Weiter" }).first().waitFor();
+        const forward = tab.getByRole("link", { name: "Weiter" });
+        if (address === "/app/accounts/activity") await forward.first().waitFor();
+        else {
+          expect(await forward.count()).toBe(0);
+          expect(await tab.locator("[data-virtual-index]:visible").count()).toBeGreaterThan(0);
+          expect(await rows(tab)).toBeLessThan(most);
+        }
         await shoot(
           tab,
           `huge-${address.includes("kind=") ? "notifications" : address.includes("/notifications/") ? "batch" : "audit"}-light-1440`,
@@ -230,6 +248,212 @@ describe("the activity page on v2", () => {
     }
   }, 120_000);
 
+  for (const view of [wide, phone])
+    for (const recipients of [false, true])
+      test(`${view.width} px: scrolling through ${recipients ? "recipients" : "batches"} keeps the status, retries and reaches the last row`, async () => {
+        const size = recipients ? 100 : 50;
+        const status = recipients ? "error" : "completed";
+        const path = recipients
+          ? `/app/accounts/activity/notifications/${BATCH_ID}?status=${status}`
+          : `/app/accounts/activity?kind=notifications&status=${status}`;
+        const url = "/api/accounts/notifications/batches" + (recipients ? `/${BATCH_ID}/recipients` : "");
+        const { tab, context, seen, errors } = await open(view, path, { huge: true });
+        try {
+          const queries: string[] = [];
+          await tab.route(`**${url}?**`, (route) => {
+            const { search, searchParams } = new URL(route.request().url());
+            queries.push(search);
+            if (queries.length === 1) return route.fulfill({ status: 503, json: { message: "Unavailable" } });
+            const page = Number(searchParams.get("page"));
+            const start = (page - 1) * size;
+            const total = 2 * size + 3;
+            const indexes = Array.from({ length: Math.min(size, total - start) }, (_, index) => start + index);
+            return route.fulfill({
+              json: {
+                pagination: { page, per_page: size, total, total_pages: 3, has_next: page < 3 },
+                ...(recipients
+                  ? { recipients: indexes.map((index) => recipient(index, "error", "failed", { displayName: `Person ${index}` })) }
+                  : { batches: indexes.map((index) => batch(index, { subject: `Versand ${index}`, status: "completed" })) }),
+              },
+            });
+          });
+          // A recipient table scrolls together with the delivery summary above it.
+          const viewport = tab
+            .locator(
+              view.touch
+                ? ".k2-ws-main > .k2-split"
+                : recipients
+                  ? ".k2-pane > .k2-scroll:has(.k2-table-scroll:visible)"
+                  : ".k2-table-scroll:visible",
+            )
+            .first();
+          const toEnd = () =>
+            viewport.evaluate((el) => {
+              el.scrollTop = el.scrollHeight;
+            });
+          const row = (index: number) =>
+            tab.locator(`[data-virtual-index="${index}"]:visible`).filter({ hasText: `${recipients ? "Person" : "Versand"} ${index}` });
+          await toEnd();
+          const retry = tab.getByRole("button", { name: "Erneut versuchen" });
+          await retry.waitFor();
+          expect(queries).toHaveLength(1);
+          expect(await tab.locator(`[data-virtual-index="${size - 1}"]:visible`).count()).toBe(1);
+          await retry.click();
+          await row(size).waitFor();
+          // Retry moves the focus to the first new row on the next frame.
+          await settled(tab);
+          await toEnd();
+          const last = row(size * 2 + 2);
+          await last.waitFor();
+          expect(queries[0]).toBe(queries[1]);
+          expect(queries.map((query) => Object.fromEntries(new URLSearchParams(query)))).toEqual(
+            [2, 2, 3].map((page) => ({ page: String(page), per_page: String(size), status })),
+          );
+          expect(await tab.locator("[data-virtual-index]:visible").count()).toBeLessThan(size);
+          expect(seen.pages).toEqual([path]);
+          if (recipients) {
+            expect(await last.textContent()).toContain("E-Mail: Fehlgeschlagen");
+            if (!view.touch) {
+              await last.getByRole("button", { name: "Aktionen für Person 202" }).click();
+              const retry = tab.waitForRequest((request) => request.url().endsWith("/retry"));
+              await tab.getByRole("menuitem", { name: "Erneut senden" }).click();
+              await retry;
+              expect(seen.retried).toEqual([`${url}/${recipient(202, "error", "failed").userId}/retry`]);
+            }
+          } else expect(await last.locator("a").first().getAttribute("href")).toBe(`/app/accounts/activity/notifications/${batch(102).id}`);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
+  test("a saved batch page continues with its filter and shows a batch crossing the page boundary once", async () => {
+    const path = "/app/accounts/activity?kind=notifications&status=completed&page=2";
+    const { tab, context, seen, errors } = await open(wide, path, { huge: true });
+    try {
+      const calls: string[] = [];
+      await tab.route("**/api/accounts/notifications/batches?**", (route) => {
+        calls.push(new URL(route.request().url()).search);
+        return route.fulfill({
+          json: {
+            batches: [
+              batch(49, { subject: "Aktualisierter Versand", status: "completed" }),
+              batch(50, { subject: "Letzter Versand", status: "completed" }),
+            ],
+            pagination: { page: 3, per_page: 50, total: 102, total_pages: 3, has_next: false },
+          },
+        });
+      });
+      const start = tab.getByRole("link", { name: "Vom Anfang anzeigen" });
+      expect(Object.fromEntries(new URL((await start.getAttribute("href"))!, origin).searchParams)).toEqual({
+        kind: "notifications",
+        status: "completed",
+      });
+      await tab.locator(".k2-pane > .k2-scroll:has(.k2-table-scroll:visible)").evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await tab.locator('tr[data-virtual-index="50"]').filter({ hasText: "Letzter Versand" }).waitFor();
+      expect(await tab.locator('tr[data-virtual-index="49"]').textContent()).toContain("Aktualisierter Versand");
+      expect(calls.map((search) => Object.fromEntries(new URLSearchParams(search)))).toEqual([
+        { page: "3", per_page: "50", status: "completed" },
+      ]);
+      expect(seen.pages).toEqual([path]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a bounced mail stays visible on later pages and losing access hides every recipient", async () => {
+    const { tab, context, errors } = await open(wide, `/app/accounts/activity/notifications/${BATCH_ID}`, { huge: true });
+    try {
+      await tab.route("**/api/accounts/notifications/batches/*/recipients?**", (route) => {
+        const page = Number(new URL(route.request().url()).searchParams.get("page"));
+        if (page === 3) return route.fulfill({ status: 403, json: {} });
+        if (page === 1)
+          return route.fulfill({
+            json: {
+              recipients: [recipient(0, "sent", "sent", { displayName: "Wieder sichtbar" })],
+              pagination: { page: 1, per_page: 100, total: 1, total_pages: 1, has_next: false },
+            },
+          });
+        return route.fulfill({
+          json: {
+            recipients: Array.from({ length: 100 }, (_, i) =>
+              recipient(100 + i, "sent", i === 0 ? "bounced" : "sent", { displayName: `Person ${100 + i}` }),
+            ),
+            pagination: { page: 2, per_page: 100, total: 201, total_pages: 3, has_next: true },
+          },
+        });
+      });
+      const end = () =>
+        tab.locator(".k2-pane > .k2-scroll:has(.k2-table-scroll:visible)").evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+        });
+      await end();
+      const entry = tab.locator('tr[data-virtual-index="100"]').filter({ hasText: "Person 100" });
+      await entry.waitFor();
+      expect(await entry.textContent()).toContain("E-Mail: Unzustellbar");
+      await end();
+      await tab.getByRole("button", { name: "Erneut versuchen" }).waitFor();
+      expect(await tab.locator("[data-virtual-index]").count()).toBe(0);
+      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await tab.locator('tr[data-virtual-index="0"]').filter({ hasText: "Wieder sichtbar" }).waitFor();
+      expect(await tab.locator("tr[data-virtual-index]").count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  for (const view of [wide, phone])
+    for (const deleted of [false, true])
+      test(`${view.width} px: scrolling through the ${deleted ? "deletion" : "reminder"} history preserves search, filter and record`, async () => {
+        const kind = deleted ? "deleted" : "reminders";
+        const filter: Record<string, string> = deleted ? { reason: "manual_delete" } : { status: "pending" };
+        const path = `/app/accounts/activity?kind=${kind}&q=team&${deleted ? "reason=manual_delete" : "status=pending"}`;
+        const { tab, context, seen, errors } = await open(view, path, { huge: true });
+        try {
+          const queries: string[] = [];
+          const item = deleted ? { ...DELETED[1]!, displayName: "Team Nord" } : { ...REMINDERS[2]!, displayName: "Team Nord" };
+          await tab.route(`**/api/accounts/audit/${deleted ? "deleted-accounts" : "reminders"}?**`, (route) => {
+            queries.push(new URL(route.request().url()).search);
+            return route.fulfill({
+              json: { items: [item], pagination: { page: 2, per_page: 100, total: 101, total_pages: 2, has_next: false } },
+            });
+          });
+          expect(await tab.getByRole("link", { name: "Weiter", exact: true }).count()).toBe(0);
+          const viewport = tab
+            .locator(view.touch ? (deleted ? ".k2-ws-main > .k2-split" : ".k2-pane > .k2-scroll:visible") : ".k2-table-scroll:visible")
+            .last();
+          await viewport.evaluate((el) => {
+            el.scrollTop = el.scrollHeight;
+          });
+          const row = tab.locator('[data-virtual-index="100"]:visible').filter({ hasText: "Team Nord" });
+          await row.waitFor();
+          expect(queries.map((search) => Object.fromEntries(new URLSearchParams(search)))).toEqual([
+            { page: "2", per_page: "100", search: "team", ...filter },
+          ]);
+          expect(await tab.locator("[data-virtual-index]:visible").count()).toBeLessThan(100);
+          expect(seen.pages).toEqual([path]);
+          if (deleted) {
+            const link = row.locator("a").first();
+            expect(Object.fromEntries(new URL((await link.getAttribute("href"))!, origin).searchParams)).toEqual({
+              kind,
+              q: "team",
+              reason: "manual_delete",
+              page: "2",
+              entry: item.id,
+            });
+            await link.click();
+            await tab.getByText("Austritt zum 31.10.", { exact: true }).first().waitFor();
+          } else expect(await row.textContent()).toContain("Ausstehend");
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
   test("a filter of the audit log writes the address and the log shows its events", async () => {
     const { context, tab, errors, seen } = await open(wide, "/app/accounts/activity");
     try {
@@ -240,7 +464,7 @@ describe("the activity page on v2", () => {
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("outcome") === "denied");
       await tab.waitForFunction(([selector, count]) => document.querySelectorAll(selector).length < count, [ENTRY, all] as const);
       expect(seen.pages.at(-1)).toContain("outcome=denied");
-      expect(await tab.locator(".acp-list").first().textContent()).toContain("Abgelehnt");
+      expect(await tab.locator('[data-k2-part="Digest"]').first().textContent()).toContain("Abgelehnt");
       expect(errors).toEqual([]);
     } finally {
       await context.close();

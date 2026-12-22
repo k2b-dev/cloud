@@ -10,7 +10,6 @@ import {
   historyBase,
   historyBulk,
   historyChain,
-  historyDirectory,
   historyFile,
   historyInspectorSource,
   historyMove,
@@ -18,6 +17,11 @@ import {
   historyPage,
   historySearch,
   historyVersions,
+  networkCounts,
+  networkShare,
+  olderActivityPage,
+  type VersionAccess,
+  versionContext,
 } from "./History.browser-fixtures";
 
 // A complete item timeline with older rows, using the real FileInspector / ItemHistory path.
@@ -107,6 +111,7 @@ const harness = await buildHarness();
 const assets: Record<string, [string, string | Buffer]> = {
   "/harness.js": ["text/javascript", harness],
   "/app.css": ["text/css", appCss],
+  "/v2.css": ["text/css", readFileSync(`${ui}dist/v2.css`, "utf8")],
   "/styles.css": ["text/css", readFileSync(`${ui}dist/styles.css`, "utf8")],
   "/tabler.css": ["text/css", readFileSync(`${ui}dist/tabler.css`, "utf8")],
 };
@@ -124,10 +129,11 @@ async function open(
   search = "",
   lang = "de",
   mountInitially = true,
-  inspector: boolean | "history" | "paged-history" = false,
+  inspector: boolean | "history" | "paged-history" | "networks" = false,
   touch = false,
   historySize = 6,
   activity: ActivityPage = historyActivity,
+  access: VersionAccess = "both",
 ) {
   const context = await browser.newContext({ viewport: { width, height: 844 }, reducedMotion: "reduce", hasTouch: touch });
   const tab = await context.newPage();
@@ -146,7 +152,9 @@ async function open(
   }, new Date(historyNow).getTime());
   const errors = pageErrors(tab);
   let fail = false;
-  let inspectedFile = historyFile;
+  const networkCursors: (string | null)[] = [];
+  const { file, directory } = versionContext(access);
+  let inspectedFile = file;
   let versions = inspector === true ? historyVersions : [];
   let recoveryFails = false;
   const recoveryRequests: { method: string; path: string; failed: boolean }[] = [];
@@ -162,7 +170,7 @@ async function open(
     if (url.pathname === "/app/filesv2")
       return route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="${lang}" class="${theme === "dark" ? "dark" : ""}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/styles.css"><style>html,body,#root {height:100%;margin:0}${inspector ? "#root {container: k2b-app-area / inline-size; width:min(700px, 100%)}" : ""}</style></head><body class="k2b-ui" data-theme="${theme}"><div id="root">${renderHistory(url.pathname + url.search, lang)}</div>${mountInitially ? '<script src="/harness.js"></script>' : ""}</body></html>`,
+        body: `<!doctype html><html lang="${lang}" class="${theme === "dark" ? "dark" : ""}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/v2.css"><style>html,body,#root {height:100%;margin:0}${inspector ? "#root {container: k2b-app-area / inline-size; width:min(700px, 100%)}" : ""}</style></head><body class="k2b-ui" data-theme="${theme}"><div id="root">${renderHistory(url.pathname + url.search, lang)}</div>${mountInitially ? '<script src="/harness.js"></script>' : ""}</body></html>`,
       });
     const json = (body: unknown) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
     if (url.pathname === "/api/filesv2/activity") {
@@ -209,9 +217,13 @@ async function open(
       return json({ oldLocation: { baseId: historyBase.id, path: "" }, trash: null, canMoveBack: true });
     if (url.pathname === "/api/filesv2/bases") return json({ items: [historyBase], issues: [], editor: null });
     if (inspector || activity !== historyActivity) {
-      if (url.pathname.endsWith("/entries")) return json({ ...historyDirectory, items: [inspectedFile] });
+      if (url.pathname.endsWith("/entries")) return json({ ...directory, items: [inspectedFile] });
       if (url.pathname.endsWith("/entry")) return json({ base: historyBase, entry: inspectedFile });
       if (url.pathname.endsWith("/versions")) return json(versions);
+      if (url.pathname.endsWith("/versions/restore-as")) {
+        const { name } = route.request().postDataJSON();
+        return json({ base: historyBase, entry: { ...inspectedFile, name, path: name } });
+      }
       if (url.pathname.endsWith("/versions/restore")) {
         if (fail)
           return route.fulfill({
@@ -220,8 +232,18 @@ async function open(
             body: JSON.stringify({ code: "version_restore_changed", message: "File changed" }),
           });
         versions = [...versions, { ...historyVersions[0]!, id: "notes-before-restore", created: inspectedFile.modified }];
-        inspectedFile = { ...historyFile, revision: "restored", modified: "2026-10-20T12:31:00.000Z" };
+        inspectedFile = { ...file, revision: "restored", modified: "2026-10-20T12:31:00.000Z" };
         return json({ base: historyBase, entry: inspectedFile });
+      }
+      if (inspector === "networks") {
+        if (url.pathname === "/api/filesv2/shares") return json({ items: [networkShare], next: null });
+        if (url.pathname === `/api/filesv2/shares/${networkShare.id}/access`) {
+          const cursor = url.searchParams.get("networkAfter");
+          networkCursors.push(cursor);
+          if (!cursor) return json(networkCounts(0, 50, "198.18.49.0/24"));
+          if (fail) return route.fulfill({ status: 503, json: { code: "unavailable", message: "Try again later" } });
+          return json(networkCounts(50, 44, null));
+        }
       }
       if (url.pathname === "/api/filesv2/shares") return json({ items: [], next: null });
       if (url.pathname.endsWith("/download"))
@@ -234,7 +256,7 @@ async function open(
     return asset ? route.fulfill({ contentType: asset[0], body: asset[1] }) : route.fulfill({ status: 404 });
   });
   await tab.goto(
-    `http://files-history.test${inspector ? historyInspectorSource : `/app/filesv2?view=activity${search ? `&q=${encodeURIComponent(search)}` : ""}`}`,
+    `http://files-history.test${inspector ? historyInspectorSource + (access === "both" ? "" : "&access=" + access) : `/app/filesv2?view=activity${search ? `&q=${encodeURIComponent(search)}` : ""}`}`,
   );
   await tab.locator(inspector ? ".filesv2-inspector-info" : ".filesv2-history").waitFor({ state: inspector ? "attached" : "visible" });
   if (mountInitially) await tab.waitForFunction(() => document.body.dataset.ready === "true");
@@ -253,6 +275,7 @@ async function open(
     errors,
     requests,
     recoveryRequests,
+    networkCursors,
     releaseContacts,
     mount: async () => {
       await tab.addScriptTag({ url: "http://files-history.test/harness.js" });
@@ -343,6 +366,7 @@ for (const language of [
   test(`keyboard search retries and browser history preserves its storage and query in ${language.locale}`, async () => {
     const { context, tab, errors, fail } = await open(1440, "light", "", language.locale);
     try {
+      const initialLength = await tab.evaluate(() => history.length);
       const storage = tab.getByRole("button", { name: language.filters[0], exact: true });
       await tabTo(tab, storage);
       await tab.keyboard.press("Enter");
@@ -370,13 +394,17 @@ for (const language of [
       expect(await search.inputValue()).toBe("Angebote 2025");
       expect(await selectedStorage.isVisible()).toBe(true);
 
+      expect(await tab.evaluate(() => history.length)).toBe(initialLength);
+      // Seed a separate visit to the same activity view. Clearing its search must only replace that visit.
+      await tab.evaluate(() => history.pushState(history.state, "", location.href));
       await tabTo(tab, tab.getByRole("button", { name: language.clear, exact: true }));
       await tab.keyboard.press("Space");
       await tab.waitForURL((url) => !url.searchParams.has("q"));
       await focused(tab, search);
       expect(new URL(tab.url()).searchParams.get("base")).toBe(historyBase.id);
       expect(await search.inputValue()).toBe("");
-      // Browser traversal is explicit: the document interactions above use only the keyboard.
+      expect(await tab.evaluate(() => history.length)).toBe(initialLength + 1);
+      // The earlier visit still owns its words and storage.
       await tab.goBack();
       await tab.getByRole("article", { name: /Angebote 2025/ }).waitFor();
       expect(tab.url()).toBe(address);
@@ -465,14 +493,14 @@ for (const language of [
       const address = tab.url();
       await focused(tab, tab.getByRole("heading", { name: historyFile.name, exact: true }));
       const history = tab.getByRole("group", { name: language.history, exact: true });
-      const rows = history.getByRole("article");
+      const rows = history.getByRole("listitem");
       const older = history.getByRole("button", { name: language.older, exact: true });
       await tabTo(tab, older);
       expect(await rows.count()).toBe(4);
       expect(await older.getAttribute("aria-expanded")).toBe("false");
       const controlledRows = await older.getAttribute("aria-controls");
       expect(controlledRows).toBeTruthy();
-      expect(await history.locator("ul").getAttribute("id")).toBe(controlledRows);
+      expect(await history.getByRole("list").getAttribute("id")).toBe(controlledRows);
       await tab.keyboard.press("Enter");
       await rows.nth(5).waitFor();
       expect(await rows.count()).toBe(6);
@@ -507,7 +535,7 @@ for (const count of [2, 6])
     const { context, tab, errors, fail } = await open(1200, "light", "", "en", true, "paged-history", false, count);
     try {
       const history = tab.getByRole("group", { name: "History", exact: true });
-      const rows = history.getByRole("article");
+      const rows = history.getByRole("listitem");
       const older = history.getByRole("button", { name: "Show older", exact: true });
       await tabTo(tab, older);
       expect(await rows.count()).toBe(1);
@@ -524,7 +552,7 @@ for (const count of [2, 6])
       const fewer = history.getByRole("button", { name: "Show fewer", exact: true });
       if (count <= 4) {
         expect(await fewer.count()).toBe(0);
-        await focused(tab, history.locator("ul"));
+        await focused(tab, history.getByRole("list"));
       } else {
         await focused(tab, fewer);
         await tab.keyboard.press("Space");
@@ -537,6 +565,95 @@ for (const count of [2, 6])
       await context.close();
     }
   }, 30_000);
+
+for (const width of [390, 1440]) {
+  test(`the inspector pages shortened networks, retries in place and keeps the preview compact at ${width}px`, async () => {
+    const { context, tab, errors, fail, networkCursors } = await open(width, "dark", "", "en", true, "networks");
+    try {
+      const networks = tab.getByRole("list", { name: "Networks", exact: true });
+      const more = tab.getByRole("button", { name: "91 more networks", exact: true });
+      await more.scrollIntoViewIfNeeded();
+      await networks.getByText("198.18.2.x", { exact: true }).waitFor();
+      await more.waitFor();
+      expect(await networks.locator("code").count()).toBe(3);
+      expect(networkCursors).toEqual([null]);
+      fail(true);
+      await more.click();
+      const viewport = tab.locator(".filesv2-share-facts__networks");
+      await settled(tab);
+      await viewport.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      const retry = networks.getByRole("button", { name: "Retry", exact: true });
+      await retry.waitFor();
+      expect(networkCursors).toEqual([null, "198.18.49.0/24"]);
+      fail(false);
+      await retry.focus();
+      await tab.keyboard.press("Enter");
+      await retry.waitFor({ state: "detached" });
+      await networks.getByText("198.18.50.x", { exact: true }).waitFor();
+      await viewport.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await networks.getByText("198.18.93.x", { exact: true }).waitFor();
+      expect(networkCursors).toEqual([null, "198.18.49.0/24", "198.18.49.0/24"]);
+      expect(await networks.locator("code").count()).toBeLessThan(80);
+      expect(await networks.innerText()).not.toContain("/24");
+      await settled(tab);
+      expect(await viewport.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      await tab.getByRole("button", { name: "Show fewer", exact: true }).click();
+      await more.waitFor();
+      await networks.getByText("198.18.0.x", { exact: true }).waitFor();
+      expect(await networks.locator("code").count()).toBe(3);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+}
+
+test("the docked inspector resizes across its full edge and the preview flows into the properties", async () => {
+  const { context, tab, errors } = await open(1440, "light", "", "en", true, true);
+  try {
+    await tab.locator("#root").evaluate((root) => {
+      root.style.width = "100%";
+    });
+    const inspector = tab.locator("#k2b-workspace-detail-filesv2-inspector");
+    const grip = tab.locator('[data-app-workspace-resize="detail"]');
+    await grip.waitFor({ state: "visible" });
+    const width = () => inspector.evaluate((el) => el.getBoundingClientRect().width);
+    const original = await width();
+    const box = await grip.boundingBox();
+    if (!box) throw new Error("Missing resize handle");
+    const x = box.x + box.width / 2,
+      y = box.y + box.height / 2;
+    await tab.mouse.move(x, y);
+    await tab.mouse.down();
+    await tab.mouse.move(x - 64, y, { steps: 6 });
+    await tab.mouse.up();
+    await settled(tab);
+    expect(await width()).toBeGreaterThan(original + 40);
+    await grip.focus();
+    await tab.keyboard.press("ArrowRight");
+    await settled(tab);
+    expect(await width()).toBeLessThan(original + 64);
+    const panel = await inspector.boundingBox();
+    if (!panel) throw new Error("Missing detail");
+    const workspace = await tab.locator("[data-k2b-app-workspace]").evaluate((element) => ({
+      top: element.getBoundingClientRect().top + element.clientTop,
+      height: element.clientHeight,
+    }));
+    expect(box.y).toBeCloseTo(workspace.top, 0);
+    expect(box.height).toBeCloseTo(workspace.height, 0);
+    expect(box.y).toBeLessThanOrEqual(panel.y);
+    expect(box.y + box.height).toBeGreaterThanOrEqual(panel.y + panel.height);
+    const info = tab.locator(".filesv2-inspector-info");
+    expect(await info.evaluate((node) => getComputedStyle(node).borderTopWidth)).toBe("0px");
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 30_000);
 
 for (const touch of [false, true])
   test(`file inspector follows its app container width with ${touch ? "touch" : "mouse"} input`, async () => {
@@ -572,11 +689,17 @@ for (const touch of [false, true])
       });
       await preview.waitFor({ state: "visible" });
       expect(await history.getByText("Initial draft · Mia Weber").isVisible()).toBe(true);
-      const dateEdges = await history
-        .locator("time")
-        .evaluateAll((times) => times.map((time) => Math.round(time.getBoundingClientRect().right)));
-      expect(dateEdges).toHaveLength(2);
-      expect(Math.abs(dateEdges[0]! - dateEdges[1]!)).toBeLessThanOrEqual(1);
+      const positions = await history.locator(".k2-event[data-timeline] > .k2-row").evaluateAll((rows) =>
+        rows.map((row) => {
+          const title = row.querySelector(".k2-row-l1")!.getBoundingClientRect();
+          const meta = row.querySelector(".k2-event-time")!.getBoundingClientRect();
+          return { inset: Math.round(meta.left - title.left), below: meta.top >= title.bottom };
+        }),
+      );
+      expect(positions).toEqual([
+        { inset: 0, below: true },
+        { inset: 0, below: true },
+      ]);
       await current.click();
       expect(await older.getAttribute("aria-expanded")).toBe("false");
       expect(await current.getAttribute("aria-expanded")).toBe("true");
@@ -591,6 +714,33 @@ for (const touch of [false, true])
       await context.close();
     }
   }, 30_000);
+for (const access of ["write", "create", "read", "both"] as const) {
+  test(`version history offers only permitted actions with ${access} access`, async () => {
+    const { context, tab, errors } = await open(390, "light", "", "en", true, true, true, 6, historyActivity, access);
+    try {
+      const history = tab.getByRole("group", { name: "History", exact: true });
+      const version = history.getByRole("button", { name: /Version 1/ });
+      await version.click();
+      const action = (name: string) => history.getByRole("button", { name, exact: true });
+      await action("Download").waitFor();
+      expect(await action("Restore").count()).toBe(access === "write" || access === "both" ? 1 : 0);
+      expect(await action("Restore as new file").count()).toBe(access === "create" ? 1 : 0);
+      expect(await action("More actions").count()).toBe(access === "both" ? 1 : 0);
+      if (access === "both") {
+        await action("More actions").click();
+        await tab.getByRole("menuitem", { name: "Restore as new file" }).click({ timeout: 5000 });
+        const input = tab.getByRole("dialog").getByRole("textbox");
+        await input.fill("Earlier notes.txt", { timeout: 5000 });
+        const request = tab.waitForRequest((r) => r.url().endsWith("/versions/restore-as"), { timeout: 5000 });
+        await input.press("Enter");
+        expect((await request).postDataJSON()).toEqual({ path: historyFile.path, id: historyVersions[0]!.id, name: "Earlier notes.txt" });
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+}
 for (const width of [390, 1440]) {
   test(`version restore confirms the displayed revision and keeps keyboard focus at ${width}px`, async () => {
     const { context, tab, errors, fail } = await open(width, width === 390 ? "dark" : "light", "", "en", true, true);
@@ -643,7 +793,7 @@ for (const width of [1440, 768, 390])
     test(`history and vanished folder fit ${width}px ${theme}`, async () => {
       const { context, tab, errors } = await open(width, theme);
       try {
-        await tab.locator(".filesv2-history-row").first().waitFor();
+        await tab.locator(".filesv2-history-rows .k2-event").first().waitFor();
         expect((await metrics(tab)).overflow).toBe(0);
         if (width === 1440) {
           expect(Math.round((await metrics(tab)).search.width)).toBe(340);
@@ -727,7 +877,7 @@ for (const width of [1440, 390])
       await tab.mouse.move(0, 0);
       await settled(tab);
       // Without hover or focus: the row's action is the reason the row is shown.
-      expect(await restore.evaluate((button) => getComputedStyle(button.closest(".filesv2-history-row__action")!).opacity)).toBe("1");
+      expect(await restore.evaluate((button) => getComputedStyle(button.closest(".k2-event-end")!).opacity)).toBe("1");
       if (width === 390) {
         await tab.getByRole("button", { name: "Dorthin springen", exact: true }).waitFor();
         const heights = await tab
@@ -742,38 +892,128 @@ for (const width of [1440, 390])
     }
   }, 30_000);
 
+test("a failed activity refresh keeps the current events and offers a retry in place", async () => {
+  const { context, tab, errors, fail } = await open(1440, "light", "", "en");
+  try {
+    const feed = tab.getByRole("feed", { name: "Activity" });
+    await feed.getByText("Kalkulation.xlsx", { exact: true }).first().waitFor();
+    fail(true);
+    await tab.getByRole("button", { name: "Activity actions" }).click();
+    await tab.getByText("Refresh activity", { exact: true }).click();
+    const alert = tab.getByRole("alert").filter({ hasText: "History not loaded." });
+    await alert.waitFor();
+    expect(await feed.innerText()).toContain("Kalkulation.xlsx");
+    fail(false);
+    await alert.getByRole("button", { name: "Try again" }).click();
+    await alert.waitFor({ state: "detached" });
+    expect(await feed.innerText()).toContain("Kalkulation.xlsx");
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 30_000);
+
+for (const width of [390, 1440]) {
+  test(`an open activity group survives a delayed continuation and a failed page at ${width}px`, async () => {
+    const { context, tab, errors } = await open(width, "light", "", "en");
+    const waiting = Promise.withResolvers<void>();
+    let tries = 0;
+    try {
+      await tab.route("**/api/filesv2/activity?*", async (route) => {
+        if (new URL(route.request().url()).searchParams.get("cursor") !== "older-activity") return route.fallback();
+        tries++;
+        if (tries === 1) {
+          await waiting.promise;
+          return route.fulfill({ status: 503, json: { code: "unavailable", message: "Temporarily unavailable" } });
+        }
+        return route.fulfill({ json: olderActivityPage() });
+      });
+      await tab.goto("http://files-history.test/app/filesv2?view=activity&pages=1");
+      await tab.waitForFunction(() => document.body.dataset.ready === "true");
+      const feed = tab.getByRole("feed", { name: "Activity" });
+      await feed.waitFor({ timeout: 5000 });
+      const run = feed.getByRole("button", { name: /6 files renamed/ });
+      await run.click();
+      await feed.getByText("Beleg-06.pdf", { exact: true }).waitFor();
+      await focused(tab, run);
+      waiting.resolve();
+      const retry = tab.getByRole("button", { name: "Retry", exact: true });
+      await retry.waitFor();
+      expect(tries).toBe(1);
+      expect(await run.getAttribute("aria-expanded")).toBe("true");
+      await retry.click();
+      await feed.getByText("Beleg-12.pdf", { exact: true }).waitFor();
+      await retry.waitFor({ state: "hidden" });
+      expect(tries).toBe(2);
+      const expanded = feed.getByRole("button", { name: /12 files renamed/ });
+      expect(await expanded.getAttribute("aria-expanded")).toBe("true");
+      const viewport = feed.locator("..");
+      await viewport.evaluate((root) => {
+        root.scrollTop = root.scrollHeight;
+      });
+      await feed.getByText("Scan-180.pdf", { exact: true }).waitFor();
+      expect(await feed.getByRole("article").count()).toBeLessThan(90);
+      await viewport.evaluate((root) => {
+        root.scrollTop = 0;
+      });
+      await expanded.waitFor();
+      expect(await expanded.getAttribute("aria-expanded")).toBe("true");
+      expect(await viewport.evaluate((root) => root.scrollWidth - root.clientWidth)).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      waiting.resolve();
+      await context.close();
+    }
+  }, 30_000);
+}
+
 test("a bulk API job reads as one line per change, opens by keyboard in place, and its file link returns to the history", async () => {
   const { context, tab, errors } = await open(1440, "light", "", "de", true, false, false, 6, historyBulk);
   try {
     await tab.goto("http://files-history.test/app/filesv2?view=activity&bulk=1");
     await tab.waitForFunction(() => document.body.dataset.ready === "true");
-    const toggle = tab.locator("button.filesv2-history-run__toggle");
+    const toggle = tab.locator(".filesv2-history-rows .k2-event-toggle");
     await toggle.waitFor();
     await tab.evaluate(() => document.fonts.ready);
     await settled(tab);
-    expect(await toggle.locator(".filesv2-history-row__actor").innerText()).toBe("Jonas Berger");
-    expect(await toggle.locator(".filesv2-history-row__sentence").innerText()).toBe(
+    const header = tab.locator(".filesv2-history-rows .k2-row[data-expandable]").first();
+    expect(await header.locator(".k2-row-l1").innerText()).toBe(
       "12 Dateien umbenannt und verschoben nach Team Vertrieb › Buchhaltung › Belege › 2026",
     );
+    expect(await header.locator(".k2-event-time").innerText()).toMatch(/^Jonas Berger · \d{2}:\d{2} · API$/);
+    expect((await header.locator("time").innerText()).trim()).toMatch(/^\d{2}:\d{2}$/);
+    expect(await toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(await header.locator(".k2-event-cue").innerText()).toBe("12");
     const lines = async () =>
       tab.evaluate(() =>
-        [...document.querySelectorAll<HTMLElement>("article.filesv2-history-row, button.filesv2-history-run__toggle")]
+        [...document.querySelectorAll<HTMLElement>(".filesv2-history-rows .k2-row[data-activity]")]
           .filter((row) => row.offsetParent !== null)
           .map((row) => {
-            const time = row.querySelector("time")!.getBoundingClientRect();
-            const own = row.getBoundingClientRect();
-            return { height: own.height, timeRight: Math.round(time.right), timeMiddle: time.top + time.height / 2 - own.top };
+            const title = row.querySelector(".k2-row-l1")!.getBoundingClientRect();
+            const meta = row.querySelector(".k2-event-time")!.getBoundingClientRect();
+            return {
+              height: row.getBoundingClientRect().height,
+              inset: Math.round(meta.left - title.left),
+              mark: row.querySelector(".k2-row-lead")!.getBoundingClientRect().width,
+            };
           }),
       );
     const collapsed = await lines();
-    // Mia's overwrite, the run, and Mia's vanished upload: three lines of one height, times flush right.
+    // The actor and time share the leading edge of the title for both single changes and runs.
     expect(collapsed).toHaveLength(3);
-    expect(new Set(collapsed.map((line) => line.height))).toEqual(new Set([36]));
-    expect(new Set(collapsed.map((line) => line.timeRight)).size).toBe(1);
-    const vanished = tab.locator("article.filesv2-history-row").filter({ hasText: "Angebot-alt.pdf" });
+    const markers = await tab.locator(".filesv2-history-rows > .k2-event").evaluateAll((events) =>
+      events.map((event) => {
+        const line = getComputedStyle(event, "::before");
+        return line.content === "none" ? null : line.width;
+      }),
+    );
+    expect(markers).toEqual(["1px", "1px", null]);
+    expect(collapsed).toEqual(Array(3).fill({ height: 52, inset: 0, mark: 17 }));
+    const vanished = tab.locator(".filesv2-history-rows .k2-event").filter({ hasText: "Angebot-alt.pdf" });
     expect(await vanished.innerText()).toContain("Angebot-alt.pdf (nicht mehr verfügbar)");
     expect(await vanished.locator("a").count()).toBe(0);
 
+    await settled(tab);
     const box = await toggle.boundingBox();
     await tabTo(tab, toggle);
     await tab.keyboard.press("Enter");
@@ -784,11 +1024,11 @@ test("a bulk API job reads as one line per change, opens by keyboard in place, a
     expect(await toggle.boundingBox()).toEqual(box);
     const expanded = await lines();
     expect(expanded).toHaveLength(15);
-    expect(new Set(expanded.map((line) => line.height))).toEqual(new Set([36]));
+    expect(expanded).toEqual(Array(15).fill({ height: 52, inset: 0, mark: 17 }));
     // A moved-away result keeps its name plain; every other row leads to its file.
-    const rows = tab.locator(".filesv2-history-run__rows article");
+    const rows = tab.locator(".filesv2-history-rows .k2-event-detail .k2-event");
     // The run line names the actor and the destination; its lines name only the new and the old name.
-    expect(await rows.first().locator(".filesv2-history-row__sentence").innerText()).toBe("Beleg-01.pdf, vorher scan_4810.pdf");
+    expect(await rows.first().locator(".k2-row-l1").innerText()).toBe("Beleg-01.pdf, vorher scan_4810.pdf");
     expect(await rows.nth(1).innerText()).toContain("Beleg-02.pdf (nicht mehr verfügbar)");
     expect(await rows.nth(1).locator("a.filesv2-history-target--name").count()).toBe(0);
     await tab.keyboard.press(" ");
@@ -801,7 +1041,7 @@ test("a bulk API job reads as one line per change, opens by keyboard in place, a
     await tab.waitForURL((url) => url.searchParams.get("file") === "Buchhaltung/Belege/2026/Beleg-01.pdf");
     await tab.goBack();
     await tab.waitForURL((url) => url.searchParams.get("view") === "activity");
-    await tab.locator("button.filesv2-history-run__toggle[aria-expanded='true']").waitFor();
+    await tab.locator(".filesv2-history-rows .k2-event-toggle[aria-expanded='true']").waitFor();
     expect(errors).toEqual([]);
   } finally {
     await context.close();
@@ -811,7 +1051,7 @@ test("a bulk API job reads as one line per change, opens by keyboard in place, a
 test("phone activity keeps the menu beside the search and never leaves a dot at a line edge", async () => {
   const { context, tab, errors } = await open(390, "light");
   try {
-    await tab.locator(".filesv2-history-row").first().waitFor();
+    await tab.locator(".filesv2-history-rows .k2-event").first().waitFor();
     await tab.locator(".filesv2-history-head__filters .k2b-filter-chip").filter({ hasText: "Ablage" }).click();
     await tab.locator(".k2b-filter-chip__option").filter({ hasText: "Team Vertrieb" }).click();
     await tab.locator('.filesv2-history-head__filters .k2b-filter-chip[data-active="true"]').filter({ hasText: "Ablage" }).waitFor();
@@ -858,27 +1098,26 @@ test("phone activity keeps the menu beside the search and never leaves a dot at 
       await tab.locator(".filesv2-history-search").evaluate((element) => element.getBoundingClientRect().top),
     );
     // On a phone the compact facts sit under the sentence and stay inside the row.
-    const facts = await tab.locator("article.filesv2-history-row .filesv2-history-row__facts").evaluateAll((all) =>
+    const facts = await tab.locator(".filesv2-history-rows .k2-row-l2").evaluateAll((all) =>
       all.map((element) => {
         const own = element.getBoundingClientRect();
-        const sentence = element.parentElement!.querySelector(".filesv2-history-row__sentence")!.getBoundingClientRect();
+        const sentence = element.parentElement!.querySelector(".k2-row-l1")!.getBoundingClientRect();
         return { below: own.top >= sentence.bottom - 1, inside: own.right <= element.parentElement!.getBoundingClientRect().right + 0.5 };
       }),
     );
     expect(facts.length).toBeGreaterThanOrEqual(3);
     expect(facts.every((fact) => fact.below && fact.inside)).toBe(true);
-    // A status badge is followed by a dot like every other fact.
-    expect(
-      await tab.locator(".filesv2-history-row__facts-text .k2b-status-badge + .filesv2-history-row__dot").count(),
-    ).toBeGreaterThanOrEqual(1);
+    // A badge is already visually separate. Narrow widths must never strand a separator beside one.
+    expect(await tab.locator(".filesv2-history-row__lead + .filesv2-history-row__dot").count()).toBe(0);
+    expect(await tab.locator(".filesv2-history-row__meta .k2b-status-badge").count()).toBeGreaterThanOrEqual(1);
     const lines = await tab.evaluate(() => {
       // A narrow facts column forces the facts to wrap.
-      for (const text of document.querySelectorAll<HTMLElement>(".filesv2-history-row__facts")) text.style.width = "110px";
-      const facts = "a, .k2b-status-badge, .filesv2-history-row__facts-text > span:not(.filesv2-history-row__dot)";
+      for (const text of document.querySelectorAll<HTMLElement>(".filesv2-history-row__meta")) text.style.width = "110px";
+      const facts = "a, .k2b-status-badge, .filesv2-history-row__meta > span:not(.filesv2-history-row__dot)";
       const sameLine = (a: DOMRect, b: DOMRect) => a.bottom > b.top + 1 && a.top < b.bottom - 1;
       const misplaced: string[] = [];
       let wrapped = 0;
-      for (const meta of document.querySelectorAll<HTMLElement>(".filesv2-history-row__facts-text")) {
+      for (const meta of document.querySelectorAll<HTMLElement>(".filesv2-history-row__meta")) {
         if (meta.getBoundingClientRect().height > 30) wrapped++;
         const all = [...meta.querySelectorAll<HTMLElement>(facts)];
         for (const dot of meta.querySelectorAll<HTMLElement>(".filesv2-history-row__dot")) {
@@ -919,7 +1158,7 @@ for (const lang of ["de", "en"] as const) {
         const notice = tab.locator('.filesv2-history-body [role="status"]');
         await notice.waitFor({ state: "visible" });
         expect(await notice.textContent()).toContain(lang === "de" ? "Unix-Rechte" : "Unix permissions");
-        expect(await tab.locator(".filesv2-history-row").count()).toBe(0);
+        expect(await tab.locator(".filesv2-history-rows .k2-event").count()).toBe(0);
         expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         expect(errors).toEqual([]);
       } finally {
@@ -939,7 +1178,7 @@ for (const lang of ["de", "en"] as const) {
           .locator('.filesv2-history-body [role="status"]')
           .filter({ hasText: lang === "de" ? "POSIX-Bereiche" : "POSIX areas" });
         await notice.waitFor({ state: "visible" });
-        expect(await tab.locator(".filesv2-history-row").count()).toBeGreaterThan(0);
+        expect(await tab.locator(".filesv2-history-rows .k2-event").count()).toBeGreaterThan(0);
         expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         expect(errors).toEqual([]);
       } finally {

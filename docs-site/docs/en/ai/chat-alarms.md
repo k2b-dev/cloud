@@ -159,11 +159,11 @@ A paused recurring alarm expires after its end time and remains available for re
 Cancellation or a lost worker lease does not mark the alarm missed.
 
 Alarm turns share the [automation turn allocation](/en/docs/ai/tools-and-approvals)
-and Core's configured Code daily reference limits. The existing Option B
-reservation covers the output allowance and one 32k-input call beyond the turn
-input allowance. Owner day counters include both Code and alarms. Admission
-checks again when a queued message starts; worker admission reserves the actual
-model before inference, and ordinary finalization settles it.
+and Core's daily Code allowances. The owner's total includes both Code and
+alarms. The worker checks current access and known charges again when a
+message leaves the queue. Each model attempt gets its own usage record.
+A request can finish after the balance reaches zero. The next request
+stops if the allowance is exhausted.
 
 Alarm creation, edits, deletion, misses and expiry store timeline facts under
 `meta.wakeupEvent`. Each event contains `id`, `kind`, `at` and an alarm snapshot.

@@ -7,10 +7,12 @@ import type { Worker as SyncWorker } from "@k2b/sync";
 import { GridsBase, verify } from "../engine/base";
 import { unwrap } from "../engine/rsql-store";
 import { GridsDbError } from "../engine/store";
+import { fileObjects } from "./file-objects";
+import { withFileSnapshot } from "./file-snapshot";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { TRANSFER_CHUNK_BYTES, TRANSFER_MAX_RECOVERIES, type TransferCheck, transferErrorCode } from "./transfer-contracts";
 import { REBUILD_MS, rebuildTransferFile, TransferRebuildError } from "./transfer-rebuild";
-import { sweepTransferFiles, withTransferFiles } from "./transfer-scratch";
+import { stopTransferSweep, sweepTransferFiles, withTransferFiles } from "./transfer-scratch";
 import { expireTransfers, loadTransfer, publishImportedBase, type TransferRow, transferReadPermission } from "./transfers";
 
 const log = logger("grids:v2-transfers");
@@ -175,45 +177,55 @@ async function exportTransfer(row: TransferRow, token: string, signal: AbortSign
   });
   const response = unwrap(await db.export(), "export");
   if (!response.body) throw new GridsDbError("No snapshot body.", "export");
-  const reader = response.body.getReader();
-  let bytes = 0;
-  let part = 0;
-  const buffer = new Uint8Array(TRANSFER_CHUNK_BYTES);
-  let filled = 0;
-  const storeChunk = async (body: Uint8Array) => {
-    await checkpoint();
-    await sql.begin(async (tx) => {
-      const current =
-        await tx`SELECT id FROM grids.transfers WHERE id=${row.id}::uuid AND status='running' AND run_token=${token}::uuid FOR UPDATE`;
-      if (!current.length) throw new Stopped();
-      await tx`INSERT INTO grids.transfer_chunks VALUES(${row.id}::uuid,'output',${part},${Buffer.from(body)})`;
-      await tx`UPDATE grids.transfers SET output_chunks=output_chunks+1,bytes=bytes+${body.byteLength},updated_at=now() WHERE id=${row.id}::uuid`;
-    });
-    part++;
-  };
-  try {
-    while (true) {
-      signal.throwIfAborted();
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      bytes += chunk.value.byteLength;
-      if (bytes > budget) throw new GridsDbError("The snapshot exceeds the base storage budget.", "too_large");
-      for (let offset = 0; offset < chunk.value.byteLength; ) {
-        const take = Math.min(TRANSFER_CHUNK_BYTES - filled, chunk.value.byteLength - offset);
-        buffer.set(chunk.value.subarray(offset, offset + take), filled);
-        filled += take;
-        offset += take;
-        if (filled === TRANSFER_CHUNK_BYTES) {
-          await storeChunk(buffer);
-          filled = 0;
+  await withFileSnapshot(
+    response.body,
+    budget,
+    fileObjects(row.source_base_id!, async () => budget, signal),
+    "export",
+    async (snapshot) => {
+      const reader = snapshot.stream().getReader();
+      let bytes = 0;
+      let part = 0;
+      const buffer = new Uint8Array(TRANSFER_CHUNK_BYTES);
+      let filled = 0;
+      const storeChunk = async (body: Uint8Array) => {
+        await checkpoint();
+        await sql.begin(async (tx) => {
+          const current =
+            await tx`SELECT id FROM grids.transfers WHERE id=${row.id}::uuid AND status='running' AND run_token=${token}::uuid FOR UPDATE`;
+          if (!current.length) throw new Stopped();
+          await tx`INSERT INTO grids.transfer_chunks VALUES(${row.id}::uuid,'output',${part},${Buffer.from(body)})`;
+          await tx`UPDATE grids.transfers SET output_chunks=output_chunks+1,bytes=bytes+${body.byteLength},updated_at=now() WHERE id=${row.id}::uuid`;
+        });
+        part++;
+      };
+      try {
+        while (true) {
+          signal.throwIfAborted();
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          bytes += chunk.value.byteLength;
+          if (bytes > budget) throw new GridsDbError("The snapshot exceeds the base storage budget.", "too_large");
+          for (let offset = 0; offset < chunk.value.byteLength; ) {
+            const take = Math.min(TRANSFER_CHUNK_BYTES - filled, chunk.value.byteLength - offset);
+            buffer.set(chunk.value.subarray(offset, offset + take), filled);
+            filled += take;
+            offset += take;
+            if (filled === TRANSFER_CHUNK_BYTES) {
+              await storeChunk(buffer);
+              filled = 0;
+            }
+          }
         }
+        if (filled) await storeChunk(buffer.subarray(0, filled));
+      } finally {
+        await reader.cancel().catch(() => {});
+        reader.releaseLock();
       }
-    }
-    if (filled) await storeChunk(buffer.subarray(0, filled));
-  } finally {
-    await reader.cancel().catch(() => {});
-    reader.releaseLock();
-  }
+    },
+    signal,
+    checkpoint,
+  );
   await checkpoint();
   if (!hasPermission(await transferReadPermission(row), "read")) throw new GridsDbError("Source access was revoked.", "access_revoked");
   await sql`UPDATE grids.transfers SET status='ready',stage='done',reserved_bytes=greatest(${TRANSFER_CHUNK_BYTES},bytes),updated_at=now()
@@ -342,33 +354,33 @@ async function sweepScratch(): Promise<void> {
 }
 export async function startV2Transfers(): Promise<void> {
   if (worker) return;
-  await sweepScratch();
-  worker = await transferJob().process(
-    {
-      concurrency: 1,
-      onError: async ({ context }) => {
-        if (context.attempt < delivery.maxAttempts) return { action: "retry" };
-        await sql`UPDATE grids.transfers SET status='failed',error=coalesce(error,'worker_stopped'),updated_at=now()
+  try {
+    await sweepScratch();
+    worker = await transferJob().process(
+      {
+        concurrency: 1,
+        onError: async ({ context }) => {
+          if (context.attempt < delivery.maxAttempts) return { action: "retry" };
+          await sql`UPDATE grids.transfers SET status='failed',error=coalesce(error,'worker_stopped'),updated_at=now()
       WHERE id=${context.input.id}::uuid AND attempt=${context.input.attempt}
         AND (status='queued' OR (status='running' AND updated_at<now()-${CLAIM_MS}*interval '1 millisecond'))`;
-        return { action: "dead_letter", reason: "transfer_failed" };
+          return { action: "dead_letter", reason: "transfer_failed" };
+        },
       },
-    },
-    async (context) => {
-      await runTransfer(context.input.id, context.input.attempt, context);
-      await submitTransfer(undefined, true).catch((error) =>
-        log.warn("Next transfer dispatch failed; recovery retries", { error: error instanceof Error ? error.message : String(error) }),
-      );
-    },
-  );
-  interval = startRuntimeInterval({
-    intervalMs: 60_000,
-    run: reconcileTransfers,
-    runNow: false,
-    onError: (error) =>
-      log.warn("Transfer recovery failed; the next tick retries", { error: error instanceof Error ? error.message : String(error) }),
-  });
-  try {
+      async (context) => {
+        await runTransfer(context.input.id, context.input.attempt, context);
+        await submitTransfer(undefined, true).catch((error) =>
+          log.warn("Next transfer dispatch failed; recovery retries", { error: error instanceof Error ? error.message : String(error) }),
+        );
+      },
+    );
+    interval = startRuntimeInterval({
+      intervalMs: 60_000,
+      run: reconcileTransfers,
+      runNow: false,
+      onError: (error) =>
+        log.warn("Transfer recovery failed; the next tick retries", { error: error instanceof Error ? error.message : String(error) }),
+    });
     await reconcileTransfers();
   } catch (error) {
     await stopV2Transfers();
@@ -384,6 +396,7 @@ export async function stopV2Transfers(): Promise<void> {
       await interval?.stop();
       interval = undefined;
     },
+    stopTransferSweep,
     async () => {
       await current?.drain({ timeoutMs: CLAIM_MS });
     },

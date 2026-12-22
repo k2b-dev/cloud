@@ -192,6 +192,26 @@ for (const [mode, width] of [
     );
   });
 
+// A phone detail takes over the scrollport, but the next row can still exist in the window kept behind it.
+test("virtual reveal: returning to a nearby row in a scrolled phone table keeps the focus", async () => {
+  await withPage(
+    { mode: "table", hideable: true, initial: 100, total: 100 },
+    async (page) => {
+      await page.evaluate(() => window.__virtual.reveal("row-49"));
+      await settled(page);
+      await page.evaluate(() => window.__virtual.hide(true, 400));
+      await settled(page);
+      await page.evaluate(() => {
+        window.__virtual.hide(false);
+        window.__virtual.reveal("row-50");
+      });
+      await settled(page);
+      expect(await revealed(page)).toMatchObject({ name: "Entry 50", inView: true });
+    },
+    390,
+  );
+});
+
 // A reveal while the list is hidden, as a phone's list stands behind an open entry: the row comes into view with the
 // focus once the list shows, unless the focus went to a control in view meanwhile.
 for (const [mode, width] of [
@@ -1616,6 +1636,16 @@ test("a list left by a Back that the page swap takes keeps its place under its o
   });
 });
 
+test("a table that leaves in the same frame as a scroll remembers the last position", async () => {
+  await withPage({ mode: "table", initial: 100, total: 100 }, async (page) => {
+    await scroller(page, true).evaluate((element) => {
+      element.scrollTop = 740;
+      window.__virtual.renameAndRemove("other");
+    });
+    expect(await places(page)).toEqual({ entries: 740 });
+  });
+});
+
 // A search can end the list (a parent's `Show`) in the same batch that gives it a new key; its cleanup then already reads
 // the new key, while its last look belongs to the old one.
 test("a new restoreKey and the list's end in one batch keep each place under its own key", async () => {
@@ -2487,6 +2517,31 @@ for (const width of [1440, 390])
     );
   });
 
+test("a focused checkbox in the second phone row stays in place while scrolling to the next batch", async () => {
+  await withPage(
+    { mode: "table", initial: 50, total: 80, paging: true, selectable: true },
+    async (page) => {
+      const box = page.locator('.k2-table-phone [data-virtual-index="1"] input[type="checkbox"]');
+      await box.check();
+      await box.focus();
+      await settled(page);
+      await box.evaluate((input) => input.addEventListener("blur", () => input.setAttribute("data-blurred", "")));
+      await scroll(page, 100000);
+      expect(await scroller(page).evaluate((element) => element.scrollTop)).toBeGreaterThan(1500);
+      expect(await box.getAttribute("data-blurred")).toBeNull();
+      expect(await box.evaluate((element) => document.activeElement === element)).toBe(true);
+      await page.waitForFunction(() => window.__virtual.calls === 1);
+      await page.evaluate(() => window.__virtual.release());
+      await scroll(page, 100000);
+      await page.locator(".k2-table-phone").getByText("Entry 79", { exact: true }).waitFor();
+      expect(await box.isChecked()).toBe(true);
+    },
+    390,
+    false,
+    true,
+  );
+});
+
 test("tree root paging uses the query slice on the phone", async () => {
   await withPage(
     { mode: "tree", initial: 50, total: 80, paging: true },
@@ -2590,6 +2645,40 @@ for (const mode of ["list", "table", "tree"] as const)
       await page.waitForFunction((table) => document.querySelector(table ? ".k2-table-scroll" : ".k2-scroll")!.scrollTop === 2200, table);
     });
   });
+
+test("a small overhang in a full-height table keeps the window on the surrounding pane", async () => {
+  await withPage({ mode: "table", initial: 100, total: 100 }, async (page) => {
+    const frame = scroller(page, true);
+    // As in the Files admin screen, a section wraps the table and the frame can scroll sideways.
+    await frame.evaluate((element) => {
+      const section = document.createElement("section");
+      element.before(section);
+      section.append(element);
+    });
+    await page.addStyleTag({
+      content: `
+      .k2-table-scroll { position: relative }
+      .k2-table-scroll::after { content: ""; position: absolute; bottom: -3px; height: 3px; width: 1px }
+    `,
+    });
+    await settled(page);
+    expect(await frame.evaluate((element) => getComputedStyle(element).overflowY)).toBe("auto");
+    expect(await frame.evaluate((element) => element.scrollHeight - element.clientHeight)).toBe(3);
+    await scroll(page, 100000);
+    const rows = page.locator("tbody tr[data-virtual-index]");
+    expect(await rows.last().getAttribute("data-virtual-index")).toBe("99");
+    expect(await rows.count()).toBeLessThan(40);
+    // A real height constraint on that same frame moves the scroll back inside.
+    await scroll(page, 0);
+    await frame.evaluate((element) => {
+      element.style.maxHeight = "360px";
+    });
+    await settled(page);
+    await scroll(page, 100000, true);
+    expect(await rows.last().getAttribute("data-virtual-index")).toBe("99");
+    expect(await rows.count()).toBeLessThan(20);
+  });
+});
 
 test("a Table whose scroller changes draws every frame's window and keeps its saved offset", async () => {
   await withPage({ mode: "table", initial: 100, total: 100 }, async (page) => {

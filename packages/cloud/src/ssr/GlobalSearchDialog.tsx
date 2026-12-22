@@ -1,3 +1,4 @@
+import { swapPage } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import { toast, useLocale } from "@k2b/ui";
 import { Failed, overlayParent, SearchDialog } from "@k2b/ui/v2";
@@ -127,7 +128,7 @@ export default function GlobalSearchDialog(props: GlobalSearchDialogProps) {
       });
       if (!active) return;
       props.close();
-      if (!handled) window.location.assign(item.href);
+      if (!handled) void swapPage(item.href);
     } catch {
       if (active) setNavigationError(true);
     } finally {

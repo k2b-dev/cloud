@@ -23,6 +23,7 @@ const { NoticeRow } = await import("./NoticeRow");
 const { Paper } = await import("./Paper");
 const { LocaleProvider } = await import("../intl/locale");
 const { default: Placeholder } = await import("./Placeholder");
+const { Illustration } = await import("../internal/illustration");
 const { ProgressBar } = await import("./ProgressBar");
 const { ProgressRing } = await import("./ProgressRing");
 const { StatCell } = await import("./StatCell");
@@ -614,6 +615,29 @@ describe("@k2b/ui Cloud-faithful surfaces", () => {
     expect(error).not.toContain("k2b-paper");
     expect(error).toContain('role="alert"');
     expect(error).toContain("Try again.");
+  });
+
+  test("a free section shows the same drawing as a pane and keeps its translated way out in the sentence", () => {
+    let reads = 0;
+    const html = renderToString(() =>
+      createComponent(Placeholder, {
+        state: "no-results",
+        get illustration() {
+          reads++;
+          return createComponent(Illustration, { name: "search" });
+        },
+        description: "For “{action}”, {action} instead.",
+        inlineAction: { label: "clear the search", href: "/messages", replace: true },
+      }),
+    );
+    expect(reads).toBe(1);
+    expect(html).toContain('data-name="search"');
+    expect(html).toContain('aria-hidden="true"');
+    expect(html).not.toContain("k2b-placeholder__icon");
+    expect(html).not.toContain("k2b-paper");
+    expect(html).toContain('href="/messages"');
+    expect(html).toContain("data-nav-replace");
+    expect(html.replace(/<[^>]*>/g, "")).toBe("For “{action}”, clear the search instead.");
   });
 
   test("leaves placeholder chip decoration to the shared icon tile", () => {

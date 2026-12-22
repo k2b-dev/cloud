@@ -37,8 +37,7 @@ export type PdfViewerProps = {
   /** Without the zoom controls, always fitted. Defaults to `true`. */
   zoom?: boolean;
   /**
-   * With `zoom` false, a factor of the fitted width, such as 1.5, for a host that zooms with its own controls, like
-   * `Lightbox`. Defaults to 1.
+   * With `zoom` false, a factor of the fitted width for a host with its own zoom controls. Defaults to 1.
    */
   scale?: number;
   /**
@@ -157,7 +156,7 @@ export default function PdfViewer(props: PdfViewerProps): JSX.Element {
     } catch (cause) {
       if (disposed || current !== generation) return;
       setError(cause instanceof Error ? cause.message : pdfMessages().pdfPreview);
-      // A host that shows its own states, such as the Lightbox, learns of a failed request as of an undrawable file.
+      // A host that shows its own states learns of a failed request as of an undrawable file.
       props.onError?.(cause);
     } finally {
       if (!disposed && current === generation) setLoading(false);

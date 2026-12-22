@@ -89,6 +89,10 @@ The four items in a quote show quantities with their units and a calculated tota
 
 ### Table
 
+When a table scrolls within a column, give its own viewport a unique history key, for example
+`<Table scrollKey="orders-rows" … />`. Keep the surrounding `Pane` and the phone stack
+(`Pane.Split`) on separate keys. The page can then restore each region on Back and Forward.
+
 Give a table `rowKey={(row) => row.id}` for quiet refreshes. Matching keys keep their mounted rows, selection and the table's row-opening control when a fresh response supplies new row objects. Reordering moves the existing rows, adding a key mounts one row, and removing a key unmounts it. This applies to the desktop table, its `phone` form and mounted virtual rows. Virtualization still recycles rows outside the window unless they hold focus. Without `rowKey`, replacing row objects remounts their rows.
 
 Cell and `phone` callbacks receive the app's current row object, preserving object identity for `===`, `Set` and `indexOf`. Replacing a row object rerenders that row's callback contents; retaining the same object skips that refresh work. The row-opening control keeps focus, but focus and open menus inside app-owned callback contents can be lost when those contents rebuild. Keep a context menu outside the callbacks when it must survive a refresh.
@@ -116,6 +120,14 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 ### List
 
+For a message list, use `<List messages>` and give each `Row` an `href`,
+`lines={[sender, subject, preview]}`, `unread` and `message={{ state, detail, toggle }}`.
+The link names the sender, subject and localized read state. A shortened sender
+or subject shows the full text on hover. Use `detail` for context such as the
+sender’s email address. Set `message.toggle` to `{ label, onClick, disabled }` to change the read state separately from opening or selecting a row.
+Omit it for a read-only indicator. The selection box keeps its own space beside
+the avatar.
+
 Many like things, one per line; `label` names it. Every pair of rows parts with the same quiet line, including selected, current and tinted rows. The open row takes the tint of the app the rows belong to (`color`, the page's app by default); a row chosen in a selection is blue. Lists and tables, including grids, end without a line.
 
 A list set into a column of other content, such as who has access in a settings section, is `flush`: its rows start and end at the column's edge, as the words above and below them do, and every face and mark leads at 22 px, on the phone too. A list that fills a pane or a column of its own keeps the page's edge and its faces at their own size.
@@ -139,6 +151,9 @@ A long list in parts of one kind, such as an activity by day or the members of a
 <Props of="ListGroup" />
 
 ### VirtualList
+
+Use `messages` and `lines={3}` for the same sender, subject and preview as in
+`List`. Keep the row link and the read and selection controls separate.
 
 In a three-line `Row`, keep `marks` to one `Chip` or `Text` alongside icons and an avatar. Long labels end with an ellipsis so the title and preview keep their space. The full label stays in the markup. Put additional wording in the preview or details.
 
@@ -207,6 +222,8 @@ A list uses the same query inside the same `Show`:
 `paging` is `Pick<InfiniteQueryResult<unknown>, "hasMore" | "loadingMore" | "error" | "loadMore">` from `@k2b/stdlib/solid`. The app flattens `q.pages()` into `rows` or `items`, owns deduplication and can update any loaded row. The UI neither stores pages nor owns a cursor. Use `query.createInfinite` for SSR `initial.pages`, cancellation, source changes, coalesced requests and atomic rebuilding on invalidation.
 
 Loading starts 600 px before the end and is checked again after every page, including empty permission-filtered pages. Empty pages yield one animation frame before continuing; after ten in a row, automatic loading stops at the retry row. Retry continues from the query’s current cursor. A new paging query or a replaced row range resets the empty-page stop. The UI keeps three placeholders of the real row shape at the end: `Row`s that hold more than their `lines` name it as `loadingShape`, the shape `Loading` takes, such as `{ lead: "avatar", time: true }` for a person with a time. It shows `Failed` with retry while `error()` is set, and never retries automatically. The failure keeps the status height where its words fit one line beside Retry; in a narrow pane its words wrap, the row grows with them, and below a pane width of 360 px Retry stands under the words, so the whole message stays in view at the end. Retry calls `loadMore()`. After you press Retry, the row keeps focus while the page loads. The first new row outside a closed group takes focus on success. If the page fails again, Retry regains focus. The first row comes into view with the focus only while the end row still stood in view when the page came and the row still shows a frame later; after a scroll away from the end, also one in the moment the page comes, it takes the focus where it is drawn, without scrolling. Rows replaced while the page loads move no focus. A `VirtualList` whose rows the app draws in its own markup, at a fixed height of their own (a screen ported from its mockup), passes that height with its line as `rowHeight` in px and one loading row in the same markup, in skeleton form, as `loadingRow`. `rowHeight` is the fixed height of every slot, not an estimate: the window, a restored place and the end of the list use it, so the list keeps its height when the first row is measured. It is the slot's least height, and the row fills it: where the row's own styles make the rows taller at a width (a port's container query on a narrow screen), the slots take that height in the server's markup already, and nothing moves after hydration. The end draws three loading rows on the rows' edge instead of the generic ones; they are inert, so links or buttons in them take no focus. Leave both out for `Row`s, which take the height of their `lines`. A `Table` with `virtual` and `paging` draws its loading rows as plain text lines. When its rows start with a person (an `Avatar` before the name in the first cell, `avatar` in its `phone` form), `loadingShape={{ lead: "avatar" }}` gives them the face, at its place and size in the cell and in the phone form. Since `error()` belongs to the whole query, a failed refresh can also show this row. Retry may do nothing while the canonical query load is running; the app owns that query and its refresh recovery. Successful pages announce the number of appended rows politely in the inherited locale, except during scroll restoration. The query owns cursor progress validation and aborts its requests when its owner unmounts.
+
+For a timeline with expandable events, use `<VirtualList lines={2} rowHeight="auto" loadingShape={{ lead: "timeline" }} … />` and render each row with `<Digest.Event timeline virtual … />`. The two lines reserve the closed height. The list measures the extra space for each expanded row by its key. Store `open` by event ID and update it in `onOpenChange` to keep the details open across scrolling.
 
 Before it knows its view, the list draws the rows of a first view: those that start within 1,600 px by their heights, taller than the visible area of almost every screen, and one spacer for the rest of the loaded rows, so the scroll height is whole. The server and the first client render draw the same, and the same placeholders. Hydration retains the existing visible row elements. After mounting, only the visible rows, four overscan rows on either side, one focused row and one current group head stay mounted. Native table/treegrid roles and row indices, or list positions and total size, describe the full loaded sequence; unknown totals are `-1`. Arrow keys, Home and End reach recycled rows, and scrolling keeps the focused row mounted.
 
@@ -436,8 +453,10 @@ both follow the query, even when columns move or disappear. The first direction
 declared for a field is its opening direction. A fixed direction has no further
 action once active. Omit `href` and supply `onChange(next)` to sort in place.
 
-Column headings stay visible while the table scrolls in a pane. Use
-`sticky` to pin the first column during horizontal scrolling.
+Column headings stay visible while the table scrolls in a pane. Sorting
+the same rows in place keeps the vertical scroll position. Supply a
+stable `rowKey` if a response replaces row objects. Use `sticky` to pin
+the first column during horizontal scrolling.
 
 When the server sorts a list, keep the same table and its readable rows
 on screen. Pass the displayed state to `tableOrder` and supply
@@ -577,6 +596,6 @@ Reorder by dragging. Until it ships, use the nearest part and write `// k2b-ui g
 
 ## Next
 
-[Filter, sort, group](/en/ui/v2/filter-sort-group)
+[Actions and menus](/en/ui/v2/actions-and-menus)
 
 A linked status lead shortens its words with an ellipsis before its quiet chevron. Its full statement remains available on hover and to screen readers; the filters and the row keep their size.

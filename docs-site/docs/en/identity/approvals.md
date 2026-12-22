@@ -67,6 +67,10 @@ A person can decide the same request in these places:
   It shows the request, then asks for an explicit approve or reject choice.
 - **My account → Activity** at `/me/activity`, for all apps; open approvals
   are its default view. Use `/me/activity?app=mail` to filter by app.
+  Select a request to read its review. If a link points to a request that
+  has left the page, the detail pane says the request is unavailable.
+  **All approvals** opens the full list, including group actions and
+  the option to load more requests.
 
 The approvals page uses the same card as the chat: a sentence with typed chips,
 Cloud's reason line, the preview, two answers, and one outcome line. The reason
@@ -400,6 +404,11 @@ send Action would send; that list shows nothing until such a request waits.
 Decided rows stay as receipts until the next load. Without `link` the list
 includes an empty state.
 Without `initial`, the component loads in the browser.
+
+If a separate list shows the same requests, pass `onSettled` to update it.
+The callback receives the request ID when its card shows a receipt, including
+a request that expired or that someone else decided. A retryable failure leaves
+the request open and does not call the callback.
 
 An optional navigation row can use `ApprovalsNavStatus` and `approvalNavCount`
 from the same UI entry point. Pass the app ID and the initial page's `count`.

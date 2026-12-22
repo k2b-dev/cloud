@@ -1,7 +1,13 @@
-import { type RealtimeWebSocketFactory, vllmRealtimeTranscription } from "@k2b/nessi/ai";
+import {
+  type RealtimeTranscriptionRequest,
+  type RealtimeWebSocketFactory,
+  type RequestHooks,
+  vllmRealtimeTranscription,
+} from "@k2b/nessi/ai";
 import type { AccessSubject } from "../server/services/access";
 import { getAiCredential } from "./credentials";
 import { aiModelAccess } from "./model-access";
+import { modelPricing, readProviderCost } from "./provider-pricing";
 import { readAiSettingsState } from "./settings";
 import type { AiModelProfile } from "./types";
 import { isAiSettingsError } from "./validate";
@@ -45,7 +51,12 @@ export const getLiveDictationStatus = async (accessSubject: AccessSubject | null
     throw error;
   }
 };
-export const createAiLiveTranscriptionProvider = (profile: AiModelProfile, key?: string, webSocket?: RealtimeWebSocketFactory) => {
+export const createAiLiveTranscriptionProvider = (
+  profile: AiModelProfile,
+  key?: string,
+  webSocket?: RealtimeWebSocketFactory,
+  hooks?: RequestHooks<RealtimeTranscriptionRequest>,
+) => {
   if (
     profile.provider !== "vllm-realtime" ||
     !profile.baseURL ||
@@ -53,6 +64,13 @@ export const createAiLiveTranscriptionProvider = (profile: AiModelProfile, key?:
     !profile.capabilities.includes("live-transcription")
   )
     throw new LiveDictationError("not_configured");
-  return vllmRealtimeTranscription(profile.model, { baseURL: profile.baseURL, apiKey: key, webSocket });
+  return vllmRealtimeTranscription(profile.model, {
+    baseURL: profile.baseURL,
+    apiKey: key,
+    webSocket,
+    hooks,
+    pricing: modelPricing(profile),
+    readCost: readProviderCost,
+  });
 };
 export const liveDictationCredential = (profile: AiModelProfile) => getAiCredential(profile.providerId);

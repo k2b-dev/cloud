@@ -214,3 +214,36 @@ export const headObject = async (connection: S3Connection, path: string, signal:
   if (!etag) throw new S3RequestFailure("lookup", response.status, "MissingETag");
   return { size: Number(response.headers.get("content-length")), type: response.headers.get("content-type") ?? undefined, etag };
 };
+
+/** A partial read must not silently turn into a full download or a shorter interval. */
+export async function readObjectRange(connection: S3Connection, path: string, start: number, endExclusive: number, signal: AbortSignal) {
+  const length = endExclusive - start;
+  const interval = `${start}-${endExclusive - 1}`;
+  let response: Response;
+  try {
+    response = await s3Request(connection, {
+      method: "GET",
+      key: path,
+      signal: within(signal, transfer(length)),
+      headers: { range: `bytes=${interval}`, "accept-encoding": "identity" },
+    });
+  } catch (error) {
+    signal.throwIfAborted();
+    throw new S3RequestFailure("range read", undefined, undefined, { cause: error });
+  }
+  const range = /^bytes (\d+-\d+)\/(\d+)$/.exec(response.headers.get("content-range") ?? "");
+  const total = Number(range?.[2]);
+  const contentLength = response.headers.get("content-length");
+  if (
+    response.status !== 206 ||
+    !response.body ||
+    range?.[1] !== interval ||
+    !Number.isSafeInteger(total) ||
+    total < endExclusive ||
+    (contentLength !== null && contentLength !== String(length))
+  ) {
+    await response.body?.cancel();
+    throw new S3RequestFailure("range read", response.status, "InvalidRangeResponse");
+  }
+  return response.body;
+}

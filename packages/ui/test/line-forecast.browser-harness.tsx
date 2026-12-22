@@ -64,10 +64,47 @@ const tooltipSeries = [
     ],
   },
 ];
+const root = document.getElementById("root")!;
 const [state, setState] = createSignal<ShowcaseState>("data");
 const [selected, setSelected] = createSignal(false);
-render(
-  () => (
+const StateButtons = () =>
+  (["data", "loading", "empty", "error", "stale"] as const).map((s) => (
+    <button type="button" onClick={() => setState(s)}>
+      {s}
+    </button>
+  ));
+
+function Showcase() {
+  const catalog = root.dataset.fixture === "examples";
+  const examples = catalog ? lineExamples : [{ id: "balance", spec: liquidityForecastSpec, title: "Balance", height: 280 }];
+  return (
+    <LocaleProvider locale="de">
+      <main>
+        <nav>
+          <StateButtons />
+        </nav>
+        <section class={catalog ? "line-showcase-examples" : "liquidity"}>
+          <ShowcaseLocaleProvider locale="en">
+            {examples.map((example) => (
+              <div data-line-example={example.id}>
+                <ShowcaseFrame
+                  spec={example.spec}
+                  title={example.title}
+                  state={state()}
+                  height={example.height ?? 280}
+                  onRetry={() => setState("data")}
+                />
+              </div>
+            ))}
+          </ShowcaseLocaleProvider>
+        </section>
+      </main>
+    </LocaleProvider>
+  );
+}
+
+function Charts() {
+  return (
     <LocaleProvider locale="de">
       <main>
         <section class="time-axis-october">
@@ -99,11 +136,7 @@ render(
           <button type="button" onClick={() => setSelected(!selected())}>
             Select cash observation
           </button>
-          {(["data", "loading", "empty", "error", "stale"] as const).map((s) => (
-            <button type="button" onClick={() => setState(s)}>
-              {s}
-            </button>
-          ))}
+          <StateButtons />
         </nav>
         <section class="line-forecast-panel">
           <h2>Can the studio cover its next payments?</h2>
@@ -175,26 +208,6 @@ render(
             style={{ height: "280px" }}
           />
         </section>
-        <section class="liquidity">
-          <ShowcaseLocaleProvider locale="en">
-            <ShowcaseFrame spec={liquidityForecastSpec} title="Balance" state={state()} height={280} onRetry={() => setState("data")} />
-          </ShowcaseLocaleProvider>
-        </section>
-        <section class="line-showcase-examples">
-          <ShowcaseLocaleProvider locale="en">
-            {lineExamples.map((example) => (
-              <div data-line-example={example.id}>
-                <ShowcaseFrame
-                  spec={example.spec}
-                  title={example.title}
-                  state={state()}
-                  height={example.height ?? 280}
-                  onRetry={() => setState("data")}
-                />
-              </div>
-            ))}
-          </ShowcaseLocaleProvider>
-        </section>
         <section class="reference-series line-forecast-panel">
           <ChartExplorer
             title="Reference indices"
@@ -223,6 +236,7 @@ render(
         <div id="line-hosts" />
       </main>
     </LocaleProvider>
-  ),
-  document.getElementById("root")!,
-);
+  );
+}
+
+render(root.dataset.fixture === "charts" ? Charts : Showcase, root);

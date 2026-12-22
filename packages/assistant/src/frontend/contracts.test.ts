@@ -52,7 +52,7 @@ describe("Assistant frontend contracts", () => {
     expect(project).toContain('props.project.permission !== "read"');
     expect(workspace).toContain("sendProjectMessage");
     expect(workspace).toContain("<AssistantComposer projectId=");
-    expect(workspace).toContain("navigateTo(assistantConversationHref");
+    expect(workspace).toContain("swapPage(assistantConversationHref");
     expect(workspace).toContain("<AssistantChatContextPlaces");
     expect(workspace).toContain('class="assistant-chat-layout"');
     expect(workspace).toContain('class="assistant-chat-messages min-h-0 overflow-hidden"');
@@ -164,7 +164,7 @@ describe("Assistant frontend contracts", () => {
     expect(activity).toContain("Repeated workflow");
     expect(activity).toContain("Cloud resource");
     expect(activity).toContain("Learning run details");
-    expect(activity).toContain("<List");
+    expect(activity).toContain("<Digest");
     expect(activity).not.toContain("<Table");
     expect(client).toContain("listMemoryLearningRuns");
     expect(client).toContain("createMemory");

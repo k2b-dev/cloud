@@ -1,5 +1,6 @@
 import { type PersonRecord, PersonRecordSchema } from "@k2b/cloud/contracts";
 import { groupDisplayName } from "@k2b/cloud/shared";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { Button, Canvas, DangerZone, Dialog, Failed, Icon, Menu, Notice, Pane, RecordHead, type RecordNote, useToast } from "@k2b/ui/v2";
@@ -75,7 +76,7 @@ export default function PersonRecordPane(props: {
       fallback={
         <Pane detail label={t().people} back={{ label: t().people, href: props.back }}>
           <Show when={open().failed} fallback={<Notice tone="warn">{t().personMissing}</Notice>}>
-            <Failed text={t().personFailed} onRetry={() => location.reload()} />
+            <Failed text={t().personFailed} onRetry={() => void refreshCurrentPath()} />
           </Show>
         </Pane>
       }
@@ -235,7 +236,7 @@ export default function PersonRecordPane(props: {
                                   });
                                   if (!agreed) return;
                                   const answer = await personDeed("DELETE", `/${record().id}`, undefined, t().notDone);
-                                  if (answer.ok) location.assign(props.back);
+                                  if (answer.ok) void swapPage(props.back);
                                   else refused(answer.message);
                                 },
                               },
@@ -445,7 +446,7 @@ const SignIn = (props: {
         </Lines>
       </Show>
       <Show when={props.open.confirming === null || props.open.phones === null}>
-        <Failed text={t().devicesFailed} onRetry={() => location.reload()} />
+        <Failed text={t().devicesFailed} onRetry={() => void refreshCurrentPath()} />
       </Show>
     </Sec>
   );
@@ -462,7 +463,7 @@ const Keys = (props: { open: OpenPerson; clock: Clock; agent?: boolean }) => {
   };
   return (
     <Sec title={t().keys} count={props.open.keys?.total ? number(props.open.keys.total) : undefined}>
-      <Show when={props.open.keys} fallback={<Failed text={t().keysFailed} onRetry={() => location.reload()} />}>
+      <Show when={props.open.keys} fallback={<Failed text={t().keysFailed} onRetry={() => void refreshCurrentPath()} />}>
         {(keys) => (
           <Show when={keys().total > 0} fallback={<None>{t().noKeys}</None>}>
             <Lines>

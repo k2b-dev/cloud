@@ -1,5 +1,7 @@
 import { For, Index, type JSX, children as resolveChildren, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { type InlineStateAction, StateAction } from "../internal/state-action";
+import { StateSentence } from "../internal/state-sentence";
 import { useUiMessages } from "../intl/messages";
 import { ActionButton } from "./button";
 import { custom, Icon } from "./marks";
@@ -12,8 +14,8 @@ import type { Action } from "./types";
 type EmptyCommon = {
   /** One sentence that says what is the matter: "Noch keine Einlieferung." is not "Keine Treffer mit diesem Filter." */
   text: string;
-  /** A short, underlined action in the sentence, such as “Reset the active filters”. */
-  inlineAction?: { label: string; onClick: () => void };
+  /** Underlined words at the last `{action}` in the translated text, or after it if omitted. */
+  inlineAction?: InlineStateAction;
   /**
    * The way out, such as "Einlieferung erfassen" or "Filter zurücksetzen". With `floats` it is the page's main action
    * that `Workspace`'s `primary` repeats: on the phone the floating button stands for it and it leaves here (one main
@@ -55,7 +57,7 @@ export type EmptyProps = EmptyCommon &
       }
     | {
         /**
-         * An `Illustration` in place of the sign, for a main page that is empty or opened for the first time: the
+         * An `Illustration` in place of the sign, for the free space in a page, pane or section: the
          * state then stands in the middle of the place with a title above its sentence. Never in a dense list, a
          * toolbar or a dialog.
          */
@@ -91,15 +93,11 @@ export const Empty = (props: EmptyProps) => (
       </Dynamic>
     )}
     <span class="k2-state-text">
-      {props.text}
-      <Show when={props.inlineAction}>
+      <Show when={props.inlineAction} fallback={props.text}>
         {(action) => (
-          <>
-            {" "}
-            <button type="button" class="k2-state-inline" onClick={() => action().onClick()}>
-              {action().label}
-            </button>
-          </>
+          <StateSentence text={props.text}>
+            <StateAction action={action()} />
+          </StateSentence>
         )}
       </Show>
     </span>

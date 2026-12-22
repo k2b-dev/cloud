@@ -108,6 +108,57 @@ describe("Grids v2 views on the page route", () => {
       })
       .route(GRIDS_BASE, v2PageRoutes);
 
+  routeTest(
+    "only the table with its visible search field narrows a saved view on the first render",
+    async () => {
+      if (!anna) throw new Error("the owner is made before the test");
+      const owner = caller(anna.id);
+      const base = must(await createBase({ name: "Inventar", template: "inventar", examples: false }, owner));
+      bases.push(base.id);
+      must(await createRecord(base.id, "gegenstaende", { name: "Fahrrad", standort: "Schuppen" }, owner));
+      must(await createRecord(base.id, "gegenstaende", { name: "Drehsessel", standort: "Dachboden" }, owner));
+      const app = server();
+      const headers = { cookie: anna.cookie, "accept-language": "de" };
+      const address = `https://cloud.example.test${GRIDS_BASE}/${base.id}/gegenstaende`;
+      const list = await app.request(`${address}?art=tabelle&q=Schuppen`, { headers });
+      expect(list.status).toBe(200);
+      const table = await list.text();
+      expect(table).toMatch(/<input[^>]*name="q"/);
+      expect(table).toMatch(/<input[^>]*value="Schuppen"/);
+      expect(table).toContain("Fahrrad");
+      expect(table).not.toContain("Drehsessel");
+      expect(table).toContain('data-column="standort"');
+      const id = base.tables.find((entry) => entry.name === "gegenstaende")?.id;
+      if (!id) throw new Error("Missing inventory table identity");
+      const preferences = encodeURIComponent(
+        JSON.stringify({
+          [`grids-${id}`]: { hidden: ["standort"] },
+          another: { hidden: ["otherTableOnly"] },
+        }),
+      );
+      const saved = await app.request(`${address}?art=tabelle&q=Schuppen`, {
+        headers: { ...headers, cookie: `${headers.cookie}; k2_table_layouts=${preferences}` },
+      });
+      expect(saved.status).toBe(200);
+      const restored = await saved.text();
+      expect(restored).toContain("Fahrrad");
+      expect(restored).not.toContain('data-column="standort"');
+      expect(restored).not.toMatch(/otherTableOnly|k2_table_layouts/);
+      const link = /<a class="gw-kind" href="([^"]*)"[^>]*title="Kacheln"/.exec(table)?.[1];
+      if (!link) throw new Error("no switch to tiles");
+      const next = new URL(link.replaceAll("&amp;", "&"), address);
+      expect(next.searchParams.has("q")).toBe(false);
+      next.searchParams.set("q", "Schuppen");
+      const tiles = await app.request(next.href, { headers });
+      expect(tiles.status).toBe(200);
+      const html = await tiles.text();
+      expect(html).not.toMatch(/<input[^>]*name="q"/);
+      expect(html).toContain("Fahrrad");
+      expect(html).toContain("Drehsessel");
+    },
+    60_000,
+  );
+
   routeTest("the route renders the saved view's records and state; its links reload as left; others get 404", async () => {
     if (!anna || !cleo) throw new Error("the people are made before the test");
     const owner = caller(anna.id);

@@ -7,10 +7,10 @@ import type { ApprovalPage } from "@k2b/cloud/contracts/approvals";
  * k2b-ui gap: the platform's approval list is still v1 (`@k2b/cloud/approvals/ui`); `@k2b/cloud/approvals/v2` (#4200)
  * replaces this drawing, its own count row included.
  */
-export default function PendingApprovals(props: { app?: string; initial: ApprovalPage }) {
+export default function PendingApprovals(props: { app?: string; initial: ApprovalPage; onSettled?: (id: string) => void }) {
   return (
     <div style={{ padding: "0 var(--k2-edge, 20px)" }}>
-      <Approvals app={props.app} initial={props.initial} />
+      <Approvals app={props.app} initial={props.initial} onSettled={props.onSettled} />
     </div>
   );
 }

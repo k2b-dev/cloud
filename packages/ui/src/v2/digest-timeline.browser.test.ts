@@ -28,7 +28,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, dark: boolean, run: (page: Page) => Promise<void>, virtual = false) => {
+const withPage = async (width: number, dark: boolean, run: (page: Page) => Promise<void>, virtual: boolean | "expand" = false) => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -37,9 +37,9 @@ const withPage = async (width: number, dark: boolean, run: (page: Page) => Promi
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"${dark ? ' data-theme="dark"' : ""}><div id="root"></div></body></html>`,
     );
     if (virtual)
-      await page.evaluate(() => {
-        window.virtualDigest = true;
-      });
+      await page.evaluate((mode) => {
+        window.virtualDigest = mode;
+      }, virtual);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -206,6 +206,54 @@ for (const width of [320, 1440]) {
       expect(await details.getAttribute("aria-expanded")).toBe("false");
       await accessible(page);
     });
+  }, 30000);
+
+  test(`at ${width} virtual timeline details resize only their own row and survive scrolling`, async () => {
+    await withPage(
+      width,
+      false,
+      async (page) => {
+        const feed = page.getByRole("list", { name: "Ereignisse" });
+        const second = feed.locator('[data-virtual-key="2"]');
+        const toggle = second.getByRole("button", { name: /^Vorgang 2 / });
+        const measure = () =>
+          feed.evaluate((list) => {
+            const bounds = (key: number) => list.querySelector(`[data-virtual-key="${key}"]`)!.getBoundingClientRect();
+            const item = bounds(2);
+            return { total: list.scrollHeight, height: item.height, next: bounds(3).height, gap: bounds(3).top - item.bottom };
+          });
+        const closed = await measure();
+        await toggle.press("Enter");
+        const detail = second.getByRole("button", { name: "Protokoll" });
+        await detail.waitFor();
+        await settled(page);
+        const expanded = await measure();
+        expect(expanded.height).toBeGreaterThan(closed.height);
+        expect(expanded.next).toBe(closed.next);
+        expect(expanded.gap).toBe(0);
+        expect(expanded.total - closed.total).toBe(expanded.height - closed.height);
+        await feed.getByRole("link", { name: /^Vorgang 1 / }).focus();
+        await feed.evaluate((list) => {
+          const scroll = list.closest(".k2-scroll")!;
+          scroll.scrollTop = scroll.scrollHeight;
+        });
+        await feed.getByRole("link", { name: /^Vorgang 200 / }).waitFor();
+        await settled(page);
+        expect(await second.count()).toBe(0);
+        expect(await feed.evaluate((list) => list.scrollHeight)).toBe(expanded.total);
+        await feed.evaluate((list) => {
+          list.closest(".k2-scroll")!.scrollTop = 0;
+        });
+        await detail.waitFor();
+        await settled(page);
+        expect(await measure()).toEqual(expanded);
+        await detail.press("Escape");
+        await settled(page);
+        expect(await toggle.evaluate((button) => button === document.activeElement)).toBe(true);
+        expect(await measure()).toEqual(closed);
+      },
+      "expand",
+    );
   }, 30000);
 
   test(`at ${width} virtual timeline rows keep the rail, actions and two-line slots across the window`, async () => {

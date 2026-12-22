@@ -54,7 +54,7 @@ Set `collapseBelow` to arm collapse when the raw dragged size falls below that
 value. The displayed size stays at least `min`; `onCollapseIntent` receives the
 armed state so the application can explain what releasing will do. A release
 while armed calls `onCollapse` instead of `onResizeEnd`. `onDragChange` lets the
-host shield embedded content during a drag. Pointer cancellation, lost capture,
+host shield embedded content during a drag. Escape, pointer cancellation, lost capture,
 window blur, and disposal restore the size from before the drag without a
 commit or collapse. Text selection is suppressed only during a drag.
 Persistence and collapse effects belong to the application.

@@ -7,14 +7,11 @@
  */
 
 import { type AuthContext, getDateConfig, getLocale } from "@k2b/cloud/server";
-import { formatDateTime, formatDurationMs, formatNumber, formatPercent, formatRelative } from "@k2b/cloud/shared";
+import { formatDateTime, formatDurationMs, formatNumber, formatRelative } from "@k2b/cloud/shared";
 import { AdminLayout } from "@k2b/cloud/ssr";
 import type { WorkflowRunState } from "@k2b/cloud/workflows";
 import {
   getWorkflowRun,
-  listStrandedWorkflowEffects,
-  listUndispatchedWorkflowEvents,
-  listWorkflowFamilies,
   listWorkflowRunTimeline,
   type WorkflowAppHealth,
   type WorkflowRunDetail,
@@ -26,41 +23,15 @@ import { type GatewayOpsMessages, gatewayOpsMessages } from "../../messages";
 import { observabilityAdminNav } from "../_components/admin-nav";
 import type { KeyCell } from "../_components/KeyCells";
 import { areaText, readAttention } from "../_components/ObservabilityArea";
-import WorkflowsScreen, { type RunDetailView, type Worded } from "./_components/WorkflowsScreen.island";
-import { FINDINGS_PER_PAGE, RUNS_PER_PAGE, TIMELINE_SAMPLE, type WindowFilter, type WorkflowView, windowStart } from "./filters";
-import { eventState, LAG_WARN_MS, runErrorSummary, stepDetail } from "./presentation";
+import WorkflowsScreen, { type RunDetailView } from "./_components/WorkflowsScreen.island";
+import { TIMELINE_SAMPLE, type WindowFilter, type WorkflowView, windowStart } from "./filters";
+import { LAG_WARN_MS, runErrorSummary, stepDetail } from "./presentation";
 import { findingsQuery, legacyWorkflowsHref, runsQuery, workflowRunsHref, workflowsHref } from "./query";
+import { readWorkflowQueue, stateLabel, worded } from "./queue";
 import { buildWorkflowTimelineRows } from "./timeline";
 
 const UUID = z.string().uuid();
 const uuid = (value: string | null) => (value && UUID.safeParse(value).success ? value : "");
-
-const STATUS: Record<string, Worded["status"]> = {
-  succeeded: "ok",
-  completed: "ok",
-  planned: "ok",
-  terminal: "ok",
-  failed: "bad",
-  needs_attention: "warn",
-  waiting: "warn",
-  unsupported: "warn",
-  indeterminate: "warn",
-  ambiguous: "warn",
-};
-
-const stateLabel = (state: string, t: GatewayOpsMessages): string => {
-  if (state === "queued") return t.queued;
-  if (state === "running") return t.running;
-  if (state === "waiting") return t.waiting;
-  if (state === "succeeded" || state === "completed" || state === "planned" || state === "terminal") return t.succeeded;
-  if (state === "failed") return t.failed;
-  if (state === "canceled") return t.canceled;
-  if (state === "needs_attention") return t.needsAttentionLabel;
-  if (state === "executing") return t.executing;
-  if (state === "ambiguous") return t.ambiguous;
-  return state;
-};
-const worded = (state: string, t: GatewayOpsMessages): Worded => ({ label: stateLabel(state, t), status: STATUS[state] ?? null });
 
 const totalsFor = (health: WorkflowAppHealth[]) =>
   health.reduce(
@@ -116,8 +87,6 @@ export default ssr<AuthContext>(async (c) => {
   const pageValue = Number(params.get("page") ?? "1");
   const page = Number.isSafeInteger(pageValue) && pageValue > 0 ? pageValue : 1;
   const since = windowStart(window);
-  const pageSize = view === "runs" ? RUNS_PER_PAGE : FINDINGS_PER_PAGE;
-  const offset = (page - 1) * pageSize;
   // The runs of one workflow and a run's children are listed in Läufe, with the same filters.
   if (view === "runs" && !run && (workflow || parent))
     return c.redirect(
@@ -129,7 +98,6 @@ export default ssr<AuthContext>(async (c) => {
         window,
       }),
     );
-  const showFamilies = view === "runs";
   const runFilter = {
     appId: filters.app || undefined,
     state: view === "runs" ? (filters.state as WorkflowRunState | undefined) : undefined,
@@ -137,25 +105,17 @@ export default ssr<AuthContext>(async (c) => {
     since,
   };
 
-  const [detail, health, familyRows, timelineResult, effectRows, eventRows, attention] = await Promise.all([
+  const [detail, health, initial, timelineResult, attention] = await Promise.all([
     run ? getWorkflowRun(run) : Promise.resolve(null),
     workflowHealth({ since }),
-    showFamilies ? listWorkflowFamilies({ ...runFilter, limit: RUNS_PER_PAGE + 1, offset }) : Promise.resolve([]),
+    readWorkflowQueue({ view, page, app: filters.app, window, locale, since, state: runFilter.state, mode: runFilter.mode }),
     view === "runs" ? listWorkflowRunTimeline(runFilter, { limit: TIMELINE_SAMPLE }) : Promise.resolve({ runs: [], total: 0 }),
-    view === "effects"
-      ? listStrandedWorkflowEffects({ appId: filters.app || undefined, limit: FINDINGS_PER_PAGE + 1, offset })
-      : Promise.resolve([]),
-    view === "events"
-      ? listUndispatchedWorkflowEvents({ appId: filters.app || undefined, limit: FINDINGS_PER_PAGE + 1, offset })
-      : Promise.resolve([]),
     readAttention(),
   ]);
 
   const apps = [...new Set(health.map((entry) => entry.appId))].sort();
   const runs = runsQuery(locale, apps, selectedApp);
   const findings = findingsQuery(locale, apps, selectedApp);
-  const rows = view === "runs" ? familyRows : view === "effects" ? effectRows : eventRows;
-  const hasNextPage = rows.length > pageSize;
   const totals = totalsFor(filters.app ? health.filter((entry) => entry.appId === filters.app) : health);
   const number = (value: number) => formatNumber(value, { locale });
   const duration = (value: number | null) => formatDurationMs(value, { locale });
@@ -165,14 +125,14 @@ export default ssr<AuthContext>(async (c) => {
   if (view !== "runs") listParams.set("view", view);
   const href = (extra: Parameters<typeof workflowsHref>[1]) =>
     workflowsHref(listParams, { page: page > 1 ? String(page) : "", run, ...extra });
+  // A queue can shrink while an operator has a link open. With no anchor the table cannot scroll backwards.
+  if (page > 1 && initial.items.length === 0) return c.redirect(href({ page: "" }));
   const viewHref = (next: WorkflowView) => {
     const base =
       next === "runs" ? runs.serialize(runsAddress.state) : findings.serialize({ ...findingsAddress.state, filters: { app: filters.app } });
     if (next !== "runs") base.set("view", next);
     return workflowsHref(base);
   };
-  const countLabel = (count: number) => `${number(Math.min(count, pageSize))}${hasNextPage ? "+" : ""}`;
-
   const cells: KeyCell[] = [
     { icon: "player-play", label: t.runs, value: number(totals.runs), meta: t.lastWindow({ window }) },
     {
@@ -276,85 +236,8 @@ export default ssr<AuthContext>(async (c) => {
         ]
       : [];
 
-  const filtered = Boolean(filters.app || filters.state || filters.mode);
   const missing =
     run && !detail ? { title: t.workflowRunNotFound, action: { label: t.returnToView({ view }), href: href({ run: "" }) } } : null;
-  const list =
-    view === "runs"
-      ? {
-          title: t.workflowFamilies,
-          count: countLabel(familyRows.length),
-          summary: t.matchingDefinitions({ count: countLabel(familyRows.length), window }),
-          actions: [
-            {
-              label: t.allWorkflowRuns,
-              href: workflowRunsHref({ app: filters.app, state: filters.state as WorkflowRunState | undefined, window }),
-            },
-          ],
-          empty: t.noWorkflowsWindow,
-          filtered,
-          families: familyRows.slice(0, RUNS_PER_PAGE).map((row) => {
-            const queuedAge = row.oldestQueuedAt ? nowMs - row.oldestQueuedAt.getTime() : null;
-            return {
-              key: row.workflowId,
-              name: row.workflowName,
-              meta: `${row.appId} · ${row.eventTypes.length === 0 ? t.directInvocation : row.eventTypes.join(", ")} · r${row.latestRevision}`,
-              latest: worded(row.latestState, t),
-              runs: number(row.runs),
-              failed: `${number(row.failed)} · ${formatPercent(row.runs === 0 ? 0 : row.failed / row.runs, { locale })}`,
-              failedBad: row.failed > 0,
-              runtime: `${duration(row.avgDurationMs)} / ${duration(row.p99DurationMs)}`,
-              backlog: `${number(row.active)} / ${queuedAge === null ? "—" : duration(queuedAge)}`,
-              backlogWarn: row.needsAttention > 0 || (queuedAge ?? 0) > LAG_WARN_MS,
-              activity: relative(row.latestRunAt),
-              href: workflowRunsHref({ workflow: row.workflowId, window }),
-            };
-          }),
-        }
-      : view === "effects"
-        ? {
-            title: t.effectsRequiringEvidence,
-            count: countLabel(effectRows.length),
-            summary: t.unsettledEffectsCount({ count: countLabel(effectRows.length) }),
-            actions: [],
-            empty: filters.app ? t.noEffectsForApp : t.noEffectsDecision,
-            filtered: Boolean(filters.app),
-            effects: effectRows.slice(0, FINDINGS_PER_PAGE).map((row) => ({
-              key: `${row.runId}:${row.stepKey}`,
-              workflow: row.workflowName,
-              app: row.appId,
-              step: row.stepKey,
-              action: row.action ?? "—",
-              state: worded(row.effectState, t),
-              age: duration(row.ageMs),
-              href: href({ run: row.runId }),
-            })),
-          }
-        : {
-            title: t.eventsWithoutRunTitle,
-            count: countLabel(eventRows.length),
-            summary: t.undispatchedEventsCount({ count: countLabel(eventRows.length) }),
-            actions: [],
-            empty: filters.app ? t.noEventsForApp : t.allEventsDispatched,
-            filtered: Boolean(filters.app),
-            events: eventRows.slice(0, FINDINGS_PER_PAGE).map((row) => {
-              const state = eventState(row);
-              return {
-                key: row.id,
-                type: row.type,
-                app: row.appId,
-                scope: row.scopeId,
-                state: {
-                  label: state.label === "No activation" ? t.noActivation : state.label === "Dead letter" ? t.deadLetter : t.retrying,
-                  status: state.tone === "error" ? ("bad" as const) : ("warn" as const),
-                },
-                attempts: number(row.attempts),
-                occurred: relative(row.occurredAt),
-                error: row.lastError ?? "",
-              };
-            }),
-          };
-
   const runDetail = (value: WorkflowRunDetail): RunDetailView => {
     const attentionStep = value.steps.find(
       (step) => step.state === "needs_attention" && (step.effectState === "executing" || step.effectState === "ambiguous"),
@@ -389,9 +272,10 @@ export default ssr<AuthContext>(async (c) => {
       children: (Object.entries(value.children) as [WorkflowRunState, number][])
         .filter(([, count]) => count > 0)
         .map(([state, count]) => {
+          const { label, status } = worded(state, t);
           return {
-            label: `${number(count)} ${stateLabel(state, t).toLocaleLowerCase(locale)}`,
-            status: STATUS[state] ?? null,
+            label: `${number(count)} ${label.toLocaleLowerCase(locale)}`,
+            status,
             href: workflowRunsHref({ parent: value.id, state }),
           };
         }),
@@ -472,7 +356,7 @@ export default ssr<AuthContext>(async (c) => {
       <WorkflowsScreen
         nav={observabilityAdminNav(c, locale, attention, "workflows")}
         apps={apps}
-        view={view}
+        initial={initial}
         runsState={runsAddress.state}
         findingsState={findingsAddress.state}
         search={url.search}
@@ -487,10 +371,7 @@ export default ssr<AuthContext>(async (c) => {
         cells={cells}
         findings={findingsNotices}
         timeline={timeline}
-        list={list}
         missing={missing}
-        previousHref={page > 1 ? href({ page: page > 2 ? String(page - 1) : "", run: "" }) : null}
-        nextHref={hasNextPage ? href({ page: String(page + 1), run: "" }) : null}
         detail={detail ? runDetail(detail) : null}
       />
     </AdminLayout>

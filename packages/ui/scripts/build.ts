@@ -6,6 +6,7 @@ import solidPreset from "babel-preset-solid";
 import tailwind from "bun-plugin-tailwind";
 import { buildFontPreset } from "./font-presets";
 import { indexClassGroups } from "./index-class-groups";
+import { BitmapJpegDecoder } from "./pdf-jpeg";
 import { buildTablerPreset } from "./tabler-fonts";
 import { shippedV2Sheet } from "./v2-island-css";
 
@@ -88,13 +89,13 @@ const compileModules = async (mode: "dom" | "ssr", outputRoot: string): Promise<
       if (!code.includes(worker)) throw new Error("@k2b/ui could not find the MapLibre worker import in map-view-live");
       code = code.replace(worker, '"./map-view-worker.js"');
     }
-    // The PDF loader imports the engine and the pdf.js worker as files. The browser build points them at the bundled
-    // engine and the .js worker copy below, which a host's bundler copies next to its chunks. On the server nothing
-    // opens a document, so both addresses stay empty there.
+    // The host ships each PDF asset beside its browser chunks. No document opens on the server.
     if (sourceName === "content/pdf-document.ts") {
       for (const [specifier, browserFile] of [
         ["./pdf-engine.ts", "./pdf-viewer-engine.js"],
         ["pdfjs-dist/legacy/build/pdf.worker.min.mjs", "./pdf-viewer-worker.js"],
+        ["pdfjs-dist/wasm/openjpeg.wasm", "./pdf-viewer-openjpeg.js"],
+        ["pdfjs-dist/wasm/jbig2.wasm", "./pdf-viewer-jbig2.js"],
       ] as const) {
         const fileImport = new RegExp(
           `import (\\w+) from "${specifier.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}" with \\{\\s*type: "file"\\s*\\};`,
@@ -118,11 +119,25 @@ await compileModules("dom", resolve(dist, "browser"));
 
 await copyFile(resolve(root, "node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs"), resolve(dist, "browser/content/map-view-worker.js"));
 await copyFile(resolve(root, "node_modules/maplibre-gl/LICENSE.txt"), resolve(dist, "licenses/maplibre-gl.txt"));
-await copyFile(
-  resolve(root, "node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs"),
+const pdfWorker = await readFile(resolve(root, "node_modules/pdfjs-dist/legacy/build/pdf.worker.min.mjs"), "utf8");
+await writeFile(
   resolve(dist, "browser/content/pdf-viewer-worker.js"),
+  `const ImageDecoder = globalThis.ImageDecoder ?? ${BitmapJpegDecoder.toString()};\n${pdfWorker}`,
 );
 await copyFile(resolve(root, "node_modules/pdfjs-dist/LICENSE"), resolve(dist, "licenses/pdfjs-dist.txt"));
+// Hosts that serve only JavaScript chunks can still deliver each decoder on demand. No fixed paths or external CDN.
+for (const name of ["openjpeg", "jbig2"]) {
+  const wasm = resolve(root, "node_modules/pdfjs-dist/wasm");
+  const bytes = await readFile(resolve(wasm, `${name}.wasm`));
+  await writeFile(
+    resolve(dist, `browser/content/pdf-viewer-${name}.js`),
+    `export default Uint8Array.from(atob("${bytes.toString("base64")}"), c => c.charCodeAt(0));\n`,
+  );
+  for (const prefix of ["", "PDFJS_"]) {
+    const license = `LICENSE_${prefix}${name.toUpperCase()}`;
+    await copyFile(resolve(wasm, license), resolve(dist, `licenses/pdfjs-dist-${license}.txt`));
+  }
+}
 // pdf.js and its glue as one self-contained module. Hosts load it by address, so it never enters their bundles,
 // not even a classic script that could not parse pdf.js's module syntax.
 const engine = await Bun.build({

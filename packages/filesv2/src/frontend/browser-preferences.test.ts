@@ -18,3 +18,11 @@ test("folder grouping is remembered independently for complete storage identitie
   expect(viewFor(preferences, "cloud:groups:one").groupFolders).toBe(false);
   expect(viewFor(preferences, "cloud:groups:two").groupFolders).toBe(true);
 });
+
+test("an obsolete tree preference affects only its own view", () => {
+  const values = { home: { view: "tree", sort: "size" }, team: { view: "grid" } };
+  const cookie = preferencesCookie + "=" + encodeURIComponent(JSON.stringify(values));
+  const parsed = parsePreferences(cookie);
+  expect(viewFor(parsed, "home")).toEqual({ ...defaultView, sort: "size" });
+  expect(viewFor(parsed, "team").view).toBe("grid");
+});

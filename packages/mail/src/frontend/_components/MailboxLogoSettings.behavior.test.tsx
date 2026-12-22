@@ -120,7 +120,6 @@ describe("Mailbox logo settings", () => {
           <SettingsDialog
             settings={createSettings()}
             title="Mail"
-            icon="mail"
             onClose={() => {}}
             tabs={[
               { id: "logo", label: "Logo", icon: "photo", content: () => <MailboxLogoSettings mailboxId="Box001" canManage={canManage} /> },

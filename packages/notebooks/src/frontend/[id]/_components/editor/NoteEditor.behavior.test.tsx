@@ -299,10 +299,17 @@ describe("Notebook attachment and recovery surface integration", () => {
     if (!cell) throw new Error("Missing editable cell");
     cell.focus();
     await Promise.resolve();
-    const button = document.querySelector<HTMLButtonElement>('button[aria-label="Attach file or image"]');
-    expect(button).not.toBeNull();
-    expect(button?.disabled).toBe(false);
-    expect(button?.getAttribute("aria-disabled")).not.toBe("true");
+    const insert = document.querySelector<HTMLButtonElement>('button[aria-label="Insert"]')!;
+    insert.click();
+    await app.dom.settlePopupTimers();
+    const menu = document.getElementById(insert.getAttribute("aria-controls")!);
+    const item = Array.from(menu?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []).find((entry) =>
+      entry.textContent?.includes("Attach file or image"),
+    );
+    expect(item).toBeDefined();
+    expect(item?.matches(":disabled, [aria-disabled=true]")).toBe(false);
+    insert.click();
+    await app.dom.settlePopupTimers();
   });
 
   test("the actual blank surface handler leaves preserved input selectable and recovery controls operable", async () => {

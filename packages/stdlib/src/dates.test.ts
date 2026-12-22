@@ -756,6 +756,23 @@ describe("formatting", () => {
     expect(formatDateKey(localDate("2025-03-05"))).toBe("2025-03-05");
   });
 
+  it("keeps calendar keys and clock labels on the same local day through gaps, folds and year boundaries", () => {
+    for (const [timeZone, instant, key, time] of [
+      ["Europe/Berlin", "2026-03-29T00:59:59.999Z", "2026-03-29", "01:59"],
+      ["Europe/Berlin", "2026-03-29T01:00:00Z", "2026-03-29", "03:00"],
+      ["America/New_York", "2026-11-01T05:30:00Z", "2026-11-01", "01:30"],
+      ["America/New_York", "2026-11-01T06:30:00Z", "2026-11-01", "01:30"],
+      ["Asia/Kathmandu", "2025-12-31T18:15:00Z", "2026-01-01", "00:00"],
+      ["Pacific/Honolulu", "2026-01-01T00:10:00Z", "2025-12-31", "14:10"],
+    ] as const) {
+      const context = { timeZone, locale: "ar-EG" };
+      expect(formatDateKey(instant, context)).toBe(key);
+      expect(formatTime(new Date(instant), context)).toBe(time);
+    }
+    expect(formatDateKey("invalid", { timeZone: "UTC" })).toBe("NaN-NaN-NaN");
+    expect(formatTime("invalid", { timeZone: "UTC" })).toBe("NaN:NaN");
+  });
+
   it("formatTime returns HH:mm", () => {
     expect(formatTime("2025-03-05T14:30:00")).toBe("14:30");
   });

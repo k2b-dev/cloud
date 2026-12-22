@@ -7,7 +7,7 @@ import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
-import type { IllustrationName } from "./illustration";
+import type { IllustrationName } from "../internal/illustration";
 
 // The spot illustrations as the server sends them, measured in Chromium: each stays 160 × 120 in a place that would
 // stretch or squeeze it, its drawing stays inside the grid, every role has a colour in light and in dark that follows
@@ -20,7 +20,21 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Empty, Illustration } = await import("./index");
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
-const names: IllustrationName[] = ["folder", "inbox", "search", "error", "upload", "calendar", "lock", "welcome"];
+const names: IllustrationName[] = [
+  "welcome",
+  "folder",
+  "done",
+  "inbox",
+  "calendar",
+  "search",
+  "filter",
+  "preview",
+  "upload",
+  "missing",
+  "error",
+  "lock",
+  "offline",
+];
 const art = (name: IllustrationName) => renderToString(() => createComponent(Illustration, { name }));
 const empty = renderToString(() =>
   createComponent(Empty, {
@@ -101,18 +115,15 @@ test("each drawing stays inside its grid, with room for its widest stroke", asyn
 
 type Paint = Record<string, string>;
 const paints = (page: Page, scope: string) =>
-  page
-    .locator(`${scope} svg.k2-ill`)
-    .first()
-    .evaluate((svg): Paint => {
-      const roles: Paint = {};
-      for (const shape of svg.querySelectorAll<SVGElement>("[class^='k2-ill-']")) {
-        const style = getComputedStyle(shape);
-        roles[shape.getAttribute("class")!] = `${style.fill} | ${style.stroke}`;
-      }
-      roles.surface = getComputedStyle(svg.closest(".k2-ui")!).getPropertyValue("--k2-surface").trim();
-      return roles;
-    });
+  page.locator(`${scope} svg.k2-ill[data-name="folder"]`).evaluate((svg): Paint => {
+    const roles: Paint = {};
+    for (const shape of svg.querySelectorAll<SVGElement>("[class^='k2-ill-']")) {
+      const style = getComputedStyle(shape);
+      roles[shape.getAttribute("class")!] = `${style.fill} | ${style.stroke}`;
+    }
+    roles.surface = getComputedStyle(svg.closest(".k2-ui")!).getPropertyValue("--k2-surface").trim();
+    return roles;
+  });
 
 test("every role has a colour in light and dark, and follows the app's colour", async () => {
   const motif = names.map(art).join("");
