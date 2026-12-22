@@ -1084,7 +1084,6 @@ export function codeFixtureData(state: CodeFixtureState, query: Record<string, s
   const data = fixtureData();
   data.limits = limitEntries(locale);
   if (state === "worst") return worstData(data, query);
-  if (state === "huge") return hugeData(data);
   if (state === "empty")
     return {
       ...data,
@@ -1133,6 +1132,7 @@ export function codeFixtureData(state: CodeFixtureState, query: Record<string, s
     ];
     data.approval = state === "missing" ? "missing" : fixtureApprovalDetail(variants.find((entry) => entry === variant) ?? "normal");
   }
+  if (state === "huge") return hugeData(data);
   // A title long enough to wrap next to its version, as in the walkthrough.
   if (state === "long" && (query.sec ?? "approvals") === "approvals" && !query.id)
     data.approvals = {
@@ -1287,7 +1287,7 @@ function worstData(data: CodeAreaData, query: Record<string, string | undefined>
 
 /**
  * 25,000 automations, 980 waiting approvals and 4,000 cleanup jobs: the server reads every list in pages (20 rows, cleanup
- * 50), so the page shows the first page with "Load more" and its work stays bounded however large the Cloud grows.
+ * 50), so the first response stays bounded and scrolling requests subsequent pages.
  */
 function hugeData(data: CodeAreaData): CodeAreaData {
   const base = fixtureCodes();
@@ -1298,6 +1298,22 @@ function hugeData(data: CodeAreaData): CodeAreaData {
     });
   return {
     ...data,
+    approval:
+      data.approval && typeof data.approval === "object"
+        ? {
+            ...data.approval,
+            access: [
+              ...Array.from({ length: 200 }, (_, index) => ({
+                title: `Beleg ${index} lesen`,
+                file: "belege.ts",
+                line: index + 1,
+                area: "Werkstatt",
+                kind: "query" as const,
+              })),
+              ...(data.approval.access ?? []),
+            ],
+          }
+        : data.approval,
     summary: { approvals: 980, decisions: 250, reports: 12, paused: 8, codes: 25_000, groups: 40, cleanup: 4_000 },
     codes: { items: page(0), total: 25_000, owners: 640, nextCursor: "eyJ0IjoiSCJ9" },
     approvals: { items: fixtureApprovals(), nextCursor: "2026-11-01T11:10:00.123456Z|e0000000-0000-4000-8000-000000000001" },

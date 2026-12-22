@@ -1,21 +1,6 @@
 import { formatDate, formatDateTime, formatRelative } from "@k2b/cloud/shared";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import {
-  Bar,
-  Button,
-  Cells,
-  Empty,
-  Illustration,
-  Inline,
-  Notice,
-  Pane,
-  Progress,
-  Section,
-  StatusRow,
-  Table,
-  Text,
-  useLocale,
-} from "@k2b/ui/v2";
+import { Button, Cells, Empty, Illustration, Inline, Notice, Pane, Progress, Section, StatusRow, Table, Text, useLocale } from "@k2b/ui/v2";
 import { type JSX, Show } from "solid-js";
 import type { CodeAdminSummary } from "../../../code/admin";
 import type { UnusedCodeDatabase } from "../../../code/database-retention";
@@ -29,6 +14,7 @@ import type { SettingFieldDef } from "../settings/_components/setting-field";
 import { codeAreaHref } from "./area";
 import { CODE_COLOR, type CodeScreenBase, type Loaded, ok } from "./data";
 import { createDatabaseDelete, databaseExportHref } from "./database";
+import { createCleanup, createDatabases } from "./list-pages";
 import { Lead, LoadFailed, useCodeText } from "./parts";
 
 export type OperationsScreenProps = CodeScreenBase & {
@@ -81,6 +67,7 @@ export default function OperationsScreen(props: OperationsScreenProps) {
 
   const cleanupPane = (): JSX.Element => {
     const page = props.cleanup;
+    const pages = createCleanup(props.query, page);
     if (ok(page) && !page.items.length)
       return (
         <Pane label={t().cleanup}>
@@ -100,58 +87,53 @@ export default function OperationsScreen(props: OperationsScreenProps) {
         <Text type="meta" muted>
           {t().cleanupAccessNote}
         </Text>
-        <Show when={ok(page) ? page : null} fallback={<LoadFailed />}>
-          {(loaded) => (
-            <>
-              <Table
-                label={t().cleanup}
-                rows={loaded().items}
-                rowKey={(job) => job.id}
-                open={(job) => ({ href: codeAreaHref({ sec: "code", id: job.codeId }) })}
-                phone={(job) => ({
-                  // slot for #4208/#4223 (DP): the job's mark leads the phone row
-                  lines: [
-                    job.title,
-                    `${job.kind === "database.delete" ? t().jobDeleteDatabase : t().jobDelete} · ${t().jobState({ s: job.state })}`,
-                  ],
-                })}
-                columns={[
-                  {
-                    title: t().code,
-                    width: { min: 180, default: 220 },
-                    // slot for #4208/#4223 (DP): Column mark, "database-x" for database.delete else "trash", in CODE_COLOR
-                    cell: (job) => job.title,
-                  },
-                  {
-                    title: t().job,
-                    width: { min: 140, default: 180 },
-                    drop: true,
-                    cell: (job) => (job.kind === "database.delete" ? t().jobDeleteDatabase : t().jobDelete),
-                  },
-                  {
-                    title: t().state,
-                    width: { min: 130, default: 150 },
-                    drop: true,
-                    cell: (job) =>
-                      job.lastError ? (
-                        <Text tone="warn">{t().jobState({ s: job.state })}</Text>
-                      ) : (
-                        <StateWord muted={job.state !== "running"}>{t().jobState({ s: job.state })}</StateWord>
-                      ),
-                  },
-                  {
-                    title: t().retry,
-                    drop: true,
-                    cell: (job) =>
-                      `${t().attempts({ n: job.attempts })} · ${t().nextAttempt({ when: when(job.nextAttemptAt) })}${job.lastError ? ` · ${t().lastErrorWorded}` : ""}`,
-                  },
-                ]}
-              />
-              <Show when={loaded().nextCursor}>
-                {(after) => <Bar end={<Button href={codeAreaHref({ sec: "cleanup", after: after() })}>{t().loadMore}</Button>} />}
-              </Show>
-            </>
-          )}
+        <Show when={ok(page)} fallback={<LoadFailed />}>
+          <Table
+            virtual={{ restoreKey: pages.restoreKey }}
+            paging={pages.paging}
+            label={t().cleanup}
+            rows={pages.items()}
+            rowKey={(job) => job.id}
+            open={(job) => ({ href: codeAreaHref({ sec: "code", id: job.codeId }) })}
+            phone={(job) => ({
+              // slot for #4208/#4223 (DP): the job's mark leads the phone row
+              lines: [
+                job.title,
+                `${job.kind === "database.delete" ? t().jobDeleteDatabase : t().jobDelete} · ${t().jobState({ s: job.state })}`,
+              ],
+            })}
+            columns={[
+              {
+                title: t().code,
+                width: { min: 180, default: 220 },
+                // slot for #4208/#4223 (DP): Column mark, "database-x" for database.delete else "trash", in CODE_COLOR
+                cell: (job) => job.title,
+              },
+              {
+                title: t().job,
+                width: { min: 140, default: 180 },
+                drop: true,
+                cell: (job) => (job.kind === "database.delete" ? t().jobDeleteDatabase : t().jobDelete),
+              },
+              {
+                title: t().state,
+                width: { min: 130, default: 150 },
+                drop: true,
+                cell: (job) =>
+                  job.lastError ? (
+                    <Text tone="warn">{t().jobState({ s: job.state })}</Text>
+                  ) : (
+                    <StateWord muted={job.state !== "running"}>{t().jobState({ s: job.state })}</StateWord>
+                  ),
+              },
+              {
+                title: t().retry,
+                drop: true,
+                cell: (job) =>
+                  `${t().attempts({ n: job.attempts })} · ${t().nextAttempt({ when: when(job.nextAttemptAt) })}${job.lastError ? ` · ${t().lastErrorWorded}` : ""}`,
+              },
+            ]}
+          />
         </Show>
       </Pane>
     );
@@ -159,6 +141,7 @@ export default function OperationsScreen(props: OperationsScreenProps) {
 
   const databasesPane = (): JSX.Element => {
     const page = props.databases;
+    const pages = createDatabases(props.query, page);
     if (ok(page) && !page.items.length)
       return (
         <Pane label={t().unusedDatabases}>
@@ -172,10 +155,10 @@ export default function OperationsScreen(props: OperationsScreenProps) {
         status={
           ok(page) ? (
             <StatusRow
-              lead={t().databasesCount({ n: page.items.length, more: page.nextCursor !== null })}
+              lead={t().databasesCount({ n: pages.items().length, more: pages.paging.hasMore() })}
               facts={
-                page.items.some((row) => row.bytes !== null)
-                  ? [{ value: size(page.items.reduce((sum, row) => sum + (row.bytes ?? 0), 0)), after: t().databasesTotal }]
+                pages.items().some((row) => row.bytes !== null)
+                  ? [{ value: size(pages.items().reduce((sum, row) => sum + (row.bytes ?? 0), 0)), after: t().databasesTotal }]
                   : undefined
               }
             />
@@ -183,47 +166,42 @@ export default function OperationsScreen(props: OperationsScreenProps) {
         }
       >
         <Lead>{t().unusedDatabasesLead}</Lead>
-        <Show when={ok(page) ? page : null} fallback={<LoadFailed />}>
-          {(loaded) => (
-            <>
-              <Table
-                label={t().unusedDatabases}
-                rows={loaded().items}
-                rowKey={(row) => row.codeId}
-                phone={(row) => ({
-                  // slot for #4208/#4223 (DP): the database's mark leads the phone row
-                  lines: [row.title, `${row.owner} · ${size(row.bytes)} · ${row.deleteAt ? when(row.deleteAt) : t().deletionOff}`],
-                })}
-                open={(row) => ({ href: codeAreaHref({ sec: "code", id: row.codeId }) })}
-                columns={[
-                  {
-                    title: t().code,
-                    width: { min: 140, default: 180 },
-                    // slot for #4208/#4223 (DP): Column mark "database" in CODE_COLOR
-                    cell: (row) => row.title,
-                  },
-                  { title: t().owner, width: { min: 100, default: 120 }, drop: true, cell: (row) => row.owner },
-                  { title: t().databaseSize, width: { min: 64, default: 72 }, align: "end", drop: true, cell: (row) => size(row.bytes) },
-                  {
-                    title: t().deleteAt,
-                    width: { min: 96, default: 108 },
-                    drop: true,
-                    cell: (row) => (row.deleteAt ? day(row.deleteAt) : <Text muted>{t().deletionOffShort}</Text>),
-                  },
-                  {
-                    title: t().lastAccess,
-                    width: { min: 96, default: 108 },
-                    drop: true,
-                    cell: (row) => (row.lastAccess ? ago(row.lastAccess) : <Text muted>–</Text>),
-                  },
-                  { title: "", drop: true, cell: (row) => <DatabaseActions row={row} /> },
-                ]}
-              />
-              <Show when={loaded().nextCursor}>
-                {(after) => <Bar end={<Button href={codeAreaHref({ sec: "databases", after: after() })}>{t().loadMore}</Button>} />}
-              </Show>
-            </>
-          )}
+        <Show when={ok(page)} fallback={<LoadFailed />}>
+          <Table
+            virtual={{ restoreKey: pages.restoreKey }}
+            paging={pages.paging}
+            label={t().unusedDatabases}
+            rows={pages.items()}
+            rowKey={(row) => row.codeId}
+            phone={(row) => ({
+              // slot for #4208/#4223 (DP): the database's mark leads the phone row
+              lines: [row.title, `${row.owner} · ${size(row.bytes)} · ${row.deleteAt ? when(row.deleteAt) : t().deletionOff}`],
+            })}
+            open={(row) => ({ href: codeAreaHref({ sec: "code", id: row.codeId }) })}
+            columns={[
+              {
+                title: t().code,
+                width: { min: 140, default: 180 },
+                // slot for #4208/#4223 (DP): Column mark "database" in CODE_COLOR
+                cell: (row) => row.title,
+              },
+              { title: t().owner, width: { min: 100, default: 120 }, drop: true, cell: (row) => row.owner },
+              { title: t().databaseSize, width: { min: 64, default: 72 }, align: "end", drop: true, cell: (row) => size(row.bytes) },
+              {
+                title: t().deleteAt,
+                width: { min: 96, default: 108 },
+                drop: true,
+                cell: (row) => (row.deleteAt ? day(row.deleteAt) : <Text muted>{t().deletionOffShort}</Text>),
+              },
+              {
+                title: t().lastAccess,
+                width: { min: 96, default: 108 },
+                drop: true,
+                cell: (row) => (row.lastAccess ? ago(row.lastAccess) : <Text muted>–</Text>),
+              },
+              { title: "", drop: true, cell: (row) => <DatabaseActions row={row} /> },
+            ]}
+          />
         </Show>
       </Pane>
     );
@@ -299,6 +277,7 @@ export default function OperationsScreen(props: OperationsScreenProps) {
                 <Section icon="server-2" title={t().runners} count={current().runners.length}>
                   <Show when={current().runners.length} fallback={<Empty icon="plug-off" text={t().noRunnersList} />}>
                     <Table
+                      virtual={{ lines: 1 }}
                       label={t().runners}
                       rows={current().runners}
                       rowKey={(runner) => runner.instanceId}

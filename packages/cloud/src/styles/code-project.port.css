@@ -425,6 +425,8 @@
   color: var(--k2-warn-ink);
 }
 .cp-routes-t {
+  table-layout: fixed;
+  overflow-wrap: anywhere;
   margin-top: 10px;
   width: 100%;
   border-collapse: collapse;
@@ -439,17 +441,13 @@
   border-bottom: 1px solid var(--k2-line);
   white-space: nowrap;
 }
-.cp-routes-t td {
+.cp-routes-t td:where(:not([colspan])) {
   height: 40px;
   padding: 0 12px 0 0;
   border-bottom: 1px solid var(--k2-line-subtle);
-  white-space: nowrap;
   vertical-align: middle;
 }
 .cp-routes-t tbody tr:last-child td {
-  border-bottom-color: var(--k2-line);
-}
-.cp-routes-t tbody:last-child tr:last-child td {
   border-bottom: 0;
 }
 .cp-routes-grp th {
@@ -473,14 +471,12 @@
   color: var(--k2-n500);
   margin-left: 10px;
 }
-.cp-routes-t .cp-routes-w {
-  width: 100%;
-  /* A long path breaks after its slashes (`<wbr>`), never through the table's edge. */
-  white-space: normal;
+/* Reserve room for the counters and action even when the visible rows have none. */
+.cp-routes-t th.cp-routes-acc {
+  width: 27%;
 }
-.cp-routes-t .cp-routes-acc {
-  min-width: 16rem;
-  white-space: normal;
+.cp-routes-t th.cp-routes-end {
+  width: 92px;
 }
 .cp-routes-t .cp-routes-end {
   text-align: right;
@@ -539,11 +535,11 @@
   .cp-routes-acc {
     display: none;
   }
-  .cp-routes-t td {
-    white-space: normal;
+  /* A group or spacer spans six columns even where some cells are hidden. Give all room to the visible columns. */
+  .cp-routes-t th:is(:first-child, :nth-child(2)) {
+    width: 50%;
   }
   .cp-routes-t td.cp-routes-w {
-    width: auto;
     padding-top: 9px;
     padding-bottom: 9px;
   }
@@ -561,8 +557,11 @@
   .cp-routes-gd {
     display: none;
   }
-  .cp-routes-path {
-    overflow-wrap: anywhere;
+  .cp-routes-t th.cp-routes-end {
+    width: 44px;
+  }
+  .cp-routes-t th.cp-routes-w {
+    width: 100%;
   }
   .cp-routes-lead {
     margin-bottom: 10px;
@@ -950,6 +949,8 @@ a.cp-sbtn {
   max-width: 72ch;
 }
 .cp-tb {
+  table-layout: fixed;
+  overflow-wrap: anywhere;
   margin-top: 10px;
   width: 100%;
   border-collapse: collapse;
@@ -965,12 +966,11 @@ a.cp-sbtn {
   border-bottom: 1px solid var(--k2-line);
   white-space: nowrap;
 }
-.cp-tb td {
+.cp-tb td:where(:not([colspan])) {
   height: 40px;
   padding: 0 12px 0 0;
   border-bottom: 1px solid var(--k2-line-subtle);
   vertical-align: middle;
-  white-space: nowrap;
 }
 .cp-tb tr:last-child td {
   border-bottom: 0;
@@ -985,8 +985,11 @@ a.cp-sbtn {
   padding-right: 0;
   padding-left: 20px;
 }
-.cp-tb .cp-w {
-  width: 100%;
+.cp-tb:not(.cp-ta) th.cp-end {
+  width: 122px;
+}
+.cp-tb:not(.cp-ta) th:nth-child(3) {
+  width: 34%;
 }
 .cp-tb .cp-nm {
   font-weight: 500;
@@ -1003,16 +1006,13 @@ a.cp-sbtn {
   font-size: 12.5px;
   color: var(--k2-n950);
 }
-/* Automations, widths by what each column needs: the name takes the rest of the row and may wrap; the trigger stays on
-   one line up to the length of a readable trigger and ends in "…" beyond it (its full words in its title); the last and
-   the next run keep the width of their words. */
-.cp-ta .cp-w {
-  white-space: normal;
-  overflow-wrap: anywhere;
+/* The name usually needs two lines. Reserve its share even when the visible rows change. */
+.cp-ta th.cp-w {
+  width: 40%;
 }
-/* on the cell itself, so the cut holds for whatever words the cell holds */
+/* Keep the trigger to one line, with the full description in its title. */
 .cp-ta td.cp-trig {
-  max-width: 16em;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1107,17 +1107,14 @@ a.cp-sbtn {
   .cp-tb .cp-hp {
     display: none;
   }
-  .cp-tb td {
-    white-space: normal;
+  .cp-tb:not(.cp-ta) th.cp-w {
+    width: 100%;
   }
-  .cp-ta {
-    table-layout: fixed;
-  }
-  .cp-ta .cp-w {
+  .cp-ta th.cp-w {
     width: 70%;
   }
-  .cp-ta td {
-    overflow-wrap: anywhere;
+  .cp-ta th:nth-child(3) {
+    width: 30%;
   }
   .cp-og {
     display: none;

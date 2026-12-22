@@ -1,4 +1,5 @@
 import type { CodeAdminCodeStatus } from "../../../code/admin";
+import { ApprovalCursorSchema, CODE_CURSOR_MAX, CodeAdminStatusSchema } from "../../../code/admin-list-contracts";
 import { CODE_POLICY_ROWS, type CodePolicyRow } from "../../../code/policy-contracts";
 
 /** Sections of Administration › Code; each one is a row in the area column. */
@@ -15,7 +16,7 @@ export const CODE_AREA_SECTIONS = [
   "runners",
 ] as const;
 export type CodeAreaSection = (typeof CODE_AREA_SECTIONS)[number];
-const STATUSES = ["active", "paused", "draft", "deleting", "waiting"] as const satisfies readonly CodeAdminCodeStatus[];
+const STATUSES = CodeAdminStatusSchema.options;
 
 /** The selection the URL holds, so reload, back and links return to the same place. */
 export type CodeAreaQuery = {
@@ -52,10 +53,6 @@ export const codeAreaHref = (query: CodeAreaQuery): string => {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CODE_ID = /^c_[a-z0-9]{4,16}$/;
 const APP = /^[a-z][a-z0-9-]{0,79}$/;
-const APPROVAL_AFTER = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z\|[0-9a-f-]{36}$/;
-/** Title cursor bound: 200 title code units at most six JSON bytes each (escape or UTF-8), plus the ID, in base64url. */
-const CODE_CURSOR_MAX = Math.ceil(((200 * 6 + 64) * 4) / 3);
-
 export const parseCodeAreaQuery = (query: Record<string, string | undefined>): CodeAreaQuery => {
   const sec = CODE_AREA_SECTIONS.find((section) => section === query.sec);
   if (!sec) return {};
@@ -100,7 +97,9 @@ export const parseCodeAreaQuery = (query: Record<string, string | undefined>): C
       ...(status ? { status } : {}),
       ...(codes && query.app && APP.test(query.app) ? { app: query.app } : {}),
       ...(q ? { q } : {}),
-      ...(after && (codes ? after.length <= CODE_CURSOR_MAX && /^[\w-]+$/.test(after) : APPROVAL_AFTER.test(after)) ? { after } : {}),
+      ...(after && (codes ? after.length <= CODE_CURSOR_MAX && /^[\w-]+$/.test(after) : ApprovalCursorSchema.safeParse(after).success)
+        ? { after }
+        : {}),
     };
   }
   if (sec === "groups" || sec === "effective") return { sec, ...(UUID.test(id) ? { id } : {}) };

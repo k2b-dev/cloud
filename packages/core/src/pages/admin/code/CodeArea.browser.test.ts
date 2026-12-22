@@ -548,18 +548,73 @@ test("deleting an unused database asks first, cancelling keeps it, and a confirm
   await button("Neu laden").first().waitFor();
 });
 
-test("the huge Cloud keeps its pages bounded: one page of rows with Load more, ready at once", async () => {
-  const started = performance.now();
-  await goto("sec=code&state=huge");
-  const ready = performance.now() - started;
-  expect(await main().getByRole("row").count()).toBeLessThanOrEqual(21);
-  await main().getByRole("link", { name: "Weitere laden" }).waitFor();
-  await main()
-    .locator(".ca-toolbar")
-    .getByRole("link", { name: /Alle 25.000/ })
-    .waitFor();
-  expect(ready).toBeLessThan(5000);
+for (const width of [1440, 390]) {
+  test(`the huge Cloud at ${width}px loads the next automations and opens the right page`, async () => {
+    await goto("sec=code&state=huge", { width, height: 640 });
+    const list = main().locator(".ca-all");
+    expect(await list.getByRole("link", { name: "Weitere laden" }).count()).toBe(0);
+    await main()
+      .locator(".ca-toolbar")
+      .getByRole("link", { name: /Alle 25.000/ })
+      .waitFor();
+    await list.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    await page.waitForFunction(() => document.querySelector(".ca-all table")?.getAttribute("aria-rowcount") === "41");
+    await list.evaluate((element) => {
+      element.scrollTop = element.scrollHeight;
+    });
+    const last = list.locator('a[href*="c_h00039"]');
+    await last.waitFor();
+    expect(await last.count()).toBe(1);
+    expect(await list.getByRole("row").count()).toBeLessThan(41);
+    expect(fixture.requests).toEqual([{ path: "list", body: { list: "code", cursor: "eyJ0IjoiSCJ9" } }]);
+    await last.click();
+    await reload();
+    const url = new URL(page.url());
+    expect(url.searchParams.get("id")).toBe("c_h00039");
+    expect(url.searchParams.get("after")).toBe("eyJ0IjoiSCJ9");
+  });
+}
+
+test("a failed subsequent page keeps the automations and retries only that cursor", async () => {
+  await goto("sec=code&state=huge&retry=yes&app=mail&status=paused", { width: 1440, height: 480 });
+  const list = main().locator(".ca-all");
+  await list.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  const failure = list.locator('[data-k2-part="Failed"]');
+  await failure.waitFor();
+  expect(await failure.innerText()).toContain("Die nächste Seite konnte nicht geladen werden.");
+  expect(await list.locator("tbody a").count()).toBeGreaterThan(0);
+  expect(fixture.requests).toEqual([{ path: "list", body: { list: "code", cursor: "eyJ0IjoiSCJ9", app: "mail", status: "paused" } }]);
+  await failure.getByRole("button").click();
+  await page.waitForFunction(() => document.querySelector(".ca-all table")?.getAttribute("aria-rowcount") === "41");
+  expect(fixture.requests).toHaveLength(2);
+  expect(fixture.requests[1]).toEqual(fixture.requests[0]);
+  expect(await failure.count()).toBe(0);
 });
+
+for (const width of [390, 1440]) {
+  test(`review access evidence at ${width} reaches the last source and searches the whole version`, async () => {
+    await goto(`${review}&state=huge`, { width, height: 760 });
+    const table = main().getByRole("table", { name: "Zugriffe" });
+    await table.scrollIntoViewIfNeeded();
+    expect(await table.locator("tbody tr").count()).toBeLessThan(100);
+    expect(Number(await table.getAttribute("aria-rowcount"))).toBeGreaterThan(200);
+    await table.evaluate((element) => element.scrollIntoView({ block: "end" }));
+    await table.getByRole("cell", { name: /Beleg 199 lesen/ }).waitFor();
+    expect(await table.locator("tbody tr").count()).toBeLessThan(100);
+    const search = main().getByRole("searchbox", { name: "Zugriff suchen" });
+    await search.fill("Beleg 177 lesen");
+    expect(await table.innerText()).toContain("Beleg 177 lesen");
+    expect(await table.getAttribute("aria-rowcount")).toBe("2");
+    await search.fill("code.ts:5");
+    await table.getByRole("button", { name: "code.ts:5" }).click();
+    await main().locator('[data-marked="true"]').first().waitFor();
+    expect(new URL(page.url()).searchParams.get("tab")).toBe("code");
+  });
+}
 
 test("review search, source anchors, explanation and the optional exact replacement", async () => {
   await goto("sec=approvals");

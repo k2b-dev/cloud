@@ -211,6 +211,7 @@ export default function ClassesScreen(props: { nav: NavProps; data: AiClassesDat
             </Notice>
           </Show>
           <Table
+            virtual={{ lines: 1 }}
             label={aiSectionLabel(locale(), "classes")}
             rows={rows()}
             rowKey={(slot) => slot}

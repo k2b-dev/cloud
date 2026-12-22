@@ -118,10 +118,11 @@ describe("use per person", () => {
       expect(html).not.toContain("NaN");
     });
 
-  test("pages keep the search and the model filter", () => {
-    const data = peopleFixture(input("sec=budgets&rule=people&search=Ada&model=claude", "en", "worst"));
+  test("links to people keep the search, model and batch", () => {
+    const data = peopleFixture(input("sec=budgets&rule=people&search=Ada&model=claude&page=2", "en", "worst"));
     const html = render("en", () => createComponent(PeopleScreen, { nav, data }));
-    const next = html.match(/href="([^"]*page=2[^"]*)"/)?.[1] ?? "";
+    const next = html.match(/href="([^"]*identity=11111111-0000-4000-8000-000000000025[^"]*)"/)?.[1] ?? "";
+    expect(next).toContain("page=2");
     expect(next).toContain("search=Ada");
     expect(next).toContain("model=claude");
     expect(next).toContain("rule=people");

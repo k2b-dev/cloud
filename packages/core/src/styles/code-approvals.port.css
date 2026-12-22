@@ -610,7 +610,7 @@
   :is(.ca-list, .ca-all) thead {
     display: none;
   }
-  :is(.ca-list, .ca-all) tbody tr {
+  :is(.ca-list, .ca-all) tbody tr:not([aria-hidden]) {
     display: flex;
     padding: 14px 16px;
     align-items: center;

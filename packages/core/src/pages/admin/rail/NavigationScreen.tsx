@@ -195,6 +195,7 @@ export default function NavigationScreen(props: NavigationScreenProps) {
           status={<StatusRow lead={t().shortcuts({ count: state().entries.length })} />}
         >
           <Table
+            virtual={{ lines: 1 }}
             label={t().title}
             rows={state().entries}
             rowKey={(row) => row.shortcut.id}

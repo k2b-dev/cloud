@@ -161,6 +161,7 @@ export default function ProfilesScreen(props: { nav: NavProps; profiles: Profile
         >
           <Text muted>{t().profilesDescription}</Text>
           <Table
+            virtual={{ lines: 1 }}
             label={t().profiles}
             rows={props.profiles}
             rowKey={(row) => row.key}

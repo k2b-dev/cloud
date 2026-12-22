@@ -160,7 +160,7 @@ test("a changed Linux setup saves only with the range confirmed as reserved", as
   const save = button("Check and save setup");
   expect(await save.isDisabled()).toBe(true);
   // a changed setup stops selecting until it is saved or discarded
-  expect(await page.getByRole("checkbox", { name: "Select eligible accounts on this page" }).count()).toBe(0);
+  expect(await page.getByRole("checkbox", { name: "Select eligible loaded accounts" }).count()).toBe(0);
   await page.getByRole("checkbox", { name: "I have reserved this range for Cloud" }).check();
   await save.click();
   await page.getByText("Configuration saved; no accounts were changed.").waitFor();
@@ -170,7 +170,7 @@ test("a changed Linux setup saves only with the range confirmed as reserved", as
 
 test("selected accounts are backfilled after one question, one by one, and can stop after the current one", async () => {
   await goto("/admin/signin/linux");
-  await page.getByRole("checkbox", { name: "Select eligible accounts on this page" }).check();
+  await page.getByRole("checkbox", { name: "Select eligible loaded accounts" }).check();
   await button("Backfill 2 selected accounts").click();
   const question = page.getByRole("alertdialog");
   await question.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -201,15 +201,58 @@ test("the filter bar keeps the list in the address and loads it in place", async
   expect(errors).toEqual([]);
 }, 30_000);
 
-test("a held Linux filter keeps status, table and pager geometry until it fails", async () => {
+for (const width of [1440, 390]) {
+  test(`Linux inventory scroll keeps the filter and the explicit selection at ${width}px`, async () => {
+    await goto("/admin/signin/linux?state=pages&scope=all&q=account", width);
+    const table = page.locator(width < 1024 ? ".k2-table-phone:visible" : ".k2-table-scroll:visible").first();
+    await table.evaluate((element) => element.scrollIntoView({ block: "start" }));
+    expect(fixture.linuxRequests).toEqual([]);
+    if (width === 1440) {
+      const all = page.getByRole("checkbox", { name: "Select eligible loaded accounts" });
+      await all.click();
+      expect(await all.evaluate((element) => element instanceof HTMLInputElement && element.indeterminate)).toBe(true);
+      await button("Backfill 50 selected accounts").waitFor();
+    }
+    await table.evaluate((element) => {
+      element.scrollIntoView({ block: "end" });
+    });
+    await table.getByText("account51", { exact: true }).first().waitFor({ timeout: 5000 });
+    const requests = fixture.linuxRequests.map((value) => Object.fromEntries(new URLSearchParams(value.split("?")[1])));
+    expect(requests).toEqual([{ after: "aaaaaaaa-1111-4111-8111-000000000050", scope: "all", search: "account" }]);
+    expect(await page.getByText("Next page", { exact: true }).count()).toBe(0);
+    if (width === 1440) {
+      await button("Backfill 50 selected accounts").waitFor();
+      expect(await page.getByRole("checkbox", { name: /account51/ }).isChecked()).toBe(false);
+    }
+    expect(errors).toEqual([]);
+  }, 30_000);
+}
+
+test("Linux inventory hides account data and drops the selection if access expires during scrolling", async () => {
+  await goto("/admin/signin/linux?state=pages");
+  await page.route("**/api/admin/core/linux-identities?*", (route) => route.fulfill({ status: 403, json: { code: "admin_required" } }));
+  const table = page.locator(".k2-table-scroll:visible").first();
+  await table.evaluate((element) => element.scrollIntoView({ block: "start" }));
+  const all = page.getByRole("checkbox", { name: "Select eligible loaded accounts" });
+  await all.click();
+  expect(await all.evaluate((element) => element instanceof HTMLInputElement && element.indeterminate)).toBe(true);
+  await table.evaluate((element) => {
+    element.scrollIntoView({ block: "end" });
+  });
+  await page.locator('[data-k2-part="Failed"]').getByText("Administrator access is required.").waitFor({ timeout: 5000 });
+  expect(await table.count()).toBe(0);
+  expect(await button(/Backfill 50/).count()).toBe(0);
+  expect(errors).toEqual([]);
+}, 30_000);
+
+test("a held Linux filter keeps the status and table geometry until it fails", async () => {
   for (const width of [1440, 390]) {
     await goto("/admin/signin/linux?state=pages", width);
     const status = page.locator('[data-k2-part="StatusRow"]');
     const table = page.locator(width < 1024 ? ".k2-table-phone" : '[data-k2-part="Table"]');
     const next = page.locator('[data-k2-part="Button"]').filter({ hasText: /^Next page$/ });
-    const bar = page.locator('[data-k2-part="Bar"]').filter({ has: next });
-    const regions = [status, table, bar];
-    await next.waitFor();
+    const regions = [status, table];
+    await table.waitFor();
     await settled(page);
     const before = await Promise.all(regions.map((region) => region.boundingBox()));
     let release = async () => {};
@@ -234,12 +277,12 @@ test("a held Linux filter keeps status, table and pager geometry until it fails"
       for (let index = 0; index < regions.length; index++)
         for (const key of ["x", "y", "width", "height"] as const)
           expect(Math.abs(during[index]![key] - before[index]![key])).toBeLessThanOrEqual(1);
-      expect(await next.getAttribute("aria-disabled")).toBe("true");
+      expect(await next.count()).toBe(0);
       await release();
       release = async () => {};
       await page.locator('[data-k2-part="Failed"]').waitFor();
       expect(await table.count()).toBe(0);
-      expect(await bar.count()).toBe(0);
+      expect(await next.count()).toBe(0);
     } finally {
       await release();
       await page.unroute("**/api/admin/core/linux-identities?*");

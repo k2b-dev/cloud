@@ -32,6 +32,7 @@ export const loadAiSkills = async (input: AiPageInput) => {
     summary,
     appSkillIssues,
     appNames: input.appNames,
+    timeZone: input.dates.timeZone,
     total: list.total,
     page: list.page,
     perPage: list.perPage,
@@ -53,6 +54,7 @@ export const loadAiProjects = async (input: AiPageInput) => {
   return {
     projects,
     summary,
+    timeZone: input.dates.timeZone,
     total: list.total,
     page: list.page,
     perPage: list.perPage,

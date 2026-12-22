@@ -248,7 +248,12 @@ instructions and the default model change trusted agent behavior, only
 Universal Search and can be filtered by application. The HTTP API and
 `cld assistant projects` expose the same metadata, context, and access model.
 
-In **Administration > AI > Skills** and **Projects**, open **Permissions** and
+In **Administration > AI > Skills** and **Projects**, scroll to load the
+next 100 matches. A link to an entry keeps the search and opens the batch
+containing that entry. Scroll up for earlier matches or choose **First page**
+to return to the start.
+
+To grant access to a Code account, open **Permissions** and
 choose **Add service account**. Paste the Code account's exact handle
 (`code-` followed by ten characters); the dialog looks it up as you paste.
 Select the result and save the changes. Press Enter to retry a failed lookup. A name, UUID, partial handle, or unknown handle finds

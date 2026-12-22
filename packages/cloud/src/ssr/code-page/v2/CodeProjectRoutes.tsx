@@ -1,6 +1,6 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
-import { useToast, VisuallyHidden } from "@k2b/ui/v2";
-import { For, Match, Show, Switch } from "solid-js";
+import { useToast, VirtualTableBody, VisuallyHidden } from "@k2b/ui/v2";
+import { createMemo, For, Match, Show, Switch } from "solid-js";
 import type { CodePageAutomation, CodePageReady } from "../data";
 import { opensPage, pagesReachable, routeKind, routeTitle } from "../launch";
 import type { CodeProjectText } from "./CodeProject";
@@ -26,7 +26,7 @@ export function CodeRouteTable(props: { state: CodePageReady; text: CodeProjectT
   const t = props.text.t;
   const toast = useToast();
   // Route URLs come only from the server's projection (`routeLinks`); the browser does not build them.
-  const links = () => new Map((props.state.routeLinks?.items ?? []).map((item) => [item.entrypoint, item.href]));
+  const links = createMemo(() => new Map(props.state.routeLinks?.items.map((item) => [item.entrypoint, item.href])));
   return (
     <table class="cp-t">
       <thead>
@@ -105,16 +105,19 @@ function RouteAccess(props: { automation: CodePageAutomation; text: CodeProjectT
 export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProjectText }) {
   const v = props.text.v;
   const toast = useToast();
-  const routes = () => codeRoutes(props.state);
-  const groups = () =>
+  const routes = createMemo(() => codeRoutes(props.state));
+  const rows = createMemo(() =>
     GROUPS.map((group) => ({
       ...group,
       routes: routes().filter((route) => (group.kinds as readonly string[]).includes(routeKind(route))),
-    })).filter((group) => group.routes.length > 0);
-  const counts = () => new Map((props.state.routeCounts?.items ?? []).map((item) => [item.entrypoint, item]));
+    }))
+      .filter((group) => group.routes.length > 0)
+      .flatMap((group) => [{ group, route: undefined }, ...group.routes.map((route) => ({ group, route }))]),
+  );
+  const counts = createMemo(() => new Map(props.state.routeCounts?.items.map((item) => [item.entrypoint, item])));
   const number = (value: number) => new Intl.NumberFormat(props.text.locale()).format(value);
   // Only the URLs the server projected for this viewer (Core's page-link rule); the browser never builds one itself.
-  const links = () => new Map((props.state.routeLinks?.items ?? []).map((item) => [item.entrypoint, item.href]));
+  const links = createMemo(() => new Map(props.state.routeLinks?.items.map((item) => [item.entrypoint, item.href])));
   const absolute = (href: string) => new URL(href, window.location.origin).href;
   const what = (automation: CodePageAutomation) => {
     if (automation.pageLink || automation.title) return routeTitle(automation, props.text);
@@ -170,7 +173,7 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
                 )}
               </Show>
             </p>
-            <table class="cp-routes-t">
+            <table class="cp-routes-t" aria-rowcount={rows().length + 1}>
               <thead>
                 <tr>
                   <th scope="col" class="cp-routes-w">
@@ -193,80 +196,82 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
                   </th>
                 </tr>
               </thead>
-              <For each={groups()}>
-                {(group) => (
-                  <tbody data-group={group.id}>
-                    <tr class="cp-routes-grp">
-                      <th scope="colgroup" colSpan={6}>
-                        {v()[group.title]}
-                        <span class="cp-routes-c">{number(group.routes.length)}</span>
-                        <span class="cp-routes-gd">{v()[group.hint]}</span>
-                      </th>
+              <VirtualTableBody
+                items={rows()}
+                columns={6}
+                rowKey={({ group, route }) => route?.entrypoint ?? `group:${group.id}`}
+                estimate={({ route }) => (route ? 40 : 36)}
+                row={(entry) => {
+                  if (!entry().route)
+                    return (
+                      <tr class="cp-routes-grp" data-group={entry().group.id}>
+                        <th scope="row" colSpan={6}>
+                          {v()[entry().group.title]}
+                          <span class="cp-routes-c">{number(entry().group.routes.length)}</span>
+                          <span class="cp-routes-gd">{v()[entry().group.hint]}</span>
+                        </th>
+                      </tr>
+                    );
+                  const automation = () => entry().route!;
+                  const count = () => counts().get(automation().entrypoint);
+                  const kind = () => routeKind(automation());
+                  return (
+                    <tr data-entrypoint={automation().entrypoint}>
+                      <td class="cp-routes-w">
+                        <span class="cp-routes-meth">{automation().route!.method}</span>
+                        <span class="cp-routes-path">
+                          <For each={pathParts(automation().route!.path)}>
+                            {(part, index) => (
+                              <>
+                                {index() > 0 ? <wbr /> : null}
+                                {part}
+                              </>
+                            )}
+                          </For>
+                        </span>
+                        <span class="cp-routes-pwho">
+                          <RouteAccess automation={automation()} text={props.text} />
+                        </span>
+                      </td>
+                      <td class="cp-routes-hp">{what(automation())}</td>
+                      <td class="cp-routes-hp cp-routes-acc">
+                        <RouteAccess automation={automation()} text={props.text} />
+                      </td>
+                      <td class="cp-routes-end cp-routes-hp cp-routes-num">{count() ? number(count()!.calls) : ""}</td>
+                      <td class="cp-routes-end cp-routes-hp cp-routes-num" data-bad={count()?.failed ? "" : undefined}>
+                        {count() ? (count()!.failed ? number(count()!.failed) : "–") : ""}
+                      </td>
+                      <td class="cp-routes-end">
+                        <Switch>
+                          <Match when={kind() === "page" && opensPage(automation()) && pagesReachable(props.state)}>
+                            <a class="cp-routes-act" href={automation().pageLink!.href} aria-label={v().open}>
+                              <i class="ti ti-arrow-up-right" aria-hidden="true" />
+                              <span class="cp-routes-hp">{v().open}</span>
+                            </a>
+                          </Match>
+                          <Match when={kind() === "download" && pagesReachable(props.state) && links().get(automation().entrypoint)}>
+                            <a class="cp-routes-act" href={links().get(automation().entrypoint)!} download="" title={v().download}>
+                              <i class="ti ti-download" aria-hidden="true" />
+                              <VisuallyHidden>{v().download}</VisuallyHidden>
+                            </a>
+                          </Match>
+                          <Match when={automation().route!.public && links().get(automation().entrypoint)}>
+                            <button
+                              type="button"
+                              class="cp-routes-act"
+                              title={v().copyAddress}
+                              aria-label={v().copyAddress}
+                              onClick={() => void copyText(absolute(links().get(automation().entrypoint)!), toast, v())}
+                            >
+                              <i class="ti ti-copy" aria-hidden="true" />
+                            </button>
+                          </Match>
+                        </Switch>
+                      </td>
                     </tr>
-                    <For each={group.routes}>
-                      {(automation) => {
-                        const count = () => counts().get(automation.entrypoint);
-                        const kind = routeKind(automation);
-                        return (
-                          <tr data-entrypoint={automation.entrypoint}>
-                            <td class="cp-routes-w">
-                              <span class="cp-routes-meth">{automation.route!.method}</span>
-                              <span class="cp-routes-path">
-                                <For each={pathParts(automation.route!.path)}>
-                                  {(part, index) => (
-                                    <>
-                                      {index() > 0 ? <wbr /> : null}
-                                      {part}
-                                    </>
-                                  )}
-                                </For>
-                              </span>
-                              <span class="cp-routes-pwho">
-                                <RouteAccess automation={automation} text={props.text} />
-                              </span>
-                            </td>
-                            <td class="cp-routes-hp">{what(automation)}</td>
-                            <td class="cp-routes-hp cp-routes-acc">
-                              <RouteAccess automation={automation} text={props.text} />
-                            </td>
-                            <td class="cp-routes-end cp-routes-hp cp-routes-num">{count() ? number(count()!.calls) : ""}</td>
-                            <td class="cp-routes-end cp-routes-hp cp-routes-num" data-bad={count()?.failed ? "" : undefined}>
-                              {count() ? (count()!.failed ? number(count()!.failed) : "–") : ""}
-                            </td>
-                            <td class="cp-routes-end">
-                              <Switch>
-                                <Match when={kind === "page" && opensPage(automation) && pagesReachable(props.state)}>
-                                  <a class="cp-routes-act" href={automation.pageLink!.href} aria-label={v().open}>
-                                    <i class="ti ti-arrow-up-right" aria-hidden="true" />
-                                    <span class="cp-routes-hp">{v().open}</span>
-                                  </a>
-                                </Match>
-                                <Match when={kind === "download" && pagesReachable(props.state) && links().get(automation.entrypoint)}>
-                                  <a class="cp-routes-act" href={links().get(automation.entrypoint)!} download="" title={v().download}>
-                                    <i class="ti ti-download" aria-hidden="true" />
-                                    <VisuallyHidden>{v().download}</VisuallyHidden>
-                                  </a>
-                                </Match>
-                                <Match when={automation.route!.public && links().get(automation.entrypoint)}>
-                                  <button
-                                    type="button"
-                                    class="cp-routes-act"
-                                    title={v().copyAddress}
-                                    aria-label={v().copyAddress}
-                                    onClick={() => void copyText(absolute(links().get(automation.entrypoint)!), toast, v())}
-                                  >
-                                    <i class="ti ti-copy" aria-hidden="true" />
-                                  </button>
-                                </Match>
-                              </Switch>
-                            </td>
-                          </tr>
-                        );
-                      }}
-                    </For>
-                  </tbody>
-                )}
-              </For>
+                  );
+                }}
+              />
             </table>
           </section>
         </div>

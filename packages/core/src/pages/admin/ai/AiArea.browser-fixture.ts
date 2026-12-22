@@ -6,6 +6,7 @@ import type { CloudRuntime, User } from "@k2b/cloud/contracts";
 import type { NavProps } from "@k2b/ui/v2";
 import tailwind from "bun-plugin-tailwind";
 import { type Context, Hono } from "hono";
+import type { Page } from "playwright";
 import { type Component, createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { plexPreloads } from "../../../../../ui/test/plex-preloads";
@@ -247,6 +248,19 @@ export async function aiAreaBrowserFixture(options: { port?: number } = {}) {
     },
   };
 }
+
+/** Table reserves a loading row after the last result. It must stay out of the first viewport. */
+export const visibleLoaders = (page: Page) =>
+  page.locator('main [data-k2-part="Loading"], main [aria-busy="true"]').evaluateAll((nodes) => {
+    if (!nodes.length) return 0;
+    return new Promise<number>((resolve) => {
+      const observer = new IntersectionObserver((entries) => {
+        observer.disconnect();
+        resolve(entries.filter((entry) => entry.intersectionRatio > 0).length);
+      });
+      for (const node of nodes) observer.observe(node);
+    });
+  });
 
 if (import.meta.main) {
   const fixture = await aiAreaBrowserFixture({ port: Number(Bun.argv[2] ?? 0) });

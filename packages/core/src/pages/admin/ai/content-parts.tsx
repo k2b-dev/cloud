@@ -1,8 +1,37 @@
+import { formatDateTime } from "@k2b/cloud/shared";
 import { swapPage } from "@k2b/ssr/nav";
-import { Button, Input } from "@k2b/ui/v2";
+import { Button, Input, useLocale } from "@k2b/ui/v2";
 import { Show } from "solid-js";
 import { AI_AREA_PATH } from "./area";
 import type { AiContentMessages } from "./content-messages";
+import { type AiTablePage, createAiTable } from "./table-pages";
+
+type ContentQuery = { page: string; perPage: string; search?: string };
+
+/** Use the request's time zone for new entries too. Detail actions use the server's selected row. */
+export function createContentTable<T extends { shortId: string; updatedAt: string; createdAt: string }>(
+  data: { page: number; perPage: number; total: number; timeZone?: string; search: string },
+  items: (NoInfer<T> & { updated: string; created: string })[],
+  read: (query: ContentQuery, signal: AbortSignal) => Promise<AiTablePage<T> | { status: number }>,
+) {
+  const locale = useLocale();
+  const word = (iso: string) => formatDateTime(iso, { locale: locale(), timeZone: data.timeZone });
+  const { page, perPage, total } = data;
+  return createAiTable(
+    { page, perPage, total, items },
+    (row) => row.shortId,
+    async (next, signal) => {
+      const result = await read({ page: String(next), perPage: String(perPage), search: data.search || undefined }, signal);
+      if ("status" in result) return result;
+      return {
+        page: result.page,
+        perPage: result.perPage,
+        total: result.total,
+        items: result.items.map((row) => ({ ...row, updated: word(row.updatedAt), created: word(row.createdAt) })),
+      };
+    },
+  );
+}
 
 /** Where a list of the AI area's shared content stands: its section, search, page and the open entry. */
 export type ContentAddress = { sec: "skills" | "projects"; search: string; page: number; open?: string | null };
@@ -43,25 +72,10 @@ export const ContentSearch = (props: { address: ContentAddress; label: string; p
   );
 };
 
-/**
- * Earlier and later pages of a list longer than one page, at the end of its status row. k2b-ui gap: v2 has no pager;
- * two quiet buttons that lead to the neighbouring pages stand in, and the page count is a fact of the row.
- */
-export const ContentPager = (props: { address: ContentAddress; pages: number; t: AiContentMessages }) => (
-  <Show when={props.pages > 1}>
-    <Button
-      variant="ghost"
-      icon="chevron-left"
-      label={props.t.previousPage}
-      disabled={props.address.page <= 1}
-      href={props.address.page > 1 ? contentHref({ ...props.address, open: null, page: props.address.page - 1 }) : undefined}
-    />
-    <Button
-      variant="ghost"
-      icon="chevron-right"
-      label={props.t.nextPage}
-      disabled={props.address.page >= props.pages}
-      href={props.address.page < props.pages ? contentHref({ ...props.address, open: null, page: props.address.page + 1 }) : undefined}
-    />
+export const ContentStart = (props: { address: ContentAddress; t: AiContentMessages }) => (
+  <Show when={props.address.page > 1}>
+    <Button variant="ghost" icon="chevrons-up" href={contentHref({ ...props.address, open: null, page: 1 })}>
+      {props.t.firstPage}
+    </Button>
   </Show>
 );

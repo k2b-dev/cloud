@@ -146,7 +146,13 @@ export const usageReport = (state: string, params: URLSearchParams): AiUsageRepo
   const days = { "24h": 24, "7d": 7, "30d": 30, "90d": 90 }[query.range];
   const step = query.range === "24h" ? 3_600_000 : DAY;
   const people = worst ? WORST_PEOPLE : PEOPLE;
-  const runs = empty ? [] : Array.from({ length: worst ? 100 : 40 }, (_, index) => run(index, worst));
+  const boundary = state === "boundary";
+  const runSize = worst ? 100 : query.perPage;
+  const runCount = empty ? 0 : boundary ? 51 : worst ? 1_234_567 : 40;
+  const runOffset = (query.page - 1) * runSize;
+  const runs = Array.from({ length: Math.min(runSize, runCount - runOffset) }, (_, index) => run(index + runOffset, worst));
+  const ratings = empty ? 0 : boundary ? 51 : worst ? 54_321 : 12;
+  const offset = (query.page - 1) * query.perPage;
   return {
     query,
     since: new Date(UNTIL - days * step).toISOString(),
@@ -200,8 +206,13 @@ export const usageReport = (state: string, params: URLSearchParams): AiUsageRepo
             group(uuid("77777777", 2), "Bewerbungen sichten", 41, { appId: "workflows" }),
           ],
     ),
-    feedback: page(empty ? [] : Array.from({ length: worst ? 50 : 12 }, (_, index) => feedbackRow(index, worst)), worst ? 54_321 : 12),
-    runs: page(runs, worst ? 1_234_567 : 40, worst ? 100 : 50, query.page),
+    feedback: page(
+      Array.from({ length: Math.min(query.perPage, ratings - offset) }, (_, index) => feedbackRow(offset + index, worst)),
+      ratings,
+      query.perPage,
+      query.page,
+    ),
+    runs: page(runs, runCount, runSize, query.page),
     unit: "EUR",
   };
 };
@@ -278,7 +289,9 @@ export const peopleReport = (state: string, params: URLSearchParams): AiQuotaRep
   const worst = state === "worst";
   const empty = state === "empty";
   const days = { "24h": 24, "7d": 7, "30d": 30, "90d": 90 }[query.range];
-  const items = empty ? [] : Array.from({ length: worst ? 25 : 16 }, (_, index) => account(index, worst));
+  const total = empty ? 0 : worst ? 98_765 : state === "boundary" ? 26 : 16;
+  const offset = (query.page - 1) * 25;
+  const items = Array.from({ length: Math.min(25, total - offset) }, (_, index) => account(offset + index, worst));
   const selected = query.identity ? (items.find((item) => item.id === query.identity) ?? null) : null;
   return {
     query,
@@ -321,7 +334,7 @@ export const peopleReport = (state: string, params: URLSearchParams): AiQuotaRep
         })),
     selected: selected ? { type: selected.type, id: selected.id, label: selected.label, lastUsed: null } : null,
     items,
-    total: worst ? 98_765 : items.length,
+    total,
     page: query.page,
     perPage: 25,
   };
@@ -383,10 +396,18 @@ export const peopleFixture = (input: AiFixtureInput): AiPeopleData => {
 
 /** The reset of an allowance; a refusal answers with the service's words. */
 export const insightApi: AiFixtureApi = async (request, url, state) => {
+  if (url.pathname === "/api/admin/core/ai-quotas/report" && request.method === "GET")
+    return Response.json(peopleReport(state, url.searchParams));
   if (url.pathname === "/api/admin/core/ai-quotas/reset" && request.method === "POST")
     return state === "resetfail"
       ? Response.json({ message: "Quota scope no longer exists." }, { status: 409 })
       : Response.json(snapshot(false));
+  if (request.method === "GET" && url.pathname.startsWith("/api/admin/core/ai-usage/report/")) {
+    const report = usageReport(state, url.searchParams);
+    for (const table of ["runs", "feedback", "apps", "workflows", "launches", "users", "models"] as const) {
+      if (url.pathname.endsWith("/" + table)) return Response.json({ table, ...report[table] });
+    }
+  }
   if (url.pathname === "/api/admin/core/ai-usage/facets")
     return Response.json({ items: PEOPLE.map((name, index) => ({ id: uuid("11111111", index), label: name })) });
   return undefined;

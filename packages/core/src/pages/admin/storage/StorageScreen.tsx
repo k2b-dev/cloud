@@ -823,6 +823,7 @@ export default function StorageScreen(props: StorageScreenProps) {
             }
           >
             <Table
+              virtual={{ lines: 1 }}
               label={t().area}
               rows={items()}
               rowKey={(row) => row.id}

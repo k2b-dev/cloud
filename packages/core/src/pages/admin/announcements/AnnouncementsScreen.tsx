@@ -252,6 +252,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
           status={<StatusRow lead={t().entriesCount({ count: props.rows.length })} />}
         >
           <Table
+            virtual={{ lines: 1 }}
             label={t().announcements}
             rows={props.rows}
             rowKey={(row) => row.id}

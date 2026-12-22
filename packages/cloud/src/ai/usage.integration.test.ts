@@ -1,7 +1,9 @@
 import { beforeAll, expect, test } from "bun:test";
 import { estimateCost, nessi, type Provider } from "@k2b/nessi";
 import { z } from "zod";
+import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, testInfra } from "../../../../scripts/fixtures/test-infra";
+import { createAdminAiUsageRoutes } from "../api/admin-ai-usage";
 import { sql } from "../runtime/clients";
 import { streamAnswer } from "./answer-stream.test-fixture";
 import { type AiCallContext, beginAiCall, finishAiCall } from "./inference-calls";
@@ -347,6 +349,21 @@ suite("AI usage inference accounting", () => {
       expect(second.tasks.items).toHaveLength(5);
       expect(beyond.tasks).toEqual(second.tasks);
       expect(second.until).toBe(first.until);
+      const admin = createAdminAiUsageRoutes(async (_c, next) => next());
+      const query = new URLSearchParams({ range: "24h", modelId: f.prefix, page: "2", perPage: "100", until: first.until });
+      const meter = await meterSql();
+      try {
+        for (const table of ["runs", "feedback", "launches", "apps", "workflows", "users", "models"] as const) {
+          const statements = await meter.during(async () => {
+            const response = await admin.request(`/report/${table}?${query}`);
+            expect(response.status).toBe(200);
+            expect(await response.json()).toEqual({ table, ...second[table] });
+          });
+          expect({ table, count: statements.length }).toEqual({ table, count: 2 });
+        }
+      } finally {
+        await meter.close();
+      }
       expect(new Set([...first.tasks.items, ...second.tasks.items].map((row) => row.id)).size).toBe(105);
       const [failure] = await sql<{ id: string }[]>`UPDATE ai.inference_calls SET status='failed',error_code='provider_rejected'
         WHERE model_profile_id=${f.prefix} AND task=${`${f.prefix}-1`} RETURNING id`;

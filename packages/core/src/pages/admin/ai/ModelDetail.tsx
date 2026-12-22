@@ -514,6 +514,7 @@ export default function ModelDetail(props: {
           actions={[{ label: t().addVariant, icon: "plus", disabled: saving(), onClick: () => props.onVariant() }]}
         >
           <Table
+            virtual={{ lines: 2 }}
             label={t().variants}
             rows={base().variants}
             rowKey={(variant) => variant.id}

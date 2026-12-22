@@ -21,7 +21,7 @@ const responseError = async (response: { json(): Promise<unknown> }): Promise<Er
 /**
  * Local Linux identities on v2: the setup (checked and saved as one, the ID range confirmed as reserved), and the
  * accounts with a filter bar, a selection and a backfill that runs one account after another and can stop after the
- * current one. The server reads the first page with the page; a filter or a page change loads in place.
+ * current one. The first accounts come with the HTML. Scrolling loads more accounts with the same filters.
  */
 export function useLinuxIdentities(props: { initial: LinuxOverview; state: LinuxState; after: string | null }) {
   const locale = useLocale();
@@ -64,30 +64,50 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
     error: (): Error | null => snapshot.error(),
   });
   navigation.follow((url) => parseLinuxAddress(querySpec(), url.searchParams));
-  const snapshot = query.create({
+  const [denied, setDenied] = createSignal(false);
+  const snapshot = query.createInfinite<string, { source: string; overview: LinuxOverview }, string>({
     source,
     enabled: () => !navigation.failed(),
-    initial: { source: initialSource, data: { source: initialSource, overview: props.initial } },
-    load: async (current, { abortSignal, cause }) => {
+    initial: { source: initialSource, pages: [{ source: initialSource, overview: props.initial }] },
+    getNextCursor: (last) => last.overview.nextCursor,
+    loadPage: async (current, { cursor, abortSignal, cause }) => {
       if (cause.type === "source") setReadIntent("replace");
       const response = await api.$get(
-        { query: { after: after() ?? undefined, search: state().search ?? "", scope: state().filters.scope ?? "ready" } },
+        { query: { after: cursor ?? after() ?? undefined, search: state().search ?? "", scope: state().filters.scope ?? "ready" } },
         { init: { signal: abortSignal } },
       );
-      if (!response.ok) throw await responseError(response);
+      if (!response.ok) {
+        if (!abortSignal.aborted && [401, 403].includes(response.status)) {
+          setSelected([]);
+          setDenied(true);
+        }
+        throw await responseError(response);
+      }
       return { source: current, overview: await response.json() };
     },
   });
-  const overview = () => snapshot.data()?.overview ?? props.initial;
-  const currentSource = () => snapshot.data()?.source === source();
+  const rows = createMemo(() => snapshot.pages().flatMap((page) => page.overview.items));
+  const eligible = createMemo(
+    () =>
+      new Set(
+        rows()
+          .filter((row) => row.state === "ready")
+          .map((row) => row.id),
+      ),
+  );
+  const currentSource = () => snapshot.pages()[0]?.source === source();
   const loading = () => snapshot.loading() || snapshot.refreshing();
   const loadError = snapshot.error;
   const sourceError = () => navigation.failed()?.error ?? (currentSource() ? null : loadError());
-  const load = (quiet = false) => {
+  const load = async (quiet = false) => {
     setReadIntent(quiet ? "confirm" : "replace");
-    return snapshot.refresh();
+    await snapshot.refresh();
+    if (!snapshot.error() && currentSource()) {
+      setDenied(false);
+      setSelected((keys) => keys.filter((key) => eligible().has(key)));
+    }
   };
-  const config = () => overview().config;
+  const config = () => snapshot.pages()[0]?.overview.config ?? props.initial.config;
   const dirty = () => replace() || JSON.stringify(draft()) !== JSON.stringify(editableConfig(config()));
   const valid = createMemo(() => LinuxIdentityConfigurationSchema.safeParse(draft()).success);
   const change = <K extends keyof LinuxIdentityConfiguration>(key: K, value: LinuxIdentityConfiguration[K]) => {
@@ -169,7 +189,7 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
     },
   });
   const prepare = async (ids: readonly string[]) => prepareMutation.mutate([ids]);
-  const busy = () => saving() || preparing() || loading();
+  const busy = () => saving() || preparing() || loading() || snapshot.loadingMore();
   const begin = async () => {
     const ids = [...selected()];
     if (!ids.length || busy() || dirty()) return;
@@ -180,7 +200,6 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
       await prepare(ids);
   };
   const show = (next: LinuxState, cursor: string | null = null) => navigation.navigate({ state: next, after: cursor }, { replace: true });
-  const eligible = (row: PosixCandidate) => row.state === "ready";
   const errors = () =>
     [saveError(), prepareError(), currentSource() ? loadError() : null].filter((error): error is Error => error !== null);
   return {
@@ -188,7 +207,9 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
     query: querySpec,
     state,
     after,
-    overview,
+    rows,
+    paging: snapshot,
+    denied,
     loading,
     replacing: () => loading() && (readIntent() === "replace" || !currentSource()),
     currentSource,
@@ -218,7 +239,6 @@ export function useLinuxIdentities(props: { initial: LinuxOverview; state: Linux
     save,
     begin,
     show,
-    eligible,
     errors,
     busy,
     refresh: () => (navigation.failed() ? navigation.failed()?.retry() : void load()),
@@ -231,9 +251,9 @@ type Linux = ReturnType<typeof useLinuxIdentities>;
 export function LinuxStatus(props: { linux: Linux }) {
   const linux = props.linux;
   const t = linux.t;
-  const rows = () => linux.overview().items;
+  const rows = linux.rows;
   return (
-    <Show when={linux.config().enabled}>
+    <Show when={!linux.denied() && linux.config().enabled}>
       <FilterBar
         history="manual"
         query={linux.query()}
@@ -269,7 +289,7 @@ export function LinuxStatus(props: { linux: Linux }) {
 export function LinuxContent(props: { linux: Linux }) {
   const linux = props.linux;
   const t = linux.t;
-  const rows = () => linux.overview().items;
+  const rows = linux.rows;
   const scope = () => linux.state().filters.scope ?? "ready";
   const statusText = (row: PosixCandidate) =>
     row.state === "ready" && linux.dirty()
@@ -313,7 +333,7 @@ export function LinuxContent(props: { linux: Linux }) {
     </Show>
   );
   return (
-    <>
+    <Show when={!linux.denied()} fallback={<Failed text={t().admin_required} onRetry={linux.refresh} />}>
       <Notice tone="note" icon="info-circle" title={t().scope}>
         {t().scopeDescription}
       </Notice>
@@ -420,8 +440,10 @@ export function LinuxContent(props: { linux: Linux }) {
             fallback={<Failed text={linuxErrorText(linux.sourceError()?.message ?? "error", t())} onRetry={linux.refresh} />}
           >
             <Table
+              virtual={{ lines: 2 }}
               label={t().inventory}
               rows={rows()}
+              paging={linux.paging}
               rowKey={(row) => row.id}
               select={
                 linux.dirty()
@@ -429,9 +451,9 @@ export function LinuxContent(props: { linux: Linux }) {
                   : {
                       selected: linux.selected(),
                       // only accounts with a missing identity can be backfilled
-                      onChange: (keys) =>
-                        linux.setSelected(keys.filter((key) => rows().some((row) => row.id === key && linux.eligible(row)))),
-                      all: t().selectPage,
+                      onChange: linux.setSelected,
+                      unavailable: (row) => (row.state === "ready" ? undefined : statusText(row)),
+                      all: t().selectLoaded,
                       row: (row) => `${t().select}: ${row.uid}`,
                     }
               }
@@ -466,29 +488,18 @@ export function LinuxContent(props: { linux: Linux }) {
                 { title: t().homePreview, drop: true, cell: home },
               ]}
             />
-            <Show when={!linux.saving() && !linux.preparing() && !linux.dirty() && (linux.after() || linux.overview().nextCursor)}>
+            <Show when={linux.after() && !linux.saving() && !linux.preparing() && !linux.dirty()}>
               <Bar
-                end={
-                  <>
-                    <Show when={linux.after()}>
-                      <Button disabled={linux.loading()} icon="chevrons-left" href={linuxHref(linux.query(), linux.state())}>
-                        {t().first}
-                      </Button>
-                    </Show>
-                    <Show when={linux.overview().nextCursor}>
-                      {(cursor) => (
-                        <Button disabled={linux.loading()} forward href={linuxHref(linux.query(), linux.state(), cursor())}>
-                          {t().next}
-                        </Button>
-                      )}
-                    </Show>
-                  </>
+                start={
+                  <Button disabled={linux.loading()} icon="chevrons-left" href={linuxHref(linux.query(), linux.state())}>
+                    {t().first}
+                  </Button>
                 }
               />
             </Show>
           </Show>
         </Section>
       </Show>
-    </>
+    </Show>
   );
 }

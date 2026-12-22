@@ -22,10 +22,11 @@ import {
 import { onCleanup, Show } from "solid-js";
 import { StateDot } from "../_area/StateWord";
 import { settingsMessages } from "../settings/_components/messages";
+import AiStateScreen from "./AiStateScreen";
 import { openProjectAccess, readError } from "./content-access";
 import type { AiProjectRow, AiProjectsData } from "./content-data";
 import { aiContentMessages } from "./content-messages";
-import { type ContentAddress, ContentPager, ContentSearch, contentHref } from "./content-parts";
+import { type ContentAddress, ContentSearch, ContentStart, contentHref, createContentTable } from "./content-parts";
 import { aiAreaLink, aiSectionLabel } from "./frame";
 
 /**
@@ -39,7 +40,10 @@ export default function ProjectsScreen(props: { nav: NavProps; data: AiProjectsD
   const toast = useToast();
   const data = () => props.data;
   const address = (): ContentAddress => ({ sec: "projects", search: data().search, page: data().page, open: data().open });
-  const pages = () => Math.max(1, Math.ceil(data().total / data().perPage));
+  const table = createContentTable(props.data, props.data.projects, async (query, signal) => {
+    const response = await coreClient.admin.core["ai-projects"].$get({ query }, { init: { signal } });
+    return response.ok ? response.json() : { status: response.status };
+  });
   const open = () => data().projects.find((project) => project.shortId === data().open);
   const listHref = () => contentHref({ ...address(), open: null });
   const reload = () => swapPage(window.location.pathname + window.location.search);
@@ -98,11 +102,8 @@ export default function ProjectsScreen(props: { nav: NavProps; data: AiProjectsD
               ? t().matches({ count: data().summary.total, search: data().search })
               : t().projectsLead({ count: data().summary.total })
           }
-          facts={[
-            { value: data().summary.totalAccess.toLocaleString(locale()), after: t().accessAfter },
-            ...(pages() > 1 ? [{ value: t().pageOf({ page: data().page, pages: pages() }) }] : []),
-          ]}
-          filters={<ContentPager address={address()} pages={pages()} t={t()} />}
+          facts={[{ value: data().summary.totalAccess.toLocaleString(locale()), after: t().accessAfter }]}
+          filters={<ContentStart address={address()} t={t()} />}
         />
       }
     >
@@ -112,11 +113,13 @@ export default function ProjectsScreen(props: { nav: NavProps; data: AiProjectsD
         </Notice>
       </Show>
       <Table
+        virtual={{ lines: 1 }}
         label={t().projectsList}
-        rows={data().projects}
+        rows={table.rows()}
+        paging={table.paging}
         rowKey={(project) => project.shortId}
         current={data().open ?? undefined}
-        open={(project) => ({ href: contentHref({ ...address(), open: project.shortId }) })}
+        open={(project) => ({ href: contentHref({ ...address(), page: table.pageOf(project), open: project.shortId }) })}
         empty={
           data().search
             ? {
@@ -221,27 +224,29 @@ export default function ProjectsScreen(props: { nav: NavProps; data: AiProjectsD
   );
 
   return (
-    <AdminWorkspace
-      nav={props.nav}
-      // a detail column only while a Project is open: no empty half (identity rule 5)
-      detail={open() ? 440 : undefined}
-      head={
-        <Bar
-          start={
-            <Path label={aiAreaLink(locale()).label} items={[aiAreaLink(locale()), { label: aiSectionLabel(locale(), "projects") }]} />
-          }
-          end={<ContentSearch address={address()} label={s().searchAiProjects} placeholder={t().searchPlaceholder} />}
-        />
-      }
-    >
-      <Show when={open()} fallback={listPane(false)}>
-        {(project) => (
-          <Pane.Split>
-            {listPane(true)}
-            {detailPane(project())}
-          </Pane.Split>
-        )}
-      </Show>
-    </AdminWorkspace>
+    <Show when={!table.denied()} fallback={<AiStateScreen nav={props.nav} section="projects" kind="noPermission" />}>
+      <AdminWorkspace
+        nav={props.nav}
+        // a detail column only while a Project is open: no empty half (identity rule 5)
+        detail={open() ? 440 : undefined}
+        head={
+          <Bar
+            start={
+              <Path label={aiAreaLink(locale()).label} items={[aiAreaLink(locale()), { label: aiSectionLabel(locale(), "projects") }]} />
+            }
+            end={<ContentSearch address={address()} label={s().searchAiProjects} placeholder={t().searchPlaceholder} />}
+          />
+        }
+      >
+        <Show when={open()} fallback={listPane(false)}>
+          {(project) => (
+            <Pane.Split>
+              {listPane(true)}
+              {detailPane(project())}
+            </Pane.Split>
+          )}
+        </Show>
+      </AdminWorkspace>
+    </Show>
   );
 }

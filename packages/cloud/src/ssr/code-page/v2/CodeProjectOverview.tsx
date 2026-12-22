@@ -1,5 +1,5 @@
-import { Seam, useToast, VisuallyHidden } from "@k2b/ui/v2";
-import { createSignal, For, type JSX, Show } from "solid-js";
+import { Seam, useToast, VirtualTableBody, VisuallyHidden } from "@k2b/ui/v2";
+import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { missingCodeChat } from "../CodeChatBinding";
 import type { CodeLive } from "../CodeLiveStrip";
 import type { CodeChatBinding, CodePageAutomation, CodePageData, CodePageLatestRun, CodePageReady, CodePageRun } from "../data";
@@ -35,14 +35,16 @@ export function CodeProjectOverview(props: {
   const toast = useToast();
   const [sidebar, setSidebar] = createSignal(300);
   const editor = () => props.state.permission === "editor";
-  const routes = () => codeRoutes(props.state);
+  const routes = createMemo(() => codeRoutes(props.state));
   // Download URLs come from the server's route projection only; the browser never builds one.
-  const downloadHref = (route: CodePageAutomation) =>
-    routeKind(route) === "download" ? props.state.routeLinks?.items.find((item) => item.entrypoint === route.entrypoint)?.href : undefined;
+  const links = createMemo(() => new Map(props.state.routeLinks?.items.map((item) => [item.entrypoint, item.href])));
+  const downloadHref = (route: CodePageAutomation) => (routeKind(route) === "download" ? links().get(route.entrypoint) : undefined);
   // What people open in the browser: pages and downloads with a URL (mockup v4: "Seite" and "Download"), in the
   // manifest's order. A download without one (a named segment, or no URL for this viewer) stays on the Routes tab.
-  const pages = () => routes().filter((route) => opensPage(route) || Boolean(downloadHref(route)));
-  const automations = () => (props.state.automations ?? []).filter((automation) => automation.kind !== "route" && !automation.isNew);
+  const pages = createMemo(() => routes().filter((route) => opensPage(route) || Boolean(downloadHref(route))));
+  const automations = createMemo(() =>
+    (props.state.automations ?? []).filter((automation) => automation.kind !== "route" && !automation.isNew),
+  );
   // A run's live state over the loaded one.
   const withLive = (run: CodePageRun): CodePageRun => {
     const live = props.live.runs().find((item) => item.id === run.id);
@@ -58,6 +60,7 @@ export function CodeProjectOverview(props: {
         )[0] ??
         null)
       : null;
+  const loaded = createMemo(() => new Map((props.state.runs?.items ?? []).map((run) => [run.id, run.state])));
   /**
    * An automation's newest run: Core's answer at load, or a run of it that started or ended since (live). Undefined is
    * a page that never asked Core; it reads like an answer that did not come.
@@ -66,10 +69,9 @@ export function CodeProjectOverview(props: {
     // Null: it never ran; undefined: nobody asked Core.
     const known = automation.latestRun === undefined ? "unavailable" : automation.latestRun;
     // Only what happened since the page loaded: a loaded run the stream repeats unchanged is in Core's answer already.
-    const loaded = new Map((props.state.runs?.items ?? []).map((run) => [run.id, run.state]));
     // Kept per automation apart from the bounded run window, so runs of other automations cannot push it out.
     const reported = props.live.latest().get(automation.entrypoint);
-    const live = reported && loaded.get(reported.id) !== reported.state ? reported : undefined;
+    const live = reported && loaded().get(reported.id) !== reported.state ? reported : undefined;
     const answer = known === "unavailable" ? null : known;
     if (!live || (answer && Date.parse(live.createdAt) < Date.parse(answer.createdAt))) return known;
     const ended = answer?.id === live.id ? answer : null;
@@ -138,7 +140,7 @@ export function CodeProjectOverview(props: {
                 <span aria-hidden="true">›</span>
               </a>
             </h2>
-            <table class="cp-tb">
+            <table class="cp-tb" aria-rowcount={pages().length + 1}>
               <thead>
                 <tr>
                   <th scope="col" class="cp-w">
@@ -155,45 +157,47 @@ export function CodeProjectOverview(props: {
                   </th>
                 </tr>
               </thead>
-              <tbody>
-                <For each={pages()}>
-                  {(page) => (
-                    <tr>
-                      <td class="cp-w">
-                        <span class="cp-nm">{routeTitle(page, props.text)}</span>
-                      </td>
-                      <td class="cp-hp">
-                        <span class="cp-path">{page.route!.path}</span>
-                      </td>
-                      <td class="cp-hp">{routeAccessText(page, props.text)}</td>
-                      <td class="cp-end">
-                        <Show when={pagesReachable(props.state)}>
-                          <Show
-                            when={downloadHref(page)}
-                            fallback={
-                              <Show when={page.pageLink}>
-                                {(link) => (
-                                  <a class="cp-rowact" href={link().href}>
-                                    <i class="ti ti-arrow-up-right" aria-hidden="true" />
-                                    {v().open}
-                                  </a>
-                                )}
-                              </Show>
-                            }
-                          >
-                            {(href) => (
-                              <a class="cp-rowact" href={href()} download="">
-                                <i class="ti ti-download" aria-hidden="true" />
-                                {v().download}
-                              </a>
-                            )}
-                          </Show>
+              <VirtualTableBody
+                items={pages()}
+                rowKey={(item) => item.entrypoint}
+                columns={4}
+                estimate={() => 40}
+                row={(page) => (
+                  <tr>
+                    <td class="cp-w">
+                      <span class="cp-nm">{routeTitle(page(), props.text)}</span>
+                    </td>
+                    <td class="cp-hp">
+                      <span class="cp-path">{page().route!.path}</span>
+                    </td>
+                    <td class="cp-hp">{routeAccessText(page(), props.text)}</td>
+                    <td class="cp-end">
+                      <Show when={pagesReachable(props.state)}>
+                        <Show
+                          when={downloadHref(page())}
+                          fallback={
+                            <Show when={page().pageLink}>
+                              {(link) => (
+                                <a class="cp-rowact" href={link().href}>
+                                  <i class="ti ti-arrow-up-right" aria-hidden="true" />
+                                  {v().open}
+                                </a>
+                              )}
+                            </Show>
+                          }
+                        >
+                          {(href) => (
+                            <a class="cp-rowact" href={href()} download="">
+                              <i class="ti ti-download" aria-hidden="true" />
+                              {v().download}
+                            </a>
+                          )}
                         </Show>
-                      </td>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
+                      </Show>
+                    </td>
+                  </tr>
+                )}
+              />
             </table>
           </section>
         </Show>
@@ -203,7 +207,7 @@ export function CodeProjectOverview(props: {
               {v().automationsTitle}
               <span class="cp-c">{automations().length}</span>
             </h2>
-            <table class="cp-tb cp-ta">
+            <table class="cp-tb cp-ta" aria-rowcount={automations().length + 1}>
               <thead>
                 <tr>
                   <th scope="col" class="cp-w">
@@ -218,61 +222,63 @@ export function CodeProjectOverview(props: {
                   </th>
                 </tr>
               </thead>
-              <tbody>
-                <For each={automations()}>
-                  {(automation) => {
-                    const last = () => latest(automation);
-                    const ran = () => {
-                      const run = last();
-                      return run === "unavailable" ? null : run;
-                    };
-                    const why = () => {
-                      const run = ran();
-                      return run && Date.parse(props.data.dates.now) - Date.parse(run.createdAt) <= FRESH_MS
-                        ? (run.reason ?? reason(run))
-                        : null;
-                    };
-                    return (
-                      <tr data-two={why() ? "" : undefined}>
-                        <td class="cp-w">
-                          <span class="cp-nm">{automationName(automation)}</span>
-                          <Show when={why()}>{(text) => <div class="cp-sub">{text()}</div>}</Show>
-                        </td>
-                        {/* one line; cut with its full words as the title */}
-                        <td class="cp-hp cp-trig" title={timing(automation, props.text)}>
-                          {timing(automation, props.text)}
-                        </td>
-                        <td>
-                          <Show
-                            when={ran()}
-                            fallback={<span class="cp-muted">{last() === "unavailable" ? v().lastUnavailable : v().lastNone}</span>}
-                          >
-                            {(run) => (
-                              <span class="cp-state" data-tone={lastTone(run().state)}>
-                                <Show
-                                  when={run().state === "running" || run().state === "queued"}
-                                  fallback={
-                                    <>
-                                      {/* The dot's colour says how it ended; words say it to everyone. */}
-                                      <VisuallyHidden>{runStateWord(run().state, v())}, </VisuallyHidden>
-                                      {when(run().createdAt)}
-                                    </>
-                                  }
-                                >
-                                  {runWord(run().state, v()).toLowerCase()}
-                                </Show>
-                              </span>
-                            )}
-                          </Show>
-                        </td>
-                        <td class="cp-hp cp-end">
-                          {props.state.code.state === "paused" ? <span class="cp-muted">{v().automationsPaused}</span> : next(automation)}
-                        </td>
-                      </tr>
-                    );
-                  }}
-                </For>
-              </tbody>
+              <VirtualTableBody
+                items={automations()}
+                rowKey={(item) => item.entrypoint}
+                columns={4}
+                estimate={() => 40}
+                row={(automation) => {
+                  const last = () => latest(automation());
+                  const ran = () => {
+                    const run = last();
+                    return run === "unavailable" ? null : run;
+                  };
+                  const why = () => {
+                    const run = ran();
+                    return run && Date.parse(props.data.dates.now) - Date.parse(run.createdAt) <= FRESH_MS
+                      ? (run.reason ?? reason(run))
+                      : null;
+                  };
+                  return (
+                    <tr data-two={why() ? "" : undefined}>
+                      <td class="cp-w">
+                        <span class="cp-nm">{automationName(automation())}</span>
+                        <Show when={why()}>{(text) => <div class="cp-sub">{text()}</div>}</Show>
+                      </td>
+                      {/* one line; cut with its full words as the title */}
+                      <td class="cp-hp cp-trig" title={timing(automation(), props.text)}>
+                        {timing(automation(), props.text)}
+                      </td>
+                      <td>
+                        <Show
+                          when={ran()}
+                          fallback={<span class="cp-muted">{last() === "unavailable" ? v().lastUnavailable : v().lastNone}</span>}
+                        >
+                          {(run) => (
+                            <span class="cp-state" data-tone={lastTone(run().state)}>
+                              <Show
+                                when={run().state === "running" || run().state === "queued"}
+                                fallback={
+                                  <>
+                                    {/* The dot's colour says how it ended; words say it to everyone. */}
+                                    <VisuallyHidden>{runStateWord(run().state, v())}, </VisuallyHidden>
+                                    {when(run().createdAt)}
+                                  </>
+                                }
+                              >
+                                {runWord(run().state, v()).toLowerCase()}
+                              </Show>
+                            </span>
+                          )}
+                        </Show>
+                      </td>
+                      <td class="cp-hp cp-end">
+                        {props.state.code.state === "paused" ? <span class="cp-muted">{v().automationsPaused}</span> : next(automation())}
+                      </td>
+                    </tr>
+                  );
+                }}
+              />
             </table>
           </section>
         </Show>

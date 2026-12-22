@@ -61,8 +61,9 @@ and quota ledger retain their individual call measurements. An unmeasured
 final request never borrows a previous request's token count.
 
 Use period, user, model profile, actual provider model, and application filters.
-Filters, view, sorting, and pagination are stored in the URL. **Refresh** advances
-the period end; pagination retains it. Models are grouped by profile and actual
+Scroll through each table independently. Links to runs and feedback preserve
+the filters, sort order, reporting period and batch. **Refresh** advances
+the period end. Models are grouped by profile and actual
 provider model so editing a profile does not combine different provider models.
 
 - **Overview** shows reference costs, raw tokens, coverage, a UTC timeline,
@@ -175,7 +176,8 @@ to fit a balance. Model, time, token, and concurrency limits still apply.
 Missing measurements lower coverage and do not by themselves block a call.
 
 **Users** lists accounts with direct-chat activity and their per-model balances.
-Search also finds accounts without usage. The eye button opens a modal with
+Search also finds accounts without usage. Scroll to load 25 more accounts
+with the same filters and reporting period. Open an account to see its
 current allowances, matching grant identities, reset times and manual resets.
 Historical consumption follows the selected report period; current balances
 always follow each rule's current window. Percentages across model rules are
@@ -300,6 +302,10 @@ The CLI does not fetch later pages automatically.
 Administrator endpoints:
 
 - `GET /api/admin/core/ai-usage/report` and `/facets`
+- `GET /api/admin/core/ai-usage/report/{table}` reads one of `users`, `models`,
+  `apps`, `workflows`, `launches`, `feedback` or `runs`. Pass the same report
+  filters and `until` with the next `page`. The response contains `table`,
+  `items`, `page`, `perPage` and `total`.
 - `GET /api/admin/core/ai-usage/runs/{chat|background}/{callUuid}`
 - `GET|PUT /api/admin/core/ai-quotas`
 - `GET /api/admin/core/ai-quotas/models`, `/users`, `/balance`, `/report`

@@ -25,6 +25,12 @@ const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const mount = (data: CodePageData) => {
   const dom = createDomTestHarness();
   const { CodeProject, LocaleProvider, live } = modules!;
+  // This DOM has no layout. Give the virtual table the visible viewport this interaction needs.
+  const rect = new dom.window.DOMRect(0, 0, 1240, 800);
+  const visible = spyOn(dom.window.HTMLTableSectionElement.prototype, "getClientRects").mockReturnValue(
+    Object.assign([rect], { item: () => rect }),
+  );
+  Object.defineProperty(dom.document.documentElement, "clientHeight", { value: rect.height, configurable: true });
   const follow = spyOn(live, "followCodeRuns").mockImplementation(() => () => {});
   delegateEvents(["click"]);
   const dispose = render(
@@ -42,6 +48,7 @@ const mount = (data: CodePageData) => {
     async close() {
       dispose();
       await dom.settlePopupTimers();
+      visible.mockRestore();
       follow.mockRestore();
       dom.cleanup();
     },

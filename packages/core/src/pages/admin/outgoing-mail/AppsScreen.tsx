@@ -231,6 +231,7 @@ export default function AppsScreen(props: {
         >
           <Text muted>{t().appsDescription}</Text>
           <Table
+            virtual={{ lines: 2 }}
             label={t().apps}
             rows={sorted()}
             rowKey={(row) => row.appId}

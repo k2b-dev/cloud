@@ -5,7 +5,7 @@ section: Operations
 order: 1256
 description: Approve Code versions, edit the Code policy, see all Code, waiting cleanup, limits and runner capacity.
 tags: [operations, code, policy, approvals, administration]
-updated: 2026-12-15
+updated: 2026-12-18
 ---
 
 # Administration › Code
@@ -21,8 +21,13 @@ plus the open reports on Code pages. The area shows this breakdown separately
 as **Approvals** and **Reports**, using the same server snapshot as the sidebar.
 The **Automations** entry counts only open approval requests. It opens **All**.
 Use the four filters above the search field to change the list. Typing filters
-the current page. Press Enter to search across pages. Column headings sort
+the loaded rows. Press Enter to search across pages. Column headings sort
 the loaded rows. On narrow screens the selected automation fills the page.
+
+Scroll down to load more automations, pending or decided approvals, unused
+databases or cleanup jobs. Opening an automation or review keeps the cursor
+for the page containing that row in the address. If a later page fails, the
+loaded rows stay available while you retry.
 
 | Section | What it shows | Source of truth |
 | --- | --- | --- |

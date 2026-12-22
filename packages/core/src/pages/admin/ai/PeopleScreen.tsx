@@ -31,11 +31,12 @@ import {
 import { createMemo, createSignal, For, Show } from "solid-js";
 import StateWord from "../_area/StateWord";
 import { quotaMessages } from "../settings/_components/ai-quota-messages";
+import AiStateScreen from "./AiStateScreen";
 import { AI_COLOR, aiAreaLink, aiSectionLabel } from "./frame";
 import { BarChart, hasPoints, TimeChart } from "./insight-chart";
 import type { AiPeopleData } from "./insight-data";
-import { PageBar } from "./insight-parts";
 import { type PeopleListState, peopleHref, peopleQuery, peopleState, quotaRangeLabel, quotaStatusLabel } from "./people-query";
+import { createAiTable } from "./table-pages";
 
 const api = coreClient.admin.core["ai-quotas"];
 const STEP = { "24h": 3_600_000, "7d": 86_400_000, "30d": 86_400_000, "90d": 86_400_000 } as const;
@@ -51,6 +52,19 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
   const toast = useToast();
   const report = () => props.data.report;
   const q = () => report().query;
+  const table = createAiTable(
+    props.data.report,
+    (row) => `${row.type}:${row.id}`,
+    async (page, signal) => {
+      const response = await api.report.$get(
+        { query: { ...q(), identity: undefined, until: report().until, page: String(page) } },
+        { init: { signal } },
+      );
+      if (!response.ok) return { status: response.status };
+      const { items, total, perPage, page: current } = await response.json();
+      return { items, total, perPage, page: current };
+    },
+  );
   const unit = () => props.data.config.unit ?? "EUR";
   const n = (value: number) => value.toLocaleString(locale(), { maximumFractionDigits: 6 });
   const amount = (value: number | null) => (value === null ? "—" : value.toLocaleString(locale(), { maximumSignificantDigits: 6 }));
@@ -182,7 +196,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
     ...(balance.estimated ? [{ label: t().estimated, value: n(balance.estimated) }] : []),
   ];
 
-  return (
+  const content = () => (
     <AdminWorkspace
       nav={props.nav}
       // a detail column only while a person is open: no empty half (identity rule 5)
@@ -274,12 +288,14 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
           </Section>
           <Section icon="users" title={t().users} count={n(report().total)}>
             <Table
+              virtual={{ lines: 1 }}
               label={t().users}
-              rows={report().items}
+              rows={table.rows()}
+              paging={table.paging}
               rowKey={(row) => `${row.type}:${row.id}`}
               current={selected() ? `${selected()!.type}:${selected()!.id}` : undefined}
               sort={{ column: sortColumn(), direction: q().direction === "asc" ? "ascending" : "descending" }}
-              open={(row) => ({ href: href({ identity: row.id, identityType: row.type }) })}
+              open={(row) => ({ href: href({ page: table.pageOf(row), identity: row.id, identityType: row.type }) })}
               empty={{ icon: "user-search", text: `${t().noResults}. ${t().noResultsHint}` }}
               phone={(row) => ({
                 avatar: { name: row.label },
@@ -317,7 +333,6 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
                 { title: t().tokens, drop: true, align: "end", cell: (row) => `${n(row.input)} / ${n(row.output)}` },
               ]}
             />
-            <PageBar page={report().page} perPage={report().perPage} total={report().total} href={(page) => href({ page })} />
           </Section>
           <Show when={byModel().length > 1}>
             <Section icon="chart-bar" title={t().byModel} summary={t().modelChartHint}>
@@ -417,5 +432,10 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
         </Show>
       </Pane.Split>
     </AdminWorkspace>
+  );
+  return (
+    <Show when={!table.denied()} fallback={<AiStateScreen nav={props.nav} section="budgets" kind="noPermission" />}>
+      {content()}
+    </Show>
   );
 }

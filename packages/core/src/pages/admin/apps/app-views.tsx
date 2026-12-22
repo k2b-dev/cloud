@@ -381,6 +381,7 @@ export function RoutesView(props: Ctx & { detail: Extract<DetailData, { view: "r
     table.provider === null || row.router === "missing" || value === null ? "–" : f.number(value);
   const RoutesTable = (table: RouteTable) => (
     <Table
+      virtual={{ lines: 1 }}
       label={t.routes}
       rows={table.rows}
       rowKey={(row) => row.prefix}

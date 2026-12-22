@@ -92,12 +92,12 @@ describe("Projects on the server", () => {
     expect(loaders(body)).toBe(0);
   });
 
-  test("a long list leads to its next page and keeps the search", () => {
+  test("a long list keeps a way to the start and links to the result in its batch", () => {
     const { body, text } = render("en", () =>
-      createComponent(ProjectsScreen, { nav, data: projectsFixture(input("en", "sec=projects&page=2", "worst")) }),
+      createComponent(ProjectsScreen, { nav, data: projectsFixture(input("en", "sec=projects&search=Archiv&page=2")) }),
     );
-    expect(text).toContain("page 2 of 124");
-    expect(body.querySelector('a[href="/admin/ai?sec=projects&page=3"]')).not.toBeNull();
-    expect(body.querySelector('a[href="/admin/ai?sec=projects"]')).not.toBeNull();
+    expect(text).toContain("Archiv 101");
+    expect(body.querySelector('a[href="/admin/ai?sec=projects&search=Archiv&page=2&project=pj0101"]')).not.toBeNull();
+    expect(body.querySelector('a[href="/admin/ai?sec=projects&search=Archiv"]')).not.toBeNull();
   });
 });

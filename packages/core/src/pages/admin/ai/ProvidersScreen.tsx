@@ -144,6 +144,7 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
   /** The providers as a table: sign and name, state, models, type, the data boundary only where it limits. */
   const providerTable = () => (
     <Table
+      virtual={{ lines: 1 }}
       label={aiSectionLabel(locale(), "providers")}
       rows={providers()}
       rowKey={(entry) => entry.id}
@@ -238,6 +239,7 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
   // k2b-ui gap: virtual Table (MW, #4211); until it lands the table shows the first ROW_CAP matches and a line says how to reach the rest
   const modelTable = (entry: ProviderRow, narrow: boolean) => (
     <Table
+      virtual={{ lines: 1 }}
       label={t().nModels({ p: factsOf(entry.id).models })}
       rows={rows()}
       rowKey={(model) => model.id}
