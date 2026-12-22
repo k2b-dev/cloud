@@ -11,6 +11,7 @@ test("batch recipient OpenAPI describes outgoing mail identity and current statu
       recipients: {
         items: {
           properties: {
+            avatarHash: { type: ["string", "null"] },
             outgoingMailId: { type: ["string", "null"] },
             outgoingMailStatus: {
               anyOf: [{ type: "string", enum: ["queued", "sending", "sent", "failed", "bounced", "cancelled"] }, { type: "null" }],

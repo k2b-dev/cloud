@@ -1,5 +1,5 @@
 import { accountsAppService as accountsService } from "@k2b/cloud/services";
-import { dates } from "@k2b/stdlib";
+import { deletedRow } from "../activity/lifecycle-rows";
 import { listMessages } from "../list-messages";
 import type { DeletedAccountsScreenProps } from "./DeletedAccountsScreen";
 import { DELETED_PER_PAGE, deletedHref, deletedQuery, parseDeletedAddress } from "./query";
@@ -40,16 +40,7 @@ export const loadDeleted = async (
         })
       : null;
   const items = deleted?.items ?? [];
-  const rows = items.map((entry) => ({
-    id: entry.id,
-    name: entry.displayName || entry.uid,
-    uid: entry.uid,
-    mail: entry.mail,
-    provider: entry.previousProvider,
-    profile: entry.previousProfile,
-    reason: entry.reason,
-    deleted: dates.formatDateTime(entry.deletedAt, { locale, timeZone }),
-  }));
+  const rows = items.map((entry) => deletedRow(entry, address.page, { locale, timeZone }));
   // the open entry is one of this page's rows; an entry from another page or one that is gone opens nothing
   const index = address.entry ? items.findIndex((entry) => entry.id === address.entry) : -1;
   const [row, item] = [rows[index], items[index]];
@@ -60,7 +51,7 @@ export const loadDeleted = async (
     props: {
       state: address.state,
       page: address.page,
-      pages,
+      timeZone,
       total: deleted?.total ?? 0,
       rows: deleted ? rows : null,
       entry: address.entry,

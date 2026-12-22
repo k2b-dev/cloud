@@ -14,7 +14,7 @@ import { FIXTURE_ACCOUNTS, FIXTURE_GROUPS, fixtureDirectory, fixtureGroupItems, 
 
 // An administrator filters, sorts and groups the account list on v2: people, agents and API key accounts in one list. The
 // address holds it all, so reload and back show the same rows. The test stands in for the server: the page and the
-// accounts API answer from the same invented sample (the demo, the break-ui worst case, 1,250 accounts, or none).
+// accounts API answer from the same invented sample (the demo, the break-ui worst case, 1,284 accounts, or none).
 const root = mkdtempSync(join(tmpdir(), "accounts-users-screen-browser-"));
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const ui = resolve(import.meta.dir, "../../../../ui");
@@ -158,10 +158,31 @@ const open = async (view: View, address: string, options: { failed?: boolean; sa
   return { context, tab, errors, seen };
 };
 
-/** The names of the rows the table shows, in order; a person in two groups stands twice. */
-const names = (tab: Page) =>
-  tab.locator("[data-k2-part=Table] tbody tr:not([data-group]) td:first-child [data-k2-part=Text]").allTextContents();
-const groupHeads = (tab: Page) => tab.locator("[data-k2-part=Table] tbody tr[data-group]").allTextContents();
+/** Read every window of a short sample, including repeated names and sticky headings in their original positions. */
+const readRows = (tab: Page, headings: boolean) =>
+  tab.locator(".k2-table-scroll:visible").evaluate(async (view, headings) => {
+    const rows = new Map<number, string>();
+    const frame = () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+    const start = view.scrollTop;
+    const { scrollHeight, clientHeight } = view;
+    if (!clientHeight) throw new Error("Missing table viewport");
+    for (let top = 0; top < scrollHeight; top += clientHeight) {
+      view.scrollTop = top;
+      await frame();
+      for (const tr of view.querySelectorAll("tbody tr[data-virtual-index]")) {
+        if (tr.hasAttribute("data-group") !== headings) continue;
+        const cell = headings ? tr : tr.querySelector("td:first-child [data-k2-part=Text]");
+        if (cell) rows.set(Number(tr.getAttribute("data-virtual-index")), cell.textContent ?? "");
+      }
+    }
+    view.scrollTop = start;
+    await frame();
+    return [...rows].sort(([a], [b]) => a - b).map(([, name]) => name);
+  }, headings);
+const names = (tab: Page) => readRows(tab, false);
+const groupHeads = (tab: Page) => readRows(tab, true);
+const waitForRows = (tab: Page, count: number) =>
+  tab.locator(`[data-k2-part=Table] table[aria-rowcount="${count + 1}"]:not([aria-busy])`).waitFor();
 const nameOf = (entry: AccountDirectoryEntry) => (entry.kind === "person" ? entry.displayName || entry.mail || entry.uid : entry.name);
 const expectedNames = (address: string) =>
   fixtureDirectory(parseUsersAddress(query, new URLSearchParams(address)).state)
@@ -200,10 +221,7 @@ describe("the account list on v2", () => {
       expect(await names(tab)).toEqual(expectedNames(address));
       expect(await tab.evaluate(() => history.length)).toBe(visits + 1);
       await tab.goBack();
-      await tab.waitForFunction(
-        (count) => document.querySelectorAll("[data-k2-part=Table] tbody tr:not([data-group])").length === count,
-        expectedNames("").length,
-      );
+      await waitForRows(tab, expectedNames("").length);
       expect(await names(tab)).toEqual(expectedNames(""));
       expect(seen.pages).toHaveLength(1);
       expect(seen.api).toHaveLength(3);
@@ -264,10 +282,7 @@ describe("the account list on v2", () => {
       await tab.getByRole("option", { name: /Aktiv/ }).click();
       await tab.keyboard.press("Escape");
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("status") === "active");
-      await tab.waitForFunction(
-        (count) => document.querySelectorAll("[data-k2-part=Table] tbody tr:not([data-group])").length === count,
-        expectedNames("status=active").length,
-      );
+      await waitForRows(tab, expectedNames("status=active").length);
       expect(await names(tab)).toEqual(expectedNames("status=active"));
       expect(seen.api.at(-1)).toContain("status=active");
       expect(await tab.evaluate(() => history.length)).toBe(initialVisits);
@@ -303,10 +318,7 @@ describe("the account list on v2", () => {
       expect(await tab.evaluate(() => history.length)).toBe(visits);
       await tab.goBack();
       await tab.waitForFunction(() => !new URL(location.href).searchParams.has("sort"));
-      await tab.waitForFunction(
-        (count) => document.querySelectorAll("[data-k2-part=Table] tbody tr:not([data-group])").length === count,
-        expectedNames("status=active").length,
-      );
+      await waitForRows(tab, expectedNames("status=active").length);
       expect(await names(tab)).toEqual(expectedNames("status=active"));
       expect(errors).toEqual([]);
     } finally {
@@ -347,7 +359,7 @@ describe("the account list on v2", () => {
       expect(await tab.locator("[data-status-row]").textContent()).toContain(`${several} davon in mehreren Gruppen`);
       await shoot(tab, "grouped-light-1440");
       await expectClean(tab);
-      // grouping only arranges the page: Back takes it away without loading the rows again
+      // grouping only arranges the loaded rows: Back takes it away without loading the rows again
       expect(await tab.evaluate(() => history.length)).toBe(visits);
       await tab.goBack();
       await tab.waitForFunction(() => !new URL(location.href).searchParams.has("group"));
@@ -389,6 +401,12 @@ describe("the account list on v2", () => {
         await shoot(tab, `grouped-light-${view.name}`);
         if (view === phone) {
           // the phone list: names with their role and groups, the status chip at the end
+          await tab
+            .locator(".k2-pane > .k2-scroll")
+            .last()
+            .evaluate((el) => {
+              el.scrollTop = el.scrollHeight;
+            });
           const first = tab.locator("[data-k2-part=Table] li, [data-k2-part=Row]").filter({ hasText: "Petra Lindqvist" }).first();
           await first.waitFor();
           expect(await first.textContent()).toContain("Aktiv");
@@ -420,10 +438,7 @@ describe("the account list on v2", () => {
       await tab.getByRole("option", { name: /Agent/ }).click();
       await tab.keyboard.press("Escape");
       await tab.waitForFunction(() => new URL(location.href).searchParams.get("kind") === "agent");
-      await tab.waitForFunction(
-        (count) => document.querySelectorAll("[data-k2-part=Table] tbody tr:not([data-group])").length === count,
-        expectedNames("kind=agent").length,
-      );
+      await waitForRows(tab, expectedNames("kind=agent").length);
       expect(await names(tab)).toEqual([
         "Angebotsentwurf",
         "Festplaner",
@@ -451,10 +466,7 @@ describe("the account list on v2", () => {
       expect(await tab.evaluate(() => history.length)).toBe(visits);
       await tab.goBack();
       await tab.waitForFunction(() => !new URL(location.href).searchParams.has("kind"));
-      await tab.waitForFunction(
-        (count) => document.querySelectorAll("[data-k2-part=Table] tbody tr:not([data-group])").length === count,
-        FIXTURE_ACCOUNTS.length,
-      );
+      await waitForRows(tab, FIXTURE_ACCOUNTS.length);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -548,9 +560,97 @@ describe("the account list on v2", () => {
     }
   }, 90_000);
 
-  test("1,284 accounts: the list is ready within 1.5 s and holds one page, so the page stays the same size", async () => {
+  test("an old page link loads from its offset, a new search starts at the top and Back restores the directory", async () => {
+    const { context, tab, errors, seen } = await open(wide, "/app/accounts/users?sort=name.desc&page=2", { sample: "huge" });
+    try {
+      const expected = fixtureDirectory(parseUsersAddress(query, new URLSearchParams("sort=name.desc")).state, fixtureSample("huge"));
+      expect(await tab.getByRole("link", { name: "Vom Anfang anzeigen" }).getAttribute("href")).toBe("/app/accounts/users?sort=name.desc");
+      expect(await tab.locator('tr[data-virtual-index="0"]').textContent()).toContain(nameOf(expected[USERS_PER_PAGE]!));
+      // The jump back to the first page shares the scrollport with the table.
+      const view = tab.locator(".k2-pane > .k2-scroll:has(.k2-table-scroll:visible)");
+      await view.evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      const later = tab.locator('tr[data-virtual-index="100"]:has(a)');
+      await later.waitFor();
+      expect(await later.textContent()).toContain(nameOf(expected[USERS_PER_PAGE * 2]!));
+      expect(seen.api.map((search) => new URLSearchParams(search).get("page"))).toEqual(["3"]);
+      await later.scrollIntoViewIfNeeded();
+      await settled(tab);
+      // Keep an earlier visit at this scroll position. Search replaces only the current visit.
+      const visits = await tab.evaluate(() => {
+        history.pushState(history.state, "", location.href);
+        return history.length;
+      });
+      const search = tab.getByRole("searchbox", { name: "Name oder E-Mail" });
+      await search.fill("Aushilfe 1214");
+      await search.press("Enter");
+      await waitForRows(tab, 1);
+      expect(await names(tab)).toEqual(["Aushilfe 1214"]);
+      expect(new URL(tab.url()).searchParams.has("page")).toBe(false);
+      expect(new URLSearchParams(seen.api.at(-1)).has("page")).toBe(false);
+      expect(await tab.evaluate(() => history.length)).toBe(visits);
+      await tab.goBack();
+      await later.waitFor();
+      expect(new URL(tab.url()).searchParams.get("page")).toBe("2");
+      expect(await later.textContent()).toContain(nameOf(expected[USERS_PER_PAGE * 2]!));
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("permission loss while scrolling hides all accounts until a successful retry", async () => {
+    const { context, tab, errors } = await open(wide, "/app/accounts/users", { sample: "huge" });
+    try {
+      await tab.route("**/api/accounts/accounts?**", (route) => route.fulfill({ status: 403, json: {} }), { times: 1 });
+      await tab.locator(".k2-table-scroll:visible").evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      const retry = tab.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor();
+      expect(await tab.locator("[data-virtual-index]").count()).toBe(0);
+      await retry.click();
+      await tab.locator("tr[data-virtual-index]:has(a)").first().waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a failed continuation keeps the filtered directory and retries that page once", async () => {
+    const { context, tab, errors } = await open(wide, "/app/accounts/users?status=active&sort=name.desc", { sample: "huge" });
+    try {
+      const requests: string[] = [];
+      await tab.route("**/api/accounts/accounts?**", async (route) => {
+        requests.push(new URL(route.request().url()).search);
+        if (requests.length === 1) return route.fulfill({ status: 503, json: {} });
+        return route.fallback();
+      });
+      await tab.locator(".k2-table-scroll:visible").evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      const again = tab.getByRole("button", { name: "Erneut versuchen" });
+      await again.waitFor();
+      expect(await tab.locator('[data-virtual-index="99"]:visible').count()).toBe(1);
+      expect(requests).toHaveLength(1);
+      await again.click();
+      await tab.locator('tr[data-virtual-index="100"]:has(a)').waitFor();
+      expect(requests).toHaveLength(2);
+      expect(requests[0]).toBe(requests[1]);
+      const args = new URLSearchParams(requests[0]);
+      expect(args.get("status")).toBe("active");
+      expect(args.get("sort")).toBe("name.desc");
+      expect(args.get("page")).toBe("2");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("1,284 accounts: ready within 1.5 s, the table loads more as it scrolls and keeps only a window", async () => {
     for (const view of [wide, phone]) {
-      const { context, tab, errors } = await open(view, "/app/accounts/users", { sample: "huge" });
+      const { context, tab, errors, seen } = await open(view, "/app/accounts/users", { sample: "huge" });
       try {
         await tab.locator("[data-status-row]").waitFor();
         // ready: from the start of the list's code (the answer for 1,284 accounts included) to its rendered rows; the
@@ -560,14 +660,39 @@ describe("the account list on v2", () => {
         expect(ready).toBeLessThan(1500);
         const rows = await tab.locator("[data-k2-part=Table] tbody tr:not([data-group]):visible, [data-k2-part=Row]:visible").count();
         expect(rows).toBeGreaterThan(0);
-        expect(rows).toBeLessThanOrEqual(USERS_PER_PAGE);
-        // bounded DOM: about what one page of 100 rows needs, whatever the number of accounts
+        expect(rows).toBeLessThan(USERS_PER_PAGE);
+        // The same DOM budget must still hold after all thirteen pages have loaded.
         const nodes = await tab.evaluate(() => document.querySelectorAll("#root *").length);
         expect(nodes).toBeLessThan(4000);
         expect(await tab.locator("[data-status-row]").textContent()).toContain("100 von 1.284 Konten");
-        expect(await tab.getByText("Seite 1 von 13").count()).toBe(1);
+        expect(await tab.getByText("Seite 1 von 13").count()).toBe(0);
         await shoot(tab, "huge-light-" + view.name);
         await expectClean(tab);
+        expect(seen.api).toEqual([]);
+        const viewport = tab.locator(view.touch ? ".k2-pane > .k2-scroll" : ".k2-table-scroll:visible").last();
+        for (let next = 2; next <= 13; next++) {
+          await viewport.evaluate((el) => {
+            el.scrollTop = el.scrollHeight;
+          });
+          const count = next === 13 ? "1.284 Konten" : new Intl.NumberFormat("de").format(next * USERS_PER_PAGE) + " von 1.284 Konten";
+          await tab.waitForFunction((expected) => {
+            const status = document.querySelector("[data-status-row]")?.textContent ?? "";
+            return status.includes(expected) && (expected.includes(" von ") || !status.includes("von 1.284 Konten"));
+          }, count);
+          await settled(tab);
+          const rendered = await tab.locator("[data-virtual-index]:visible:not([data-more])").count();
+          expect(rendered).toBeGreaterThan(0);
+          expect(rendered).toBeLessThan(USERS_PER_PAGE);
+        }
+        await viewport.evaluate((el) => {
+          el.scrollTop = el.scrollHeight;
+        });
+        await tab.locator('[data-virtual-index="1283"]:visible').waitFor();
+        expect(seen.api.map((search) => Number(new URLSearchParams(search).get("page")))).toEqual(
+          Array.from({ length: 12 }, (_, i) => i + 2),
+        );
+        expect(seen.pages).toHaveLength(1);
+        expect(await tab.locator("#root *").count()).toBeLessThan(4000);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -613,10 +738,7 @@ describe("the account list on v2", () => {
     const { context, tab, errors, seen } = await open(wide, "/app/accounts/users?status=invited", { failed: true });
     try {
       await tab.getByRole("button", { name: "Erneut versuchen" }).click();
-      await tab.waitForFunction(
-        (count) => document.querySelectorAll("[data-k2-part=Table] tbody tr:not([data-group])").length === count,
-        expectedNames("status=invited").length,
-      );
+      await waitForRows(tab, expectedNames("status=invited").length);
       expect(seen.api.at(-1)).toContain("status=invited");
       expect(errors).toEqual([]);
     } finally {

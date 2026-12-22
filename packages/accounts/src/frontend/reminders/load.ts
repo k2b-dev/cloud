@@ -1,5 +1,5 @@
 import { accountsAppService as accountsService } from "@k2b/cloud/services";
-import { dates } from "@k2b/stdlib";
+import { reminderRow } from "../activity/lifecycle-rows";
 import { listMessages } from "../list-messages";
 import { parseRemindersAddress, REMINDERS_PER_PAGE, remindersHref, remindersQuery } from "./query";
 import type { RemindersScreenProps } from "./RemindersScreen";
@@ -35,27 +35,12 @@ export const loadReminders = async (
           params: address.issues.map((issue) => (issue.param ? `${issue.param}=${issue.value}` : issue.code)).join(", "),
         })
       : null;
-  const rows =
-    reminders?.items.map((entry) => ({
-      id: entry.id,
-      name: entry.displayName || entry.uid || null,
-      image:
-        entry.userId && entry.avatarHash
-          ? `/api/accounts/users/${encodeURIComponent(entry.userId)}/avatar?rev=${encodeURIComponent(entry.avatarHash)}`
-          : undefined,
-      status: entry.status,
-      target: dates.formatDateTime(entry.targetExpiryAt, { locale, timeZone }),
-      days: entry.thresholdDays,
-      attempts: entry.attemptCount,
-      lastAttempt: entry.lastAttemptAt ? dates.formatDateTime(entry.lastAttemptAt, { locale, timeZone }) : null,
-      error: entry.lastError,
-    })) ?? null;
-
+  const rows = reminders?.items.map((entry) => reminderRow(entry, { locale, timeZone })) ?? null;
   return {
     props: {
       state: address.state,
       page: address.page,
-      pages,
+      timeZone,
       total: reminders?.total ?? 0,
       rows,
       ignored,

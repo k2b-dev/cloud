@@ -1,5 +1,5 @@
 import type { GroupRelations } from "@k2b/cloud/contracts";
-import type { GroupListEntry } from "../GroupsScreen";
+import type { GroupListEntry } from "../list-entry";
 import { parseRelationsUrl } from "../relations/relations-view";
 import type { GroupActivity, GroupMember, GroupScreenProps, GroupTab, GroupView } from "./GroupScreen";
 

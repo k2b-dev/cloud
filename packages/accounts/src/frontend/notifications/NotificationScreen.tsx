@@ -33,12 +33,22 @@ import { createMemo, createSignal, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import AccountsNav from "../AccountsNav";
 import { kindHref } from "../activity/kind";
+import { createActivityList } from "../activity/list";
 import { usePageSwap } from "../lib/page-swap";
 import { useListMessages } from "../list-messages";
 import { useAccountsMessages } from "../messages";
 import { BATCH_MARK, type BatchStatus, batchChip, GROUP_MARK } from "./chips";
 import { useNotificationMessages } from "./messages";
-import { batchHref, batchStatusLabel, type RecipientsState, recipientStatusLabel, recipientsQuery } from "./query";
+import {
+  batchHref,
+  batchStatusLabel,
+  NOTIFICATIONS_PAGE_MAX,
+  RECIPIENTS_PER_PAGE,
+  type RecipientsState,
+  recipientStatusLabel,
+  recipientsQuery,
+} from "./query";
+import { recipientRow } from "./rows";
 
 /** A batch as its page shows it; numbers and dates are worded on the server. */
 export type BatchView = {
@@ -93,7 +103,7 @@ export type NotificationScreenProps = {
   audience: AudienceView;
   state: RecipientsState;
   page: number;
-  pages: number;
+  timeZone: string;
   total: number;
   /** The recipients of this page; null when they could not be read. A draft has none yet. */
   recipients: RecipientRow[] | null;
@@ -146,6 +156,38 @@ export default function NotificationScreen(props: NotificationScreenProps) {
   // k2b-ui gap: a v2 toast has no description line for the server's reason (baseline in toast-copy).
   const fail = (error: unknown) => toast(error instanceof Error ? error.message : String(error), { status: "bad" });
 
+  const source = batchHref(query(), props.batch.id, props.state, props.page);
+  const recipients = createActivityList({
+    source,
+    page: props.page,
+    size: RECIPIENTS_PER_PAGE,
+    maxPage: NOTIFICATIONS_PAGE_MAX,
+    total: props.total,
+    rows: props.recipients,
+    key: (row) => row.userId,
+    load: async (page, signal) => {
+      const response = await apiClient.notifications.batches[":id"].recipients.$get(
+        {
+          param: { id: props.batch.id },
+          query: { page: String(page), per_page: String(RECIPIENTS_PER_PAGE), status: props.state.filters.status },
+        },
+        { init: { signal } },
+      );
+      if (!response.ok) {
+        if ([401, 403, 404].includes(response.status)) return null;
+        throw new Error(words().recipientsFailed);
+      }
+      const { recipients, pagination } = await response.json();
+      const format = { locale: locale(), timeZone: props.timeZone, t: t() };
+      return { rows: recipients.map((entry) => recipientRow(entry, format)), pagination };
+    },
+  });
+  const refreshDelivery = async () => {
+    // A changed batch replaces the island. With unchanged server props a later page can still need fresh rows.
+    const result = await showChanges();
+    if (result === "refreshed" && recipients.paging.pages().length > 1) await recipients.paging.refresh();
+  };
+
   const errorsHref = () => {
     const next = query().set(query().reset(), "status", "error");
     return next ? batchHref(query(), props.batch.id, next) : undefined;
@@ -182,7 +224,7 @@ export default function NotificationScreen(props: NotificationScreenProps) {
     },
     onSuccess: () => {
       toast(words().retriedToast, { status: "ok" });
-      void showChanges();
+      void refreshDelivery();
     },
   });
   // Menu actions keep their existing error reporting because Menu has no mutation binding.
@@ -207,7 +249,7 @@ export default function NotificationScreen(props: NotificationScreenProps) {
       });
       if (!res.ok) throw new Error(await readError(res, t().retryRecipientFailed));
       toast(words().recipientRetriedToast, { status: "ok" });
-      void showChanges();
+      void refreshDelivery();
     } catch (error) {
       fail(error);
     }
@@ -277,7 +319,7 @@ export default function NotificationScreen(props: NotificationScreenProps) {
                 state={state()}
                 onChange={change}
                 icons={{ status: "circle-check" }}
-                results={t().recipientCount({ count: number(props.total) })}
+                results={t().recipientCount({ count: number(recipients.total()) })}
               />
             )
           }
@@ -330,12 +372,26 @@ export default function NotificationScreen(props: NotificationScreenProps) {
             when={!draft()}
             fallback={<Empty icon="send" text={props.audience.legacy ? t().createNewNotificationBatch : t().finalizeDraftForRecipients} />}
           >
-            {/* k2b-ui gap: virtualized list (lane MW). Until it lands the server pages the list (at most one page of rows in the DOM). */}
-            <Show when={props.recipients} fallback={<Failed text={words().recipientsFailed} onRetry={() => void showChanges()} />}>
+            <Show when={props.page > 1}>
+              <Bar
+                start={
+                  <Button icon="arrow-up" href={batchHref(query(), props.batch.id, state())}>
+                    {list().fromStart}
+                  </Button>
+                }
+              />
+            </Show>
+            <Show
+              when={recipients.rows()}
+              fallback={<Failed text={words().recipientsFailed} onRetry={() => void recipients.paging.refresh()} />}
+            >
               {(rows) => (
                 <Table
                   label={t().recipients}
                   rows={rows()}
+                  virtual={{ restoreKey: source, lines: 2 }}
+                  paging={recipients.paging}
+                  loadingShape={{ lead: "avatar" }}
                   rowKey={(row) => row.userId}
                   sticky
                   // k2b-ui gap: a Menu in a cell of a table with `open` also opens the row; the name links to the user instead
@@ -416,25 +472,6 @@ export default function NotificationScreen(props: NotificationScreenProps) {
                   ]}
                 />
               )}
-            </Show>
-            <Show when={props.pages > 1}>
-              <Bar
-                start={<Text type="meta">{list().pageOf({ page: props.page, pages: props.pages })}</Text>}
-                end={
-                  <>
-                    <Button
-                      icon="chevron-left"
-                      href={batchHref(query(), props.batch.id, state(), props.page - 1)}
-                      disabled={props.page <= 1}
-                    >
-                      {list().previous}
-                    </Button>
-                    <Button href={batchHref(query(), props.batch.id, state(), props.page + 1)} disabled={props.page >= props.pages} forward>
-                      {list().next}
-                    </Button>
-                  </>
-                }
-              />
             </Show>
           </Show>
         </Pane>

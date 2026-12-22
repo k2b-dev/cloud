@@ -1,15 +1,15 @@
 import type { AuthContext } from "@k2b/cloud/server";
 import { expectUserBackedActor, getLocale } from "@k2b/cloud/server";
 import { accountsAppService as accountsService, coreSettings, linuxIdentities } from "@k2b/cloud/services";
-import { getDefaultGroupScope, groupDisplayName, isAdminUser } from "@k2b/cloud/shared";
+import { getDefaultGroupScope, isAdminUser } from "@k2b/cloud/shared";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
 import AccountsNavigation from "../AccountsNavigation.island";
 import { accountsNavigationItems } from "../accounts-nav";
-import { buildGroupDetailUrl } from "../lib/url-state";
 import { listMessages } from "../list-messages";
 import { accountsMessages } from "../messages";
 import GroupsScreen from "./GroupsScreen.island";
+import { groupListEntry } from "./list-entry";
 import { GROUPS_PER_PAGE, groupsHref, groupsListState, groupsQuery, legacyGroupsHref, parseGroupsAddress } from "./query";
 
 /** The groups on v2. The address is the whole list state: the declaration in `query.ts` reads it, the service filters. */
@@ -52,16 +52,9 @@ export default ssr<AuthContext>(async (c) => {
           params: address.issues.map((issue) => (issue.param ? `${issue.param}=${issue.value}` : issue.code)).join(", "),
         })
       : null;
-  const groups = groupsPage.items.map((group) => ({
-    id: group.id,
-    name: groupDisplayName(group, locale),
-    description: group.description,
-    provider: group.provider,
-    posix: Boolean(group.gidnumber),
-    managed: sessionUser.managesGroupIds.includes(group.id),
-    personal: group.personalOwner !== null,
-    href: buildGroupDetailUrl(group.id, listState, { defaultScope }),
-  }));
+  const managed = new Set(sessionUser.managesGroupIds);
+  const context = { locale, listState, defaultScope };
+  const groups = groupsPage.items.map((group) => groupListEntry({ ...group, managed: managed.has(group.id) }, context));
 
   return () => (
     <Layout

@@ -33,7 +33,6 @@ import {
   parseUsersAddress,
   USER_VIEW_KEYS,
   USER_VIEWS,
-  USERS_PAGE_MAX,
   USERS_PAGE_PATH,
   USERS_PER_PAGE,
   type UsersState,
@@ -65,7 +64,11 @@ export type UsersScreenProps = {
 /** How many of a person's groups show as faces before "+n". */
 const GROUP_FACES = 3;
 
-const ListResponseSchema = z.object({ accounts: z.array(AccountDirectoryEntrySchema), pagination: z.object({ total: z.number() }) });
+type DirectoryPage = Pick<UsersScreenProps, "entries" | "total" | "now"> & { source: string; next: number | null };
+const ListResponseSchema = z.object({
+  accounts: z.array(AccountDirectoryEntrySchema),
+  pagination: z.object({ page: z.number(), total: z.number(), has_next: z.boolean() }),
+});
 const GroupsResponseSchema = z.object({ groups: z.array(z.object({ id: z.string(), name: z.string() })) });
 
 /** The groups the lookup offers and names: all groups, personal Linux groups left out, through the groups API. */
@@ -142,16 +145,41 @@ export default function UsersScreen(props: UsersScreenProps) {
     if (page() > 1) params.set("page", String(page()));
     return params.toString();
   };
-  const accounts = dataQuery.create({
+  const accounts = dataQuery.createInfinite<string, DirectoryPage, number>({
     source,
-    initial: { source: source(), data: { source: source(), entries: props.entries, total: props.total, now: props.now } },
-    load: async (params, { abortSignal }) => {
-      const response = await fetch(`/api/accounts/accounts?${params}`, { signal: abortSignal });
+    initial: {
+      source: source(),
+      pages: [
+        {
+          source: source(),
+          entries: props.entries,
+          total: props.total,
+          now: props.now,
+          next: props.entries && props.page * USERS_PER_PAGE < props.total ? props.page + 1 : null,
+        },
+      ],
+    },
+    loadPage: async (params, { cursor, abortSignal }) => {
+      const search = new URLSearchParams(params);
+      if (cursor !== undefined) search.set("page", String(cursor));
+      const response = await fetch(`/api/accounts/accounts?${search}`, { signal: abortSignal });
+      const now = new Date().toISOString();
+      // Permission loss invalidates the entire directory, including previously loaded rows.
+      if (response.status === 401 || response.status === 403) return { source: params, entries: null, total: 0, now, next: null };
       if (!response.ok) throw new Error(t().loadFailed);
       const body = ListResponseSchema.parse(await response.json());
-      return { source: params, entries: body.accounts, total: body.pagination.total, now: new Date().toISOString() };
+      if (body.pagination.page !== Number(search.get("page") ?? 1)) throw new Error(t().loadFailed);
+      return {
+        source: params,
+        entries: body.accounts,
+        total: body.pagination.total,
+        now,
+        next: body.pagination.has_next ? body.pagination.page + 1 : null,
+      };
     },
+    getNextCursor: (page) => page.next,
   });
+  const first = () => accounts.pages()[0];
   const navigation = createNavigation({
     source: () => ({ state: state(), page: page() }),
     setSource: (next) => {
@@ -159,14 +187,29 @@ export default function UsersScreen(props: UsersScreenProps) {
       setPage(next.page);
     },
     href: (next) => href(next.state, next.page),
-    ready: () => accounts.data()?.source === source(),
+    ready: () => first()?.source === source(),
     error: accounts.error,
   });
   navigation.follow((url) => parseUsersAddress(query(), url.searchParams));
+  const entries = createMemo(() => {
+    if (navigation.failed() || (accounts.error() && first()?.source !== source())) return null;
+    const seen = new Set<string>();
+    const rows: AccountDirectoryEntry[] = [];
+    for (const page of accounts.pages()) {
+      if (!page.entries) return null;
+      // An account can move across a page boundary between two requests.
+      for (const entry of page.entries) {
+        if (seen.has(entry.id)) continue;
+        seen.add(entry.id);
+        rows.push(entry);
+      }
+    }
+    return rows;
+  });
   // Sorting returns to page one. Keep the confirmed rows and counts until their replacement arrives.
   // Other filters and page changes still get placeholders in the shape of the previous result (#5101).
   const sortingFrom = createMemo(() => {
-    const shown = accounts.data()?.source;
+    const shown = first()?.source;
     if (!shown || !accounts.refreshing()) return;
     const before = new URLSearchParams(shown);
     const after = new URLSearchParams(source());
@@ -184,15 +227,13 @@ export default function UsersScreen(props: UsersScreenProps) {
   };
   const shownPage = () => sortingFrom()?.page ?? page();
   const refreshing = () => accounts.loading() || (accounts.refreshing() && !sortingFrom());
-  const entries = () => (accounts.error() || navigation.failed() ? null : (accounts.data()?.entries ?? null));
   const placeholders = () => {
-    const shown = entries()?.length ?? 0;
-    return refreshing() && accounts.data()?.source !== source() && shown > 0 ? { rows: shown, lines: 2 as const } : undefined;
+    const shown = Math.min(USERS_PER_PAGE, entries()?.length ?? 0);
+    return refreshing() && first()?.source !== source() && shown > 0 ? { rows: shown, lines: 2 as const } : undefined;
   };
-  const total = () => accounts.data()?.total ?? props.total;
-  const now = () => new Date(accounts.data()?.now ?? props.now);
+  const total = () => accounts.pages().at(-1)?.total ?? props.total;
+  const now = () => new Date(first()?.now ?? props.now);
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
-  const pages = () => Math.min(USERS_PAGE_MAX, Math.max(1, Math.ceil(total() / USERS_PER_PAGE)));
   const grouping = createMemo<RowGrouping>(() => state().group);
   const grouped = () => grouping() !== undefined;
   const rows = createMemo(() => userRows(entries() ?? [], grouping(), locale()));
@@ -200,7 +241,7 @@ export default function UsersScreen(props: UsersScreenProps) {
   const context = () => href(displayed(), shownPage()).slice(USERS_PAGE_PATH.length + 1);
   const href = (next: UsersState, nextPage = 1) => usersHref(query(), next, nextPage);
 
-  /** The rows a state asks for: everything but the grouping, which only arranges the rows of the page. */
+  /** The rows a state asks for: everything but the grouping, which only arranges the loaded rows. */
   const rowsOf = (value: UsersState) =>
     query()
       .serialize({ ...value, group: undefined })
@@ -281,7 +322,7 @@ export default function UsersScreen(props: UsersScreenProps) {
           .filter(Boolean)
           .join(" · ");
   const groupOf = (row: UserRow) => {
-    const members = rows().filter((other) => other.group?.id === row.group?.id).length;
+    const members = row.members;
     return {
       key: row.group?.id ?? "none",
       head: () => <Text weight="strong">{row.group?.name ?? (grouping() === "mail" ? t().noMail : t().noGroup)}</Text>,
@@ -320,8 +361,6 @@ export default function UsersScreen(props: UsersScreenProps) {
     ].filter((item) => item.count > 0);
   };
 
-  // k2b-ui gap: virtualized list (lane MW). Until it lands, the server pages the table (100 accounts a page), so its DOM
-  // stays bounded however many accounts there are.
   const newUser = { label: t().newUser, icon: "user-plus", href: "/app/accounts/users/new" };
   return (
     <Workspace
@@ -379,7 +418,7 @@ export default function UsersScreen(props: UsersScreenProps) {
                   }}
                 />
               }
-              resultsState={accounts.error() ? "error" : refreshing() ? "loading" : undefined}
+              resultsState={!entries() ? "error" : refreshing() ? "loading" : undefined}
               query={query()}
               state={state()}
               onChange={change}
@@ -407,9 +446,8 @@ export default function UsersScreen(props: UsersScreenProps) {
                 ...todo().map((item) => ({ after: item.label({ count: item.count }) })),
                 ...(props.summary && entries() ? [{ after: counted() }] : []),
                 ...(several() > 0 ? [{ after: t().inSeveralGroups({ count: several() }) }] : []),
-                ...(shared() > 0 ? [{ after: t().sharedOnPage({ count: shared() }) }] : []),
-                // grouping arranges the rows of one page; with more pages, say so
-                ...(grouped() && pages() > 1 ? [{ after: t().groupedOnPage }] : []),
+                ...(shared() > 0 ? [{ after: t().sharedInList({ count: shared() }) }] : []),
+                ...(grouped() && (entries()?.length ?? 0) < total() ? [{ after: t().groupedLoaded }] : []),
               ]}
             />
           </>
@@ -421,6 +459,15 @@ export default function UsersScreen(props: UsersScreenProps) {
               {text()}
             </Notice>
           )}
+        </Show>
+        <Show when={shownPage() > 1}>
+          <Bar
+            start={
+              <Button icon="arrow-up" href={href(state())} onNavigate={() => navigation.navigate({ state: state(), page: 1 })}>
+                {t().fromStart}
+              </Button>
+            }
+          />
         </Show>
         <Show
           when={entries()}
@@ -435,6 +482,9 @@ export default function UsersScreen(props: UsersScreenProps) {
           <Table
             label={t().accounts}
             rows={rows()}
+            virtual={{ restoreKey: placeholders() ? undefined : `accounts-users:${first()?.source}:${grouping() ?? ""}`, lines: 2 }}
+            paging={accounts}
+            loadingShape={{ lead: "avatar" }}
             loading={placeholders()}
             rowKey={(row) => row.key}
             sticky
@@ -529,21 +579,6 @@ export default function UsersScreen(props: UsersScreenProps) {
                 cell: (row: UserRow) => login(row.entry),
               },
             ]}
-          />
-        </Show>
-        <Show when={pages() > 1}>
-          <Bar
-            start={<Text type="meta">{t().pageOf({ page: shownPage(), pages: pages() })}</Text>}
-            end={
-              <>
-                <Button icon="chevron-left" href={href(displayed(), shownPage() - 1)} disabled={shownPage() <= 1}>
-                  {t().previous}
-                </Button>
-                <Button href={href(displayed(), shownPage() + 1)} disabled={shownPage() >= pages()} forward>
-                  {t().next}
-                </Button>
-              </>
-            }
           />
         </Show>
       </Pane>

@@ -1,10 +1,9 @@
 import { notificationBatches } from "@k2b/cloud/services";
-import { formatNumber } from "@k2b/cloud/shared";
-import { dates } from "@k2b/stdlib";
 import { listMessages } from "../list-messages";
 import { accountsMessages } from "../messages";
 import type { NotificationsScreenProps } from "./NotificationsScreen";
 import { BATCHES_PER_PAGE, batchesHref, batchesQuery, parseListAddress } from "./query";
+import { batchRow } from "./rows";
 
 /**
  * The notification batches' part of the activity page: the status filter, the page and whether the new-batch form is
@@ -27,22 +26,7 @@ export const loadNotifications = async (
   const pages = Math.max(1, Math.ceil((batchesPage?.total ?? 0) / BATCHES_PER_PAGE));
   if (batchesPage && address.page > pages) return { redirect: batchesHref(query, address.state, { page: pages, creating }) };
 
-  const number = (value: number) => formatNumber(value, { locale });
-  const rows =
-    batchesPage?.items.map((entry) => ({
-      id: entry.id,
-      subject: entry.subject,
-      note: entry.lastError ?? t.emailBatch,
-      status: entry.status,
-      recipients: t.deliverableRatio({ deliverable: number(entry.deliverableCount), total: number(entry.targetCount) }),
-      sent: number(entry.sentCount),
-      sentCount: entry.sentCount,
-      deliverableCount: entry.deliverableCount,
-      deliverable: number(entry.deliverableCount),
-      errors: number(entry.errorCount),
-      hasErrors: entry.errorCount > 0,
-      created: dates.formatDateTime(entry.createdAt, { locale, timeZone }),
-    })) ?? null;
+  const rows = batchesPage?.items.map((entry) => batchRow(entry, { locale, timeZone, t })) ?? null;
   const words = listMessages.resolve([locale]).t;
   const ignored =
     address.issues.length > 0
@@ -55,7 +39,7 @@ export const loadNotifications = async (
     props: {
       state: address.state,
       page: address.page,
-      pages,
+      timeZone,
       total: batchesPage?.total ?? 0,
       rows,
       creating,
