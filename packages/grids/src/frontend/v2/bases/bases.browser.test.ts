@@ -287,7 +287,7 @@ describe("Grids v2 › bases", () => {
     }
   }, 60_000);
 
-  for (const view of [phone, { width: 1024, height: 768, touch: false, name: "1024" }]) {
+  for (const view of [wide, phone, { width: 1024, height: 768, touch: false, name: "1024" }]) {
     test(`at ${view.name} a base with more than a screen scrolls to its last table and its last change`, async () => {
       const { context, tab, errors } = await openV2(view, `${HOME}?viele`);
       try {
@@ -295,7 +295,11 @@ describe("Grids v2 › bases", () => {
         // `scroll`, or the window); a box that cuts its overflow away (`hidden`, as a Canvas does) hides it for good,
         // although a script could still scroll it there
         const scrolls = (element: Element | null) => {
-          for (let box = element?.parentElement; box; box = box.parentElement) {
+          if (!element) return false;
+          // On wide screens the entire activity column may already fit alongside the scrolling table.
+          const rect = element.getBoundingClientRect();
+          if (element.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))) return true;
+          for (let box = element.parentElement; box; box = box.parentElement) {
             if (box === document.body || box === document.documentElement) return true;
             if (box.scrollHeight <= box.clientHeight + 1) continue;
             const overflow = getComputedStyle(box).overflowY;
@@ -311,9 +315,26 @@ describe("Grids v2 › bases", () => {
               () => false,
             ),
           );
-        expect(await reachable(tab.getByRole("table", { name: "Tabellen" }).getByRole("link", { name: "Tabelle 40", exact: true }))).toBe(
-          true,
-        );
+        const table = tab.getByRole("table", { name: "Tabellen" });
+        const links = table.locator("a.bh-open");
+        const first = table.getByRole("link", { name: "Tabelle 1", exact: true });
+        const last = table.getByRole("link", { name: "Tabelle 200", exact: true });
+        await first.waitFor();
+        expect(await links.count()).toBeLessThan(100);
+        expect(await table.getAttribute("aria-rowcount")).toBe("251");
+        await table.evaluate((element) => element.scrollIntoView({ block: "end" }));
+        await last.waitFor({ timeout: 5000 });
+        expect(await reachable(last)).toBe(true);
+        await last.scrollIntoViewIfNeeded();
+        await settled(tab);
+        await last.click({ trial: true });
+        expect(await last.getAttribute("href")).toBe(`${HOME}/tabelle_200`);
+        expect(await last.getAttribute("aria-description")).toBe("Gruppe 50");
+        expect(await links.count()).toBeLessThan(100);
+        expect(await table.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1);
+        await table.evaluate((element) => element.scrollIntoView({ block: "start" }));
+        await first.waitFor({ timeout: 5000 });
+        expect(await first.getAttribute("aria-description")).toBe("Gruppe 1");
         expect(await reachable(tab.locator(".bh-feed").getByRole("listitem").last())).toBe(true);
         expect(errors).toEqual([]);
       } finally {

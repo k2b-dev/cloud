@@ -22,7 +22,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (kind: "split" | "virtual", width: number, rail: number, run: (page: Page) => Promise<void>) => {
+const withPage = async (kind: "split" | "virtual" | "nested", width: number, rail: number, run: (page: Page) => Promise<void>) => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -121,5 +121,26 @@ test("1440 px stacked: a windowed main list fills the view, and the whole contex
     expect(end.cut).toBe(0);
     expect(end.lastInView).toBe(true);
     expect(end.text).toContain("Änderung 12");
+  });
+});
+
+test("a split after a summary follows the surrounding pane through the last virtual row", async () => {
+  await withPage("nested", 1920, 56, async (page) => {
+    const outer = page.locator('.k2-pane[aria-label="Übersicht"] > .k2-scroll');
+    const list = page.locator('.k2-pane[aria-label="Haupt"]');
+    const rows = list.locator(".k2-row");
+    await list.getByText("Beleg 1", { exact: true }).waitFor();
+    expect(await rows.count()).toBeLessThan(50);
+    await outer.evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
+    await settled(page);
+    expect(await rows.last().innerText()).toContain("Beleg 400");
+    expect(await rows.count()).toBeLessThan(50);
+    await outer.evaluate((node) => {
+      node.scrollTop = 0;
+    });
+    await settled(page);
+    expect(await rows.first().innerText()).toContain("Beleg 1");
   });
 });

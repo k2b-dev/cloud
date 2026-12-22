@@ -1,5 +1,5 @@
 import { dates } from "@k2b/stdlib";
-import { Avatar, Button, Canvas, Digest, Icon, Menu, type MenuEntry, Pane, type Person, useLocale } from "@k2b/ui/v2";
+import { Avatar, Button, Canvas, Digest, Icon, Menu, type MenuEntry, Pane, type Person, useLocale, VirtualTableBody } from "@k2b/ui/v2";
 import { createMemo, For, Show } from "solid-js";
 import { v2Paths } from "../paths";
 import { recordChangeTitle } from "../record-change-title";
@@ -74,6 +74,15 @@ export default function BaseHomePane(props: BaseHomePaneProps) {
       .flatMap((table) => (table.unfinalised ? [{ table, ...table.unfinalised }] : []))
       .sort((a, b) => a.since.localeCompare(b.since));
   const words = (table: Summary, records: number) => ({ records, table: table.label, noun: table.recordName ?? "" });
+
+  const lastChange = (by: Doer | null, at: string) => (by ? `${shortName(by)} · ${inLine(relative(at))}` : relative(at));
+  // One window across the whole base, including the group headings. A table belongs to at most one group.
+  const rows = createMemo(() =>
+    tableGroups(props.base, t().tables).flatMap((group) => [
+      { group, table: undefined },
+      ...group.tables.map((table) => ({ group, table })),
+    ]),
+  );
 
   /** A face, or the sign of a Code or machine account, before a name. */
   const Who = (person: { doer: Doer }) => (
@@ -170,7 +179,7 @@ export default function BaseHomePane(props: BaseHomePaneProps) {
                     </div>
                   }
                 >
-                  <table aria-label={t().tables}>
+                  <table role="table" aria-label={t().tables} aria-rowcount={rows().length + 1}>
                     <thead>
                       <tr>
                         <th scope="col">{t().place}</th>
@@ -183,54 +192,58 @@ export default function BaseHomePane(props: BaseHomePaneProps) {
                         <th scope="col">{t().lastChanged}</th>
                       </tr>
                     </thead>
-                    <For each={tableGroups(props.base, t().tables)}>
-                      {(group) => (
-                        <tbody>
-                          <tr class="g">
-                            <th scope="rowgroup" colSpan={4}>
-                              {group.label}
-                              <em>{number(group.tables.length)}</em>
-                            </th>
-                          </tr>
-                          <For each={group.tables}>
-                            {(table) => (
-                              <tr>
-                                <td class="bh-place">
-                                  <span class="bh-mark">
-                                    <Icon name={kindIcon[table.view ?? "table"]} />
+                    <VirtualTableBody
+                      items={rows()}
+                      columns={4}
+                      rowKey={({ group, table }) => (table ? table.name : `group:${group.tables[0]!.name}`)}
+                      estimate={({ table }) => (table ? 36 : 40)}
+                      row={(entry) => {
+                        if (!entry().table)
+                          return (
+                            <tr role="row" class="g">
+                              <th scope="row" colSpan={4}>
+                                {entry().group.label}
+                                <em>{number(entry().group.tables.length)}</em>
+                              </th>
+                            </tr>
+                          );
+                        const table = () => entry().table!;
+                        return (
+                          <tr role="row" class="bh-line">
+                            <td role="cell" class="bh-place">
+                              <span class="bh-mark">
+                                <Icon name={kindIcon[table().view ?? "table"]} />
+                              </span>
+                              <a class="bh-open" aria-description={entry().group.label} href={v2Paths.table(props.base.id, table().name)}>
+                                {table().label}
+                              </a>
+                            </td>
+                            <td role="cell" class="num bh-count">
+                              {number(table().records)}
+                            </td>
+                            <td role="cell" class="num" classList={{ muted: !table().createdSince }}>
+                              <Show when={table().createdSince !== undefined} fallback="–">
+                                <Show when={table().createdSince} fallback={number(0)}>
+                                  {(count) => <b>{number(count())}</b>}
+                                </Show>
+                              </Show>
+                            </td>
+                            {/* who changed it last, short: a face (or the sign of Code) and a time */}
+                            <td role="cell" class="bh-last">
+                              <Show when={table().changedAt}>
+                                {(at) => (
+                                  <span class="bh-who">
+                                    <Show when={table().changedBy}>{(doer) => <Who doer={doer()} />}</Show>
+                                    {/* "Jonas · vor 12 Min.": a person by the first name, an account by its name */}
+                                    <span>{lastChange(table().changedBy, at())}</span>
                                   </span>
-                                  <a class="bh-open" href={v2Paths.table(props.base.id, table.name)}>
-                                    {table.label}
-                                  </a>
-                                </td>
-                                <td class="num bh-count">{number(table.records)}</td>
-                                <td class="num" classList={{ muted: !table.createdSince }}>
-                                  <Show when={table.createdSince !== undefined} fallback="–">
-                                    <Show when={table.createdSince} fallback={number(0)}>
-                                      {(count) => <b>{number(count())}</b>}
-                                    </Show>
-                                  </Show>
-                                </td>
-                                {/* who changed it last, short: a face (or the sign of Code) and a time */}
-                                <td class="bh-last">
-                                  <Show when={table.changedAt}>
-                                    {(at) => (
-                                      <span class="bh-who">
-                                        <Show when={table.changedBy}>{(doer) => <Who doer={doer()} />}</Show>
-                                        {/* "Jonas · vor 12 Min.": a person by the first name, an account by its name */}
-                                        <span>
-                                          {table.changedBy ? `${shortName(table.changedBy)} · ${inLine(relative(at()))}` : relative(at())}
-                                        </span>
-                                      </span>
-                                    )}
-                                  </Show>
-                                </td>
-                              </tr>
-                            )}
-                          </For>
-                        </tbody>
-                      )}
-                    </For>
+                                )}
+                              </Show>
+                            </td>
+                          </tr>
+                        );
+                      }}
+                    />
                   </table>
                 </Show>
               </div>

@@ -1160,6 +1160,11 @@
 .k2-ui .k2-scroll[data-split-only] > .k2-split {
   flex: 1 1 0;
 }
+/* When a summary or other content shares the page with a split, its columns grow to their full height.
+   Only the outer pane scrolls. A virtual list inside either column must measure its window there too. */
+.k2-ui .k2-scroll:not([data-split-only]) > .k2-split > .k2-pane:not([data-phone="sheet"]) > .k2-scroll {
+  overflow: visible;
+}
 /* A split that wraps where it lacks the room (a main column with its context column, `Pane side`; columns inside a
    column): the reach of a grip (its `::after`) stays inside its line, so the split, which then scrolls in one piece,
    never grows by it and ends at its content. */

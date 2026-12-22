@@ -177,8 +177,19 @@
 /* ── the tables beside the last changes ── */
 .bh-list table {
   width: 100%;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 13px;
+}
+/* Stable column widths while the visible rows change. The place takes the rest. */
+.bh-list thead th:nth-child(2) {
+  width: 14%;
+}
+.bh-list thead th:nth-child(3) {
+  width: max(18%, 110px);
+}
+.bh-list thead th:last-child {
+  width: 34%;
 }
 .bh-list thead th {
   position: sticky;
@@ -200,13 +211,13 @@
 .bh-list :is(th, td):last-child {
   padding-right: 24px;
 }
-.bh-list td {
+.bh-list .bh-line td {
   height: 36px;
   padding: 0 10px;
   border-bottom: 1px solid var(--k2-line-subtle);
   white-space: nowrap;
 }
-.bh-list tbody:last-child tr:last-child td {
+.bh-list .bh-line:last-child td {
   border-bottom: 0;
 }
 .bh-list tr.g th {
@@ -244,8 +255,6 @@
 /* the place takes the room the figures leave and cuts its words with "…"; its name opens it from the whole row */
 .bh-place {
   position: relative;
-  width: 100%;
-  max-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -263,7 +272,7 @@
   position: absolute;
   inset: 0;
 }
-.bh-list tbody tr:not(.g):hover td {
+.bh-list tbody tr.bh-line:hover td {
   background: var(--k2-n50);
 }
 .bh-home .bh-open:focus-visible {
@@ -278,9 +287,16 @@
 }
 .bh-who {
   display: inline-flex;
+  max-width: 100%;
   align-items: center;
   gap: 7px;
   color: var(--k2-text-2);
+}
+
+.bh-who > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Grids · Zuletzt geändert. Digest supplies the inset for the events. */
@@ -378,10 +394,10 @@
     border-bottom: 0;
     border-top: 1px solid var(--k2-line-subtle);
   }
-  .bh-list tbody:first-of-type tr.g th {
+  .bh-list tr.g:first-child th {
     border-top: 0;
   }
-  .bh-list tbody tr:not(.g) {
+  .bh-list tbody tr.bh-line {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "place count" "last count";
@@ -392,7 +408,7 @@
     padding: 9px 16px 9px 60px;
     border-top: 1px solid var(--k2-line-subtle);
   }
-  .bh-list td {
+  .bh-list .bh-line td {
     display: block;
     height: auto;
     padding: 0;

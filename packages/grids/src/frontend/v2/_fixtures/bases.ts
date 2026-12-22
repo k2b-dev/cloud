@@ -105,18 +105,21 @@ export const EMPTY_BASE: BaseView = {
 };
 
 /**
- * A base with more than a screen holds: forty tables in no group, and its last changes with long titles, so its home
+ * A base with more than a screen holds: two hundred tables in fifty groups, and its last changes with long titles, so its home
  * must scroll to its last table and its last change at every width.
  */
 export const crowded = (base: BaseView): BaseView => ({
   ...base,
-  tables: Array.from({ length: 40 }, (_, i) => ({
+  tables: Array.from({ length: 200 }, (_, i) => ({
     ...base.tables[i % base.tables.length]!,
     name: `tabelle_${i + 1}`,
     label: `Tabelle ${i + 1}`,
     unfinalised: undefined,
   })),
-  groups: [],
+  groups: Array.from({ length: 50 }, (_, i) => ({
+    name: `Gruppe ${i + 1}`,
+    tables: Array.from({ length: 4 }, (_, j) => `tabelle_${i * 4 + j + 1}`),
+  })),
   activity: base.activity.map((change) => ({
     ...change,
     title: `${change.title ?? "Eintrag"}, ${"mit einem Titel, der über mehrere Zeilen läuft, ".repeat(3)}Ende`,
