@@ -219,7 +219,7 @@ beforeAll(async () => {
       const ssr = render(props);
       // The Contacts app opts into page swaps. Mirror Layout's navigation shell so links see its transition policy.
       return new Response(
-        `<!doctype html><html lang="de" class="${url.searchParams.get("theme") ?? "light"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui"><script id="cloud-shell-data" type="application/json">{"profile":{"name":"Test"},"apps":[],"searchLinks":{},"legalLinks":[],"theme":"light"}</script><div id="root" class="k2-ui" data-nav-shell="contacts" data-nav-transition="none" data-nav-scope="/app/contacts" style="position:fixed;inset:0;display:flex">${ssr.html}</div><script type="application/json" id="fixture">${JSON.stringify(props).replaceAll("<", "\\u003c")}</script><script type="module" src="/entry.js"></script></body></html>`,
+        `<!doctype html><html lang="de" class="${url.searchParams.get("theme") ?? "light"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head><body class="k2b-ui"><script id="cloud-shell-data" type="application/json">{"profile":{"name":"Test"},"apps":[],"searchLinks":{},"legalLinks":[],"theme":"light"}</script><div data-nav-shell="contacts" data-nav-transition="none" data-nav-scope="/app/contacts"><div id="root" class="k2-ui" data-nav-root style="position:fixed;inset:0;display:flex">${ssr.html}</div></div><script type="application/json" id="fixture">${JSON.stringify(props).replaceAll("<", "\\u003c")}</script><script type="module" src="/entry.js"></script></body></html>`,
         { headers: { "content-type": "text/html" } },
       );
     },
@@ -235,7 +235,7 @@ const open = async (width: number, theme = "light") => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
   page.setDefaultTimeout(5000);
   const errors = pageErrors(page);
-  await page.goto(`${server.url.origin}/app/contacts?contact=Cont01&contactBook=Book01&theme=${theme}`);
+  await page.goto(`${server.url.origin}/app/contacts?contact=Cont01&contactBook=Book01${theme === "light" ? "" : `&theme=${theme}`}`);
   await settled(page);
   expect(errors).toEqual([]);
   expect(await page.locator("#root").getAttribute("data-mounted")).toBe("true");
@@ -817,11 +817,14 @@ test("a late contact response cannot replace a newer selection, a failed request
     expect(await page.getByText(malin.memo!).count()).toBe(0);
     expect(await page.locator("html").getAttribute("data-nav-pending")).toBe("");
     expect(await context(page)).toEqual(initial);
+    const length = await page.evaluate(() => history.length);
     await select("Malin Adler");
     release();
     await page.locator('a[href^="mailto:"]').waitFor();
     expect(await page.locator("html").getAttribute("data-nav-pending")).toBeNull();
     expect(await context(page)).toEqual(initial);
+    // Returning to the shown contact ends the request; the address never changed, so no entry is added.
+    expect(await page.evaluate(() => history.length)).toBe(length);
     await select("Jonas Bach");
     const retry = page.getByRole("button", { name: /Erneut/ }).first();
     await retry.waitFor();
@@ -1098,6 +1101,86 @@ test("filters and a company draft stay in the directory and cancel restores the 
     await page.close();
   }
 }, 30000);
+
+test("an open editor answers links, Back and Forward with its notice and keeps the entries around it", async () => {
+  const { page, errors } = await open(1440);
+  try {
+    const documents: string[] = [];
+    page.on("request", (request) => {
+      if (request.isNavigationRequest()) documents.push(request.url());
+    });
+    await page.locator('[data-k2-part="RecordHead"]').getByRole("button", { name: "Bearbeiten", exact: true }).click();
+    const first = page.locator('input[name="firstName"]');
+    await first.waitFor();
+    const editing = page.url();
+    const later = "/app/contacts?contact=Cont02&contactBook=Book01";
+    const length = await page.evaluate((later) => {
+      history.pushState({ later: true }, "", later);
+      history.back();
+      return history.length;
+    }, later);
+    await page.waitForURL(editing);
+    await first.fill("Ungespeichert");
+    // Each refusal replaces the notice before it.
+    const notice = page.locator(".k2-toast-text:not([data-seen])", { hasText: "Änderungen erst speichern oder abbrechen." });
+    const kept = async () => {
+      await notice.waitFor();
+      await notice.evaluate((element) => element.setAttribute("data-seen", ""));
+      await page.waitForURL(editing);
+      expect(await page.evaluate(() => history.length)).toBe(length);
+      expect(await first.inputValue()).toBe("Ungespeichert");
+    };
+    await page.evaluate(() => history.back());
+    await kept();
+    await page.evaluate(() => history.forward());
+    await kept();
+    await page.evaluate(() => {
+      const link = document.createElement("a");
+      link.href = "/app/contacts/elsewhere";
+      document.getElementById("root")!.append(link);
+      link.click();
+      link.remove();
+    });
+    await kept();
+    expect(documents).toEqual([]);
+    await page.getByRole("button", { name: "Abbrechen", exact: true }).last().click();
+    await page.locator('a[href^="mailto:"]').waitFor();
+    await page.evaluate(() => history.forward());
+    await page.waitForURL(new URL(later, editing).href);
+    await page.locator('[data-k2-part="RecordHead"]').filter({ hasText: "Jonas Bach" }).waitFor();
+    expect(await page.evaluate(() => history.length)).toBe(length);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("sorting and filtering replace the entry of the list, a selection adds one", async () => {
+  const { page, errors } = await open(1440);
+  try {
+    const first = page.url();
+    await page
+      .getByRole("link", { name: /Favoriten/ })
+      .first()
+      .click();
+    await page.waitForURL(/favorites=true/);
+    const length = await page.evaluate(() => history.length);
+    await page.getByRole("button", { name: "Filter", exact: true }).click();
+    // The menu stays open for the next choice.
+    await page.getByRole("menuitemcheckbox", { name: "Erstellt" }).click();
+    await page.waitForURL(/sort=created/);
+    await page.getByRole("menuitemcheckbox", { name: "Mit" }).first().click();
+    await page.waitForURL(/email=yes/);
+    await page.keyboard.press("Escape");
+    expect(await page.evaluate(() => history.length)).toBe(length);
+    await page.evaluate(() => history.back());
+    await page.waitForURL(first);
+    await page.locator('a[href^="mailto:"]').waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
 
 test("bulk tag retry keeps the original selection and locks actions until the list is current", async () => {
   const { page, errors } = await open(1440);

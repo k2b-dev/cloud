@@ -4,7 +4,7 @@ import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { registerSearchNavigation } from "@k2b/cloud/browser/search";
 import type { GeoAvailabilityData } from "@k2b/cloud/contracts/geo";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
-import { createNavigation, navigate } from "@k2b/ssr/nav";
+import { createNavigation, protectUnsavedInput } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import { createDelayedLoading } from "@k2b/ui";
 import {
@@ -222,14 +222,15 @@ export default function Directory(props: Props) {
       (editing() && (route().create || !!contact())) ||
       !!(route().address && canWrite(route().selected?.bookId) && contact()?.addresses.some((a) => a.id === route().address)),
   );
-  visits.follow((url, state) => {
-    const href = url.pathname + url.search;
-    if (locked() && href !== visit().href) {
-      navigate(visit().href, { scroll: "manual", viewTransition: false, state: visit().fromSearch ? { contactsSearch: true } : null });
+  visits.follow((url, state) => ({ href: url.pathname + url.search, fromSearch: isSearchEntry(state) }));
+  // An open editor ends with Save or Cancel, never with a link, Back or Forward.
+  protectUnsavedInput({
+    dirty: locked,
+    leaves: (url) => url.pathname + url.search !== visit().href,
+    confirm: () => {
       toast(t().editing);
-      return;
-    }
-    return { href, fromSearch: isSearchEntry(state) };
+      return false;
+    },
   });
   const refresh = async () => {
     await Promise.all([pages.refresh(), stats.refresh(), ...(selection() && !locked() ? [detail.refresh()] : [])]);
@@ -285,14 +286,6 @@ export default function Directory(props: Props) {
     setSelected([]);
   });
   onMount(() => {
-    const block = (e: BeforeUnloadEvent) => {
-      if (locked()) {
-        e.preventDefault();
-        e.returnValue = true;
-      }
-    };
-    window.addEventListener("beforeunload", block);
-    onCleanup(() => window.removeEventListener("beforeunload", block));
     onCleanup(
       registerSearchNavigation(({ href }) => {
         const url = new URL(href, location.origin);
@@ -475,7 +468,7 @@ export default function Directory(props: Props) {
       items: (["name", "company", "updated", "created"] as const).map((sort) => ({
         label: t()[sort],
         checked: filters().sort === sort,
-        onClick: () => change(buildContactsQueryHref(list(), { sort })),
+        onClick: () => change(buildContactsQueryHref(list(), { sort }), { replace: true }),
       })),
     },
     ...(["email", "phone"] as const).map((field) => ({
@@ -483,7 +476,7 @@ export default function Directory(props: Props) {
       items: (["all", "yes", "no"] as const).map((value) => ({
         label: value === "all" ? t().any : t()[value],
         checked: filters()[field] === value,
-        onClick: () => change(buildContactsQueryHref(list(), { [field]: value })),
+        onClick: () => change(buildContactsQueryHref(list(), { [field]: value }), { replace: true }),
       })),
     })),
   ];
