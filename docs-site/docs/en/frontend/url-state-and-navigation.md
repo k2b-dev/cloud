@@ -259,7 +259,10 @@ failure or cancels an outstanding request. If Back or Forward already moved
 the address, a failure or
 cancellation restores the visible result's address too. This holds even
 when another control interrupts the read. A second Back or Forward always
-keeps its own entry. A selection that Back should undo uses `navigate(next)`.
+keeps its own entry. A selection that Back should undo uses `navigate(next)`;
+choosing the address that is already shown adds no entry. When you handle a
+failed Back or Forward yourself, a retry replaces the arriving entry too: a
+push would cut off Forward.
 Search and filters replace the current entry. With `history="manual"` the
 island alone handles history and traversal. By default the controls replace
 the address immediately for local state. Use `history="push"` to keep distinct
