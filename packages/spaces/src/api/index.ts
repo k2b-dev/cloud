@@ -94,6 +94,7 @@ import {
   WormholeTransferResultSchema,
 } from "@/contracts";
 import { SpaceApiKeySchema, SpaceSettingsContextSchema } from "@/settings-context";
+import { readAdminActivity } from "../admin-activity";
 import {
   CalendarEventsResponseSchema,
   CalendarRangeSchema,
@@ -3434,6 +3435,60 @@ const adminApp = new Hono<AuthContext>()
           summary: { total: summary.total, orphaned: summary.orphaned, totalPermissions: summary.totalPermissions },
         }),
       );
+    },
+  )
+  .get(
+    "/activity",
+    auth.requireOAuthScope("read", "admin"),
+    describeRoute({
+      tags: ["Spaces Admin"],
+      summary: "Read spaces administration activity",
+      description: "Returns up to 100 space records with access previews and activity counts, without content. Requires Cloud admin.",
+      ...requiresAuth,
+      responses: {
+        200: jsonResponse(
+          z.object({
+            page: z.number(),
+            total: z.number(),
+            hasMore: z.boolean(),
+            items: z.array(
+              z.object({
+                id: z.string(),
+                name: z.string(),
+                description: z.string().nullable(),
+                color: z.string().optional(),
+                openItems: z.number(),
+                lastChangeAt: z.string().nullable(),
+                permissionCount: z.number(),
+                changes: z.number(),
+                access: z.array(
+                  z.object({
+                    kind: z.enum(["user", "group", "service_account", "authenticated"]),
+                    id: z.string().nullable(),
+                    name: z.string(),
+                    avatarHash: z.string().nullable(),
+                  }),
+                ),
+              }),
+            ),
+          }),
+          "Administration rows",
+        ),
+        400: jsonResponse(ErrorResponseSchema, "Invalid query"),
+        403: jsonResponse(ErrorResponseSchema, "Cloud admin required"),
+      },
+    }),
+    v(
+      "query",
+      z.object({
+        page: PaginationQuerySchema.shape.page,
+        search: z.string().trim().optional(),
+        view: z.enum(["noaccess", "quiet"]).optional(),
+      }),
+    ),
+    async (c) => {
+      c.header("Cache-Control", "private, no-store");
+      return respond(c, ok(await readAdminActivity({ ...c.req.valid("query"), now: new Date() })));
     },
   )
   .get(

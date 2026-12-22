@@ -1,9 +1,27 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
-import { swapPage } from "@k2b/ssr/nav";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
+import { query } from "@k2b/stdlib/solid";
 import type { NavProps, Person } from "@k2b/ui/v2";
-import { Avatar, Bar, Button, Canvas, HeadSearch, Icon, Mark, Menu, Pane, Tabs, Text, useLocale, useToast } from "@k2b/ui/v2";
-import { For, onCleanup, Show } from "solid-js";
+import {
+  Avatar,
+  Bar,
+  Button,
+  Canvas,
+  Failed,
+  HeadSearch,
+  Icon,
+  Mark,
+  Menu,
+  Pane,
+  Tabs,
+  Text,
+  useLocale,
+  useToast,
+  VirtualTableBody,
+} from "@k2b/ui/v2";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { apiClient } from "../../api/client";
 import { spacesAdminMessages } from "../admin-messages";
 import { deleteSpace, openSpaceAccess } from "./admin-space-actions";
 
@@ -54,9 +72,7 @@ export type AdminSpacesView = "noaccess" | "quiet";
 
 export type AdminSpacesScreenProps = {
   nav: NavProps;
-  rows: AdminSpaceRow[];
-  page: number;
-  pages: number;
+  initial: { page: number; total: number; items: AdminSpaceRow[]; hasMore: boolean };
   search: string;
   view?: AdminSpacesView;
   /** The figures over every Space the search matches, not only the page: the counts of the views. */
@@ -127,10 +143,53 @@ export default function AdminSpacesScreen(props: AdminSpacesScreenProps) {
     ({ user: t().kindUser, group: t().kindGroup, service_account: t().kindAccount, authenticated: t().kindGroup })[kind];
   const permissionWord = (permission: string) =>
     permission === "admin" ? t().permissionAdmin : permission === "write" ? t().permissionWrite : t().permissionRead;
-  const listHref = () => pageHref(props.view, props.search, props.page);
+  const listHref = () => pageHref(props.view, props.search, props.initial.page);
   // an access list still loading when the page goes opens no dialog over another page
   const leaving = new AbortController();
   onCleanup(() => leaving.abort());
+  // Detail URLs start on their own page. While this island lives, its filters stay fixed.
+  const [denied, setDenied] = createSignal(false);
+  const read = async (page: number, signal: AbortSignal) => {
+    const response = await apiClient.admin.activity.$get(
+      {
+        query: { page: String(page), search: props.search || undefined, view: props.view },
+      },
+      { init: { signal } },
+    );
+    if (!signal.aborted && [401, 403].includes(response.status)) setDenied(true);
+    if (!response.ok) throw new Error(t().moreFailed);
+    const result = await response.json();
+    if (result.page !== page) throw new Error(t().moreFailed);
+    return result;
+  };
+  const pages = query.createInfinite<string, typeof props.initial, number>({
+    source: listHref,
+    initial: { source: listHref(), pages: [props.initial] },
+    getNextCursor: (last) => (last.hasMore ? last.page + 1 : null),
+    loadPage: (_, { cursor, abortSignal }) => read(cursor ?? props.initial.page, abortSignal),
+  });
+  const [before, setBefore] = createSignal<(typeof props.initial)[]>([]);
+  const start = () => before()[0]?.page ?? props.initial.page;
+  const paging = {
+    ...pages,
+    hasPrevious: () => start() > 1,
+    loadPrevious: async () => {
+      const earlier = await read(start() - 1, leaving.signal);
+      setBefore((current) => [earlier, ...current]);
+    },
+  };
+  const rows = createMemo(() => {
+    const seen = new Set<string>();
+    const rows = [];
+    for (const page of [...before(), ...pages.pages()]) {
+      for (const row of page.items) {
+        if (seen.has(row.id)) continue;
+        seen.add(row.id);
+        rows.push({ ...row, page: page.page });
+      }
+    }
+    return rows;
+  });
   const editAccess = (space: { id: string; name: string }) =>
     openSpaceAccess({ spaceId: space.id, spaceName: space.name }, locale(), leaving.signal).catch(() => {
       if (leaving.signal.aborted) return;
@@ -145,7 +204,7 @@ export default function AdminSpacesScreen(props: AdminSpacesScreenProps) {
       onClick: () => void deleteSpace({ spaceId: space.id, spaceName: space.name }, locale(), toast),
     },
   ];
-  return (
+  const content = () => (
     <AdminWorkspace
       nav={props.nav}
       head={
@@ -192,7 +251,7 @@ export default function AdminSpacesScreen(props: AdminSpacesScreenProps) {
           <Canvas label={t().spaceRecords} height="fill">
             <div class="sp-admin">
               <Show
-                when={props.rows.length > 0}
+                when={rows().length > 0}
                 fallback={
                   <div class="sp-ad-empty">
                     <Mark
@@ -223,89 +282,86 @@ export default function AdminSpacesScreen(props: AdminSpacesScreenProps) {
                   </div>
                 }
               >
-                <div class="sp-ad-tbl" role="table" aria-label={t().spaceRecords}>
-                  <div class="sp-ad-th" role="row">
-                    <span role="columnheader">{t().space}</span>
-                    <span role="columnheader">{t().access}</span>
-                    <span role="columnheader" class="sp-ad-num">
-                      {t().openItems}
-                    </span>
-                    <span role="columnheader" class="sp-ad-num">
-                      {t().changes30}
-                    </span>
-                    <span role="columnheader">{t().lastChange}</span>
-                  </div>
-                  <For each={props.rows}>
-                    {(row) => (
-                      <div class="sp-ad-row" role="row" classList={{ "sp-ad-sel": row.id === props.detail?.id }}>
-                        <span role="cell" class="sp-ad-name">
-                          <Mark icon="layout-kanban" color={row.color} />
+                <table class="sp-ad-tbl" aria-rowcount={props.initial.total + 1} aria-label={t().spaceRecords}>
+                  <thead>
+                    <tr class="sp-ad-th">
+                      <th scope="col">{t().space}</th>
+                      <th scope="col">{t().access}</th>
+                      <th scope="col" class="sp-ad-num">
+                        {t().openItems}
+                      </th>
+                      <th scope="col" class="sp-ad-num">
+                        {t().changes30}
+                      </th>
+                      <th scope="col">{t().lastChange}</th>
+                    </tr>
+                  </thead>
+                  <VirtualTableBody
+                    items={rows()}
+                    columns={5}
+                    estimate={() => 44}
+                    rowKey={(row) => row.id}
+                    paging={paging}
+                    restoreKey={listHref()}
+                    initialKey={props.detail?.id}
+                    row={(row) => (
+                      <tr class="sp-ad-row" classList={{ "sp-ad-sel": row().id === props.detail?.id }}>
+                        <td class="sp-ad-name">
+                          <Mark icon="layout-kanban" color={row().color} />
                           <span class="sp-ad-title">
                             {/* the name opens the Space beside the list; its press area is the whole row */}
                             <a
                               class="sp-ad-open"
-                              href={pageHref(props.view, props.search, props.page, row.id)}
-                              aria-current={row.id === props.detail?.id ? "true" : undefined}
+                              href={pageHref(props.view, props.search, row().page, row().id)}
+                              aria-current={row().id === props.detail?.id ? "true" : undefined}
                             >
-                              {row.name}
+                              {row().name}
                             </a>
-                            <Show when={row.description}>{(description) => <span class="sp-ad-desc">{description()}</span>}</Show>
+                            <Show when={row().description}>{(description) => <span class="sp-ad-desc">{description()}</span>}</Show>
                           </span>
                           {/* the phone's second line: who has access, the open items, the last change */}
                           <span class="sp-ad-pmeta">
-                            {row.permissionCount === 0 ? (
+                            {row().permissionCount === 0 ? (
                               <span class="sp-ad-bad">{t().nobody}</span>
                             ) : (
-                              t().withAccess({ count: count(row.permissionCount) })
+                              t().withAccess({ count: count(row().permissionCount) })
                             )}
-                            {` · ${t().openCount({ count: count(row.openItems) })} · `}
-                            {lastChange(row.lastChangeAt)}
+                            {` · ${t().openCount({ count: count(row().openItems) })} · `}
+                            {lastChange(row().lastChangeAt)}
                           </span>
-                        </span>
-                        <span role="cell" class="sp-ad-access">
-                          {row.permissionCount === 0 ? (
+                        </td>
+                        <td class="sp-ad-access">
+                          {row().permissionCount === 0 ? (
                             <span class="sp-ad-nobody">
                               <span class="sp-ad-dot" aria-hidden="true" />
                               {t().nobody}
                             </span>
                           ) : (
                             <>
-                              <span class="sp-ad-stack" role="img" aria-label={t().withAccess({ count: count(row.permissionCount) })}>
-                                <For each={row.access}>{(principal) => <Avatar {...face(principal)} decorative />}</For>
+                              <span class="sp-ad-stack" role="img" aria-label={t().withAccess({ count: count(row().permissionCount) })}>
+                                <For each={row().access}>{(principal) => <Avatar {...face(principal)} decorative />}</For>
                               </span>
-                              <Show when={row.permissionCount > row.access.length}>
-                                <span class="sp-ad-more">{`+${count(row.permissionCount - row.access.length)}`}</span>
+                              <Show when={row().permissionCount > row().access.length}>
+                                <span class="sp-ad-more">{`+${count(row().permissionCount - row().access.length)}`}</span>
                               </Show>
                             </>
                           )}
-                        </span>
-                        <span role="cell" class="sp-ad-num">
-                          {count(row.openItems)}
-                        </span>
-                        <span role="cell" class="sp-ad-num">
-                          {count(row.changes)}
-                        </span>
-                        <span role="cell" class="sp-ad-when">
-                          {lastChange(row.lastChangeAt)}
+                        </td>
+                        <td class="sp-ad-num">{count(row().openItems)}</td>
+                        <td class="sp-ad-num">{count(row().changes)}</td>
+                        <td class="sp-ad-when">
+                          {lastChange(row().lastChangeAt)}
                           {/* the row's deeds show on hover and focus only, above the row's press area */}
                           <span class="sp-ad-act">
-                            <Menu label={t().actionsFor({ name: row.name })} items={deeds(row)} />
+                            <Menu label={t().actionsFor({ name: row().name })} items={deeds(row())} />
                           </span>
-                        </span>
-                      </div>
+                        </td>
+                      </tr>
                     )}
-                  </For>
-                </div>
-                <Show when={props.pages > 1}>
-                  <div class="sp-ad-pager">
-                    <span>{t().pageOf({ page: props.page, pages: props.pages })}</span>
-                    <Button icon="chevron-left" href={pageHref(props.view, props.search, props.page - 1)} disabled={props.page <= 1}>
-                      {t().previous}
-                    </Button>
-                    <Button href={pageHref(props.view, props.search, props.page + 1)} disabled={props.page >= props.pages} forward>
-                      {t().next}
-                    </Button>
-                  </div>
+                  />
+                </table>
+                <Show when={pages.error()}>
+                  <Failed text={t().moreFailed} onRetry={() => void pages.loadMore()} />
                 </Show>
               </Show>
             </div>
@@ -411,5 +467,19 @@ export default function AdminSpacesScreen(props: AdminSpacesScreenProps) {
         </Show>
       </Pane.Split>
     </AdminWorkspace>
+  );
+  return (
+    <Show
+      when={!denied()}
+      fallback={
+        <AdminWorkspace nav={props.nav}>
+          <Pane label={t().spaces}>
+            <Failed text={t().accessLost} onRetry={refreshCurrentPath} />
+          </Pane>
+        </AdminWorkspace>
+      }
+    >
+      {content()}
+    </Show>
   );
 }

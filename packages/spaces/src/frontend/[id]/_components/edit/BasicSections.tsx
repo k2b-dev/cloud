@@ -298,7 +298,7 @@ export function DangerSection(props: { spaceId: string; spaceName: string; delet
     },
     onSuccess: () => {
       toast(m.spaceDeleted, { status: "ok" });
-      void swapPage("/app/spaces");
+      void swapPage("/app/spaces", { replace: true });
     },
     onError: (error) => toast(error.message, { status: "bad" }),
   });

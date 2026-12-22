@@ -393,23 +393,21 @@ export default function SpaceScreen(props: SpaceScreenProps) {
           snapshotDay={state.snapshotDay}
           dateConfig={props.dateConfig}
         />
-        <Pane.Split>
-          <Show keyed when={view() === "list" || view() === "table" ? view() : undefined}>
-            {(id) => (
-              <ItemsPane
-                registerRows={registerRows}
-                head={head}
-                space={state.space}
-                currentView={id === "table" ? "table" : "list"}
-                filter={route().filter}
-                initialItemsResult={shown().itemsResult}
-                itemLinkBaseUrl={route().itemLinkBaseUrl}
-                selectedItemId={shown().selectedItemDetail?.item.id ?? ""}
-                dateConfig={props.dateConfig}
-                canWrite={state.canWrite}
-                currentUserId={state.currentUserId}
-              />
-            )}
+        <Pane.Split scrollKey={`spaces-stack-${view()}-${state.space.id}`}>
+          <Show when={view() === "list" || view() === "table"}>
+            <ItemsPane
+              registerRows={registerRows}
+              head={head}
+              space={state.space}
+              currentView={view() === "table" ? "table" : "list"}
+              filter={route().filter}
+              initialItemsResult={shown().itemsResult}
+              itemLinkBaseUrl={route().itemLinkBaseUrl}
+              selectedItemId={shown().selectedItemDetail?.item.id ?? ""}
+              dateConfig={props.dateConfig}
+              canWrite={state.canWrite}
+              currentUserId={state.currentUserId}
+            />
           </Show>
           <Show when={view() === "kanban"}>
             <BoardPane

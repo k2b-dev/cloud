@@ -1,19 +1,24 @@
 import { type DateContext, dates } from "@k2b/stdlib";
-import { Avatar, Chip, type Column, Table } from "@k2b/ui/v2";
+import { Avatar, Chip, type Column, type RowsHandle, Table, type VirtualPaging } from "@k2b/ui/v2";
+import { createMemo } from "solid-js";
 import type { SpaceColumn, SpaceItem } from "@/contracts";
 import { deadlineDayKey, formatDeadline } from "@/presentation/deadline";
 import { useSpaceMessages } from "../../messages";
 import type { ListSort } from "../filter/types";
 import { itemPeople } from "../list/ItemRow";
 import { isInactiveTask, itemLastActivityAt } from "../shared/item-activity";
-import { requestSpacesRouteNavigation } from "../workspace/workspace-events";
+import { requestSpacesDetailNavigation } from "../workspace/workspace-events";
 
 type Props = {
+  spaceId: string;
   items: SpaceItem[];
   columns: SpaceColumn[];
   selectedItemId?: string;
   baseUrl: string;
   sortBy: (field: ListSort) => Column<SpaceItem>["sort"];
+  pageOf?: (id: string) => number | undefined;
+  paging?: VirtualPaging;
+  rowsHandle?: (handle: RowsHandle) => void;
   dateConfig?: DateContext;
   /** The Space's colour: each row's sign belongs to the Space (identity B, rule 6). */
   color?: string | null;
@@ -24,8 +29,15 @@ const priorityStatus = { urgent: "bad", high: "warn" } as const;
 /** The items of a Space as a table: one row per item that opens it beside the table, two lines per row on the phone. */
 export default function ItemsTable(props: Props) {
   const t = useSpaceMessages();
-  const columnsById = () => new Map(props.columns.map((column) => [column.id, column]));
-  const href = (item: SpaceItem) => `${props.baseUrl}${props.baseUrl.includes("?") ? "&" : "?"}item=${item.id}`;
+  const columnsById = createMemo(() => new Map(props.columns.map((column) => [column.id, column])));
+  const href = (item: SpaceItem) => {
+    const url = new URL(props.baseUrl, "http://spaces.local");
+    const page = props.pageOf?.(item.id);
+    // A link opened in another tab needs its own page. Here the pane keeps its already loaded rows.
+    if (page !== undefined && page > 1) url.searchParams.set("page", String(page));
+    url.searchParams.set("item", item.id);
+    return url.pathname + url.search;
+  };
   const isEvent = (item: SpaceItem) => Boolean(item.startsAt && item.endsAt);
   // An event names its day once, as a deadline does ("Thu, Oct 15", the year only when it is not this one): one day
   // with its times as a range, several days with both ends. An all-day event ends at midnight, exclusive.
@@ -65,11 +77,15 @@ export default function ItemsTable(props: Props) {
   return (
     <Table
       label={t.table}
+      ref={props.rowsHandle}
+      virtual={{ restoreKey: props.baseUrl, initialKey: props.selectedItemId || undefined }}
+      paging={props.paging}
+      scrollKey={`spaces-table-rows-${props.spaceId}`}
       rows={props.items}
       rowKey={(item) => item.id}
       current={props.selectedItemId || undefined}
       sticky
-      open={(item) => ({ href: href(item), onNavigate: () => requestSpacesRouteNavigation(href(item), { scroll: "preserve" }) })}
+      open={(item) => ({ href: href(item), onNavigate: () => requestSpacesDetailNavigation(href(item), { scroll: "preserve" }) })}
       phone={(item) => ({
         mark: sign(item),
         lines: [item.title, [columnsById().get(item.columnId)?.name, schedule(item)].filter(Boolean).join(" · ")],

@@ -4,7 +4,7 @@ import { query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import { batch, createEffect, createSignal, onCleanup, onMount, useContext } from "solid-js";
 import { useSpaceMessages } from "../../messages";
-import { parseFilterFromUrl } from "../filter/types";
+import { parseFilterFromUrl, QueryParams } from "../filter/types";
 import { ActiveView } from "./view-navigation";
 import { loadSpacesViewSnapshot, SpacesViewUnavailableError } from "./view-query";
 import {
@@ -41,6 +41,8 @@ export const routeViewSource = (href: string) => {
 export const useSpacesRouteQuery = <T extends object>(props: {
   initialSource: string;
   initialData: T;
+  /** A continuation never changes the address of the first batch. */
+  nextPage?: (page: T) => number | null;
   currentView: "list" | "table" | "kanban";
   /** Picks this view's data from a snapshot, or null when the URL now selects another view. */
   read: (snapshot: SpacesViewSnapshot) => T | null;
@@ -59,14 +61,24 @@ export const useSpacesRouteQuery = <T extends object>(props: {
   onCleanup(() => {
     disposed = true;
   });
-  const view = query.create({
+  let continuationFailure: unknown;
+  const view = query.createInfinite<string, T & { source: string }, number>({
     source,
     enabled: active.enabled,
-    initial: { source: initialSource, data: { ...props.initialData, source: initialSource } },
-    load: async (href, { abortSignal }) => {
-      const data = props.read(await loadSpacesViewSnapshot(href, abortSignal, locale()));
-      if (!data) throw new SpacesViewUnavailableError(t.workspaceViewChanged);
-      return { ...data, source: href };
+    initial: { source: initialSource, pages: [{ ...props.initialData, source: initialSource }] },
+    getNextCursor: (page) => props.nextPage?.(page) ?? null,
+    loadPage: async (href, { abortSignal, cursor, cause }) => {
+      const url = new URL(href, "http://spaces.local");
+      if (cursor !== undefined) url.searchParams.set(QueryParams.PAGE, String(cursor));
+      try {
+        const data = props.read(await loadSpacesViewSnapshot(url.pathname + url.search, abortSignal, locale()));
+        if (!data) throw new SpacesViewUnavailableError(t.workspaceViewChanged);
+        return { ...data, source: href };
+      } catch (error) {
+        if (cause.type === "load-more" && !abortSignal.aborted && !(error instanceof SpacesViewUnavailableError))
+          continuationFailure = error;
+        throw error;
+      }
     },
     subscribe: ({ invalidate }) =>
       subscribeToSpacesDataInvalidation(props.domains, async () => {
@@ -84,7 +96,15 @@ export const useSpacesRouteQuery = <T extends object>(props: {
       }),
   });
   trackNavigation(() => pending() !== null && !view.error());
-  const current = () => view.data()!;
+  const current = () => view.pages()[0]!;
+  // Only the table's tail retries a continuation. A filter or live refresh still owns the error at the top.
+  const error = () => (view.error() === continuationFailure ? null : view.error());
+  const paging = {
+    hasMore: () => current().source === source() && !error() && view.hasMore(),
+    error: () => (view.error() === continuationFailure ? view.error() : null),
+    loadMore: view.loadMore,
+    loadingMore: view.loadingMore,
+  };
 
   createEffect(() => {
     const request = pending();
@@ -162,9 +182,11 @@ export const useSpacesRouteQuery = <T extends object>(props: {
     requestedFilter: () => parseFilterFromUrl(new URL(source(), "http://spaces.local")),
     source,
     open,
-    error: view.error,
+    pages: view.pages,
+    paging,
+    error,
     /** The load of the address failed and the data shown still belongs to another address: hide it, do not pass it off as the result. */
-    failedElsewhere: () => !!view.error() && current().source !== source(),
+    failedElsewhere: () => view.error() instanceof SpacesViewUnavailableError || (!!view.error() && current().source !== source()),
     refresh: view.refresh,
     busy: () => view.loading() || view.refreshing(),
     searchReset,

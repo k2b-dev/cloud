@@ -469,11 +469,12 @@ export const fixtureWormholes: SpaceWormhole[] = [
 export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual"): SpaceScreenProps => {
   const url = new URL(href, "http://spaces.local");
   const view = (["list", "table", "kanban", "calendar"] as const).find((entry) => entry === url.searchParams.get("view")) ?? "list";
+  const page = state === "huge" ? Number(url.searchParams.get("page") || "1") : 1;
   const items =
     state === "worst"
       ? worstItems
       : state === "huge"
-        ? hugeItems.slice(0, 50)
+        ? hugeItems.slice((page - 1) * 50, page * 50)
         : state === "empty"
           ? []
           : state === "one"
@@ -481,7 +482,7 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
             : usualItems;
   const calendarSource =
     state === "worst" ? worstCalendar : state === "usual" ? [...usualItems, ...usualCalendar] : items.filter((entry) => entry.startsAt);
-  const open = [...items, ...calendarSource].find((entry) => entry.id === url.searchParams.get("item"));
+  const open = (state === "huge" ? hugeItems : [...items, ...calendarSource]).find((entry) => entry.id === url.searchParams.get("item"));
   const calendarRoute = parseCalendarRoute(url, SPACE_DATES);
   const calendarView = calendarRoute.view === "year" ? "month" : calendarRoute.view;
   const calendarRange = calendarWindow(calendarView, new Date(calendarRoute.date), SPACE_DATES);
@@ -513,7 +514,7 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     // The live cursor the page was rendered at, as the server sends it: a page without one refreshes when it starts.
     eventCursor: "7-1",
     snapshotDay: "2026-10-15",
-    itemsResult: result(items, state === "huge" ? hugeItems.length : items.length),
+    itemsResult: { ...result(items, state === "huge" ? hugeItems.length : items.length), page },
     kanbanBuckets: buckets(items),
     calendarView,
     calendarDate: calendarRoute.date,

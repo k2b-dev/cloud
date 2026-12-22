@@ -59,6 +59,7 @@ test("states are quiet words; the kind is the title's sign in the Space's colour
       locale: "en",
       get children() {
         return createComponent(ItemsTable, {
+          spaceId: "Space1",
           items: [
             task({ id: "Item01", columnId: "Open01", title: "Book a room" }),
             task({ id: "Item02", columnId: "Done01", title: "Confirm the booking", completedAt: "2026-08-21T10:00:00.000Z" }),
@@ -100,6 +101,7 @@ const renderTable = (item: SpaceItem, dateConfig?: { timeZone: string }) =>
       locale: "en",
       get children() {
         return createComponent(ItemsTable, {
+          spaceId: "Space1",
           items: [item],
           columns: [],
           baseUrl: "/app/spaces/Space1",

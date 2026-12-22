@@ -144,14 +144,15 @@ test("ignores an answered event, lets only one subscription answer, and unsubscr
   const first = link("First");
   const next = link("Next");
   const unsubscribe = subscribe(() => [first, next]);
-  subscribe(() => [first, link("Other")]);
+  const other = link("Other");
+  subscribe(() => [first, other]);
   const answered: SpacesDetailStep = { direction: 1, itemId: "First", occurrenceId: null, target: first };
   window.dispatchEvent(new CustomEvent(SPACES_DETAIL_STEP_EVENT, { detail: answered }));
   expect(navigation).toEqual([]);
   expect(step(1, "First")).toBe(next);
   expect(navigation).toHaveLength(1);
   unsubscribe();
-  expect(step(1, "First")?.textContent).toBe("Other");
+  expect(step(1, "First")).toBe(other);
 });
 
 test("does not open a destination without an href", () => {

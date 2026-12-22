@@ -299,6 +299,7 @@ const CALENDAR_PAGES = {
  * A Space calendar's first HTML carries only the days it shows and of a crowded day what it draws (#4487, FIRST_PICTURES).
  * Before, worst: month 294,981 B, week 259,969, day 249,210; usual: month 22,302 (66 B more now, the first picture's
  * mark, as all its entries fit), week 21,054, day 21,425.
+ * Admin includes the first page with its total and continuation flag for the windowed table.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
   usual: {
@@ -319,7 +320,7 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "settings integrations": 9_450,
     calendar: 9_786,
     "calendar month": 16_320,
-    admin: 7_059,
+    admin: 7_134,
   },
   worst: {
     home: 60_794,
@@ -340,7 +341,7 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "settings integrations": 40_304,
     calendar: 179_166,
     "calendar month": 138_956,
-    admin: 74_169,
+    admin: 74_247,
   },
 };
 
@@ -408,7 +409,25 @@ const measure = async (fixture: Fixture, admin: string) => {
       pages[target.name] = sourcePages;
       // every island's props as the HTML carries them: what the browser parses before it hydrates
       bytes[target.name] = islandProps(html).total;
-      loading[target.name] = html.split('data-k2-part="Loading"').length - 1;
+      // Both responsive tables reserve the next page after all 50 rows. Only the two idle tails can carry
+      // placeholders on first render. A placeholder in the first page or an active read still fails the test.
+      const tails: string[] = [];
+      if (target.name === "table") {
+        new HTMLRewriter()
+          .on('tr[data-more][data-virtual-index="50"]:not([aria-busy]) [data-k2-part="Loading"]', {
+            element() {
+              tails.push("desktop");
+            },
+          })
+          .on('.k2-virtual-end[data-virtual-index="50"]:not([aria-busy]) [data-k2-part="Loading"]', {
+            element() {
+              tails.push("phone");
+            },
+          })
+          .transform(html);
+        expect(tails.sort()).toEqual(["desktop", "phone"]);
+      }
+      loading[target.name] = html.split('data-k2-part="Loading"').length - 1 - tails.length;
       // A Space view's entries name their tags and people by ID: a whole tag or person object per entry is what made
       // the month 808 KB (#4487) and every board card 1.4 KB (#4690).
       type Entry = { tags?: unknown[]; assignees?: unknown[] };
@@ -608,7 +627,7 @@ suite("every Spaces page's first view (integration)", () => {
       expect(result.bytes).toEqual(PROPS_BYTES[scale === USUAL ? "usual" : "worst"]);
       // A Space calendar's first HTML carries only the days it shows, and of a crowded day only what it draws (#4487).
       expect(result.firstPictures).toEqual(FIRST_PICTURES[scale === USUAL ? "usual" : "worst"]);
-      expect(Object.values(result.loading).every((count) => count === 0)).toBe(true);
+      expect(Object.entries(result.loading).filter(([, count]) => count !== 0)).toEqual([]);
       // Each board column's first page is what the approved frame shows (Backlog 8: five cards and "Show 3 more").
       expect(Object.keys(result.firstPages).length).toBeGreaterThan(0);
       for (const [name, columns] of Object.entries(result.firstPages)) {

@@ -183,15 +183,15 @@ export const requestSpacesDetailNavigation = (href: string, options: { replace?:
   requestSpacesRouteNavigation(`${current.pathname}${current.search}`, options);
 };
 
-/** J or K in the open detail; the view that shows the items answers with the link it opened in `target`. */
+/** J or K in the open detail; the view that shows the items answers with the link it opened, or true for a virtual row. */
 export type SpacesDetailStep = {
   direction: 1 | -1;
   itemId: string | null;
   occurrenceId: string | null;
-  target?: HTMLAnchorElement;
+  target?: HTMLAnchorElement | true;
 };
 
-/** Asks the current view for the next or previous visible item and returns the link it opened, if any. */
+/** Asks the current view for the next or previous visible item and returns a truthy result when the view opened one. */
 export const requestSpacesDetailStep = (direction: 1 | -1, selection: { itemId: string | null; occurrenceId: string | null }) => {
   const detail: SpacesDetailStep = { direction, ...selection };
   window.dispatchEvent(new CustomEvent<SpacesDetailStep>(SPACES_DETAIL_STEP_EVENT, { detail }));
@@ -212,7 +212,7 @@ const shownInPane = (link: HTMLElement) => {
 };
 
 /**
- * Steps through a view's visible item links in DOM order, without wrapping and only through loaded items. A
+ * Steps through loaded table rows or the view's visible links in DOM order, without wrapping. A
  * selection the view does not show starts at its first or last link. The step replaces the history entry, so Back
  * leaves the detail instead of replaying every step. Clicks remember the selected copy of duplicate items.
  *
@@ -220,7 +220,12 @@ const shownInPane = (link: HTMLElement) => {
  * view gives way to the open item (the phone), its link has no place to take the focus; when the item closes with the
  * focus nowhere, the link of the item shown last takes it and scrolls into view, so the reader is back where they went.
  */
-export const subscribeToSpacesDetailStep = (links: () => HTMLAnchorElement[], opened?: (link: HTMLAnchorElement) => void) => {
+export const subscribeToSpacesDetailStep = (
+  source: (() => HTMLAnchorElement[]) | { rows: () => readonly { id: string }[]; reveal: (id: string) => void; focused: () => boolean },
+  opened?: (link: HTMLAnchorElement) => void,
+) => {
+  const links = typeof source === "function" ? source : () => [];
+  const table = typeof source === "function" ? undefined : source;
   let lastOpened: HTMLAnchorElement | undefined;
   // The item open when the view starts listening: its first state may have gone out before.
   const start = new URL(window.location.href).searchParams;
@@ -249,6 +254,17 @@ export const subscribeToSpacesDetailStep = (links: () => HTMLAnchorElement[], op
     if (!(event instanceof CustomEvent)) return;
     const detail: SpacesDetailStep = event.detail;
     if (!detail || detail.target) return;
+    if (table) {
+      const rows = table.rows();
+      const index = rows.findIndex((row) => row.id === detail.itemId);
+      const next = rows[index >= 0 ? index + detail.direction : detail.direction === 1 ? 0 : rows.length - 1];
+      if (!next) return;
+      const fromView = table.focused();
+      detail.target = true;
+      requestSpacesDetailNavigation(`?item=${encodeURIComponent(next.id)}`, { replace: true });
+      if (fromView) table.reveal(next.id);
+      return;
+    }
     const { visible, current } = locate(detail);
     const index = current ? visible.indexOf(current) + detail.direction : detail.direction === 1 ? 0 : visible.length - 1;
     const next = visible[index];
@@ -271,6 +287,7 @@ export const subscribeToSpacesDetailStep = (links: () => HTMLAnchorElement[], op
     // After the detail's own hand-back to what opened it, which runs first.
     requestAnimationFrame(() => {
       if (!focusLost()) return;
+      if (table && closed.itemId) return table.reveal(closed.itemId);
       const visible = links().filter((link) => matches(link, closed) && link.getClientRects().length > 0);
       const link = visible.find((entry) => entry === lastOpened) ?? visible[0];
       if (link) reveal(link);
@@ -278,7 +295,7 @@ export const subscribeToSpacesDetailStep = (links: () => HTMLAnchorElement[], op
   };
   window.addEventListener(SPACES_DETAIL_STEP_EVENT, onStep);
   window.addEventListener(SPACES_DETAIL_STATE_EVENT, onState);
-  document.addEventListener("click", onClick, true);
+  if (!table) document.addEventListener("click", onClick, true);
   return () => {
     window.removeEventListener(SPACES_DETAIL_STEP_EVENT, onStep);
     window.removeEventListener(SPACES_DETAIL_STATE_EVENT, onState);
