@@ -37,6 +37,7 @@ import type { BaseSummary, BasesResult, BrowseOptions, EditorInfo, EntryResult, 
 import { isMarkdown } from "../document-assets";
 import { type DocumentKind, documentExtension, editableExtension } from "../documents";
 import { ENTRY_TYPE, entryRefId } from "../resource-ref";
+import type { FileTemplate } from "../template-contracts";
 import { useAssetMessages } from "./asset-messages";
 import { baseLabel } from "./base-label";
 import { useBrowserMessages } from "./browser-messages";
@@ -84,7 +85,7 @@ import {
   searchState,
 } from "./search-state";
 import { systemEntry, systemEntryLabel } from "./system-files";
-import { openTemplatePicker } from "./Templates";
+import { TemplatePicker } from "./Templates";
 import { UploadConflict, uploadFile } from "./uploads";
 import { filesUrl } from "./urls";
 import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
@@ -176,6 +177,7 @@ export default function Browser(props: {
   const activeBrowse = createMemo(() =>
     browseOptions(new URL(props.source ?? "", "https://files.invalid").searchParams, viewFor(preferences(), baseId())),
   );
+  const [choosingTemplate, setChoosingTemplate] = createSignal(false);
   const [requestedBrowse, setRequestedBrowse] = createSignal<BrowseOptions | null>(null);
   const view = createMemo(() => {
     const browse = requestedBrowse() ?? activeBrowse();
@@ -287,6 +289,7 @@ export default function Browser(props: {
       if (!props.preserveSelection || next !== location) selection.replace(requestedFile() ? [requestedFile()!] : []);
       syncing = false;
       if (next !== location) {
+        setChoosingTemplate(false);
         setOpening(null);
         setSelecting(false);
       }
@@ -594,12 +597,12 @@ export default function Browser(props: {
       if (mounted && actionLocation === locationKey()) props.onEdit?.(created.entry);
     });
   };
-  const createFromTemplate = async () => {
+  const createFromTemplate = async (template: FileTemplate | null) => {
+    setChoosingTemplate(false);
+    if (!template) return;
     const source = locationKey();
-    const template = await openTemplatePicker();
-    if (!template || source !== locationKey()) return;
     const name = await askName(assets().template, assets().filename, template.filename);
-    if (!name || source !== locationKey()) return;
+    if (!name || !mounted || source !== locationKey()) return;
     runAction(async () => {
       const response = await apiClient.templates[":id"].use.$post({
         param: { id: template.id },
@@ -1327,7 +1330,7 @@ export default function Browser(props: {
             ],
           },
           { label: assets().markdown, icon: "ti ti-markdown", action: () => void createMarkdown() },
-          { label: assets().template, icon: "ti ti-file-description", action: () => void createFromTemplate() },
+          { label: assets().template, icon: "ti ti-file-description", action: () => setChoosingTemplate(true) },
           ...(props.editor && props.onEdit
             ? [
                 {
@@ -2126,6 +2129,11 @@ export default function Browser(props: {
           </Show>
         </div>
       </AppWorkspace.Main>
+      <Show when={choosingTemplate()}>
+        <div class="k2-ui">
+          <TemplatePicker close={createFromTemplate} />
+        </div>
+      </Show>
       <Show when={searchTags()}>
         <div class="k2-ui">
           <TagSearch baseId={baseId()} initial="" onNavigate={props.onNavigate} onClose={() => setSearchTags(false)} />

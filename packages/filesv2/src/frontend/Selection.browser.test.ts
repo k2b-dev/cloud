@@ -225,6 +225,65 @@ const actionNames = (tab: Page) =>
       buttons.filter((button) => !button.closest('[data-overflow="hidden"]')).map((button) => button.getAttribute("aria-label")),
     );
 
+describe("Files template picker", () => {
+  for (const options of [desktop, phone]) {
+    const width = options.viewport!.width;
+    test(`picking a template opens the file name in the current folder at ${width}px`, async () => {
+      const { tab, errors, items } = await open(options);
+      try {
+        const selected = {
+          id: "22222222-2222-4222-8222-222222222222",
+          name: "Minutes",
+          filename: "minutes.txt",
+          description: "For the weekly meeting",
+          size: 3000,
+          updatedAt: "2026-09-20T00:00:00Z",
+        };
+        const first = { ...selected, id: "11111111-1111-4111-8111-111111111111", name: "Checklist", filename: "checklist.txt" };
+        const created = { name: "Monday.txt", size: selected.size, fill: "#52525b" };
+        const writes: unknown[] = [];
+        await tab.route("**/api/filesv2/templates**", async (route) => {
+          const request = route.request();
+          if (request.method() === "GET") return route.fulfill({ json: { items: [first, selected], next: first.id } });
+          writes.push({ path: new URL(request.url()).pathname, body: request.postDataJSON() });
+          items.push(created);
+          return route.fulfill({ json: { entry: entry(created) } });
+        });
+        await tab.getByRole("button", { name: "Add", exact: true }).click();
+        await tab.getByText("Template", { exact: true }).click();
+        const dialog = tab.getByRole("dialog", { name: "Template" });
+        const option = dialog.getByRole("option", { name: /Minutes/ });
+        await option.waitFor();
+        await settled(tab);
+        expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+        if (shots) await tab.screenshot({ path: `${shots}/templates-${width}.png`, scale: "css" });
+        if (options.hasTouch) await option.tap();
+        else {
+          await dialog.getByRole("option", { name: /Checklist/ }).focus();
+          await tab.keyboard.press("ArrowDown");
+          expect(await option.evaluate((el) => el === document.activeElement)).toBe(true);
+          await tab.keyboard.press("Enter");
+        }
+        const name = tab.getByRole("textbox", { name: /File name/ });
+        await name.waitFor();
+        expect(await name.inputValue()).toBe(selected.filename);
+        expect(writes).toEqual([]);
+        await name.fill(created.name);
+        await name.press("Enter");
+        await row(tab, created.name).waitFor();
+        expect(writes).toEqual([
+          {
+            path: `/api/filesv2/templates/${selected.id}/use`,
+            body: { baseId: "cloud:groups:3f0c1e8a-2b7d-4c55-9a1e-5d2f8b6c7a90", path: `${folder}/${created.name}` },
+          },
+        ]);
+        expect(errors).toEqual([]);
+      } finally {
+        await tab.context().close();
+      }
+    });
+  }
+});
 describe("Files selection pill in a browser", () => {
   test("a click shows the pill; Shift+click takes a range, Ctrl+click adds or removes one, Escape-free Clear ends it", async () => {
     const { tab, errors } = await open(desktop);
