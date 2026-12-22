@@ -1948,7 +1948,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   // a row that unfolds (`expand`); a tree's rows unfold into their children instead
   const expandConfig = createMemo(() => (props.tree ? undefined : props.expand));
   const pageRows = () => props.rows;
-  const virtualized = () => virtual() !== undefined || (!treeConfig() && continuation() !== undefined);
+  // A new options object for the same mode must not reconnect the scrollport and replay an old position on append.
+  const virtualized = createMemo(() => virtual() !== undefined || (!treeConfig() && continuation() !== undefined));
   // The phone form (a column narrower than 480 px or than the table's columns, `fitPx`) stands in the server's markup beside the table, so the first
   // picture is right at any width. In the browser its rows are built only once it shows: a wide table would build
   // about ten hidden elements a row for it (#4942). Its frame is always there, so the stylesheet still knows the table

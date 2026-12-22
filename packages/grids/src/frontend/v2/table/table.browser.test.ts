@@ -62,12 +62,14 @@ const loaded = (tab: Page, count: number) =>
 async function scrollPage(tab: Page, expected: number) {
   // The page count is published before the virtualizer measures its new scroll range.
   await settled(tab);
-  await tab.locator(".k2-table-scroll:visible, .k2-table-phone:visible").evaluate((element) => {
+  const offset = await tab.locator(".k2-table-scroll:visible, .k2-table-phone:visible").evaluate((element) => {
     const scroll = element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!;
     scroll.scrollTop = scroll.scrollHeight;
+    return scroll.scrollTop;
   });
   await loaded(tab, expected);
   await settled(tab);
+  return offset;
 }
 /** Follow a delayed scroll until the last real row stands. Include group heads, excluding the placeholder tail. */
 const held = async (tab: Page) => {
@@ -1440,7 +1442,11 @@ describe("Tabelle", () => {
       try {
         // ten next pages: the first 1,100 customers, never more than a window of them in the page
         for (let next = 1; next <= 10; next++) {
-          await scrollPage(tab, 100 * (next + 1));
+          const offset = await scrollPage(tab, 100 * (next + 1));
+          const current = await tab
+            .locator(".k2-table-scroll:visible, .k2-table-phone:visible")
+            .evaluate((element) => element.closest<HTMLElement>(".k2-table-scroll, .k2-scroll")!.scrollTop);
+          expect(current).toBe(offset);
           expect(await rows(tab).count()).toBeLessThanOrEqual(WINDOW);
         }
         await loaded(tab, 1100);
