@@ -614,8 +614,7 @@ export const useVirtualRows = (options: {
         return (before ?? scroller.scrollTop) + moved;
       }
     });
-  const read = () => {
-    frame = 0;
+  const readPosition = () => {
     // out of sight the scroller shows other content: its offset is not the list's place
     const root = options.root();
     if (!scroller || !root || root.getClientRects().length === 0) return;
@@ -627,7 +626,11 @@ export const useVirtualRows = (options: {
       top && (typeof top.key === "string" || typeof top.key === "number")
         ? { offset: scroller.scrollTop, count: options.count(), row: top.key, at: scroller.scrollTop - origin - top.start }
         : { offset: scroller.scrollTop, count: options.count() };
-    sync();
+    return true;
+  };
+  const read = () => {
+    frame = 0;
+    if (readPosition()) sync();
   };
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(read);
@@ -1087,7 +1090,8 @@ export const useVirtualRows = (options: {
       row.scrollIntoView({ block: "nearest" });
       // A focused row can stay drawn far outside the viewport. A new first page can arrive
       // before the scroll event. Its continuation must see the revealed row, not the old tail.
-      read();
+      // The virtualizer still holds the previous window. Syncing it here could detach the row as it takes focus.
+      readPosition();
     },
     scrollToIndex: (index: number) => {
       setRestore(undefined);

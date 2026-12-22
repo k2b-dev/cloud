@@ -192,6 +192,26 @@ for (const [mode, width] of [
     );
   });
 
+// A phone detail takes over the scrollport, but the next row can still exist in the window kept behind it.
+test("virtual reveal: returning to a nearby row in a scrolled phone table keeps the focus", async () => {
+  await withPage(
+    { mode: "table", hideable: true, initial: 100, total: 100 },
+    async (page) => {
+      await page.evaluate(() => window.__virtual.reveal("row-49"));
+      await settled(page);
+      await page.evaluate(() => window.__virtual.hide(true, 400));
+      await settled(page);
+      await page.evaluate(() => {
+        window.__virtual.hide(false);
+        window.__virtual.reveal("row-50");
+      });
+      await settled(page);
+      expect(await revealed(page)).toMatchObject({ name: "Entry 50", inView: true });
+    },
+    390,
+  );
+});
+
 // A reveal while the list is hidden, as a phone's list stands behind an open entry: the row comes into view with the
 // focus once the list shows, unless the focus went to a control in view meanwhile.
 for (const [mode, width] of [
