@@ -54,7 +54,7 @@ const entries = [
   ["Notebooks admin", "notebooks/src/frontend/_components/admin-notebook-actions.ts", "notebooks.notebook", { notebookId: "Targ01" }],
   ["Grids", "grids/src/frontend/v2/bases/base-access.ts", "grids.base", {}],
   ["Contacts", "contacts/src/frontend/_components/BookSettingsForm.tsx", "contacts.book", {}],
-  ["Contacts admin", "contacts/src/frontend/_components/AdminBookActions.island.tsx", "contacts.book", { bookId: "Targ01" }],
+  ["Contacts admin", "contacts/src/frontend/_components/AdminBooks.island.tsx", "contacts.book", { id: "Targ01" }],
   ["Pulse", "pulse/src/frontend/screens/SettingsScreen.tsx", "pulse.base", { base: { id: "Targ01" } }],
   ["Venue", "venue/src/frontend/screens/VenueSettingsScreen.tsx", "venue.venue", {}],
   ["Files", "filesv2/src/frontend/admin-v2/Templates.tsx", "filesv2.template", {}],
@@ -115,7 +115,20 @@ const appTarget = (file: string, type: string, props: object): CloudResourceRef 
   const expression = ts.transpileModule(`return (${target.getText(tree)});`, {
     compilerOptions: { target: ts.ScriptTarget.ESNext },
   }).outputText;
-  return new Function("props", "options", "currentVenue", "bookId", "template", "skill", "project", "s", "id", "mailboxId", expression)(
+  return new Function(
+    "props",
+    "options",
+    "currentVenue",
+    "bookId",
+    "template",
+    "skill",
+    "project",
+    "s",
+    "id",
+    "mailboxId",
+    "book",
+    expression,
+  )(
     props,
     { base: { id: "Targ01" }, artifactId: "Targ01" },
     () => ({ id: "Targ01" }),
@@ -130,6 +143,8 @@ const appTarget = (file: string, type: string, props: object): CloudResourceRef 
     "Targ01",
     // The mailbox ID bound to both the editor and its write callbacks.
     "Targ01",
+    // The address book from the admin table row.
+    props,
   );
 };
 
