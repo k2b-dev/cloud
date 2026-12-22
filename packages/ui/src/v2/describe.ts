@@ -763,8 +763,6 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       if (hidden(control)) continue;
       const box = control.getBoundingClientRect();
       const label = control.querySelector(".k2-btn-label") ?? control;
-      // the way back beside the name of what is open gives it the room and is cut on purpose; its whole name is its hint
-      if (control.parentElement?.querySelector(":scope > .k2-pane-back-name") && control.getAttribute("title")) continue;
       // words kept only as the name of a control that gave way to its symbol are not cut: they are not in sight at all.
       // Only a label hidden that way counts (at most 1 px, taken out of the flow and clipped away, as sr-only text);
       // a label squeezed to 1 px in a broken layout is still cut.
@@ -780,6 +778,19 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       // button on a touch screen widens it without cutting anything) or where its words run past the control's edge.
       // Words a part inside shortens on purpose (its own clip, such as a name that ends in "…") are that part's.
       const clips = labelStyle.overflowX !== "visible" && label.scrollWidth > label.clientWidth + 1;
+      // Every Pane back link may shorten its list name, including when the page has its own heading.
+      if (
+        clips &&
+        control.matches(".k2-pane-back > .k2-btn") &&
+        control.getAttribute("title") === label.textContent &&
+        labelStyle.textOverflow === "ellipsis" &&
+        labelStyle.whiteSpace.startsWith("nowrap") &&
+        // Only a compact record head deliberately leaves the arrow alone.
+        (shown.width > 1 || labelStyle.getPropertyValue("--k2-back-label-width").trim() === "0px") &&
+        shown.left >= box.left - 0.5 &&
+        shown.right <= box.right + 0.5
+      )
+        continue;
       const clippedInside = (node: Node) => {
         for (let up = node.parentElement; up && up !== label; up = up.parentElement)
           if (getComputedStyle(up).overflowX !== "visible") return true;
