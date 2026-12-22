@@ -183,6 +183,106 @@ for (const navigationApi of [true, false]) {
         await outer;
       });
 
+      test("reopening and closing a menu after returning to a filtered page keeps the filter", async () => {
+        const core = createDialogCore();
+        const menu = core.open(view("Menu"), { history: true });
+        history.replaceState(history.state, "", "/?favorites");
+        core.close();
+        await menu;
+        expect(location.search).toBe("?favorites");
+        history.pushState({}, "", "/note");
+        const back = popped();
+        history.back();
+        await back;
+        expect(location.search).toBe("?favorites");
+        const reopened = core.open(view("Menu"), { history: true });
+        core.close();
+        await reopened;
+        expect(location.search).toBe("?favorites");
+      });
+
+      test("jumping back past another dialog to a filtered page stops on that page", async () => {
+        const core = createDialogCore();
+        const first = core.open(view("Menu"), { history: true });
+        history.replaceState(history.state, "", "/?favorites");
+        core.close();
+        await first;
+        history.pushState({}, "", "/note");
+        const second = core.open(view("Details"), { history: true });
+        history.go(-2);
+        await second;
+        expect(core.isOpen()).toBe(false);
+        expect(location.search).toBe("?favorites");
+      });
+
+      test("opening a menu after Back and Forward keeps the filter from the old menu", async () => {
+        const core = createDialogCore();
+        const menu = core.open(view("Menu"), { history: true });
+        history.replaceState(history.state, "", "/?favorites");
+        history.back();
+        await menu;
+        expect(location.search).toBe("");
+        const forward = popped();
+        history.forward();
+        await forward;
+        expect(location.search).toBe("?favorites");
+        const reopened = core.open(view("Menu"), { history: true });
+        core.close();
+        await reopened;
+        expect(location.search).toBe("?favorites");
+      });
+
+      test("closing a nested dialog preserves the address an outer sheet replaced", async () => {
+        const core = createDialogCore();
+        const outer = core.open(view("Menu"), { history: true });
+        history.replaceState(history.state, "", "/?favorites");
+        const inner = core.open(view("Details"), { history: true });
+        history.back();
+        await inner;
+        expect(core.isOpen()).toBe(true);
+        expect(location.search).toBe("?favorites");
+        core.close();
+        await outer;
+        expect(location.search).toBe("?favorites");
+      });
+
+      test("closing on pagehide never navigates the page being left, even if it is restored later", async () => {
+        const core = createDialogCore();
+        const result = core.open(view("Menu"), { history: true });
+        const go = spyOn(history, "go");
+        try {
+          window.dispatchEvent(new Event("pagehide"));
+          core.close();
+          await result;
+          expect(go).not.toHaveBeenCalled();
+          window.dispatchEvent(new Event("pageshow"));
+          const next = core.open(view("Restored"), { history: true });
+          core.close();
+          await next;
+          expect(go).toHaveBeenCalledTimes(1);
+        } finally {
+          go.mockRestore();
+        }
+      });
+
+      test("leaving during the return from a dialog settles it even without another popstate", async () => {
+        const core = createDialogCore();
+        const result = core.open(view("Menu"), { history: true });
+        const returning = Promise.withResolvers<void>();
+        const go = spyOn(history, "go").mockImplementation(() => returning.resolve());
+        try {
+          core.close();
+          await returning.promise;
+          window.dispatchEvent(new Event("pagehide"));
+          await result;
+          await core.historySettled();
+          expect(go).toHaveBeenCalledTimes(1);
+          expect(core.isOpen()).toBe(false);
+        } finally {
+          go.mockRestore();
+        }
+      });
+
       test("Back from an address replaced under an open dialog propagates", async () => {
         const core = createDialogCore();
         const addresses: string[] = [];

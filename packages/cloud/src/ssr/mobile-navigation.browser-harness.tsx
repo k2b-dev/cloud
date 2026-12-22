@@ -1,3 +1,4 @@
+import { installPageSwap, replaceUrl } from "@k2b/ssr/nav";
 import { createNavigation } from "@k2b/ui";
 import { render } from "solid-js/web";
 import { openCloudMobileMenu } from "./MobileNavigation";
@@ -6,6 +7,32 @@ import { provideWorkspaceNavigation } from "./workspace-navigation";
 
 const owner = document.getElementById("workspace")!;
 render(() => {
+  if (document.documentElement.hasAttribute("data-filters")) {
+    installPageSwap();
+    const navigation = createNavigation({
+      items: () => [
+        { id: "favorites", label: "Favorites", action: "favorites", keepOpen: true },
+        { id: "note", label: "Second note", href: "/app/notes/two?view=favorites", navigation: "enhanced" },
+      ],
+      onAction: () => replaceUrl("/app/notes/one?view=favorites"),
+      onNavigate: (event) => {
+        owner.dataset.followed = String(Number(owner.dataset.followed ?? 0) + 1);
+        event.push();
+      },
+    });
+    provideWorkspaceNavigation(navigation, { label: () => "Notes", owner: () => owner });
+    return (
+      <button
+        onClick={async () => {
+          delete owner.dataset.closed;
+          await openCloudMobileMenu({ apps: [], legalLinks: [] });
+          owner.dataset.closed = "";
+        }}
+      >
+        Open menu
+      </button>
+    );
+  }
   if (document.documentElement.dataset.hints !== undefined)
     return (
       <>
