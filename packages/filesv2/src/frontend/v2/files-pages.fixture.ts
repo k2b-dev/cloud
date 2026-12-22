@@ -175,6 +175,9 @@ export const trashStates: Record<string, () => FilesTrashProps> = {
 };
 export const sharesStates: Record<string, () => FilesSharesProps> = {
   freigaben: () => sharesProps({}),
+  "freigabe-ohne-ablage": () => sharesProps({ bases: [], open: shareItems[0]!, access: frontAccess }),
+  "freigaben-ablagenfehler": () => sharesProps({ bases: null }),
+  "freigabe-aufruffehler": () => sharesProps({ open: shareItems[1]!, access: null }),
   "freigabe-offen": () =>
     sharesProps({
       open: shareItems[1]!,

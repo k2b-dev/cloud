@@ -1,32 +1,28 @@
 import type { FileEntry } from "../../contracts";
 import type { requestCall } from "../../files-call";
 import { filesService } from "../../service";
-import { ACCESS_DAYS, CONTENT_SHOWN, type FilesSharesProps, type SharesTab } from "./shares-model";
+import { ACCESS_DAYS, CONTENT_SHOWN, type FilesSharesProps, hasShareStorage, type SharesTab } from "./shares-model";
 
 type SharesService = Pick<typeof filesService, "bases" | "listShares" | "activeShareCount" | "shareAccess" | "entry">;
 
 /** A UTC calendar date, `YYYY-MM-DD`, as the access counts take it. */
 const utcDate = (at: Date) => at.toISOString().slice(0, 10);
 
-/**
- * The person's links and upload inboxes as the v2 page shows them: the first page (newest first), the open link from
- * the address with its accesses of the last 30 days, and the count of active links beside "Freigaben". null when the
- * person has no storage (the old page then says why). Each part fails alone.
- */
+/** Link management belongs to the account. Only file details depend on access to the storage. */
 export async function loadShares(
   call: ReturnType<typeof requestCall>,
   options: { tab: SharesTab; open: string | null; q: string; now: string; timeZone: string },
   service: SharesService = filesService,
-): Promise<FilesSharesProps | null> {
-  const bases = await service.bases(call);
-  if (bases.items.length === 0) return null;
-  const [page, shareCount] = await Promise.all([
+): Promise<FilesSharesProps> {
+  const [storage, page, shareCount] = await Promise.all([
+    service.bases(call).catch(() => null),
     service.listShares(call).catch(() => null),
     service.activeShareCount(call).catch(() => null),
   ]);
   const open = (options.open && page?.items.find((share) => share.id === options.open)) || null;
+  const bases = storage?.items ?? null;
   const now = new Date(options.now);
-  // the open link's accesses and its first things as they are now, each read with the person's own rights
+  const paths = open && hasShareStorage(bases, open) ? (open.kind === "inbox" ? [open.scope] : open.items) : [];
   const [access, entries] = open
     ? await Promise.all([
         service
@@ -37,7 +33,7 @@ export async function loadShares(
           })
           .catch(() => null),
         Promise.all(
-          (open.kind === "inbox" ? [open.scope] : open.items).slice(0, CONTENT_SHOWN).map((path) =>
+          paths.slice(0, CONTENT_SHOWN).map((path) =>
             service
               .entry(call, { baseId: open.base.id, path })
               .then((result) => result.entry)
@@ -48,8 +44,8 @@ export async function loadShares(
     : [null, []];
   const openEntries: FileEntry[] = entries.flatMap((found) => (found ? [found] : []));
   return {
-    bases: bases.items,
-    issues: bases.issues,
+    bases,
+    issues: storage?.issues ?? [],
     page,
     shareCount,
     tab: options.tab,

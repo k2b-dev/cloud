@@ -279,6 +279,15 @@ for (const state of Object.keys(expectations))
       }
     }, 60_000);
 
+const mountShares = async (page: Page, state: string) => {
+  await page.addScriptTag({ url: "https://files.test/harness/entry.js", type: "module" });
+  await page.waitForFunction(() => typeof window.mountFilesShares === "function");
+  await page.evaluate((name) => {
+    const workspace = document.querySelector<HTMLElement>("[data-k2-workspace]")!;
+    window.mountFilesShares(workspace.parentElement!, name);
+  }, state);
+};
+
 /** What the trash and the shares must show (images 19 and 18), beyond the layout rules. */
 const pageExpectations: Record<string, (page: Page, width: number) => Promise<void>> = {
   papierkorb: async (page, width) => {
@@ -301,6 +310,16 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
     // every row keeps its "…" and a link with a password its lock, on the phone too
     await page.getByRole("button", { name: "Weitere Aktionen für Front für Kundin" }).first().waitFor({ state: "visible" });
     await page.locator('[aria-label="Mit Passwort geschützt"]').filter({ visible: true }).first().waitFor({ state: "visible" });
+  },
+  "freigaben-ablagenfehler": async (page) => {
+    await page.getByText("Front für Kundin").filter({ visible: true }).first().waitFor({ state: "visible" });
+    await page.getByRole("button", { name: "Erneut versuchen" }).waitFor({ state: "visible" });
+  },
+  "freigabe-aufruffehler": async (page) => {
+    const detail = page.locator(".k2-pane[data-detail]");
+    await detail.getByText("Die Aufrufe ließen sich nicht laden.").waitFor({ state: "visible" });
+    await detail.getByRole("button", { name: "Erneut versuchen" }).waitFor({ state: "visible" });
+    await detail.getByRole("button", { name: "Widerrufen", exact: true }).waitFor({ state: "visible" });
   },
   "freigabe-offen": async (page) => {
     await page.getByText("Notiz für Besucher").filter({ visible: true }).first().waitFor({ state: "visible" });
@@ -349,6 +368,42 @@ for (const state of Object.keys(pageExpectations))
       }
     }, 60_000);
 
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const)
+  test(`an owner can cancel and then revoke an inbox without storage at ${width} px`, async () => {
+    const state = "freigabe-ohne-ablage";
+    const { page, context, errors } = await open(state, width, height);
+    try {
+      const sent: string[] = [];
+      await page.route("**/api/filesv2/**", (route) => {
+        const request = route.request();
+        sent.push(`${request.method()} ${new URL(request.url()).pathname}`);
+        return route.fulfill({ json: { ...pages.shareItems[0], state: "revoked" } });
+      });
+      const detail = page.locator(".k2-pane[data-detail]");
+      const revoke = detail.getByRole("button", { name: "Widerrufen", exact: true });
+      await revoke.waitFor({ state: "visible" });
+      await mountShares(page, state);
+      await detail.getByText("Fotos Baustelle", { exact: true }).first().waitFor({ state: "visible" });
+      expect(await detail.locator('a[href*="base="]').count()).toBe(0);
+      await shoot(page, state, width);
+      await revoke.click();
+      const confirmation = page.getByRole("alertdialog", { name: /Fotos für Werkstatt/ });
+      await confirmation.getByRole("button", { name: "Abbrechen" }).click();
+      expect(sent).toEqual([]);
+      await revoke.click();
+      const refreshed = page.waitForEvent("framenavigated", (frame) => frame === page.mainFrame());
+      await confirmation.getByRole("button", { name: "Widerrufen", exact: true }).click();
+      await refreshed;
+      expect(sent).toEqual(["POST /api/filesv2/shares/s1/revoke"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
 // a window lower than the open link, so its page scrolls: its head goes with it, and wide its line stays
 for (const [width, height] of [
   [1440, 560],
@@ -357,12 +412,7 @@ for (const [width, height] of [
   test(`an open link's head scrolls away with its page at ${width} px, and wide its line stays`, async () => {
     const { page, context, errors } = await open("freigabe-lang", width, height);
     try {
-      await page.addScriptTag({ url: "https://files.test/harness/entry.js", type: "module" });
-      await page.waitForFunction(() => typeof window.mountFilesShares === "function");
-      await page.evaluate(() => {
-        const workspace = document.querySelector<HTMLElement>("[data-k2-workspace]")!;
-        window.mountFilesShares(workspace.parentElement!, "freigabe-lang");
-      });
+      await mountShares(page, "freigabe-lang");
       const pane = page.locator(".k2-pane[data-detail][data-head-scrolls]");
       await page.locator(".k2-pane[data-detail][data-head-watched]").waitFor({ state: "attached" });
       await settled(page);
