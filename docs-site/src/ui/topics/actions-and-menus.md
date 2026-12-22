@@ -43,7 +43,13 @@ Every control of a head stays on the phone, a `Popover` and a `Menu` alike. Only
 
 - The person looks at more about one thing next to the button: a short preview, details.
 - A panel of primitives (`Facts`, `Text`, `Check`) under a title. A filter is not one: a Popover in the head leaves on the phone, so a few filters are a `Menu` with ticked entries, and a list people really filter has a `FilterBar` ([Filter, sort, group](/en/ui/v2/filter-sort-group)).
-- With `tip` it is a short hint on one button instead.
+- Pass text or a short JSX preview to `tip`. The hint follows the button's light or dark theme on hover and keyboard focus. Keep the button's name and any essential facts available without the hint. Use a panel for links, buttons, or other controls.
+
+```tsx
+<Popover tip={<span><strong>Alex Chen</strong> · Purchasing</span>}>
+  <Button onClick={openContact}>Alex Chen</Button>
+</Popover>
+```
 
 ## Parts
 

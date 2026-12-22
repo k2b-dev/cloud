@@ -864,6 +864,9 @@ test("tip: hovering the button shows its hint above it after a moment; the butto
     await tip.waitFor();
     await settled(page);
     expect(await tip.textContent()).toBe("Neu laden");
+    expect(await tip.locator("strong").textContent()).toBe("laden");
+    expect(await tip.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(255, 255, 255)");
+    expect(await tip.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(27, 30, 36)");
     const [b, h] = [await box(button), await box(tip)];
     // above the button, or below it where the button stands at the top of the window; never on it
     expect(h.y + h.height <= b.y || h.y >= b.y + b.height).toBe(true);
@@ -871,6 +874,17 @@ test("tip: hovering the button shows its hint above it after a moment; the butto
     // one hint: the browser's own (`title`) gives way while the tip is bound, and the tip is not in the head's bar
     expect(await button.getAttribute("title")).toBeNull();
     expect(await tip.evaluate((el) => el.closest(".k2-bar") === null)).toBe(true);
+    // Let the pointer cross the gap to read the preview and move back without dismissing it.
+    await page.mouse.move(b.x + b.width / 2, h.y > b.y ? b.y + b.height + 2 : b.y - 2);
+    await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
+    await page.waitForTimeout(250);
+    expect(await tip.isVisible()).toBe(true);
+    await button.hover();
+    await page.keyboard.press("Escape");
+    await tip.waitFor({ state: "hidden" });
+    await page.mouse.move(700, 600);
+    await button.hover();
+    await tip.waitFor();
     await page.mouse.move(700, 600);
     await page.waitForFunction(() => !document.querySelector(".k2-tip:not([hidden])"));
   });

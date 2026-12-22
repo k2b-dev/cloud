@@ -15742,17 +15742,18 @@
 .k2-ui .k2-menu[data-covered] {
   visibility: hidden;
 }
-/* Tip: a short hint, dark, in the meta role */
+/* Tips share the floating surface of their local theme. */
 .k2-ui .k2-tip {
   margin: 0;
-  border: 0;
+  border: var(--k2-hairline);
   display: inline-block;
   max-width: min(360px, calc(100vw - 16px));
-  background: var(--k2-n950);
-  color: var(--k2-surface);
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  box-shadow: var(--k2-float);
   font: var(--k2-t-meta);
-  padding: 4px 8px;
-  border-radius: var(--k2-r-mark);
+  padding: 6px 10px;
+  border-radius: var(--k2-r-overlay);
   overflow-wrap: anywhere;
   pointer-events: none;
 }

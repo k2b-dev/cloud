@@ -193,6 +193,28 @@ describe("collapsed sidebar rail hints", () => {
     }
   }, 30_000);
 
+  test("an open hint follows the surface and text of its theme", async () => {
+    const page = await load("collapsed");
+    try {
+      await page.getByRole("link", { name: "Invoices", exact: true }).hover();
+      const tip = page.locator(".k2b-tooltip:popover-open");
+      await tip.waitFor();
+      for (const theme of ["light", "dark"]) {
+        await page.evaluate((value) => {
+          document.body.dataset.theme = value;
+        }, theme);
+        const colors = await tip.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return [style.backgroundColor, style.color];
+        });
+        expect(colors[0]).toBe(theme === "light" ? "rgb(255, 255, 255)" : "rgb(24, 29, 36)");
+        expect(colors[1]).toBe(await page.locator("body").evaluate((body) => getComputedStyle(body).color));
+      }
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   test("an open hint lets the pointer through to what lies under it", async () => {
     const page = await load("collapsed");
     try {

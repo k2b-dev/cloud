@@ -20,8 +20,8 @@ export type PopoverPanelProps = TriggerProps & {
 };
 
 export type PopoverTipProps = {
-  /** A short hint that shows after a moment on hover or keyboard focus, above the thing. */
-  tip: string;
+  /** Text or a short, non-interactive preview. Shows above the trigger on hover or keyboard focus. */
+  tip: JSX.Element;
   /** The one element the hint belongs to, such as a `Button`; it gets no wrapper. */
   children: JSX.Element;
 };
@@ -94,7 +94,7 @@ const Panel = (incoming: PopoverPanelProps) => {
 
 /** A hint on the thing itself: the words show above it after a moment and name or describe it for assistive technology. */
 const Tip = (props: PopoverTipProps) => {
-  const tip = useTip();
+  const tip = useTip(() => ({ closeDelay: 150 }));
   const resolved = resolveChildren(() => props.children);
   const element = () => resolved.toArray().find((node): node is HTMLElement => node instanceof HTMLElement);
   createEffect(() => {
@@ -114,7 +114,7 @@ const Tip = (props: PopoverTipProps) => {
     <>
       {resolved()}
       <PageLayer from={element}>
-        <tip.Popup class="k2-tip" data-k2-part="Popover" side="top" sideOffset={6} collisionPadding={8}>
+        <tip.Popup class="k2-tip" data-k2-part="Popover" data-preview="" side="top" sideOffset={6} collisionPadding={8}>
           {props.tip}
         </tip.Popup>
       </PageLayer>

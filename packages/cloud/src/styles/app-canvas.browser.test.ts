@@ -30,6 +30,27 @@ afterAll(async () => {
   await browser?.close();
 });
 
+test("Cloud tooltip text and background follow the theme of the page", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.setContent(`<style>${css}</style>
+      <span style="background:var(--ui-tooltip-surface);color:var(--ui-tooltip-text)">Inbox</span>
+      <i style="background:var(--ui-surface-raised);color:var(--ui-text-secondary)"></i>`);
+    for (const dark of [false, true]) {
+      const [tip, surface] = await page.evaluate((dark) => {
+        document.documentElement.classList.toggle("dark", dark);
+        return Array.from(document.querySelectorAll("span, i"), (el) => {
+          const { backgroundColor, color } = getComputedStyle(el);
+          return [backgroundColor, color];
+        });
+      }, dark);
+      expect(tip).toEqual(surface);
+    }
+  } finally {
+    await page.close();
+  }
+});
+
 test("utility cursors override the default pointer on buttons and custom buttons", async () => {
   const page = await browser.newPage();
   try {

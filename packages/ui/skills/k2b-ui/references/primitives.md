@@ -2454,8 +2454,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   and a press outside close it. Like the menu's "…", a button without words
   stays in a head on the phone; there the panel is a sheet from the bottom,
   which a swipe down also closes. `open` and `onOpenChange` let the caller
-  close it itself, such as after a pick. With `tip` instead, a short hint on its one
-  child (a `Button`) after a moment on hover or focus.
+  close it after a pick. For a hint on one child, pass text or a short,
+  non-interactive JSX preview to `tip`. It follows the child's theme and
+  stays open as the pointer moves onto it. Keep the control accessible
+  without the hint.
 - `ActionBar`: `label` (for assistive technology, "Aktionen für …") and
   `actions`: `{ label, icon?, primary?, keys?, short?, folds?, href? |
   onClick?, disabled?, busy? }`. The actions on one thing as a floating
