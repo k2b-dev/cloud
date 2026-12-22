@@ -11,11 +11,11 @@ separate browser and server builds.
 In an existing SolidJS project:
 
 ```bash
-bun add @k2b/ui 'solid-js@^1.9.10' '@k2b/ssr@^0.12.0'
+bun add @k2b/ui 'solid-js@^1.9.10' @k2b/ssr
 ```
 
-`solid-js` and `@k2b/ssr` are required peer dependencies. Use your application's
-existing Solid setup.
+`solid-js` and `@k2b/ssr` are required peers. If you pin a UI version, use
+the SSR range in that version's `peerDependencies`. Update UI and SSR together.
 
 ## Quick Start
 

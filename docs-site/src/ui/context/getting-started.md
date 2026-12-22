@@ -12,10 +12,11 @@ includes the license and the separate notices for the fonts and Tabler Icons.
 Add the package to an existing Solid project:
 
 ```bash
-bun add @k2b/ui
+bun add @k2b/ui 'solid-js@^1.9.10' @k2b/ssr
 ```
 
-`solid-js` and `@k2b/ssr` are peer dependencies. Install them as well when the project does not already provide them.
+`solid-js` and `@k2b/ssr` are required peers. If you pin a UI version, use
+the SSR range in that version's `peerDependencies`. Update UI and SSR together.
 
 ## Load the styles
 

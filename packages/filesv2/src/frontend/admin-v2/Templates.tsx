@@ -106,9 +106,12 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
             t().failed,
           );
         },
+        get extraSections() {
+          return <Text muted>{t().templateGrantHint}</Text>;
+        },
         signal: leaving.signal,
       });
-      if (changed) refreshCurrentPath();
+      if (changed && !leaving.signal.aborted) refreshCurrentPath();
     } catch (error) {
       if (!leaving.signal.aborted) toast(error instanceof Error && error.message ? error.message : t().failed, { status: "bad" });
     } finally {
@@ -322,6 +325,7 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
         <Dialog
           title={editing() === "new" ? t().newTemplate : t().editTemplate}
           open={!!editing()}
+          busy={saving.loading()}
           onOpenChange={(open) => !open && !saving.loading() && setEditing(undefined)}
           foot={
             <>
@@ -372,7 +376,7 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
                   value={accessText(template()) ?? t().adminOnly}
                   disabled
                   end={
-                    <Button variant="ghost" icon="shield" onClick={() => void editAccess(template())}>
+                    <Button variant="ghost" icon="shield" disabled={saving.loading()} onClick={() => void editAccess(template())}>
                       {t().editAccess}
                     </Button>
                   }

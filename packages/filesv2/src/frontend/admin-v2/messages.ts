@@ -250,6 +250,8 @@ export const filesAdminMessages = i18n.define({
       templateTooLarge: ({ size }: { size: string }) => `The file is larger than ${size}.`,
       editAccess: "Edit access",
       accessHint: "To make a file from it, one also needs write access to the target folder.",
+      templateGrantHint:
+        "Without an access entry, this template is only visible in administration. Using it also requires write access to the destination folder.",
       useLevel: "Use",
       save: "Save",
       saved2: "Saved",
@@ -590,6 +592,8 @@ export const filesAdminMessages = i18n.define({
       templateTooLarge: ({ size }) => `Die Datei ist größer als ${size}.`,
       editAccess: "Zugriff bearbeiten",
       accessHint: "Zum Erstellen braucht man außerdem Schreibrecht im Zielordner.",
+      templateGrantHint:
+        "Ohne Freigabe ist die Vorlage nur in der Verwaltung sichtbar. Wer sie verwendet, braucht auch Schreibrechte im Zielordner.",
       useLevel: "Verwenden",
       save: "Speichern",
       saved2: "Gespeichert",

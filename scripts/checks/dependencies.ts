@@ -28,8 +28,8 @@ const exactVersion = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
  * versions live in the catalog, private workspaces reference the catalog, and
  * published packages resolve to concrete versions. A concrete pin of a
  * catalog dependency matches the catalog, so the workspace installs one copy.
- * A peer range on another workspace package accepts that package's version,
- * because release-please bumps pins but leaves peer ranges alone.
+ * A peer range on another workspace package must accept the version in the
+ * same checkout, including the versions proposed by release-please.
  */
 export const rule: Rule = {
   name: "dependencies",
