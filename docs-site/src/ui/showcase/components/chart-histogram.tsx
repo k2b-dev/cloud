@@ -26,13 +26,13 @@ export default showcase(Chart.Histogram, {
   },
   place: "card",
   height: 380,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Order values">
       <Canvas label="Order values" height={260}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The orders could not be loaded." onRetry={() => {}} />
+          <Failed text="The orders could not be loaded." onRetry={retry} />
         ) : (
           <Chart.Histogram
             style={{ height: "100%" }}

@@ -31,13 +31,13 @@ export default showcase(Chart.Boxplot, {
   defaults: { showOutliers: true },
   place: "card",
   height: 380,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Days until delivery">
       <Canvas label="Days until delivery" height={260}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The deliveries could not be loaded." onRetry={() => {}} />
+          <Failed text="The deliveries could not be loaded." onRetry={retry} />
         ) : (
           <Chart.Boxplot
             style={{ height: "100%" }}

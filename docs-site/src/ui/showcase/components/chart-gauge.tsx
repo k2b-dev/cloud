@@ -28,13 +28,13 @@ export default showcase(Chart.Gauge, {
   },
   place: "card",
   height: 360,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Storage">
       <Canvas label="Storage" height={240}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The storage could not be loaded." onRetry={() => {}} />
+          <Failed text="The storage could not be loaded." onRetry={retry} />
         ) : p.content === "empty" ? (
           <Empty icon="chart-dots" text="No storage yet." />
         ) : (

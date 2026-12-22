@@ -11,13 +11,13 @@ export const sampleLocale = "en-GB";
  * An example with what stands around it. The code shows only the example itself. The example reads each value where it
  * needs it, so a changed option changes the running example; only a value its state starts from starts it again.
  */
-export function Live(props: { slug: string; values: Chosen }) {
+export function Live(props: { slug: string; values: Chosen; onRetry?: () => void }) {
   const item = showcases[props.slug]!;
   // No icon and no words are nothing at all, as in the code; a component then draws its icon-only form.
   const values = new Proxy({} as Record<string, unknown>, {
     get: (_, name) => props.values[String(name)] || (name === "icon" || name === "text" ? undefined : props.values[String(name)]),
   });
-  const example = (): JSX.Element => item.example(values as never);
+  const example = (): JSX.Element => item.example(values as never, () => props.onRetry?.());
   const place = item.place ?? "center";
   return (
     <LocaleProvider locale={sampleLocale}>

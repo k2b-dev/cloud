@@ -32,13 +32,13 @@ export default showcase(Chart.Sankey, {
   },
   place: "card",
   height: 420,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Paths after the click">
       <Canvas label="Paths after the click" height={300}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The paths could not be loaded." onRetry={() => {}} />
+          <Failed text="The paths could not be loaded." onRetry={retry} />
         ) : (
           <Chart.Sankey
             style={{ height: "100%" }}

@@ -33,13 +33,13 @@ export default showcase(Chart.Map, {
   classic: true,
   place: "card",
   height: 440,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Orders by city">
       <Canvas label="Orders by city" height={320}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The places could not be loaded." onRetry={() => {}} />
+          <Failed text="The places could not be loaded." onRetry={retry} />
         ) : p.content === "empty" ? (
           <Empty icon="chart-dots" text="No orders yet." />
         ) : (

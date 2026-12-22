@@ -2,6 +2,7 @@ import { showcaseTemplates } from "../topics/build-results";
 import { showcases } from "./components";
 import { optionsOf } from "./options";
 import Showcase from "./Showcase.island";
+import { exampleQuery } from "./shared-links";
 import type { Place } from "./showcase";
 import { tilesOf } from "./tiles";
 import type { Chosen } from "./values";
@@ -28,7 +29,7 @@ export function ComponentShowcase(props: { slug: string; name: string; parts: re
       options={optionsOf(props.slug, item, props.parts)}
       template={showcaseTemplates[props.slug]!}
       tiles={tilesOf(props.slug)}
-      first={readChoice(item, new URL(props.url).searchParams)}
+      first={readChoice(item, exampleQuery(props.slug, props.url))}
       height={item.height ?? 300}
       place={item.place ?? "center"}
       screen={item.screen || inWindow(item)}

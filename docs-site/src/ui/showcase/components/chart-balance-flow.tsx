@@ -53,12 +53,12 @@ export default showcase(Chart.BalanceFlow, {
   classic: true,
   place: "card",
   height: 660,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Marketplace settlements">
       {p.content === "loading" ? (
         <Loading />
       ) : p.content === "failed" ? (
-        <Failed text="The settlements could not be loaded." onRetry={() => {}} />
+        <Failed text="The settlements could not be loaded." onRetry={retry} />
       ) : p.content === "empty" ? (
         <Empty icon="chart-dots" text="No settlements yet." />
       ) : (

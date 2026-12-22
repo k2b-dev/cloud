@@ -24,7 +24,7 @@ export default showcase(StatGrid, {
   classic: true,
   place: "card",
   height: 300,
-  example: (p) => (
+  example: (p, retry) => (
     <StatGrid variant={p.variant} columns={3}>
       <StatCell
         label="Subscribers"
@@ -32,7 +32,7 @@ export default showcase(StatGrid, {
         tone={p.icons ? "blue" : undefined}
         value={p.content === "data" ? "48,210" : null}
         status={p.content === "loading" ? "loading" : p.content === "failed" ? "error" : undefined}
-        onRetry={p.content === "failed" ? () => {} : undefined}
+        onRetry={p.content === "failed" ? retry : undefined}
         delta={p.change ? { value: 0.082, better: "up" } : undefined}
         compare={p.change ? { label: "Last month", value: 44560 } : undefined}
         trend={p.trend ? subscribers : undefined}

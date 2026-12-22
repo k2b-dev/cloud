@@ -27,13 +27,13 @@ export default showcase(Chart.Pareto, {
   },
   place: "card",
   height: 420,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Revenue by region">
       <Canvas label="Revenue by region" height={300}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The regions could not be loaded." onRetry={() => {}} />
+          <Failed text="The regions could not be loaded." onRetry={retry} />
         ) : (
           <Chart.Pareto
             style={{ height: "100%" }}

@@ -30,13 +30,13 @@ export default showcase(Chart.Bubble, {
   defaults: { legend: true },
   place: "card",
   height: 380,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Campaigns">
       <Canvas label="Campaigns" height={260}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The campaigns could not be loaded." onRetry={() => {}} />
+          <Failed text="The campaigns could not be loaded." onRetry={retry} />
         ) : (
           <Chart.Bubble
             style={{ height: "100%" }}

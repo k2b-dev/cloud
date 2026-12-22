@@ -55,13 +55,13 @@ export default showcase(Chart.StateTimeline, {
   defaults: { legend: true },
   place: "card",
   height: 340,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Background jobs">
       <Canvas label="Background jobs" height={220}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The jobs could not be loaded." onRetry={() => {}} />
+          <Failed text="The jobs could not be loaded." onRetry={retry} />
         ) : (
           <Chart.StateTimeline
             style={{ height: "100%" }}

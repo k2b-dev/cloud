@@ -32,13 +32,13 @@ export default showcase(Chart.Heatmap, {
   },
   place: "card",
   height: 420,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Newsletter opens by day and time">
       <Canvas label="Newsletter opens by day and time" height={300}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The opens could not be loaded." onRetry={() => {}} />
+          <Failed text="The opens could not be loaded." onRetry={retry} />
         ) : p.content === "empty" ? (
           <Empty icon="chart-dots" text="No opens yet." />
         ) : (

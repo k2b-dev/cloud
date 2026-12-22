@@ -29,6 +29,7 @@ export type Doc =
 type Part = { names: string[]; doc: Doc };
 export type Template = {
   imports: { from: string; names: string[] }[];
+  retry?: string;
   /** Constants, helpers and types of the file; only those the code uses are shown. */
   declarations: Part[];
   statements: Part[];
@@ -283,7 +284,13 @@ export function printCode(template: Template, values: Values, defaults: Values =
     );
     return used.length ? [print([`import `, { list: used, open: "{", close: "}" }, ` from "${from}";`], 0)] : [];
   });
-  return [imports.join("\n"), ...(declarations.length ? [declarations.join("\n")] : []), `export default function Example() {\n${body}\n}`]
+  const retry = template.retry;
+  const props = retry && uses(body, retry) ? `{ ${retry} }: { ${retry}: () => void }` : "";
+  return [
+    imports.join("\n"),
+    ...(declarations.length ? [declarations.join("\n")] : []),
+    `export default function Example(${props}) {\n${body}\n}`,
+  ]
     .filter(Boolean)
     .join("\n\n");
 }

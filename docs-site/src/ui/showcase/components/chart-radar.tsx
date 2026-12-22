@@ -21,13 +21,13 @@ export default showcase(Chart.Radar, {
   defaults: { legend: true },
   place: "card",
   height: 420,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Plan scores">
       <Canvas label="Plan scores" height={300}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The scores could not be loaded." onRetry={() => {}} />
+          <Failed text="The scores could not be loaded." onRetry={retry} />
         ) : (
           <Chart.Radar
             style={{ height: "100%" }}

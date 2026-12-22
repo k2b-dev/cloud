@@ -33,13 +33,13 @@ export default showcase(Chart.Funnel, {
   },
   place: "card",
   height: 380,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="From visit to order">
       <Canvas label="From visit to order" height={260}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The steps could not be loaded." onRetry={() => {}} />
+          <Failed text="The steps could not be loaded." onRetry={retry} />
         ) : (
           <Chart.Funnel
             style={{ height: "100%" }}

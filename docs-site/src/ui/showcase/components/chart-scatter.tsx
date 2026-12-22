@@ -46,13 +46,13 @@ export default showcase(Chart.Scatter, {
   },
   place: "card",
   height: 380,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Order size and delivery time">
       <Canvas label="Order size and delivery time" height={260}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The orders could not be loaded." onRetry={() => {}} />
+          <Failed text="The orders could not be loaded." onRetry={retry} />
         ) : (
           <Chart.Scatter
             style={{ height: "100%" }}

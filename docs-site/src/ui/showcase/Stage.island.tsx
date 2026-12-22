@@ -1,8 +1,9 @@
+import { replaceUrl } from "@k2b/ssr/nav";
 import { createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import { createStore } from "solid-js/store";
 import { showcases } from "./components";
 import { Live } from "./Live";
-import type { Chosen } from "./values";
+import { type Chosen, readChoice, retryChoice, writeChoice } from "./values";
 
 declare global {
   interface Window {
@@ -45,7 +46,20 @@ const quietly = (open: () => void) => {
 export default function Stage(props: { slug: string; values: Chosen }) {
   const [values, setValues] = createStore({ ...props.values });
   const [changes, setChanges] = createSignal(0);
-  const opens = showcases[props.slug]?.opens;
+  const item = showcases[props.slug]!;
+  const opens = item.opens;
+  const retry = () => {
+    // Inside the article the parent owns the options, the code and the address.
+    const frame = window.frameElement;
+    if (frame?.hasAttribute("data-values")) {
+      frame.dispatchEvent(new Event("showcase-retry"));
+      return;
+    }
+    const { variant } = readChoice(item, new URLSearchParams(location.search));
+    const next = retryChoice(item, variant, values);
+    setValues(next.values);
+    replaceUrl(`${location.pathname}${writeChoice(item, next.variant, next.values)}${location.hash}`);
+  };
   let host!: HTMLElement;
   onMount(() => {
     const read = () => {
@@ -85,7 +99,7 @@ export default function Stage(props: { slug: string; values: Chosen }) {
   });
   return (
     <main class="k2-ui ui-stage" ref={host}>
-      <Live slug={props.slug} values={values} />
+      <Live slug={props.slug} values={values} onRetry={retry} />
     </main>
   );
 }

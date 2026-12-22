@@ -128,6 +128,56 @@ describe("every variant renders wide and on a phone", () => {
 });
 
 describe("the frame", () => {
+  test("a shared password example opens the password field and the matching code", async () => {
+    const { page, errors } = await open("/en/ui/v2/forms-and-input/input?variant=PasswordInput");
+    try {
+      await stageOf(page).locator('input[type="password"]').waitFor();
+      expect(await page.locator(".ui-demo__code pre").innerText()).toContain('type="password"');
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("retrying a shared chart restores the data, options, code and address together", async () => {
+    const { page, errors } = await open("/en/ui/chart/examples?state=error&points=1&area=0", 390);
+    try {
+      const code = page.locator(".ui-demo__code pre");
+      const stage = stageOf(page);
+      const retry = stage.getByRole("button", { name: "Retry", exact: true });
+      await retry.waitFor();
+      expect(await code.innerText()).toContain("onRetry={retry}");
+      await retry.click();
+      await retry.waitFor({ state: "detached" });
+      await stage.locator("svg").first().waitFor();
+      expect(await retry.count()).toBe(0);
+      expect(new URL(page.url()).search).toBe("?p.points=true");
+      expect(await code.innerText()).toMatch(/\bpoints\b/);
+      expect(await code.innerText()).not.toContain("onRetry");
+      await page.reload({ waitUntil: "networkidle" });
+      await page.waitForFunction(showcaseMounted);
+      await stage.locator("svg").first().waitFor();
+      expect(await retry.count()).toBe(0);
+      expect(await code.innerText()).toMatch(/\bpoints\b/);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 45_000);
+
+  test("retry works when the chart runs in a window of its own", async () => {
+    const { page, errors } = await open("/en/ui/stage/chart-pareto?variant=failed&p.rest=false");
+    try {
+      await page.getByRole("button", { name: "Retry", exact: true }).click();
+      await page.locator(".ui-stage svg").first().waitFor();
+      expect(new URL(page.url()).search).toBe("?p.rest=false");
+      expect(await page.getByText("The regions could not be loaded.").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   test("an option changes the running example, its code and the address; a reload brings it back", async () => {
     const { page, errors } = await open("/en/ui/v2/actions-and-menus/button");
     try {

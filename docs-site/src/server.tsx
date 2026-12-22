@@ -13,6 +13,7 @@ import { stagePath } from "./ui/showcase/ComponentShowcase";
 import { showcases } from "./ui/showcase/components";
 import { sampleLocale } from "./ui/showcase/Live";
 import Stage from "./ui/showcase/Stage.island";
+import { lineChartHref } from "./ui/showcase/shared-links";
 import { readChoice } from "./ui/showcase/values";
 import RecipeScreen from "./ui/topics/RecipeScreen.island";
 import { isRecipeName, readRecipeTable, recipeLocale, resolveRecipeState } from "./ui/topics/recipes";
@@ -95,7 +96,7 @@ app.get("/en/api/:file", (c) => {
 app.get("/assets/:path{.+}", (c) => serveAsset(c.req.param("path"), c.req.raw));
 // The charts once had an index, a gallery and an example page; all of it lives under one topic now.
 app.get("/en/ui/chart", (c) => c.redirect("/en/ui/charts", 302));
-app.get("/en/ui/chart/examples", (c) => c.redirect("/en/ui/charts/line", 302));
+app.get("/en/ui/chart/examples", (c) => c.redirect(lineChartHref(new URL(c.req.url).searchParams), 302));
 app.get("/api/ui/chart-exploration", (c) => {
   const request = parseGroupRequest(new URL(c.req.url));
   if (!request) return c.json({ error: "Invalid chart filters" }, 400);

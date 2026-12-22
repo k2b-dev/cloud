@@ -29,13 +29,13 @@ export default showcase(Chart.Area, {
   defaults: { legend: true },
   place: "card",
   height: 380,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Sales by source">
       <Canvas label="Sales by source" height={260}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The sales could not be loaded." onRetry={() => {}} />
+          <Failed text="The sales could not be loaded." onRetry={retry} />
         ) : (
           <Chart.Area
             style={{ height: "100%" }}

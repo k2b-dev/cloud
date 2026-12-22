@@ -27,13 +27,13 @@ export default showcase(Chart.Treemap, {
   defaults: { legend: true },
   place: "card",
   height: 420,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Stock by category">
       <Canvas label="Stock by category" height={300}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The stock could not be loaded." onRetry={() => {}} />
+          <Failed text="The stock could not be loaded." onRetry={retry} />
         ) : (
           <Chart.Treemap
             style={{ height: "100%" }}

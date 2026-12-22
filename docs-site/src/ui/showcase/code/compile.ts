@@ -212,6 +212,8 @@ export function compileExample(ts: TypeScript, name: string, text: string): Temp
   const example = setting("example");
   if (!example || !ts.isArrowFunction(example)) return fail(settings, "`example` must be an arrow function");
   parameterOf(example);
+  const retry = example.parameters[1]?.name;
+  if (retry && !ts.isIdentifier(retry)) return fail(retry, "give the retry callback a name");
   const statements = ts.isBlock(example.body) ? [...example.body.statements] : [];
   const returned = statements.at(-1);
 
@@ -226,6 +228,7 @@ export function compileExample(ts: TypeScript, name: string, text: string): Temp
   });
   return {
     imports,
+    retry: retry?.text,
     declarations: source.statements
       .filter((node) => !ts.isImportDeclaration(node) && !ts.isExportAssignment(node))
       .map((node) => ({ names: namesOf(node), doc: verbatim(node) })),

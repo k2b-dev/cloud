@@ -34,13 +34,13 @@ export default showcase(Chart.BarGauge, {
   },
   place: "card",
   height: 380,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Mailbox storage">
       <Canvas label="Mailbox storage" height={260}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The mailboxes could not be loaded." onRetry={() => {}} />
+          <Failed text="The mailboxes could not be loaded." onRetry={retry} />
         ) : p.content === "empty" ? (
           <Empty icon="chart-dots" text="No mailboxes yet." />
         ) : (

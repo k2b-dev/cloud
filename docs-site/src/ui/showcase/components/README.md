@@ -21,6 +21,9 @@ opens something, `table.tsx` fills a pane, `chart-line.tsx` shows data states.
   loading, failed, where the component has them.
 - Every variant must look different as a small tile. Two that look the same are one variant.
 - `defaults` lists what the component does without the prop, so the code leaves it out.
+- In an example with a `Failed` variant, pass the second argument of `example: (p, retry) => …` to `onRetry`.
+  The preview resets the options set by that variant and keeps the reader's other choices. The copyable code
+  takes the retry callback from the application.
 
 ## Write the example
 

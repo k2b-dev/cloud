@@ -32,7 +32,7 @@ export default showcase(SelectionBar, {
   },
   place: "pane",
   height: 340,
-  example: (p) => {
+  example: (p, retry) => {
     const [selected, setSelected] = createSignal<readonly string[]>(names.slice(0, p.count));
     const [everything, setEverything] = createSignal(false);
     const choose = (name: string, on: boolean) => {
@@ -72,7 +72,7 @@ export default showcase(SelectionBar, {
             { label: "Download", icon: "download", onClick: () => {} },
           ]}
           more={p.more ? [{ label: "Delete", icon: "trash", danger: true, onClick: clear }] : undefined}
-          failure={p.failed ? { title: "Files not moved", reason: "The folder is read-only.", onRetry: () => {} } : undefined}
+          failure={p.failed ? { title: "Files not moved", reason: "The folder is read-only.", onRetry: retry } : undefined}
         />
       </>
     );

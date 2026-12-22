@@ -30,13 +30,13 @@ export default showcase(Chart.Donut, {
   },
   place: "card",
   height: 400,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Costs in October">
       <Canvas label="Costs in October" height={280}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The costs could not be loaded." onRetry={() => {}} />
+          <Failed text="The costs could not be loaded." onRetry={retry} />
         ) : (
           <Chart.Donut
             style={{ height: "100%" }}

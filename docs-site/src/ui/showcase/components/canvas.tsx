@@ -31,7 +31,7 @@ export default showcase(Canvas, {
   },
   place: "field",
   height: 300,
-  example: (p) => {
+  example: (p, retry) => {
     const [room, setRoom] = createSignal("Office");
     return (
       <Canvas label={p.content === "route" ? "Route with four stops" : "Plan of the ground floor"} height={p.height}>
@@ -87,7 +87,7 @@ export default showcase(Canvas, {
         )}
         {p.content === "loading" && <Loading rows={5} />}
         {p.content === "empty" && <Empty icon="map-2" text="This building has no plan yet." />}
-        {p.content === "failed" && <Failed text="The plan could not be loaded." onRetry={() => {}} />}
+        {p.content === "failed" && <Failed text="The plan could not be loaded." onRetry={retry} />}
       </Canvas>
     );
   },

@@ -37,7 +37,7 @@ export default showcase(SearchDialog, {
   screen: true,
   opens: true,
   height: 460,
-  example: (p) => {
+  example: (p, retry) => {
     const [open, setOpen] = createSignal(false);
     const [query, setQuery] = createSignal("north");
     return (
@@ -57,7 +57,7 @@ export default showcase(SearchDialog, {
             {p.content === "loading" ? (
               <Loading rows={5} lines={2} lead="icon" />
             ) : p.content === "failed" ? (
-              <Failed text="The search did not answer. Your words are still here." onRetry={() => {}} />
+              <Failed text="The search did not answer. Your words are still here." onRetry={retry} />
             ) : p.content === "empty" ? (
               <Nothing query={query()} />
             ) : (

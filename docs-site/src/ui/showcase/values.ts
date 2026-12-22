@@ -11,6 +11,13 @@ export const variantValues = (item: Pick<AnyShowcase, "start" | "variants">, nam
   ...item.variants[name],
 });
 
+/** Undo the failure while keeping the reader's other choices, such as a chart's range. */
+export function retryChoice(item: Pick<AnyShowcase, "start" | "variants">, variant: string, values: Chosen) {
+  const restored = { ...values };
+  for (const key of Object.keys(item.variants.Failed!)) restored[key] = item.start[key];
+  return { variant: variant === "Failed" ? Object.keys(item.variants)[0]! : variant, values: restored };
+}
+
 /** What an address says: a variant, and as `p.busy=true` every option that differs from it. */
 export function readChoice(item: Pick<AnyShowcase, "start" | "variants">, query: URLSearchParams) {
   const names = Object.keys(item.variants);

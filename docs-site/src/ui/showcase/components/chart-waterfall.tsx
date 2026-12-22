@@ -27,13 +27,13 @@ export default showcase(Chart.Waterfall, {
   },
   place: "card",
   height: 380,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Cash in October">
       <Canvas label="Cash in October" height={260}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The bookings could not be loaded." onRetry={() => {}} />
+          <Failed text="The bookings could not be loaded." onRetry={retry} />
         ) : p.content === "empty" ? (
           <Empty icon="chart-dots" text="No bookings yet." />
         ) : (

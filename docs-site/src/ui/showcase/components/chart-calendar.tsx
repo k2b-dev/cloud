@@ -29,13 +29,13 @@ export default showcase(Chart.Calendar, {
   },
   place: "card",
   height: 300,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Opens per day">
       <Canvas label="Opens per day" height={180}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The days could not be loaded." onRetry={() => {}} />
+          <Failed text="The days could not be loaded." onRetry={retry} />
         ) : p.content === "empty" ? (
           <Empty icon="chart-dots" text="No opens yet." />
         ) : (

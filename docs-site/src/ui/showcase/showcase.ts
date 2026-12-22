@@ -42,7 +42,8 @@ export type Showcase<P = never, S extends Record<string, Value> = Record<string,
   start: S;
   options: readonly (Extract<keyof S, string> | OptionSettings<Extract<keyof S, string>>)[];
   variants: Readonly<Record<string, { readonly [K in keyof S]?: Choice<P, S, K> }>>;
-  example: (p: Chosen<P, S>) => JSX.Element;
+  /** The optional second argument restores the data after the reader presses Try again. */
+  example: (p: Chosen<P, S>, retry: () => void) => JSX.Element;
   /** What the component does by itself, where that is not `false` or empty; the code leaves it out. */
   defaults?: { readonly [K in keyof S]?: Choice<P, S, K> };
   /**
@@ -69,7 +70,7 @@ export type AnyShowcase = Omit<Showcase, "example" | "variants" | "options" | "d
   options: readonly (string | OptionSettings)[];
   variants: Readonly<Record<string, Readonly<Record<string, Value>>>>;
   defaults?: Readonly<Record<string, Value>>;
-  example: (p: never) => JSX.Element;
+  example: (p: never, retry: () => void) => JSX.Element;
 };
 
 /** The component gives the options their types. */

@@ -25,13 +25,13 @@ export default showcase(Chart.Hbar, {
   defaults: { legend: true },
   place: "card",
   height: 420,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Orders by category and channel">
       <Canvas label="Orders by category and channel" height={300}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The orders could not be loaded." onRetry={() => {}} />
+          <Failed text="The orders could not be loaded." onRetry={retry} />
         ) : (
           <Chart.Hbar
             style={{ height: "100%" }}

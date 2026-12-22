@@ -1,3 +1,4 @@
+import { replaceUrl } from "@k2b/ssr/nav";
 import { Button, SegmentedControl } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
@@ -7,7 +8,7 @@ import { fitPicture } from "./fit";
 import { OptionRow } from "./OptionRow";
 import type { Option } from "./options";
 import type { Place } from "./showcase";
-import { type Chosen, variantSlug, variantValues, writeChoice } from "./values";
+import { type Chosen, retryChoice, variantSlug, variantValues, writeChoice } from "./values";
 
 export type ShowcaseProps = {
   /** The component's name. */
@@ -48,7 +49,14 @@ const sameTheme = (frame: HTMLIFrameElement | undefined) => {
   root.style.colorScheme = theme;
 };
 
-function Stage(props: { of: ShowcaseProps; values: Chosen; device: string; onDevice: (device: string) => void; onReady: () => void }) {
+function Stage(props: {
+  of: ShowcaseProps;
+  values: Chosen;
+  device: string;
+  onDevice: (device: string) => void;
+  onReady: () => void;
+  onRetry: () => void;
+}) {
   let room!: HTMLDivElement;
   let sheet!: HTMLDivElement;
   let frame!: HTMLIFrameElement;
@@ -68,11 +76,14 @@ function Stage(props: { of: ShowcaseProps; values: Chosen; device: string; onDev
     const resize = new ResizeObserver(read);
     resize.observe(room);
     resize.observe(sheet);
+    const retry = () => props.onRetry();
+    frame.addEventListener("showcase-retry", retry);
     const theme = new MutationObserver(() => sameTheme(frame));
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme"] });
     if (frame.contentDocument?.readyState === "complete" && frame.contentWindow?.showcaseChanged) props.onReady();
     onCleanup(() => {
       resize.disconnect();
+      frame.removeEventListener("showcase-retry", retry);
       theme.disconnect();
     });
   });
@@ -256,12 +267,18 @@ export default function Showcase(props: ShowcaseProps) {
     setRun(run() + 1);
   };
   const change = (name: string, value: Value) => setValues({ ...values(), [name]: value });
+  const retry = () => {
+    const next = retryChoice(props, variant(), values());
+    setVariant(next.variant);
+    setValues(next.values);
+    replaceUrl(`${location.pathname}${writeChoice(props, next.variant, next.values)}${location.hash}`);
+  };
   // The address follows, so a link or a reload brings back the same example. Safari limits how often it may change.
   createEffect(
     on(
       address,
       (query) => {
-        const timer = setTimeout(() => history.replaceState(history.state, "", `${location.pathname}${query}${location.hash}`), 250);
+        const timer = setTimeout(() => replaceUrl(`${location.pathname}${query}${location.hash}`), 250);
         onCleanup(() => clearTimeout(timer));
       },
       { defer: true },
@@ -290,7 +307,7 @@ export default function Showcase(props: ShowcaseProps) {
               <span>Open in a new tab</span>
             </a>
           </div>
-          <Stage of={props} values={values()} device={device()} onDevice={setDevice} onReady={() => setReady(true)} />
+          <Stage of={props} values={values()} device={device()} onDevice={setDevice} onReady={() => setReady(true)} onRetry={retry} />
         </div>
         <div class="ui-demo__variants">
           <div class="ui-demo__tiles" role="radiogroup" aria-label="Variants">

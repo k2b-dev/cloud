@@ -30,13 +30,13 @@ export default showcase(Chart.Bar, {
   },
   place: "card",
   height: 380,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Orders by channel">
       <Canvas label="Orders by channel" height={260}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The orders could not be loaded." onRetry={() => {}} />
+          <Failed text="The orders could not be loaded." onRetry={retry} />
         ) : (
           <Chart.Bar
             style={{ height: "100%" }}

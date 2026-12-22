@@ -57,13 +57,13 @@ export default showcase(Chart.Line, {
   defaults: { smooth: true },
   place: "card",
   height: 380,
-  example: (p) => (
+  example: (p, retry) => (
     <Section title="Requests per minute">
       <Canvas label="Requests per minute" height={260}>
         {p.content === "loading" ? (
           <Loading />
         ) : p.content === "failed" ? (
-          <Failed text="The readings could not be loaded." onRetry={() => {}} />
+          <Failed text="The readings could not be loaded." onRetry={retry} />
         ) : (
           <Chart.Line
             style={{ height: "100%" }}
