@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createFibelApp, defaultPlugins } from "@k2b/fibel";
+import { createFibelApp, defaultPlugins, robotsTxt } from "@k2b/fibel";
 import { openApiPages } from "@k2b/fibel/openapi";
 import { Hono } from "hono";
 
@@ -36,10 +36,16 @@ test("one Fibel shell serves Markdown, a custom view and the API under a Hono su
     });
     const app = new Hono();
     app.get("/", (c) => c.text("Host homepage"));
+    app.get("/robots.txt", (c) => c.text(robotsTxt([fibel], { disallow: ["/admin"] })));
     app.all("/docs/*", (c) => fibel.fetch(c.req.raw));
 
     expect(await (await app.request("/")).text()).toBe("Host homepage");
-    expect((await app.request("/docs")).headers.get("location")).toContain("/docs/en");
+    expect((await app.request("/docs")).headers.get("location")).toBe("/docs/en");
+    const robots = await (await app.request("/robots.txt")).text();
+    expect(robots).toContain("Disallow: /admin");
+    expect(robots).toContain("Allow: /docs/_fibel/*.css");
+    expect(robots).toContain("Allow: /docs/_fibel/*.js");
+    expect(robots).toContain("Sitemap: https://docs.example/docs/sitemap.xml");
     expect((await app.request("/en/api")).status).toBe(404);
     for (const [path, content] of [
       ["", "Start here."],
