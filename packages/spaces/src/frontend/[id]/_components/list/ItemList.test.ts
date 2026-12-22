@@ -81,6 +81,20 @@ describe("Spaces overview schedule", () => {
 // with "Dec 2"; the days after the next seven stand in "Later", which names no one date. Monday 30 November 2026 in UTC.
 describe("schedule group heads", () => {
   afterEach(() => setSystemTime());
+  test("an instant and a calendar day share a single local heading across the spring clock change", () => {
+    setSystemTime(new Date("2026-03-27T13:00:00Z"));
+    const instant = item({ startsAt: "2026-03-29T22:15:00Z", endsAt: "2026-03-29T23:15:00Z" });
+    const calendarDay = item({ deadline: "2026-03-30", deadlineAllDay: true });
+    for (const pair of [
+      [instant, calendarDay],
+      [calendarDay, instant],
+    ]) {
+      const result = groupItems(pair, "deadline", [], [], { timeZone: "Europe/Berlin", locale: "en" });
+      expect(result.groups).toMatchObject([{ key: "date:2026-03-30", label: "Monday", meta: "Mar 30" }]);
+      expect(result.itemsByGroup["date:2026-03-30"]).toEqual(pair);
+    }
+  });
+
   test("name the day once, in the reader's locale; the days after the next seven are Later", () => {
     setSystemTime(new Date("2026-11-30T10:40:00.000Z"));
     const dateConfig = { timeZone: "UTC", locale: "en" };

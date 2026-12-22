@@ -5,7 +5,7 @@ import { parsePinnedSpaceIds, parseRecentSpaceIds } from "../frontend/[id]/_comp
 import { SIDEBAR_SPACES, type SpacesSidebarData } from "../frontend/[id]/_components/sidebar/spaces-navigation";
 import type { OverviewView, OverviewWork } from "../overview-contracts";
 import { spacesService } from "./index";
-import { dashboardSnapshot, listMyTasks, type WorkKinds } from "./items";
+import { countMyWork, dashboardSnapshot, listMyTasks, type WorkKinds } from "./items";
 import { listReachableSpaceIds, type ReachableSpaceIds, reachableIdsForSql } from "./reach";
 
 /** Rows per page of each view's list; For me keeps the PWA's whole first page. */
@@ -175,16 +175,7 @@ export async function loadSpacesSidebar(params: {
   const spaceIds = await (params.spaceIds ?? listReachableSpaceIds({ type: "user", userId: params.userId }));
   const [listed, myWorkCount] = await Promise.all([
     readSidebarSpaces({ spaceIds, named, limit: SIDEBAR_SPACES }),
-    params.myWorkCount ??
-      // The sidebar is the web's: its "My work" counts what For me lists there, events included.
-      dashboardSnapshot({
-        userId: params.userId,
-        dateConfig: params.dateConfig,
-        view: "counts",
-        todoLimit: 0,
-        spaceIds,
-        kinds: "work",
-      }).then((snapshot) => snapshot.assignedToMeCount),
+    params.myWorkCount ?? countMyWork(params.userId, spaceIds, params.dateConfig),
   ]);
   return { spaces: listed.spaces, unlistedSpaceCount: listed.unlisted, pinnedSpaceIds, recentSpaceIds, myWorkCount };
 }
