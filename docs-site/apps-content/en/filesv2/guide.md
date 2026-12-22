@@ -191,10 +191,15 @@ content instead of silently overwriting it. Other storage checks observed
 metadata; this cannot prevent simultaneous writes outside Cloud. Avoid editing
 the same file through another filesystem client at the same time.
 
-**Add → Template** lists templates you may use. Choose one and a new filename
-in a writable folder. Existing files are never overwritten. Editable formats
-open after creation. If the response is lost, inspect the destination before
-retrying with the same name.
+**Add → Template** lists the templates you may use. Search by name and press
+Enter. A new search starts on the first page. **Clear search** brings back
+the catalog when nothing matches. If a page fails to load, **Try again**
+requests that page with the same search.
+
+Choose a row or use the arrow keys and press Enter. Confirm the file name
+to create the copy in the current folder. Existing files are never
+overwritten. Editable formats open after creation. If the response is lost,
+inspect the destination before retrying with the same name.
 
 Template access is separate from storage access. You need permission to read
 the template and write to the destination. A template's permissions do not

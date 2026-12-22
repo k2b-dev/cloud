@@ -113,6 +113,24 @@ describe("@k2b/ssr/nav browser behavior", () => {
     expect(follow).not.toHaveBeenCalled();
   });
 
+  test("a link in an overlay runs only when the page is back at the address of the click", async () => {
+    const follow = mock(() => {});
+    for (const [returned, calls] of [
+      ["https://example.test/menu?view=open", 0],
+      ["https://example.test/menu?view=favorites", 1],
+    ] as const) {
+      setUrl("https://example.test/menu?view=favorites");
+      const closing = Promise.withResolvers<boolean>();
+      click(mountLink({ href: "/note", viewTransition: false, beforeNavigate: () => closing.promise, onNavigate: follow }));
+      setUrl(returned);
+      closing.resolve(true);
+      await flushPromises();
+      expect(follow).toHaveBeenCalledTimes(calls);
+      expect(window.location.href).toBe(returned);
+      expect(document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
+    }
+  });
+
   test("an explicit query started while a menu closes owns the pending state, even on the same URL", async () => {
     setUrl("https://example.test/menu");
     const closing = Promise.withResolvers<boolean>();

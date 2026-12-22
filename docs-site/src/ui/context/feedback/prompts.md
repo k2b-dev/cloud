@@ -381,7 +381,8 @@ type OpenDialogOptions = {
   signal?: AbortSignal; panelClassName?: string; contentClassName?: string; followContent?: boolean;
   initialFocus?: "first-input" | "none" | ((dialog: HTMLDialogElement) => HTMLElement | null);
   cancelBehavior?: "resolve-undefined" | "ignore"; ariaLabel?: string;
-  history?: boolean; role?: "dialog" | "alertdialog"; ariaDescribedBy?: string;
+  history?: boolean; historyUrl?: string;
+  role?: "dialog" | "alertdialog"; ariaDescribedBy?: string;
 };
 
 type DialogRender<T> = (
@@ -482,8 +483,13 @@ the address and only moves between dialog or sheet entries and the page beneath
 them when the browser supports the Navigation API. Without it, only the
 synthetic Back on close is suppressed; user Back and Forward still reach listeners.
 A Back or Forward that changes the address still reaches them, also when
-the application pushed or replaced an address while a dialog was open; closing
-such a dialog then leaves that history alone.
+the application pushed or replaced an address while a dialog was open. If
+the application replaces the address with a filtered view, closing the
+dialog preserves the filter. This also applies when another dialog opens
+on top or the person returns to the filtered view and opens a new dialog.
+
+When the page leaves during a dialog's return, the caller stops waiting for
+Back. Closing a dialog on `pagehide` never starts a second navigation.
 
 When islands are disposed, for example because navigation replaces the page
 content, every open dialog closes, top first, whichever code opened it. The

@@ -226,8 +226,8 @@ export const createDialogCore = () => {
   let historyIds: number[] = [];
   const issued = new Set<number>();
   /**
-   * Markers forgotten during island disposal. Their entries stay in `historyIds` as barriers: a synthetic Back never
-   * crosses one, because the router may have replaced that entry with another page.
+   * A page can claim a dialog entry by replacing its address or disposing the island.
+   * Its marker stays in `historyIds` so a synthetic Back never crosses that page.
    */
   const forgotten = new Set<number>();
   const deadMarker = (marker: unknown): marker is number => typeof marker === "number" && forgotten.has(marker);
@@ -240,6 +240,7 @@ export const createDialogCore = () => {
   let syntheticFrom: { href: string; marker: unknown } | undefined;
   const historyHolders = new Set<HistoryHolder>();
   let historySyncScheduled = false;
+  let pageHidden = false;
   let disposingIslands = false;
   /** Settles when the synthetic Back that removes closed dialogs' entries has arrived. */
   let returning: Promise<void> | undefined;
@@ -265,7 +266,7 @@ export const createDialogCore = () => {
       steps++;
     }
     // Someone else moved the history meanwhile; leave it alone.
-    if (steps === 0 || historyMarker() !== current || location.href !== seen?.href || history.length !== seen?.length) return;
+    if (pageHidden || steps === 0 || historyMarker() !== current || location.href !== seen?.href || history.length !== seen?.length) return;
     const back = new Promise<void>((resolve) => {
       resolveReturning = resolve;
     });
@@ -312,9 +313,13 @@ export const createDialogCore = () => {
       if (from && sameAddress && from.marker !== marker && (ownMarker(from.marker) || ownMarker(marker))) {
         event.stopImmediatePropagation();
       }
-      // Own entries are ordered by id. A retired entry reached by Forward stays tracked, so closing the dialogs
-      // beneath it also removes it. A forgotten entry keeps the holders opened before it and stays a barrier.
-      historyIds = ownMarker(marker) || deadMarker(marker) ? [...historyIds.filter((id) => id < marker), marker] : [];
+      // Only a stack still beneath a retired entry may remove it. Earlier markers belong to pages
+      // reached by Back, even when the person jumps straight across the current dialog.
+      const first = historyIds[0];
+      historyIds =
+        (ownMarker(marker) || deadMarker(marker)) && first !== undefined && first <= marker
+          ? [...historyIds.filter((id) => id < marker), marker]
+          : [];
       const gone = (entry: DialogStackEntry) => entry.historyId !== undefined && !historyIds.includes(entry.historyId);
       while (state.stack.some(gone)) popTop(undefined);
       for (const holder of [...historyHolders].reverse()) {
@@ -363,14 +368,30 @@ export const createDialogCore = () => {
   const onNavigate = (event: NavigateEvent) => {
     if (event.navigationType === "traverse") traversalFrom = { href: location.href, marker: historyMarker() };
   };
+  // There may never be a popstate after pagehide. A host disposing its menu here must not navigate away again.
+  const onPageHide = () => {
+    pageHidden = true;
+    resolveReturning?.();
+    resolveReturning = undefined;
+    syntheticFrom = undefined;
+    traversalFrom = undefined;
+  };
+  const onPageShow = () => {
+    pageHidden = false;
+  };
   /** The window whose history this core listens to; a test harness may replace the window between dialogs. */
   let listening: { window: Window; navigation?: Navigation } | undefined;
   const listen = () => {
     if (listening?.window === window) return;
+    listening?.window.removeEventListener("pagehide", onPageHide, { capture: true });
+    listening?.window.removeEventListener("pageshow", onPageShow);
     listening?.window.removeEventListener("popstate", onPopState, { capture: true });
     listening?.window.removeEventListener("ssr:nav-popstate", onHiddenPopState, { capture: true });
     listening?.window.removeEventListener("ssr:island-dispose", onIslandDispose, { capture: true });
     listening?.navigation?.removeEventListener("navigate", onNavigate);
+    pageHidden = false;
+    window.addEventListener("pagehide", onPageHide, { capture: true });
+    window.addEventListener("pageshow", onPageShow);
     window.addEventListener("popstate", onPopState, { capture: true });
     window.addEventListener("ssr:nav-popstate", onHiddenPopState, { capture: true });
     // Capture opens the disposal window before target listeners can release history holders.
@@ -387,6 +408,12 @@ export const createDialogCore = () => {
   const pushHistory = (entry: HistoryEntry, url?: string): boolean => {
     listen();
     const previous = historyRecord();
+    // A nested dialog will take a new snapshot. Preserve a page filter that changed the outer entry first.
+    const current = previous[HISTORY_MARKER];
+    if (ownMarker(current) && current === historyIds.at(-1) && location.href !== seen?.href) {
+      issued.delete(current);
+      forgotten.add(current);
+    }
     // A reload or Forward never brings back a dialog or its sensitive transient state.
     const stale = historyIds.length === 0 && previous[HISTORY_MARKER] !== undefined;
     if (stale) delete previous[HISTORY_MARKER];

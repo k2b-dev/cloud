@@ -96,8 +96,6 @@ packages/filesv2/src/frontend/ShareDialog.tsx | untitled | b().quotaInvalid
 packages/filesv2/src/frontend/ShareDialog.tsx | untitled | error instanceof Error ? error.message : b().shareCreateFailed
 packages/filesv2/src/frontend/SharesOverview.tsx | untitled | error instanceof Error ? error.message : b().revokeFailed
 packages/filesv2/src/frontend/SharesOverview.tsx | untitled | error instanceof Error ? error.message : b().revokeFailed
-packages/filesv2/src/frontend/Templates.tsx | untitled | error instanceof Error ? error.message : t().failed
-packages/filesv2/src/frontend/Templates.tsx | untitled | error instanceof Error ? error.message : t().failed
 packages/filesv2/src/frontend/TrashView.tsx | untitled | error instanceof Error ? error.message : t().unavailable
 packages/filesv2/src/frontend/Workspace.island.tsx | untitled | error instanceof Error && error.message ? error.message : h().actionFailed
 packages/filesv2/src/frontend/Workspace.island.tsx | untitled | error instanceof Error && error.message ? error.message : h().actionFailed

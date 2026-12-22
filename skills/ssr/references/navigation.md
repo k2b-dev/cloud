@@ -32,7 +32,7 @@ Rules:
 - without `onNavigate`, `Link` keeps native document navigation, or a page swap when one is installed; `replace` and `scroll` only apply to enhanced clicks
 - with `onNavigate`, update island state or load data first, then call `nav.push()`, `nav.replaceWith()`, or `nav.fallback()`
 - when using `nav.push()`, subscribe with `listenPopState()` and restore island state from the URL on Back/Forward
-- when closing a menu first requires a history traversal, use `beforeNavigate={closeMenu}` and await the return there. Progress starts on click. Return `false` to cancel and clear it. A newer action takes precedence while the menu closes
+- when closing a menu first requires a history traversal, use `beforeNavigate={closeMenu}` and await the return there. Progress starts on click. Return `false` to cancel and clear it. A newer action takes precedence while the menu closes. The link runs only at the address of the click: a menu that changed the address (a filter) must keep it when it closes
 - rejected async `onNavigate` callbacks fall back to full document navigation
 - same-document hash links retain native scrolling unless `onNavigate` takes ownership
 - relative links follow `document.baseURI`; cross-origin `navigate()` calls use full document navigation

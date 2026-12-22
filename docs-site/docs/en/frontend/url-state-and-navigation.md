@@ -552,7 +552,9 @@ the same page swaps as links in the column. For a custom
 menu with a transient history entry, pass `beforeNavigate` to an enhanced
 `Link`. The loading bar starts at the click. Close the menu and await the
 return to the page in this callback. Returning `false` cancels the link
-and clears its pending state. Do the data read in `onNavigate` so
+and clears its pending state. The link also stops if the page then shows
+another address than at the click. A menu that changes the address while it is
+open, for example with a filter, must keep that address when it closes. Do the data read in `onNavigate` so
 that it receives the signal of the selected destination.
 Cloud starts enhanced links immediately, including links in menus rendered in portals.
 Its shell sets `data-nav-transition="none"` to skip view capture. For

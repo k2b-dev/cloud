@@ -5,7 +5,7 @@ section: Frontend
 order: 830
 description: Choose the shared shell that matches an application's information structure.
 tags: [shells, workspace, ui]
-updated: 2026-12-21
+updated: 2026-12-22
 ---
 
 # Application shells
@@ -174,7 +174,10 @@ opens that same menu. Pages without workspace navigation keep a plain title.
 The sheet header combines the workspace name and **All apps** in one segmented
 control. An application without its own navigation gets no header row: the
 sheet shows only the application grid, and the handle, backdrop, Escape, and
-Back dismiss it. All apps uses a three-column grid and a local search over app
+Back dismiss it. Closing the menu keeps a filter applied inside it.
+After opening a result, Back returns to the filtered list.
+
+All apps uses a three-column grid and a local search over app
 names and descriptions. Signed-in users also find their profile, theme, language, and
 sign-out actions there; the mobile header has no separate profile menu.
 From 1024 px the app bar replaces the header, and `AppWorkspace` shows its own
@@ -289,14 +292,15 @@ then toggle locally. Do not register embedded
 inspectors, reference windows, or builder previews as the Cloud workspace.
 They keep local content controls.
 
-Cloud closes its menu and removes its temporary history entry before running a
-selection. An action with `keepOpen: true` runs while the menu stays open; use
-it for a filter or a sort order that changes only the menu's own rows. An
-address change it makes with `history.replaceState` belongs to the menu's
-temporary entry: keep `history.state` as it is, and expect the earlier address
-to return when the menu closes without a selection. Back, Escape, backdrop, the
-close button, and a handle drag dismiss the menu. Changing to desktop also
-closes it. The menu renders its rows anew
+Cloud waits for the shared dialog to close before running a selection. When
+the address stays the same, the dialog removes its temporary history entry.
+An action with `keepOpen: true` runs while the menu stays open. Use it for
+a filter or sort order. If the action reflects the new state with
+`replaceUrl` from `@k2b/ssr/nav`, the filtered address stays in history.
+Back can then return to the previous filter.
+
+Back, Escape, the backdrop, the close button, and a handle drag dismiss
+the menu. Changing to desktop also closes it. The menu renders its rows anew
 each time it opens; keep folds between openings with `expanded` items and an
 `onExpandedChange` handler on the controller. App-to-app navigation replaces
 the registered owner; an old island cannot unregister the new owner's menu.
