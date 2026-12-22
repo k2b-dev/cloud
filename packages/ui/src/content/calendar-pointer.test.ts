@@ -44,8 +44,30 @@ describe("calendar pointer session endings", () => {
     cancel = undefined;
     dom.cleanup();
   });
-  const pointer = (type: string, clientX = 0) =>
-    new dom.window.PointerEvent(type, { pointerId: 7, isPrimary: true, button: 0, clientX }) as unknown as PointerEvent;
+  const pointer = (type: string, clientX = 0, clientY = 0) =>
+    new dom.window.PointerEvent(type, { pointerId: 7, isPrimary: true, button: 0, clientX, clientY }) as unknown as PointerEvent;
+
+  test.each([
+    ["from the middle", 200, [], true],
+    ["across the middle", 10, [200], true],
+    ["along the bottom row", 375, [], false],
+    ["from below", 480, [], false],
+  ] as const)("a drag %s reaches the edge before the first frame", async (_, start, via, scrolls) => {
+    const grid = document.createElement("div");
+    Object.defineProperty(grid, "getBoundingClientRect", { value: () => new dom.window.DOMRect(0, 0, 400, 400) });
+    cancel = startCalendarPointerSession({
+      event: pointer("pointerdown", 100, start),
+      scrollContainer: grid,
+      armAutoScroll: true,
+      resolve: (_, y) => y,
+      onPreview: () => {},
+      onCommit: () => {},
+    });
+    for (const y of via) window.dispatchEvent(pointer("pointermove", 100, y));
+    window.dispatchEvent(pointer("pointermove", 150, 396));
+    await new Promise(requestAnimationFrame);
+    expect(grid.scrollTop > 0).toBe(scrolls);
+  });
 
   test("an inactive release ends once without committing or cancelling", () => {
     const calls: string[] = [];

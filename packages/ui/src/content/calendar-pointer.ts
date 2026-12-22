@@ -15,7 +15,8 @@ export const calendarMinuteAtPoint = (clientY: number, top: number, height: numb
   return snapCalendarMinutes(startHour * 60 + ratio * totalMinutes);
 };
 
-export const calendarAutoScrollSpeed = (clientY: number, top: number, bottom: number, edge = 56, maximum = 18): number => {
+const scrollEdge = 56;
+export const calendarAutoScrollSpeed = (clientY: number, top: number, bottom: number, edge = scrollEdge, maximum = 18): number => {
   if (clientY < top + edge) return -Math.ceil(maximum * Math.min(1, (top + edge - clientY) / edge));
   if (clientY > bottom - edge) return Math.ceil(maximum * Math.min(1, (clientY - (bottom - edge)) / edge));
   return 0;
@@ -100,7 +101,6 @@ export const startCalendarPointerSession = <T>(options: CalendarPointerSessionOp
     if (!active || !options.scrollContainer) return;
     const rect = options.scrollContainer.getBoundingClientRect();
     const inside = clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
-    if (!armed && inside && clientY > rect.top + 56 && clientY < rect.bottom - 56) armed = true;
     const speed = armed && (inside || !options.armAutoScroll) ? calendarAutoScrollSpeed(clientY, rect.top, rect.bottom) : 0;
     if (speed !== 0) {
       const before = options.scrollContainer.scrollTop;
@@ -146,6 +146,11 @@ export const startCalendarPointerSession = <T>(options: CalendarPointerSessionOp
 
   function onMove(event: PointerEvent) {
     if (finished || event.pointerId !== pointerId) return;
+    // A drag can reach the edge before the first frame. Remember the point it came from, including pointerdown.
+    if (!armed && options.scrollContainer) {
+      const rect = options.scrollContainer.getBoundingClientRect();
+      armed = clientX >= rect.left && clientX <= rect.right && clientY > rect.top + scrollEdge && clientY < rect.bottom - scrollEdge;
+    }
     clientX = event.clientX;
     clientY = event.clientY;
     copying = options.copyable === true && event.altKey;

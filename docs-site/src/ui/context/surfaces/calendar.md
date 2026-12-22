@@ -252,8 +252,9 @@ month in focus and leaves once the view rests; phones leave it out.
   every move is instant and nothing pulses.
 - Go to shows the month of its day, and that day when it lies further down.
 - The arrow keys scroll their day into view, also across months. The
-  selection, the focused day, and an open popover stay while the view scrolls,
-  and a drag across days or of an entry scrolls at the top and bottom edges.
+  selection, the focused day, and an open popover stay while the view scrolls.
+  Drag a selection or an entry from inside the grid to the top or bottom
+  edge to scroll. Dragging along the bottom row alone keeps the view still.
 - The Today button points up or down until more than half of today's week is
   in view, and shows a calm dot then.
 
