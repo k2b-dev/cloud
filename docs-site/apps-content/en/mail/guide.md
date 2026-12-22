@@ -37,8 +37,12 @@ to you in **Assigned to me** and add the note there.
 ## Find a mailbox or conversation
 
 On a phone, open the mailbox title to switch mailboxes. On a larger screen, use
-the sidebar. Pinned mailboxes come first. **More** includes Archive, Trash, Junk,
-and saved views.
+the sidebar. Pinned mailboxes come first. **More** in the sidebar includes
+Archive, Trash and Junk.
+
+The **More** menu beside the tabs lists additional views, including saved
+views. Follow a link to switch views in place, or use your browser to open it
+in a new tab. The selected view moves to the tab row when space permits.
 
 | Task | Where to go |
 | --- | --- |
