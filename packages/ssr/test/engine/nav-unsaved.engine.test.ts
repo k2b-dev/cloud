@@ -100,8 +100,9 @@ beforeAll(async () => {
           : new Response("missing", { status: 404 });
       }
       const document = request.headers.get("sec-fetch-dest") === "document";
-      // The browser cancels it when a newer navigation replaces the swap.
-      if (url.pathname === "/app/slow" && !document) await Bun.sleep(3_000);
+      // It never answers: the browser cancels it when a newer navigation replaces the swap.
+      if (url.pathname === "/app/slow" && !document)
+        await new Promise((resolve) => request.signal.addEventListener("abort", resolve, { once: true }));
       if (url.pathname === "/app/fail" && !document) return new Response("broken", { status: 500 });
       const label = url.pathname.split("/").at(-1)!;
       return new Response(html(label), { headers: { "content-type": "text/html" } });
