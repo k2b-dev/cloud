@@ -48,8 +48,10 @@ Keep the query's existing source signal, data and error. The `ready` accessor ch
 that fresh data for the requested source is visible. Use `navigation.navigate(next)`
 for a selection and `navigation.navigate(next, { replace: true })` for filters.
 Call `navigation.follow(url => parse(url))` once, returning `undefined` outside
-the island's URLs. Show `navigation.failed()?.error` with its `retry` action.
-Use `navigation.cancel()` to return to the visible result. If another control
+the island's URLs. To distinguish entries with the same URL, supply
+`state: source => …` and read it with `navigation.follow((url, state) => …)`.
+Show `navigation.failed()?.error` beside the failed `target` with its `retry`
+action. Use `navigation.cancel()` to return to the visible result or dismiss a failure. If another control
 interrupts an unfinished Back or Forward, the visible result keeps its address.
 For already applied query or fragment state on this page use `replaceUrl(href)`.
 

@@ -246,8 +246,17 @@ const change = (next: ListState) => navigation.navigate(next, { replace: true })
   end={<ListOrder history="manual" query={list} state={state()} onChange={change} />} />
 ```
 
+If the same URL can open from different places, use `state: (target) => …`
+to store a plain object or `null` with that entry. For example, a search hit
+can keep the previous list position instead of scrolling to its row. Read
+the entry with `navigation.follow((url, state) => …)`. The address and this
+data commit together.
+
 On failure the source rolls back. Show `navigation.failed()?.error` with its
-`retry` action. If Back or Forward already moved the address, a failure or
+`retry` action. The failure includes the requested `target` so the island
+can put the action in the correct pane. `navigation.cancel()` dismisses a
+failure or cancels an outstanding request. If Back or Forward already moved
+the address, a failure or
 cancellation restores the visible result's address too. This holds even
 when another control interrupts the read. A second Back or Forward always
 keeps its own entry. A selection that Back should undo uses `navigate(next)`.

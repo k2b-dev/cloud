@@ -35,6 +35,52 @@ afterEach(() => {
   history.replaceState(null, "", "/app?view=alpha");
 });
 
+test("entry metadata belongs to the confirmed result, including after a retry and traversal", () => {
+  history.replaceState({ search: true }, "", "/app?item=a");
+  const length = history.length;
+  const { nav, source, show, fail } = createRoot((stop) => {
+    dispose = stop;
+    const [source, setSource] = createSignal({ item: "a", fromSearch: true });
+    const [shown, show] = createSignal("a");
+    const [error, fail] = createSignal<Error>();
+    const nav = createNavigation({
+      source,
+      setSource: (target) => {
+        fail(undefined);
+        setSource(target);
+      },
+      href: (target) => `/app?item=${target.item}`,
+      state: (target) => (target.fromSearch ? { search: true } : null),
+      ready: () => source().item === shown(),
+      error,
+    });
+    nav.follow((url, state) => ({
+      item: url.searchParams.get("item")!,
+      fromSearch: !!state && typeof state === "object" && "search" in state,
+    }));
+    return { source, nav, show, fail };
+  });
+  const next = { item: "b", fromSearch: false };
+  nav.navigate(next);
+  fail(new Error("offline"));
+  expect(nav.failed()?.target).toEqual(next);
+  expect(history.length).toBe(length);
+  expect(history.state).toEqual({ search: true });
+  nav.failed()?.retry();
+  show("b");
+  expect(history.length).toBe(length + 1);
+  expect(history.state).toBeNull();
+  history.replaceState({ search: true }, "", "/app?item=a");
+  window.dispatchEvent(new PopStateEvent("popstate", { state: history.state }));
+  expect(source()).toEqual({ item: "a", fromSearch: true });
+  fail(new Error("offline"));
+  expect(location.search).toBe("?item=b");
+  expect(history.state).toBeNull();
+  nav.cancel();
+  expect(nav.failed()).toBeUndefined();
+  expect(history.length).toBe(length + 1);
+});
+
 test("independent panes share progress without cancelling each other's selection", () => {
   const close = createRoot((stop) => {
     dispose = stop;

@@ -7,6 +7,8 @@ export type QueryNavigationOptions<T> = {
   source: Accessor<T>;
   setSource: (source: T) => void;
   href: (source: T) => string;
+  /** Optional plain history data for the source, committed and restored with its URL. */
+  state?: (source: T) => unknown;
   /** True when the result on screen belongs to the requested source, including after a retry. */
   ready: Accessor<boolean>;
   error: Accessor<Error | null | undefined>;
@@ -28,11 +30,12 @@ type Request<T> = {
 export function createNavigation<T>(options: QueryNavigationOptions<T>) {
   let committed = untrack(options.source);
   const [pending, setPending] = createSignal<Request<T>>();
-  const [failed, setFailed] = createSignal<{ error: Error; retry: () => void }>();
+  const [failed, setFailed] = createSignal<{ target: T; error: Error; retry: () => void }>();
+  const entryState = (target: T) => (options.state ? { state: options.state(target) } : {});
 
   const rollback = (request: Request<T>) => {
     if (request.arrival === window.location.href)
-      commitHistory(options.href(committed), { replace: true, scroll: "manual", viewTransition: false });
+      commitHistory(options.href(committed), { replace: true, scroll: "manual", viewTransition: false, ...entryState(committed) });
   };
 
   const open = (target: T, replace: boolean, restore?: () => void) => {
@@ -82,12 +85,12 @@ export function createNavigation<T>(options: QueryNavigationOptions<T>) {
       if (error) {
         options.setSource(committed);
         rollback(request);
-        setFailed({ error, retry: () => open(request.target, request.replace) });
+        setFailed({ target: request.target, error, retry: () => open(request.target, request.replace) });
         return;
       }
       committed = request.target;
       if (request.restore) request.restore();
-      else commitHistory(request.href, { replace: request.replace, scroll: "preserve", viewTransition: false });
+      else commitHistory(request.href, { replace: request.replace, scroll: "preserve", viewTransition: false, ...entryState(committed) });
     });
   });
   onCleanup(() => pending()?.intent.finish());
@@ -96,20 +99,20 @@ export function createNavigation<T>(options: QueryNavigationOptions<T>) {
     /** A selection gets a history entry. Filters and search use replace. */
     navigate: (target: T, { replace = false } = {}) => open(target, replace),
     /** Read this island's same-page entries. Returning undefined leaves an unrelated traversal alone. */
-    follow(read: (url: URL) => T | undefined) {
+    follow(read: (url: URL, state: unknown) => T | undefined) {
       onMount(() =>
         onCleanup(
-          listenPopState(({ url, deferScrollRestore }) => {
-            const target = read(url);
+          listenPopState(({ url, state, deferScrollRestore }) => {
+            const target = read(url, state);
             if (target !== undefined) open(target, true, deferScrollRestore());
           }),
         ),
       );
     },
+    /** Cancel a pending destination or dismiss its failure. Neither one adds a history entry. */
     cancel() {
-      const request = untrack(pending);
-      if (!request) return;
-      request.intent.cancel();
+      setFailed(undefined);
+      untrack(pending)?.intent.cancel();
     },
     failed,
   };

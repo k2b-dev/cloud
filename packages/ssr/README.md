@@ -353,8 +353,10 @@ const search = (text: string) => navigation.navigate(text, { replace: true });
 
 The existing query reads and owns its result. `ready` identifies the result
 that belongs to the requested source. On failure the source rolls back and
-`navigation.failed()` supplies the error and a retry. `navigation.cancel()`
-restores the committed source. When Back or Forward has already moved the
+`navigation.failed()` supplies the target, error and a retry. `navigation.cancel()`
+restores the committed source or dismisses a failure. Optional `state(source)`
+provides the history data that belongs to the confirmed entry. `follow` receives
+both its URL and its state. When Back or Forward has already moved the
 address, cancellation or failure restores the address of the visible result
 as well. This also applies when another control interrupts the read. Another
 Back or Forward owns its own entry, even when both addresses are identical.
