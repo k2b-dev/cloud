@@ -125,11 +125,20 @@ test("a client-only head reads its width only in the measuring layout", async ()
     {
       beforeMount: async (page) => {
         await page.evaluate(() => {
+          // measureBar uses the fractional width. Watch the rounded read too to catch an extra layout before measuring.
+          const record = (node: Element) => {
+            if (node.matches(".k2-ohead-top")) performance.mark("head-width", { detail: node.hasAttribute("data-k2-measuring") });
+          };
+          const bounds = Element.prototype.getBoundingClientRect;
+          Element.prototype.getBoundingClientRect = function () {
+            record(this);
+            return bounds.call(this);
+          };
           const width = Object.getOwnPropertyDescriptor(Element.prototype, "clientWidth")!;
           Object.defineProperty(Element.prototype, "clientWidth", {
             ...width,
             get(this: Element) {
-              if (this.matches(".k2-ohead-top")) performance.mark("head-width", { detail: this.hasAttribute("data-k2-measuring") });
+              record(this);
               return width.get!.call(this);
             },
           });
