@@ -22552,7 +22552,7 @@
   font: var(--k2-t-body);
   font-weight: 500;
 }
-@media (max-width: 359px) {
+@container (width < 360px) {
   .k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) > [data-slot="foot"] .k2-bar-end .k2-btn:not([data-icon-only]) {
     padding-inline: 8px;
   }
@@ -22868,6 +22868,9 @@
   font: var(--k2-t-meta);
   color: var(--k2-muted);
 }
+.k2-ui .k2-ws[data-k2-touch] .k2-field-required::before {
+  content: attr(data-text);
+}
 .k2-ui .k2-signature {
   display: grid;
   min-width: 0;
@@ -23061,22 +23064,24 @@
   font: var(--k2-t-row);
 }
 /* A phone on its side has room for the instructions beside the camera. */
-@media (min-width: 480px) and (max-height: 480px) {
-  .k2-ui .k2-ws[data-k2-touch] .k2-qr-scanner {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    grid-template-rows: 1fr 1fr;
-    align-items: start;
-    column-gap: 16px;
-    text-align: start;
-    justify-items: start;
-  }
-  .k2-ui .k2-ws[data-k2-touch] .k2-qr-preview {
-    grid-row: 1 / -1;
-    width: min(100%, 44dvh);
-    align-self: center;
-  }
-  .k2-ui .k2-ws[data-k2-touch] .k2-qr-scanner > :is([role="status"], [role="alert"]) {
-    margin-top: 0;
-    align-self: end;
+@media (max-height: 480px) {
+  @container (width >= 480px) {
+    .k2-ui .k2-ws[data-k2-touch] .k2-qr-scanner {
+      grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+      grid-template-rows: 1fr 1fr;
+      align-items: start;
+      column-gap: 16px;
+      text-align: start;
+      justify-items: start;
+    }
+    .k2-ui .k2-ws[data-k2-touch] .k2-qr-preview {
+      grid-row: 1 / -1;
+      width: min(100%, 44dvh);
+      align-self: center;
+    }
+    .k2-ui .k2-ws[data-k2-touch] .k2-qr-scanner > :is([role="status"], [role="alert"]) {
+      margin-top: 0;
+      align-self: end;
+    }
   }
 }

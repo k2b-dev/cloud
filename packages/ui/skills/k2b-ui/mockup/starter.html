@@ -15,7 +15,7 @@
   - Numbers follow references/look.md. Values without a v2 token stay numbers and are listed here: detail facts
     label 116 px, context column 400 px from 1680 px, object sign 40 px with radius 6 px.
     Button mixes its ink into the surface at 8% for the fill and 23% for the edge. The solid hover colour is #074fce.
-    ListGroup's normal one-line box is 43 px (16 + 20 + 6 + 1); fixed here with the text moved down for
+    ListGroup's normal one-line box is 43 px (16 + 20 + 6 + 1). The mockup gives it 44 px for
     text-edge rhythm. The primitive has no fixed-height prop (its `action` is a quiet text action) and its first head is 38 px: port gap.
     The hero is a Band (12/12); the detail sub-head 16/4 is a mockup rule.
     Section heads follow the primitives: main 14/600, 52 px minimum; context 13/600, 28 px minimum.
@@ -118,8 +118,8 @@
     .row .l + .l { font: var(--k2-t-meta); }
     /* Fixed normal ListGroup box, title placed for text gaps ≥ 1.5× before / ≤ 0.75× after the head.
        The first row under a head has no line; the first head keeps the same height and text position. */
-    .ghead { display: flex; align-items: baseline; gap: 8px; height: 43px; flex: none; padding: 22px var(--k2-edge) 0; border-top: 1px solid var(--k2-line); font: var(--k2-t-row); font-weight: 600; white-space: nowrap; }
-    .ghead:first-child { border-top: 0; padding-top: 23px; }
+    .ghead { display: flex; align-items: baseline; gap: 8px; height: 44px; flex: none; padding: 23px var(--k2-edge) 0; border-top: 1px solid var(--k2-line); font: var(--k2-t-row); font-weight: 600; white-space: nowrap; }
+    .ghead:first-child { border-top: 0; padding-top: 24px; }
     .ghead a { margin-left: auto; font: var(--k2-t-meta); color: var(--k2-text-2); }
     .ghead a:hover { text-decoration: underline; }
     .ghead a:focus-visible { outline: 2px solid var(--k2-blue); outline-offset: 2px; }

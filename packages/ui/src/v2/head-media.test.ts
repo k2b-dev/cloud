@@ -14,7 +14,7 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { Preview } = await import("./marks");
 const { Tiles } = await import("./layout");
 const { Nav, NavQuota } = await import("./components");
-const { Input, Setting } = await import("./controls");
+const { Field, Input, Setting } = await import("./controls");
 const { checkSettingMessages } = await import("./setting-messages");
 const { LocaleProvider } = await import("../intl/locale");
 
@@ -30,6 +30,19 @@ const html = <P extends object>(component: (props: P) => JSX.Element, props: P) 
 
 test("the words of Setting exist in every language", () => {
   expect(checkSettingMessages()).toEqual([]);
+});
+
+test("the touch hint leaves the exact text of a required password label intact", () => {
+  const markup = html(Field, {
+    label: "Password",
+    required: true,
+    get children() {
+      return createComponent(Input, { type: "password" });
+    },
+  });
+  const label = markup.match(/<label\b[^>]*>(.*?)<\/label>/)?.[1];
+  expect(label?.replace(/<[^>]+>/g, "")).toBe("Password");
+  expect(markup).toMatch(/<input\b[^>]*\brequired\b/);
 });
 
 test("a setting names its control and says what an unsaved change was", () => {

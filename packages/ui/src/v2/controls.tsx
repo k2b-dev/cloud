@@ -238,9 +238,8 @@ const FieldFrame = (frame: {
     <>
       <span class="k2-field-name">{labelContent()}</span>
       <Show when={props.required}>
-        <span class="k2-field-required" aria-hidden="true">
-          {words().required}
-        </span>
+        {/* The control carries required. Keep this visual cue out of the label's text, even without touch styles. */}
+        <span class="k2-field-required" aria-hidden="true" data-text={words().required} />
       </Show>
       <Show when={props.optional && !props.action}>
         <span class="k2-field-optional">{props.optional}</span>

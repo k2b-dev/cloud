@@ -222,7 +222,8 @@ test(
 test("a typed name stays local until accepted, inherits the field and the alternative can be omitted", async () => {
   await withField(
     async (page) => {
-      expect(await page.getByText("Required", { exact: true }).filter({ visible: true }).count()).toBe(2);
+      expect(await page.locator('.k2-field-required[data-text="Required"]:visible').count()).toBe(2);
+      expect(await page.getByLabel("Name", { exact: true }).getAttribute("required")).not.toBeNull();
       expect(await page.getByRole("textbox", { name: "Name", exact: true }).getAttribute("required")).not.toBeNull();
       const group = page.getByRole("group", { name: "Signature", exact: true });
       expect(await group.getAttribute("aria-invalid")).toBe("true");
@@ -247,7 +248,7 @@ test("a typed name stays local until accepted, inherits the field and the altern
   );
   await withField(
     async (page) => {
-      expect(await page.getByText("Required", { exact: true }).filter({ visible: true }).count()).toBe(0);
+      expect(await page.locator(".k2-field-required:visible").count()).toBe(0);
       expect(await button(page, "Type your name").count()).toBe(0);
       await start(page);
       await line(page);
