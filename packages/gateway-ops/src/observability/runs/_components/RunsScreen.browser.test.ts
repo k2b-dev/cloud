@@ -189,7 +189,8 @@ describe("the runs list on v2", () => {
 
   test("run and minute pagers stay mounted and disabled during a later read", async () => {
     for (const address of ["/admin/observability/runs?kind=job", "/admin/observability/runs?tab=minutes"]) {
-      const { context, tab } = await open(desktop, address, { state: "huge", answer: () => ({ delay: 500 }) });
+      const held = Promise.withResolvers<void>();
+      const { context, tab } = await open(desktop, address, { state: "huge", answer: () => ({ until: held.promise }) });
       try {
         const pager = tab.getByText(address.includes("tab=minutes") ? "Page 1 of 3" : "Page 1 of 10", { exact: true });
         const original = await pager.elementHandle();
@@ -200,11 +201,14 @@ describe("the runs list on v2", () => {
         await requested;
         expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
         await pager.waitFor({ state: "visible" });
-        expect(
-          await tab.getByText("Next", { exact: true }).evaluate((element) => element.closest("a, button")?.getAttribute("aria-disabled")),
-        ).toBe("true");
+        const next = tab.getByText("Next", { exact: true });
+        const disabled = () => next.evaluate((element) => element.closest("a, button")?.getAttribute("aria-disabled"));
+        expect(await disabled()).toBe("true");
+        held.resolve();
         await tab.waitForFunction(() => !window.document.querySelector('[aria-busy="true"]'));
+        expect(await disabled()).toBeNull();
       } finally {
+        held.resolve();
         await context.close();
       }
     }
