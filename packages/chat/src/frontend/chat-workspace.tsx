@@ -2410,7 +2410,25 @@ export function ChatWorkspaceView(
       }
     };
     let subscriptionsSeen = live.subscriptionsVersion;
-    onCleanup(live.subscribe(sync));
+    // Mark all sends one receipt per chat. Paint the latest counts once per frame,
+    // while open messages, access changes and navigation still update immediately.
+    let sidebarFrame: number | undefined;
+    const flush = () => {
+      sidebarFrame = undefined;
+      sync();
+    };
+    const unsubscribe = live.subscribe((change) => {
+      if (change === "sidebar-read") {
+        sidebarFrame ??= requestAnimationFrame(flush);
+        return;
+      }
+      if (sidebarFrame !== undefined) cancelAnimationFrame(sidebarFrame);
+      flush();
+    });
+    onCleanup(() => {
+      if (sidebarFrame !== undefined) cancelAnimationFrame(sidebarFrame);
+      unsubscribe();
+    });
     sync();
 
     const box = createChatSends({ post: createChatSendsApi(), onRejected: giveBack });
