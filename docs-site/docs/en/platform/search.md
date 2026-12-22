@@ -5,7 +5,7 @@ section: Platform services
 order: 560
 description: Project focused application Queries into the shared Cloud search.
 tags: [search, capabilities, authorization]
-updated: 2026-12-08
+updated: 2026-12-22
 ---
 
 # Universal search
@@ -351,6 +351,13 @@ Suggestions list each canonical tag once and match its aliases. Enter or a
 click applies a filter; Tab keeps normal focus navigation. A typed tag is
 committed with whitespace. An unfinished tag does not trigger an
 unsupported-filter warning.
+
+The browser waits 200 milliseconds after the last keystroke before requesting
+results. Pasting a search term starts the request immediately. During the wait,
+Enter still opens a selected page or runs a selected command. If no result is
+selected or the selection belongs to an earlier query, Enter starts the pending
+search. Press Enter again to open the new result. Holding the key down cannot
+open an incoming result.
 
 Results are grouped by application, and each application's section appears as
 soon as that application answers. New sections are appended below the ones
