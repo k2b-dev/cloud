@@ -18,6 +18,10 @@ Open invoices with a status row: the lead says how many, the figures follow, the
 
 <Example recipe="table" height="440" default="Rows" />
 
+In lists and tables, a `Mark` loads its image as it approaches the viewport.
+Its symbol holds the same space while the image loads and if the request fails.
+The picture in a record header loads immediately.
+
 ## Articles and returns
 
 Select the loaded articles and choose all 156 results. Clear one checkbox, switch to tiles and change the location of the other 155. The selection keeps the exception even when another page arrives. Search for a different set of articles to clear the selection.

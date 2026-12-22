@@ -90,8 +90,9 @@ arrive and offer a retry on failure. Use `history="push"` to keep distinct
 local edits in history.
 
 For a toolbar that already provides its own layout without a search field, use `variant="toolbar"`. The bar leaves the outer
-frame and edge padding to its host. `quick` stands before the filters, `results`
-shortens to fit, and `end` holds the host's view controls. On a phone the
+frame and edge padding to its host. `quick` stands before the filters. On desktop,
+`results` stays visible with active filters and shortens to fit. `end` holds the
+host's view controls. On a phone the
 named filter icon follows those controls. A dot marks active filters.
 
 In a narrow pane on a wide screen use `variant="toolbar" compact={split()}`.

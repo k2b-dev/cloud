@@ -217,6 +217,7 @@ test("two shipping filters wrap in a 336 px toolbar on desktop and stay beside e
     const filters = page.locator(".k2-fbar");
     const chips = filters.locator(".k2-stmt");
     expect(await chips.count()).toBe(2);
+    expect(await filters.getByRole("status").allTextContents()).toEqual(["12 Treffer"]);
     const boxes = () =>
       chips.evaluateAll((items) =>
         items.map((item) => {
