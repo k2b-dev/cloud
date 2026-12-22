@@ -319,9 +319,19 @@ phase, so island and delegated Solid handlers can prevent a swap first.
 
 `protectUnsavedInput()` in `src/nav-unsaved.ts` registers one leave check and
 one `beforeunload` listener for the same `dirty()`. A swap check vetoes, waits
-for `restored`, awaits `confirm`, then repeats Back with `history.go(delta)`
-and every other navigation with `swapPage(url)`. After a confirmation it stays
-released, so a swap that falls back to a document load does not ask twice.
+for `restored`, awaits `confirm`, then repeats Back and Forward with
+`history.go(delta)` and every other navigation with `swapPage(url)`. A Forward
+whose entry is gone, because the question was a history-backed dialog, also
+uses `swapPage(url)`. After a confirmation it stays released, so a swap that
+falls back to a document load does not ask twice.
+
+Its optional `leaves(url)` adds Back and Forward within the page. The leave
+checks hear those traversals too, marked `inPage`; `onBeforeLeave()` ignores
+them, and `protectUnsavedInput()` asks only when `leaves` returns true. The veto
+runs in the same memoized popstate decision, before any island handler, so a
+declined traversal returns to its entry instead of being undone by a push
+(Forward lost) or a replace (target entry overwritten). It needs an installed
+page swap; without one, `listenPopState()` handlers run unasked.
 
 History has one owner while the swap is installed. The reserved state key
 `"@k2b/ssr/nav"` holds `{ page: string, position: number, scroll?: ScrollSnapshot }`.
@@ -458,7 +468,7 @@ vetoes. A click or `swapPage()` veto resolves it immediately; Back/Forward
 resolves only when rollback restores the entry. A failed rollback never
 resolves it.
 Async dialogs veto first, wait for `event.restored`, then open; after
-confirmation they clear dirty state and retry a Back with
+confirmation they clear dirty state and can retry a Back with
 `history.go(event.delta)`, a Forward or click with `swapPage(event.url.href)`:
 a history-backed dialog pushes onto the restored entry and so removes the
 forward entries.

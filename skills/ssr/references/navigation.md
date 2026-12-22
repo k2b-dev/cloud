@@ -119,6 +119,21 @@ import { protectUnsavedInput } from "@k2b/ssr/nav";
 protectUnsavedInput({ dirty: () => dirty(), confirm: () => askToDiscardChanges() });
 ```
 
+Back and Forward between entries of one page reach `listenPopState()` unasked. When one of them would replace the input, such as another note in the same editor, add `leaves`:
+
+```tsx
+protectUnsavedInput({
+  dirty: () => draft() !== saved(),
+  // Only an address of this page that would replace the draft.
+  leaves: (url) => url.searchParams.get("note") !== openNote(),
+  confirm: () => askToDiscardChanges(),
+});
+```
+
+- nav asks before any `listenPopState()` handler runs; declining returns to the entry the person was on and keeps the entries before and after it, confirming repeats the same move
+- never undo a declined Back or Forward yourself: a push cuts off Forward, a replace overwrites the entry it leads to
+- `leaves` needs an installed page swap; ask before the island's own links and actions yourself
+
 For your own decision logic, use `onBeforeLeave()` directly:
 
 ```tsx

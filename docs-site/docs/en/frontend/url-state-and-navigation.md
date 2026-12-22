@@ -672,8 +672,30 @@ protectUnsavedInput({
 
 `confirm` may return a promise. Once the person confirms, the island does not
 ask again on its way out, also when the swap falls back to a document load.
-Declining keeps the page, its input and, for Back or Forward, its history
-entry.
+Declining keeps the page, its input and, for Back or Forward, the whole
+history: the entries before and after the current one stay.
+
+Back and Forward between entries of one page are not swaps. They reach
+`listenPopState()` unasked, because most of them keep the input: a tab, a
+filter, a closing dialog. When an address of the same page would replace the
+input, such as another note in the same editor, name it with `leaves`:
+
+```tsx
+protectUnsavedInput({
+  dirty: () => draft() !== saved(),
+  // Only an address of this page that would replace the draft.
+  leaves: (url) => url.searchParams.get("note") !== openNote(),
+  confirm: () => askToDiscardChanges(),
+});
+```
+
+The question then comes before any `listenPopState()` handler runs. A confirmed
+Back or Forward repeats the same move. Never undo a declined one in the
+handler: the browser already stands on the arriving entry, so a push cuts off
+Forward and a replace overwrites that entry. `leaves` is asked only while a page
+swap is installed, as Cloud does for `pageSwap` pages; a side panel's own
+document has none. Ask before the island's own links and actions with the same
+question.
 
 For your own decision logic, call `onBeforeLeave()` while an island renders or in `onMount` to protect
 unsaved input before an in-scope link click, `swapPage()`, or a Back/Forward
@@ -756,7 +778,8 @@ Document loads never ask: native links, `data-nav-document`, out-of-scope
 URLs, missing shells, `navigateTo()`, `documentNavigate()`, and
 `refreshCurrentPath()` outside a swap scope. A soft refresh does not ask
 either: it keeps unsaved input. Island-owned `Link` navigation with `onNavigate`,
-`navigate()`, raw history writes, and same-page popstates are not swaps.
+`navigate()`, raw history writes, and same-page popstates are not swaps; only
+`leaves` of `protectUnsavedInput()` asks before a same-page Back or Forward.
 bfcache `pageshow` swaps, further traversals during a pending cross-page
 traversal, and fragment claims that continue one do not ask again.
 
