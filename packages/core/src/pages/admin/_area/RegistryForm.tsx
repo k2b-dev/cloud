@@ -334,7 +334,11 @@ export default function RegistryForm(props: {
               {outcome().message} {t().notSavedKeep}
             </Notice>
           ) : (
-            <Notice tone="warn" title={t().unknownOutcome} actions={[{ label: t().checkNow, onClick: () => void swapPage(window.location.href) }]}>
+            <Notice
+              tone="warn"
+              title={t().unknownOutcome}
+              actions={[{ label: t().checkNow, onClick: () => void swapPage(window.location.href) }]}
+            >
               {t().unknownOutcomeKeep}
             </Notice>
           )

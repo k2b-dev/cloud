@@ -348,7 +348,7 @@ test("a page swap waits for a changed cell like a click outside, and goes once i
       body: shell(
         route.request().url().endsWith("/orders")
           ? ordersDocument("", 1440)
-          : "<!doctype html><title>Start</title><body><div id=\"root\"><h1>Start</h1></div></body>",
+          : '<!doctype html><title>Start</title><body><div id="root"><h1>Start</h1></div></body>',
       ),
     }),
   );

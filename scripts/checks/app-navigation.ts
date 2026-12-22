@@ -98,7 +98,11 @@ export const rule: Rule = {
           continue;
         const source = readFileSync(file, "utf8");
         const guarded = source.includes("beforeunload");
-        if (platform ? !guarded : file !== config && !/pushState|replaceState|popstate|location|preventDefault|listenPopState/.test(source) && !guarded)
+        if (
+          platform
+            ? !guarded
+            : file !== config && !/pushState|replaceState|popstate|location|preventDefault|listenPopState/.test(source) && !guarded
+        )
           continue;
         const parsed = parseSource(file, source);
         findings.push(...parsed.findings);
