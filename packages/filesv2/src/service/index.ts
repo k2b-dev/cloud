@@ -98,7 +98,7 @@ import { FilesError } from "./errors";
 import { fileEntry } from "./file-entry";
 import { connectFilegate, type FilesRoot } from "./filegate-facade";
 import { createHomeProvisioning } from "./home-provisioning";
-import { createDirectoryLifecycle } from "./lifecycle";
+import { createDirectoryLifecycle, shownEntry } from "./lifecycle";
 import { createListingFactsReader } from "./listing-facts";
 import {
   checkStorage,
@@ -383,6 +383,8 @@ export function createFilesService(
     });
     if (item.area === "freeipa" && !info.execution) return result("unknown", "execution_disabled");
     let existing = facts ? facts.bindings : await readStep(budget, () => deps.bindings.find(item));
+    if (adopt && !existing.length && item.area === "cloud" && (await deps.bindings.nameTaken(item)))
+      return result("conflict", "binding_conflict");
     if (!existing.length && item.otherRoot && (await readStep(budget, () => deps.bindings.path(item.otherRoot!, item.path))))
       return result("conflict", "binding_conflict");
     if (!existing.length && item.otherRoot && (await readStep(budget, () => operations.retiredPath(item.otherRoot!, item.path))))
@@ -3833,6 +3835,13 @@ export function createFilesService(
           reason = "legacy_personal_group";
         }
         const pending = await operations.pendingWithin(entryRoot.name, path);
+        // An interrupted deletion that never began refuses a changed directory; confirming the one of now takes its place.
+        const renewable =
+          status !== "conflict" &&
+          pending?.action === "delete" &&
+          pending.source === path &&
+          pending.receipt === null &&
+          (entryRoot.s3 || !pending.effect_started);
         if (pending) {
           if (status === "legacy") reason = pending.action === "archive" ? "legacy_personal_group_pending" : "operation_pending";
           else {
@@ -3870,12 +3879,13 @@ export function createFilesService(
           uid: node?.uid ?? null,
           gid: node?.gid ?? null,
           locationKey: storageLocationKey(config, entryRoot.name, path, binding?.id),
+          ...(node ? shownEntry(node) : {}),
           actions: {
             create: manageable && status === "missing" && identityId !== null && proof.state === "present" && identityEligible,
             adopt: manageable && adopt,
             archive: Boolean(node?.directory && safe && binding?.lifecycle !== "archived" && binding?.lifecycle !== "deleted"),
             browse: manageable && Boolean(node?.directory),
-            delete: Boolean(node && safe),
+            delete: Boolean(node && (safe || (renewable && manageable && proof.state !== "unknown"))),
             retire: binding !== null && binding.lifecycle === "active" && safe,
           },
         };

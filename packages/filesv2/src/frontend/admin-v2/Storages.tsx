@@ -24,7 +24,16 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
-import type { AdminBrowseResult, AdminResult, ArchiveEntry, ArchivePage, FileEntry, InventoryEntry, InventoryState } from "../../contracts";
+import type {
+  AdminBrowseResult,
+  AdminEntry,
+  AdminResult,
+  ArchiveEntry,
+  ArchivePage,
+  FileEntry,
+  InventoryEntry,
+  InventoryState,
+} from "../../contracts";
 import AdminIssue from "../AdminIssue";
 import { type AdminLocation, adminHref } from "../admin-location";
 import { useAdminMessages } from "../admin-messages";
@@ -170,7 +179,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
       path: row.path,
       deed: () => actions.deleteArchive(row),
     });
-  const deleteEntry = (browse: AdminBrowseResult, entry: FileEntry) =>
+  const deleteEntry = (browse: AdminBrowseResult, entry: AdminEntry) =>
     startDelete({
       title: t().deleteEntry,
       text: t().deleteEntryText({ name: entry.name }),
@@ -356,7 +365,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
           onClick: () => setVersionsOf(entry),
         }
       : undefined;
-  const entryMenu = (browse: AdminBrowseResult, entry: FileEntry): MenuEntry[] => {
+  const entryMenu = (browse: AdminBrowseResult, entry: AdminEntry): MenuEntry[] => {
     const history = historyAction(browse, entry);
     return [
       ...(history ? [history] : []),

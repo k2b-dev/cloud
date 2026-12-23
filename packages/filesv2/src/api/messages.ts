@@ -115,8 +115,8 @@ const messages: Record<string, [string, string]> = {
     "Zuerst den ausstehenden Vorgang für dieses Verzeichnis erneut ausführen.",
   ],
   source_changed: [
-    "The directory changed after the operation started. Check its current contents before retrying.",
-    "Das Verzeichnis hat sich seit Beginn des Vorgangs geändert. Vor einem neuen Versuch den Bestand prüfen.",
+    "This entry has changed in the meantime. Check what is there now, then confirm the action again.",
+    "Dieser Eintrag hat sich inzwischen geändert. Prüfe, was jetzt dort liegt, und bestätige die Aktion dann neu.",
   ],
   configuration_changed: [
     "The operation belongs to a different storage configuration. Restore that configuration before retrying.",
@@ -231,6 +231,10 @@ const messages: Record<string, [string, string]> = {
   preview_busy: [
     "Other previews are being generated. Try again shortly.",
     "Andere Vorschauen werden gerade erstellt. Bitte gleich erneut versuchen.",
+  ],
+  location_key_required: [
+    "The request does not say which storage was shown. Read the inventory again, then confirm the deletion with its locationKey.",
+    "Die Anfrage nennt nicht, welche Ablage angezeigt wurde. Lies den Bestand neu und bestätige die Löschung mit dessen locationKey.",
   ],
   binding_changed: [
     "The storage binding changed. Check the original storage before retrying.",

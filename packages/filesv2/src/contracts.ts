@@ -340,6 +340,9 @@ export type InventoryEntry = {
   gid: number | null;
   /** Opaque: this storage's backend, root, path and binding. A lifecycle request that carries it reaches only this storage. */
   locationKey?: string;
+  /** The directory shown here, as a deletion for good confirms it. */
+  entryId?: string;
+  revision?: string;
   actions: DirectoryActions;
 };
 export type AdminResult = {
@@ -521,8 +524,28 @@ export const DirectoryTargetSchema = z.object({
   name: z.string().min(1).max(255),
   locationKey: LocationKeySchema,
 });
+/** What a deletion for good confirms. The service refuses one by name without `locationKey`: an older page or script never knew it. */
+export const DeletionConfirmationSchema = z.object({
+  confirmPath: z.string().min(1).max(4096),
+  locationKey: LocationKeySchema.describe(
+    "locationKey of the inventory row or directory page. Required unless archiveId names the storage; the request fails when the name means another storage now.",
+  ),
+});
+/** The entry an administrator saw. Without it a repeated request never deletes what changed after an interrupted deletion. */
+const EntryConfirmationSchema = z.object({
+  entryId: z
+    .string()
+    .max(256)
+    .optional()
+    .describe("entryId of the shown row or entry; with revision it confirms exactly this entry, and another one refuses the request."),
+  revision: z
+    .string()
+    .max(256)
+    .optional()
+    .describe("revision of the shown row or entry, where it has one; an entry changed since refuses."),
+});
 export const ArchiveInputSchema = DirectoryTargetSchema.extend({ archivePath: z.string().min(1).max(1024).optional() });
-export const DeleteDirectorySchema = DirectoryTargetSchema.extend({ confirmPath: z.string().min(1).max(4096) });
+export const DeleteDirectorySchema = DirectoryTargetSchema.extend(DeletionConfirmationSchema.shape).extend(EntryConfirmationSchema.shape);
 export const ConfirmPathSchema = z.object({ confirmPath: z.string().min(1).max(4096) });
 export const ArchiveQuerySchema = z.object({ area: AreaSchema, after: z.string().uuid().optional(), q: z.string().max(200).optional() });
 export const AdminLocatorSchema = z.object({
@@ -534,10 +557,12 @@ export const AdminLocatorSchema = z.object({
   locationKey: LocationKeySchema,
 });
 export const AdminBrowseSchema = AdminLocatorSchema.extend({ after: z.string().max(4096).optional() });
-export const AdminDeleteSchema = AdminLocatorSchema.extend({ confirmPath: z.string().min(1).max(4096) });
+export const AdminDeleteSchema = AdminLocatorSchema.extend(DeletionConfirmationSchema.shape).extend(EntryConfirmationSchema.shape);
 export const RootActionSchema = z.object({ area: AreaSchema });
 export type DirectoryTarget = z.infer<typeof DirectoryTargetSchema>;
 export type AdminLocator = z.infer<typeof AdminLocatorSchema>;
+export type EntryConfirmation = z.infer<typeof EntryConfirmationSchema>;
+export type AdminEntry = FileEntry & { entryId?: string };
 export type AdminBrowseResult = {
   /** Opaque: the browsed storage, as on an inventory row. */
   locationKey?: string;
@@ -547,7 +572,7 @@ export type AdminBrowseResult = {
   archiveId: string | null;
   basePath: string;
   path: string;
-  items: FileEntry[];
+  items: AdminEntry[];
   next: string | null;
   versioningEnabled?: boolean;
 };

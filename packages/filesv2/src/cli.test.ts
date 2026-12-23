@@ -157,6 +157,47 @@ test("configuration reset requires --yes and calls the admin DELETE endpoint", a
   expect(requests).toEqual(["http://cloud.test/api/filesv2/admin/configuration"]);
 });
 
+test("deleting for good by name requires the storage that was shown, and sends what the entry looked like", async () => {
+  const { ctx, requests } = inventory("json");
+  const bodies: unknown[] = [];
+  ctx.createApiClient = ((basePath: string) =>
+    hc(`http://cloud.test${basePath}`, {
+      fetch: async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        requests.push(`${init?.method} ${new URL(String(input)).pathname}`);
+        bodies.push(JSON.parse(String(init?.body)));
+        return Response.json({ id: "operation", state: "complete", path: "users/alice" });
+      },
+    })) as CloudCliContext["createApiClient"];
+  const shown = { entryId: "shown-entry", revision: "shown-revision" };
+  const commands = [
+    { args: ["admin", "directories", "delete", "cloud/users/alice"], flags: { "entry-id": shown.entryId, revision: shown.revision } },
+    { args: ["admin", "files", "rm", "cloud/users/alice:/plan.txt"], flags: { "entry-id": shown.entryId, revision: shown.revision } },
+    { args: ["admin", "versions", "delete", "cloud/users/alice:/plan.txt", "v1"], flags: {} },
+  ];
+  for (const { args, flags } of commands) {
+    ctx.args = args;
+    ctx.flags = { ...flags, yes: true, "confirm-path": "users/alice" };
+    await expect(filesCli.run(ctx)).rejects.toThrow("--location-key");
+    expect(requests).toHaveLength(0);
+  }
+  for (const { args, flags } of commands) {
+    ctx.args = args;
+    ctx.flags = { ...flags, yes: true, "confirm-path": "users/alice", "location-key": "shown-storage" };
+    await filesCli.run(ctx);
+  }
+  const target = { area: "cloud", kind: "users", name: "alice", confirmPath: "users/alice", locationKey: "shown-storage" };
+  expect(requests).toEqual([
+    "POST /api/filesv2/admin/directories/delete",
+    "DELETE /api/filesv2/admin/entries",
+    "DELETE /api/filesv2/admin/versions",
+  ]);
+  expect(bodies).toEqual([
+    { ...target, ...shown },
+    { ...target, ...shown, path: "plan.txt" },
+    { ...target, path: "plan.txt", id: "v1" },
+  ]);
+});
+
 test("configuration writes require confirmation and refuse credentials in arguments", async () => {
   const { ctx, requests, lines } = inventory("json");
   ctx.args = ["admin", "configuration", "set"];

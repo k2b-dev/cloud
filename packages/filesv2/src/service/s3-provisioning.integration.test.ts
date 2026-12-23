@@ -429,6 +429,14 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
       () => service.retire(testCall(admin), stale),
     ])
       await expect(run()).rejects.toMatchObject({ code: "binding_changed", status: 409 });
+    // A name alone does not say which storage was confirmed, so nothing is deleted for good without the key.
+    const file = { ...target, path: "kept.txt", confirmPath: `${shown.path}/kept.txt` };
+    for (const run of [
+      () => service.deleteDirectory(testCall(admin), { ...target, confirmPath: shown.path }),
+      () => service.adminDelete(testCall(admin), file),
+      () => service.adminDeleteVersion(testCall(admin), { ...file, id: id(400) }),
+    ])
+      await expect(run()).rejects.toMatchObject({ code: "location_key_required", status: 400 });
     expect(await (await root.contentRaw(`${path()}/kept.txt`)).text()).toBe("kept bytes");
     expect(await sql`SELECT 1 FROM filesv2.operations WHERE action<>'create'`).toHaveLength(0);
     // The page read again carries the storage of now, and its confirmation works.
@@ -510,32 +518,41 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
     });
   });
 
-  test("a new account with the name of one whose files are in object storage gets no second storage in Filegate", async () => {
-    await service.provisionUserHome(owner.user.id);
-    await upload(owner, baseId(), "kept.txt", "the first person's file");
-    const [first] = await sql<Binding[]>`SELECT * FROM filesv2.bases`;
-    await sql`DELETE FROM auth.users WHERE id=${owner.user.id}`;
-    const successor = id(20);
-    await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin) VALUES(${successor},${owner.user.uid},'local','user',false)`;
-    await enableLinux(true);
-    await sql`INSERT INTO auth.groups(id,name,provider,gid_number) VALUES(${id(11)},'person1','local',200001)`;
-    await sql`INSERT INTO auth.user_posix(user_id,managed_by,uid_number,primary_gid_number,primary_group_id,home_directory,login_shell)
+  test.each(["users", "homes"])(
+    "a new account with the name of one whose files are in object storage gets no second storage in Filegate under %s",
+    async (homes) => {
+      await service.provisionUserHome(owner.user.id);
+      await upload(owner, baseId(), "kept.txt", "the first person's file");
+      const [first] = await sql<Binding[]>`SELECT * FROM filesv2.bases`;
+      await sql`DELETE FROM auth.users WHERE id=${owner.user.id}`;
+      const successor = id(20);
+      await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin) VALUES(${successor},${owner.user.uid},'local','user',false)`;
+      await enableLinux(true);
+      await sql`INSERT INTO auth.groups(id,name,provider,gid_number) VALUES(${id(11)},'person1','local',200001)`;
+      await sql`INSERT INTO auth.user_posix(user_id,managed_by,uid_number,primary_gid_number,primary_group_id,home_directory,login_shell)
       VALUES(${successor},'local',200001,200001,${id(11)},'/srv/person1','/bin/bash')`;
-    configureLegacy("filegate");
-    for (const state of ["absent", "existing"] as const) {
-      legacy = state;
-      await expect(service.provision(testCall(admin), { area: "cloud", kind: "users", identityId: successor })).rejects.toMatchObject({
-        code: "binding_conflict",
-      });
-      await expect(service.adopt(testCall(admin), { area: "cloud", kind: "users", identityId: successor })).rejects.toMatchObject({
-        code: "binding_conflict",
-      });
-    }
-    expect(await sql<Binding[]>`SELECT * FROM filesv2.bases`).toEqual([first!]);
-    // One storage answers to the name, so an administrator still reaches the first person's files.
-    const browsed = await service.adminList(testCall(admin), { area: "cloud", kind: "users", name: owner.user.uid, path: "" });
-    expect(browsed.items).toMatchObject([{ name: "kept.txt" }]);
-  });
+      configureLegacy("filegate");
+      // The name keeps its storage, also when new homes meanwhile get another path.
+      config.cloud.homes = homes;
+      try {
+        for (const state of ["absent", "existing"] as const) {
+          legacy = state;
+          await expect(service.provision(testCall(admin), { area: "cloud", kind: "users", identityId: successor })).rejects.toMatchObject({
+            code: "binding_conflict",
+          });
+          await expect(service.adopt(testCall(admin), { area: "cloud", kind: "users", identityId: successor })).rejects.toMatchObject({
+            code: "binding_conflict",
+          });
+        }
+      } finally {
+        config.cloud.homes = "users";
+      }
+      expect(await sql<Binding[]>`SELECT * FROM filesv2.bases`).toEqual([first!]);
+      // One storage answers to the name, so an administrator still reaches the first person's files.
+      const browsed = await service.adminList(testCall(admin), { area: "cloud", kind: "users", name: owner.user.uid, path: "" });
+      expect(browsed.items).toMatchObject([{ name: "kept.txt" }]);
+    },
+  );
 
   test("an area in object storage keeps its binding when the bucket settings are cleared", async () => {
     await service.provisionUserHome(owner.user.id);

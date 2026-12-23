@@ -10,6 +10,7 @@ import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { activityFilegate } from "../../test/activity-filegate";
 import { testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
+import { shownKey } from "../../test/shown-key";
 import type { Configuration } from "../contracts";
 import { bindings } from "../data/bases";
 import { operations, withRootLock } from "../data/operations";
@@ -144,8 +145,16 @@ suite("trash and permanent-deletion activity with real Filegate", () => {
   type Fixture = Awaited<ReturnType<typeof fixture>>;
   const remove = (target: typeof service, file: Fixture, call = callFor("trash")) =>
     target.remove(call, { baseId: baseId(), paths: [file.path] });
-  const purge = (target: typeof service, file: Fixture, call = callFor("purge")) =>
-    target.adminDelete(call, { area: "cloud", kind: "users", name: "alice", path: file.path, confirmPath: file.target });
+  const shown = () => shownKey(config, "cloud", home);
+  const purge = async (target: typeof service, file: Fixture, call = callFor("purge")) =>
+    target.adminDelete(call, {
+      area: "cloud",
+      kind: "users",
+      name: "alice",
+      locationKey: await shown(),
+      path: file.path,
+      confirmPath: file.target,
+    });
   async function pendingTrash(file: Fixture, manualTarget?: string) {
     const id = crypto.randomUUID();
     return trash.create(
@@ -630,11 +639,18 @@ suite("trash and permanent-deletion activity with real Filegate", () => {
       }
       const deleted =
         phase === "pending"
-          ? await service.deleteDirectory(callFor("purge"), { area: "cloud", kind: "users", name: "alice", confirmPath: home })
+          ? await service.deleteDirectory(callFor("purge"), {
+              area: "cloud",
+              kind: "users",
+              name: "alice",
+              locationKey: await shown(),
+              confirmPath: home,
+            })
           : await service.adminDelete(callFor("purge"), {
               area: "cloud",
               kind: "users",
               name: "alice",
+              locationKey: await shown(),
               path: "ordinary.txt",
               confirmPath: `${home}/ordinary.txt`,
             });
@@ -709,7 +725,13 @@ suite("trash and permanent-deletion activity with real Filegate", () => {
     for (let index = 0; index < 51; index++) {
       await pendingTrash({ ...file, path: `page-${index}.txt` });
     }
-    await service.deleteDirectory(callFor("purge"), { area: "cloud", kind: "users", name: "alice", confirmPath: home });
+    await service.deleteDirectory(callFor("purge"), {
+      area: "cloud",
+      kind: "users",
+      name: "alice",
+      locationKey: await shown(),
+      confirmPath: home,
+    });
     expect(await sql`SELECT id FROM filesv2.trash WHERE state='gone'`).toHaveLength(51);
     expect(
       await sql`SELECT id FROM filesv2.activity WHERE state='unclear' AND detail->>'final'='true' AND next_check_at='infinity'::timestamptz`,
@@ -732,7 +754,14 @@ suite("trash and permanent-deletion activity with real Filegate", () => {
     await sql`UPDATE filesv2.trash SET error_code='transfer_pending' WHERE id=${journal.id}::uuid`;
     const before = await rows();
     const path = phase === "restoring" ? journal.trashed : file.path;
-    await service.adminDelete(callFor("purge"), { area: "cloud", kind: "users", name: "alice", path, confirmPath: `${home}/${path}` });
+    await service.adminDelete(callFor("purge"), {
+      area: "cloud",
+      kind: "users",
+      name: "alice",
+      locationKey: await shown(),
+      path,
+      confirmPath: `${home}/${path}`,
+    });
     expect(await trash.get(journal.id, bindingId)).toMatchObject({ state: phase, error_code: "transfer_pending" });
     for (const entry of before) expect(await history(entry.id)).toEqual(entry);
   });
@@ -753,7 +782,14 @@ suite("trash and permanent-deletion activity with real Filegate", () => {
     // Pending: remove its original while trash survives. Restoring: remove its
     // trash source while the ordinary destination survives (no restore proof).
     const path = phase === "pending" ? file.path : journal.trashed;
-    await service.adminDelete(callFor("purge"), { area: "cloud", kind: "users", name: "alice", path, confirmPath: `${home}/${path}` });
+    await service.adminDelete(callFor("purge"), {
+      area: "cloud",
+      kind: "users",
+      name: "alice",
+      locationKey: await shown(),
+      path,
+      confirmPath: `${home}/${path}`,
+    });
     expect(await trash.get(journal.id, bindingId)).toMatchObject({ state: phase });
     for (const entry of before) expect(await history(entry.id)).toEqual(entry);
     await root().stat(phase === "pending" ? `${home}/${journal.trashed}` : file.target);

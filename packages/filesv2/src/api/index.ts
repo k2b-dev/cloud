@@ -35,6 +35,7 @@ import {
   CreateDocumentInputSchema,
   CreateShareInputSchema,
   DeleteDirectorySchema,
+  DeletionConfirmationSchema,
   DirectoryIdentitySchema,
   DirectoryInputSchema,
   DirectoryTargetSchema,
@@ -444,7 +445,7 @@ const api = new Hono<AuthContext>()
   .delete(
     "/admin/versions",
     middleware.openapi({ summary: "Permanently delete a confirmed file version", ...requiresAdmin }),
-    v("json", AdminLocatorSchema.extend({ id: VersionRefSchema.shape.id, confirmPath: z.string().min(1).max(4096) })),
+    v("json", AdminLocatorSchema.extend(DeletionConfirmationSchema.shape).extend({ id: VersionRefSchema.shape.id })),
     async (c) => respond(c, ok(await filesService.adminDeleteVersion(requestCall(c), c.req.valid("json")))),
   )
   .get(

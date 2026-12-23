@@ -10,6 +10,7 @@ import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels"
 import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
+import { shownKey } from "../../test/shown-key";
 import { ConfigurationSchema } from "../contracts";
 import { bindings, type NewBinding } from "../data/bases";
 import { operations, prepareFilesLocks, withRootLock } from "../data/operations";
@@ -45,6 +46,9 @@ suite("S3 storage lifecycle through the Files administrator service", () => {
   const root = new S3RootClient(S3_ROOT);
   const home = () => `${config.cloud.prefix}/users/alice`;
   const target = { area: "cloud" as const, kind: "users" as const, name: "alice" };
+  /** The whole storage as the inventory shows it, confirmed for deletion. */
+  const removeHome = async () =>
+    lifecycle.deleteDirectory(call(), { ...target, locationKey: await shownKey(config, S3_ROOT, home()), confirmPath: home() });
   const filegateCalls: string[] = [];
   const noFilegate: typeof fetch = Object.assign(
     async (input: RequestInfo | URL) => {
@@ -190,7 +194,7 @@ suite("S3 storage lifecycle through the Files administrator service", () => {
     await assertDone(restored.id);
     expect((await root.stat(`${home()}/note.txt`)).id).toBe(original.id);
     expect(await bindings.byId(binding!.id)).toMatchObject({ lifecycle: "active", root: S3_ROOT });
-    const deleted = await lifecycle.deleteDirectory(call(), { ...target, confirmPath: home() });
+    const deleted = await removeHome();
     await assertDone(deleted.id);
     expect(await bindings.byId(binding!.id)).toMatchObject({ lifecycle: "deleted" });
     expect(await sql`SELECT 1 FROM filesv2.s3_object_deletions WHERE due_at>now()`).not.toHaveLength(0);
@@ -296,7 +300,7 @@ suite("S3 storage lifecycle through the Files administrator service", () => {
       expect((await lifecycle.archives(call(), { area: "cloud" })).items).toMatchObject([{ id, canRestore: true }]);
       await lifecycle.restore(call(), id, { confirmPath: home() });
       expect(await (await root.contentRaw(`${home()}/note.txt`)).text()).toBe("kept");
-      const deleted = await lifecycle.deleteDirectory(call(), { ...target, confirmPath: home() });
+      const deleted = await removeHome();
       await assertDone(deleted.id);
     } finally {
       Object.assign(config, saved);
@@ -354,7 +358,7 @@ suite("S3 storage lifecycle through the Files administrator service", () => {
     const id = await pending();
     expect(await root.stat(home())).toMatchObject({ directory: true });
     await fail("audit", false);
-    await expect(lifecycle.deleteDirectory(call(), { ...target, confirmPath: home() })).rejects.toMatchObject({
+    await expect(removeHome()).rejects.toMatchObject({
       code: "operation_pending",
     });
     expect((await service.admin(call(), { area: "cloud", kind: "users" })).items.find((item) => item.name === "alice")).toMatchObject({
@@ -367,7 +371,7 @@ suite("S3 storage lifecycle through the Files administrator service", () => {
     expect(await lifecycle.maintain()).toMatchObject({ processed: 1, pending: 0 });
     await assertDone(id);
     expect((await bindings.find(base()))[0]).toMatchObject({ lifecycle: "active" });
-    const deleted = await lifecycle.deleteDirectory(call(), { ...target, confirmPath: home() });
+    const deleted = await removeHome();
     await assertDone(deleted.id);
   });
 
@@ -411,9 +415,15 @@ suite("S3 storage lifecycle through the Files administrator service", () => {
     await provision();
     const path = `${home()}/plan.txt`;
     await root.put(path, new Blob(["first draft"]));
-    const remove = () => lifecycle.adminDelete(call(), { ...target, path: "plan.txt", confirmPath: path });
+    const shown = async () => {
+      const page = await lifecycle.adminList(call(), { ...target, path: "" });
+      const { entryId, revision } = page.items[0]!;
+      return { ...target, path: "plan.txt", locationKey: page.locationKey, confirmPath: path, entryId, revision };
+    };
+    const first = await shown();
+    const { entryId: _id, revision: _revision, ...unspecific } = first;
     await fail("receipt");
-    await expect(remove()).rejects.toThrow();
+    await expect(lifecycle.adminDelete(call(), first)).rejects.toThrow();
     const id = await pending();
     await fail("receipt", false);
     // The owner's access follows the storage's own path, so the file stays editable meanwhile.
@@ -425,12 +435,73 @@ suite("S3 storage lifecycle through the Files administrator service", () => {
     const op = (await operations.get(id))!;
     await expect(root.withLifecycleReceipt(operations.s3Receipt(op)).remove(path, true)).rejects.toMatchObject({ code: "source_changed" });
     expect((await root.stat(path)).revision).toBe(edited.revision!);
-    expect(await remove()).toMatchObject({ id, state: "complete" });
-    await assertDone(id);
+    // Repeating the first request, with or without what it showed, stays a request for the first draft.
+    for (const repeated of [first, unspecific])
+      await expect(lifecycle.adminDelete(call(), repeated)).rejects.toMatchObject({ code: "source_changed" });
+    expect((await operations.get(id))!.snapshot).toEqual(op.snapshot);
+    expect((await root.stat(path)).revision).toBe(edited.revision!);
+    // The page read again shows the edit, and its confirmation is a deletion of its own.
+    const deleted = await lifecycle.adminDelete(call(), await shown());
+    expect(deleted.id).not.toBe(id);
+    await assertDone(deleted.id);
     await expect(root.stat(path)).rejects.toMatchObject({ status: 404 });
-    expect(await sql<{ revision_before: string }[]>`SELECT revision_before FROM filesv2.activity WHERE operation_id=${id}::uuid`).toEqual([
-      { revision_before: edited.revision! },
+    expect(await operations.get(id)).toBeNull();
+    expect(
+      await sql<
+        { operation_id: string; state: string; revision_before: string }[]
+      >`SELECT operation_id,state,revision_before FROM filesv2.activity WHERE action='item.purge' ORDER BY id`,
+    ).toEqual([
+      { operation_id: id, state: "not_done", revision_before: op.snapshot!.revision! },
+      { operation_id: deleted.id, state: "done", revision_before: edited.revision! },
     ]);
+  });
+
+  test("a deletion confirmed for an older state is refused before anything is recorded", async () => {
+    await provision();
+    const path = `${home()}/plan.txt`;
+    await root.put(path, new Blob(["first draft"]));
+    const page = await lifecycle.adminList(call(), { ...target, path: "" });
+    const { entryId, revision } = page.items[0]!;
+    const confirmation = { ...target, path: "plan.txt", locationKey: page.locationKey, confirmPath: path };
+    await root.put(path, new Blob(["second draft"]), { onConflict: "overwrite" });
+    await expect(lifecycle.adminDelete(call(), { ...confirmation, entryId, revision })).rejects.toMatchObject({ code: "source_changed" });
+    await root.remove(path);
+    await root.mkdir(path);
+    await expect(lifecycle.adminDelete(call(), { ...confirmation, entryId, revision })).rejects.toMatchObject({ code: "source_changed" });
+    expect(await root.stat(path)).toMatchObject({ directory: true });
+    expect(await sql`SELECT 1 FROM filesv2.operations WHERE action='delete'`).toHaveLength(0);
+  });
+
+  test("a large deletion closes its trash records page by page and goes on after an interruption", async () => {
+    await provision();
+    await root.put(`${home()}/note.txt`, new Blob(["gone"]));
+    const [binding] = await bindings.find(base());
+    const record = (n: number) => `30000000-0000-4000-8000-${n.toString().padStart(12, "0")}`;
+    // Three pages of 50, the last one with 20.
+    for (let n = 1; n <= 120; n++)
+      await sql`INSERT INTO filesv2.trash(id,base_id,user_id,root,original,trashed,directory,snapshot,state,server_url)
+        VALUES(${record(n)}::uuid,${binding!.id}::uuid,${owner.user.id}::uuid,${S3_ROOT},${`old-${n}.txt`},${`trash/${record(n)}`},false,NULL,'trashed',${S3_ROOT})`;
+    await sql`CREATE FUNCTION filesv2.reject_trash_record() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.state='gone' AND NEW.original='old-70.txt' THEN RAISE EXCEPTION 'injected trash failure'; END IF; RETURN NEW; END $$`.simple();
+    await sql`CREATE TRIGGER reject_trash_record BEFORE UPDATE ON filesv2.trash FOR EACH ROW EXECUTE FUNCTION filesv2.reject_trash_record()`.simple();
+    const left = async () => (await sql`SELECT 1 FROM filesv2.trash WHERE state='trashed'`).length;
+    try {
+      await expect(removeHome()).rejects.toThrow("injected trash failure");
+      const id = await pending();
+      // The storage is gone and the receipt says so; the first page of records stays closed.
+      await expect(root.stat(home())).rejects.toMatchObject({ status: 404 });
+      expect((await operations.get(id))!.receipt).toEqual({ deleted: true });
+      expect(await left()).toBe(70);
+      await sql`DROP TRIGGER reject_trash_record ON filesv2.trash`.simple();
+      expect(await lifecycle.retry(call(), id)).toMatchObject({ id, state: "complete" });
+      await assertDone(id);
+      expect(await left()).toBe(0);
+      expect(await sql`SELECT 1 FROM filesv2.trash WHERE state='gone'`).toHaveLength(120);
+    } finally {
+      await sql`DROP TRIGGER IF EXISTS reject_trash_record ON filesv2.trash`.simple();
+      await sql`DROP FUNCTION filesv2.reject_trash_record()`.simple();
+      await sql`TRUNCATE filesv2.trash CASCADE`.simple();
+    }
   });
 
   for (const action of ["archive", "restore", "delete"] as const) {
@@ -443,7 +514,7 @@ suite("S3 storage lifecycle through the Files administrator service", () => {
           ? lifecycle.archive(call(), target)
           : action === "restore"
             ? lifecycle.restore(call(), archived!.id, { confirmPath: home() })
-            : lifecycle.deleteDirectory(call(), { ...target, confirmPath: home() });
+            : removeHome();
       const deletionQueue = (await sql`SELECT 1 FROM filesv2.s3_object_deletions`).length;
       await fail("receipt");
       await expect(run()).rejects.toThrow();
@@ -470,7 +541,7 @@ suite("S3 storage lifecycle through the Files administrator service", () => {
             ? lifecycle.archive(call(), target)
             : action === "restore"
               ? lifecycle.restore(call(), archived!.id, { confirmPath: home() })
-              : lifecycle.deleteDirectory(call(), { ...target, confirmPath: home() });
+              : removeHome();
       await expect(run()).rejects.toThrow();
       const id = await pending();
       const op = await operations.get(id);

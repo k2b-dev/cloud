@@ -16,6 +16,7 @@ import { createFilesService } from "../src/service";
 import { connectFilegate } from "../src/service/filegate-facade";
 import { testCall } from "./files-call";
 import { assertPrivateDatabase, localFilegateToken } from "./private-database";
+import { shownKey } from "./shown-key";
 
 // These tests create and remove their own prefix in both roots.
 const suite = suiteFor("database", "filegate", "nats");
@@ -233,6 +234,7 @@ suite("real Filegate directory lifecycle", () => {
         kind: "users",
         name: name(ipaUser),
         path: "trash/removed.txt",
+        locationKey: trash.locationKey,
         confirmPath: "wrong",
       }),
     ).rejects.toThrow();
@@ -241,6 +243,7 @@ suite("real Filegate directory lifecycle", () => {
       kind: "users",
       name: name(ipaUser),
       path: "trash/removed.txt",
+      locationKey: trash.locationKey,
       confirmPath: `${home}/trash/removed.txt`,
     });
     expect((await service.bases(testCall(ipaUser))).items.find((item) => item.id === baseId)?.status).toBe("existing");
@@ -248,6 +251,7 @@ suite("real Filegate directory lifecycle", () => {
       area: "freeipa",
       kind: "groups",
       name: "files-lifecycle-group",
+      locationKey: await shownKey(configuration, "freeipa", groupPath),
       confirmPath: groupPath,
     });
     await expect(root.stat(groupPath)).rejects.toThrow();

@@ -11,6 +11,7 @@ import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { activityFilegate } from "../../test/activity-filegate";
 import { testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
+import { shownKey } from "../../test/shown-key";
 import type { Configuration } from "../contracts";
 import { bindings } from "../data/bases";
 import { type NewOperation, type Operation, operations } from "../data/operations";
@@ -115,6 +116,14 @@ suite("lifecycle committed history with real Filegate and Core audit", () => {
     await provision();
     return service.archive(call(), { area: "cloud", kind: "users", name: "alice" });
   }
+  const removeHome = async () =>
+    service.deleteDirectory(call(), {
+      area: "cloud",
+      kind: "users",
+      name: "alice",
+      locationKey: await shownKey(config, "cloud", home()),
+      confirmPath: home(),
+    });
   async function fail(kind: "intent" | "audit", active = true) {
     if (active) await sql`INSERT INTO filesv2.lifecycle_test_failures(kind) VALUES(${kind}) ON CONFLICT DO NOTHING`;
     else await sql`DELETE FROM filesv2.lifecycle_test_failures WHERE kind=${kind}`;
@@ -474,13 +483,14 @@ suite("lifecycle committed history with real Filegate and Core audit", () => {
         deleted = await service.deleteArchive(call(), archived.id, { confirmPath: archived.path });
         expect((await operations.get(archived.id))?.state).toBe("deleted");
       } else if (method === "deleteDirectory") {
-        deleted = await service.deleteDirectory(call(), { area: "cloud", kind: "users", name: "alice", confirmPath: home() });
+        deleted = await removeHome();
       } else {
         await root().put(`${home()}/evidence.txt`, new Blob(["original"]));
         deleted = await service.adminDelete(call(), {
           area: "cloud",
           kind: "users",
           name: "alice",
+          locationKey: await shownKey(config, "cloud", home()),
           path: "evidence.txt",
           confirmPath: `${home()}/evidence.txt`,
         });
@@ -546,7 +556,7 @@ suite("lifecycle committed history with real Filegate and Core audit", () => {
             ? service.archive(call(), { area: "cloud", kind: "users", name: "alice" })
             : action === "restore"
               ? service.restore(call(), archived!.id, { confirmPath: home() })
-              : service.deleteDirectory(call(), { area: "cloud", kind: "users", name: "alice", confirmPath: home() });
+              : removeHome();
       await expect(run()).rejects.toThrow("lifecycle intent unavailable");
       expect(mutations).toHaveLength(0);
       expect(await history()).toHaveLength(count);
@@ -564,7 +574,7 @@ suite("lifecycle committed history with real Filegate and Core audit", () => {
             ? service.archive(call(), { area: "cloud", kind: "users", name: "alice" })
             : action === "restore"
               ? service.restore(call(), archived!.id, { confirmPath: home() })
-              : service.deleteDirectory(call(), { area: "cloud", kind: "users", name: "alice", confirmPath: home() });
+              : removeHome();
       await expect(run()).rejects.toThrow("lifecycle audit unavailable");
       const [op] = await sql<Operation[]>`SELECT * FROM filesv2.operations WHERE state='pending'`;
       expect(op).toMatchObject({ action, state: "pending", effect_started: true });
@@ -642,9 +652,7 @@ suite("lifecycle committed history with real Filegate and Core audit", () => {
   test("lost deletion response is not success and a replacement is never removed", async () => {
     await provision();
     loseResponse = (mutation) => mutation.method === "DELETE";
-    await expect(service.deleteDirectory(call(), { area: "cloud", kind: "users", name: "alice", confirmPath: home() })).rejects.toThrow(
-      "lost lifecycle response",
-    );
+    await expect(removeHome()).rejects.toThrow("lost lifecycle response");
     const [op] = await sql<Operation[]>`SELECT * FROM filesv2.operations WHERE action='delete'`;
     const count = mutations.length;
     loseResponse = undefined;

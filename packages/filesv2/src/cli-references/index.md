@@ -707,14 +707,16 @@ uncertain bytes reserved. Do not clear reservations manually.
 ### Permanently delete data
 
 Only run these after an explicit user request to permanently delete the exact
-target. They bypass the trash and require both `--yes` and `--confirm-path`:
+target. They bypass the trash and require both `--yes` and `--confirm-path`.
+Deleting by storage name also requires `--location-key`:
 
 ```bash
-cld filesv2 admin files rm cloud/groups/team:/trash/old.pdf --confirm-path '<basePath>/trash/old.pdf' --yes --json
-cld filesv2 admin directories delete freeipa/groups/alumni --confirm-path '<inventory-path>' --yes --json
+cld filesv2 admin files ls cloud/groups/team:/trash --json
+cld filesv2 admin files rm cloud/groups/team:/trash/old.pdf --confirm-path '<basePath>/trash/old.pdf' --location-key '<locationKey>' --entry-id '<entryId>' --revision '<revision>' --yes --json
+cld filesv2 admin directories delete freeipa/groups/alumni --confirm-path '<inventory-path>' --location-key '<locationKey>' --entry-id '<entryId>' --yes --json
 cld filesv2 admin archives delete <archive-uuid> --confirm-path '<archive-path>' --yes --json
 cld filesv2 admin versions list cloud/groups/team:/Documents/report.pdf --json
-cld filesv2 admin versions delete cloud/groups/team:/Documents/report.pdf <version-id> --confirm-path '<basePath>/Documents/report.pdf' --yes --json
+cld filesv2 admin versions delete cloud/groups/team:/Documents/report.pdf <version-id> --confirm-path '<basePath>/Documents/report.pdf' --location-key '<locationKey>' --yes --json
 ```
 
 Use the exact root-relative path, including any configured prefix. For an entry
@@ -726,10 +728,24 @@ display name. The server validates the confirmation again.
 The same path can belong to another storage later, for example after an operator
 connected another storage server. Inventory entries and the JSON of
 `admin files ls` therefore contain `locationKey`, an opaque value for exactly the
-storage that was shown. Pass it unchanged with `--location-key` to
-`admin directories archive`, `retire`, and `delete`, to `admin files rm`, and to
-`admin versions delete`. The server then refuses with `binding_changed` when the
-name means another storage by now. Read the inventory again before you decide.
+storage that was shown. `admin directories delete`, `admin files rm`, and
+`admin versions delete` require it with `--location-key`; only a target under
+`archive/<archive-uuid>` works without it. Without the key the server refuses
+with `location_key_required`. `admin directories archive` and `retire` accept the
+key too. The server refuses with `binding_changed` when the name means another
+storage by now. Read the inventory again before you decide.
+
+Inventory entries and the entries of `admin files ls` also contain `entryId` and
+`revision`, where the storage has them. Pass both unchanged with `--entry-id` and
+`--revision` to delete exactly the entry that was shown. The server refuses with
+`source_changed` when the entry is another one or was edited since.
+
+A deletion that was interrupted stays pending for the entry it was confirmed for.
+Repeating the command continues it, but never deletes an entry that was edited in
+the meantime. To delete the edited entry, list it again and pass its new
+`entryId` and `revision`: the new deletion takes the place of the pending one.
+When the interrupted removal may already have begun, the server refuses with
+`operation_unresolved`. Check the current files first.
 
 ### Root metadata
 

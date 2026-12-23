@@ -312,6 +312,8 @@ describe("Files administration on UI v2", () => {
       identityId: null,
       status: "orphaned",
       locationKey: "shown-storage",
+      entryId: "shown-directory",
+      revision: "shown-revision",
       actions: { create: false, adopt: false, browse: true, archive: true, delete: true, retire: false },
     });
     const dom = await storages({ items: [old], location: { open: "old-user" } });
@@ -331,9 +333,18 @@ describe("Files administration on UI v2", () => {
     expect(confirm().disabled).toBe(false);
     confirm().click();
     await flush();
-    // The key names the storage of the shown row, so the deed cannot reach another one with the same name.
+    // The key names the storage of the shown row, so the deed cannot reach another one with the same name. The id and
+    // revision name the directory as it was shown, so it cannot take what changed since.
     expect(requests[0]!.input).toEqual({
-      json: { area: "cloud", kind: "users", name: "old-user", locationKey: "shown-storage", confirmPath: "users/old-user" },
+      json: {
+        area: "cloud",
+        kind: "users",
+        name: "old-user",
+        locationKey: "shown-storage",
+        entryId: "shown-directory",
+        revision: "shown-revision",
+        confirmPath: "users/old-user",
+      },
     });
     requests[0]!.resolve(Response.json({ ok: false, code: "binding_conflict", message: "Directory changed." }, { status: 409 }));
     await settle();
@@ -477,6 +488,27 @@ describe("Files administration on UI v2", () => {
     await flush();
     return { dom, close: () => setEntry(undefined), open: setEntry };
   };
+
+  test("a deletion sends the file as it was shown, and the page reads again when the file has changed since", async () => {
+    const { storageActions } = await import("../src/frontend/admin-v2/actions");
+    const remove = () => storageActions("Failed").deleteEntry(browse, { ...report, entryId: "shown-file", revision: "shown-revision" });
+    const refuse = async (code: string) => {
+      const refused = remove().catch((error: unknown) => error);
+      await flush();
+      requests.at(-1)!.resolve(Response.json({ ok: false, code, message: "Refused in the server's words." }, { status: 409 }));
+      expect(await refused).toMatchObject({ message: "Refused in the server's words.", code });
+    };
+    await refuse("operation_pending");
+    expect(requests[0]).toMatchObject({
+      kind: "delete-entry",
+      input: { json: { path: "report.txt", locationKey: "shown-storage", entryId: "shown-file", revision: "shown-revision" } },
+    });
+    expect(refreshes).toBe(0);
+    for (const [index, code] of ["source_changed", "binding_changed", "location_key_required"].entries()) {
+      await refuse(code);
+      expect(refreshes).toBe(index + 1);
+    }
+  });
 
   test("changing the version file removes every discarded row from the pending DOM", async () => {
     const { dom, open } = await versions();

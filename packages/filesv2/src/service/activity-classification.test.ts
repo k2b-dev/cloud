@@ -200,6 +200,7 @@ function dummyService() {
       byIds: unused,
       path: unused,
       rootOf: unused,
+      nameTaken: unused,
       anyOn: unused,
     },
     displayNames: unused,

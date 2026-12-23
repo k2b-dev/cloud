@@ -11,6 +11,7 @@ import type {
   BaseKind,
   DirectoryMaintenanceResult,
   DirectoryTarget,
+  EntryConfirmation,
   OperationResult,
   RootSummary,
 } from "../contracts";
@@ -71,6 +72,15 @@ const unchanged = (before: Node | null, now: Node) =>
   before.gid === now.gid &&
   before.mode === now.mode &&
   (before.id && now.id ? before.id === now.id : before.modified === now.modified && before.size === now.size);
+/** What an administrator sees and confirms of an entry. A directory with an id stays the same one while its contents change. */
+export const shownEntry = (node: Node): EntryConfirmation => ({
+  ...(node.id ? { entryId: node.id } : {}),
+  ...(node.directory && node.id ? {} : { revision: markdownRevision(node) }),
+});
+const confirms = (shown: EntryConfirmation, node: Node) => {
+  const now = shownEntry(node);
+  return shown.entryId === now.entryId && shown.revision === now.revision;
+};
 async function serviceUid(root: FilesRoot, parent: string): Promise<number> {
   return filegateException("lifecycle.probe", async () => {
     // The root directory owner may differ from the daemon. Only remove a probe
@@ -175,7 +185,8 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       if (!archive || archive.area !== area || archive.action !== "archive") throw new FilesError("not_found", 404);
       rootName = archive.root;
     } else if (target?.kind && (target.name || target.identityId)) {
-      const found = await sql<{ root: string }[]>`SELECT root FROM filesv2.bases
+      // Two claims of a name on one root differ by path, which decides below; only two roots leave the name without a meaning.
+      const found = await sql<{ root: string }[]>`SELECT DISTINCT root FROM filesv2.bases
         WHERE area=${area} AND kind=${target.kind}
           AND (${target.identityId ?? null}::uuid IS NOT NULL AND identity_id=${target.identityId ?? null}::uuid
             OR ${target.identityId ?? null}::uuid IS NULL AND identity_name=${target.name ? strictName(target.name) : null}) LIMIT 2`;
@@ -415,16 +426,23 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       throw error;
     }
   }
-  async function newOperation(config: Config, root: FilesRoot, input: Omit<NewOperation, "id">, call: FilesCall): Promise<OperationResult> {
+  /** `replaces` is a pending deletion that this newly confirmed one takes the place of; it must not have begun. */
+  async function newOperation(
+    config: Config,
+    root: FilesRoot,
+    input: Omit<NewOperation, "id">,
+    call: FilesCall,
+    replaces?: string,
+  ): Promise<OperationResult> {
     const pending = await operations.pending(input.root, input.source);
-    if (pending) {
+    if (pending && pending.id !== replaces) {
       if (pending.action !== input.action || pending.target !== input.target) throw new FilesError("operation_pending", 409);
       return perform(config, root, pending);
     }
     if (input.target && (await operations.pending(input.root, input.target))) throw new FilesError("operation_pending", 409);
     const value = { id: crypto.randomUUID(), ...input };
     operationContained(config, value);
-    const operation = await operations.insert(value, call, await plannedMkdirs(root, value));
+    const operation = await operations.insert(value, call, await plannedMkdirs(root, value), replaces);
     return perform(config, root, operation);
   }
   /** One local name has one storage: a claim, an archive or pending work on the other backend keeps its path from this one. */
@@ -488,8 +506,11 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       const root = deps.connect(config).root(base.root);
       const found = await deps.bindings.find(base);
       if (!found.length && (await operations.retiredPath(base.root, base.path))) throw new FilesError("retired", 409);
-      // S3 creation holds this Filegate lock too, so neither backend can claim the path in between.
-      if (!found.length && base.area === "cloud" && base.root !== S3_ROOT) await freeOnBackend(S3_ROOT, base.path);
+      // S3 creation holds this Filegate lock too, so neither backend can claim the name or the path in between.
+      if (!found.length && base.area === "cloud") {
+        if (await deps.bindings.nameTaken(base)) throw new FilesError("binding_conflict", 409);
+        if (base.root !== S3_ROOT) await freeOnBackend(S3_ROOT, base.path);
+      }
       if (
         found.some(
           (row) =>
@@ -690,8 +711,13 @@ export function createDirectoryLifecycle(deps: Dependencies) {
     operationContained(state.config, op);
     return { ...state, op };
   }
-  async function location(actor: RequestActor, input: AdminLocator) {
+  /**
+   * `permanent`: the caller deletes for good. A name alone says nothing about the storage the administrator saw, so a
+   * request without its key is refused instead of reaching whatever has the name by now.
+   */
+  async function location(actor: RequestActor, input: AdminLocator, permanent = false) {
     const state = await admin(actor, input.area, input);
+    if (permanent && !input.archiveId && input.locationKey === undefined) throw new FilesError("location_key_required");
     const relative = relativePath(input.path);
     let base: string;
     let name: string;
@@ -960,7 +986,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
           directory: node.directory,
           size: node.size,
           modified: node.modified,
-          revision: node.directory ? node.revision : markdownRevision(node),
+          ...shownEntry(node),
         })),
         next: page.next ?? null,
       };
@@ -992,7 +1018,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
     },
     async adminDeleteVersion(call: UserFilesCall, input: AdminLocator & { id: string; confirmPath: string }) {
       const actor = call.actor;
-      const loc = await location(actor, input);
+      const loc = await location(actor, input, true);
       if (input.confirmPath !== loc.target) throw new FilesError("confirmation_mismatch");
       const node = await loc.root.stat(loc.target);
       if (node.directory) throw new FilesError("not_file");
@@ -1032,22 +1058,22 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       );
       return { deleted: true };
     },
-    async adminDelete(call: UserFilesCall, input: AdminLocator & { confirmPath: string }): Promise<OperationResult> {
+    async adminDelete(call: UserFilesCall, input: AdminLocator & EntryConfirmation & { confirmPath: string }): Promise<OperationResult> {
       const actor = call.actor;
-      const loc = await location(actor, input);
+      const loc = await location(actor, input, true);
       if (input.confirmPath !== loc.target) throw new FilesError("confirmation_mismatch");
       return locked(loc.root.name, async () => {
         let binding = await deps.bindings.path(loc.root.name, loc.base);
         confirmedLocation(loc.config, loc.root.name, loc.base, binding, input.locationKey);
-        const pending = await operations.pending(loc.root.name, loc.target);
-        if (pending) {
-          if (pending.action !== "delete") throw new FilesError("operation_pending", 409);
-          // An interrupted deletion does not take what changed since. This confirmation is new, so it covers the entry of now.
-          const now = loc.root.s3 && pending.receipt === null ? await stat(loc.root, loc.target) : null;
-          const renewed = now && !unchanged(pending.snapshot, now) ? await operations.confirmDeletion(pending.id, now) : null;
-          return perform(loc.config, loc.root, renewed ?? pending);
-        }
-        const node = await stat(loc.root, loc.target);
+        const found = await operations.pending(loc.root.name, loc.target);
+        if (found && found.action !== "delete") throw new FilesError("operation_pending", 409);
+        const pending = found && loc.root.s3 ? await operations.resumeS3(found.id) : found;
+        const node = pending?.receipt ? null : await stat(loc.root, loc.target);
+        const confirmed = input.entryId !== undefined || input.revision !== undefined;
+        if (node && confirmed && !confirms(input, node)) throw new FilesError("source_changed", 409);
+        // A pending deletion only ever takes the entry it was confirmed for, so a repeated request continues it or is refused.
+        // An administrator who saw the entry of now gets a new deletion in its place, as long as the old one never began.
+        if (pending && (!node || !confirmed || unchanged(pending.snapshot, node))) return perform(loc.config, loc.root, pending);
         if (!node) throw new FilesError("not_found", 404);
         if (!binding && !loc.archiveId && loc.target === loc.base && node.directory)
           binding = await bindKnown(call, loc.config, loc.root.name, { area: input.area, kind: loc.kind, name: loc.name }, node);
@@ -1075,10 +1101,11 @@ export function createDirectoryLifecycle(deps: Dependencies) {
             snapshot: node,
           },
           call,
+          pending?.id,
         );
       });
     },
-    async deleteDirectory(call: UserFilesCall, input: DirectoryTarget & { confirmPath: string }) {
+    async deleteDirectory(call: UserFilesCall, input: DirectoryTarget & EntryConfirmation & { confirmPath: string }) {
       return this.adminDelete(call, { ...input, path: "", confirmPath: input.confirmPath });
     },
     async deleteArchive(call: UserFilesCall, id: string, input: { confirmPath: string }) {

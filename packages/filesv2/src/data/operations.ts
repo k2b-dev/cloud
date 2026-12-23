@@ -172,6 +172,19 @@ async function operationHistory(
     >`SELECT id,state,request_id,detail->'lifecycle_mkdirs' AS mkdirs FROM filesv2.activity WHERE id=${id}::uuid`
   )[0]!;
 }
+/**
+ * Take back a pending deletion that certainly never began: its history then says that nothing was deleted. One that may
+ * have begun stays, and with it the refusal. A removal that starts at the same moment needs this row and finds it gone.
+ */
+async function withdrawDeletion(tx: TransactionSQL, id: string): Promise<void> {
+  await tx`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+  const [op] = await tx<Operation[]>`SELECT * FROM filesv2.operations WHERE id=${id}::uuid FOR UPDATE`;
+  if (!op || op.action !== "delete" || op.state !== "pending" || op.effect_started || op.receipt !== null)
+    throw new FilesError("operation_unresolved", 409);
+  const activity = await operationHistory(tx, op);
+  if (activity) await finishActivity(tx, activity.id, "not_done", async () => undefined);
+  await tx`DELETE FROM filesv2.operations WHERE id=${id}::uuid`;
+}
 export const operations = {
   async get(id: string): Promise<Operation | null> {
     return (await sql<Operation[]>`SELECT * FROM filesv2.operations WHERE id=${id}::uuid`)[0] ?? null;
@@ -204,8 +217,10 @@ export const operations = {
       await sql`SELECT 1 FROM filesv2.operations WHERE root=${root} AND source=${path} AND ((action='archive' AND state IN ('complete','deleted')) OR (action='delete' AND state='complete' AND snapshot->>'directory'='true')) LIMIT 1`;
     return Boolean(row);
   },
-  async insert(value: NewOperation, call: FilesCall, mkdirs: LifecycleMkdir[] = []): Promise<Operation> {
+  /** `replaces`: a pending deletion whose place this newly confirmed one takes, in the same transaction. */
+  async insert(value: NewOperation, call: FilesCall, mkdirs: LifecycleMkdir[] = [], replaces?: string): Promise<Operation> {
     return sql.begin(async (tx) => {
+      if (replaces) await withdrawDeletion(tx, replaces);
       const [row] = await tx<
         Operation[]
       >`INSERT INTO filesv2.operations(id,area,kind,root,server_url,name,action,source,target,base_id,archive_id,actor_id,actor_name,snapshot)
@@ -240,20 +255,6 @@ export const operations = {
       return op;
     });
   },
-  /**
-   * Point a pending S3 deletion at the entry an administrator confirmed anew. Without a receipt it certainly has not run;
-   * null when it has meanwhile.
-   */
-  async confirmDeletion(id: string, snapshot: Node): Promise<Operation | null> {
-    return sql.begin(async (tx) => {
-      const [op] = await tx<Operation[]>`UPDATE filesv2.operations SET snapshot=${snapshot}::jsonb,updated_at=now()
-        WHERE id=${id}::uuid AND root=${S3_ROOT} AND action='delete' AND state='pending' AND receipt IS NULL RETURNING *`;
-      if (!op) return null;
-      await tx`UPDATE filesv2.activity SET item_id=${snapshot.id ?? null},size=${snapshot.size},revision_before=${snapshot.revision ?? null}
-        WHERE operation_id=${id}::uuid`;
-      return op;
-    });
-  },
   s3Receipt(operation: Operation): S3LifecycleReceipt {
     return {
       path: operation.target ?? operation.source,
@@ -271,10 +272,21 @@ export const operations = {
       },
     };
   },
+  /**
+   * Completes an operation whose effect is recorded. A deletion first closes the trash records of what it removed, page by
+   * page with a commit each: the operation stays pending with its receipt, so an interruption goes on with the records that
+   * are left. The last page commits together with the completion.
+   */
   async finish(input: { id: string }, root: FilesRoot): Promise<void> {
-    await sql.begin(async (tx) => {
-      await tx`SELECT pg_advisory_xact_lock(hashtext(${input.id}))`;
-      const [operation] = await tx<Operation[]>`SELECT * FROM filesv2.operations WHERE id=${input.id}::uuid`;
+    let after: string | null = null;
+    do after = await this.finishPage(input.id, root, after);
+    while (after);
+  },
+  /** The last trash record of this page when more are left; null once the operation is complete. */
+  async finishPage(id: string, root: FilesRoot, after: string | null): Promise<string | null> {
+    return sql.begin(async (tx) => {
+      await tx`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+      const [operation] = await tx<Operation[]>`SELECT * FROM filesv2.operations WHERE id=${id}::uuid`;
       if (!operation) throw new FilesError("operation_unresolved", 409);
       const finish = async () => {
         await tx`UPDATE filesv2.operations SET state='complete',error_code=NULL,updated_at=now() WHERE id=${operation.id}::uuid`;
@@ -291,11 +303,12 @@ export const operations = {
           await tx`UPDATE filesv2.operations SET state='deleted',updated_at=now() WHERE id=${operation.archive_id}::uuid AND target=${operation.source}`;
       };
       const activity = await operationHistory(tx, operation);
-      if (operation.state !== "pending") return;
+      if (operation.state !== "pending") return null;
       if (!activity) throw new FilesError("activity_scope_missing", 500);
+      if (operation.receipt === null) throw new FilesError("operation_unresolved", 409);
+      const more = await finishDeletedTrash(tx, operation, root, after);
+      if (more) return more;
       await finishActivity(tx, activity.id, "done", async () => {
-        if (operation.receipt === null) throw new FilesError("operation_unresolved", 409);
-        await finishDeletedTrash(tx, operation, root);
         await finish();
         await audit.record(
           {
@@ -312,6 +325,7 @@ export const operations = {
           ? { itemAfterId: operation.receipt.id, revisionAfter: operation.receipt.revision, size: operation.receipt.size }
           : undefined;
       });
+      return null;
     });
   },
   async beginEffect(id: string): Promise<void> {
