@@ -588,6 +588,13 @@ for (const width of [1440, 390]) {
         const jump = page.locator(".nb-margin-contents").getByRole("link", { name: "Ablauf" });
         await jump.waitFor({ state: "visible" });
         expect(await jump.getAttribute("href")).toBe("#heading-ablauf");
+        // where the editor has it: 40 px beside the text and 12 px inside the margin, 80 px below the top
+        const place = await page.evaluate((main) => {
+          const contents = document.querySelector(".nb-margin-contents")!.getBoundingClientRect();
+          const text = document.querySelector("#notebook-book-content")!.getBoundingClientRect();
+          return [contents.left - text.right, contents.top - document.querySelector(main)!.getBoundingClientRect().top];
+        }, main);
+        expect(place.map(Math.round)).toEqual([52, 80]);
       }
       const nextLink = page.getByRole("link", { name: "Weiter zum Wareneingang" });
       await page.route("**/book01/notes/note02/excerpt*", (route) =>

@@ -277,7 +277,7 @@
 }
 
 /* The page's contents in the margin, where the note has them while it is written (CommentMargin.tsx): 40 px beside the
-   column and 12 px inside the margin, 16 px below the top. */
+   column and 12 px inside the margin, at the height where the editor's margin sticks. */
 .nb-book .nb-margin-contents {
   display: none;
 }
@@ -285,7 +285,7 @@
   .nb-book:not([data-full-width]) .nb-margin-contents {
     display: block;
     position: absolute;
-    top: 1rem;
+    top: 5rem;
     left: calc(var(--nb-book-shift) + 48.25rem);
     width: 16.5rem;
   }
