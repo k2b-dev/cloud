@@ -9,7 +9,10 @@ import { useLightboxShellMessages } from "./lightbox-messages";
 
 export type { LightboxRenderers } from "../content/lightbox-renderer-loader";
 
-/** One more command for the shown file, before Download. Give it a short label and a Tabler icon class. */
+/**
+ * One more command for the shown file. A wide viewer shows the first three as icon buttons with the label as their
+ * name; every viewer lists all of them in its menu. Give each a short label and a Tabler icon class.
+ */
 export type LightboxAction = { label: string; icon: string; onClick: () => void };
 
 /**
@@ -18,9 +21,9 @@ export type LightboxAction = { label: string; icon: string; onClick: () => void 
  * alone does not identify the format.
  */
 export type LightboxItem = {
-  /** The name in the header and in the dialog's accessible name. It never wraps. */
+  /** The name in the head and in the dialog's accessible name. It stays on one line and shortens there. */
   name: string;
-  /** Quiet facts after the name, such as "PDF · 5.1 MB". */
+  /** Quiet facts such as "PDF · 5.1 MB": the hint of the name, and the text of a file without a preview. */
   meta?: string;
   /** Path, media type and size help choose the renderer. The name supplies the default path. */
   file?: FileViewFile;
@@ -40,9 +43,9 @@ export type LightboxItem = {
   downloadUrl?: string;
   /** Adds Download for a file the app hands out itself, such as through a short-lived lease. */
   onDownload?: () => void;
-  /** Adds an Open action. The caller chooses where it leads. */
+  /** Adds an Open command, in the menu on a phone. The caller chooses where it leads. */
   open?: { label?: string; onOpen: () => void };
-  /** More commands for this file, before Download. */
+  /** More commands for this file. One with an external-link icon takes the place of Open in new tab. */
   actions?: readonly LightboxAction[];
   /**
    * Anything else shown large, such as a chart or table the page already holds: drawn on a surface on the stage,
@@ -70,9 +73,9 @@ type Embedded = {
 
 export type LightboxProps = (Overlay | Embedded) & {
   items: readonly LightboxItem[];
-  /** A control after Open, such as a Select button in a file chooser. */
+  /** A control before the viewer's own commands, such as a Select button in a file chooser. */
   actions?: (item: LightboxItem) => JSX.Element;
-  /** Show PDF thumbnails at first. The default opens them for wide, full-screen documents with several pages. */
+  /** Show the page column of a PDF at first. The default opens it over a wide page for documents with several pages. */
   initialPages?: "auto" | "closed" | "open";
   /** The initial PDF scale. Without a choice it fits the widest page up to actual size. */
   initialFit?: "page" | "width";

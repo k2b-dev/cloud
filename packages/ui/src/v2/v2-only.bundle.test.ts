@@ -482,9 +482,11 @@ for (const bound of [false, true])
 // shell nor the frame grows unnoticed; a v1 module in the frame other than the listed helpers fails too.
 const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n`;
 // Minified with Bun 1.4.4. The shell keeps its original allowance. The frame now includes embedded
-// controls, a bounded file reader, file navigation and printing. The table and PDF engines load separately.
+// controls, a bounded file reader, file navigation and printing. The table and PDF engines load separately. Measured
+// 23.12.2026 for the flat viewer: shell 14,280 B, frame 70,754 B (type signs, the picture surface with its own scale
+// menu, the file list, tools in the head or on a strip of their own).
 const lightboxShellBudget = Math.ceil(14_735 * 1.1);
-const lightboxFrameBudget = Math.ceil(62_059 * 1.1);
+const lightboxFrameBudget = Math.ceil(70_754 * 1.05);
 /** The shared modules a lightbox can use, including the sentence in a failed preview. */
 const frameHelpers = [
   "content/file-view-preview.ts",
@@ -512,9 +514,10 @@ test("a Lightbox brings only its shell to the page, and its frame within its mea
     expect(frame[renderer], renderer).toBeUndefined();
 }, 60_000);
 
-// The PDF chunk includes search, rotation, thumbnails and print layouts for mixed page sizes.
+// The PDF chunk includes search, rotation, thumbnails and print layouts for mixed page sizes. Measured 23.12.2026 with
+// the page column in the head and the scale menu: 23,252 B.
 // The host serves pdf.js as a separate file.
-const lightboxPdfBudget = Math.ceil(20_465 * 1.1);
+const lightboxPdfBudget = Math.ceil(23_252 * 1.05);
 test("a PDF in the Lightbox brings its pages without a v1 viewer, within their measure", async () => {
   const pages = await islandModules(lightbox, "v2/lightbox-pdf.tsx");
   const sum = Object.values(pages).reduce((total, bytes) => total + bytes, 0);

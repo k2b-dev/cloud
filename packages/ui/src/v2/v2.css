@@ -14713,7 +14713,7 @@
   gap: 3px;
 }
 /* a command folds into "…" with its button's place */
-.k2-ui :is(.k2-lightbox-open, .k2-lightbox-tab, .k2-lightbox-download, .k2-lightbox-fit) {
+.k2-ui :is(.k2-lightbox-own, .k2-lightbox-open, .k2-lightbox-tab, .k2-lightbox-download, .k2-lightbox-fit) {
   display: contents;
 }
 /* A control of the head, the tools and the strips: 34 px, a sign of 19 px, a quiet ground under the pointer. */
@@ -14735,6 +14735,10 @@
 }
 .k2-ui :is(.k2-lightbox-head, .k2-lightbox-strip, .k2-lightbox-search) .k2-btn:disabled {
   opacity: 0.36;
+}
+/* the shown file, the shown page and the focus wear the same blue */
+.k2-ui :is(.k2-lightbox-head, .k2-lightbox-strip, .k2-lightbox-search, .k2-lightbox-pages) :is(button, input):focus-visible {
+  outline-color: var(--k2-data-blue);
 }
 .k2-ui .k2-lightbox-separator {
   flex: none;
@@ -15544,13 +15548,13 @@
   background: var(--k2-secondary);
 }
 /* more files than the strip shows: each carries its number */
-.k2-ui .k2-lightbox-thumb:has(> small) {
+.k2-ui .k2-lightbox[data-strip="numbered"] .k2-lightbox-thumb {
   height: 46px;
 }
-.k2-ui .k2-lightbox-thumb:has(> small) > img {
+.k2-ui .k2-lightbox[data-strip="numbered"] .k2-lightbox-thumb > img {
   height: 21px;
 }
-.k2-ui .k2-lightbox-thumb:has(> small) > .k2-icon {
+.k2-ui .k2-lightbox[data-strip="numbered"] .k2-lightbox-thumb > .k2-icon {
   font-size: 17px;
 }
 .k2-ui .k2-lightbox-thumb > small {
@@ -15592,7 +15596,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Between a phone and a wide screen the head keeps its middle free: the new tab and the download go into "…". */
+/* Between a phone and a wide screen the head keeps its middle free: first the file's own commands, then the new tab and
+   the download stand in "…" alone. */
+@container k2-lightbox (width <= 1200px) {
+  .k2-ui .k2-lightbox-own {
+    display: none;
+  }
+}
 @container k2-lightbox (880px < width <= 1040px) {
   .k2-ui :is(.k2-lightbox-tab, .k2-lightbox-download) {
     display: none;
@@ -15708,7 +15718,7 @@
     width: 37px;
     height: 33px;
   }
-  .k2-ui .k2-lightbox-thumb:has(> small) {
+  .k2-ui .k2-lightbox[data-strip="numbered"] .k2-lightbox-thumb {
     height: 40px;
   }
   .k2-ui .k2-lightbox-edge {
@@ -15724,7 +15734,7 @@
     font-size: 11px;
   }
   .k2-ui .k2-lightbox[data-strip] .k2-lightbox-tools {
-    bottom: calc(45px + max(7px, env(safe-area-inset-bottom)));
+    bottom: calc(46px + max(7px, env(safe-area-inset-bottom)));
   }
   .k2-ui .k2-lightbox[data-strip="numbered"] .k2-lightbox-tools {
     bottom: calc(52px + max(7px, env(safe-area-inset-bottom)));
