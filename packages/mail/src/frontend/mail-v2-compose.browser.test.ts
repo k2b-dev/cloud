@@ -439,6 +439,54 @@ describe("Mail on the v2", () => {
     }
   }, 60000);
 
+  for (const width of [1440, 1240, 1040]) {
+    test(`at ${width} px a long reason in the bar ends in "…" and leaves Send inside the reply`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, width);
+      try {
+        await answerReplyApi(page);
+        await startReply(page);
+        await settled(page);
+        const bar = await page.locator(".mail-write .mail-post").evaluate((post) => {
+          const status = post.querySelector(".mail-reply-box-status")!;
+          const height = () => post.parentElement!.getBoundingClientRect().height;
+          const quiet = height();
+          status.innerHTML = '<i class="ti ti-loader-2 animate-spin"></i><span class="mail-reply-box-status-text"></span>';
+          const text = status.querySelector("span")!;
+          text.textContent = "Senden wartet, bis dieser gemeinsame Entwurf verbunden, gespeichert und von allen Geräten bestätigt ist.";
+          const box = (element: Element) => element.getBoundingClientRect();
+          const buttons = Array.from(post.querySelectorAll("button"), box).filter((button) => button.width > 0);
+          let column: Element | null = post;
+          while (column && getComputedStyle(column).containerName !== "conversation") column = column.parentElement;
+          return {
+            grew: height() - quiet,
+            column: column?.clientWidth ?? 0,
+            cut: text.scrollWidth > text.clientWidth,
+            shown: text.clientWidth,
+            statusEnd: box(status).right,
+            first: Math.min(...buttons.map((button) => button.left)),
+            last: Math.max(...buttons.map((button) => button.right)),
+            narrowest: Math.min(...buttons.map((button) => button.width)),
+            toolsEnd: box(post.previousElementSibling!).right,
+            statusStart: box(status).left,
+            card: box(post.closest(".mail-write")!).right,
+          };
+        });
+        expect(bar.column).toBeGreaterThan(0);
+        expect(bar.grew).toBe(0);
+        // a column up to 440 px keeps the symbol alone
+        if (bar.column > 440) expect([bar.cut, bar.shown > 40]).toEqual([true, true]);
+        else expect(bar.shown).toBe(0);
+        expect(bar.statusStart).toBeGreaterThanOrEqual(bar.toolsEnd - 0.5);
+        expect(bar.statusEnd).toBeLessThanOrEqual(bar.first + 0.5);
+        expect(bar.last).toBeLessThanOrEqual(bar.card + 0.5);
+        expect(bar.narrowest).toBeGreaterThanOrEqual(24);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60000);
+  }
+
   test("at 320 px one button opens both copy fields and leaves the first recipient on one line", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 320);
     try {

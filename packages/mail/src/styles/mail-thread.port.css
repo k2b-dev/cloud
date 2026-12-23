@@ -279,6 +279,14 @@
 .mail-rp .mail-write .mail-foot {position:sticky;bottom:var(--composer-keyboard,0px);background:var(--mail-write-bg);z-index:1;justify-content:space-between;padding-top:12px;border-top:1px solid color-mix(in srgb,var(--k2-line) 65%,transparent)}
 .mail-tools .mail-divider {width:1px;height:16px;background:var(--k2-line-control);margin:0 6px}
 .mail-write .mail-tools,.mail-write .mail-post {gap:0;flex:none}
+/* Why Send waits takes the room that the buttons leave and ends in "…". It asks for no width of its own, so it neither
+   pushes Send out of view nor wraps the bar when it comes and goes. */
+.mail-write .mail-post {flex:1 1 auto;justify-content:flex-end}
+.mail-write .mail-post > :not(.mail-reply-box-status) {flex:none}
+.mail-write .mail-post > .mail-reply-box-status {flex:1 1 0;width:0;margin-inline:8px;justify-content:flex-end}
+@container conversation (max-width:440px) {
+  .mail-write .mail-reply-box-status-text {display:none}
+}
 .mail-rp[data-chat] .mail-write .mail-address-toggle {flex:1}
 .mail-rp.thread .mail-write .mail-reply-frame-body .mail-inline-draft-signature {margin-top:0;font:400 13px/20px var(--k2-font)}
 .mail-rp.thread[data-chat] .mail-write:not([data-writing]) .mail-reply-frame-body .mail-inline-draft-text {padding-bottom:0;min-height:1lh}
@@ -354,7 +362,8 @@
   .mail-write .mail-address-toggle {flex-grow:1}
   .mail-rp.thread:not([data-chat]) .mail-write .mail-destination {flex-wrap:wrap}
   .mail-write .mail-divider {margin:0 2px}
-  .mail-write .mail-tools,.mail-write .mail-post {flex:0 1 auto;flex-wrap:wrap}
+  .mail-write .mail-tools {flex:0 1 auto;flex-wrap:wrap}
+  .mail-write .mail-post {flex-wrap:wrap}
   .mail-write .mail-foot {flex-wrap:wrap;}
   .mail-write .mail-post {margin-inline-start:auto}
   .mail-rp.thread .msg :is(.body,.att,.mnotes,.mail-reference) {margin-inline-start:0;max-width:100%}
