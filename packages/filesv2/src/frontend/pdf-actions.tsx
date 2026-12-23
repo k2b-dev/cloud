@@ -69,21 +69,25 @@ export async function runPdfOperation(
 const stem = (name: string) => name.replace(/\.[^./]+$/, "");
 const pdfName = (value: string) => /^[^/\\]+\.pdf$/i.test(value.trim()) && value.trim() !== ".pdf";
 
-/** Loads the bytes of each file once for its page pictures; a file that cannot be read says so in its row. */
+/** Loads the bytes of each file for its page pictures; a file that cannot be read says so in its row, and can be read again. */
 function usePdfBytes(baseId: string, files: readonly FileEntry[], fallback: string) {
   const abort = new AbortController();
   onCleanup(() => abort.abort());
   const [bytes, setBytes] = createSignal<ReadonlyMap<string, Blob | null>>(new Map());
-  for (const file of files)
+  const failed = (file: FileEntry) => setBytes((all) => new Map(all).set(file.path, null));
+  const read = (file: FileEntry) => {
+    setBytes((all) => new Map([...all].filter(([path]) => path !== file.path)));
     void readContent(baseId, file.path, abort.signal, fallback)
       .then((response) => response.blob())
       .then(
         (blob) => setBytes((all) => new Map(all).set(file.path, blob)),
         () => {
-          if (!abort.signal.aborted) setBytes((all) => new Map(all).set(file.path, null));
+          if (!abort.signal.aborted) failed(file);
         },
       );
-  return bytes;
+  };
+  for (const file of files) read(file);
+  return { bytes, read, failed };
 }
 
 /**
@@ -105,7 +109,7 @@ function MergeDialog(props: { baseId: string; files: readonly FileEntry[]; close
   const [order, setOrder] = createSignal<readonly FileEntry[]>(props.files);
   const [name, setName] = createSignal(`${stem(props.files[0]!.name)}-komplett.pdf`);
   const [pages, setPages] = createSignal<ReadonlyMap<string, number>>(new Map());
-  const bytes = usePdfBytes(props.baseId, props.files, b().pdfFileUnreadable);
+  const { bytes } = usePdfBytes(props.baseId, props.files, b().pdfFileUnreadable);
   const total = () => order().reduce((sum, file) => sum + (pages().get(file.path) ?? 0), 0);
   const counted = () => order().every((file) => pages().has(file.path));
   const move = (path: string, index: number) =>
@@ -203,7 +207,13 @@ function ExtractDialog(props: { baseId: string; files: readonly FileEntry[]; clo
   const [counts, setCounts] = createSignal<ReadonlyMap<string, number>>(new Map());
   // Chosen pages per file, zero-based.
   const [chosen, setChosen] = createSignal<ReadonlyMap<string, ReadonlySet<number>>>(new Map());
-  const bytes = usePdfBytes(props.baseId, props.files, b().pdfFileUnreadable);
+  const [files, setFiles] = createSignal(props.files);
+  const { bytes, read, failed } = usePdfBytes(props.baseId, props.files, b().pdfFileUnreadable);
+  /** A file whose pages are gone keeps no count and no choice; those of the other files stay. */
+  const forget = (path: string) => {
+    setCounts((all) => new Map([...all].filter(([key]) => key !== path)));
+    setChosen((all) => new Map([...all].filter(([key]) => key !== path)));
+  };
   const toggle = (path: string, index: number) =>
     setChosen((all) => {
       const pages = new Set(all.get(path) ?? []);
@@ -212,12 +222,12 @@ function ExtractDialog(props: { baseId: string; files: readonly FileEntry[]; clo
       return new Map(all).set(path, pages);
     });
   const amount = () => [...chosen().values()].reduce((sum, pages) => sum + pages.size, 0);
-  const ready = () => props.files.every((file) => counts().has(file.path));
+  const ready = () => files().every((file) => counts().has(file.path));
   /** Page numbers over all files in order, 1-based, as the server joins them. */
   const pages = () => {
     let offset = 0;
     const out: number[] = [];
-    for (const file of props.files) {
+    for (const file of files()) {
       const selected = [...(chosen().get(file.path) ?? [])].sort((a, b) => a - b);
       for (const index of selected) out.push(offset + index + 1);
       offset += counts().get(file.path) ?? 0;
@@ -233,33 +243,60 @@ function ExtractDialog(props: { baseId: string; files: readonly FileEntry[]; clo
         props.close({
           request: {
             operation: "extract",
-            paths: props.files.map((file) => file.path),
+            paths: files().map((file) => file.path),
             // The pages count over the versions shown here; a file that changes meanwhile fails instead of shifting.
-            revisions: props.files.map(previewRevision),
+            revisions: files().map(previewRevision),
             pages: pages(),
-            name: `${stem(props.files[0]!.name)}-Auszug.pdf`,
+            name: `${stem(files()[0]!.name)}-Auszug.pdf`,
           },
           pages: amount(),
         });
       }}
     >
-      <p class="filesv2-pdf-dialog__hint">{b().pdfExtractHint(props.files.length > 1)}</p>
+      <p class="filesv2-pdf-dialog__hint">{b().pdfExtractHint(files().length > 1)}</p>
       <div class="filesv2-pdf-pick">
-        <For each={props.files}>
+        <For each={files()}>
           {(file) => (
             <section class="filesv2-pdf-pick__file" aria-label={file.name}>
-              <Show when={props.files.length > 1}>
+              <Show when={files().length > 1}>
                 <h3 class="filesv2-pdf-pick__name" title={file.name}>
                   {file.name}
                 </h3>
               </Show>
-              <Show when={bytes().get(file.path) !== null} fallback={<p class="filesv2-pdf-order__failed">{b().pdfFileUnreadable}</p>}>
+              <Show
+                when={bytes().get(file.path) !== null}
+                fallback={
+                  <div class="filesv2-pdf-pick__failed" role="alert">
+                    <span class="filesv2-pdf-order__failed">{b().pdfFileUnreadable}</span>
+                    <Button type="button" size="sm" variant="secondary" onClick={() => read(file)}>
+                      {b().retry}
+                    </Button>
+                    <Show when={files().length > 1}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          forget(file.path);
+                          setFiles((all) => all.filter((item) => item.path !== file.path));
+                        }}
+                      >
+                        {b().opWithout}
+                      </Button>
+                    </Show>
+                  </div>
+                }
+              >
                 <PdfThumbnails
                   data={bytes().get(file.path) ?? null}
                   title={file.name}
                   size="md"
                   selected={chosen().get(file.path) ?? new Set()}
                   onToggle={(index) => toggle(file.path, index)}
+                  onError={() => {
+                    forget(file.path);
+                    failed(file);
+                  }}
                   onPages={(count) => setCounts((all) => new Map(all).set(file.path, count))}
                 />
               </Show>
