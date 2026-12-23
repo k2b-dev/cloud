@@ -1,4 +1,19 @@
-import { Bar, Button, Dialog, Empty, Facts, List, Notice, Pane, Row, Section, SegmentedControl, Tiles, Tools } from "@k2b/ui/v2";
+import {
+  Bar,
+  Button,
+  Dialog,
+  Empty,
+  Facts,
+  Illustration,
+  List,
+  Notice,
+  Pane,
+  Row,
+  Section,
+  SegmentedControl,
+  Tiles,
+  Tools,
+} from "@k2b/ui/v2";
 import { batch, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import { thumbnail } from "./art";
@@ -79,7 +94,7 @@ export default function Cafe() {
   const Bill = () => (
     <>
       <Section title="Order" actions={count() ? [{ label: "Clear order", icon: "trash", onClick: () => check("clear") }] : undefined}>
-        <Show when={count()} fallback={<Empty icon="receipt" text="Tap a product to add it." />}>
+        <Show when={count()} fallback={<Empty illustration={<Illustration name="welcome" />} text="Tap a product to add it." />}>
           <List label="Ordered products">
             <For each={cart()}>
               {(p) => (
@@ -119,7 +134,7 @@ export default function Cafe() {
         fallback={
           <Empty
             fill
-            icon="receipt"
+            illustration={<Illustration name="welcome" />}
             title="Order received."
             text={"Table 4 · Order " + orders()}
             action={{

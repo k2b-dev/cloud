@@ -40,7 +40,7 @@ import { CompletionInputSchema, type TaskWork } from "../work-contracts";
 import { buildSpacePrincipalCondition, mayReadAcrossSpaces, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "./access";
 import type { SpaceActivityIdentity } from "./activity";
 import * as activity from "./activity";
-import { assigneeChangeMetadata, itemChangeMetadata } from "./activity-metadata";
+import { assigneeChange, hasChanges, itemChangeMetadata, listDifference, tagChange } from "./activity-metadata";
 import { cutCalendarSourcePage } from "./calendar-source-page";
 import { publishDependentsChange } from "./item-dependencies";
 import { insertMany as insertItemResourceReferences } from "./item-resource-references";
@@ -357,6 +357,17 @@ const replaceItemTags = async (db: SqlExecutor, itemId: string, tagIds: string[]
       ON CONFLICT DO NOTHING
     `;
   }
+};
+
+/** The tags an item has and the ones it will have, by name, for the history. */
+const readTagChange = async (db: SqlExecutor, itemId: string, tagIds: readonly string[]) => {
+  const rows = await db<{ id: string; name: string; before: boolean }[]>`
+    WITH before AS (SELECT tag_id FROM spaces.item_tags WHERE item_id = ${itemId}::uuid)
+    SELECT id, name, id IN (SELECT tag_id FROM before) AS before FROM spaces.tags
+    WHERE id IN (SELECT tag_id FROM before UNION SELECT unnest(${toPgUuidArray([...tagIds])}::uuid[]))
+  `;
+  const named = (entries: typeof rows) => entries.map(({ id, name }) => ({ id, name }));
+  return tagChange(named(rows.filter((row) => row.before)), named(rows.filter((row) => tagIds.includes(row.id))));
 };
 
 const listSpaceAccessIds = async (spaceId: string, db: SqlExecutor = sql): Promise<string[]> => {
@@ -2248,14 +2259,17 @@ export const update = async (params: {
       current.recurrence && recurrence && !current.recurringEventId && current.startsAt && startsAt
         ? new Date(startsAt).getTime() - new Date(current.startsAt).getTime()
         : 0;
-    if (seriesShiftMilliseconds !== 0 && recurrence && data.recurrence === undefined) {
-      recurrence = {
-        ...recurrence,
-        rrule: shiftRecurrenceRule(recurrence.rrule, seriesShiftMilliseconds),
-        dtstart: startsAt,
-        exdate: recurrence.exdate.map((value) => shiftIsoInstant(value, seriesShiftMilliseconds)),
-      };
-    }
+    // Moving a series moves its rule along.
+    const movedRecurrence =
+      seriesShiftMilliseconds !== 0 && current.recurrence
+        ? {
+            ...current.recurrence,
+            rrule: shiftRecurrenceRule(current.recurrence.rrule, seriesShiftMilliseconds),
+            dtstart: startsAt,
+            exdate: current.recurrence.exdate.map((value) => shiftIsoInstant(value, seriesShiftMilliseconds)),
+          }
+        : current.recurrence;
+    if (data.recurrence === undefined) recurrence = movedRecurrence;
     if (!current.startsAt && !current.endsAt && (startsAt || endsAt) && claim)
       return { ok: false, error: "Release the task claim before converting it to an event", status: 409 };
     if (startsAt && endsAt && new Date(endsAt) <= new Date(startsAt)) {
@@ -2265,16 +2279,18 @@ export const update = async (params: {
       return { ok: false, error: "Estimated duration is only available for tasks", status: 400 };
     }
 
-    let columnName: string | undefined;
+    let status: { from: { id: string; name: string } | null; to: { id: string; name: string } } | undefined;
     let targetRank: bigint | null = null;
     if (changingColumn) {
-      const [newColumn] = await tx<{ space_id: string; name: string }[]>`
-        SELECT space_id, name FROM spaces.columns WHERE id = ${columnId}
+      const columns = await tx<{ id: string; space_id: string; name: string }[]>`
+        SELECT id, space_id, name FROM spaces.columns WHERE id = ANY(${toPgUuidArray([current.columnId, columnId])}::uuid[])
       `;
+      const newColumn = columns.find((column) => column.id === columnId);
       if (!newColumn || newColumn.space_id !== current.spaceId) {
         return { ok: false, error: "Column not found in space", status: 400 };
       }
-      columnName = newColumn.name;
+      const oldColumn = columns.find((column) => column.id === current.columnId);
+      status = { from: oldColumn ? { id: oldColumn.id, name: oldColumn.name } : null, to: { id: columnId, name: newColumn.name } };
       const [minRow] = await tx<{ min: string | null }[]>`
         SELECT MIN(rank)::text AS min FROM spaces.items WHERE column_id = ${columnId} AND id <> ${id}
       `;
@@ -2355,6 +2371,7 @@ export const update = async (params: {
         );
     }
 
+    const tagsChanged = data.tagIds === undefined ? undefined : await readTagChange(tx, id, data.tagIds);
     if (data.tagIds !== undefined) {
       await replaceItemTags(tx, id, data.tagIds);
     }
@@ -2377,37 +2394,42 @@ export const update = async (params: {
       `;
     }
 
-    await activity.record(
+    const facts = itemChangeMetadata(
+      // A rule that only moved along with its series is no change of its own.
+      { ...current, recurrence: movedRecurrence },
       {
-        spaceId: current.spaceId,
-        itemId: id,
-        actor: params.actor ?? systemActor,
-        action: startsAt && endsAt ? "event.updated" : "task.updated",
-        metadata: {
-          itemTitle: title,
-          ...itemChangeMetadata(current, {
-            columnId,
-            title,
-            description,
-            location,
-            url,
-            startsAt,
-            endsAt,
-            allDay,
-            deadline,
-            estimatedDurationMinutes,
-            priority,
-            recurrence,
-            recurringEventId,
-            recurrenceId,
-          }),
-          ...(changingColumn ? { columnId, columnName } : {}),
-          ...(nextAssignees ? { assignees: assigneeChangeMetadata(currentAssignees, nextAssignees) } : {}),
-        },
-        bucketStartedAt: hourBucket(),
+        title,
+        description,
+        location,
+        url,
+        startsAt,
+        endsAt,
+        allDay,
+        deadline,
+        estimatedDurationMinutes,
+        priority,
+        recurrence,
+        recurringEventId,
+        recurrenceId,
       },
-      tx,
+      {
+        ...(status ? { status } : {}),
+        ...(tagsChanged ? { tags: tagsChanged } : {}),
+        ...(nextAssignees ? { assignees: assigneeChange(currentAssignees, nextAssignees) } : {}),
+      },
     );
+    if (hasChanges(facts))
+      await activity.record(
+        {
+          spaceId: current.spaceId,
+          itemId: id,
+          actor: params.actor ?? systemActor,
+          action: startsAt && endsAt ? "event.updated" : "task.updated",
+          metadata: { itemTitle: title, ...facts },
+          bucketStartedAt: hourBucket(),
+        },
+        tx,
+      );
     await publishItemUpdated(tx, id, eventBefore);
     await publishSpaceChange(tx, { type: "item.updated", spaceId: current.spaceId, itemId: id });
     return { ok: true, data: updated };
@@ -2770,14 +2792,22 @@ export const move = async (params: {
     if (!located) return { ok: false, error: "Item not found", status: 404 };
     await tx`SELECT pg_advisory_xact_lock(hashtext('spaces.item-dependencies'), hashtext(${located.space_id}))`;
     const [existing] = await tx<
-      { id: string; space_id: string; title: string; starts_at: Date | null; ends_at: Date | null; completed_at: Date | null }[]
+      {
+        id: string;
+        space_id: string;
+        column_id: string;
+        title: string;
+        starts_at: Date | null;
+        ends_at: Date | null;
+        completed_at: Date | null;
+      }[]
     >`
-      SELECT id, space_id, title, starts_at, ends_at, completed_at FROM spaces.items WHERE id = ${id} FOR UPDATE
+      SELECT id, space_id, column_id, title, starts_at, ends_at, completed_at FROM spaces.items WHERE id = ${id} FOR UPDATE
     `;
     if (!existing) return { ok: false, error: "Item not found", status: 404 };
-    const [column] = await tx<
-      { space_id: string; is_done: boolean; name: string }[]
-    >`SELECT space_id, is_done, name FROM spaces.columns WHERE id = ${columnId}`;
+    const [column] = await tx<{ space_id: string; is_done: boolean; name: string; from_name: string | null }[]>`
+      SELECT space_id, is_done, name, (SELECT name FROM spaces.columns WHERE id = ${existing.column_id}) AS from_name
+      FROM spaces.columns WHERE id = ${columnId}`;
     if (!column || column.space_id !== existing.space_id) {
       return { ok: false, error: "Column not found in space", status: 400 };
     }
@@ -2835,20 +2865,37 @@ export const move = async (params: {
         tx,
       );
     // A move that completes or reopens the item, such as a drag into a done status or an Undo of a completion, is
-    // recorded as that completion change, as the completion endpoint records it; other moves share an hourly entry.
+    // recorded as that completion change, as the completion endpoint records it; other moves share an hourly entry. A new
+    // place in the same status changes nothing about the item.
     const activityKind = existing.starts_at && existing.ends_at ? "event" : "task";
-    await activity.record(
-      {
-        spaceId: existing.space_id,
-        itemId: id,
-        actor: params.actor ?? systemActor,
-        metadata: { itemTitle: existing.title, columnId, columnName: column.name },
-        ...(completes
-          ? { action: `${activityKind}.${completed ? "completed" : "reopened"}` }
-          : { action: "item.moved", bucketStartedAt: hourBucket() }),
-      },
-      tx,
-    );
+    const moves = existing.column_id !== columnId;
+    if (completes || moves)
+      await activity.record(
+        {
+          spaceId: existing.space_id,
+          itemId: id,
+          actor: params.actor ?? systemActor,
+          metadata: {
+            itemTitle: existing.title,
+            columnId,
+            columnName: column.name,
+            ...(moves
+              ? {
+                  changes: {
+                    status: {
+                      from: column.from_name === null ? null : { id: existing.column_id, name: column.from_name },
+                      to: { id: columnId, name: column.name },
+                    },
+                  },
+                }
+              : {}),
+          },
+          ...(completes
+            ? { action: `${activityKind}.${completed ? "completed" : "reopened"}` }
+            : { action: "item.moved", bucketStartedAt: hourBucket() }),
+        },
+        tx,
+      );
     await publishSpaceChange(tx, { type: completes ? "item.completed" : "item.moved", spaceId: existing.space_id, itemId: id });
     await publishItemUpdated(tx, id, eventBefore);
     if (completes && completed) await publishItemEvent(tx, "item.completed", id, existing.space_id);
@@ -2926,9 +2973,9 @@ export const setCompleted = async (params: {
     // whose `is_done` value matches the requested state. If the current column
     // already matches, preserve it; otherwise use the first matching column and
     // append the item there.
-    const [row] = await tx<{ id: string }[]>`
+    const [row] = await tx<{ id: string; column_id: string; column_name: string; from_id: string; from_name: string }[]>`
       WITH current_item AS (
-        SELECT i.id, i.space_id, i.column_id, c.is_done AS column_is_done
+        SELECT i.id, i.space_id, i.column_id, c.is_done AS column_is_done, c.name AS column_name
         FROM spaces.items i
         JOIN spaces.columns c ON c.id = i.column_id
         WHERE i.id = ${id}::uuid
@@ -2958,7 +3005,8 @@ export const setCompleted = async (params: {
           END,
           updated_at = now()
       WHERE item.id = ${id}::uuid
-      RETURNING item.id
+      RETURNING item.id, item.column_id, (SELECT name FROM spaces.columns WHERE id = item.column_id) AS column_name,
+        (SELECT column_id FROM current_item) AS from_id, (SELECT column_name FROM current_item) AS from_name
     `;
     if (!row) return { ok: false, error: "Item not found", status: 404 };
     const claim = takenOver?.ok ? takenOver.data : null;
@@ -2971,19 +3019,28 @@ export const setCompleted = async (params: {
         tx,
       );
     const activityKind = current.starts_at && current.ends_at ? "event" : "task";
-    await activity.record(
-      {
-        spaceId: current.space_id,
-        itemId: id,
-        actor: params.actor ?? systemActor,
-        action: `${activityKind}.${completed ? "completed" : "reopened"}`,
-        metadata: {
-          itemTitle: current.title,
-          ...(params.result !== undefined ? { result: params.result, commit: params.commit ?? null } : {}),
+    // Repeating the state is no event, unless it moves the item to a column of that state or brings a result.
+    if (completed !== (current.completed_at !== null) || row.column_id !== row.from_id || params.result !== undefined)
+      await activity.record(
+        {
+          spaceId: current.space_id,
+          itemId: id,
+          actor: params.actor ?? systemActor,
+          action: `${activityKind}.${completed ? "completed" : "reopened"}`,
+          metadata: {
+            itemTitle: current.title,
+            ...(row.column_id === row.from_id
+              ? {}
+              : {
+                  changes: {
+                    status: { from: { id: row.from_id, name: row.from_name }, to: { id: row.column_id, name: row.column_name } },
+                  },
+                }),
+            ...(params.result !== undefined ? { result: params.result, commit: params.commit ?? null } : {}),
+          },
         },
-      },
-      tx,
-    );
+        tx,
+      );
     await publishSpaceChange(tx, { type: "item.completed", spaceId: current.space_id, itemId: id });
     await publishItemUpdated(tx, id, eventBefore);
     if (completed && current.completed_at === null) await publishItemEvent(tx, "item.completed", id, current.space_id);
@@ -3045,16 +3102,19 @@ export const setAssignees = async (params: {
         );
     }
     await replaceItemAssignees(tx, id, nextAssignees);
-    await activity.record(
-      {
-        spaceId: current.space_id,
-        itemId: id,
-        actor: params.actor ?? systemActor,
-        action: "item.assignees.updated",
-        metadata: { itemTitle: current.title, ...assigneeChangeMetadata(currentAssignees, nextAssignees) },
-      },
-      tx,
-    );
+    const assignees = assigneeChange(currentAssignees, nextAssignees);
+    const { added, removed } = listDifference(assignees, (assigneeId) => assigneeId);
+    if (added.length || removed.length)
+      await activity.record(
+        {
+          spaceId: current.space_id,
+          itemId: id,
+          actor: params.actor ?? systemActor,
+          action: "item.assignees.updated",
+          metadata: { itemTitle: current.title, added, removed, changes: { assignees } },
+        },
+        tx,
+      );
     await publishItemUpdated(tx, id, eventBefore);
     await publishSpaceChange(tx, { type: "item.updated", spaceId: current.space_id, itemId: id });
     return { ok: true, data: undefined };
@@ -3084,17 +3144,20 @@ export const setTags = async (params: { id: string; tagIds: string[]; actor?: Sp
       SELECT space_id, title FROM spaces.items WHERE id = ${id} FOR UPDATE
     `;
     if (!current) return { ok: false, error: "Item not found", status: 404 };
+    const tags = await readTagChange(tx, id, tagIds);
     await replaceItemTags(tx, id, tagIds);
-    await activity.record(
-      {
-        spaceId: current.space_id,
-        itemId: id,
-        actor: params.actor ?? systemActor,
-        action: "item.tags.updated",
-        metadata: { itemTitle: current.title },
-      },
-      tx,
-    );
+    const { added, removed } = listDifference(tags, (tag) => tag.id);
+    if (added.length || removed.length)
+      await activity.record(
+        {
+          spaceId: current.space_id,
+          itemId: id,
+          actor: params.actor ?? systemActor,
+          action: "item.tags.updated",
+          metadata: { itemTitle: current.title, changes: { tags } },
+        },
+        tx,
+      );
     await publishSpaceChange(tx, { type: "item.updated", spaceId: current.space_id, itemId: id });
     return { ok: true, data: undefined };
   });

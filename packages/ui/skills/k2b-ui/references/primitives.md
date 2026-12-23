@@ -101,9 +101,9 @@ The working surface of an app: one per screen.
   of the theme).
 - `detail` (`true` or the detail's minimum, default 400) when a detail opens
   beside the columns; while none is open the workspace shows the same
-  placeholder in every app in its place (the `click` sign in a grey circle
-  over "Nothing selected", in the middle of the column), so nothing moves
-  when it opens. Pass no `detailEmpty` `icon` or `text`; only a column
+  placeholder in every app in its place (the motif `preview` over "Nothing
+  selected", in the middle of the column), so nothing moves
+  when it opens. Pass no `detailEmpty` `text`; only a column
   that holds no choice of an entry may, with a comment why. Keep the list's
   `width`. `detailEmpty.hero` stands above its sentence: a picture of the
   place as a whole, such as a `Heat` with a line that sums it up.
@@ -293,7 +293,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   and in reading order below that.
 - `wideOnly`: a task for a wide screen only, such as setting up a table,
   which is done on a computer: on the phone the column shows this one
-  sentence (an `Empty` with a screen's sign) in place of its content, under
+  sentence (an `Empty` with the motif `preview`) in place of its content, under
   its head and its way back. Server and phone draw the same; the stylesheet
   chooses, so nothing moves when the page comes alive. The deed that opens
   such a task takes `Button wideOnly`.
@@ -848,9 +848,12 @@ from its mockup (its own markup in a `Canvas`, the root marked
 `data-port`), a `Row` placed directly in the port's own column starts at
 that column's edge, text and line, as the mockups draw rows in a column; in
 a v2 `List`, `Section`, `Band` or `Group` inside the port it keeps that
-primitive's edge. `Facts`, `Empty`, `Failed` and a whole `Section` (its
-head and what it holds) start at the port's edge the same way; a `Notice`
-is a band across the column with its words on its own edge. Do not pull them out with a negative margin; a port whose rows reach
+primitive's edge. `Facts`, `Empty`, `Failed`, an inline `Disclosure` and a
+whole `Section` (its head and what it holds) start at the port's edge the
+same way; a `Notice` is a band across the column with its words at least
+12 px inside its tint. A `Digest timeline` needs no `data-port`: in your
+own markup its icons start at that markup's own padding, in a v2 part at
+that part's text edge. Do not pull them out with a negative margin; a port whose rows reach
 the pane's edges gives them a padded column. A dialog keeps its own edge.
 
 A row with an amount, a state and a deed in a narrow column (an invoice in
@@ -1838,8 +1841,11 @@ screens. Compact buttons keep 28 px.
   an Apple keyboard and Ctrl elsewhere. A shortcut outside a `Menu`.
 - `Disclosure`: `title`, `open`, `onOpenChange`, children. Something that
   opens in place, such as an answer: a 44 px row with a chevron; its
-  content exists only while it is open. In a form, `inline` puts the chevron
-  beside the title and leaves the content edge to a `Band` of fields.
+  content exists only while it is open. `inline` makes it a section that
+  folds: the title is a section head with the chevron beside it. In a form it
+  leaves the content edge to a `Band` of fields; in a detail column (a side
+  pane, a port) it stands on the column's edge and its chevron shows on hover
+  and keyboard focus only, on touch always.
 - `Lightbox` previews images, media, PDFs, CSV, TSV and XLSX files.
   Import the component and its item, action and props types from
   `@k2b/ui/v2`. Include `@k2b/ui/v2.css` even on a page using the full stylesheet.
@@ -2123,7 +2129,8 @@ screens. Compact buttons keep 28 px.
   title, state: { icon, label, tone? }, text, href? }[]`, or `activity`:
   `{ id, person?, actor?, text, time, at?, place?, href?, onNavigate? }[]`.
   Use `<Digest timeline activity={events} />` for a history. A 1 px line
-  joins the 17 px markers. The component owns the 12 px side insets.
+  joins the 17 px markers. The markers start on the text edge of their place,
+  under the words of the head over them; add no padding of your own.
   Put the action in `text`, emphasizing the object with
   `<Text weight="strong">`. The line below shows `actor`, localized
   `time` and `place` ("Kim · 8 min ago · Planning"). Give `at` the ISO
@@ -2312,6 +2319,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `Pane` foot's: the buttons 48 px high, the main one taking the room the
   others leave; a `status` stands on a line of its own above them, short or
   long, so its coming or going leaves every button its size and place.
+  The buttons stand as far from the right and the bottom as the title from
+  the left (20 px, 16 px on the phone); `foot={null}` leaves no empty bar.
   Fields that Enter should send may stand in one `<form>` directly in the
   dialog: it lays them out as the dialog does, with the same gap and edge.
   `stage` is a whole task in columns, such as choosing files (places, a
@@ -2505,7 +2514,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   Give the same entries to a "…" in the row's `end` for those who do not
   right-click.
 - `Popover`: a panel behind a button: the button's look like `Menu`,
-  `title`, `content` (primitives such as `Check`, `Facts`, `Text`). Escape
+  `title`, `content` (primitives such as `Check`, `Facts`, `Text`), `foot`
+  (the buttons of one or two fields, the main one last and `primary`: no
+  line, one edge from the right and the bottom, in view while the content
+  scrolls; never a `Bar` in `content`). Escape
   and a press outside close it. Like the menu's "…", a button without words
   stays in a head on the phone; there the panel is a sheet from the bottom,
   which a swipe down also closes. `open` and `onOpenChange` let the caller
@@ -2652,18 +2664,22 @@ puts the action at the end. `Failed` uses the same marker and accepts
   that could not open: the code large as an outline, alone, centred, no head;
   stand it alone in a `Pane`. `compact` for a narrow column of words (the
   Reception frame): at its start, smaller, the ways out at full width.
-- `Empty`: `icon`, `text` (one sentence that says what is the matter: "No
-  delivery yet." is not "No results with this filter."), `action`
-  (the way out), `secondary` (a second, quieter way out after it, as a
-  text button, such as "Reset filters" and "Show the whole
-  notebook"; the first stays the one a focus that comes to the state reaches),
-  `tone` (`bad` or `warn` for a place empty because something went wrong or
-  waits and cannot be retried there, such as an error page; data to load
-  again is `Failed`). With `illustration` (an `Illustration`) in place of
-  `icon` and `tone`, it stands in the middle of its place: the picture, a
-  `title` of a few words, the sentence and the way out. `fill` for a state
-  that is all its place holds, such as a panel page whose content it
-  replaced: sign, sentence and ways out stand in the middle of the whole
+- `Empty`: a motif, one sentence and at most one underlined way out, in the
+  middle of its place. `text` says what is the matter ("No delivery yet." is
+  not "No results with this filter."), `illustration` (an `Illustration`)
+  names the situation; without it the motif is `welcome`, the first entry of a
+  place. `title` for a few words above the sentence, `inlineAction` for the
+  way out in the sentence. `action` (a button) and `secondary` (a quieter text
+  button after it, such as "Reset filters" and "Show the whole notebook")
+  only where the way out is the page's main deed; the first stays the one a
+  focus that comes to the state reaches. There is no icon and no coloured
+  circle: `icon` and `tone` are deprecated and only choose the motif. In a
+  menu, a list of suggestions, a lookup or the sidebar the same `Empty` is one
+  quiet line without a motif. Never draw an empty line of your own. Set
+  `quiet` for that line only where content stays in sight, such as a calendar
+  that keeps its empty days. `fill` for
+  a state that is all its place holds, such as a panel page whose content it
+  replaced: motif, sentence and ways out stand in the middle of the whole
   free place, in a column of full height. `action.floats`
   marks the way out that `Workspace primary` repeats: on the phone it
   leaves the state, as `Button floats` leaves a head.
@@ -2704,20 +2720,23 @@ puts the action at the end. `Failed` uses the same marker and accepts
   hidden from assistive technology; `said` on the first bar of one load says
   "loading" once. Rows of `Row` load with `Loading`, a `Table` with its own
   `loading`.
-- `Failed`: `text` (what could not be loaded and what stays as it is),
+- `Failed`: `quiet?` (one line without a drawing, where content stays in
+  sight), `text` (what could not be loaded and what stays as it is),
   `onRetry`; the button says "Try again". Only for data that never
   loaded, in its place; beside content that stays, a `Notice` strip with a
   retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
   retries on its own says so in the `StatusRow` without a button, and
-  something a person must fix is a `Notice` that names the deed. With
-  `illustration` (`<Illustration name="error" />`) and `title`, it stands
-  in the middle of its place like `Empty`.
+  something a person must fix is a `Notice` that names the deed. It stands
+  in the middle of its place like `Empty`, with the motif `error`; `title`
+  adds a few words above the sentence, `<Illustration name="offline" />`
+  says that the connection is gone.
 - `Illustration` takes `name`. Choose `welcome`, `folder`, `calendar`,
   `preview` or `upload` for the kind of space. Use `search` and `filter`
   when no result matches. Choose `missing`, `lock`, `offline` or `error`
   for a missing item, missing access, lost connection or failed load.
   `done` is the general check. Reserve `inbox` for messages. The frame
-  stays at 160 × 120 px in the inherited theme. The words supply the
+  stays at 160 × 120 px in the inherited theme, and at most 96 × 72 px in a
+  drawing (`Canvas`) or a tile of a board. The words supply the
   accessible description. Keep menus, individual rows and autocomplete
   results to their built-in compact status lines. See
   `illustrated-states.tsx`.

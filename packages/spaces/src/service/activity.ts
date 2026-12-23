@@ -2,6 +2,7 @@ import { sql } from "@k2b/cloud";
 import type { AccessSubject } from "@k2b/cloud/server";
 import { toPgUuidArray } from "@k2b/cloud/services";
 import { buildSpacePrincipalCondition, mayReadAcrossSpaces } from "./access";
+import { changeFacts, type ItemChanges, ItemChangesSchema, listDifference } from "./activity-metadata";
 import { listReachableSpaceIds, type ReachableSpaceIds, reachableIdsForSql } from "./reach";
 
 type SqlExecutor = typeof sql;
@@ -23,6 +24,8 @@ export type SpaceActivityEvent = {
   actor: SpaceActivityIdentity & { displayName: string; avatarHash: string | null; gone?: boolean };
   action: string;
   metadata: Record<string, unknown>;
+  /** The value before and after, field by field; read only for the history of an item (`changes: true`). */
+  changes?: ItemChanges;
   occurrenceCount: number;
   createdAt: string;
   lastOccurredAt: string;
@@ -84,10 +87,28 @@ export const decodeActivityCursor = (value?: string): Cursor | null => {
   }
 };
 
+/** An entry's metadata with the facts of its changes, and the values before and after where the reader asked for them. */
+const readMetadata = (stored: Record<string, unknown> | string, withChanges: boolean | undefined) => {
+  const { changes: raw, ...metadata }: Record<string, unknown> = typeof stored === "string" ? JSON.parse(stored) : stored;
+  const parsed = ItemChangesSchema.safeParse(raw);
+  if (!parsed.success) return { metadata };
+  const { changed, ...facts } = changeFacts(parsed.data);
+  return {
+    metadata: { ...metadata, ...facts, changed: [...new Set([...(Array.isArray(metadata.changed) ? metadata.changed : []), ...changed])] },
+    ...(withChanges ? { changes: parsed.data } : {}),
+  };
+};
+
 const actorShape = (actor: SpaceActivityIdentity) => {
   if ((actor.kind === "system") !== (actor.id === null)) throw new Error("Invalid Spaces activity actor");
 };
 
+/**
+ * Records one change. The changes one actor makes to an item within an hour (`bucketStartedAt`) share an entry, which
+ * keeps each field's first value before and its last value after. A field that is back at its first value did not
+ * change, and an entry without any change left goes away. They share it only while each write starts where the last one
+ * ended: once someone else, or another action, set the value in between, a new entry begins.
+ */
 export const record = async (
   params: {
     spaceId: string;
@@ -106,7 +127,18 @@ export const record = async (
   const occurredAt = params.occurredAt ?? new Date();
   // Each piece of work keeps its own row: merged into an hour's bucket, it would speak for edits it did not make.
   const bucketStartedAt = params.actor.origin ? null : (params.bucketStartedAt ?? null);
-  const [row] = await db<{ id: string | number }[]>`
+  if (bucketStartedAt && params.itemId)
+    await db`
+      UPDATE spaces.activity_events entry SET bucket_started_at = NULL
+      WHERE entry.item_id = ${params.itemId}::uuid AND entry.actor_kind = ${params.actor.kind} AND entry.actor_id = ${params.actor.id}::uuid
+        AND entry.action = ${action} AND entry.bucket_started_at = ${bucketStartedAt}
+        AND (entry.space_id <> ${params.spaceId}::uuid OR EXISTS (
+          SELECT 1 FROM jsonb_each(COALESCE(entry.metadata->'changes', '{}'::jsonb)) old(field, value)
+          JOIN jsonb_each(${params.metadata?.changes ?? {}}::jsonb) new(field, value) USING (field)
+          WHERE old.value->'to' IS DISTINCT FROM new.value->'from'
+        ))
+    `;
+  const [row] = await db<{ id: string | number; unchanged: boolean | null }[]>`
     INSERT INTO spaces.activity_events (
       space_id, item_id, actor_kind, actor_id, action, metadata,
       bucket_started_at, created_at, last_occurred_at
@@ -122,12 +154,20 @@ export const record = async (
           SELECT COALESCE(jsonb_agg(DISTINCT field), '[]'::jsonb) FROM jsonb_array_elements(
             COALESCE(spaces.activity_events.metadata->'changed', '[]'::jsonb) || (EXCLUDED.metadata->'changed')
           ) field
+        )) ELSE '{}'::jsonb END || CASE
+        WHEN EXCLUDED.metadata ? 'changes' THEN jsonb_build_object('changes', (
+          SELECT COALESCE(jsonb_object_agg(field, jsonb_build_object('from', before, 'to', after)), '{}'::jsonb) FROM (
+            SELECT field, COALESCE(old.value->'from', new.value->'from') AS before, COALESCE(new.value->'to', old.value->'to') AS after
+            FROM jsonb_each(COALESCE(spaces.activity_events.metadata->'changes', '{}'::jsonb)) old(field, value)
+            FULL JOIN jsonb_each(EXCLUDED.metadata->'changes') new(field, value) USING (field)
+          ) merged WHERE before IS DISTINCT FROM after
         )) ELSE '{}'::jsonb END,
       occurrence_count = spaces.activity_events.occurrence_count + 1,
       last_occurred_at = GREATEST(spaces.activity_events.last_occurred_at, EXCLUDED.last_occurred_at)
-    RETURNING id
+    RETURNING id, metadata->'changes' = '{}'::jsonb AND COALESCE(metadata->'changed', '[]'::jsonb) = '[]'::jsonb AS unchanged
   `;
   if (!row) throw new Error("Failed to record Spaces activity");
+  if (bucketStartedAt && row.unchanged) await db`DELETE FROM spaces.activity_events WHERE id = ${row.id}`;
   return String(row.id);
 };
 
@@ -143,6 +183,8 @@ export const list = async (params: {
   after?: string;
   /** The Spaces the subject reaches, when the request resolved them already. */
   spaceIds?: ReachableSpaceIds;
+  /** Also reads the value before and after of each change. */
+  changes?: boolean;
 }): Promise<SpaceActivityPage> => {
   // A read across Spaces checks the subject's reach itself, as every other cross-Space read does: a Space-bound
   // account reads only with its binding, whatever path calls this.
@@ -207,7 +249,7 @@ export const list = async (params: {
         gone: row.actor_gone,
       },
       action: row.action,
-      metadata: typeof row.metadata === "string" ? JSON.parse(row.metadata) : row.metadata,
+      ...readMetadata(row.metadata, params.changes),
       occurrenceCount: row.occurrence_count,
       createdAt: new Date(row.created_at).toISOString(),
       lastOccurredAt: new Date(row.last_occurred_at).toISOString(),
@@ -215,4 +257,23 @@ export const list = async (params: {
   );
   const last = rows.slice(0, limit).at(-1);
   return { items, nextCursor: hasMore && last ? encodeCursor({ id: String(last.id), lastOccurredAt: last.cursor_at }) : null };
+};
+
+/** The names of everyone these entries assigned or removed, in one read; who no longer exists is absent. */
+export const assigneeNames = async (events: readonly SpaceActivityEvent[]): Promise<Map<string, string>> => {
+  const ids = new Set(
+    events.flatMap(({ changes }) => {
+      if (!changes?.assignees) return [];
+      const { added, removed } = listDifference(changes.assignees, (id) => id);
+      return [...added, ...removed];
+    }),
+  );
+  if (ids.size === 0) return new Map();
+  const wanted = toPgUuidArray([...ids]);
+  const rows = await sql<{ id: string; name: string }[]>`
+    SELECT id, COALESCE(NULLIF(display_name, ''), uid) AS name FROM auth.users WHERE id = ANY(${wanted}::uuid[])
+    UNION ALL
+    SELECT id, name FROM auth.service_accounts WHERE id = ANY(${wanted}::uuid[])
+  `;
+  return new Map(rows.map((row) => [row.id, row.name]));
 };

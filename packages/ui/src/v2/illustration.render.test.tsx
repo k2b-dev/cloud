@@ -100,7 +100,7 @@ describe("the stylesheet", () => {
 });
 
 describe("Empty and Failed with an illustration", () => {
-  test("the picture stands in place of the sign, a title above the sentence", () => {
+  test("the picture stands first, a title above the sentence", () => {
     const empty = renderToString(() =>
       createComponent(Empty, {
         illustration: createComponent(Illustration, { name: "folder" }),
@@ -110,7 +110,7 @@ describe("Empty and Failed with an illustration", () => {
       }),
     );
     expect(empty).toMatch(/^<div class="k2-state" data-k2-part="Empty">\s*<svg class="k2-ill"/);
-    expect(empty).not.toContain("k2-sign");
+    expect(empty).not.toContain("data-auto");
     expect(empty.indexOf("k2-state-title")).toBeLessThan(empty.indexOf("k2-state-text"));
     expect(empty.match(/k2-ill"/g)).toHaveLength(1);
     // the title is a heading, of level 2 unless the place says otherwise
@@ -128,17 +128,48 @@ describe("Empty and Failed with an illustration", () => {
     expect(failed).toMatch(/<h3 [^>]*class="k2-state-title ?"[^>]*>Konnte nicht geladen werden<\/h3>/);
     expect(failed).toMatch(/^<div class="k2-state" data-k2-part="Failed" role="alert">\s*<svg class="k2-ill"/);
     expect(failed).toContain('role="alert"');
-    expect(failed).not.toContain("k2-sign");
+    expect(failed).not.toContain("data-auto");
     expect(failed).toContain('data-name="error"');
   });
-  test("without one they keep the round sign and their place on the text edge", () => {
-    const empty = renderToString(() => createComponent(Empty, { icon: "inbox", text: "Noch nichts." }));
-    expect(empty).toContain("k2-sign");
-    expect(empty).not.toContain("k2-ill");
-    expect(empty).not.toContain("k2-state-title");
+  test("without one they choose a motif themselves, and no icon or circle is drawn", () => {
+    const motif = (html: string) => html.match(/<svg class="k2-ill" data-k2-part="Illustration" data-name="([a-z]+)" data-auto=""/)?.[1];
+    // no icon needed: the first entry of a place
+    const plain = renderToString(() => createComponent(Empty, { text: "Noch nichts." }));
+    expect(motif(plain)).toBe("welcome");
+    expect(plain).not.toContain("k2-state-title");
+    // an older call site names an icon: it only chooses the motif that fits
+    for (const [icon, name] of [
+      ["search-off", "search"],
+      ["filter-off", "filter"],
+      ["chart-line", "filter"],
+      ["lock", "lock"],
+      ["checks", "done"],
+      ["calendar-off", "calendar"],
+      // a clock is no lock, a shield guards nothing away, and a box to tick is nothing done
+      ["clock-off", "calendar"],
+      ["shield", "welcome"],
+      ["checkbox", "welcome"],
+      ["mail", "inbox"],
+      ["cloud-off", "offline"],
+      ["cloud-upload", "upload"],
+      ["file-off", "missing"],
+      ["folder", "folder"],
+      ["click", "preview"],
+      ["alert-triangle", "error"],
+      ["package", "welcome"],
+    ]) {
+      const html = renderToString(() => createComponent(Empty, { icon, text: "Noch nichts." }));
+      expect(motif(html), icon).toBe(name);
+      expect(html).not.toContain("ti-");
+    }
+    expect(motif(renderToString(() => createComponent(Empty, { icon: "clock", tone: "bad", text: "Nicht geöffnet." })))).toBe("error");
     const failed = renderToString(() => createComponent(Failed, { text: "Nicht geladen.", onRetry: () => {} }));
-    expect(failed).toContain("k2-sign");
-    expect(failed).not.toContain("k2-ill");
+    expect(motif(failed)).toBe("error");
+    expect(failed).not.toContain("ti-");
+    // beside content that stays: one line, no motif
+    const quiet = renderToString(() => createComponent(Failed, { quiet: true, text: "Nicht gespeichert.", onRetry: () => {} }));
+    expect(quiet).toContain('data-quiet=""');
+    expect(quiet).not.toContain("k2-ill");
   });
 });
 

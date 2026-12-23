@@ -37,7 +37,7 @@ export type DashboardFrameProps = {
   onRetry?: () => void;
   /** The empty sentence, such as "No campaign in this period." */
   empty?: JSX.Element;
-  /** Override the empty illustration or, in a compact frame, its `ti ti-chart-bar-off` icon. */
+  /** @deprecated Not drawn any more: an empty frame shows the shared motif, a compact one a line of text. */
   emptyIcon?: string;
   /** An action under the empty sentence, such as "Clear search". */
   emptyAction?: JSX.Element;
@@ -133,7 +133,6 @@ export function DashboardFrame(props: DashboardFrameProps): JSX.Element {
                 </Match>
                 <Match when={(failed() || empty()) && props.compact}>
                   <p class="k2b-dashboard-frame__inline-state" role={failed() ? "alert" : undefined}>
-                    <i class={failed() ? "ti ti-alert-circle" : (props.emptyIcon ?? "ti ti-chart-bar-off")} aria-hidden="true" />
                     {failed() ? chart().chartLoadFailed : sentence()}
                     <Show when={failed() && props.onRetry}>{retryLink()}</Show>
                     <Show when={empty()}>{props.emptyAction}</Show>
@@ -173,13 +172,7 @@ export function DashboardFrame(props: DashboardFrameProps): JSX.Element {
   function Message(): JSX.Element {
     return (
       <Show when={state() !== "loading"} fallback={<div class="k2b-chart-explorer__state" data-state="loading" />}>
-        <ChartState
-          failed={failed()}
-          onRetry={props.onRetry}
-          empty={props.empty}
-          emptyIcon={props.emptyIcon}
-          emptyAction={props.emptyAction}
-        />
+        <ChartState failed={failed()} onRetry={props.onRetry} empty={props.empty} emptyAction={props.emptyAction} />
       </Show>
     );
   }

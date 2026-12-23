@@ -262,7 +262,6 @@ function DetailsBlock(
       asOf={props.asOf}
       onRetry={props.onRetry}
       empty={props.empty ?? t().nothingToShow}
-      emptyIcon="ti ti-list-details"
       height={cssLength(props.height)}
     >
       <DescriptionList layout="rows" items={rows().map((row) => ({ term: row.label, description: row.text || "—" }))} />
