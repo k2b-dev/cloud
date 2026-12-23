@@ -1046,6 +1046,38 @@ describe("a Space on v2", () => {
       }, 60_000);
 });
 
+// The month's grid is hidden on the phone and stands months away, so its own "shown day" says nothing about the day the
+// person tapped. The week has the same hidden grid.
+for (const calendarView of ["month", "week"])
+  test(`390 ${calendarView}: New event starts on the day chosen in the phone's calendar, also after another one`, async () => {
+    const { tab, context, errors } = await open(phone, `/app/spaces/Space1?view=calendar&cv=${calendarView}&cd=2026-10-15`);
+    try {
+      for (const [day, start] of [
+        ["2026-10-13", "10/13/2026"],
+        ["2026-10-16", "10/16/2026"],
+      ] as const) {
+        await tab.locator(`.sp-cal-phone .sp-cal-pd[href*="cd=${day}"]`).tap();
+        await tab.waitForURL(new RegExp(`cd=${day}`));
+        await tab.getByRole("link", { name: "New event" }).tap();
+        const dialog = tab.getByRole("dialog");
+        await dialog.waitFor();
+        await shoot(tab, `new-event-390-${calendarView}-${day}.png`);
+        expect(await dialog.getByRole("textbox", { name: /^Start/ }).inputValue()).toBe(start);
+        await dialog.getByRole("button", { name: "Cancel" }).tap();
+        await dialog.waitFor({ state: "detached" });
+        // the command for a task with a due date asks the same day
+        await tab.keyboard.press("Shift+N");
+        await dialog.waitFor();
+        expect(await dialog.getByRole("textbox", { name: /^Deadline/ }).inputValue()).toBe(start);
+        await dialog.getByRole("button", { name: "Cancel" }).tap();
+        await dialog.waitFor({ state: "detached" });
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
 const fact = (tab: Page, label: string) => tab.locator(".it-dfacts > div").filter({ has: tab.locator("dt", { hasText: label }) });
 
 test("saving an unchanged deadline keeps it and an invalid time cannot write", async () => {

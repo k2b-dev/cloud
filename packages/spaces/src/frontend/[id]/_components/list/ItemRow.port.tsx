@@ -16,6 +16,7 @@ import { isInactiveTask } from "../shared/item-activity";
 import { type LeavingItems, snapshotOf } from "../shared/leaving";
 import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
 import { formatEstimate, itemFaces, itemPeople } from "./ItemRow";
+import { scheduleDay } from "./item-list-groups";
 
 type ItemRowProps = {
   item: SpaceItem;
@@ -133,6 +134,7 @@ export default function ItemRow(props: ItemRowProps) {
       : props.item.deadline
         ? deadlineDayKey(props.item.deadline, props.dateConfig)
         : null;
+  const todayKey = () => dates.formatDateKey(new Date(), props.dateConfig);
   const isLate = createMemo(() => !isCompleted() && isTaskOverdue(props.item, props.dateConfig));
   /** An event that has ended reads quiet, as the frame's past row. */
   const isPast = () => isEvent() && Date.parse(props.item.endsAt!) <= Date.now();
@@ -141,14 +143,21 @@ export default function ItemRow(props: ItemRowProps) {
     const key = dayKey();
     if (!key) return 0;
     const number = (value: string) => Date.UTC(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10)));
-    return Math.round((number(dates.formatDateKey(new Date(), props.dateConfig)) - number(key)) / 86_400_000);
+    return Math.round((number(todayKey()) - number(key)) / 86_400_000);
   };
-  /** "Thu 26" for a day within two weeks, else "14 Dec" (with the year when it is another one), as the mockup's column. */
+  /** A day far away in another year, which the narrow column names by month and year only. */
+  const isFar = (key: string) =>
+    key.slice(0, 4) !== todayKey().slice(0, 4) && Math.abs(Date.parse(key) - Date.parse(todayKey())) > 180 * 86_400_000;
+  const farDay = () => {
+    const key = dayKey();
+    if (!key || inDayGroup() || !isFar(key)) return undefined;
+    return new Intl.DateTimeFormat(props.dateConfig?.locale ?? "en", { dateStyle: "medium", timeZone: "UTC" }).format(Date.parse(key));
+  };
+  /** "Thu 26" for a day within two weeks, else "14 Dec", or "Jan 2028" far away in another year, as the mockup's column. */
   const shortDay = (key: string) => {
     const [year = 1970, month = 1, day = 1] = key.split("-").map(Number);
     const noon = new Date(Date.UTC(year, month - 1, day, 12));
-    const today = dates.formatDateKey(new Date(), props.dateConfig);
-    const [ty = 1970, tm = 1, td = 1] = today.split("-").map(Number);
+    const [ty = 1970, tm = 1, td = 1] = todayKey().split("-").map(Number);
     const distance = Math.abs(Date.UTC(year, month - 1, day) - Date.UTC(ty, tm - 1, td)) / 86_400_000;
     const format = (options: Intl.DateTimeFormatOptions) =>
       new Intl.DateTimeFormat(props.dateConfig?.locale ?? "en", { ...options, timeZone: "UTC" }).format(noon);
@@ -156,19 +165,28 @@ export default function ItemRow(props: ItemRowProps) {
     // "14 Dec" as the mockup and My work write a later day (day before month also in English)
     const locale = props.dateConfig?.locale ?? "en";
     return new Intl.DateTimeFormat(locale.startsWith("en") ? "en-GB" : locale, {
-      day: "numeric",
       month: "short",
       timeZone: "UTC",
-      ...(year !== ty ? { year: "numeric" as const } : {}),
+      // the column has room for two of the three; a day of the next months names its year by itself
+      ...(isFar(key) ? { year: "numeric" as const } : { day: "numeric" as const }),
     }).format(noon);
   };
+  /** An event that began on an earlier day and still runs today. */
+  const continues = () => isEvent() && scheduleDay(props.item, todayKey(), props.dateConfig) !== dayKey();
+  /** "Past events" holds events of several days, so its rows name theirs. */
+  const isPastEvent = () => isEvent() && !continues() && !props.item.completedAt && dayKey()! < todayKey();
   /** In a day's group (today, tomorrow, a weekday) the group names the day: the row says its time, a date-only task none. */
-  const inDayGroup = () => props.agenda && !isLate();
+  const inDayGroup = () => props.agenda && !isLate() && !isPastEvent();
+  /** An event's end as the row of a running event says it: its time today, else it fills the whole day. */
+  const until = () =>
+    dates.formatDateKey(props.item.endsAt!, props.dateConfig) > todayKey()
+      ? t.allDay
+      : t.untilTime({ time: dates.formatTime(props.item.endsAt!, props.dateConfig) });
   const when = createMemo(() => {
     const key = dayKey();
     if (!key) return "–";
     if (!inDayGroup()) return shortDay(key);
-    if (isEvent()) return props.item.allDay ? t.allDay : dates.formatTime(props.item.startsAt!, props.dateConfig);
+    if (isEvent()) return props.item.allDay ? t.allDay : continues() ? until() : dates.formatTime(props.item.startsAt!, props.dateConfig);
     const deadline = props.item.deadline!;
     return isDateOnlyDeadline(deadline) || props.item.deadlineAllDay ? "" : dates.formatTime(deadline, props.dateConfig);
   });
@@ -177,7 +195,9 @@ export default function ItemRow(props: ItemRowProps) {
     const tags = props.item.tags ?? [];
     return [
       isEvent() && !props.item.allDay && inDayGroup()
-        ? t.untilTime({ time: dates.formatTime(props.item.endsAt!, props.dateConfig) })
+        ? continues()
+          ? undefined
+          : t.untilTime({ time: dates.formatTime(props.item.endsAt!, props.dateConfig) })
         : isEvent() && !props.item.allDay
           ? `${dates.formatTime(props.item.startsAt!, props.dateConfig)}–${dates.formatTime(props.item.endsAt!, props.dateConfig)}`
           : undefined,
@@ -245,7 +265,7 @@ export default function ItemRow(props: ItemRowProps) {
   };
   return (
     <li class="sl-it" data-port="" classList={{ "sl-done": isCompleted(), "sl-sel": props.isSelected, "sl-past": isPast() }}>
-      <span class="sl-when" classList={{ "sl-bad": isLate() }}>
+      <span class="sl-when" classList={{ "sl-bad": isLate() }} title={farDay()}>
         {when()}
       </span>
       <Show
@@ -292,7 +312,7 @@ export default function ItemRow(props: ItemRowProps) {
         </Link>
         <span class="sl-meta">
           <Show when={when()}>
-            <span class="sl-show-p">{`${isLate() ? t.daysLate({ count: daysLate() }) : when()}${details() ? " · " : ""}`}</span>
+            <span class="sl-show-p">{`${isLate() ? t.daysLate({ count: daysLate() }) : (farDay() ?? when())}${details() ? " · " : ""}`}</span>
           </Show>
           {details()}
         </span>
