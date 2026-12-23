@@ -25,11 +25,22 @@ packages/assistant/src/frontend/AssistantChatSidebar.tsx | state | assistant-sid
 packages/assistant/src/frontend/AssistantCodeBlock.tsx | line | fallback li
 packages/assistant/src/frontend/AssistantEmptyChat.tsx | state | assistant-empty-project
 packages/assistant/src/frontend/v2/AssistantAllChatsDialogV2.tsx | icon | Empty icon
+packages/assistant/src/frontend/v2/AssistantChatSettingsV2.tsx | icon | Empty icon
 packages/assistant/src/frontend/v2/AssistantLearningActivityV2.tsx | icon | Empty icon
 packages/assistant/src/frontend/v2/AssistantLearningActivityV2.tsx | icon | Empty icon
+packages/assistant/src/frontend/v2/AssistantPrefsV2.tsx | line | fallback p
+packages/assistant/src/frontend/v2/AssistantPrefsV2.tsx | state | gs-none
+packages/assistant/src/frontend/v2/AssistantPrefsV2.tsx | state | gs-none
 packages/assistant/src/frontend/v2/AssistantProjectV2.tsx | line | fallback p
 packages/assistant/src/frontend/v2/AssistantProjectV2.tsx | state | gp-none
 packages/assistant/src/frontend/v2/AssistantProjectV2.tsx | state | gp-none
+packages/assistant/src/frontend/v2/assistant-prefs-tabs.port.tsx | line | fallback p
+packages/assistant/src/frontend/v2/assistant-prefs-tabs.port.tsx | line | fallback p
+packages/assistant/src/frontend/v2/assistant-prefs-tabs.port.tsx | line | fallback p
+packages/assistant/src/frontend/v2/assistant-prefs-tabs.port.tsx | state | gs-none
+packages/assistant/src/frontend/v2/assistant-prefs-tabs.port.tsx | state | gs-none
+packages/assistant/src/frontend/v2/assistant-skill-editor.port.tsx | state | gs-none
+packages/assistant/src/frontend/v2/assistant-skill-editor.port.tsx | state | gs-none
 packages/assistant/src/pwa/AllChats.tsx | icon | Placeholder icon
 packages/assistant/src/pwa/AllChats.tsx | state | assistant-pwa-empty
 packages/assistant/src/pwa/AssistantPwa.island.tsx | icon | Placeholder icon
