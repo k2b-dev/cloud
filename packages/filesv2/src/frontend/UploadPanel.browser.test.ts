@@ -630,6 +630,12 @@ test("leaving asks while a file is on its way, and a download started meanwhile 
       expect(download.suggestedFilename()).toBe("Report.pdf");
     }
     expect(asked).toEqual([]);
+    // Each start excuses its own question only: the next way out asks.
+    const question = tab.waitForEvent("dialog");
+    await leave();
+    await question;
+    expect(asked).toEqual(["beforeunload"]);
+    expect(tab.url()).toBe(cloud.url.href);
     // A start the browser asks nothing about excuses no other way out: a link inside the app right after it asks.
     expect(
       await tab.evaluate(() => {
@@ -637,11 +643,6 @@ test("leaving asks while a file is on its way, and a download started meanwhile 
         return window.uploads.excused();
       }),
     ).toBe(false);
-    const question = tab.waitForEvent("dialog");
-    await leave();
-    await question;
-    expect(asked).toEqual(["beforeunload"]);
-    expect(tab.url()).toBe(cloud.url.href);
     // the file is stored: nothing is lost any more
     await run(tab, "window.uploads.finish()");
     await Promise.all([tab.waitForURL("**/?away"), leave()]);

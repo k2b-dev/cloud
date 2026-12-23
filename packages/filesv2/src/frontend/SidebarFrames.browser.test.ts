@@ -277,12 +277,12 @@ const activityHead = (page: Page) =>
     };
   });
 
-/** The sign of every entry stands on the edge of its day's name; its own 17 px hold a sign of 15. */
+/** The sign or the person of every entry stands on the edge of its day's name. */
 const expectOneEdge = async (page: Page) => {
   const offsets = await page.locator(".filesv2-history-list--feed").evaluate((list) => {
     const day = list.querySelector(".filesv2-history-day__title")!.getBoundingClientRect().left;
     return [...list.querySelectorAll(".filesv2-history-rows .k2-row")].map(
-      (row) => row.querySelector(".k2-icon")!.getBoundingClientRect().left - day,
+      (row) => row.firstElementChild!.getBoundingClientRect().left - day,
     );
   });
   expect(offsets.length).toBeGreaterThan(2);

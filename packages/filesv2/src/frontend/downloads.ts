@@ -3,8 +3,9 @@ import { downloadArchive } from "@k2b/filegate/utils";
 /** The browser asks within milliseconds of the start; a start it never asked about is over after this. */
 const START_WINDOW_MS = 1_000;
 
-let stop: (() => void) | undefined;
+let starting = false;
 let asking = false;
+let limit: ReturnType<typeof setTimeout> | undefined;
 
 /**
  * Whether the question about leaving is about a download that Files has just started. Filegate answers from its own
@@ -13,23 +14,29 @@ let asking = false;
  */
 export const leavesForDownload = () => asking;
 
-const startDownload = (start: () => void) => {
-  stop?.();
-  // Heard before the listeners of the page, so they see the answer while the browser asks, and only then.
+/**
+ * Hears the browser ask, so `leavesForDownload` is true for that question only. Call it before the listener that
+ * decides: the browser calls every listener of this event in the order they were added, a capturing one no earlier.
+ */
+export const hearDownloadStarts = () => {
+  if (typeof window === "undefined") return () => {};
   const heard = () => {
-    asking = true;
-    stop?.();
+    asking ||= starting;
+    starting = false;
     setTimeout(() => {
       asking = false;
     });
   };
-  const limit = setTimeout(() => stop?.(), START_WINDOW_MS);
-  stop = () => {
-    stop = undefined;
-    clearTimeout(limit);
-    window.removeEventListener("beforeunload", heard, true);
-  };
-  window.addEventListener("beforeunload", heard, true);
+  window.addEventListener("beforeunload", heard);
+  return () => window.removeEventListener("beforeunload", heard);
+};
+
+const startDownload = (start: () => void) => {
+  clearTimeout(limit);
+  starting = true;
+  limit = setTimeout(() => {
+    starting = false;
+  }, START_WINDOW_MS);
   start();
 };
 
