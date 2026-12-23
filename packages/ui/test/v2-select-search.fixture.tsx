@@ -152,7 +152,9 @@ const Form = (props: { scene: Scene }) => {
         <Button type="submit" variant="primary">
           Speichern
         </Button>
-        <button type="reset">Zurücksetzen</button>
+        <button type="reset" class="k2-btn">
+          Zurücksetzen
+        </button>
       </Section>
     </form>
   );

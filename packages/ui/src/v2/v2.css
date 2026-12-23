@@ -10231,10 +10231,11 @@
   height: calc(var(--k2-h-control) - 2px);
 }
 /* The text takes what the chips leave of their line and only as much of a new one as it needs, so a chip that fits
-   moves nothing. */
+   moves nothing. Its line is as high as its box: centred in a taller box, the browser puts it 1 px under the chips. */
 .k2-ui .k2-input[data-search-select][data-tags] > input {
   flex: 1 1 24px;
   min-width: min(100%, calc(var(--k2-typed, 0) * 1ch + 24px));
+  line-height: 24px;
 }
 .k2-ui .k2-input[data-search-select][data-filled] > input {
   padding-inline-start: 4px;
@@ -21716,6 +21717,9 @@
   }
   .k2-ui .k2-input[data-search-select][data-tags] > :is(input, .k2-chip) {
     height: 36px;
+  }
+  .k2-ui .k2-input[data-search-select][data-tags] > input {
+    line-height: 36px;
   }
   .k2-ui .k2-input[data-search-select][data-tags]:not([data-filled]) > input {
     padding-inline-start: 9px;
