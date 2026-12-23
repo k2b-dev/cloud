@@ -186,7 +186,7 @@ cld filesv2 cat me:/Notes/todo.md
 ```
 
 Downloads obtain a short-lived lease through the authenticated Cloud API, then
-stream directly from Filegate. The Filegate public URL must be reachable from the
+stream directly from the storage. Its public URL must be reachable from the
 machine running the CLI. The CLI never sends Cloud credentials to Filegate and
 never prints the lease. It writes to a new file only: existing files and
 symlinks are never overwritten, and a failed, truncated, or interrupted transfer
@@ -741,7 +741,9 @@ backend token. The optional `collabora` block holds `url` (empty disables
 editing), `internalUrl`, `wopiOrigin`, and `documentFormat` (`odf` or `ooxml`). Each storage block
 contains `enabled`, `root`, `prefix`, `homes`, `groups`, and `archive`; the
 top-level `url` is the Filegate backend URL. The Cloud block also contains
-`autoCreate` (default `false`) and `autoArchive` (default `true`).
+`autoCreate` (default `false`) and `autoArchive` (default `true`). `url` and
+`token` can stay empty when only the Cloud storage is enabled and the
+installation's default object storage bucket is connected.
 Top-level `activityRetentionDays` retains folder history for 365 days by
 default and accepts integers from 30 to 3650. Preserve it when editing
 other settings.

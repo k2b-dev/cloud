@@ -94,7 +94,9 @@ download, move, copy, share, or trash the selection. One file downloads
 directly; folders and multiple entries download as a ZIP.
 
 Moves stay inside one storage location. Copies can cross Cloud and FreeIPA
-locations when you may read the source and create in the destination. Drag
+locations when you may read the source and create in the destination. If Files
+reports that two areas keep their files in different storage, download the file
+and upload it at the destination. Drag
 entries onto a folder or **Parent folder** to move them; pausing over a folder
 opens or expands it. A folder selected with its child is processed once.
 
@@ -161,7 +163,7 @@ retry budget and resumes acknowledged segments of the same unchanged file.
 the upload. Once commit has been sent, a lost response may already mean the
 file was published; Files keeps its upload identity to check the result.
 Leaving the workspace ends waits; moving between folders inside it does not
-stop queued uploads. A Filegate upload session lasts 24 hours, and terminal
+stop queued uploads. An upload session lasts 24 hours, and terminal
 receipts are retained for seven days.
 
 | Symptom | Safe next step |
@@ -170,6 +172,7 @@ receipts are retained for seven days.
 | Busy file server or too many uploads | Let the displayed wait finish, or retry later |
 | Name or write conflict | Check the destination and choose whether replacement is intended |
 | Not enough space | Ask the administrator to free space, then retry |
+| File larger than this Cloud allows | Ask the administrator to raise the limit, or split the file |
 | Result unconfirmed or upload changed | Retry the same upload to check its receipt; inspect the destination before starting a separate copy |
 
 An unconfirmed result keeps its original upload key. Starting again under a
@@ -228,8 +231,8 @@ If editing is unavailable, you can still download the document.
 
 Open file details and choose **Download**. Use **Actions** for a folder or a
 selection to download a ZIP. Files checks current access and issues a
-short-lived transfer lease. Ordinary transfers go directly through Filegate;
-you need to reach its public address as well as Cloud.
+short-lived transfer lease. Ordinary transfers go directly to the file server or
+object storage; you need to reach its public address as well as Cloud.
 
 Removing access or disabling storage prevents new leases. Ordinary leases
 already issued can remain usable until expiry. Machine-storage transfers

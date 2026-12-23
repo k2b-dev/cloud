@@ -440,7 +440,7 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
     await expect(root.stat(path())).rejects.toMatchObject({ status: 404 });
   });
 
-  test("existing object storage stays usable while new storage falls back to Filegate", async () => {
+  test("an area in object storage keeps its binding when the bucket settings are cleared", async () => {
     await service.provisionUserHome(owner.user.id);
     await withoutObjectStorage(async () => {
       // The setting only decides where new storage goes; the binding of an existing area does not move.

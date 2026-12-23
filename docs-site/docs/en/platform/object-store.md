@@ -5,7 +5,7 @@ section: Platform services
 order: 536
 description: Store application documents and public images in the installation's S3 buckets.
 tags: [storage, s3, files, services]
-updated: 2026-12-13
+updated: 2026-12-23
 ---
 
 # Object store
@@ -38,6 +38,12 @@ const image = storage.public.file("products/42/photo-v1.webp");
 await image.write(imageBytes, { type: "image/webp" });
 const permanentImageUrl = await image.url;
 ```
+
+The store is optional for an installation. `await storage.configured()` tells
+whether the operator saved an endpoint and a bucket name for the default bucket.
+Use it to choose between the store and another place for new data. It reads the
+settings and sends no request to the store, so `true` does not mean that the
+store answers. Record your choice with the data: the settings can change later.
 
 ## Own your private and public data
 

@@ -1,6 +1,0 @@
-### Keep storage identity and lifecycle independent of discovery
-
-- **What happened:** A legacy folder conflict hid unrelated S3 storage, pending administrative operations triggered creation retries, and mixed local groups selected storage according to their first viewer. Administrator inventory also hid Filegate collisions and offered actions that required disabled Linux identities.
-- **Root cause:** Discovery treated creation refusals as root outages and every pending operation as a resumable creation. Candidate selection used the account provider for local groups, while inventory collapsed filesystem rows into their identity's S3 binding and reused Filegate action eligibility.
-- **Error class:** Storage discovery changed resource identity or lifecycle instead of reporting each storage location's state.
-- **Guard:** `packages/filesv2/src/service/s3-provisioning.integration.test.ts` exercises legacy conflicts, pending administrative operations under a held root lock, mixed groups with and without GIDs in both viewing orders, Filegate inventory collisions and disabled actions, and a legacy path binding without a physical directory. Existing lifecycle receipt and SQL budget tests remain required.
