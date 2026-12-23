@@ -232,6 +232,24 @@ describe("policy declarations and mixed manifests", () => {
       CapabilityManifestSchema.parse({ ...source, actions: source.actions.map((action) => ({ ...action, idempotency: "none" })) }).actions,
     ).toEqual([]);
   });
+  test("a remote manifest cannot make a deleting or sending Action silent, rememberable or free of approval", () => {
+    const silent = compileReviewFixture({ silent: "shared" }).manifest;
+    const legacy = compileReviewFixture(null).manifest;
+    for (const source of [silent, legacy])
+      for (const effect of [{ destructive: true }, { openWorld: true }])
+        for (const approval of ["rememberable", "none"] as const)
+          expect(
+            CapabilityManifestSchema.parse({ ...source, actions: source.actions.map((action) => ({ ...action, ...effect, approval })) })
+              .actions,
+          ).toEqual([]);
+    // The same Actions without the claim stay: they ask every time.
+    expect(
+      CapabilityManifestSchema.parse({
+        ...legacy,
+        actions: legacy.actions.map((action) => ({ ...action, openWorld: true, approval: undefined })),
+      }).actions,
+    ).toHaveLength(1);
+  });
   test("policy lookup ignores inherited object properties", () => {
     const manifest = compile(definition()).manifest;
     expect(capabilityActionPolicy(manifest, "constructor")).toBeUndefined();

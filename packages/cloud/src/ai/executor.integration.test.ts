@@ -5161,6 +5161,10 @@ suiteFor(
       try {
         const ids = ["one", "two", "three", "four", "five"];
         completionQueue = [...ids.map((id) => toolCallCompletion(id, "demo__action__create", { title: id })), textCompletion("Done")];
+        // A remembered rule, for good or for this chat, never answers an Action that asks.
+        if (mode === "sends" || mode === "deletes" || mode === "involves_people")
+          for (const conversationId of [null, conversation.id])
+            await rememberAiToolApproval({ actorUserId: userId }, { toolName: "demo.create", approvalScope: "space:demo", conversationId });
         const { turn } = await aiConversations.submitChatTurn({
           conversationId: conversation.id,
           modelId: MODEL_ID,
@@ -5174,6 +5178,7 @@ suiteFor(
             turnTrigger: { kind: "person", id: userId },
             actor: { kind: "user", user: actorUser(userId) },
             toolSource: { kind: "default", appTools: true },
+            toolApprovalContext: { actorUserId: userId },
           },
           userMessage: userMessage("Create five events"),
         });

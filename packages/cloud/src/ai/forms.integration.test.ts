@@ -4,9 +4,11 @@ import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
 import { reviewFixture } from "../_internal/capability-review.test-fixture";
 import * as registry from "../_internal/registry";
+import type { CapabilityActionPolicy, CapabilityAskReason } from "../contracts/capability-calls";
 import { sql } from "../runtime/clients";
 import { accounts } from "../services/accounts";
 import { useRegisteredTestApp } from "../services/identity/application.test-fixture";
+import { rememberAiToolApproval } from "./approvals";
 import * as execution from "./capability-execution";
 import { AiTurnExecutor } from "./executor";
 import { formApp, formCatalog, formResult } from "./forms.test-fixture";
@@ -29,6 +31,7 @@ const fixture = async (action = false, fixedInput = true) => {
     locale: "de",
     actor: { kind: "user" as const, user, sessionKind: "app" as const },
     toolSource: { kind: "default" as const, appTools: true },
+    toolApprovalContext: { actorUserId: user.id },
   };
   const createSource = async () => {
     const source = await aiConversations.submitChatTurn({
@@ -150,68 +153,94 @@ suite("form admission transaction", () => {
     }
   });
   test.each([
-    { fixedInput: true, ask: "sends" as const },
-    { fixedInput: false, ask: "sends" as const },
-    { fixedInput: false, ask: "cannot_undo" as const },
-  ])("the actual executor applies form consent and awaiting_approval to %j", async ({ fixedInput, ask }) => {
-    const f = await fixture(true, fixedInput);
-    const current = { ...formApp, manifest: { ...formApp.manifest, policies: { save: { ask } } } };
-    const registrySpy = spyOn(registry, "listCapabilities").mockResolvedValue([current]);
-    const review = spyOn(execution, "reviewAiCapability").mockResolvedValue({ ...reviewFixture(), ask });
-    const execute = spyOn(execution, "executeAiCapability").mockResolvedValue({ data: {} });
-    const access = spyOn(aiModelAccess, "assertAllowed").mockResolvedValue();
-    let modelCalls = 0;
-    const profile = aiModelFixture({ id: "mock", modelId: "mock" });
-    const settings = aiSettingsFixture({ profiles: [profile] });
-    if (!settings.ok) throw new Error("Missing settings");
-    const provider: Provider = {
-      name: "forms",
-      family: "openai-compatible",
-      model: "mock",
-      contextWindow: 32_000,
-      capabilities: { streaming: true, tools: true, images: false, thinking: false, usage: false },
-      stream: async function* () {
-        modelCalls++;
-        yield { type: "block_end", blockId: "answer", index: 0, block: { type: "text", text: "Done" } };
-        yield { type: "usage", usage: { input: 1, output: 1, total: 2 }, finishReason: "stop" };
-      },
-    };
-    try {
-      const admitted = await f.submit();
-      const target = { conversationId: f.conversation.id, turnId: admitted.turn.id };
-      const claim = await aiConversations.claimTurn({
-        ...target,
-        leaseOwner: "form-executor",
-        leaseMs: 30_000,
-        from: "queue",
-        maxAttempts: 3,
-        runBudgetMs: 60_000,
+    // Deleting and sending always ask once more, also when every value was a visible field and a remembered rule exists.
+    { fixedInput: true, policy: { ask: "sends" }, reviewed: "sends", asks: true },
+    { fixedInput: false, policy: { ask: "sends" }, reviewed: "sends", asks: true },
+    { fixedInput: false, policy: { ask: "deletes" }, reviewed: undefined, asks: true },
+    { fixedInput: false, policy: { ask: "cannot_undo" }, reviewed: "cannot_undo", asks: true },
+    // The live review of a normally silent Action asks too; without one the submission is the decision.
+    { fixedInput: false, policy: { silent: "shared" }, reviewed: "involves_people", asks: true },
+    { fixedInput: true, policy: { silent: "shared" }, reviewed: undefined, asks: false },
+  ] satisfies { fixedInput: boolean; policy: CapabilityActionPolicy; reviewed?: CapabilityAskReason; asks: boolean }[])(
+    "the actual executor decides about the form's own call from its policy and live review: %j",
+    async ({ fixedInput, policy, reviewed, asks }) => {
+      const f = await fixture(true, fixedInput);
+      const silent = "silent" in policy;
+      const current = {
+        ...formApp,
+        manifest: {
+          ...formApp.manifest,
+          policies: { save: policy },
+          actions: formApp.manifest.actions.map((action) => ({
+            ...action,
+            destructive: !silent,
+            ...(silent ? { approval: "rememberable" as const } : {}),
+          })),
+        },
+      };
+      for (const conversationId of asks ? [null, f.conversation.id] : [])
+        await rememberAiToolApproval({ actorUserId: f.user.id }, { toolName: "art.save", approvalScope: "art:all", conversationId });
+      const registrySpy = spyOn(registry, "listCapabilities").mockResolvedValue([current]);
+      const { ask: _, ...proposal } = reviewFixture();
+      const review = spyOn(execution, "reviewAiCapability").mockResolvedValue({
+        ...proposal,
+        scope: "art:all",
+        ...(reviewed ? { ask: reviewed } : {}),
       });
-      if (!claim) throw new Error("Expected form claim");
-      await new AiTurnExecutor({
-        leaseOwner: "form-executor",
-        heartbeatMs: 5_000,
-        enqueueContinuation: async () => {},
-        validateTurn: async () => ({ settings, resolved: { model: { id: "mock" }, profile, provider } }),
-      }).run({ ...target, claim, signal: new AbortController().signal });
-      const asks = fixedInput || ask === "cannot_undo";
-      expect((await aiConversations.getTurn(target))?.status).toBe(asks ? "waiting_for_action" : "completed");
-      if (asks) {
-        const active = await aiConversations.getActiveTurn({ conversationId: f.conversation.id });
-        expect(active?.liveBlocks?.find((block) => block.kind === "tool")?.status).toBe("awaiting_approval");
-        expect((await aiConversations.listPendingActionRecords(target))[0]).toMatchObject({ kind: "custom_approval", status: "pending" });
-      } else expect(await aiConversations.listPendingActionRecords(target)).toEqual([]);
-      expect(review).toHaveBeenCalled();
-      expect(execute).toHaveBeenCalledTimes(asks ? 0 : 1);
-      expect(modelCalls).toBe(asks ? 0 : 1);
-    } finally {
-      registrySpy.mockRestore();
-      review.mockRestore();
-      execute.mockRestore();
-      access.mockRestore();
-      await f.cleanup();
-    }
-  });
+      const execute = spyOn(execution, "executeAiCapability").mockResolvedValue({ data: {} });
+      const access = spyOn(aiModelAccess, "assertAllowed").mockResolvedValue();
+      let modelCalls = 0;
+      const profile = aiModelFixture({ id: "mock", modelId: "mock" });
+      const settings = aiSettingsFixture({ profiles: [profile] });
+      if (!settings.ok) throw new Error("Missing settings");
+      const provider: Provider = {
+        name: "forms",
+        family: "openai-compatible",
+        model: "mock",
+        contextWindow: 32_000,
+        capabilities: { streaming: true, tools: true, images: false, thinking: false, usage: false },
+        stream: async function* () {
+          modelCalls++;
+          yield { type: "block_end", blockId: "answer", index: 0, block: { type: "text", text: "Done" } };
+          yield { type: "usage", usage: { input: 1, output: 1, total: 2 }, finishReason: "stop" };
+        },
+      };
+      try {
+        const admitted = await f.submit();
+        const target = { conversationId: f.conversation.id, turnId: admitted.turn.id };
+        const claim = await aiConversations.claimTurn({
+          ...target,
+          leaseOwner: "form-executor",
+          leaseMs: 30_000,
+          from: "queue",
+          maxAttempts: 3,
+          runBudgetMs: 60_000,
+        });
+        if (!claim) throw new Error("Expected form claim");
+        await new AiTurnExecutor({
+          leaseOwner: "form-executor",
+          heartbeatMs: 5_000,
+          enqueueContinuation: async () => {},
+          validateTurn: async () => ({ settings, resolved: { model: { id: "mock" }, profile, provider } }),
+        }).run({ ...target, claim, signal: new AbortController().signal });
+        expect((await aiConversations.getTurn(target))?.status).toBe(asks ? "waiting_for_action" : "completed");
+        if (asks) {
+          const active = await aiConversations.getActiveTurn({ conversationId: f.conversation.id });
+          expect(active?.liveBlocks?.find((block) => block.kind === "tool")?.status).toBe("awaiting_approval");
+          expect((await aiConversations.listPendingActionRecords(target))[0]).toMatchObject({ kind: "custom_approval", status: "pending" });
+        } else expect(await aiConversations.listPendingActionRecords(target)).toEqual([]);
+        expect(review).toHaveBeenCalled();
+        expect(execute).toHaveBeenCalledTimes(asks ? 0 : 1);
+        expect(modelCalls).toBe(asks ? 0 : 1);
+      } finally {
+        registrySpy.mockRestore();
+        review.mockRestore();
+        execute.mockRestore();
+        access.mockRestore();
+        await f.cleanup();
+      }
+    },
+  );
   test("newer forms and archiving close old submissions under the same lock", async () => {
     const f = await fixture();
     try {

@@ -4,6 +4,8 @@ import { z } from "zod";
 import { valkeySuite } from "../../../../scripts/fixtures/test-infra";
 import { person } from "../_internal/define-app.test-fixture";
 import type { ViewForm } from "../blocks";
+import type { CapabilityActionManifest } from "../contracts/capabilities";
+import type { CapabilityActionPolicy } from "../contracts/capability-calls";
 import type { CapabilityRegistryEntry } from "../contracts/registry";
 import { ViewFormReplySchema } from "../contracts/view-forms";
 import type { AuthContext, RequestAuthority } from "../server";
@@ -63,6 +65,18 @@ const app: CapabilityRegistryEntry = {
     policies: { save: { ask: "cannot_undo" } },
   },
 };
+/** The same Action with another policy and other declared effects. */
+const changed = (
+  policy: CapabilityActionPolicy | undefined,
+  effect: Partial<Pick<CapabilityActionManifest, "approval" | "destructive" | "openWorld" | "review">>,
+): CapabilityRegistryEntry => ({
+  ...app,
+  manifest: {
+    ...app.manifest,
+    actions: app.manifest.actions.map((op) => ({ ...op, target: undefined, destructive: false, openWorld: false, ...effect })),
+    policies: policy ? { save: policy } : undefined,
+  },
+});
 const getApp = async () => ({
   id: "demo",
   name: "Demo",
@@ -194,27 +208,40 @@ suite("issued view submissions", () => {
     expect(await submit({ ...body, confirmation: first.confirmation })).toMatchObject({ status: "done" });
     expect(calls.filter((call) => !call.review)).toHaveLength(1);
   });
-  test("an explicit sends policy accepts a visible submission once, even when the response disappears", async () => {
-    const { calls, submit } = fixture(
-      {
-        ...app,
-        manifest: {
-          ...app.manifest,
-          actions: app.manifest.actions.map((op) => ({
-            ...op,
-            target: undefined,
-            destructive: false,
-            openWorld: true,
-            idempotency: "required",
-          })),
-          policies: { save: { ask: "sends" } },
-        },
-      },
-      (params) => {
-        if (params.review) return Response.json(reviewData);
-        throw new Error("lost");
-      },
-    );
+  test("deleting and sending always wait for their own confirmation, in a preview and in a tile, whatever the form showed", async () => {
+    const asking: {
+      policy?: CapabilityActionPolicy;
+      effect: Partial<Pick<CapabilityActionManifest, "destructive" | "openWorld" | "approval">>;
+    }[] = [
+      { policy: { ask: "sends" }, effect: { openWorld: true } },
+      { policy: { ask: "sends" }, effect: {} },
+      { policy: { ask: "deletes" }, effect: { destructive: true } },
+      { policy: { ask: "deletes" }, effect: {} },
+      // Without a policy the declared effects decide; an approval claim cannot silence them.
+      { effect: { openWorld: true } },
+      { effect: { destructive: true } },
+      { effect: { openWorld: true, approval: "rememberable" } },
+      { effect: { destructive: true, approval: "none" } },
+      { effect: {} },
+    ];
+    for (const placement of [{ host: "preview" }, { host: "widget", size: "small" }] as const)
+      for (const { policy, effect } of asking) {
+        const { calls, submit } = fixture(changed(policy, effect));
+        const id = await issueViewForm(who("first"), "demo", placement, [{ ...form, input: {} }]);
+        const body = { id, values: { amount: 1 } };
+        const first = await submit(body);
+        expect(first.status).toBe("review");
+        expect(calls.map((call) => call.review)).toEqual([true]);
+        // Sending the form again without the confirmation only asks again.
+        expect((await submit(body)).status).toBe("review");
+        expect(calls.every((call) => call.review)).toBe(true);
+      }
+  });
+  test("a form decides for a silent Action, once, even when the response disappears", async () => {
+    const { calls, submit } = fixture(changed({ silent: "shared" }, { approval: "rememberable" }), (params) => {
+      if (params.review) return Response.json(reviewData);
+      throw new Error("lost");
+    });
     const id = await issueViewForm(who("first"), "demo", { host: "preview" }, [{ ...form, input: {} }]);
     const body = { id, values: { amount: 1 } };
     expect(await submit(body)).toEqual({ status: "unknown" });
@@ -223,18 +250,16 @@ suite("issued view submissions", () => {
     expect(calls[0]?.review).toBe(true);
     expect(calls[1]?.request.headers.get("idempotency-key")).toBe(id);
   });
+  test("an asking Action without a proposal never runs from a form", async () => {
+    const { calls, submit } = fixture(changed(undefined, { review: undefined }));
+    const id = await issueViewForm(who("first"), "demo", { host: "preview" }, [{ ...form, input: {} }]);
+    expect(await submit({ id, values: { amount: 1 } })).toEqual({ status: "failed" });
+    expect(calls).toHaveLength(0);
+  });
   test("the concrete review can insist on confirmation even for a visible send or silent action", async () => {
     for (const policy of [{ ask: "sends" }, { silent: "you" }] as const) {
-      const { calls, submit } = fixture(
-        {
-          ...app,
-          manifest: {
-            ...app.manifest,
-            actions: app.manifest.actions.map((op) => ({ ...op, target: undefined, destructive: false })),
-            policies: { save: policy },
-          },
-        },
-        (params) => Response.json(params.review ? { ...reviewData, ask: "cannot_undo" } : { data: {} }),
+      const { calls, submit } = fixture(changed(policy, "silent" in policy ? { approval: "rememberable" } : {}), (params) =>
+        Response.json(params.review ? { ...reviewData, ask: "cannot_undo" } : { data: {} }),
       );
       const id = await issueViewForm(who("first"), "demo", { host: "preview" }, [{ ...form, input: {} }]);
       const first = await submit({ id, values: { amount: 1 } });
@@ -242,6 +267,64 @@ suite("issued view submissions", () => {
       expect(calls).toHaveLength(1);
       expect(calls[0]?.review).toBe(true);
     }
+  });
+  test("a refused entry says why and stays open under a new ID; an unclear one is never offered again", async () => {
+    let refusal = Response.json({ code: "TITLE_TAKEN", message: "This title already exists." }, { status: 409 });
+    const { calls, submit } = fixture(changed({ silent: "shared" }, { approval: "rememberable" }), (params) =>
+      params.review ? Response.json(reviewData) : refusal,
+    );
+    const id = await issueViewForm(who("first"), "demo", { host: "preview" }, [form]);
+    const first = await submit({ id, values: { amount: 1 } });
+    if (first.status !== "failed" || !first.formId) throw new Error(first.status);
+    expect(first.message).toBe("This title already exists.");
+    expect(first.formId).not.toBe(id);
+    expect(await submit({ id, values: { amount: 1 } })).toEqual({ status: "expired" });
+    expect(await submit({ id: first.formId, values: { amount: 1 } }, "other")).toEqual({ status: "expired" });
+    for (const [code, status] of [
+      ["IDEMPOTENCY_UNCERTAIN", 409],
+      ["IDEMPOTENCY_IN_PROGRESS", 409],
+      ["REQUEST_CANCELLED", 499],
+      ["INTERNAL", 500],
+    ] as const) {
+      refusal = Response.json({ code, message: "Unclear" }, { status });
+      const next = await issueViewForm(who("first"), "demo", { host: "preview" }, [form]);
+      expect(await submit({ id: next, values: { amount: 1 } })).toEqual({ status: "unknown" });
+      expect(await submit({ id: next, values: { amount: 1 } })).toEqual({ status: "expired" });
+    }
+    refusal = Response.json({ data: {} });
+    expect(await submit({ id: first.formId, values: { amount: 2 } })).toEqual({ status: "done" });
+    const keys = calls.filter((call) => !call.review).map((call) => call.request.headers.get("idempotency-key"));
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+  test("only a signed-in browser session submits a form; tokens of the CLI, MCP and API keys do not", async () => {
+    const { calls } = fixture();
+    const id = await issue();
+    for (const credentialKind of ["oauth", "api_key", "invocation"] as const) {
+      const routes = new Hono<AuthContext>()
+        .use(authenticate)
+        .use(async (c, next) => {
+          c.set("credentialKind", credentialKind);
+          await next();
+        })
+        .route(
+          "/",
+          createViewFormRoutes({
+            getApp,
+            getCapability: async () => app,
+            dispatch: async (params) => {
+              calls.push(params);
+              return Response.json({ data: {} });
+            },
+          }),
+        );
+      const response = await routes.request("/capabilities/v1/forms", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id, values: { amount: 1 } }),
+      });
+      expect(response.status).toBe(403);
+    }
+    expect(calls).toHaveLength(0);
   });
   test("a small widget rejects a follow-up that exceeds its field budget and can retry the query", async () => {
     const tooMany = { ...form, fields: ["a", "b", "c"].map((name) => ({ kind: "text", name, label: name })) };

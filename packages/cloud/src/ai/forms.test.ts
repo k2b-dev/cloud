@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { reviewFixture } from "../_internal/capability-review.test-fixture";
 import { viewForm } from "../blocks/view-form";
+import type { CapabilityActionManifest, CapabilityActionReviewData } from "../contracts/capabilities";
+import { CAPABILITY_ASK_REASONS, type CapabilityActionPolicy } from "../contracts/capability-calls";
 import { reconcileProjectedAiChoices } from "./choice-state";
 import { emptyProjection, reduceWireEvent } from "./client/projection";
 import { createAiFormRoutes } from "./form-routes";
@@ -70,31 +72,52 @@ describe("issued chat forms", () => {
     expect(AiClientToolResultSchema.safeParse({ values: { title: "Ordinary result" } }).success).toBe(true);
     expect(AiClientToolResultSchema.safeParse({ type: "form", fields: [{ name: "title" }] }).success).toBe(true);
   });
-  test("only the first visible human form call can consent to an explicit sends policy; fixed input and cannot_undo always ask", () => {
-    const fixed = resolveAiForm(formHistory("turn-1", "call-1", 1, { action: "art.action.save" }), formTarget, "en", formAt);
-    expect(fixed.then.visibleInput).toBe(false);
-    const entry = {
-      ...fixed.then.entry,
-      app: { ...fixed.then.entry.app, manifest: { ...fixed.then.entry.app.manifest, policies: { save: { ask: "sends" as const } } } },
+  const actionCall = { callId: "form-call", appId: "art", name: "art.save" };
+  const actionEntry = (
+    policy: CapabilityActionPolicy | undefined,
+    changes: Partial<Pick<CapabilityActionManifest, "approval" | "destructive" | "openWorld">> = {},
+  ) => {
+    const { entry } = resolveAiForm(formHistory("turn-1", "call-1", 1, { action: "art.action.save" }), formTarget, "en", formAt).then;
+    return {
+      ...entry,
+      operation: { ...entry.operation, destructive: false, openWorld: false, ...changes },
+      app: { ...entry.app, manifest: { ...entry.app.manifest, policies: policy ? { save: policy } : undefined } },
     };
-    const call = { callId: "form-call", appId: "art", name: entry.name, visibleInput: true as const };
-    const review = { ...reviewFixture(), ask: "sends" as const };
-    expect(createFormCapabilityConsent({ ...call, visibleInput: undefined }, false)(entry, review, call.callId)).toBe(false);
-    expect(createFormCapabilityConsent(call, false)(fixed.then.entry, review, call.callId)).toBe(false);
-    expect(createFormCapabilityConsent(call, false)(entry, { ...review, ask: "cannot_undo" }, call.callId)).toBe(false);
-    expect(createFormCapabilityConsent(call, true)(entry, review, call.callId)).toBe(false);
-    const consent = createFormCapabilityConsent(call, false);
+  };
+  test("a submitted form decides for its own first call when the Action asks for nothing", () => {
+    const { ask: _, ...review } = reviewFixture();
+    const entry = actionEntry({ silent: "you" }, { approval: "rememberable" });
+    expect(entry.name).toBe(actionCall.name);
+    const consent = createFormCapabilityConsent(actionCall, false);
     expect(consent(entry, review, "model-call")).toBe(false);
-    expect(consent(entry, review, call.callId)).toBe(true);
-    expect(consent(entry, review, call.callId)).toBe(false);
-    // Missing legacy policy can never be treated as sends consent.
+    expect(consent(entry, review, actionCall.callId)).toBe(true);
+    expect(consent(entry, review, actionCall.callId)).toBe(false);
+    expect(createFormCapabilityConsent(actionCall, true)(entry, review, actionCall.callId)).toBe(false);
+    expect(createFormCapabilityConsent(undefined, false)(entry, review, actionCall.callId)).toBe(false);
+    expect(createFormCapabilityConsent({ ...actionCall, name: "art.other" }, false)(entry, review, actionCall.callId)).toBe(false);
+    expect(createFormCapabilityConsent(actionCall, false)(entry, null, actionCall.callId)).toBe(false);
+    // A legacy Action that a person may remember is the same promise without a policy.
     expect(
-      createFormCapabilityConsent(call, false)(
-        { ...entry, app: { ...entry.app, manifest: { ...entry.app.manifest, policies: undefined } } },
-        review,
-        call.callId,
-      ),
-    ).toBe(false);
+      createFormCapabilityConsent(actionCall, false)(actionEntry(undefined, { approval: "rememberable" }), review, actionCall.callId),
+    ).toBe(true);
+  });
+  test("deleting, sending and every other asking Action keep their own approval after a form", () => {
+    const { ask: _, ...review } = reviewFixture();
+    const consents = (entry: ReturnType<typeof actionEntry>, data: CapabilityActionReviewData = review) =>
+      createFormCapabilityConsent(actionCall, false)(entry, data, actionCall.callId);
+    for (const ask of CAPABILITY_ASK_REASONS) {
+      expect(consents(actionEntry({ ask }))).toBe(false);
+      // The live review of a normally silent Action, such as a new assignee.
+      expect(consents(actionEntry({ silent: "shared", chat: "automatic" }, { approval: "rememberable" }), { ...review, ask })).toBe(false);
+    }
+    // Declared effects count even where no policy names them, or a wrong one contradicts them.
+    for (const effect of [{ destructive: true }, { openWorld: true }]) {
+      expect(consents(actionEntry(undefined, effect))).toBe(false);
+      expect(consents(actionEntry(undefined, { ...effect, approval: "rememberable" }))).toBe(false);
+      expect(consents(actionEntry({ silent: "you" }, { ...effect, approval: "rememberable" }))).toBe(false);
+    }
+    // Without a policy or an approval declaration, every call asks.
+    expect(consents(actionEntry(undefined))).toBe(false);
   });
   test("new forms supersede old ones; recorded values and public source turn survive reload and paging", () => {
     const older = formHistory();

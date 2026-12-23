@@ -3178,7 +3178,6 @@ export const aiConversations: AiConversationService = {
               callId: crypto.randomUUID(),
               appId: form.provenance.appId,
               name: form.then.entry.name,
-              ...(form.then.visibleInput ? { visibleInput: true as const } : {}),
             },
           },
         };

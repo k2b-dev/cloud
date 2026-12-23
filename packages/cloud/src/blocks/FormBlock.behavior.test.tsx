@@ -177,6 +177,42 @@ describe("FormBlock", () => {
     expect(submit).toHaveBeenCalledTimes(2);
   });
 
+  test("a refused entry shows the app's reason, and a rebuilt place sends the correction to the form issued in its stead", async () => {
+    const { issuedFormHost } = await import("./issued-form-host");
+    const issued = "8a1f0d2e-6b9c-4d3a-9f1e-2c4b5a6d7e8f";
+    const next = "3c5b7a90-1d2e-4f60-8a7b-9c0d1e2f3a4b";
+    const sent: unknown[] = [];
+    const replies: ViewFormReply[] = [{ status: "failed", message: "This title already exists.", formId: next }, { status: "done" }];
+    const original = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (_url: unknown, init?: RequestInit) => {
+        sent.push(JSON.parse(String(init?.body)));
+        return Response.json(replies.shift());
+      },
+      { preconnect: original.preconnect },
+    );
+    try {
+      const view = await mount(issuedFormHost(issued, { locale: () => "en" }));
+      view.type("title", "Milk");
+      view.submit();
+      await waitFor(() => view.foot() === "This title already exists.", "the app's reason");
+      expect(view.control("title").value).toBe("Milk");
+      expect(view.button("Save note")?.disabled).toBe(false);
+      cleanup();
+
+      const again = await mount(issuedFormHost(issued, { locale: () => "en" }));
+      again.type("title", "Bread");
+      again.submit();
+      await waitFor(() => again.foot() === "Sent", "the accepted correction");
+      expect(sent).toMatchObject([
+        { id: issued, values: { title: "Milk" } },
+        { id: next, values: { title: "Bread" } },
+      ]);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   test("two places with the same form get ids of their own", async () => {
     const dom = createDomTestHarness();
     const { FormBlock } = await import("./FormBlock");

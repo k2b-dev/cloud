@@ -58,6 +58,8 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
   const [checked, setChecked] = createSignal(false);
   const [phase, setPhase] = createSignal<Phase>("editing");
   const [feedback, setFeedback] = createSignal<Feedback>();
+  /** Why the app refused the entry, in its own words. */
+  const [reason, setReason] = createSignal<string>();
   const [review, setReview] = createSignal<Review>();
   const [summary, setSummary] = createSignal<string>();
   const [focused, setFocused] = createSignal(false);
@@ -169,6 +171,7 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
         // Not run, also after an approval: back to the fields, every value kept; sending again reviews again.
         setReview(undefined);
         setPhase("editing");
+        setReason(reply.message);
         setFeedback("failed");
         queueMicrotask(() => submitButton?.focus());
     }
@@ -178,6 +181,7 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
     if (!host) return;
     setPhase(confirmation ? "confirming" : "sending");
     setFeedback(undefined);
+    setReason(undefined);
     const reply = await host.submit(values(), confirmation).catch((): ViewFormReply => ({ status: "unknown" }));
     await answer(reply);
   };
@@ -388,7 +392,7 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
     }
     const current = feedback();
     if (!current) return {};
-    const text = current === "check" ? t.formCheck : current === "changed" ? t.formChanged : t.formFailed;
+    const text = current === "check" ? t.formCheck : current === "changed" ? t.formChanged : (reason() ?? t.formFailed);
     return { text, tone: "error", icon: "ti ti-alert-triangle" };
   };
 

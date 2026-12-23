@@ -32,6 +32,8 @@ export const ViewFormReplySchema = z.discriminatedUnion("status", [
     formId: z.uuid().optional(),
     summary: z.string().optional(),
   }),
-  z.strictObject({ status: z.enum(["expired", "failed", "unknown"]) }),
+  // Nothing ran. The app's reason, when it gave one; the ID to send next, when this attempt spent the issued one.
+  z.strictObject({ status: z.literal("failed"), message: z.string().optional(), formId: z.uuid().optional() }),
+  z.strictObject({ status: z.enum(["expired", "unknown"]) }),
 ]);
 export type ViewFormReply = z.infer<typeof ViewFormReplySchema>;

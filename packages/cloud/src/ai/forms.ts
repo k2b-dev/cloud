@@ -1,6 +1,6 @@
+import { formAsk } from "../api/action-ask";
 import { checkFormValues, type FormFieldError, formInput } from "../blocks/forms";
-import { formHasFixedInput } from "../blocks/view-form";
-import type { CapabilityActionReviewData } from "../contracts/capabilities";
+import { type CapabilityActionManifest, type CapabilityActionReviewData, capabilityActionPolicy } from "../contracts/capabilities";
 import type { AiCapabilityCatalogEntry } from "./capabilities";
 import { type AiFormProvenance, formEntries } from "./form-state";
 import { capabilityResultView } from "./result-view";
@@ -8,7 +8,7 @@ import type { AiStoredMessage } from "./types";
 
 export type AiFormTarget = { turnId: string; toolCallId: string; blockId: string; values: unknown };
 export type AiFormSubmission = AiFormTarget & { catalog: readonly AiCapabilityCatalogEntry[] };
-export type AiFormCall = { callId: string; appId: string; name: string; visibleInput?: true };
+export type AiFormCall = { callId: string; appId: string; name: string };
 export type AiFormCapabilityConsent = (
   entry: AiCapabilityCatalogEntry,
   review: CapabilityActionReviewData | null,
@@ -69,31 +69,26 @@ export function resolveAiForm(messages: readonly AiStoredMessage[], target: AiFo
   };
   const values = found.form.fields.map((field) => `${field.label}: ${JSON.stringify(checked.values[field.name])}`).join("\n");
   const text = `${locale.startsWith("de") ? "Eingegeben in" : "Entered in"} ${found.presentation.appName} · ${found.form.title}\n${values}`;
-  return { provenance, text, then: { entry, input: formInput(found.form, checked.values), visibleInput: !formHasFixedInput(found.form) } };
+  return { provenance, text, then: { entry, input: formInput(found.form, checked.values) } };
 }
 
-/** One server-authored call may use the person's visible submission as sends consent. Never authorizes a model call. */
+/**
+ * The submission decides for its own first call, and only when the Action asks for nothing. Deleting and sending always
+ * keep their single approval. Never authorizes a model call, a second call, or a call that already asked.
+ */
 export function createFormCapabilityConsent(form: AiFormCall | undefined, settled: boolean): AiFormCapabilityConsent {
   let pending = !settled;
   return (entry, review, callId) => {
-    if (
-      !pending ||
-      !form?.visibleInput ||
-      form.callId !== callId ||
-      form.appId !== entry.appId ||
-      form.name !== entry.name ||
-      entry.kind !== "action"
-    )
+    if (!pending || !form || form.callId !== callId || form.appId !== entry.appId || form.name !== entry.name || entry.kind !== "action")
       return false;
     pending = false;
-    const policy = entry.app.manifest.policies?.[entry.operation.localId];
-    return Boolean(
-      policy &&
-        "ask" in policy &&
-        policy.ask === "sends" &&
-        review &&
-        "sentence" in review &&
-        (review.ask === undefined || review.ask === "sends"),
+    return (
+      review !== null &&
+      formAsk(
+        capabilityActionPolicy(entry.app.manifest, entry.operation.localId),
+        entry.operation as CapabilityActionManifest,
+        review && "sentence" in review ? review.ask : undefined,
+      ) === undefined
     );
   };
 }

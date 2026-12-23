@@ -5,14 +5,15 @@ import { readBoundedJson } from "../_internal/bounded-json";
 import { isPersonVisibleCapabilityAction, isPersonVisibleCapabilityQuery } from "../_internal/capabilities";
 import { withCapabilityRequestTimeout } from "../_internal/capability-timeout";
 import { getApp, getCapability } from "../_internal/registry";
+import { isUnknownActionOutcome } from "../ai/action-review";
 import { bindView, checkFormValues, formInput, validateBlocks } from "../blocks";
-import { formHasFixedInput } from "../blocks/view-form";
 import { capabilityCallFromTool, capabilityInvocationBody, capabilityValueDigest } from "../capabilities/calls";
 import {
   CAPABILITY_MAX_REQUEST_BYTES,
   CAPABILITY_MAX_RESULT_BYTES,
   CAPABILITY_MAX_REVIEW_RESPONSE_BYTES,
   CapabilityActionReviewDataSchema,
+  CapabilityErrorSchema,
   capabilityActionPolicy,
   capabilityResultSchema,
 } from "../contracts/capabilities";
@@ -21,7 +22,7 @@ import type { ViewFormReply } from "../contracts/view-forms";
 import { expectUserBackedActor } from "../server/actor";
 import { preferredLocale } from "../server/locale";
 import { type AuthContext, auth, type RequestAuthority, requiresAuth } from "../server/middleware";
-import { actionAsk } from "./action-ask";
+import { formAsk } from "./action-ask";
 import type { CapabilityDispatchParams, dispatchCapability } from "./capabilities";
 import { issueViewForm, readIssuedForm } from "./issued-forms";
 
@@ -30,6 +31,12 @@ type Dependencies = {
   getCapability?: typeof getCapability;
   getApp?: typeof getApp;
   dispatch: typeof dispatchCapability;
+};
+
+/** The app decided against the request itself. A 5xx or unreadable answer has no reason worth showing. */
+const refused = (response: Response, result: Awaited<ReturnType<typeof readBoundedJson>>): Extract<ViewFormReply, { status: "failed" }> => {
+  const error = response.status < 500 && result.ok ? CapabilityErrorSchema.safeParse(result.data) : undefined;
+  return { status: "failed", ...(error?.success ? { message: error.data.message } : {}) };
 };
 
 async function submit(
@@ -76,24 +83,23 @@ async function submit(
   };
   const dispatch = deps.dispatch;
   const policy = action && capabilityActionPolicy(entry.manifest, action.localId);
-  const ask = action && actionAsk(policy, action);
-  if (action && !action.review && (ask || policy)) return { status: "failed" };
+  const ask = action && formAsk(policy, action);
+  // Without a proposal there is nothing to approve, so an asking Action never runs from a form.
+  if (action && !action.review && ask) return { status: "failed" };
   if (action?.review) {
     const digest = capabilityValueDigest([call, policy ?? ask ?? null, action.schemaHash, action.revision ?? 1]);
     const previous = saved.issued.review;
     if (body.confirmation && (previous?.token !== body.confirmation || previous.input !== digest)) return { status: "expired" };
     const response = await dispatch({ ...params, review: true });
     const result = await readBoundedJson(response, CAPABILITY_MAX_REVIEW_RESPONSE_BYTES, request.signal);
-    if (!response.ok || !result.ok) return { status: "failed" };
+    if (!response.ok || !result.ok) return refused(response, result);
     const review = CapabilityActionReviewDataSchema.safeParse(result.data);
     if (!review.success) return { status: "failed" };
     // A concrete review can require confirmation even for a normally silent Action.
-    const reason = "sentence" in review.data ? (review.data.ask ?? ask) : ask;
-    // Submitting visible fields cannot give consent for hidden parameters such as a fixed recipient.
-    const consent = policy && "ask" in policy && policy.ask === "sends" && reason === "sends" && !formHasFixedInput(form);
+    const reason = formAsk(policy, action, "sentence" in review.data ? review.data.ask : undefined);
     const proposal = "sentence" in review.data && reason ? { ...review.data, ask: reason } : review.data;
     const snapshot = capabilityValueDigest(proposal);
-    if ((body.confirmation || (reason && !consent)) && (!body.confirmation || previous?.snapshot !== snapshot)) {
+    if ((body.confirmation || reason) && (!body.confirmation || previous?.snapshot !== snapshot)) {
       const confirmation = await saved.review(digest, snapshot);
       if (!confirmation) return { status: "expired" };
       return {
@@ -117,8 +123,12 @@ async function submit(
     const response = await dispatch(params);
     const result = await readBoundedJson(response, CAPABILITY_MAX_RESULT_BYTES, request.signal);
     if (!response.ok || !result.ok) {
-      if (action && (response.status >= 500 || !result.ok)) return { status: "unknown" };
-      return { status: action ? "expired" : "failed" };
+      if (!action) return refused(response, result);
+      // Only the app's own answer about this request proves that nothing ran; a cancelled or repeated one does not.
+      if (!result.ok || response.status >= 500 || response.status === 499 || isUnknownActionOutcome(result.data))
+        return { status: "unknown" };
+      // This attempt spent the form and its idempotency key. Let the person correct the same form under a new ID.
+      return { ...refused(response, result), formId: await issueViewForm(authority, appId, placement, [form]) };
     }
     const parsed = capabilityResultSchema(z.unknown(), { consumer: true }).safeParse(result.data);
     if (!parsed.success) return { status: action ? "unknown" : "failed" };
