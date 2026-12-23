@@ -952,6 +952,86 @@ describe("streamed search results", () => {
     };
   };
 
+  test("pasting starts one scoped request immediately, with completed filters but no unfinished tag", async () => {
+    const view = await setup({ initialAppId: "contacts" });
+    try {
+      const paste = (text: string, isComposing = false) => {
+        view.input.value = text;
+        view.input.setSelectionRange(text.length, text.length);
+        view.input.dispatchEvent(Object.assign(new Event("input", { bubbles: true }), { inputType: "insertFromPaste", isComposing }));
+      };
+      const count = view.requests.length;
+      paste("Al", true);
+      paste("Alice #pe");
+      expect(view.requests).toHaveLength(count);
+      paste("Alice #person ");
+      expect(view.requests).toHaveLength(count + 1);
+      const params = view.requests.at(-1)!.url.searchParams;
+      expect([params.get("app"), params.get("q"), params.getAll("tag")]).toEqual(["contacts", "Alice", ["person"]]);
+      paste("Alice");
+      expect(view.requests).toHaveLength(count + 1);
+    } finally {
+      view.cleanup();
+    }
+  });
+
+  test("Enter submits pending text once without opening an old hit, and a fresh hit still opens", async () => {
+    const view = await setup();
+    try {
+      const enter = (options: KeyboardEventInit = {}) =>
+        view.input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true, ...options }));
+      const write = (value: string) => {
+        view.input.value = value;
+        view.input.dispatchEvent(new Event("input", { bubbles: true }));
+      };
+      const count = view.requests.length;
+      write("pl");
+      write("plan");
+      enter({ isComposing: true });
+      enter({ ctrlKey: true });
+      expect(view.requests).toHaveLength(count);
+      expect(enter()).toBe(false);
+      expect(view.requests).toHaveLength(count + 1);
+      const first = view.requests.at(-1)!.stream;
+      first.write({ type: "start", query: "plan", apps: streamApps, providers: ["files"] });
+      first.write(providerLine("files", [found("files", "Plan.pdf")]));
+      await waitFor(() => view.rows().length === 1, "the first result");
+      write("photo");
+      expect(view.rows()[0]!.getAttribute("aria-disabled")).toBe("true");
+      enter();
+      enter();
+      expect(view.selected).toEqual([]);
+      expect(view.requests).toHaveLength(count + 2);
+      expect(view.requests.at(-2)!.signal?.aborted).toBe(true);
+      const next = view.requests.at(-1)!;
+      expect(next.url.searchParams.get("q")).toBe("photo");
+      next.stream.write({ type: "start", query: "photo", apps: streamApps, providers: ["files"] });
+      next.stream.write(providerLine("files", [found("files", "Photo.jpg")]));
+      await waitFor(() => view.rows()[0]?.textContent?.includes("Photo.jpg") ?? false, "the current result");
+      enter({ repeat: true });
+      expect(view.selected).toEqual([]);
+      enter();
+      expect(view.selected.map((hit) => hit.title)).toEqual(["Photo.jpg"]);
+    } finally {
+      view.cleanup();
+    }
+  });
+
+  test("Enter still chooses an instant page match while the resource request is pending", async () => {
+    const link = { ...found("mail", "Plan mail"), ref: { type: "cloud.navigation", id: "mail:plan" }, readable: false };
+    const view = await setup({ navigationItems: [link] });
+    try {
+      const count = view.requests.length;
+      view.input.value = "plan";
+      view.input.dispatchEvent(new Event("input", { bubbles: true }));
+      view.input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      expect(view.selected).toEqual([link]);
+      expect(view.requests).toHaveLength(count);
+    } finally {
+      view.cleanup();
+    }
+  });
+
   test("keeps navigation and earlier blocks fixed when the same app answers later", async () => {
     const view = await setup({
       navigationItems: [
