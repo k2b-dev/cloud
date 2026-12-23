@@ -110,6 +110,7 @@ for (const scene of ["form", "empty", "many"] as const)
       await withPage({ scene, width, asleep: still }, async (page) => {
         expect(await places(page)).toEqual(before);
         expect((await page.screenshot()).equals(picture!)).toBe(true);
+        await shot(page, `people-${scene}-${width}`);
         // an empty searching field is exactly as high as an Input
         const height = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!.height;
         expect(await height(box(page, "Ansprechperson"))).toBe(await height(page.locator("[data-k2-part='Input']").first()));
