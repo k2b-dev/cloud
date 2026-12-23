@@ -912,7 +912,7 @@ describe("a Space on v2", () => {
   for (const [name, device] of [
     ["1440", wide],
     ["390", phone],
-    ["390 with a mouse", { width: 390, height: 844 }],
+    ["390 with a mouse", { ...phone, touch: false }],
   ] as const) {
     test(`${name}: the description's pencil covers no word, and the text keeps its size when the edit starts`, async () => {
       const { context, tab, errors } = await open(device, "/app/spaces/Space1?view=list&item=Item05&description");
