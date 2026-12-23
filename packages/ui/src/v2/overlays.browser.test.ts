@@ -9,8 +9,8 @@ import type {} from "../../test/v2-overlays.demo";
 import { measureV2Layout } from "./testing";
 import { heights, radii } from "./tokens";
 
-// Dialog and Menu of v2 in a real engine, with v2.css: the boxes of the mockup (a dialog of 480 px in the middle, head
-// and foot of 56 px, no line between its parts unless content scrolls behind them; on a small touch screen a sheet
+// Dialog and Menu of v2 in a real engine, with v2.css: the boxes of the mockup (a dialog of 480 px in the middle, its
+// head 56 px, its foot one edge around its buttons, no line between its parts unless content scrolls behind them; on a small touch screen a sheet
 // from the bottom; menu entries of 32 px), the layout rules of measureV2Layout while they are open, and the behaviour
 // they promise (Escape, focus return).
 
@@ -137,7 +137,7 @@ const pressOutside = async (page: Page, touch: boolean) => {
 };
 
 for (const scale of [1, 2]) {
-  test(`dialog at DPR ${scale}: 480 px in the middle, head and foot 56 px, one surface without lines`, async () => {
+  test(`dialog at DPR ${scale}: 480 px in the middle, a head of 56 px, one edge around its buttons, one surface without lines`, async () => {
     await withPage(
       async (page) => {
         await openDialog(page);
@@ -146,7 +146,7 @@ for (const scale of [1, 2]) {
         expect(Math.abs(dialog.x + dialog.width / 2 - 720)).toBeLessThanOrEqual(1);
         expect(Math.abs(dialog.y + dialog.height / 2 - 450)).toBeLessThanOrEqual(1);
         expect((await box(page.locator('.k2-dialog > [data-slot="head"] > .k2-bar'))).height).toBe(heights.head);
-        expect((await box(page.locator('.k2-dialog > [data-slot="foot"] > .k2-bar'))).height).toBe(heights.head);
+        expect((await box(page.locator('.k2-dialog > [data-slot="foot"] > .k2-bar'))).height).toBe(heights.control + 2 * 20);
         expect(await page.locator(".k2-dialog").getAttribute("data-more")).toBeNull();
         expect(await edge(page, "head")).toBe("none");
         expect(await edge(page, "foot")).toBe("none");
@@ -228,7 +228,7 @@ for (const width of [390, 1024])
         const other = await box(foot.getByRole("button", { name: "Weiter bearbeiten" }));
         const main = await box(foot.getByRole("button", { name: "Verwerfen" }));
         if (width < 1024) {
-          expect([bar.height, other.height, main.height]).toEqual([64, 48, 48]);
+          expect([bar.height, other.height, main.height]).toEqual([80, 48, 48]);
           expect(main.width).toBeGreaterThan(other.width);
           expect(Math.abs(other.x - bar.x - (bar.x + bar.width - main.x - main.width))).toBeLessThanOrEqual(1);
         } else {

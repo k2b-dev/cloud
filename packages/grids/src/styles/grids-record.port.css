@@ -53,13 +53,12 @@
 .gv-dside {
   font: var(--k2-t-row);
   color: var(--k2-text);
-  padding-block: 16px;
+  padding: 16px 12px;
 }
 .gv-dside h2 {
   justify-content: space-between;
   font-size: 14px;
   font-weight: 600;
-  padding-inline: 12px;
   margin: 0 0 10px;
   display: flex;
   align-items: center;

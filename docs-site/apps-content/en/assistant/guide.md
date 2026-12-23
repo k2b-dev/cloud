@@ -98,10 +98,11 @@ appear under **Queued** and wait their turn even if you switch chats or reload.
 Each chat has room for 20 of your messages and 32 from automations, with
 up to 250 MiB of queued attachments in total.
 
-- Expand **Show all** to **Edit** your message or **Remove** an entry.
-  Files and references stay with the queued message. You can remove a
-  message from an automation, but only edit your own.
-- **Send now** interrupts the current answer to take the selected message
+- Open **Queued** to see every message. The pencil puts your message back
+  into the message field with its files and references, and the cross removes
+  an entry. You can remove a message from an automation, but only edit your
+  own.
+- The arrow (**Send now**) interrupts the current answer to take the selected message
   next. A tool already running can finish. Stopping an answer leaves queued
   messages in place.
 - If your message fails to start and automatic retries end, choose **Send again**

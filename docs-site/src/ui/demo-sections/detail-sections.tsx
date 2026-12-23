@@ -42,7 +42,7 @@ export const DetailSectionsDemo = () => {
         { kind: "component", name: "DetailAccess", from: "@k2b/ui" },
         { kind: "component", name: "DetailProperties", from: "@k2b/ui" },
       ]}
-      description="Shared sections in the order of use: who is here, tags, links, then access and properties under More about. Every section's content starts on its title's text edge, and Here now keeps its two lines in every state."
+      description="Shared sections in the order of use: who is here, tags, links, then access and properties under More about. Every section's content starts on its heading's left edge, and Here now keeps its two lines in every state."
       code={`<DetailPresence people={people} state={state} note="Whoever opens the note appears here." onRetry={retry} />
 <DetailTags tags={[{ id: "ramp", label: "ramp", href: "/tags/ramp" }]} />
 <DetailLinks incoming={linkedFrom} outgoing={linksTo} />
