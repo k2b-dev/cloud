@@ -23,6 +23,7 @@ import {
   FloatingWindow,
   type FloatingWindowState,
   IconButton,
+  Illustration,
   LinkCard,
   MarkdownView,
   MultiSelectInput,
@@ -1167,7 +1168,7 @@ const SettingsPageDemo = () => {
             }
           >
             <NoticeCard tone="info" title="Signed deliveries" detail="Each request carries a signature header." />
-            <Placeholder icon="ti ti-webhook" description="No webhooks yet" />
+            <Placeholder illustration={<Illustration name="welcome" />} description="No webhooks yet" />
           </SettingsSection>
         </SettingsPage>
       </div>

@@ -91,7 +91,7 @@ content; the frame owns everything around it, the same way in every app:
 - the states in place: `state` is `"ready"` (default), `"loading"`,
   `"empty"`, `"error"` or `"stale"`. Loading and stale take the subtitle's
   line ("Loading …", "As of 09:12 · Refresh failed · Try again"), so nothing
-  moves. Empty shows the `empty` sentence with `emptyIcon` and an optional
+  moves. Empty shows the `empty` sentence with an optional
   `emptyAction`; error shows "The data could not be loaded." and, with
   `onRetry`, a Try again button. `asOf` is the host's formatted time;
 - a body that keeps its size in every state: `height` for a fixed body, or

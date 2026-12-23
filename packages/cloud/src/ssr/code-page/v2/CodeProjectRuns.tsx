@@ -219,8 +219,8 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
       .filter((entry) => !entry.isNew)
       .map((entry) => ({ label: entry.title ?? entry.entrypoint, href: query({ automation: entry.entrypoint }) }));
   return (
-    <Show when={props.state.runs} fallback={<Empty icon="alert-triangle" tone="bad" title={t().runsLoadFailed} text={t().loadKeeps} />}>
-      <Show when={all().length > 0} fallback={<Empty icon="clock-play" title={t().runsEmptyTitle} text={t().runsEmptyManual} />}>
+    <Show when={props.state.runs} fallback={<Empty motif="error" title={t().runsLoadFailed} text={t().loadKeeps} />}>
+      <Show when={all().length > 0} fallback={<Empty motif="calendar" title={t().runsEmptyTitle} text={t().runsEmptyManual} />}>
         <div class="cp-runs">
           <Show when={props.state.runDays}>{(days) => <CodeRunChart days={days()} text={props.text} />}</Show>
           <div class="cp-split">
@@ -304,7 +304,7 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
                 when={props.state.run}
                 fallback={
                   <Show when={props.state.selectionFailed}>
-                    <Empty icon="alert-triangle" tone="bad" title={t().runFailedToLoad} text={t().selectionKeeps} />
+                    <Empty motif="error" title={t().runFailedToLoad} text={t().selectionKeeps} />
                   </Show>
                 }
               >

@@ -10,6 +10,7 @@ import {
   Dropdown,
   type DropdownItem,
   IconButton,
+  Illustration,
   Placeholder,
   toast,
   useLocale,
@@ -790,7 +791,7 @@ export default function SpacesPwa(props: Props) {
           >
             <Switch>
               <Match when={!selection()}>
-                <Placeholder icon="ti ti-checkbox" title={t().noTask} description={t().noTaskHint} />
+                <Placeholder illustration={<Illustration name="preview" />} title={t().noTask} description={t().noTaskHint} />
               </Match>
               <Match when={detail()}>
                 {(state) => (

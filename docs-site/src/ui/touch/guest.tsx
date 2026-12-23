@@ -1,4 +1,4 @@
-import { Button, Dialog, Empty, Field, Notice, Section, SignatureInput, type SignatureValue, Tools } from "@k2b/ui/v2";
+import { Button, Dialog, Empty, Field, Illustration, Notice, Section, SignatureInput, type SignatureValue, Tools } from "@k2b/ui/v2";
 import { batch, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { receiptAttempt } from "./attempt";
 import { contactFields } from "./contact";
@@ -19,7 +19,7 @@ function SessionEnd(props: { saved: boolean; resume: () => void }) {
     <Screen title="Reception" guest icon="lock" primary={{ label: "For the team", icon: "lock", onClick: () => show(true) }}>
       <Empty
         fill
-        icon={props.saved ? "circle-check" : "lock"}
+        illustration={<Illustration name={props.saved ? "done" : "lock"} />}
         title={props.saved ? "Thank you." : "Session ended."}
         text="Please hand the iPad back to the team."
       />

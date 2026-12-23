@@ -1,4 +1,4 @@
-import { Canvas, Empty, Failed, Loading } from "@k2b/ui/v2";
+import { Canvas, Empty, Failed, Illustration, Loading } from "@k2b/ui/v2";
 import { createSignal, For } from "solid-js";
 import { showcase } from "../showcase";
 
@@ -86,7 +86,7 @@ export default showcase(Canvas, {
           </svg>
         )}
         {p.content === "loading" && <Loading rows={5} />}
-        {p.content === "empty" && <Empty icon="map-2" text="This building has no plan yet." />}
+        {p.content === "empty" && <Empty illustration={<Illustration name="welcome" />} text="This building has no plan yet." />}
         {p.content === "failed" && <Failed text="The plan could not be loaded." onRetry={retry} />}
       </Canvas>
     );

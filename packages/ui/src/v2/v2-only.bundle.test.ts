@@ -34,7 +34,9 @@ const allowed: Record<string, number> = {
   "inputs/signature.ts": 5_335, // 4,268 B for the shared signature format, parser and PNG export.
   // Both entry points draw the same illustrations and inline actions without importing one another's surfaces.
   "internal/illustration.tsx": 7_708, // 6,285 B
-  "internal/state-drawings.ts": 1_160, // 945 B, shared with the standalone Balance Flow frame
+  "internal/motif-for.ts": 732, // 585 B, the motif an older call's icon stands for
+  "internal/motif-frame.tsx": 413, // 330 B, the frame of one motif
+  "internal/state-drawings.ts": 1_727, // 1,381 B with the motif of an unchosen detail, shared with the standalone Balance Flow frame
   "internal/state-action.tsx": 970, // 776 B
   "internal/state-sentence.tsx": 240, // 192 B
   "internal/live-region.ts": 1_319, // 1,055 B for the shared, document-local live regions
@@ -491,6 +493,8 @@ const lightboxFrameBudget = Math.ceil(70_423 * 1.05);
 const frameHelpers = [
   "content/file-view-preview.ts",
   "internal/focus-return.ts",
+  "internal/motif-frame.tsx", // Failed draws its motif
+  "internal/state-drawings.ts",
   "internal/state-sentence.tsx",
   "internal/truncated-title.ts",
   "surfaces/Skeleton.tsx", // createDelayedLoading

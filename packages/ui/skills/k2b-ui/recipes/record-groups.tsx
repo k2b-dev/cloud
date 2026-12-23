@@ -10,6 +10,7 @@ import {
   Facts,
   Failed,
   Group,
+  Illustration,
   Loading,
   Pane,
   Progress,
@@ -87,7 +88,11 @@ export default function CustomerDeliveries(props: Props) {
           ) : props.loading ? (
             <Loading rows={3} lines={2} />
           ) : props.empty ? (
-            <Empty icon="package" text="No service requests yet." action={{ label: "Add service request", icon: "plus" }} />
+            <Empty
+              illustration={<Illustration name="welcome" />}
+              text="No service requests yet."
+              action={{ label: "Add service request", icon: "plus" }}
+            />
           ) : (
             <>
               <Group

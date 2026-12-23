@@ -9,6 +9,7 @@ import {
   Empty,
   Facts,
   Failed,
+  Illustration,
   Inline,
   List,
   Loading,
@@ -126,7 +127,11 @@ export default function WorkshopOrders(props: Props) {
           ) : props.loading ? (
             <Loading rows={4} lines={2} />
           ) : rows.length === 0 ? (
-            <Empty icon="clipboard-check" text="No open orders." action={{ label: "Create order", icon: "plus", href: "#new" }} />
+            <Empty
+              illustration={<Illustration name="done" />}
+              text="No open orders."
+              action={{ label: "Create order", icon: "plus", href: "#new" }}
+            />
           ) : (
             <List label="Open orders">
               {rows.map((order) => (
