@@ -741,7 +741,6 @@ export default function RecordScreen(props: RecordScreenProps) {
             <MarkdownEditor
               id={`gv-f-${name}`}
               variant="subtle"
-              font="sans"
               placeholder="–"
               error={problemOf(cell.field)}
               value={(value() as string | null) ?? ""}
