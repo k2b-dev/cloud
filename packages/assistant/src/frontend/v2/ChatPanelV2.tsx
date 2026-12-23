@@ -290,7 +290,12 @@ export function ChatPanelContent(props: {
 
   // The head opens the viewer. The separate tab action keeps the file beside the conversation.
   const Unfolded = (unfolded: { row: ChatPanelRow; file: ChatPanelUnfold }) => (
-    <li class="gv-inline" id={unfoldId(unfolded.row.key)} aria-label={t().preview({ name: unfolded.row.title })}>
+    <li
+      class="gv-inline"
+      id={unfoldId(unfolded.row.key)}
+      data-audio={unfolded.file.audio ? "" : undefined}
+      aria-label={t().preview({ name: unfolded.row.title })}
+    >
       <Show when={props.panel.source()}>
         {(source) => (
           <Suspense fallback={<span class="gv-inline__wait" aria-hidden="true" />}>

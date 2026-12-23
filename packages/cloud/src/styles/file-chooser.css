@@ -65,6 +65,11 @@
   border-block: 1px solid var(--k2b-border);
 }
 
+/* A strip of tools brings the line below it. */
+.cloud-file-preview__frame:has([data-tools]) {
+  border-block-end: 0;
+}
+
 .cloud-file-preview__frame > span {
   display: grid;
   place-items: center;

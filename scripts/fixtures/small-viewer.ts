@@ -23,10 +23,18 @@ export async function checkSmallViewer(page: Page, place: Locator, expand: Locat
         edges: [box.left - parent.left, parent.right - box.right, box.bottom - strip.bottom].map(Math.round),
         square: getComputedStyle(dialog).borderRadius,
         lines: [getComputedStyle(tools).borderTopWidth, getComputedStyle(tools).borderBottomWidth].every((width) => parseFloat(width) > 0),
+        // no host adds a second line under the strip's own; a frame around the whole app is not one
+        once: (() => {
+          for (let host = dialog.parentElement; host && host.getBoundingClientRect().bottom <= box.bottom + 1; host = host.parentElement) {
+            const { borderBottomWidth, borderLeftWidth } = getComputedStyle(host);
+            if (parseFloat(borderBottomWidth) > 0 && !parseFloat(borderLeftWidth)) return false;
+          }
+          return true;
+        })(),
         line: centers.length > 1 && Math.max(...centers) - Math.min(...centers) <= 1,
       };
     }),
-  ).toEqual({ edges: [0, 0, 0], square: "0px", lines: true, line: true });
+  ).toEqual({ edges: [0, 0, 0], square: "0px", lines: true, once: true, line: true });
   if (pdf) {
     const jump = small.locator(".k2-lightbox-jump");
     await jump.fill("2");

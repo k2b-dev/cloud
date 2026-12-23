@@ -50,6 +50,10 @@
   border-block: var(--k2-hairline);
   background: var(--k2-n100);
 }
+/* a strip of tools brings the line below it */
+.filesv2-viewer:has([data-tools]) {
+  border-block-end: 0;
+}
 .dark .filesv2-viewer {
   background: var(--k2-canvas);
 }

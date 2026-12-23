@@ -508,7 +508,7 @@ describe("the small viewer in the details", () => {
               width: own.width,
               height: Math.round(own.height),
               // one strip of tools below the file, never a head above it
-              tools: tools && [tools.left - own.left, own.right - tools.right, own.bottom - 1 - tools.bottom].map(Math.round),
+              tools: tools && [tools.left - own.left, own.right - tools.right, own.bottom - tools.bottom].map(Math.round),
               round: [
                 ...dialog.querySelectorAll<HTMLElement>(".k2-lightbox-sheet, .k2-lightbox-text, .k2-lightbox-view, .k2-lightbox-grid"),
               ]

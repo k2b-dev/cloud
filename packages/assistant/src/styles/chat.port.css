@@ -311,6 +311,10 @@
   display: block;
   height: min(24rem, 55svh);
 }
+/* a recording is one player: as tall as in the details of Files */
+:is(.gv-pnl, .gv-sheet) .gv-inline[data-audio] > :is(.gv-inline__file, .gv-inline__wait) {
+  height: 10rem;
+}
 /* a mail Gustav wrote, unfolded (panel.css .mailv): to whom and its subject over its text */
 :is(.gv-pnl, .gv-sheet) .gv-mailv {
   border-radius: 6px;
