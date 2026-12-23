@@ -151,6 +151,32 @@ test("an entry's details name it once, offer few deeds and say who can see it", 
   }
 }, 60_000);
 
+test("every version says who made it, how and when, and that change has no second line", async () => {
+  const { page, context, errors } = await open("ordner-detail", 1440, 900);
+  try {
+    const details = page.locator(".filesv2-inspector");
+    // the oldest one waits behind the newest four lines
+    await details.locator(".filesv2-item-history__more button[aria-expanded]").click();
+    const said: string[] = [];
+    for (const name of ["Version 3", "Version 2", "Version 1"]) {
+      const line = details.locator(".vl", { hasText: name });
+      await line.locator(".vl-line").click();
+      const person = await line.locator(".vl-detail > div").first().innerText();
+      said.push(`${person} | ${await line.locator("time").innerText()}`);
+    }
+    expect(said).toEqual([
+      "Felix Thal · hochgeladen | Heute, 09:42",
+      "Felix Thal · hochgeladen | Gestern, 10:12",
+      "Jonas Kern · angelegt | 28.11., 16:03",
+    ]);
+    const history = (await details.locator(".filesv2-detail-section", { hasText: "3 Versionen" }).innerText()).replace(/\s+/g, " ");
+    expect(history).not.toContain("hat die Datei");
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
 test("an empty folder names itself and offers the files in one sentence, without columns above it", async () => {
   for (const [width, height] of [
     [1440, 900],

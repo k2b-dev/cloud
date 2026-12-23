@@ -150,8 +150,8 @@ const front = side(frontPath);
 const ofFront: ActivityEntry[] = [
   event("21", "file.upload", "2026-12-02T08:42:00Z", { after: { ...front, revision: "r-Ansicht Front Eiche.jpg" }, by: people.felix }),
   event("22", "share.create", "2026-12-01T09:20:00Z", { after: front }),
-  event("23", "file.upload", "2026-12-01T09:12:00Z", { after: front, by: people.felix }),
-  event("24", "file.create", "2026-11-28T15:03:00Z", { after: front, by: people.jonas }),
+  event("23", "file.upload", "2026-12-01T09:12:00Z", { after: { ...front, revision: "v2" }, by: people.felix }),
+  event("24", "file.create", "2026-11-28T15:03:00Z", { after: { ...front, revision: "v1" }, by: people.jonas }),
 ];
 const page = (items: ActivityEntry[]): ActivityPage => ({
   items,

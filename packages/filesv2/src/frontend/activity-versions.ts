@@ -3,18 +3,34 @@ import { apiClient } from "../api/client";
 import type { FileEntry, FileVersion } from "../contracts";
 import { stableEntryRefId } from "../resource-ref";
 import { apiFailure } from "./file-preview";
-import type { ActivityVersion, FullSide } from "./history-actions";
+import type { ActivityVersion, FullSide, HistoryRowModel } from "./history-actions";
 import { restoreVersion } from "./history-api";
 
+const wrote = (change: ActivityEntry, revision: string) =>
+  change.state === "done" &&
+  ["file.create", "file.upload", "file.overwrite", "file.edit", "version.restore"].includes(change.action) &&
+  change.after.visibility === "full" &&
+  change.after.revision === revision;
 /** Only a completed content change with this exact revision can stand for the current file. */
-export function isCurrentChange(change: ActivityEntry, file: FileEntry) {
-  return (
-    !!file.revision &&
-    change.state === "done" &&
-    ["file.create", "file.upload", "file.overwrite", "file.edit", "version.restore"].includes(change.action) &&
-    change.after.visibility === "full" &&
-    change.after.revision === file.revision
-  );
+export const isCurrentChange = (change: ActivityEntry, file: FileEntry) => !!file.revision && wrote(change, file.revision);
+/**
+ * The change that wrote a kept version. Object storage keeps a replaced revision under its own ID, so the match is
+ * exact. Filegate gives a version an ID of its own and does not say which revision it holds: there nothing matches.
+ */
+export const isVersionChange = (change: ActivityEntry, version: Pick<FileVersion, "id">) => wrote(change, version.id);
+
+/**
+ * Takes the change that wrote a version out of a row. Saves in a row are one line: the version keeps its own save and
+ * the earlier ones that led to it, and the later saves stay behind for the next version.
+ */
+export function takeWritten(row: HistoryRowModel, by: (change: ActivityEntry) => boolean) {
+  const from = row.entries.findIndex(by);
+  if (from < 0) return null;
+  const of = (entries: readonly ActivityEntry[]): HistoryRowModel | null => {
+    const lead = entries[0];
+    return lead ? { key: lead.id, kind: entries.length > 1 ? row.kind : "single", entries, lead } : null;
+  };
+  return { taken: of(row.entries.slice(from))!, rest: of(row.entries.slice(0, from)) };
 }
 
 /** Exact version IDs and the current revision are evidence; timestamps and revision strings are not version IDs. */
