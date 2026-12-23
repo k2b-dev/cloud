@@ -13,6 +13,7 @@ const { default: FilesStart } = await import("../src/frontend/start/FilesStart.i
 const { entrySign } = await import("../src/frontend/v2/entry-sign");
 const { FAVORITES_ROW } = await import("../src/frontend/start/start-model");
 const { loadStart, recentRows } = await import("../src/frontend/start/start-page");
+const { startMessages, startName } = await import("../src/frontend/start/start-messages");
 const { leavesWorkspace, showsStart, startRedirect } = await import("../src/frontend/urls");
 
 const base = (id: string, name: string, kind: BaseSummary["kind"] = "groups"): BaseSummary => ({
@@ -139,6 +140,25 @@ describe("Zuletzt, the start of Files", () => {
     // only the first row beside "Alle n anzeigen" may give way on the phone; the list of all never hides a favorite
     expect(html).toContain("data-first-row");
     expect(all).not.toContain("data-first-row");
+  });
+
+  test("the page of every favorite is called so: in the sidebar, for assistive technology and in the browser's tab", () => {
+    const current = (html: string) =>
+      bare(html)
+        .match(/<a[^>]*aria-current="page"[^>]*>[\s\S]*?<\/a>/g)
+        ?.map((link) => link.replace(/<[^>]*>/g, ""));
+    const areas = (html: string) =>
+      [...html.matchAll(/data-k2-part="(?:Pane|Canvas)"[^>]*aria-label="([^"]*)"/g)].map(([, label]) => label);
+    const { t } = startMessages.resolve(["de"]);
+    for (const [allFavorites, name] of [
+      [true, "Favoriten"],
+      [false, "Zuletzt"],
+    ] as const) {
+      const html = render({ allFavorites });
+      expect(new Set(current(html))).toEqual(new Set([name]));
+      expect(areas(html)).toEqual([name, name]);
+      expect(startName(t, allFavorites)).toBe(name);
+    }
   });
 
   test("what was opened or changed stands by day in the person's zone with what was done; a file opens beside its folder", () => {

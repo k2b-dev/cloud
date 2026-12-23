@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { readWidthCookie } from "@k2b/ui/v2";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
-import { launchBrowser, settled } from "../../../ui/test/browser";
+import { launchBrowser, settled, storedCookie } from "../../../ui/test/browser";
 import { createFilesShell } from "./v2/files-shell.fixture";
 
 // One sidebar on every page of Files (files-leicht v3): the same entries at the same place on "Zuletzt", the shares, the
@@ -19,19 +20,21 @@ const { default: Workspace } = await import("./Workspace.island");
 const { startStates } = await import("./start/files-start.fixture");
 const { sharesStates, trashStates } = await import("./v2/files-pages.fixture");
 const { workspaceApi, workspaceStates } = await import("./v2/files-workspace.fixture");
+const { FRAME_WIDTHS } = await import("./v2/FilesFrame");
 
 let browser: Browser;
 let shell: Awaited<ReturnType<typeof createFilesShell>>;
 beforeAll(async () => {
   shell = await createFilesShell({
     harness: resolve(import.meta.dir, "SidebarFrames.browser-harness.tsx"),
-    page: (state) => {
-      if (state === "zuletzt") return { trail: "Zuletzt", content: () => createComponent(FilesStart, startStates.zuletzt!()) };
+    page: (state, cookie) => {
+      const start = startStates[state];
+      if (start) return { trail: state === "alle" ? "Favoriten" : "Zuletzt", content: () => createComponent(FilesStart, start()) };
       if (state === "papierkorb") return { trail: "Papierkorb", content: () => createComponent(FilesTrash, trashStates.papierkorb!()) };
       if (state === "freigaben") return { trail: "Freigaben", content: () => createComponent(FilesShares, sharesStates.freigaben!()) };
       const page = workspaceStates[state]!();
       const trail = page.initial.directory?.path.split("/").at(-1) || (page.initial.directory ? "Werkstatt" : "Aktivität");
-      return { trail, content: () => createComponent(Workspace, page) };
+      return { trail, content: () => createComponent(Workspace, { ...page, widths: readWidthCookie(cookie, FRAME_WIDTHS) }) };
     },
     api: workspaceApi,
   });
@@ -72,6 +75,7 @@ const shoot = async (page: Page, name: string, width: number) => {
 };
 const pages = [
   "zuletzt",
+  "alle",
   "freigaben",
   "papierkorb",
   "ordner",
@@ -98,6 +102,7 @@ const words = [
 /** The one place each page marks. */
 const places: Record<string, string> = {
   zuletzt: "Zuletzt",
+  alle: "Favoriten",
   freigaben: "Freigaben",
   papierkorb: "Papierkorb",
   ordner: "Küche Lindqvist",
@@ -169,6 +174,149 @@ test("moving through folders and opening a file keep the sidebar still on every 
     await context.close();
   }
 }, 60_000);
+
+const railCookie = { cloud_workspace_filesv2: encodeURIComponent(JSON.stringify({ version: 2, sidebarCollapsed: true })) };
+test("a sidebar narrowed to its signs stays narrow on every page, from the server's first picture on", async () => {
+  const width = (page: Page) => page.locator(".k2-ws-side").evaluate((side) => Math.round(side.getBoundingClientRect().width));
+  for (const state of ["zuletzt", "freigaben", "papierkorb", "ordner", "aktivitaet"]) {
+    const { page, context, errors } = await shell.open(browser, state, 1440, 900, railCookie);
+    try {
+      expect({ state, server: await width(page) }).toEqual({ state, server: 56 });
+      if (workspaceStates[state]) {
+        await mount(page, state);
+        expect({ state, live: await width(page) }).toEqual({ state, live: 56 });
+      }
+      if (state === "ordner") {
+        // its edge opens it again, and the next page gets it so
+        await page.locator(".k2-ws-side + .k2-seam > .k2-grip").press("Enter");
+        await settled(page);
+        expect(await width(page)).toBe(248);
+        const kept = await storedCookie(page, "cloud_workspace_filesv2");
+        expect(JSON.parse(decodeURIComponent(kept!.value))).toMatchObject({ sidebarCollapsed: false });
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }
+}, 60_000);
+
+test("the details stand at the width the person gave them: on the server's page, after a drag and each time they open", async () => {
+  const cookie = { [`k2_widths_${FRAME_WIDTHS}`]: encodeURIComponent("[520]") };
+  const { page, context, errors } = await shell.open(browser, "ordner-detail", 1440, 900, cookie);
+  try {
+    const details = page.locator(".k2-pane[data-detail]");
+    const width = () => details.evaluate((pane) => Math.round(pane.getBoundingClientRect().width));
+    // 520 px with the line beside it
+    const given = await width();
+    expect(given).toBeWithin(519, 521);
+    await mount(page, "ordner-detail");
+    expect(await width()).toBe(given);
+
+    const edge = (await details.boundingBox())!;
+    await page.mouse.move(edge.x, edge.y + edge.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(edge.x - 64, edge.y + edge.height / 2, { steps: 6 });
+    await page.mouse.up();
+    await settled(page);
+    const dragged = await width();
+    expect(dragged).toBeGreaterThan(given + 40);
+    const kept = await storedCookie(page, `k2_widths_${FRAME_WIDTHS}`);
+    expect(readWidthCookie(`${kept!.name}=${kept!.value}`, FRAME_WIDTHS)?.[0]).toBeWithin(dragged, dragged + 2);
+
+    await page.locator(".filesv2-inspector").getByRole("button", { name: "Schließen" }).click();
+    await details.waitFor({ state: "detached" });
+    await page.locator(".filesv2-list__row", { hasText: "Materialliste.xlsx" }).first().click();
+    await details.waitFor();
+    await settled(page);
+    expect(await width()).toBe(dragged);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+/** The head of Activity: where its parts stand, and the middle of the words and signs of its first line. */
+const activityHead = (page: Page) =>
+  page.locator(".filesv2-history-head").evaluate((head) => {
+    const box = (selector: string) => head.querySelector(selector)!.getBoundingClientRect();
+    const shown = (element: Element) => element.getClientRects().length > 0;
+    const middle = ({ top, height }: DOMRect) => Math.round(top + height / 2);
+    /** The box of the words alone: a tab's own box also holds the line below them. */
+    const words = (element: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getBoundingClientRect();
+    };
+    const scope = box(".filesv2-history-head__scope");
+    const search = box(".filesv2-history-search");
+    const title = head.querySelector(".filesv2-history-head__title")!;
+    const signs = [...head.querySelectorAll("button")].filter(
+      (button) => !button.closest(".filesv2-history-head__scope, .filesv2-history-search") && shown(button),
+    );
+    const named = shown(title);
+    const centers = [
+      ...[...head.querySelectorAll(".filesv2-history-head__scope .k2-tab"), title].filter(shown).map((element) => middle(words(element))),
+      ...signs.map((sign) => middle(sign.getBoundingClientRect())),
+    ];
+    const left = (element: Element) => element.getBoundingClientRect().left;
+    return {
+      named,
+      signs: signs.length,
+      spread: Math.max(...centers) - Math.min(...centers),
+      air: Math.round(search.top - scope.bottom),
+      searchBelow: search.top >= scope.bottom,
+      order: [
+        ...(named ? [["name", left(title)] as const] : []),
+        ["signs", Math.min(...signs.map(left))] as const,
+        ["scope", scope.left] as const,
+      ]
+        .sort(([, a], [, b]) => a - b)
+        .map(([part]) => part),
+      line: Number.parseFloat(getComputedStyle(head).borderBottomWidth),
+    };
+  });
+
+test("the head of Activity is one line on the phone, with air above the search, no line under it and Neu at hand", async () => {
+  const { page, context, errors } = await shell.open(browser, "aktivitaet", 390, 844);
+  try {
+    await mount(page, "aktivitaet");
+    const head = await activityHead(page);
+    expect(head).toMatchObject({ named: false, signs: 2, order: ["scope", "signs"], searchBelow: true, line: 0 });
+    expect(head.spread).toBeLessThanOrEqual(1);
+    expect(head.air).toBeGreaterThanOrEqual(12);
+    const create = page.locator(".k2-fab");
+    expect(await create.innerText()).toContain("Neu");
+    expect(await create.getAttribute("href")).toBe("/app/filesv2?base=home");
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 30_000);
+
+test("beside an open side panel the name of Activity stays first, and the filter offers what the administration opened", async () => {
+  const { page, context, errors } = await shell.open(browser, "aktivitaet-alle", 1440, 900);
+  try {
+    await mount(page, "aktivitaet-alle");
+    const wide = await activityHead(page);
+    expect(wide).toMatchObject({ named: true, order: ["name", "signs", "scope"], searchBelow: false, line: 1 });
+    expect(wide.spread).toBeLessThanOrEqual(1);
+    await page.locator(".filesv2-history").evaluate((area) => {
+      area.style.width = "640px";
+    });
+    await settled(page);
+    const narrow = await activityHead(page);
+    expect(narrow).toMatchObject({ named: true, order: ["name", "signs", "scope"], searchBelow: true, line: 1 });
+    expect(narrow.spread).toBeLessThanOrEqual(1);
+
+    await page.locator(".filesv2-history-head").getByRole("button", { name: "Filter" }).click();
+    await page.getByRole("menuitemradio", { name: "Von der Administration geöffnet" }).click();
+    await page.waitForURL((url) => url.searchParams.get("what") === "admin.read");
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 30_000);
 
 for (const [width, height] of [
   [1440, 900],

@@ -1,15 +1,14 @@
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
-import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { type Action, Nav, type NavGroup, type NavItem, type NavTitleProps, useToast } from "@k2b/ui/v2";
-import { createMemo, createSignal } from "solid-js";
-import { apiClient } from "../../api/client";
-import type { BaseSummary, QuickPlace } from "../../contracts";
+import { type Action, Nav, type NavGroup, type NavItem, type NavTitleProps } from "@k2b/ui/v2";
+import { createMemo } from "solid-js";
+import type { BaseSummary } from "../../contracts";
 import { baseLabel } from "../base-label";
 import { useStartMessages } from "../start/start-messages";
 import { activityUrl, filesUrl } from "../urls";
 import { personalBase, storageIcon } from "./files-places";
+import type { QuickAccess } from "./quick-access";
 
 /** The places of the sidebar that are pages of their own; a folder is named by its storage and path. */
 export type FilesPlace = "recent" | "favorites" | "shares" | "activity" | "trash" | { baseId: string; path: string };
@@ -20,46 +19,33 @@ export const createAction = (bases: readonly BaseSummary[], label: string, onNav
   return own ? { label, icon: "plus", href: filesUrl(own.id), onNavigate } : undefined;
 };
 
+/** The quick access stays a glance; every favorite stands on the page of its own. */
+export const QUICK_ACCESS_LIMIT = 12;
+
 export type FilesNavProps = {
   bases: readonly BaseSummary[];
   shareCount: number | null;
-  /** The folders the person marked as favorites. */
-  quick: readonly QuickPlace[];
+  /** The folders the person marked as favorites (`createQuickAccess`); the page that draws the sidebar owns them. */
+  quick: QuickAccess;
   current: FilesPlace | null;
   /** Opens a place without loading the page again, where the page can. */
   onNavigate?: Action["onNavigate"];
 };
 
-const quickKey = (place: QuickPlace) => `${place.baseId}\u0000${place.path}`;
-
 function createFilesNav(props: FilesNavProps) {
   const t = useStartMessages();
   const locale = useLocale();
-  const toast = useToast();
   const folder = () => (typeof props.current === "object" ? props.current : null);
-  // ── quick access: a marked folder leaves at once and comes back when the server refuses ──
-  const [removed, setRemoved] = createSignal<ReadonlySet<string>>(new Set());
-  const unmark = mutation.create<unknown, QuickPlace>({
-    mutation: async (place, { abortSignal }) => {
-      const response = await apiClient.bases[":baseId"].favorite.$post(
-        { param: { baseId: place.baseId }, json: { path: place.path, favorite: false } },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(t().favoriteFailed);
-      return response.json();
-    },
-  });
-  const remove = async (place: QuickPlace) => {
-    const key = quickKey(place);
-    setRemoved((current) => new Set([...current, key]));
-    if ((await unmark.mutate(place)) === "success") return toast(t().favoriteRemoved);
-    setRemoved((current) => new Set([...current].filter((value) => value !== key)));
-    toast(t().favoriteFailed);
-  };
-  // only folders of a storage that stands in the list above: a storage that cannot be read takes its folders along
+  // Only folders of a storage that stands in the list above: a storage that cannot be read takes its folders along, and
+  // the first by name among the rest show, on the server's page and after every change in the browser alike.
   const quick = () => {
     const reached = new Set(props.bases.flatMap((base) => (base.status === "existing" ? [base.id] : [])));
-    return props.quick.filter((place) => reached.has(place.baseId) && !removed().has(quickKey(place)));
+    const byName = new Intl.Collator(locale());
+    return props.quick
+      .places()
+      .filter((place) => reached.has(place.baseId))
+      .sort((a, b) => byName.compare(a.name, b.name) || byName.compare(a.path, b.path))
+      .slice(0, QUICK_ACCESS_LIMIT);
   };
   const opened = (place: { baseId: string; path: string }) => folder()?.baseId === place.baseId && folder()?.path === place.path;
   const groups = createMemo<NavGroup[]>(() => {
@@ -120,7 +106,7 @@ function createFilesNav(props: FilesNavProps) {
                 href: filesUrl(place.baseId, place.path),
                 onNavigate: props.onNavigate,
                 current: opened(place),
-                menu: [{ label: t().removeQuickAccess, icon: "star-off", onClick: () => void remove(place) }],
+                menu: [{ label: t().removeQuickAccess, icon: "star-off", onClick: () => void props.quick.remove(place) }],
               })),
             },
           ]

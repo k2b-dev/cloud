@@ -48,6 +48,7 @@ import { UploadSurface } from "./UploadPanel";
 import { activityUrl, editorUrl, filesUrl, leavesWorkspace, parseActivityFilters, showsOverview } from "./urls";
 import { FilesColumns, FilesFrame } from "./v2/FilesFrame";
 import { FilesPhoneNav, type FilesPlace } from "./v2/files-nav";
+import { createQuickAccess } from "./v2/quick-access";
 import { createWorkspaceState, type MovedSnapshot, type WorkspaceSnapshot } from "./workspace-state";
 
 const viewOf = (source: string) => new URL(source, "https://files.invalid").searchParams.get("view");
@@ -68,6 +69,8 @@ export default function Workspace(props: {
   shareCount?: number | null;
   /** The folders the person marked as favorites, as the sidebar lists them. */
   quick?: readonly QuickPlace[];
+  /** The kept widths of the frame's columns from the request's cookie, so the first frame stands at them. */
+  widths?: readonly (number | null)[];
 }) {
   const t = useFilesMessages();
   const b = useBrowserMessages();
@@ -228,14 +231,11 @@ export default function Workspace(props: {
     if (workspace.pending()) activePoll?.abort();
   });
   const start = useStartMessages();
-  // A star set in the details changes the sidebar's quick access at once.
-  const [quick, setQuick] = createSignal<readonly QuickPlace[]>(props.quick ?? []);
+  // The one state of the quick access: it outlives the sidebar, which leaves while a document is open.
+  const quick = createQuickAccess(() => props.quick ?? []);
+  // A star set in the details changes the sidebar at once.
   const noteFavorite = (baseId: string, entry: FileEntry, favorite: boolean) => {
-    if (!entry.directory) return;
-    setQuick((places) => {
-      const others = places.filter((place) => place.baseId !== baseId || place.path !== entry.path);
-      return favorite ? [...others, { baseId, path: entry.path, name: entry.name }] : others;
-    });
+    if (entry.directory) quick.note({ baseId, path: entry.path, name: entry.name }, favorite);
   };
   const selected = () => snapshot().bases.items.find((base) => base.id === snapshot().selectedId);
   const currentPath = () => snapshot().directory?.path ?? "";
@@ -316,6 +316,8 @@ export default function Workspace(props: {
     onRestoreTrash: (entry, options) => restoreActivity(entry, options?.name, h().actionFailed),
     onMoveBack: async (entry) => {
       await moveActivityBack(entry, h().actionFailed);
+      if (isCurrent(entry.after) && entry.after.publicBaseId && entry.after.relativePath)
+        quick.leave(entry.after.publicBaseId, [entry.after.relativePath]);
     },
     onRecheck: async (entry) => {
       await recheckActivity(entry, h().actionFailed);
@@ -392,17 +394,17 @@ export default function Workspace(props: {
   };
   const dialogLifetime = new AbortController();
   onCleanup(() => dialogLifetime.abort());
-  /** The place the sidebar marks: a page across the storages, or the open folder. */
+  /** The place the sidebar marks: a page across the storages, or the open folder; none where no storage is there. */
   const place = (): FilesPlace | null => {
     const view = currentView();
     if (view === "activity" || view === "trash" || view === "favorites") return view;
     const baseId = snapshot().selectedId;
-    return baseId ? { baseId, path: snapshot().moved?.path ?? currentPath() } : "recent";
+    return baseId ? { baseId, path: snapshot().moved?.path ?? currentPath() } : null;
   };
   const navigation = () => ({
     bases: snapshot().bases.items,
     shareCount: props.shareCount ?? null,
-    quick: quick(),
+    quick,
     current: place(),
     onNavigate,
   });
@@ -760,6 +762,8 @@ export default function Workspace(props: {
         setContextSource(source);
       }}
       onMarksChanged={(entry, favorite) => noteFavorite(directory().base.id, entry, favorite)}
+      unmarked={(path) => quick.gone({ baseId: directory().base.id, path })}
+      onPathsLeft={quick.leave}
       pending={workspace.pending()}
       preserveSelection={preserveSelection()}
       error={workspace.failure()?.message}
@@ -811,7 +815,7 @@ export default function Workspace(props: {
     <>
       <UploadSurface queue={uploads} />
       <Show when={currentView() !== "edit"} fallback={editorView()}>
-        <FilesFrame nav={navigation()}>
+        <FilesFrame nav={navigation()} widths={props.widths}>
           <Show when={currentView() !== "activity"} fallback={page(b().activity, activityView)}>
             <Show when={currentView() !== "favorites"} fallback={page(b().favorites, favoritesView)}>
               <Show when={!(currentView() === "trash" && selected()?.status === "existing")} fallback={page(start().trash, trashView)}>

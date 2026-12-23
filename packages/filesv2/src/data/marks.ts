@@ -16,8 +16,6 @@ export type MarkRow = {
 };
 const RECENT_LIMIT = 30;
 const FAVORITE_LIMIT = 200;
-/** The sidebar's quick access stays a glance; every favorite stands on the page of its own. */
-const QUICK_ACCESS_LIMIT = 12;
 export const recent = {
   async touch(input: Pick<MarkRow, "user_id" | "base_id" | "path" | "name" | "directory"> & { kind: RecentKind }): Promise<void> {
     await sql`INSERT INTO filesv2.recent(user_id,base_id,path,name,directory,kind,marked_at) VALUES(${input.user_id}::uuid,${input.base_id}::uuid,${input.path},${input.name},${input.directory},${input.kind},now())
@@ -54,10 +52,10 @@ export const favorites = {
   async list(userId: string): Promise<MarkRow[]> {
     return sql<MarkRow[]>`SELECT * FROM filesv2.favorites WHERE user_id=${userId}::uuid ORDER BY name, path LIMIT ${FAVORITE_LIMIT}`;
   },
-  /** The marked folders alone, for the sidebar of every page. */
+  /** The marked folders alone, for the sidebar of every page; which of them it shows is decided once their storages are known. */
   async folders(userId: string): Promise<Pick<MarkRow, "base_id" | "path" | "name">[]> {
     return sql<Pick<MarkRow, "base_id" | "path" | "name">[]>`
-      SELECT base_id, path, name FROM filesv2.favorites WHERE user_id=${userId}::uuid AND directory ORDER BY name, path LIMIT ${QUICK_ACCESS_LIMIT}`;
+      SELECT base_id, path, name FROM filesv2.favorites WHERE user_id=${userId}::uuid AND directory ORDER BY name, path LIMIT ${FAVORITE_LIMIT}`;
   },
   async has(userId: string, baseId: string, path: string): Promise<boolean> {
     return (

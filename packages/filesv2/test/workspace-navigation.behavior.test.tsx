@@ -519,7 +519,7 @@ describe("Filesv2 progressive navigation", () => {
       marked()!.closest(".k2-ni-row")!.querySelector<HTMLButtonElement>("button[aria-haspopup]")!.click();
       await flush();
       [...dom.document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
-        .find((item) => item.textContent?.includes("Remove from quick access"))!
+        .find((item) => item.textContent?.includes("Remove from favorites"))!
         .click();
       await flush();
     };
@@ -570,6 +570,10 @@ describe("Filesv2 progressive navigation", () => {
     await mount({ source: "/app/filesv2" });
     expect(notices()).toEqual([]);
     expect(dom.root.textContent).toContain("No storage available");
+    // nothing is open there, and least of all "Recent"
+    const nav = dom.root.querySelector('[data-k2-part="Nav"]')!;
+    expect(nav.textContent).toContain("Recent");
+    expect(nav.querySelector('[aria-current="page"]')).toBeNull();
     expect(dom.root.textContent).not.toContain("disabled");
   });
   test("the favorites page loads, opens, removes at once and brings a favorite back when removing fails", async () => {

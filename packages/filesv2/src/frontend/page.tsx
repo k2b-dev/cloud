@@ -10,6 +10,7 @@ import {
 import { AccountIdentityError } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
 import { FilegateError } from "@k2b/filegate";
+import { readWidthCookie } from "@k2b/ui/v2";
 import type { Context } from "hono";
 import { filegateErrorCode } from "../api/filegate-error";
 import { ssr } from "../config";
@@ -29,12 +30,13 @@ import { searchRequest, searchState } from "./search-state";
 import FilesShares from "./shares/FilesShares.island";
 import { loadShares } from "./shares/shares-page";
 import FilesStart from "./start/FilesStart.island";
-import { startMessages } from "./start/start-messages";
+import { startMessages, startName } from "./start/start-messages";
 import { loadStart } from "./start/start-page";
 import { snapshotTitle } from "./trail";
 import FilesTrash from "./trash/FilesTrash.island";
 import { loadTrash } from "./trash/trash-page";
 import { activityUrl, filesUrl, parseActivityFilters, showsOverview, showsStart, startRedirect, v2View } from "./urls";
+import { FRAME_WIDTHS } from "./v2/FilesFrame";
 import { loadPlaces } from "./v2/places-loader";
 import Workspace from "./Workspace.island";
 import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
@@ -93,14 +95,14 @@ export default ssr<AuthContext>(async (c) => {
     }).catch(() => null);
     if (start)
       return () => (
-        // the phone head names the page ("Zuletzt"), as the mockup does; the sidebar names the app
+        // the phone head names the page ("Zuletzt" or "Favoriten"), as the mockup does; the sidebar names the app
         <Layout
           c={c}
           fullWidth
           fullPage
           ui="v2"
           headTitle="page"
-          title={[{ title: t.files }, { title: startMessages.resolve([getLocale(c)]).t.recent }]}
+          title={[{ title: t.files }, { title: startName(startMessages.resolve([getLocale(c)]).t, start.allFavorites) }]}
         >
           <FilesStart {...start} />
         </Layout>
@@ -281,6 +283,7 @@ export default ssr<AuthContext>(async (c) => {
         retentionDays={retentionDays}
         shareCount={shareCount}
         quick={quick}
+        widths={readWidthCookie(c.req.header("cookie"), FRAME_WIDTHS)}
       />
     </Layout>
   );
