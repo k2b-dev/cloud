@@ -30,7 +30,7 @@ afterAll(async () => {
 });
 
 for (const width of [1440, 390])
-  test(`Dropdown and Menu name and draw the same group at ${width}px`, async () => {
+  test(`Dropdown and Menu name, place and part a group alike at ${width}px`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 844 }, hasTouch: width === 390, reducedMotion: "reduce" });
     const errors = pageErrors(page);
     try {
@@ -50,20 +50,39 @@ for (const width of [1440, 390])
             return [s.fontSize, s.fontWeight, s.lineHeight, s.textTransform, el.getBoundingClientRect().height];
           }),
         ).toEqual(["12px", "500", "16px", "none", 28]);
-        // The name starts where the words of its entries do.
-        const [title, words] = await group.evaluate((el) =>
-          ["Links", "Copy"].map((text) => {
-            const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-            while (walk.nextNode()) {
-              if (walk.currentNode.textContent?.trim() !== text) continue;
+        // The name stands on the edge of the symbols, nearer to its own entries than to the one above it.
+        const words = (text: string) =>
+          page
+            .getByRole("menu")
+            .getByText(text, { exact: true })
+            .evaluate((el) => {
               const range = document.createRange();
-              range.selectNodeContents(walk.currentNode);
-              return range.getBoundingClientRect().left;
-            }
-            return Number.NaN;
-          }),
+              range.selectNodeContents(el);
+              const { left, top, bottom } = range.getBoundingClientRect();
+              return { left, top, bottom };
+            });
+        const [above, title, below] = [await words("Open"), await words("Links"), await words("Copy")];
+        const symbol = await group.locator("i, .k2-icon").first().boundingBox();
+        expect(Math.abs(title.left - symbol!.x)).toBeLessThanOrEqual(1);
+        expect(title.top - above.bottom).toBeGreaterThanOrEqual(1.5 * (below.top - title.bottom));
+        // Air parts the groups, never a line.
+        const drawn = await page.getByRole("menu").evaluate(
+          (menu) =>
+            [...menu.querySelectorAll("*")].filter((el) => {
+              const box = el.getBoundingClientRect();
+              if (box.width < 100) return false;
+              return [undefined, "::before", "::after"].some((part) => {
+                const s = getComputedStyle(el, part);
+                if (part && s.content === "none") return false;
+                const thin = (part ? Number.parseFloat(s.height) : box.height) <= 2;
+                return (
+                  Number.parseFloat(s.borderTopWidth) + Number.parseFloat(s.borderBottomWidth) > 0 ||
+                  (thin && s.backgroundColor !== "rgba(0, 0, 0, 0)")
+                );
+              });
+            }).length,
         );
-        expect(Math.abs(title! - words!)).toBeLessThanOrEqual(1);
+        expect(drawn).toBe(0);
         if (width === 390)
           expect(await group.evaluate((el) => !!el.closest(".k2b-gesture-menu__sheet-menu,[data-presentation=sheet]"))).toBe(true);
         await page.keyboard.press("Escape");

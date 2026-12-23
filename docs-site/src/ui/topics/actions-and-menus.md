@@ -36,7 +36,7 @@ Every control of a head stays on the phone, a `Popover` and a `Menu` alike. Only
 
 Keep up to seven actions in a plain list. For longer menus, put two to five related actions together. Lead with the most frequent actions without a heading. Give each following group a short translated name such as “Share” or “Move and copy”. Use `title` in a `Menu` section and `sectionLabel` in a `Dropdown` section. The heading also names the group for screen readers, including in context menus and phone sheets.
 
-Put **Copy Cloud ID** with sharing and links. Otherwise put it last in the first group or just before the destructive actions. Keep destructive actions last, in red after a line. They need no heading of their own.
+Put **Copy Cloud ID** with sharing and links. Otherwise put it last in the first group or just before the destructive actions. Keep destructive actions last, in red and apart from the rest. They need no heading of their own. Space separates the groups. Do not draw lines between them.
 
 For a selection with many actions, `StatusRow selection.menu` receives the entries that did not fit. Return those entries in groups, keeping their handlers and disabled states.
 

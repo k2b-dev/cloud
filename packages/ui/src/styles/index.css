@@ -7432,20 +7432,11 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   gap: 0.125rem;
 }
 
+/* Air parts the groups, never a line. A group's name stands on the edge of the symbols, twice as far from the entry
+   above it as from its own first one. */
 .k2b-ui .k2b-dropdown__section[data-divided="true"] {
   padding-top: 0.25rem;
   margin-top: 0.25rem;
-}
-
-/* A named group and what destroys something start after a line from edge to edge, as in the Menu of v2. */
-.k2b-ui
-  .k2b-dropdown__section[data-divided="true"]:is(
-    :has(> .k2b-dropdown__label:first-child),
-    :has(> .k2b-dropdown__item[data-danger="true"]:first-child)
-  ) {
-  margin-inline: -0.25rem;
-  padding-inline: 0.25rem;
-  border-top: 1px solid var(--k2b-border);
 }
 
 .k2b-ui .k2b-dropdown__label {
@@ -7461,20 +7452,13 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   user-select: none;
 }
 
-/* The symbol keeps its room before the icon font is there, so words never move. */
-.k2b-ui .k2b-dropdown__section > .k2b-dropdown__item > i:first-child {
-  flex: 0 0 1em;
-}
-
-/* The name starts where the words of its entries do: their padding, symbol and gap. */
-.k2b-ui .k2b-dropdown__section:has(.k2b-dropdown__item > i) > .k2b-dropdown__label {
-  padding-left: calc(1.375rem + 0.8125rem);
-}
 .k2b-ui
   :is(.k2b-dropdown__menu[data-variant="touch"], .k2b-gesture-menu__sheet-menu)
-  .k2b-dropdown__section:has(.k2b-dropdown__item > i)
-  > .k2b-dropdown__label {
-  padding-left: calc(1.875rem + 1.25rem);
+  .k2b-dropdown__section[data-divided="true"] {
+  margin-top: 0.5rem;
+}
+.k2b-ui :is(.k2b-dropdown__menu[data-variant="touch"], .k2b-gesture-menu__sheet-menu) .k2b-dropdown__label {
+  padding-inline: 1rem;
 }
 
 /* A few short radio choices side by side: the SegmentedControl's track inside a menu.
