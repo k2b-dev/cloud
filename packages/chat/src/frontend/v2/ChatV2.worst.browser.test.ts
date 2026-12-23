@@ -194,7 +194,10 @@ const screens = (): readonly { name: string; path: () => string; ready: (page: P
   {
     name: "14-worst-empty",
     path: () => `/app/chat/c/${ids.empty}`,
-    ready: (page) => page.locator(".chat-conversation__composer").waitFor(),
+    ready: async (page) => {
+      await page.locator(".chat-conversation__composer").waitFor();
+      await page.locator('.k2b-virtual-feed__empty .k2-ill[data-name="welcome"]').waitFor();
+    },
   },
   {
     name: "15-worst-10000",
