@@ -19,6 +19,7 @@ export default function ResourceRow(props: {
   art: ResourceArt;
   name: string;
   meta?: string;
+  failed?: boolean;
   /** Where it leads; `external` opens beside this page. Without an address `onOpen` shows it here. */
   href?: string;
   external?: boolean;
@@ -48,7 +49,7 @@ export default function ResourceRow(props: {
           {props.name}
         </span>
         <Show when={props.meta}>
-          <span id={`${id}-meta`} class="it-rmeta">
+          <span id={`${id}-meta`} class="it-rmeta" classList={{ "it-failed": props.failed }}>
             {props.meta}
           </span>
         </Show>

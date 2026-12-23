@@ -2220,6 +2220,8 @@ export const update = async (params: {
 
     if (data.expectedTitle !== undefined && locked.title !== data.expectedTitle)
       return { ok: false, error: "Title changed; reload and review the current title", status: 409, code: "TITLE_CONFLICT" };
+    if (data.expectedDescription !== undefined && locked.description !== data.expectedDescription)
+      return { ok: false, error: "Description changed. Review the current description.", status: 409, code: "DESCRIPTION_CONFLICT" };
     const eventBefore = await itemEventState(tx, id);
     const changingAssignees = data.assigneeIds !== undefined || data.addAssigneeIds !== undefined || data.removeAssigneeIds !== undefined;
     const currentAssignees = changingAssignees ? await readAssigneePrincipals(id, tx) : [];

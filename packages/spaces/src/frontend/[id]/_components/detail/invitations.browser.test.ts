@@ -34,10 +34,17 @@ test("an SSR deadline leaves the invitation section loading until the browser re
         mailboxes: [],
         attendees: [{ name: "Alex Example", address: "alex@example.test" }],
         canCancel: false,
-        lastDelivery: null,
+        lastDelivery: {
+          method: "request",
+          state: "drafted",
+          sequence: 1,
+          draftId: "Draft1",
+          errorMessage: null,
+          updatedAt: "2026-10-14T15:20:00.000Z",
+        },
       }),
     );
-    await tab.getByText("Alex Example", { exact: true }).waitFor();
+    await tab.getByText("Invitation to Alex Example", { exact: true }).waitFor();
     expect(await loading.count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {
@@ -56,7 +63,7 @@ test("an event's server invitation context renders without a hydration read", as
     },
   });
   try {
-    await tab.getByText("Alex Example", { exact: true }).waitFor();
+    await tab.getByText("Invitation to Alex Example", { exact: true }).waitFor();
     expect(reads).toEqual([]);
     expect(await tab.locator("[data-k2-part=Loading]").count()).toBe(0);
     expect(errors).toEqual([]);
@@ -81,7 +88,7 @@ test("a failed server invitation read waits for Retry, then shows loading in its
     },
   });
   try {
-    const failed = tab.locator("[data-k2-part=Failed]");
+    const failed = tab.locator(".it-rrow").filter({ hasText: "Invitation status unavailable" });
     await failed.waitFor();
     expect(reads).toBe(0);
     await failed.getByRole("button", { name: "Retry" }).click();
@@ -92,10 +99,17 @@ test("a failed server invitation read waits for Retry, then shows loading in its
         mailboxes: [],
         attendees: [{ name: "Alex Example", address: "alex@example.test" }],
         canCancel: false,
-        lastDelivery: null,
+        lastDelivery: {
+          method: "request",
+          state: "drafted",
+          sequence: 1,
+          draftId: "Draft1",
+          errorMessage: null,
+          updatedAt: "2026-10-14T15:20:00.000Z",
+        },
       }),
     );
-    await tab.getByText("Alex Example", { exact: true }).waitFor();
+    await tab.getByText("Invitation to Alex Example", { exact: true }).waitFor();
     expect(reads).toBe(1);
     expect(await tab.locator("[data-k2-part=Loading]").count()).toBe(0);
     expect(errors).toEqual([]);

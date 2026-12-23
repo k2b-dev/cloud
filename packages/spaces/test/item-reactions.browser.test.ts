@@ -71,20 +71,20 @@ const add = (page: Page, locale = "en") =>
 
 for (const view of [wide, phone]) {
   for (const locale of ["en", "de"])
-    test(`${view.name} ${locale}: who works on a task stands with its properties, above the reactions`, async () => {
+    test(`${view.name} ${locale}: who works on a task stands with its properties, below the reactions`, async () => {
       const { context, tab, errors } = await open(view, locale);
       try {
         await chip(tab, "👍").waitFor();
         expect(await tab.locator(".it-dfacts dt").allTextContents()).toEqual(
           locale === "de"
-            ? ["Status", "Zugewiesen", "Fällig", "Priorität", "Schätzung", "Tags", "Übernommen", "Hängt ab von"]
-            : ["Status", "Assigned", "Due", "Priority", "Estimate", "Tags", "Claimed", "Depends on"],
+            ? ["Status", "Zugewiesen", "Fällig", "Priorität", "Schätzung", "Tags", "Reaktionen", "Übernommen", "Hängt ab von"]
+            : ["Status", "Assigned", "Due", "Priority", "Estimate", "Tags", "Reactions", "Claimed", "Depends on"],
         );
         const claimed = await tab.locator(".it-dfacts dd").last().boundingBox();
         const reactions = await group(tab).boundingBox();
         expect(claimed).not.toBeNull();
         expect(reactions).not.toBeNull();
-        expect(claimed!.y + claimed!.height).toBeLessThanOrEqual(reactions!.y);
+        expect(reactions!.y + reactions!.height).toBeLessThanOrEqual(claimed!.y);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -118,7 +118,9 @@ for (const view of [wide, phone]) {
       await search.waitFor({ state: "hidden" });
       await chip(tab, "🙏").waitFor();
       await settled(tab);
-      expect(await section.boundingBox()).toEqual(before);
+      // A third chip can wrap on a phone. Opening the picker and wrapping must leave the preceding facts in place.
+      const after = await section.boundingBox();
+      expect(after).toEqual({ ...before!, height: view.touch ? after!.height : before!.height });
       expect(await add(tab).evaluate((element) => element === document.activeElement)).toBe(true);
       expect(writes).toEqual(["DELETE 👍", "PUT 🙏"]);
       expect(errors).toEqual([]);

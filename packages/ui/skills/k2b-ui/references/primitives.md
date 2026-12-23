@@ -1275,6 +1275,9 @@ dialog or a sheet it stands on the title's edge. Put it there directly, no
 wrapper and no `Section`. Markdown a person may edit in a form, such as
 instructions in a settings dialog, is a `MarkdownField` from
 `@k2b/editor/field`: it reads as `Prose` and loads the editor only to edit.
+Use `quiet` and `onBlur` for a description saved in place. For a comment,
+use `rows` and `maxRows` to bound growth and `send={{ label, busy }}` with
+`onSubmit` to keep the arrow beside the text.
 
 ### Inline
 

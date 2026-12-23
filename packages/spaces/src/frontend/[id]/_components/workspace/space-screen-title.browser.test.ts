@@ -58,20 +58,6 @@ const places = (tab: Page) =>
     const facts = element.closest(".it-dhead")!.querySelector(".it-dfacts")!.getBoundingClientRect();
     return [x, y, width, height, facts.y, facts.x].map((value) => Math.round(value * 10) / 10);
   });
-/** How strongly the pencil shows, and whether it covers a word. */
-const pencil = (tab: Page) =>
-  heading(tab).evaluate((element) => {
-    const mark = element.querySelector(".it-h1-pen")!;
-    const box = mark.getBoundingClientRect();
-    const words = document.createRange();
-    words.selectNodeContents(element.querySelector(".it-h1-edit")!);
-    return {
-      shown: getComputedStyle(mark).opacity,
-      covers: [...words.getClientRects()].some(
-        (line) => line.right > box.left && line.left < box.right && line.bottom > box.top && line.top < box.bottom,
-      ),
-    };
-  });
 const holdsFocus = (tab: Page) => heading(tab).evaluate((element) => element === document.activeElement);
 
 for (const view of [wide, phone])
@@ -85,22 +71,18 @@ for (const view of [wide, phone])
         await tab.mouse.move(0, 0);
         await settled(tab);
         const read = await places(tab);
-        // Without a pointer the pencil stands there from the start.
-        expect(await pencil(tab)).toEqual({ shown: view.touch ? "1" : "0", covers: false });
         await shoot(tab, `space-title-${kind}-read-${view.width}.png`);
         if (!view.touch) {
           await hoverInPlace(title(tab));
           await settled(tab);
           expect(await places(tab)).toEqual(read);
           expect(await title(tab).evaluate((element) => getComputedStyle(element).cursor)).toBe("text");
-          expect(await pencil(tab)).toEqual({ shown: "1", covers: false });
           await shoot(tab, `space-title-${kind}-hover-${view.width}.png`);
         }
         await (view.touch ? title(tab).tap() : title(tab).click());
         expect(await title(tab).evaluate((element) => element === document.activeElement)).toBe(true);
         await settled(tab);
         expect(await places(tab)).toEqual(read);
-        expect(await pencil(tab)).toEqual({ shown: "0", covers: false });
         await shoot(tab, `space-title-${kind}-edit-${view.width}.png`);
 
         // Escape brings the name back, sends nothing and leaves the item open.
@@ -164,7 +146,7 @@ for (const view of [wide, phone])
   }, 60_000);
 
 for (const view of [wide, phone])
-  test(`${view.name}: a title of several lines keeps clear of its pencil, and a press on the pencil starts the change`, async () => {
+  test(`${view.name}: a long title stays on one line and scrolls horizontally while edited`, async () => {
     const { context, tab, errors } = await openItem(view, "Item05");
     try {
       await title(tab).click();
@@ -175,18 +157,20 @@ for (const view of [wide, phone])
       await tab.mouse.move(0, 0);
       await settled(tab);
       const read = await places(tab);
-      expect(read[3]).toBeGreaterThan(40);
+      expect(read[3]).toBeLessThanOrEqual(26);
+      expect(await heading(tab).getAttribute("title")).toBe(await title(tab).textContent());
+      expect(
+        await title(tab).evaluate((node) => [getComputedStyle(node).textOverflow, node.scrollWidth > node.clientWidth, node.scrollLeft]),
+      ).toEqual(["ellipsis", true, 0]);
       if (!view.touch) await hoverInPlace(title(tab));
       await settled(tab);
-      expect(await pencil(tab)).toEqual({ shown: "1", covers: false });
       expect(await places(tab)).toEqual(read);
       await shoot(tab, `space-title-long-${view.width}.png`);
-      const mark = (await heading(tab).locator(".it-h1-pen").boundingBox())!;
-      const at = [mark.x + mark.width / 2, mark.y + mark.height / 2] as const;
-      await (view.touch ? tab.touchscreen.tap(...at) : tab.mouse.click(...at));
-      expect(await title(tab).evaluate((element) => element === document.activeElement)).toBe(true);
+      await title(tab).click();
+      await tab.keyboard.press("End");
       await settled(tab);
-      expect(await places(tab)).toEqual(read);
+      expect(await title(tab).evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
+      expect((await places(tab)).slice(3)).toEqual(read.slice(3));
       expect(errors).toEqual([]);
     } finally {
       await context.close();

@@ -124,7 +124,7 @@ const writes = [
   "Add reaction",
   "Remove dependency on Freeze the branch",
   "Depends on",
-  "Edit description",
+  "Description",
   "Subtask",
   "Delete Write the notes",
   "Add subtask…",
@@ -189,7 +189,7 @@ describe("Spaces detail for readers and occurrences", () => {
       allDay: false,
       isOverride: false,
     };
-    const itemControls = ["Edit description", "Add reaction", "Add link", "Link Cloud resource"];
+    const itemControls = ["Description", "Add reaction", "Add link", "Link Cloud resource"];
     const itemWrites = ["Mark complete", "Edit item", "Duplicate item", "Save as template", "Delete item"];
     const itemMenu = async (dom: DomTestHarness) => {
       dom.root.querySelector<HTMLButtonElement>('button[aria-label="More item actions"]')?.click();
