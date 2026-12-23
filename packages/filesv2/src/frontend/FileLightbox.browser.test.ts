@@ -474,16 +474,21 @@ describe("the small viewer in the details", () => {
     "Costs.xlsx": "Pavilion",
   };
   const drawn = { "Report.pdf": "[data-pdf-page='0'] img", "Poster.svg": ".k2-lightbox-image", "Clip.webm": "video", "Song.wav": "audio" };
+  const kinds = [...Object.keys(words), ...Object.keys(drawn)];
   const small = (tab: Page, names: readonly string[]) =>
     tab.evaluate(
       (files) => window.preview.small(files),
       names.map((name) => all.find((file) => file.name === name) ?? { name, size: 2 }),
     );
   const viewer = (tab: Page, name: string) => tab.getByLabel(name, { exact: true }).locator(".filesv2-viewer").first();
-  const settledKinds = async (tab: Page) => {
-    await small(tab, [...Object.keys(words), ...Object.keys(drawn)]);
-    for (const [name, text] of Object.entries(words)) await viewer(tab, name).getByText(text).first().waitFor();
-    for (const [name, selector] of Object.entries(drawn)) await viewer(tab, name).locator(selector).first().waitFor();
+  const settledKinds = async (tab: Page, names: readonly string[]) => {
+    await small(tab, names);
+    for (const name of names) {
+      const shown = viewer(tab, name);
+      await (name in words ? shown.getByText(words[name as keyof typeof words]) : shown.locator(drawn[name as keyof typeof drawn]))
+        .first()
+        .waitFor();
+    }
     await settled(tab);
   };
 
@@ -495,9 +500,10 @@ describe("the small viewer in the details", () => {
       const session = await start(options);
       const { tab, errors } = session;
       try {
-        await settledKinds(tab);
-        const frames = await tab.locator("section").evaluateAll((sections) =>
-          sections.map((section) => {
+        // One file at a time, as in the details. A table that arrives while another viewer on the page measures itself
+        // starts to watch its boxes inside that delivery, which WebKit reports as a resize loop (#6543).
+        const frameOf = (name: string) =>
+          tab.getByRole("region", { name, exact: true }).evaluate((section) => {
             const frame = section.querySelector<HTMLElement>(".filesv2-viewer")!;
             const [outer, own] = [section.getBoundingClientRect(), frame.getBoundingClientRect()];
             const dialog = frame.querySelector("dialog")!;
@@ -517,30 +523,34 @@ describe("the small viewer in the details", () => {
               named: Boolean(dialog.querySelector(".k2-lightbox-name, .k2-lightbox-actions")),
               wide: dialog.scrollWidth > dialog.clientWidth,
             };
-          }),
-        );
-        const file = Math.min(576, Math.max(320, Math.round(options.viewport!.height * 0.54)));
-        for (const frame of frames) {
-          expect(frame).toMatchObject({ edges: [0, 0], round: [], named: false, wide: false });
-          // a video stands between its two lines at 16 to 9; WebKit counts the lines twice
-          const height = frame.name === "Clip.webm" ? (frame.width * 9) / 16 + 3 : frame.name === "Song.wav" ? 160 : file;
-          expect([frame.name, Math.abs(frame.height - height) <= 1.5]).toEqual([frame.name, true]);
-          if (frame.tools) expect([frame.name, frame.tools]).toEqual([frame.name, [0, 0, 0]]);
-        }
+          });
         // a text fills the place, and the player of a sound is whole
         const inside = (name: string, selector: string) =>
           viewer(tab, name).evaluate((frame, selector) => {
             const [outer, part] = [frame.getBoundingClientRect(), frame.querySelector(selector)!.getBoundingClientRect()];
             return [part.left - outer.left, part.top - outer.top, outer.right - part.right, outer.bottom - part.bottom].map(Math.round);
           }, selector);
-        expect(await inside("Packing_list.txt", ".k2-lightbox-text")).toEqual([0, 1, 0, 1]);
-        expect(Math.min(...(await inside("Song.wav", "audio")))).toBeGreaterThanOrEqual(8);
-        expect(frames.filter((frame) => frame.tools).map((frame) => frame.name)).toContain("Report.pdf");
+        const file = Math.min(576, Math.max(320, Math.round(options.viewport!.height * 0.54)));
+        for (const name of kinds) {
+          await settledKinds(tab, [name]);
+          const frame = await frameOf(name);
+          expect(frame).toMatchObject({ edges: [0, 0], round: [], named: false, wide: false });
+          // a video stands between its two lines at 16 to 9; WebKit counts the lines twice
+          const height = frame.name === "Clip.webm" ? (frame.width * 9) / 16 + 3 : frame.name === "Song.wav" ? 160 : file;
+          expect([frame.name, Math.abs(frame.height - height) <= 1.5]).toEqual([frame.name, true]);
+          if (frame.tools) expect([frame.name, frame.tools]).toEqual([frame.name, [0, 0, 0]]);
+          if (name === "Report.pdf") expect(frame.tools).toBeDefined();
+          if (name === "Packing_list.txt") expect(await inside(name, ".k2-lightbox-text")).toEqual([0, 1, 0, 1]);
+          if (name === "Song.wav") expect(Math.min(...(await inside(name, "audio")))).toBeGreaterThanOrEqual(8);
+        }
         // Looking at the details is not opening the file.
         expect(session.leases.filter((lease) => lease.intent !== "preview")).toEqual([]);
         expect(session.contents.filter((read) => !read.endsWith("(preview)"))).toEqual([]);
-        if (shots) await tab.screenshot({ path: `${shots}/files-klein-light-${at}.png`, fullPage: true });
         expect(errors).toEqual([]);
+        if (shots) {
+          await settledKinds(tab, kinds);
+          await tab.screenshot({ path: `${shots}/files-klein-light-${at}.png`, fullPage: true });
+        }
       } finally {
         await tab.context().close();
       }
