@@ -4,7 +4,7 @@ const SIGNATURE = new TextEncoder().encode("%PDF-");
 /** Browser viewers look for the signature in the first 1024 bytes, as pdf.js and PDFium do, not only at the start. */
 export const PDF_HEADER_WINDOW = 1024;
 
-/** Whether a viewer would open these leading bytes as a PDF; shared by the server route and the preview. */
+/** Whether a viewer would open these leading bytes as a PDF; the server checks it before it answers. */
 export function hasPdfSignature(head: Uint8Array) {
   const last = Math.min(head.byteLength, PDF_HEADER_WINDOW) - SIGNATURE.byteLength;
   for (let start = 0; start <= last; start++) if (SIGNATURE.every((byte, index) => head[start + index] === byte)) return true;

@@ -661,7 +661,7 @@ for (const touch of [false, true])
     try {
       const host = tab.locator("#root");
       // The preview leads the body without a heading of its own.
-      const preview = tab.locator(".filesv2-inspector-preview");
+      const preview = tab.locator(".filesv2-inspector .filesv2-glance");
       const modified = tab.locator(".filesv2-inspector-info .k2b-description-list__item").filter({ hasText: "Modified" });
       const history = tab.getByRole("group", { name: "History", exact: true });
       const current = history.getByRole("button", { name: /Version 2.*Current/ });
