@@ -363,6 +363,10 @@ checked against the same rules as a submission.
 | `number` | `min?`, `max?`, positive `step?`, short `unit?`; JSON number value. Steps start at `min`, or zero when omitted |
 | `choice` | `mode: "one" \| "many"`, 1–200 `options: { value, label }` with unique values; a string value for one, a list of distinct strings for many |
 
+Two number fields that follow each other share a row where the place is wide
+enough, when both or neither have a hint. Every other field takes the whole
+row. The button of a form that leads to a Query ends with an arrow.
+
 Text defaults to a maximum of 200 UTF-16 code units; multiline and Markdown
 default to 10,000. `minLength` and `maxLength` count UTF-16 code units, like
 HTML `maxlength`. Pattern sources contain at most 200 code units and always
@@ -432,13 +436,27 @@ A widget pauses live updates while someone edits a field or reviews a change.
 In chat, the conversation holds the original form. The person can ignore it,
 or submit it to add an entry and get the result in a new card.
 
-Submitting runs `then` as the person. For an explicit `ask: "sends"` policy,
-submission counts as consent only when all inputs are visible fields.
-If the form includes fixed input, such as a recipient, Cloud asks the
-person to review the Action before it runs. An Action with
-`ask: "cannot_undo"` always needs confirmation. If the proposal changes
+Submitting runs `then` as the person. In chat, in search and on the dashboard,
+the submission is the person's decision only for an Action that asks for nothing:
+
+| The form's Action | After submission |
+| --- | --- |
+| A silent policy, `approval: "rememberable"` or `approval: "none"` | Runs once |
+| An `ask` policy, or `ask` in the live review | Shows the review and waits for confirmation |
+| `destructive` or `openWorld` | Shows the review and waits for confirmation |
+| Neither a policy nor `approval` | Shows the review and waits for confirmation |
+
+Deleting and sending always wait for this separate confirmation. A form that
+shows every value, a remembered approval, or `chat: "automatic"` does not
+replace it. Return `review()` from an Action that asks: without a proposal
+to confirm, Cloud does not run it from a form. If the proposal changes
 before confirmation, Cloud asks again. Actions that Gustav initiates follow
 the full approval policy.
+
+When the app refuses a submission with a `4xx` error, the form stays open with
+the error's `message` and the entered values. Core issues it again with a new ID
+and a new idempotency key. After a `5xx`, a cancelled request, or an uncertain
+idempotency error, Cloud says that the outcome is unclear and closes the form.
 
 ## Approvals
 

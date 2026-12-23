@@ -180,9 +180,11 @@ content through `comment.read`; delivery checks current notebook read access.
 Passage annotations, discussion edits, and deletion do not emit this event.
 
 `note.create` and `comment.create` declare shared silent policies with required
-retry keys. Supporting interactive clients may remember a notebook-scoped
-confirmation; unattended Code still needs its approved manifest, policy, and
-current grants. Moving and deleting notes retain their confirmation behavior.
+retry keys. In a signed-in chat, Assistant creates notes without asking. For
+comments and note edits, you can let Assistant remember your approval for the
+same chat and notebook. Unattended Code still needs its approved manifest,
+policy, and current grants. Moving and deleting notes retain their
+confirmation behavior.
 See [Notebooks automation capabilities](/en/docs/reference/notebooks-automation).
 
 Use [feat/code event handlers](/en/docs/platform/code-sdk#react-to-resource-events)

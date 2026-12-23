@@ -274,9 +274,9 @@ person through the normal Action pipeline, with the result as the Action's
 - The Action's policy decides whether Cloud asks first. A `silent` Action
   runs at once. An Action whose policy asks, and one without a policy that is
   `destructive` or `openWorld`, first shows Cloud's `ApprovalCard` with the
-  Action's review in the preview; only a click approves it, never a key. A
-  click on a button is no consent of its own; a form the person sends is
-  ([#4784](https://github.com/k2b-dev/cloud/issues/4784)).
+  Action's review in the preview; only a click approves it, never a key.
+  Neither a click on a button nor a submitted form replaces that approval; see
+  [Forms](/en/docs/platform/capability-views#forms).
 - After the Action ran, the preview reads the result again.
 
 ## Authorize every result

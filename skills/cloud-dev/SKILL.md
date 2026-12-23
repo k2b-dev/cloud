@@ -116,6 +116,7 @@ Capability:
 - Server code MUST send an interactive credential only to Core. It MUST NOT forward a cookie, an OAuth token, or an API key to another application.
 - A consumer MUST NOT import the source or data types of a provider. It MUST keep a local projection that accepts unknown fields.
 - Every resource Action MUST name its `target`. `refs` name additional targets and grant nothing. The service MUST authorize every affected resource at review and at execution.
+- An Action that deletes or sends MUST ask for every call. It MUST NOT declare `approval` or a silent policy. A remembered approval, `chat: "automatic"`, or a submitted form never replaces that decision.
 - A `destructive` or `openWorld` Action MUST declare `review()` and `idempotency: "required"`. An Action whose effect reaches another application MUST declare `code: false`.
 - A handler MUST return `data`. A `view` is optional and MUST consist of declarative blocks, never HTML.
 - Documentation: `/en/docs/platform/capabilities`, `/en/docs/platform/capability-views`, `/en/docs/platform/app-events`.

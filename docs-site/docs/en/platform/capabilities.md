@@ -1114,7 +1114,10 @@ In a signed-in personal Assistant turn, a live review with a `scope` and
 no `ask` then runs without a prompt. The app still checks access on every
 call. Return `ask: "involves_people"` when the same operation would notify
 an assignee. A review with `ask` always requires a decision, even for a
-remembered scope. Use asking policies for sending and deleting.
+remembered scope. Use asking policies for sending and deleting. Each of
+these calls needs its own approval: no remembered choice, automatic chat
+Action, [submitted form](/en/docs/platform/capability-views#forms) or
+unattended run replaces it.
 
 Only silent policies on Actions with `idempotency: "required"` accept
 `chat: "automatic"`. The key protects each call if the worker restarts.
