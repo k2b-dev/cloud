@@ -65,10 +65,11 @@ Open a file to see its preview and history. Editable documents open in their edi
 
 The details of a file start with a small preview: the picture, the beginning of
 the first page, the first frame of a video, or the beginning of a text or table.
-A spreadsheet shows its first columns. Click the preview to open the file large.
-Its name and size follow, the buttons to edit, share and
-download it, then who changed the file, who can see it, where it is, its tags, versions and
-history. The star and the menu at the top hold everything else you can do. Texts, Markdown, JSON and CSV files open up to 2 MiB,
+A spreadsheet shows its first columns. An `.xlsx` workbook up to 2 MiB shows
+them as a table. Click the preview to open the file large. Its name and size
+follow, the buttons to edit, share and download it, then who changed the file,
+who can see it, where it is, its tags, versions and history. The star and the
+menu at the top hold everything else you can do. Texts, Markdown, JSON and CSV files open up to 2 MiB,
 PDFs up to 50 MiB and `.xlsx` workbooks up to 64 MiB; download larger files.
 
 A readable `README.md` describes the current folder above its entries.

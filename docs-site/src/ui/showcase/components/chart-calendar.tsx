@@ -1,5 +1,5 @@
 import { Chart } from "@k2b/ui";
-import { Canvas, Empty, Failed, Loading, Section } from "@k2b/ui/v2";
+import { Canvas, Empty, Failed, Illustration, Loading, Section } from "@k2b/ui/v2";
 import { showcase } from "../showcase";
 
 /** One value per day of 2026, busier in the middle of the week. */
@@ -37,7 +37,7 @@ export default showcase(Chart.Calendar, {
         ) : p.content === "failed" ? (
           <Failed text="The days could not be loaded." onRetry={retry} />
         ) : p.content === "empty" ? (
-          <Empty icon="chart-dots" text="No opens yet." />
+          <Empty illustration={<Illustration name="filter" />} text="No opens yet." />
         ) : (
           <Chart.Calendar
             style={{ height: "100%" }}

@@ -10,7 +10,7 @@ import type { MarkProps } from "./marks";
 import { Avatar, custom, Icon, Mark } from "./marks";
 import { noMemo } from "./no-memo";
 import { safeProps } from "./safe-props";
-import { Empty, Failed } from "./states";
+import { Failed, QuietState } from "./states";
 import type { Person } from "./types";
 
 export { type LookupLoad, lookupTiming } from "./lookup-search";
@@ -141,6 +141,7 @@ export const Lookup = (incoming: LookupProps) => {
   const hasChosen = () => chosen().length > 0 && (!multiple() || reviewing());
   const hasOptions = () => hasChosen() || offeredShown();
   const allChosen = () => phase() === "done" && items().length > 0 && offered().length === 0;
+  const pending = () => phase() === "loading" || phase() === "waiting" || phase() === "idle";
   const heading = () => (loadedFor() && showList() ? t().resultsFor({ query: loadedFor() }) : t().results);
   // core names a group by its label through the group's id, which a label is handed here (no renderer context does it)
   const chosenGroup = createUniqueId();
@@ -267,15 +268,17 @@ export const Lookup = (incoming: LookupProps) => {
           }
         }}
       >
-        {/* A list holds options: with none (loading, empty, failed) its head stands alone, in the same place, and the
-            state below says what is the matter. */}
+        {/* A list holds options: while they load its head stands alone, in the same place. Without a match and after a
+            failure there is no head, only the state's line under the field. */}
         <Show
           when={hasOptions()}
           fallback={
             <div class="k2-lookup-list">
-              <div class="k2-opt-head" aria-hidden="true">
-                {heading()}
-              </div>
+              <Show when={pending()}>
+                <div class="k2-opt-head" aria-hidden="true">
+                  {heading()}
+                </div>
+              </Show>
             </div>
           }
         >
@@ -296,7 +299,7 @@ export const Lookup = (incoming: LookupProps) => {
             <Show
               when={offeredShown()}
               fallback={
-                <Show when={!reviewing() && !allChosen()}>
+                <Show when={!reviewing() && pending()}>
                   <div class="k2-opt-head" aria-hidden="true">
                     {heading()}
                   </div>
@@ -318,9 +321,9 @@ export const Lookup = (incoming: LookupProps) => {
               <Failed text={t().loadFailed} onRetry={() => run(query().trim())} />
             </Show>
             <Show when={phase() === "done" && offered().length === 0}>
-              <Empty icon="search-off" text={loadedFor() ? t().noMatch({ query: loadedFor() }) : t().noValues} />
+              <QuietState text={loadedFor() ? t().noMatch : t().noValues} />
             </Show>
-            <Show when={phase() === "loading" || phase() === "waiting" || phase() === "idle"}>
+            <Show when={pending()}>
               <div class="k2-lookup-skel" aria-hidden="true" data-shown={slow() ? "" : undefined}>
                 <span class="k2-skel" />
                 <span class="k2-skel" />

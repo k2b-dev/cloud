@@ -262,6 +262,10 @@
   height: calc(100% - 2rem);
   overflow: hidden;
   border-radius: 0.25rem;
+}
+/* A page that is still being drawn is no empty page: its place shows the loading sign until the picture is there. */
+.filesv2-glance__sheet,
+.filesv2-thumbnail--hero[data-state="ready"]:is([data-kind="pdf"], [data-kind="office"]) {
   background: var(--k2b-surface);
   box-shadow: 0 0 0 1px var(--k2b-border);
 }
@@ -726,7 +730,8 @@
 .filesv2-search-loading__row:nth-child(3n + 1) .filesv2-search-loading__text {
   width: min(28rem, 70%);
 }
-/* Pictures fill the frame of the small preview; a page starts at the top of its white sheet. */
+/* Pictures fill the frame of the small preview; a page starts at the top of its white sheet. A slide is wider than the
+   sheet is high: its sheet is as high as the slide, in the middle of the frame. */
 .filesv2-thumbnail--hero {
   box-sizing: border-box;
   width: 100%;
@@ -736,9 +741,11 @@
 .filesv2-thumbnail--hero img {
   border-radius: 0;
 }
-.filesv2-thumbnail--hero.filesv2-thumbnail--preview:is([data-kind="pdf"], [data-kind="office"]) {
+.filesv2-thumbnail--hero[data-state="ready"]:is([data-kind="pdf"], [data-kind="office"]) {
   align-items: flex-start;
   justify-content: flex-start;
+  height: auto;
+  max-height: calc(100% - 2rem);
   background: #fff;
 }
 .filesv2-thumbnail--hero.filesv2-thumbnail--preview:is([data-kind="pdf"], [data-kind="office"]) img {

@@ -1,5 +1,6 @@
+import { files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
-import { Button, FileTypeIcon, MarkdownView, Placeholder } from "@k2b/ui";
+import { Button, FileTypeIcon, MarkdownView, Placeholder, useLocale } from "@k2b/ui";
 import { createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { FileEntry } from "../contracts";
 import { useBrowserMessages } from "./browser-messages";
@@ -46,6 +47,9 @@ export default function FilePreview(props: { baseId: string; locationKey?: strin
               <Match when={previewSource(props.entry) === "text"}>
                 <TextBeginning baseId={props.baseId} entry={props.entry} />
               </Match>
+              <Match when={readsWorkbook(props.entry)}>
+                <WorkbookBeginning baseId={props.baseId} locationKey={props.locationKey} entry={props.entry} />
+              </Match>
               <Match when={!previewSource(props.entry) && (previewKind(props.entry) === "video" || previewKind(props.entry) === "image")}>
                 <StoredPicture baseId={props.baseId} entry={props.entry} video={previewKind(props.entry) === "video"} />
               </Match>
@@ -76,6 +80,71 @@ const firstRows = (text: string) => {
   );
 };
 
+const TableBeginning = (props: { rows: readonly (readonly string[])[] }) => (
+  <table>
+    <tbody>
+      <For each={props.rows}>
+        {(row) => (
+          <tr>
+            <For each={row}>{(cell) => <td>{cell}</td>}</For>
+          </tr>
+        )}
+      </For>
+    </tbody>
+  </table>
+);
+
+/** A workbook small enough to read for its first rows, and what it may unpack to. A larger one shows its first page. */
+const WORKBOOK_BYTES = 2 * 1024 * 1024;
+const WORKBOOK_UNPACKED_BYTES = 32 * 1024 * 1024;
+const readsWorkbook = (entry: FileEntry) => /\.xlsx$/i.test(entry.name) && entry.size <= WORKBOOK_BYTES;
+
+/** The first filled rows and columns of the first sheet, in the words of the Lightbox; null when there are none. */
+const firstCells = async (bytes: ArrayBuffer, locale: string) => {
+  const { default: read } = await import("read-excel-file/browser");
+  await files.extractZip(new Uint8Array(bytes), { maxBytes: WORKBOOK_UNPACKED_BYTES });
+  const dates = new Intl.DateTimeFormat(locale, { timeZone: "UTC" });
+  const numbers = new Intl.NumberFormat(locale, { maximumFractionDigits: 15 });
+  const words = (cell: unknown) =>
+    cell instanceof Date ? dates.format(cell) : typeof cell === "number" ? numbers.format(cell) : String(cell ?? "");
+  const rows = ((await read(bytes))[0]?.data ?? [])
+    .map((row) => row.map(words))
+    .filter((row) => row.some(Boolean))
+    .slice(0, 16);
+  const start = Math.min(...rows.map((row) => row.findIndex(Boolean)));
+  return rows.length ? rows.map((row) => row.slice(start, start + 8)) : null;
+};
+
+/** A workbook begins like a table in a text: its cells, not the page it would print. */
+function WorkbookBeginning(props: { baseId: string; locationKey?: string; entry: FileEntry }) {
+  const b = useBrowserMessages();
+  const locale = useLocale();
+  const beginning = query.create({
+    source: () => props.entry.path,
+    load: async (path, { abortSignal }) => {
+      const content = await readContent(props.baseId, path, abortSignal, b().previewFailed, "preview");
+      return firstCells(await content.arrayBuffer(), locale());
+    },
+  });
+  return (
+    <Show
+      keyed
+      when={beginning.data()}
+      fallback={
+        <Show when={beginning.error() || beginning.data() === null}>
+          <FileThumbnail baseId={props.baseId} locationKey={props.locationKey} entry={props.entry} hero />
+        </Show>
+      }
+    >
+      {(rows) => (
+        <div class="filesv2-glance__sheet">
+          <TableBeginning rows={rows} />
+        </div>
+      )}
+    </Show>
+  );
+}
+
 /** The first lines the preview service keeps of a text, drawn much as the Lightbox draws the whole file. */
 function TextBeginning(props: { baseId: string; entry: FileEntry }) {
   const beginning = query.create({
@@ -102,17 +171,7 @@ function TextBeginning(props: { baseId: string; entry: FileEntry }) {
               <MarkdownView markdown={withoutMetadata(text)} headingScale="compact" />
             </Match>
             <Match when={previewKind(props.entry) === "delimited-text"}>
-              <table>
-                <tbody>
-                  <For each={firstRows(text)}>
-                    {(row) => (
-                      <tr>
-                        <For each={row}>{(cell) => <td>{cell}</td>}</For>
-                      </tr>
-                    )}
-                  </For>
-                </tbody>
-              </table>
+              <TableBeginning rows={firstRows(text)} />
             </Match>
           </Switch>
         </div>
@@ -188,7 +247,7 @@ function ReadmeText(props: { baseId: string; entry: FileEntry }) {
   const { baseId, entry } = props;
   const readme = query.create({
     source: () => entry.path,
-    load: async (_source, { abortSignal }) => (await readContent(baseId, entry.path, abortSignal, b().previewFailed)).text(),
+    load: async (_source, { abortSignal }) => (await readContent(baseId, entry.path, abortSignal, b().previewFailed, "preview")).text(),
   });
   return (
     <Show

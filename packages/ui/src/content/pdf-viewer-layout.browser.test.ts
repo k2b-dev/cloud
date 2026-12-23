@@ -121,14 +121,14 @@ describe("@k2b/ui PdfViewer states", () => {
         // A long error scrolls inside that area from its top instead of overflowing above it out of reach.
         const long = await page.evaluate(() => {
           const placeholder = document.querySelector<HTMLElement>('[data-case="column long"] .k2b-pdf-viewer__placeholder')!;
-          const icon = placeholder.querySelector(".k2b-placeholder__icon")!;
+          const motif = placeholder.querySelector(".k2-ill")!;
           return {
             overflow: placeholder.scrollHeight - placeholder.clientHeight,
-            iconOffset: icon.getBoundingClientRect().top - placeholder.getBoundingClientRect().top,
+            motifOffset: motif.getBoundingClientRect().top - placeholder.getBoundingClientRect().top,
           };
         });
         expect(long.overflow).toBeGreaterThan(0);
-        expect(long.iconOffset).toBeGreaterThanOrEqual(0);
+        expect(long.motifOffset).toBeGreaterThanOrEqual(0);
         // "Cannot be shown here" with its open action fits the smallest area without scrolling.
         expect(await page.locator('[data-case="block ok"] .k2b-pdf-viewer__placeholder').textContent()).toBe(
           "This PDF cannot be shown hereOpen it in a new tab or download it to view it.Open in new tab",

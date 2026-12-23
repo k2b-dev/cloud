@@ -9,6 +9,8 @@ import { lineDetailsEnabled, lineLegendX } from "../charts/core/line-options";
 import type { ChartDrawingOptions } from "../charts/core/render";
 import { chartRenderHeight, preservesAspectRatio } from "../charts/core/render-size";
 import { sankeyWidth } from "../charts/core/sankey-size";
+import { MotifFrame } from "../internal/motif-frame";
+import { filterDrawing } from "../internal/state-drawings";
 import { suppressTextSelection } from "../internal/text-selection";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
@@ -654,7 +656,10 @@ export const renderChartRoot = (props: ChartProps, renderChartSvg: typeof import
       when={hasData()}
       fallback={
         <div ref={containerRef} class={`k2b-chart k2b-chart__empty ${props.class ?? ""}`} style={chartStyle()}>
-          {labels().empty ?? messages().noData}
+          <MotifFrame name="filter" auto>
+            <g innerHTML={filterDrawing} />
+          </MotifFrame>
+          <span>{labels().empty ?? messages().noData}</span>
         </div>
       }
     >

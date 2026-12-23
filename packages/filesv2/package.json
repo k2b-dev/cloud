@@ -22,6 +22,7 @@
     "@k2b/ui": "workspace:*",
     "hono": "catalog:",
     "hono-openapi": "catalog:",
+    "read-excel-file": "9.3.14",
     "solid-js": "catalog:",
     "zod": "catalog:"
   },

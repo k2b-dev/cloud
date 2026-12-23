@@ -81,7 +81,8 @@ const workbook = await archive.createZip([
   },
   {
     filename: "xl/worksheets/sheet1.xml",
-    source: `<worksheet><sheetData><row r="1"><c r="A1"><v>4711</v></c></row></sheetData></worksheet>`,
+    // the table starts in B3, as it often does in a workbook made to be printed
+    source: `<worksheet><sheetData><row r="3">${["Item", "Count", "Price"].map((word, at) => `<c r="${"BCD"[at]}3" t="inlineStr"><is><t>${word}</t></is></c>`).join("")}</row><row r="4"><c r="B4" t="inlineStr"><is><t>Pavilion</t></is></c><c r="C4"><v>3</v></c><c r="D4"><v>4711</v></c></row></sheetData></worksheet>`,
   },
 ]);
 /** Invented demo files. */
@@ -180,11 +181,13 @@ const cloudServer = () =>
         });
       }
       if (path === "/api/filesv2/bases/personal/content") {
-        const input: { path: string } = await request.json();
+        const input: { path: string; intent: string } = await request.json();
         const name = input.path.split("/").at(-1)!;
-        session.contents.push(name);
+        session.contents.push(input.intent === "open" ? name : `${name} (${input.intent})`);
         if (session.failing.delete(name)) return Response.json({ code: "unavailable", message: "Storage is unavailable" }, { status: 503 });
-        return new Response(body(name), { headers: { "content-type": files[name]![0], etag: '"r-1"' } });
+        return new Response(body(name) ?? "PK", {
+          headers: { "content-type": files[name]?.[0] ?? "application/octet-stream", etag: '"r-1"' },
+        });
       }
       if (path.startsWith("/app/filesv2/pdf/personal/"))
         return new Response(body(path.split("/").at(-1)!), { headers: { "content-type": "application/pdf" } });
@@ -195,7 +198,10 @@ const cloudServer = () =>
           return new Response(body(name)!.subarray(0, 2048), { headers: { "content-type": "text/plain; charset=utf-8" } });
         if (name === "Report.pdf" || name === "Minutes.docx")
           return new Response(firstPage, { headers: { "content-type": "image/svg+xml" } });
-        if (name === "Costs.xlsx") return new Response(printedTable, { headers: { "content-type": "image/svg+xml" } });
+        if (name === "Ledger.xls") return new Response(printedTable, { headers: { "content-type": "image/svg+xml" } });
+        if (name === "Welcome.pptx") return new Response(slide, { headers: { "content-type": "image/svg+xml" } });
+        // still being drawn: the browser is told to ask again
+        if (name === "Draft.docx") return new Response(null, { status: 202, headers: { "retry-after": "8" } });
         return Response.json({ code: "preview_unsupported", message: "" }, { status: 404 });
       }
       const asset = sheets[path] ?? assets.get(path);
@@ -206,6 +212,7 @@ const cloudServer = () =>
     },
   });
 const firstPage = `<svg xmlns="http://www.w3.org/2000/svg" width="226" height="320"><rect width="100%" height="100%" fill="#fff"/><rect x="20" y="30" width="150" height="10" fill="#1e3a8a"/></svg>`;
+const slide = `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="100%" height="100%" fill="#1e3a8a"/></svg>`;
 /** A spreadsheet as it prints: a small table inside wide margins; its first cell is dark. */
 const printedTable = `<svg xmlns="http://www.w3.org/2000/svg" width="905" height="1280"><rect width="100%" height="100%" fill="#fff"/><rect x="90" y="115" width="70" height="15" fill="#111827"/><rect x="190" y="115" width="70" height="15" fill="#6b7280"/><rect x="90" y="140" width="70" height="15" fill="#6b7280"/></svg>`;
 let storage: ReturnType<typeof storageServer>;
@@ -456,14 +463,15 @@ describe("the small preview", () => {
     "Packing_list.txt": "Stage platforms (4)",
     "Settings.json": "Riverside meadow",
     "Stock.csv": "Extension lead",
+    "Costs.xlsx": "Pavilion",
   };
   /** What the preview service draws as a page. */
-  const drawn = ["Report.pdf", "Minutes.docx", "Costs.xlsx"];
-  const names = [...Object.keys(shown), "Report.pdf", "Minutes.docx", "Costs.xlsx", "Poster.svg", "Clip.webm", "Song.mp3"];
+  const drawn = ["Report.pdf", "Minutes.docx", "Ledger.xls"];
+  const names = [...Object.keys(shown), ...drawn, "Poster.svg", "Clip.webm", "Song.mp3"];
   const small = (tab: Page) =>
     tab.evaluate(
       (files) => window.preview.small(files),
-      names.map((name) => all.find((file) => file.name === name)!),
+      names.map((name) => all.find((file) => file.name === name) ?? { name, size: 2 }),
     );
 
   test("is one frame with one button for every type, and never counts as opening the file", async () => {
@@ -492,7 +500,7 @@ describe("the small preview", () => {
       expect(frames).toEqual(names.map(() => ({ height: 275, radius: "8px", border: "0px", buttons: ["Open large preview"] })));
       // A frame of a video or an SVG needs an address, but looking at the details is not opening the file.
       expect(session.leases.map((lease) => lease.intent)).toEqual(["preview", "preview"]);
-      expect(session.contents).toEqual([]);
+      expect(session.contents).toEqual(["Costs.xlsx (preview)"]);
       if (shots) await tab.screenshot({ path: `${shots}/files-small-light-1440.png`, fullPage: true });
       expect(errors).toEqual([]);
     } finally {
@@ -525,8 +533,19 @@ describe("the small preview", () => {
       expect(Object.fromEntries(documents.map((name, at) => [name, edges[at]]))).toEqual(
         Object.fromEntries(documents.map((name) => [name, { edges: [16, 16, 16, 16], filled: true }])),
       );
-      // The first cell of the printed table, 90 by 115 px inside its page of 905 px, stands in the sheet's corner.
-      const cell = await tab.getByLabel("Costs.xlsx", { exact: true }).evaluate((section) => {
+      // A workbook is the same table as a CSV, from its first filled cell on, in the reader's numbers.
+      expect(
+        await tab
+          .getByLabel("Costs.xlsx", { exact: true })
+          .locator("tr")
+          .evaluateAll((rows) => rows.map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent))),
+      ).toEqual([
+        ["Item", "Count", "Price"],
+        ["Pavilion", "3", "4,711"],
+      ]);
+      // An older format comes as the page it prints. The first cell of its table, 90 by 115 px inside a page of 905 px,
+      // stands in the sheet's corner.
+      const cell = await tab.getByLabel("Ledger.xls", { exact: true }).evaluate((section) => {
         const sheet = section.querySelector(".filesv2-thumbnail")!.getBoundingClientRect();
         const page = section.querySelector("img")!.getBoundingClientRect();
         const scale = page.width / 905;
@@ -536,6 +555,55 @@ describe("the small preview", () => {
       expect(Math.abs(cell.top - 10)).toBeLessThanOrEqual(3);
       expect(cell.height).toBeGreaterThanOrEqual(9);
       if (shots) await tab.screenshot({ path: `${shots}/files-small-sheets-light-1440.png`, fullPage: true });
+      expect(errors).toEqual([]);
+    } finally {
+      await tab.context().close();
+    }
+  });
+
+  test("a page still being drawn shows that it loads, a slide stands on a sheet of its own height, and a failed page is a sign", async () => {
+    const { tab, errors } = await start(desktop);
+    try {
+      await tab.evaluate(() =>
+        window.preview.small([
+          { name: "Draft.docx", size: 2 },
+          { name: "Welcome.pptx", size: 2 },
+          { name: "Broken.docx", size: 2 },
+          { name: "Torn.xlsx", size: 2 },
+        ]),
+      );
+      const place = (name: string) => tab.getByLabel(name, { exact: true }).locator(".filesv2-thumbnail");
+      const look = (name: string) =>
+        place(name).evaluate((sheet) => {
+          const frame = sheet.closest(".filesv2-glance")!.getBoundingClientRect();
+          const box = sheet.getBoundingClientRect();
+          const style = getComputedStyle(sheet);
+          return {
+            loading: style.backgroundImage.startsWith("linear-gradient"),
+            ground: style.backgroundColor,
+            line: style.boxShadow !== "none",
+            edges: [box.left - frame.left, box.top - frame.top, frame.right - box.right, frame.bottom - box.bottom].map(Math.round),
+          };
+        });
+      // before the loading sign may show, there is no white page either
+      expect(await look("Draft.docx")).toMatchObject({ ground: "rgba(0, 0, 0, 0)", line: false, edges: [16, 16, 16, 16] });
+      await tab.locator(".filesv2-thumbnail.k2b-skeleton").first().waitFor();
+      expect(await look("Draft.docx")).toEqual({ loading: true, ground: "rgba(0, 0, 0, 0)", line: false, edges: [16, 16, 16, 16] });
+
+      await place("Welcome.pptx").locator("img[data-ready]").waitFor();
+      const [left, top, right, bottom] = (await look("Welcome.pptx")).edges;
+      expect([left, right]).toEqual([16, 16]);
+      expect(Math.abs(top! - bottom!)).toBeLessThanOrEqual(1);
+      expect(
+        await place("Welcome.pptx").evaluate((sheet) => sheet.clientHeight - sheet.querySelector("img")!.getBoundingClientRect().height),
+      ).toBeLessThanOrEqual(1);
+
+      // no page of a document, and a workbook that is none: the type's sign in the middle of the frame
+      for (const name of ["Broken.docx", "Torn.xlsx"]) {
+        await place(name).locator(".k2b-file-type-icon").waitFor();
+        expect(await look(name)).toMatchObject({ loading: false, ground: "rgba(0, 0, 0, 0)", line: false, edges: [0, 0, 0, 0] });
+      }
+      if (shots) await tab.screenshot({ path: `${shots}/files-small-states-light-1440.png`, fullPage: true });
       expect(errors).toEqual([]);
     } finally {
       await tab.context().close();
