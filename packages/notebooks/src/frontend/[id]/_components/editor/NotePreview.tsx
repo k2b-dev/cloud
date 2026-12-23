@@ -2,7 +2,7 @@ import { fadeScrollPadding } from "@k2b/editor/markdown/fade-scroll-margins";
 import { notebookChartFrameHtml } from "@k2b/editor/markdown/lib/chart-blocks";
 import { highlight } from "@k2b/stdlib";
 import { personColor, ScrollArea, useLocale } from "@k2b/ui";
-import type { JSX } from "solid-js";
+import { type JSX, Show } from "solid-js";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
 import { queryBlockMessages } from "../../../lib/editor/query-block-messages";
 import { changesBetween } from "../../../lib/yjs/lazy-collab";
@@ -29,6 +29,9 @@ type Props = {
   me?: string;
   /** The note's symbol and cover, above its text as the editor shows them. */
   head?: JSX.Element;
+  /** The editor could not load: says so above the text and tries again. */
+  onRetry?: () => void;
+  retrying?: boolean;
 };
 
 /** The open comments' passages in the preview's text, moved by any edit saved after the comments were read. */
@@ -77,7 +80,7 @@ const PreviewLine = (props: { line: NotePreviewLine }) => (
 /**
  * The note's first lines as the editor will show them, in the server HTML: the
  * same wrappers, column and type, so nothing moves when `NoteEditor` mounts and
- * removes this element. It ships no JavaScript.
+ * removes this element. A failed import keeps the preview and offers a retry.
  */
 export default function NotePreview(props: Props) {
   const locale = useLocale();
@@ -113,6 +116,14 @@ export default function NotePreview(props: Props) {
                   <div class="notebook-note-preview__spacer" />
                 </>
               )}
+              <Show when={props.onRetry}>
+                <div class="nb-editor-error" role="alert">
+                  <span>{t().editorLoadFailed}</span>
+                  <button type="button" aria-disabled={props.retrying} aria-busy={props.retrying} onClick={() => props.onRetry?.()}>
+                    {t().retry}
+                  </button>
+                </div>
+              </Show>
               {lines.map((line, index) =>
                 props.mode === "source" ? (
                   <>

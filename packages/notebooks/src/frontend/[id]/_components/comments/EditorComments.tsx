@@ -19,7 +19,7 @@ import { insertLink, toggleInlineMark } from "../editor/editor-actions";
 import { CommentMargin } from "./CommentMargin";
 import { useCommentsToast } from "./comment-controls";
 import { createCommentsStore } from "./comments-store";
-import { createCommentsUi, isOpen } from "./comments-ui";
+import { CONTEXT_LENGTH, createCommentsUi, isOpen } from "./comments-ui";
 import { commentMessages } from "./messages";
 
 /** How long the text an accepted suggestion wrote stays green. */
@@ -164,10 +164,17 @@ export const createEditorComments = (options: {
     const insert = item ? ui.suggestionOf(item, previewing?.replyId) : null;
     options.view()?.dispatch({ effects: setAnnotationPreview.of(item && insert !== null ? { id: item.id, insert } : null) });
   });
-  createEffect(() => {
-    const draft = ui.draft();
-    options.view()?.dispatch({ effects: setAnnotationDraft.of(draft ? { from: draft.from, to: draft.to, color: ui.myColor } : null) });
-  });
+  // CodeMirror maps visible marks itself. Dispatch only on opening, closing or replacing a draft,
+  // never from inside an editor update that just moved its range.
+  const visibleDraft = createMemo(() => ui.draft()?.idempotencyKey);
+  createEffect(
+    on([options.view, visibleDraft], ([view]) => {
+      const draft = ui.draft();
+      view?.dispatch({
+        effects: setAnnotationDraft.of(draft && draft.to > draft.from ? { from: draft.from, to: draft.to, color: ui.myColor } : null),
+      });
+    }),
+  );
 
   const startFromSelection = (view: EditorView) => {
     const range = view.state.selection.main;
@@ -175,7 +182,7 @@ export const createEditorComments = (options: {
     const target = range.empty ? wordAt(text, range.head) : { from: range.from, to: range.to };
     if (!target || !ui.startDraft(target.from, target.to)) return false;
     // The passage is marked as the draft now; the selection would hide it.
-    view.dispatch({ selection: EditorSelection.cursor(target.to) });
+    view.dispatch({ selection: EditorSelection.cursor(Math.min(ui.draft()?.to ?? target.to, text.length)) });
     setSelection(null);
     return true;
   };
@@ -203,6 +210,23 @@ export const createEditorComments = (options: {
     annotations.extension,
     Prec.high(keymap.of([{ key: "Mod-Alt-m", run: (view) => startFromSelection(view) }])),
     EditorView.updateListener.of((update) => {
+      // Parked drafts have no decoration, but still follow the same boundaries as visible ones.
+      if (update.docChanged)
+        ui.setDraft((draft) => {
+          if (!draft) return null;
+          const from = update.changes.mapPos(draft.from, 1);
+          const to = update.changes.mapPos(draft.to, -1);
+          if (to <= from) return { ...draft, from, to: from };
+          const doc = update.state.doc;
+          return {
+            ...draft,
+            from,
+            to,
+            quote: doc.sliceString(from, to),
+            prefix: doc.sliceString(Math.max(0, from - CONTEXT_LENGTH), from),
+            suffix: doc.sliceString(to, Math.min(doc.length, to + CONTEXT_LENGTH)),
+          };
+        });
       if (update.docChanged || update.geometryChanged || update.viewportChanged) {
         setTick((value) => value + 1);
         setMarks(annotations.marks(update.state));

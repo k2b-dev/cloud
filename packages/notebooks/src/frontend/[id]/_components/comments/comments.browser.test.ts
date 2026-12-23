@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, settled } from "../../../../../../ui/test/browser";
-import { LONG_AGENT_NAME, NOW, startCommentsServer } from "./comments.browser-server";
+import { LONG_AGENT_NAME, NOTE, NOW, startCommentsServer } from "./comments.browser-server";
 
 // Where comments stand is layout: the margin's width rule, the column that never moves, the marks the server
 // preview draws before the editor exists. Only a real engine computes them.
@@ -356,6 +356,14 @@ describe("inline comments", () => {
       const sheet = page.locator('[data-k2-part="Dialog"]');
       expect(await sheet.textContent()).toContain("Kommentar zu „regelmäßiges Training“");
       expect(await sheet.locator("textarea").evaluate((element) => element === document.activeElement)).toBe(true);
+      await sheet.locator("textarea").fill("Keep my draft");
+      await sheet.getByRole("button", { name: "Schließen" }).first().click();
+      await sheet.waitFor({ state: "detached" });
+      await select(page, "eingetragen");
+      await page.locator(".k2b-selection-toolbar").getByRole("button", { name: "Kommentieren" }).click();
+      await sheet.locator("textarea").waitFor();
+      expect(await sheet.locator("textarea").inputValue()).toBe("Keep my draft");
+      expect(await sheet.textContent()).toContain("regelmäßiges Training");
       await sheet.getByRole("button", { name: "Abbrechen" }).click();
       await settle(page);
       await settle(page);
@@ -364,6 +372,56 @@ describe("inline comments", () => {
       await close(page);
     }
   }, 60_000);
+
+  for (const deleted of [false, true])
+    test(`a parked phone draft follows edits and ${deleted ? "survives deletion without saving" : "saves the shifted passage"}`, async () => {
+      const page = await open("s=base", 390, 844);
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      try {
+        const quote = "regelmäßiges Training";
+        const sheet = page.locator('[data-k2-part="Dialog"]');
+        await select(page, quote);
+        await page.locator(".k2b-selection-toolbar").getByRole("button", { name: "Kommentieren" }).click();
+        await sheet.locator("textarea").fill("My parked comment");
+        await sheet.getByRole("button", { name: "Schließen" }).first().click();
+        await sheet.waitFor({ state: "detached" });
+        await page.locator(".cm-content").focus();
+        if (deleted) {
+          await page.keyboard.press("Control+a");
+          await page.keyboard.insertText("Rest");
+        } else {
+          await page.keyboard.press("Control+Home");
+          await page.keyboard.insertText("Neu ");
+          await page.keyboard.press("Control+End");
+          await page.keyboard.press("Backspace");
+          await page.keyboard.press("Control+Home");
+        }
+        await settle(page);
+        await openCommentsOnPhone(page);
+        await sheet.locator("textarea").waitFor();
+        expect(await sheet.locator("textarea").inputValue()).toBe("My parked comment");
+        if (deleted) {
+          expect(await sheet.getByRole("alert").textContent()).toContain("Die markierte Stelle wurde gelöscht");
+          expect(await page.locator(".cm-annotation-draft").count()).toBe(0);
+          await page.keyboard.press("Control+Enter");
+          expect(server.calls.filter((call) => call.method === "POST")).toHaveLength(0);
+          await sheet.getByRole("button", { name: "Abbrechen" }).click();
+          await sheet.waitFor({ state: "detached" });
+          await page.locator(".cm-content").focus();
+          await page.keyboard.insertText("!");
+        } else {
+          expect(await page.locator(".cm-annotation-draft").textContent()).toBe(quote);
+          const sent = page.waitForRequest((req) => req.method() === "POST" && req.url().includes("/annotations"));
+          await sheet.locator("textarea").press("Control+Enter");
+          expect((await sent).postDataJSON()).toMatchObject({ quote, offsetHint: NOTE.indexOf(quote) + 4, body: "My parked comment" });
+        }
+        await settle(page);
+        expect(errors).toEqual([]);
+      } finally {
+        await close(page);
+      }
+    }, 60000);
 
   test("on a phone, a comment resolved in the list is brought back by the toast's undo over the sheet", async () => {
     const page = await open("s=base", 390, 844);

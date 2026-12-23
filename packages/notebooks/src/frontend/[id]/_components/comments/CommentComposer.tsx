@@ -85,6 +85,11 @@ export function CommentComposer(props: { ui: CommentsUi; ref?: (element: HTMLEle
                 </Show>
               </p>
             </Show>
+            <Show when={current().to <= current().from}>
+              <p class="notebook-comment__error" role="alert">
+                {t().orphan} {current().quote}
+              </p>
+            </Show>
             <Show when={current().failed}>
               <p class="notebook-comment__error" role="alert">
                 {t().notSaved}
@@ -98,7 +103,7 @@ export function CommentComposer(props: { ui: CommentsUi; ref?: (element: HTMLEle
                   primary
                   label={current().failed ? t().retry : t().comment}
                   busy={current().saving}
-                  disabled={!ready()}
+                  disabled={!ready() || current().to <= current().from}
                   onClick={() => void props.ui.saveDraft()}
                 />
               </CommentTools>

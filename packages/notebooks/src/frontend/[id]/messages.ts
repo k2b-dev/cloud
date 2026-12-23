@@ -343,7 +343,6 @@ export const notebookWorkspaceMessages = i18n.define({
       table: "Table",
       reconnecting: "Reconnecting...",
       saving: "Saving …",
-      loadingNote: "Loading note...",
       noteLocked: "Note locked",
       noteNotFound: "Note not found",
       accessChanged: "Access changed",
@@ -371,6 +370,7 @@ export const notebookWorkspaceMessages = i18n.define({
       imageResizedDescription: ({ name, before, after, limit }: { name: string; before: string; after: string; limit: string }) =>
         `${name}: ${before} to ${after} (automatically resized to fit the ${limit} limit)`,
       readonlySurface: "Readonly note surface",
+      editorLoadFailed: "The editor could not load.",
       editorSurface: "Note editor surface",
       tabIndentHint: "Tab indents. To leave the editor, press Escape, then Tab.",
       linkToNote: "Link to note",
@@ -528,7 +528,6 @@ export const notebookWorkspaceMessages = i18n.define({
       readingMinutes: ({ count }: { count: number }) => `about ${count} min to read`,
       sizeWithAttachments: ({ text, count, attachments }: { text: string; count: number; attachments: string }) =>
         count > 0 ? `${text} · ${i18n.plural(count, "en", { one: "1 attachment", other: `${count} attachments` })}, ${attachments}` : text,
-      openVersionHistory: "Open version history",
       propertiesSummary: ({ words, created }: { words: string; created: string }) => `${words} · created ${created}`,
       created: "Created",
       updated: "Updated",
@@ -934,7 +933,6 @@ export const notebookWorkspaceMessages = i18n.define({
       table: "Tabelle",
       reconnecting: "Verbindung wird wiederhergestellt…",
       saving: "Speichert …",
-      loadingNote: "Notiz wird geladen…",
       noteLocked: "Notiz gesperrt",
       noteNotFound: "Notiz nicht gefunden",
       accessChanged: "Zugriff geändert",
@@ -962,6 +960,7 @@ export const notebookWorkspaceMessages = i18n.define({
       imageResizedDescription: ({ name, before, after, limit }) =>
         `${name}: von ${before} auf ${after} verkleinert, damit das Limit von ${limit} eingehalten wird`,
       readonlySurface: "Schreibgeschützte Notiz",
+      editorLoadFailed: "Der Editor konnte nicht geladen werden.",
       editorSurface: "Notizeditor",
       tabIndentHint: "Tab rückt ein. Um den Editor zu verlassen, drücke Escape und dann Tab.",
       linkToNote: "Notiz verlinken",
@@ -1119,7 +1118,6 @@ export const notebookWorkspaceMessages = i18n.define({
       readingMinutes: ({ count }) => `etwa ${count} Min. Lesezeit`,
       sizeWithAttachments: ({ text, count, attachments }) =>
         count > 0 ? `${text} · ${i18n.plural(count, "de", { one: "1 Anhang", other: `${count} Anhänge` })}, ${attachments}` : text,
-      openVersionHistory: "Versionsverlauf öffnen",
       propertiesSummary: ({ words, created }) => `${words} · erstellt ${created}`,
       created: "Erstellt",
       updated: "Aktualisiert",
