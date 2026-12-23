@@ -190,7 +190,14 @@ export default function TablePreview(props: {
       <span aria-hidden="true">{key === "separator" ? t().delimiter : t().encoding}</span>
       <props.menu
         name={key === "separator" ? t().delimiter : t().encoding}
-        items={options.map((value) => ({ label: label(value), checked: value === format()[key], onClick: () => change(key, value) }))}
+        items={[
+          {
+            title: "",
+            choice: format()[key],
+            onChoose: (value) => change(key, value),
+            items: options.map((value) => ({ label: label(value), value })),
+          },
+        ]}
       >
         {format()[key] === auto ? t().detected({ value: label(detected) }) : label(format()[key])}
       </props.menu>

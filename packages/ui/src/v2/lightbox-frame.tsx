@@ -575,11 +575,24 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
         : []),
     ];
   };
-  const fileList = (): MenuEntry[] =>
-    props.items.map((file, n) => {
-      const { icon, color } = fileSign(file);
-      return { label: file.name, icon, color, checked: n === index(), onClick: () => choose(n) };
-    });
+  const fileList = (): MenuEntry[] => [
+    {
+      title: "",
+      choice: String(index()),
+      onChoose: (value) => choose(Number(value)),
+      items: props.items.map((file, n) => {
+        const { icon, color } = fileSign(file);
+        return { label: file.name, icon, color, value: String(n) };
+      }),
+    },
+  ];
+  /** The offered scales: the one the file has now carries the tick, none does between two of them. */
+  const scales = (): MenuEntry => ({
+    title: "",
+    choice: String(ZOOM_CHOICES.find((value) => Math.abs(zoom() * 100 - value) < 0.1) ?? ""),
+    onChoose: (value) => zoomTo(Number(value) / 100),
+    items: ZOOM_CHOICES.map((value) => ({ label: t().percent({ value }), icon: "zoom", value: String(value) })),
+  });
   const nameParts = () => (
     <>
       <Show when={sign()}>{(shown) => <Icon name={shown().icon} color={shown().color} />}</Show>
@@ -684,13 +697,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
                 items={[
                   { label: t().whole, icon: "arrows-minimize", onClick: () => fit("page") },
                   { label: t().width, icon: "arrows-horizontal", onClick: () => fit("width") },
-                  "separator",
-                  ...ZOOM_CHOICES.map((value) => ({
-                    label: t().percent({ value }),
-                    icon: "zoom",
-                    checked: Math.abs(zoom() * 100 - value) < 0.1,
-                    onClick: () => zoomTo(value / 100),
-                  })),
+                  scales(),
                 ]}
               >
                 <span class="k2-lightbox-percent" aria-live="polite">
