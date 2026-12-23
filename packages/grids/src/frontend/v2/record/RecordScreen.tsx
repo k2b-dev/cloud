@@ -944,13 +944,15 @@ export default function RecordScreen(props: RecordScreenProps) {
     const search = () => (
       <Lookup
         label={labelOf(cell.field)}
+        placeholder={t().findRecord}
         single
         value={typeof draft.value()[cell.field.name] === "number" ? [String(draft.value()[cell.field.name])] : []}
-        known={chosen() ? [{ value: String(chosen()!.id), label: chosen()!.title }] : []}
+        known={chosen() ? [{ value: String(chosen()!.id), label: chosen()!.title, face: { avatar: { name: chosen()!.title } } }] : []}
         load={async (search, context) => {
           const items = await recordsApi.titles(props.base.id, target(), search, context.limit, context.signal);
           for (const item of items) found.set(item.value, item.label);
-          return { items };
+          // the face the chosen record has in the field
+          return { items: items.map((item) => ({ ...item, face: { avatar: { name: item.label } } })) };
         }}
         onChange={([picked]) => {
           if (refusal()?.field === cell.field.name) setRefusal(undefined);
