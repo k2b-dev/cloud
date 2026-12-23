@@ -4803,7 +4803,7 @@
   background: transparent;
   border-color: transparent;
 }
-.k2-ui .k2-table tr:is(:hover, :has(a:focus-visible, button:focus-visible, input:focus-visible)) > td > .k2-row-actions > .k2-btn[data-icon-only]:not(:disabled) {
+.k2-ui .k2-table tr:is(:hover, :has(a:focus-visible, button:focus-visible, input:focus-visible)) > td > .k2-row-actions > .k2-btn[data-icon-only]:not(:disabled, [aria-pressed]) {
   color: var(--k2-blue-ink);
 }
 .k2-ui .k2-table tr:is(:hover, :has(a:focus-visible, button:focus-visible, input:focus-visible)) > td > .k2-row-actions > .k2-btn[data-icon-only][data-danger]:not(:disabled) {

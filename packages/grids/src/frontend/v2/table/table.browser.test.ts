@@ -645,7 +645,7 @@ describe("Tabelle", () => {
           (element) => element.getBoundingClientRect().bottom - element.closest("[popover]")!.getBoundingClientRect().bottom,
         );
         expect(cut).toBeLessThanOrEqual(0);
-        expect(await menu.getByRole("checkbox").first().isVisible()).toBe(true);
+        await menu.getByRole("checkbox").first().waitFor({ state: "visible" });
         if (address === TABLE) {
           const check = menu
             .locator(".k2-choice")

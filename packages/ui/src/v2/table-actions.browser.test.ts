@@ -99,6 +99,7 @@ test("open and delete stand side by side in one cell and show while the row is i
     const open = cell.getByRole("link", { name: "Öffnen: Scharnier 90°" });
     const bin = cell.getByRole("button", { name: "Löschen: Scharnier 90°" });
     await page.mouse.move(2, 2);
+    await settled(page);
     expect([await style(open, "opacity"), await style(bin, "opacity")]).toEqual(["0", "0"]);
     await hoverInPlace(first, { x: 300, y: 12 });
     await settled(page);
@@ -126,6 +127,7 @@ test("open and delete stand side by side in one cell and show while the row is i
     // a row without one of them keeps the other in its place
     const final = row(page, "Griffleiste");
     await hoverInPlace(final, { x: 300, y: 12 });
+    await settled(page);
     expect(await final.locator("[data-row-action] :is(a, button)").count()).toBe(1);
     expect((await final.locator("[data-row-action] a").boundingBox())!.x).toBe(left!.x);
     // a click in a row leaves its focus there, but the symbols go with the pointer
