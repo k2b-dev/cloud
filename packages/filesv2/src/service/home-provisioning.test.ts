@@ -108,7 +108,7 @@ function fixture(count = 1, now?: () => number) {
     identities,
     store,
     readConfiguration: async () => config,
-    newLocalRoot: async () => localRoot,
+    localRoot: async () => localRoot,
     lock: async (run) => run(),
     now,
     provision: async (_config, base, actorId, actorName) => {

@@ -13,7 +13,8 @@ type Dependencies = {
   identities: Pick<typeof accountIdentities, "provisioningUsers" | "provisioningIdentity">;
   store: typeof homeProvisioning;
   readConfiguration: typeof readConfiguration;
-  newLocalRoot: (config: Config) => Promise<string>;
+  /** The root of the home this person has, or else the one for new storage. */
+  localRoot: (config: Config, userId: string) => Promise<string>;
   provision: (config: Config, base: NewBinding, actorId: null, actorName: string) => Promise<OperationResult>;
   lock: <T>(run: () => Promise<T>) => Promise<T>;
   now?: () => number;
@@ -41,7 +42,7 @@ export function createHomeProvisioning(deps: Dependencies) {
       if (config.unreadable) return record("not_configured");
       if (area === "freeipa" && !target.autoCreate) return record("auto_create_off");
       if (!target.enabled) return record("not_configured");
-      const root = area === "cloud" ? await deps.newLocalRoot(config) : target.root;
+      const root = area === "cloud" ? await deps.localRoot(config, user.id) : target.root;
       const available = area === "freeipa" ? page.availability.freeipaEnabled : page.availability.localLinuxEnabled;
       if (root !== S3_ROOT && (!config.url || !config.token || !available)) return record("not_configured");
       if (!target.autoCreate) return record("auto_create_off");

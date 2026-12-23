@@ -17,30 +17,34 @@ configuration. Existing Grids, Notebooks, and Spaces storage does not move.
 
 ## Files storage for local accounts
 
-Files creates the storage of new local accounts and groups in the default
-bucket once its endpoint and bucket name are saved. It uses the connection,
-keys, and limits on this page. FreeIPA storage and machine storage always need
-Filegate.
+Files can keep the storage of local accounts and groups in the default bucket.
+It uses the connection, keys, and limits on this page. FreeIPA storage and
+machine storage always need Filegate.
 
-| Default bucket | Filegate | A new local account or group gets |
+| Filegate | Default bucket | A new local account or group gets |
 | --- | --- | --- |
-| Connected | Not connected | Storage in the bucket. No Linux identity is needed. |
-| Connected | Connected | Storage in the bucket, after Filegate confirms that no directory exists at that path |
-| Not connected | Connected | A Filegate directory. Local Linux identities must be enabled, as before. |
+| Connected | Not connected | A Filegate directory. Local Linux identities must be enabled. |
+| Connected | Connected | A Filegate directory, until you choose object storage |
+| Not connected | Connected | Storage in the bucket. No Linux identity is needed. |
 | Not connected | Not connected | Nothing. Files reports `not_configured`. |
 
-Existing storage stays where it is. Nothing is moved or copied, at an upgrade
-or later. The reverse change moves nothing either: if you clear the bucket
-settings, new storage goes to Filegate, and files in the bucket are unavailable
-until you restore the settings.
+An installation that has both keeps its behavior at an upgrade. To send new
+storage to the bucket, open the Files administration, select **Settings**, and
+set **New storage** to **Object storage**. Files then creates storage in the
+bucket after Filegate confirms that no directory exists at that path. The
+Filegate root of the Cloud storages must still answer.
+
+Existing storage stays where it is. No setting moves or copies it. If you clear
+the bucket settings, new storage goes to Filegate, and files in the bucket are
+unavailable until you restore the settings.
 
 Files creates storage automatically only when automatic creation is on for the
 Cloud area. The setting is off by default.
 
-### Before you upgrade an installation with a default bucket
+### Before new storage goes to the bucket
 
-The upgrade needs no schema change. Check these points first, because new local
-accounts use the bucket as soon as the new version runs:
+Check these points before you choose object storage, or before you enable Files
+without Filegate:
 
 1. **Set the largest file.** **Maximum object size (bytes)** also limits files
    in the bucket. The default of 32 MiB is small for personal files; Filegate
@@ -58,8 +62,8 @@ accounts use the bucket as soon as the new version runs:
    directory in the Files administration.
 4. **Update every Files process.** An older version can still read storage in
    the bucket but cannot archive, restore, or delete it, and it hides groups
-   without a Linux group number. A return to the older version does not move files
-   back to Filegate.
+   without a Linux group number. It also creates new storage in Filegate only. A
+   return to the older version does not move files back to Filegate.
 
 ### Limits of a mixed installation
 
@@ -68,6 +72,9 @@ accounts use the bucket as soon as the new version runs:
 - Creating, archiving, restoring, and deleting storage in the bucket runs one
   step at a time for the whole bucket. A second administrator action at the same
   moment is refused with `operation_busy` and can be repeated.
+- Moving, archiving, or deleting a folder in the bucket takes at most 10 minutes.
+  A longer step changes nothing and is refused with `limit_exceeded`; a pending
+  archive or deletion can be retried.
 - Each Files process streams at most four ZIP downloads from the bucket at the
   same time. A ZIP contains at most 10,000 entries and 100 GiB.
 

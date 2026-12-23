@@ -28,6 +28,7 @@ import {
   type VersionCopyOptions,
   type WriteOptions,
 } from "@k2b/filegate";
+import type { Configuration } from "../contracts";
 import { deletionDelayDays, lockObjects, type S3Objects, scheduleObjectDeletions } from "./s3-objects";
 import {
   compareBytes,
@@ -62,9 +63,15 @@ export const storageServer = (config: { url: string }, root: string): string => 
 /** Opaque identity of a storage: its server, root, path and binding. It changes when the name behind it means another one. */
 export const storageLocationKey = (config: { url: string }, root: string, path: string, bindingId: string | undefined): string =>
   new Bun.CryptoHasher("sha256").update(JSON.stringify([storageServer(config, root), root, path, bindingId])).digest("hex");
-/** The root for new storage of a local account or group. Existing storage always stays on the root of its binding. */
-export const newLocalRoot = async (config: { cloud: { root: string } }): Promise<string> =>
-  (await storage.configured()) ? S3_ROOT : config.cloud.root;
+/**
+ * The root for new storage of a local account or group. While Filegate is connected, it keeps receiving new storage until
+ * an administrator chooses object storage: a bucket that another application needed must not move new accounts to a store
+ * with other limits and backups. Existing storage always stays on the root of its binding.
+ */
+export const newLocalRoot = async (config: Pick<Configuration, "url" | "cloud">): Promise<string> => {
+  if (config.url && config.cloud.newStorage !== "s3") return config.cloud.root;
+  return (await storage.configured()) ? S3_ROOT : config.cloud.root;
+};
 /** Lifecycle effects and their durable receipt commit together; parent mkdirs have no receipt. */
 export type S3LifecycleReceipt = {
   path: string;

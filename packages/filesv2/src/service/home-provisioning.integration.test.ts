@@ -104,7 +104,7 @@ databaseSuite()("Files automatic home identity projection and durable progress",
       identities: provisioningIdentities,
       store: homeProvisioning,
       readConfiguration: async () => config,
-      newLocalRoot: async () => config.cloud.root,
+      localRoot: async () => config.cloud.root,
       lock: async (run) => run(),
       provision: async (_config, base) => {
         created.push(base.identity_id);
@@ -224,7 +224,7 @@ databaseSuite()("Files automatic home identity projection and durable progress",
         if (advanceClock) elapsed += 30_000;
         return config;
       },
-      newLocalRoot: async () => config.cloud.root,
+      localRoot: async () => config.cloud.root,
       provision: async () => {
         throw new Error("unconfigured homes must remain pending");
       },
@@ -325,7 +325,7 @@ databaseSuite()("Files automatic home identity projection and durable progress",
               identities: provisioningIdentities,
               store: homeProvisioning,
               readConfiguration: async () => config,
-              newLocalRoot: async () => config.cloud.root,
+              localRoot: async () => config.cloud.root,
               provision: lifecycle.provisionCandidate,
               lock: (run) => withRootLock("filesv2:home-reconciliation", run),
             });

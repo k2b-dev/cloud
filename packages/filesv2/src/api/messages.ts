@@ -144,8 +144,8 @@ const messages: Record<string, [string, string]> = {
   ],
 
   local_linux_disabled: [
-    "Connect object storage or enable local Linux identities to use personal and group Cloud storage.",
-    "Verbinde den Objektspeicher oder aktiviere lokale Linux-Identitäten für persönliche Cloud-Ablagen und Gruppenablagen.",
+    "Enable local Linux identities, or choose object storage for new Cloud storage in the Files settings.",
+    "Aktiviere lokale Linux-Identitäten oder wähle in den Einstellungen von Dateien den Objektspeicher für neue Cloud-Ablagen.",
   ],
   freeipa_disabled: ["Enable FreeIPA before enabling FreeIPA files.", "Aktiviere FreeIPA, bevor du FreeIPA-Dateien aktivierst."],
   invalid_configuration: ["Check the Filegate URL and storage configuration.", "Prüfe Filegate-URL und Ablagenkonfiguration."],
@@ -163,8 +163,8 @@ const messages: Record<string, [string, string]> = {
   ],
   overlapping_roots: ["Choose separate Filegate roots for Cloud and FreeIPA.", "Wähle getrennte Filegate-Roots für Cloud und FreeIPA."],
   not_configured: [
-    "Files has no storage yet. Enter the Filegate URL and token, or connect object storage for local accounts.",
-    "Files hat noch keinen Speicher. Trage Filegate-URL und Token ein oder verbinde für lokale Konten den Objektspeicher.",
+    "The storage chosen for Files is not connected. Enter the Filegate URL and token, or connect object storage for local accounts.",
+    "Der für Dateien gewählte Speicher ist nicht verbunden. Trage Filegate-URL und Token ein oder verbinde für lokale Konten den Objektspeicher.",
   ],
   editor_disabled: [
     "Document editing is not configured for this Cloud.",

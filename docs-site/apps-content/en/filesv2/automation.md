@@ -329,9 +329,10 @@ prefix, and home, group, and archive paths. Connection changes stay drafts
 until saved. Disabling an area preserves its files and assignments. The
 Filegate token stays server-side and is never returned to the browser.
 
-New Cloud personal and group storage goes to object storage when its default
-bucket is connected, and to the named Filegate root otherwise. Existing storage
-stays where it is. Object storage needs no Linux identity. On Filegate, Cloud
+New Cloud personal and group storage goes to the named Filegate root while
+Filegate is connected, and to the default bucket of object storage otherwise. If
+you have both, choose the store under **New storage**. Existing storage stays
+where it is. Object storage needs no Linux identity. On Filegate, Cloud
 storage requires enabled local Linux identities, and only groups with a GID have
 storage. The inventory marks each directory with its backend. See
 [Files storage for local accounts](/en/docs/operations/object-store#files-storage-for-local-accounts)

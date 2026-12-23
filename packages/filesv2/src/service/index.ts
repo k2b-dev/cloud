@@ -218,7 +218,8 @@ export function createFilesService(
     identities: deps.identities,
     store: homeProvisioning,
     readConfiguration: deps.readConfiguration,
-    newLocalRoot,
+    localRoot: async (config, userId) =>
+      (await deps.bindings.rootOf("cloud", "users", userId)) === S3_ROOT ? S3_ROOT : newLocalRoot(config),
     provision: provisionLocalCandidate,
     lock: (run) => withRootLock("filesv2:home-reconciliation", run),
   });
@@ -3623,7 +3624,8 @@ export function createFilesService(
       };
       if (input.cloud.enabled || input.freeipa.enabled) {
         if ((input.freeipa.enabled || next.url || next.token) && (!next.url || !next.token)) throw new FilesError("not_configured");
-        if (input.cloud.enabled && !next.url && (await newLocalRoot(next)) !== S3_ROOT) throw new FilesError("not_configured");
+        if (input.cloud.enabled && (!next.url || input.cloud.newStorage === "s3") && (await newLocalRoot(next)) !== S3_ROOT)
+          throw new FilesError("not_configured");
         const client = deps.connect(next);
         for (const area of ["cloud", "freeipa"] as const)
           if (input[area].enabled && (area === "freeipa" || next.url)) {
@@ -3664,7 +3666,8 @@ export function createFilesService(
       }
       const freshRoot = input.area === "cloud" && config.cloud.enabled ? await newLocalRoot(config) : config[input.area].root;
       const issue = issueFor(config, input.area, self.availability, freshRoot);
-      if (issue) {
+      // Without local Linux accounts Filegate takes no new storage; what is already in the bucket stays manageable.
+      if (issue && !(issue === "local_linux_disabled" && (await deps.bindings.anyOn(S3_ROOT)))) {
         output.issue = issue;
         return output;
       }
@@ -3683,8 +3686,8 @@ export function createFilesService(
         return value;
       };
       try {
-        // Defer a configured legacy root's summary until after the S3 scan.
-        if (input.area !== "cloud" || !config.url || input.includeEntries === "false") output.root = rootSummary(await rootInfo(root));
+        // Defer a configured legacy root's summary until after the S3 scan. A bucket has no capacity or index to report.
+        if (!root.s3 && (input.area !== "cloud" || input.includeEntries === "false")) output.root = rootSummary(await rootInfo(root));
       } catch {
         if (!signal.aborted) output.issue = "unavailable";
         if (input.area !== "cloud" && !signal.aborted) return output;
@@ -4009,9 +4012,9 @@ export function createFilesService(
         }
       }
       output.next = cursor;
-      const cachedRootInfo = rootInfos.get(root.name);
+      const cachedRootInfo = root.s3 ? undefined : rootInfos.get(root.name);
       if (!output.root && cachedRootInfo) output.root = rootSummary(cachedRootInfo);
-      if (!output.root && !output.issue && !expired()) {
+      if (!root.s3 && !output.root && !output.issue && !expired()) {
         try {
           output.root = rootSummary(await rootInfo(root));
         } catch {

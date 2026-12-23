@@ -749,9 +749,12 @@ backend token. The optional `collabora` block holds `url` (empty disables
 editing), `internalUrl`, `wopiOrigin`, and `documentFormat` (`odf` or `ooxml`). Each storage block
 contains `enabled`, `root`, `prefix`, `homes`, `groups`, and `archive`; the
 top-level `url` is the Filegate backend URL. The Cloud block also contains
-`autoCreate` (default `false`) and `autoArchive` (default `true`). `url` and
-`token` can stay empty when only the Cloud storage is enabled and the
-installation's default object storage bucket is connected.
+`autoCreate` (default `false`), `autoArchive` (default `true`), and the optional
+`newStorage`: `filegate` (the default) or `s3`. It decides where new Cloud storage
+goes while a Filegate `url` is set; `s3` needs the installation's default object
+storage bucket. Without a `url`, new storage always goes to that bucket, and `url`
+and `token` can stay empty when only the Cloud storage is enabled. Existing
+storage never moves.
 Top-level `activityRetentionDays` retains folder history for 365 days by
 default and accepts integers from 30 to 3650. Preserve it when editing
 other settings.

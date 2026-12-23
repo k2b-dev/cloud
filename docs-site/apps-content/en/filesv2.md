@@ -53,5 +53,4 @@ Operators can find Filegate and Collabora prerequisites, upgrade instructions,
 and acceptance checks in
 [Deployment requirements](/en/docs/operations/deployment-requirements).
 [Files storage for local accounts](/en/docs/operations/object-store#files-storage-for-local-accounts)
-explains when new storage goes to object storage and what to check before an
-upgrade.
+explains when new storage goes to object storage and what to check before that.

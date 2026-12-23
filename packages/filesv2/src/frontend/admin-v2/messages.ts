@@ -309,7 +309,10 @@ export const filesAdminMessages = i18n.define({
       tokenPlaceholder: "Enter token",
       cloudStorages: "Cloud storages",
       cloudStoragesLead:
-        "Personal storage and group folders for Cloud accounts. New storage goes to object storage when it is connected, and to Filegate otherwise. Existing storage stays where it is. In object storage, the largest file is the object size set under Storage.",
+        "Personal storage and group folders for Cloud accounts. In object storage, the largest file is the object size set under Storage.",
+      newStorage: "New storage",
+      newStorageHint: "Without a Filegate address, new storage goes to object storage. Existing storage stays where it is.",
+      objectStorage: "Object storage",
       freeipaStorages: "FreeIPA storages",
       freeipaStoragesLead:
         "Storages for FreeIPA accounts, for example on NFS. Access follows the Unix identities. Group folders and archiving stay manual here.",
@@ -651,7 +654,10 @@ export const filesAdminMessages = i18n.define({
       tokenPlaceholder: "Token eingeben",
       cloudStorages: "Cloud-Ablagen",
       cloudStoragesLead:
-        "Persönliche Ablagen und Gruppenordner für Cloud-Konten. Neue Ablagen entstehen im Objektspeicher, wenn er verbunden ist, sonst auf Filegate. Bestehende Ablagen bleiben, wo sie sind. Im Objektspeicher gilt als größte Datei die unter Speicher eingestellte Objektgröße.",
+        "Persönliche Ablagen und Gruppenordner für Cloud-Konten. Im Objektspeicher gilt als größte Datei die unter Speicher eingestellte Objektgröße.",
+      newStorage: "Neue Ablagen",
+      newStorageHint: "Ohne Filegate-Adresse entstehen neue Ablagen im Objektspeicher. Bestehende Ablagen bleiben, wo sie sind.",
+      objectStorage: "Objektspeicher",
       freeipaStorages: "FreeIPA-Ablagen",
       freeipaStoragesLead:
         "Ablagen für Konten aus FreeIPA, etwa auf NFS. Zugriff folgt den Unix-Identitäten. Gruppenordner und Archivieren bleiben hier Handarbeit.",

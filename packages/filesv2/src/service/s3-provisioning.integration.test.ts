@@ -182,6 +182,7 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
     config.unreadable = false;
     config.cloud.enabled = true;
     config.cloud.autoCreate = true;
+    config.cloud.newStorage = undefined;
     config.cloud.prefix = `new-local-${++caseId}`;
     requests.length = 0;
     uploadSequence = 0;
@@ -220,7 +221,9 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
     await new DirectSession(opened.url!, browser).upload(body);
     return service.commitUpload(testCall(person), { baseId: selectedBase, id: opened.id });
   };
-  const configureLegacy = () => {
+  /** Filegate beside the bucket. Most cases here are about an installation that chose the bucket for new storage. */
+  const configureLegacy = (newStorage: "filegate" | "s3" | "unset" = "s3") => {
+    config.cloud.newStorage = newStorage === "unset" ? undefined : newStorage;
     config.url = "http://filegate.example.test";
     config.token = "test-token";
     config.tokenConfigured = true;
@@ -455,23 +458,56 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
     expect(requests).toEqual([]);
   });
 
-  test("without object storage a new home keeps using Filegate, and still needs Linux identities", async () => {
-    configureLegacy();
-    legacy = "existing";
-    await withoutObjectStorage(async () => {
-      expect(await service.provisionUserHome(owner.user.id)).toMatchObject({ state: "not_configured" });
-      await enableLinux(true);
-      expect(await service.provisionUserHome(owner.user.id)).toMatchObject({ state: "posix_incomplete" });
-      await sql`INSERT INTO auth.groups(id,name,provider,gid_number) VALUES(${id(11)},'person1','local',200001)`;
-      await sql`INSERT INTO auth.user_posix(user_id,managed_by,uid_number,primary_gid_number,primary_group_id,home_directory,login_shell)
+  for (const bucket of [true, false])
+    test(`with Filegate connected a new home keeps using it, and still needs Linux identities, bucket ${bucket}`, async () => {
+      // The bucket may be there for another application; nobody chose it for Files.
+      configureLegacy("unset");
+      legacy = "existing";
+      await (bucket ? (run: () => Promise<void>) => run() : withoutObjectStorage)(async () => {
+        expect(await service.provisionUserHome(owner.user.id)).toMatchObject({ state: "not_configured" });
+        await enableLinux(true);
+        expect(await service.provisionUserHome(owner.user.id)).toMatchObject({ state: "posix_incomplete" });
+        await sql`INSERT INTO auth.groups(id,name,provider,gid_number) VALUES(${id(11)},'person1','local',200001)`;
+        await sql`INSERT INTO auth.user_posix(user_id,managed_by,uid_number,primary_gid_number,primary_group_id,home_directory,login_shell)
         VALUES(${owner.user.id},'local',200001,200001,${id(11)},'/srv/person1','/bin/bash')`;
-      requests.length = 0;
-      // The transport double holds no writable Filegate; reaching it at the configured root is the decision under test.
-      await expect(service.provisionUserHome(owner.user.id)).rejects.toBeDefined();
-      expect(requests.some((request) => request.startsWith("/v1/roots/cloud"))).toBe(true);
+        requests.length = 0;
+        // The transport double holds no writable Filegate; reaching it at the configured root is the decision under test.
+        await expect(service.provisionUserHome(owner.user.id)).rejects.toBeDefined();
+        expect(requests.some((request) => request.startsWith("/v1/roots/cloud"))).toBe(true);
+      });
+      expect(await sql`SELECT 1 FROM filesv2.bases WHERE root=${S3_ROOT}`).toHaveLength(0);
+      await expect(root.stat(path())).rejects.toMatchObject({ status: 404 });
     });
-    expect(await sql`SELECT 1 FROM filesv2.bases WHERE root=${S3_ROOT}`).toHaveLength(0);
-    await expect(root.stat(path())).rejects.toMatchObject({ status: 404 });
+
+  test("Filegate connected later takes new storage only; homes in object storage stay complete and in sight", async () => {
+    // The home exists since the first visit; the account event has not been recorded yet.
+    await service.bases(testCall(owner));
+    await upload(owner, baseId(), "kept.txt", "stays in object storage");
+    configureLegacy("unset");
+    const inventory = async () => service.admin(testCall(admin), { area: "cloud", kind: "users" });
+    // Without local Linux accounts Filegate takes nobody new, and the page still shows and manages the bucket.
+    expect(await service.provisionUserHome(other.user.id)).toMatchObject({ state: "not_configured" });
+    expect(await inventory()).toMatchObject({ issue: null });
+    expect((await inventory()).items.find((item) => item.identityId === owner.user.id)).toMatchObject({
+      backend: "s3",
+      status: "existing",
+      actions: { archive: true, browse: true },
+    });
+    expect((await inventory()).items.find((item) => item.identityId === other.user.id)?.actions.create).toBe(false);
+    expect(await service.provisionUserHome(owner.user.id)).toMatchObject({ state: "done" });
+    expect((await service.list(testCall(owner), { baseId: baseId() })).items).toMatchObject([{ name: "kept.txt" }]);
+    expect(await sql<{ root: string }[]>`SELECT root FROM filesv2.bases`).toEqual([{ root: S3_ROOT }]);
+  });
+
+  test("object storage can be chosen for new storage only while a bucket is connected", async () => {
+    configureLegacy("s3");
+    legacy = "existing";
+    const { token: _token, tokenConfigured: _configured, unreadable: _unreadable, ...saved } = config;
+    await service.saveConfiguration(testCall(admin), saved);
+    await withoutObjectStorage(async () => {
+      await expect(service.saveConfiguration(testCall(admin), saved)).rejects.toMatchObject({ code: "not_configured" });
+      await service.saveConfiguration(testCall(admin), { ...saved, cloud: { ...saved.cloud, newStorage: "filegate" } });
+    });
   });
 
   test("a new account with the name of one whose files are in object storage gets no second storage in Filegate", async () => {
@@ -485,18 +521,16 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
     await sql`INSERT INTO auth.groups(id,name,provider,gid_number) VALUES(${id(11)},'person1','local',200001)`;
     await sql`INSERT INTO auth.user_posix(user_id,managed_by,uid_number,primary_gid_number,primary_group_id,home_directory,login_shell)
       VALUES(${successor},'local',200001,200001,${id(11)},'/srv/person1','/bin/bash')`;
-    configureLegacy();
-    await withoutObjectStorage(async () => {
-      for (const state of ["absent", "existing"] as const) {
-        legacy = state;
-        await expect(service.provision(testCall(admin), { area: "cloud", kind: "users", identityId: successor })).rejects.toMatchObject({
-          code: "binding_conflict",
-        });
-        await expect(service.adopt(testCall(admin), { area: "cloud", kind: "users", identityId: successor })).rejects.toMatchObject({
-          code: "binding_conflict",
-        });
-      }
-    });
+    configureLegacy("filegate");
+    for (const state of ["absent", "existing"] as const) {
+      legacy = state;
+      await expect(service.provision(testCall(admin), { area: "cloud", kind: "users", identityId: successor })).rejects.toMatchObject({
+        code: "binding_conflict",
+      });
+      await expect(service.adopt(testCall(admin), { area: "cloud", kind: "users", identityId: successor })).rejects.toMatchObject({
+        code: "binding_conflict",
+      });
+    }
     expect(await sql<Binding[]>`SELECT * FROM filesv2.bases`).toEqual([first!]);
     // One storage answers to the name, so an administrator still reaches the first person's files.
     const browsed = await service.adminList(testCall(admin), { area: "cloud", kind: "users", name: owner.user.uid, path: "" });

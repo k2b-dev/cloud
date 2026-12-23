@@ -28,7 +28,12 @@ export const CollaboraConfigurationSchema = z.object({
 export const ConfigurationSchema = z.object({
   activityRetentionDays: z.number().int().min(30).max(3650).default(365),
   url: z.string().url().or(z.literal("")),
-  cloud: AreaConfigurationSchema.extend({ autoCreate: z.boolean().default(false), autoArchive: z.boolean().default(true) }),
+  cloud: AreaConfigurationSchema.extend({
+    autoCreate: z.boolean().default(false),
+    autoArchive: z.boolean().default(true),
+    /** Where new storage goes while Filegate is connected; `filegate` when absent. Existing storage stays where it is. */
+    newStorage: z.enum(["filegate", "s3"]).optional(),
+  }),
   freeipa: AreaConfigurationSchema.extend({ autoCreate: z.boolean().default(false) }),
   collabora: CollaboraConfigurationSchema.default({ url: "", internalUrl: "", wopiOrigin: "", documentFormat: "odf" }),
 });
