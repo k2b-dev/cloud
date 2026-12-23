@@ -2741,7 +2741,9 @@ puts the action at the end. `Failed` uses the same marker and accepts
   focus that comes to the state reaches. There is no icon and no coloured
   circle: `icon` and `tone` are deprecated and only choose the motif. In a
   menu, a list of suggestions, a lookup or the sidebar the same `Empty` is one
-  quiet line without a motif. Never draw an empty line of your own. Set
+  quiet line without a motif. In the list of a `Nav` it stands in the middle of
+  the room down to the foot, with the motif you choose as `illustration`. Never
+  draw an empty line of your own. Set
   `quiet` for that line only where content stays in sight, such as a calendar
   that keeps its empty days. `fill` for
   a state that is all its place holds, such as a panel page whose content it

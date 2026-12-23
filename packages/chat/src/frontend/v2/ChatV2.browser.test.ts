@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { browserName, hoverInPlace, launchBrowser, pageErrors, settled, waitInPage } from "../../../../ui/test/browser";
 import { nora, pinPageClock, startChatHarness, tobias, viewer } from "../ChatWorkspace.browser-fixture";
 import { chatShellPage } from "../ChatWorkspace.shell-fixture";
@@ -313,6 +313,19 @@ test("on the phone a long press on a chat's row opens the same deeds as its '…
   }
 }, 60_000);
 
+/** How far a placeholder's motif and words stand below the middle of the free room in the sidebar, in px. */
+const offMiddle = (state: Locator) =>
+  state.evaluate((element) => {
+    const list = element.closest(".k2-nav-list")!;
+    const shown = [...list.parentElement!.children].filter((part) => part.getBoundingClientRect().height > 0);
+    const at = shown.indexOf(list);
+    const top = shown[at - 1]!.getBoundingClientRect().bottom;
+    const bottom = shown[at + 1]?.getBoundingClientRect().top ?? innerHeight;
+    const first = element.firstElementChild!.getBoundingClientRect().top;
+    const last = element.lastElementChild!.getBoundingClientRect().bottom;
+    return (first + last - top - bottom) / 2;
+  });
+
 for (const [width, height] of [
   [1440, 900],
   [390, 844],
@@ -325,6 +338,7 @@ for (const [width, height] of [
       const nothing = page.locator('[data-k2-part="Empty"]:has(> .k2-ill[data-name="search"])').filter({ visible: true });
       await nothing.getByRole("heading", { name: "Keine Treffer für „Zebra“", level: 2, exact: true }).waitFor();
       expect(await nothing.locator(".k2-state-text").innerText()).toBe("Du kannst die Suche leeren oder einen anderen Begriff eingeben.");
+      expect(Math.abs(await offMiddle(nothing))).toBeLessThanOrEqual(8);
       const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
       expect(layout.problems).toEqual([]);
       await shoot(page, `11-search-empty-light-${width}`);
@@ -900,10 +914,9 @@ test("a list without chats says there are none only once the discussions answere
   const { page, errors, close } = await load("/app/chat", 1440, 900);
   try {
     const asked = () => harness.systemRequests.filter((request) => request.path === "/api/chat/system-chats").length;
-    await page
-      .locator('[data-k2-part="Empty"]:has(> .k2-ill[data-name="welcome"])')
-      .getByRole("heading", { name: "No chats yet", level: 2, exact: true })
-      .waitFor();
+    const none = page.locator('[data-k2-part="Empty"]:has(> .k2-ill[data-name="welcome"])');
+    await none.getByRole("heading", { name: "No chats yet", level: 2, exact: true }).waitFor();
+    expect(Math.abs(await offMiddle(none))).toBeLessThanOrEqual(8);
     expect(asked()).toBe(1);
     expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
     expect(errors).toEqual([]);
