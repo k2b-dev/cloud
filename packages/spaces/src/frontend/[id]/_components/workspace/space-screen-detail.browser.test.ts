@@ -120,6 +120,14 @@ for (const view of [wide, phone, { ...phone, width: 360, name: "360" }]) {
           expect(await pane.evaluate((root) => root.scrollWidth <= root.clientWidth)).toBe(true);
           if (name === "termin") {
             expect(await pane.locator(".it-rows .it-rrow").count()).toBe(2);
+            // the chips of the tags and of the reactions stand on one line
+            if (view.width !== 360) {
+              const [tag, reaction] = await Promise.all([
+                pane.locator(".it-tags > *").first().boundingBox(),
+                pane.locator("[data-reaction-key]").first().boundingBox(),
+              ]);
+              expect(Math.abs(tag!.y + tag!.height / 2 - (reaction!.y + reaction!.height / 2))).toBeLessThanOrEqual(1.5);
+            }
             expect(await pane.locator(".it-rows").textContent()).toContain("Einladung an Kim Example und 3 weitere");
           }
           if (name === "einladung-fehler") {

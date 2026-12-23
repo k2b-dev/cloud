@@ -561,13 +561,17 @@
   font-size: 16px;
   color: var(--k2-subtle);
 }
+/* the words for the first one stand on the line of the fact beside them */
+.it-react-add {
+  align-self: flex-start;
+}
 .it-react-add > button > [data-name="chevron-down"] {
   display: none;
 }
-/* as high as its chips from the start; the words for the first one stand on the line of the fact beside them */
+/* as high as its chips from the start; the chips stand in the middle of it */
 .it-reacts {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   min-width: 0;
   min-height: max(34px, var(--k2-h-control));
 }
