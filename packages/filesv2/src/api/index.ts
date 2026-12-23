@@ -16,7 +16,7 @@ import {
   v,
 } from "@k2b/cloud/server";
 import { oauthScopeByOperation } from "@k2b/cloud/server/middleware/auth";
-import { logger } from "@k2b/cloud/services";
+import { logger, redactSensitivePath } from "@k2b/cloud/services";
 import { ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -100,7 +100,14 @@ const api = new Hono<AuthContext>()
     if (error instanceof AccessMutationBusyError) return error.getResponse();
     const { code, status } = apiError(error);
     if (status >= 500)
-      log.error("Files request failed", { code, status, method: c.req.method, path: c.req.path, error: describeError(error) });
+      log.error("Files request failed", {
+        code,
+        status,
+        method: c.req.method,
+        // An upload link carries its only credential in the path.
+        path: redactSensitivePath(c.req.path),
+        error: describeError(error),
+      });
     return respond(c, { ok: false, error: errorMessage(code, getLocale(c)), status, code });
   })
   .route("/", createActivityExportApi({ export: filesService.exportActivity, preview: filesService.previewActivityExport }))
