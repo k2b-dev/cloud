@@ -17,6 +17,8 @@ type Props = {
   /** The row for a new subtask is open; the button that opens it stands with the other ways to add something. */
   adding: boolean;
   onAdding: (adding: boolean) => void;
+  /** The last subtask was deleted, and its row left with the focus. */
+  onEmptied: () => void;
   onChanged: () => void;
 };
 
@@ -126,7 +128,8 @@ export default function TaskChecklistSection(props: Props) {
       if (outcome !== "success") return;
       // The row leaves with its button: the focus goes on at the subtask now in its place.
       const left = boxes();
-      (left[place] ?? left.at(-1))?.focus({ preventScroll: true });
+      if (left.length) (left[place] ?? left.at(-1))?.focus({ preventScroll: true });
+      else if (!props.adding) props.onEmptied();
     });
   };
 

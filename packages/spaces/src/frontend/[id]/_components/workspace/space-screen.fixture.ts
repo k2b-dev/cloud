@@ -398,6 +398,9 @@ const buckets = (items: SpaceItem[]): KanbanBucketInitial[] =>
   });
 
 /** The detail of one item as the server sends it with the page. */
+const fixtureReactions: SpaceItem["reactions"] = [
+  { emoji: "👍", count: 1, own: false, people: [{ kind: "user", id: kim.id, displayName: kim.displayName }] },
+];
 export const itemDetail = (source: SpaceItem): SpaceItemDetail => ({
   item: source,
   comments: { items: [], page: 1, perPage: 20, total: 0, hasNext: false },
@@ -523,7 +526,7 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     calendarRange,
     calendarItems: calendarSource.filter((entry) => entry.startsAt ?? entry.deadline).map((entry) => calendarItemOf(space, entry)),
     calendarTray: null,
-    selectedItemDetail: open ? itemDetail(open) : null,
+    selectedItemDetail: open ? itemDetail(url.searchParams.has("reactions") ? { ...open, reactions: fixtureReactions } : open) : null,
     wormholes: url.searchParams.has("wormholes") ? fixtureWormholes : [],
   };
   return {

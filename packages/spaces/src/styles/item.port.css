@@ -575,6 +575,10 @@
   flex: 0 0 100%;
   padding: 6px 5px 0 calc(6px + var(--it-air));
 }
+/* a reader's reactions stand alone, on the edge */
+.it-pad:not(.it-adds) > .it-reacts {
+  padding-inline: 0;
+}
 
 /* people, tasks and states in the invitations and at a link */
 .it-drow {
@@ -667,6 +671,10 @@ a.it-nm:hover {
 }
 .it-send {
   margin-inline-start: auto;
+}
+/* the way to older entries stands under the words of the entries, after the column of their signs */
+.it-older {
+  padding-inline-start: 17px;
 }
 /* A note keeps its own lines. */
 .it-was {

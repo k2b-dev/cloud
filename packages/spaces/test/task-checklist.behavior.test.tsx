@@ -87,6 +87,7 @@ describe("Spaces task checklist", () => {
             return adding();
           },
           onAdding: setAdding,
+          onEmptied: () => undefined,
           onChanged: () => undefined,
         }),
       dom.root,
@@ -174,6 +175,7 @@ describe("Spaces task checklist", () => {
             return adding();
           },
           onAdding: setAdding,
+          onEmptied: () => undefined,
           onChanged: () => undefined,
         }),
       dom.root,
@@ -203,6 +205,7 @@ describe("Spaces task checklist", () => {
           canWrite: true,
           adding: true,
           onAdding: () => undefined,
+          onEmptied: () => undefined,
           onChanged: () => undefined,
         }),
       dom.root,

@@ -3,8 +3,21 @@ import { Button, Field } from "@k2b/ui/v2";
 import { onMount } from "solid-js";
 import { useSpaceMessages } from "../../messages";
 
-/** Markdown edited where it is read: the field with the focus, its error, and the two ways out below it. */
+/**
+ * After an edit, the focus returns to the control that starts one. It stays where it is when the person went on to
+ * something else while the text was saved.
+ */
+export const returnFocus = (root: () => HTMLElement | undefined, control: string) =>
+  requestAnimationFrame(() => {
+    const active = document.activeElement;
+    if (active && active !== document.body && !root()?.contains(active)) return;
+    root()?.querySelector<HTMLElement>(control)?.focus({ preventScroll: true });
+  });
+
+/** Markdown edited where it is read: the field, its error, and the two ways out below it. */
 export default function MarkdownEdit(props: {
+  /** The person has just started this edit, so the field takes the focus. A text that waited here does not take it. */
+  started: boolean;
   label: string;
   value: string;
   /** The text before the edit; Escape leaves only while nothing changed. */
@@ -23,7 +36,7 @@ export default function MarkdownEdit(props: {
   const t = useSpaceMessages();
   let root: HTMLDivElement | undefined;
   onMount(() => {
-    root?.querySelector<HTMLElement>('[role="textbox"], textarea')?.focus();
+    if (props.started) root?.querySelector<HTMLElement>('[role="textbox"], textarea')?.focus();
     // Escape from anywhere in the editor; `Cancel` is the same way out for the pointer.
     root?.addEventListener("keydown", (event) => {
       if (event.key !== "Escape" || event.defaultPrevented || props.busy || props.value !== props.original) return;

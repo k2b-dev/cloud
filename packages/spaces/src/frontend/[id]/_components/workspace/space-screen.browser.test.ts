@@ -664,6 +664,8 @@ describe("a Space on v2", () => {
       await details.getByRole("button").click();
       const input = tab.getByRole("spinbutton", { name: "Minutes" });
       const save = tab.getByRole("button", { name: "Save", exact: true });
+      await input.waitFor();
+      await settled(tab);
       // The field keeps the panel's edge, as its title and its button do.
       const sides = await input.evaluate((field) => {
         const [box, panel] = [field.parentElement!, field.closest('[role="dialog"]')!].map((node) => node.getBoundingClientRect());
@@ -758,10 +760,26 @@ describe("a Space on v2", () => {
       const address = "/app/spaces/Space1?view=list&item=Item05";
       const detail = spaceScreenProps(address).state.selectedItemDetail!;
       const at = detail.item.createdAt;
-      const person = spaceScreenProps("/app/spaces/Space1?view=list&item=Item01").state.selectedItemDetail!.item.assignees[0]!;
+      const person = spaceScreenProps("/app/spaces/Space1?view=list&item=Item01").state.selectedItemDetail!.item.assignees?.[0];
+      if (!person) throw new Error("The first task of the fixture has nobody assigned");
       const full = {
         ...detail,
         item: { ...detail.item, assignees: [person], priority: "high" },
+        history: {
+          rows: [
+            {
+              id: "Act001",
+              at,
+              icon: "ti ti-plus",
+              sentence: "Robin Example created the task",
+              by: "Robin Example",
+              summary: "created the task",
+              count: 1,
+              details: [],
+            },
+          ],
+          nextCursor: "older",
+        },
         checklist: [
           { id: "Chk001", label: "Shelf B, top row", completed: true, createdAt: at, updatedAt: at },
           { id: "Chk002", label: "Shelf B, bottom row", completed: false, createdAt: at, updatedAt: at },
@@ -802,6 +820,18 @@ describe("a Space on v2", () => {
                   .map((fact) => Math.round(fact.querySelector(".it-ft")!.getBoundingClientRect().x - fact.getBoundingClientRect().x)),
               ),
             ]),
+            // Where the words of the way to older entries start, seen from the words of an entry.
+            older: (() => {
+              const starts = [".it-older", '.it-sec[aria-label="History"] [data-k2-part="Digest"]'].map((part) => {
+                const texts = document.createTreeWalker(root.querySelector(part)!, NodeFilter.SHOW_TEXT);
+                let words = texts.nextNode();
+                while (words && !words.textContent?.trim()) words = texts.nextNode();
+                const range = document.createRange();
+                range.selectNode(words!);
+                return range.getBoundingClientRect().x;
+              });
+              return Math.abs(starts[0]! - starts[1]!);
+            })(),
             face: Math.round(
               root.querySelector('.it-fi [data-k2-part="Avatar"]')!.getBoundingClientRect().x -
                 (root.querySelector('.it-fi [data-name="flag"]')!.getBoundingClientRect().x + 2),
@@ -815,6 +845,7 @@ describe("a Space on v2", () => {
         expect(new Set(seen.boxes)).toEqual(new Set([0]));
         expect(new Set(seen.signs)).toEqual(new Set([0]));
         expect(seen.adds).toBe(0);
+        expect(seen.older).toBeLessThanOrEqual(1);
         // The words after a sign and after a face, in both columns.
         expect(new Set(seen.words.flat()).size).toBe(1);
         if (view.width >= 1024) expect(seen.face).toBe(0);
@@ -835,6 +866,24 @@ describe("a Space on v2", () => {
       }
     }, 60_000);
   }
+
+  test("a reader's reactions stand on the edge of the task", async () => {
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05&reader&reactions");
+    try {
+      const pane = tab.locator('[data-k2-part="Pane"][data-detail]');
+      await pane.locator(".it-reacts > *").first().waitFor();
+      await settled(tab);
+      expect(await pane.locator(".it-composer").count()).toBe(0);
+      const apart = await pane.evaluate((root) => {
+        const [reactions, head] = [".it-reacts > *", ".it-sh"].map((part) => root.querySelector(part)!.getBoundingClientRect().x);
+        return reactions! - head!;
+      });
+      expect(Math.abs(apart)).toBeLessThanOrEqual(0.5);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 
   test("the comment field has only its send button, and history and details stand open below it", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05");

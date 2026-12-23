@@ -1,6 +1,6 @@
-import { describe, expect, test } from "bun:test";
-import { createComponent } from "solid-js";
-import { isServer, render } from "solid-js/web";
+import { describe, expect, spyOn, test } from "bun:test";
+import { createComponent, createSignal } from "solid-js";
+import { delegateEvents, isServer, render } from "solid-js/web";
 import type { SpaceItem, SpaceTag } from "@/contracts";
 import { createDomTestHarness, type DomTestHarness } from "../../ui/test/dom";
 import { installV2Globals } from "./v2-dom";
@@ -42,6 +42,8 @@ const _flush = async () => {
   await Bun.sleep(20);
 };
 
+/** Opens another item in the mounted pane. */
+let open: (id: string) => void = () => undefined;
 const mount = async (
   dom: DomTestHarness,
   overrides: { canWrite?: boolean; activeBlockerCount?: number; item?: Partial<SpaceItem>; tags?: SpaceTag[] } = {},
@@ -64,10 +66,12 @@ const mount = async (
     blockedBy: [0, 1, 2, 3, 4].map(blocker),
     blocks: [],
   };
+  const [shown, setShown] = createSignal(detail);
+  open = (id) => setShown({ ...detail, item: { ...detail.item, id } });
   return render(
     () =>
       createComponent(DetailPaneFixture, {
-        detail: () => detail,
+        detail: shown,
         canWrite: overrides.canWrite ?? true,
         currentUserId: userId,
         tags: overrides.tags,
@@ -175,6 +179,52 @@ describe("Spaces detail planning rows", () => {
     expect(title?.textContent).toBe("Participants");
     dispose();
     // The popover settles its focus after it leaves; the document stays until then.
+    await dom.settlePopupTimers();
+    dom.cleanup();
+  });
+
+  test("a second change made while the first is saved goes to the item it was made on, not to the next one open", async () => {
+    const dom = createDomTestHarness();
+    dom.document.documentElement.lang = "en";
+    dom.root.className = "k2b-ui";
+    installV2Globals(dom);
+    delegateEvents(["click"], dom.document);
+    const patches: [string, unknown][] = [];
+    const answers: (() => void)[] = [];
+    const fetch = spyOn(globalThis, "fetch").mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method !== "PATCH") return Response.json({ data: [], nextCursor: null });
+      patches.push([String(input).split("/").at(-1)!, JSON.parse(String(init.body))]);
+      await new Promise<void>((resolve) => answers.push(resolve));
+      return Response.json(item);
+    }) as typeof globalThis.fetch);
+    const tag = (id: string, name: string) => ({ id, spaceId: item.spaceId, name, color: "#ef4444" });
+    const dispose = await mount(dom, { tags: [tag("Tag001", "Shelf"), tag("Tag002", "Stock")] });
+    const choose = async (name: string) => {
+      const entry = () =>
+        [...dom.document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find((option) => option.textContent?.trim() === name);
+      if (!entry()) {
+        const facts = [...dom.root.querySelectorAll<HTMLButtonElement>(".it-dfacts > div")];
+        facts
+          .find((fact) => fact.querySelector("dt")?.textContent === "Tags")!
+          .querySelector("button")!
+          .click();
+        await _flush();
+      }
+      entry()!.click();
+      await _flush();
+    };
+    await choose("Shelf");
+    await choose("Stock");
+    expect(patches).toEqual([["Item01", { tagIds: ["Tag001"] }]]);
+    open("Item02");
+    await _flush();
+    answers[0]!();
+    await _flush();
+    expect(patches[1]).toEqual(["Item01", { tagIds: ["Tag001", "Tag002"] }]);
+    answers[1]!();
+    await _flush();
+    dispose();
+    fetch.mockRestore();
     await dom.settlePopupTimers();
     dom.cleanup();
   });

@@ -2,7 +2,7 @@ import { mutation as mutations } from "@k2b/stdlib/solid";
 import { Button, Prose, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, type JSX, on, onCleanup, Show } from "solid-js";
 import { useSpaceMessages } from "../../messages";
-import MarkdownEdit from "./MarkdownEdit.port";
+import MarkdownEdit, { returnFocus } from "./MarkdownEdit.port";
 
 /** The length the API takes for a description. */
 const MAX_DESCRIPTION = 5000;
@@ -13,6 +13,8 @@ const MAX_DESCRIPTION = 5000;
  */
 export default function ItemDescription(props: {
   itemId: string;
+  /** The item's name, for a text that fails after the person went on to another item. */
+  itemTitle: string;
   value: string | null;
   canEdit: boolean;
   /** In place of the pencil, for a text that belongs to one event or to its whole series: the choice comes first. */
@@ -33,10 +35,12 @@ export default function ItemDescription(props: {
   createEffect(() => setShown(props.value ?? ""));
   const [text, setText] = createSignal(props.drafts.get(key()) ?? "");
   const [editing, setEditing] = createSignal(props.drafts.has(key()));
+  let started = false;
   createEffect(
     on(
       () => props.itemId,
       () => {
+        started = false;
         setText(props.drafts.get(key()) ?? "");
         setEditing(props.drafts.has(key()));
       },
@@ -45,6 +49,7 @@ export default function ItemDescription(props: {
   );
   const [error, setError] = createSignal<string>();
   const begin = () => {
+    started = true;
     setError(undefined);
     setText(shown());
     setEditing(true);
@@ -52,10 +57,9 @@ export default function ItemDescription(props: {
   const end = () => {
     props.drafts.delete(key());
     setEditing(false);
-    // The control that started the edit is back in its place: the focus returns to it.
-    requestAnimationFrame(() => root?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true }));
+    returnFocus(() => root, "button");
   };
-  type Save = { itemId: string; next: string };
+  type Save = { itemId: string; title: string; next: string };
   const saving = mutations.create<unknown, Save, Save>({
     onBefore: (intent) => intent,
     mutation: ({ next }) => props.save(next || null),
@@ -65,14 +69,17 @@ export default function ItemDescription(props: {
       setShown(saved.next);
       end();
     },
-    // A failure stays under the text. When the item is no longer open, a toast says so; its text waits in the draft.
-    onError: (failure) => (closed ? toast(failure.message, { status: "bad" }) : setError(failure.message)),
+    // A failure stays under the text. When the item is no longer open, a toast names it; its text waits in the draft.
+    onError: (failure, intent) =>
+      closed
+        ? toast(t.textNotSaved({ title: intent?.title ?? "", message: failure.message }), { status: "bad", keep: true })
+        : setError(failure.message),
   });
   const save = () => {
     const next = text().trim();
     if (next === shown().trim()) return end();
     setError(undefined);
-    void saving.mutate({ itemId: props.itemId, next });
+    void saving.mutate({ itemId: props.itemId, title: props.itemTitle, next });
   };
   /** A press on the words edits them; a link opens, and a selection stays a selection. */
   const press = (event: MouseEvent) => {
@@ -114,6 +121,7 @@ export default function ItemDescription(props: {
         }
       >
         <MarkdownEdit
+          started={started}
           label={t.description}
           value={text()}
           original={shown()}

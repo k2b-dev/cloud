@@ -109,9 +109,11 @@ export default function ItemHistorySection(props: Props) {
           <Failed quiet text={t.historyFailed} onRetry={() => void history.refresh()} />
         </Show>
         <Show when={history.pages().length > 0 && history.hasMore()}>
-          <Button variant="text" disabled={history.loadingMore() || history.refreshing()} onClick={() => void history.loadMore()}>
-            {t.historyOlder}
-          </Button>
+          <div class="it-older">
+            <Button variant="text" disabled={history.loadingMore() || history.refreshing()} onClick={() => void history.loadMore()}>
+              {t.historyOlder}
+            </Button>
+          </div>
         </Show>
       </Show>
     </section>

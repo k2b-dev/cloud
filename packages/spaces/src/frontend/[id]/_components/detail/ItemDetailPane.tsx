@@ -247,20 +247,21 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   const seriesHref = () => (recurring() ? itemHref(recurring()!.seriesItemId) : baseHref());
   const open = (href: string) => requestSpacesRouteNavigation(href, { scroll: "preserve" });
 
-  const patchItem = async (data: Record<string, unknown>) => {
-    const res = await apiClient[":id"].items[":itemId"].$patch({ param: { id: spaceId, itemId: item().id }, json: data });
+  const patchItem = async (itemId: string, data: Record<string, unknown>) => {
+    const res = await apiClient[":id"].items[":itemId"].$patch({ param: { id: spaceId, itemId }, json: data });
     if (!res.ok) throw new Error(await readResponseError(res, t.updateItemFailed));
     return (await res.json()) as SpaceItem;
   };
   const updateMutation = mutations.create<SpaceItem, Record<string, unknown>>({
-    mutation: patchItem,
+    mutation: (data) => patchItem(item().id, data),
     onSuccess: () => reconcileAfterWrite(),
     onError: failed,
   });
 
   /**
    * One property edited in place: the value shows at once and falls back when the write fails. Edits made while a
-   * save runs are not lost: the last one is saved next, so ticking two tags in a row keeps both.
+   * save runs are not lost: the last one is saved next, so ticking two tags in a row keeps both. All of them go to the
+   * item the first one was made on, also when another item is open by then.
    */
   const createPropertyEdit = <T,>(current: () => T, patch: (value: T, previous: T) => Record<string, unknown>) => {
     const [value, setValue] = createSignal<T>(current());
@@ -269,9 +270,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       setValue(() => next);
     });
     let saved = false;
-    const mutation = mutations.create<SpaceItem, { next: T; previous: T }, { previous: T }>({
+    const mutation = mutations.create<SpaceItem, { itemId: string; next: T; previous: T }, { previous: T }>({
       onBefore: (intent) => ({ previous: intent.previous }),
-      mutation: (intent) => patchItem(patch(intent.next, intent.previous)),
+      mutation: (intent) => patchItem(intent.itemId, patch(intent.next, intent.previous)),
       onSuccess: () => {
         saved = true;
         reconcileAfterWrite();
@@ -293,7 +294,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         setValue(() => next);
         return;
       }
-      let intent = { next, previous: value() };
+      let intent = { itemId: item().id, next, previous: value() };
       if (same(intent.next, intent.previous)) return;
       saving = true;
       try {
@@ -304,7 +305,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           const queued = waiting;
           waiting = undefined;
           if (!saved || !queued || same(queued.next, intent.next)) break;
-          intent = { next: queued.next, previous: intent.next };
+          intent = { itemId: intent.itemId, next: queued.next, previous: intent.next };
         }
       } finally {
         saving = false;
@@ -836,7 +837,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         dueForm = form;
         // Enter saves: the button stands outside the form, in the foot of the panel.
         form.addEventListener("keydown", (event) => {
-          if (event.key !== "Enter" || event.defaultPrevented || isComposingKey(event) || !(event.target instanceof HTMLInputElement)) return;
+          if (event.key !== "Enter" || event.defaultPrevented || isComposingKey(event) || !(event.target instanceof HTMLInputElement))
+            return;
           event.preventDefault();
           form.requestSubmit();
         });
@@ -1050,6 +1052,11 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       { defer: true },
     ),
   );
+  /** Without a subtask the checklist goes; the focus moves to the ways to add something, where a first one starts. */
+  const focusAdds = () =>
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] .it-adds.it-pad button')?.focus({ preventScroll: true }),
+    );
   const canReact = () => !isGeneratedOccurrence() && canEditItem();
   const ReactionBar = () => (
     <ItemReactions
@@ -1305,17 +1312,22 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                 >
                   <Menu
                     variant="text"
-                    items={props.space.tags.map((tag) => ({
-                      label: tag.name,
-                      color: hex(tag.color),
-                      checked: tagsEdit.value().includes(tag.id),
-                      onClick: () =>
-                        void tagsEdit.update(
-                          tagsEdit.value().includes(tag.id)
-                            ? tagsEdit.value().filter((id) => id !== tag.id)
-                            : [...tagsEdit.value(), tag.id],
-                        ),
-                    }))}
+                    items={[
+                      {
+                        title: t.tags,
+                        items: props.space.tags.map((tag) => ({
+                          label: tag.name,
+                          color: hex(tag.color),
+                          checked: tagsEdit.value().includes(tag.id),
+                          onClick: () =>
+                            void tagsEdit.update(
+                              tagsEdit.value().includes(tag.id)
+                                ? tagsEdit.value().filter((id) => id !== tag.id)
+                                : [...tagsEdit.value(), tag.id],
+                            ),
+                        })),
+                      },
+                    ]}
                   >
                     <Face sign={sign("tags")} unset={itemTags().length === 0}>
                       <Show when={itemTags().length > 0} fallback={t.addTags}>
@@ -1423,6 +1435,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           <Show when={canEditItem() || item().description}>
             <ItemDescription
               itemId={item().id}
+              itemTitle={item().title}
               value={item().description}
               canEdit={canEditItem()}
               choice={
@@ -1432,7 +1445,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               }
               drafts={props.route.commentDrafts}
               save={async (description) => {
-                await patchItem({ description });
+                await patchItem(item().id, { description });
                 reconcileAfterWrite();
               }}
             />
@@ -1447,14 +1460,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               adding={addingEntry()}
               onAdding={(adding) => {
                 setAddingEntry(adding);
-                // Without a first subtask the section goes; the focus returns to the button that opened it.
-                if (!adding && props.detail.checklist.length === 0)
-                  requestAnimationFrame(() =>
-                    document
-                      .querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] .it-adds.it-pad button')
-                      ?.focus({ preventScroll: true }),
-                  );
+                if (!adding && props.detail.checklist.length === 0) focusAdds();
               }}
+              onEmptied={focusAdds}
               onChanged={reconcileAfterWrite}
             />
           </Show>
