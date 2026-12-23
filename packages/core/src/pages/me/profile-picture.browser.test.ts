@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { type PersonAvatar, robotAvatarFromSeed } from "@k2b/cloud/contracts/avatar";
@@ -142,6 +142,13 @@ const open = async (view: View, lang: "en" | "de", api: Api) => {
       });
     }
     if (pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
+    // The first style sheet that joins the page later (the first tip or menu brings one) lets a face in that missed the
+    // first frame (`font-display: optional`), and the words change their width. The frames compare one typeface.
+    if (pathname === "/public/fonts.css")
+      return route.fulfill({
+        contentType: "text/css; charset=utf-8",
+        body: readFileSync(join(root, pathname), "utf8").replace(/font-display:\s*optional/g, "font-display:block"),
+      });
     if (pathname.startsWith("/public/")) return route.fulfill({ path: join(root, pathname) });
     if (pathname === "/api/me/avatar" && request.method() === "GET") return route.fulfill({ json: api.state });
     if (pathname === "/api/me/avatar" && request.method() === "PUT") {

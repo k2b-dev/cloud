@@ -10,6 +10,7 @@ import {
   type BoardSize,
   Button,
   Canvas,
+  Illustration,
   Inline,
   Pane,
   Text,
@@ -402,10 +403,10 @@ export default function DashboardHome(props: DashboardHomeProps) {
           onArrange={startEdit}
           arrange={editing() ? { onOrder: reorder, onSize: resize, onRemove: remove, disabled: saving() } : undefined}
           empty={{
-            icon: "layout-dashboard",
+            illustration: <Illustration name="welcome" />,
             title: t().emptyBoard,
             text: t().emptyBoardText,
-            action: { label: t().addWidget, icon: "plus", onClick: openGallery },
+            inlineAction: { label: t().emptyBoardAct, onClick: openGallery },
           }}
           foot={
             // "Impressum · Datenschutz · Dashboard anpassen": the dots only part the items, so assistive technology skips them

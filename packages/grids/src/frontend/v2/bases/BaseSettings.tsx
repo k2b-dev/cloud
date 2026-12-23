@@ -89,7 +89,12 @@ export default function BaseSettings(props: BaseSettingsProps) {
   };
 
   const remove = async () => {
-    const yes = await Dialog.confirm({ title: t().deleteQuestion({ base: name() }), description: t().deleteDetail, confirm: t().delete });
+    const yes = await Dialog.confirm({
+      title: t().deleteQuestion({ base: name() }),
+      description: t().deleteDetail,
+      confirm: t().delete,
+      danger: true,
+    });
     if (!yes) return;
     try {
       await basesApi.remove(stored().id, { failed: t().deleteFailed, needsManage: t().needsManage });

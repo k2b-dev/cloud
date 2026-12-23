@@ -283,7 +283,7 @@ describe("a user's record on v2", () => {
           if (name === "empty-overview") {
             expect(text).toContain(t.noGroupMemberships.slice(0, 30));
             const state = tab.locator(".k2-state").filter({ hasText: t.noGroupMemberships });
-            expect(await state.locator('.k2-ill[data-name="folder"]').count()).toBe(1);
+            expect(await state.locator('.k2-ill[data-name="welcome"]').count()).toBe(1);
             expect(await state.locator(".k2-state-text button").textContent()).toBe(r.addToGroups);
           }
           await shoot(tab, `${name}-light-${view.name}`);

@@ -2,6 +2,7 @@ import { createUniqueId, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { ButtonPart, type ButtonProps } from "./button";
 import { Icon } from "./marks";
 import { safeProps } from "./safe-props";
+import { tipText } from "./tips";
 
 type TileContent = {
   /** Visible title. A button or link also includes its visible description in its name. */
@@ -104,7 +105,7 @@ export const TileOption = (props: {
       class="k2-tile-button"
       data-k2-part="TileButton"
       data-label-hidden={props.labelHidden ? "" : undefined}
-      title={props.labelHidden ? props.content.label : undefined}
+      data-k2-tip={props.labelHidden ? tipText(props.content.label) : undefined}
       data-checked={props.checked ? "" : undefined}
       data-disabled={props.content.disabled ? "" : undefined}
     >

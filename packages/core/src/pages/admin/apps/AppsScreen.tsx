@@ -225,7 +225,7 @@ export default function AppsScreen(props: { nav: NavProps; data: AppsViewData })
                   open={(entry) => ({ href: appsHref({ app: entry.id, list: list() }) })}
                   empty={
                     apps().length === 0
-                      ? { illustration: <Illustration name="folder" />, text: t().empty }
+                      ? { illustration: <Illustration name="welcome" />, text: t().empty }
                       : {
                           illustration: <Illustration name="filter" />,
                           text: t().noMatch,

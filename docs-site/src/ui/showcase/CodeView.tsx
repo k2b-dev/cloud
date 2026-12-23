@@ -52,7 +52,7 @@ export function CodeView(props: { code: string; run: number }) {
   return (
     <section class="ui-demo__code" aria-label="Code">
       <div class="k2-ui ui-demo__copy">
-        <Button variant="ghost" icon={copied() ? "check" : "copy"} label={words()} title={words()} onClick={copy} />
+        <Button variant="ghost" icon={copied() ? "check" : "copy"} label={words()} onClick={copy} />
       </div>
       <pre tabindex="0" data-cut={cut() ? "" : undefined}>
         <For each={cut() ? lines().slice(0, SHOWN) : lines()}>

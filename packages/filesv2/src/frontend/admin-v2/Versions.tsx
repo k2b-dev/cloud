@@ -122,7 +122,14 @@ export default function Versions(props: {
           {(version) => (
             <>
               <Button onClick={() => setDeleteTarget(undefined)}>{t().cancel}</Button>
-              <Button variant="primary" mutation={removal} failed={false} disabled={typed() !== path()} action={() => remove(version())}>
+              <Button
+                variant="primary"
+                danger
+                mutation={removal}
+                failed={false}
+                disabled={typed() !== path()}
+                action={() => remove(version())}
+              >
                 {t().deleteForever}
               </Button>
             </>

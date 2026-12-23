@@ -59,7 +59,7 @@
   line-height: 18px;
 }
 
-.contacts-address-editor__street:has(.contacts-address-editor__empty-hint) .k2b-text-input__icon {
+.contacts-address-editor__street:has(.contacts-address-editor__hint-room) .k2b-text-input__icon {
   display: none;
 }
 
@@ -115,7 +115,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .contacts-address-editor__street > p:not(.contacts-address-editor__empty-hint) {
+  .contacts-address-editor__street > p:not(.contacts-address-editor__hint-room) {
     min-height: 36px;
   }
 }

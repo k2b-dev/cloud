@@ -52,6 +52,7 @@ import { safeProps } from "./safe-props";
 import { listenForSearch } from "./search-shortcut";
 import { QuietState } from "./states";
 import { useStatusToolbar } from "./status-toolbar";
+import { tipText } from "./tips";
 import { useToast } from "./toast";
 
 // ── Reading a state ────────────────────────────────────────────────────────────────────────────────────────────
@@ -305,7 +306,7 @@ export function tableFilters<F extends Fields, S extends string, G extends strin
         }}
         onRemove={removable() ? remove : undefined}
         trigger={(Trigger) => (
-          <Trigger class="k2-th-filter" aria-label={label()} title={label()} data-active={value() ? "" : undefined}>
+          <Trigger class="k2-th-filter" aria-label={label()} data-k2-tip={tipText()} data-active={value() ? "" : undefined}>
             <Icon name="filter" />
           </Trigger>
         )}
@@ -1374,7 +1375,7 @@ const Statement = (props: {
           type="button"
           class="k2-stmt-x"
           aria-label={t().removeFilter({ field: props.definition.label })}
-          title={t().removeFilter({ field: props.definition.label })}
+          data-k2-tip={tipText()}
           onClick={props.onRemove}
         >
           <Icon name="x" />

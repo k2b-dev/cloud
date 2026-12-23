@@ -597,7 +597,7 @@ function CleanupDialog(props: { open: boolean; onOpenChange: (open: boolean) => 
       foot={
         <>
           <Button onClick={() => props.onOpenChange(false)}>{t().cancel}</Button>
-          <Button icon="trash" mutation={cleanup} failed={false} action={() => void submit()}>
+          <Button variant="primary" danger icon="trash" mutation={cleanup} failed={false} action={() => void submit()}>
             {t().cleanupConfirm}
           </Button>
         </>

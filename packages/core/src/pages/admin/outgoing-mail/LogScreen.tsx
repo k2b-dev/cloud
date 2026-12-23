@@ -12,6 +12,7 @@ import {
   Facts,
   Failed,
   FilterBar,
+  Illustration,
   Loading,
   type NavProps,
   Notice,
@@ -167,13 +168,13 @@ export default function LogScreen(props: LogScreenProps) {
     onBefore: () => ({ intent: { record: record() } }),
     mutation: async (_: void, { abortSignal, intent }) => {
       const current = intent.record;
-      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
       if (
         !current ||
         !(await Dialog.confirm({
           title: t().cancelTitle,
           description: t().cancelConfirm({ subject: current.subject }),
           confirm: t().cancelMail,
+          danger: true,
         }))
       )
         return;
@@ -190,11 +191,11 @@ export default function LogScreen(props: LogScreenProps) {
   const cancelBatchMutation = mutation.create({
     onBefore: () => ({ intent: { record: record() } }),
     mutation: async ([batchId]: [batchId: string], { abortSignal, intent }) => {
-      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
       const agreed = await Dialog.confirm({
         title: t().cancelBatch,
         description: t().cancelBatchConfirm({ subject: intent.record?.subject ?? "" }),
         confirm: t().cancelBatch,
+        danger: true,
       });
       if (!agreed) return;
 
@@ -299,7 +300,11 @@ export default function LogScreen(props: LogScreenProps) {
               paging={pages}
               current={record()?.id}
               open={(row) => ({ href: logHref(querySpec(), state(), row.id) })}
-              empty={filtered() ? { icon: "filter-off", text: t().noMatches } : { icon: "mail-off", text: t().noMailDescription }}
+              empty={
+                filtered()
+                  ? { illustration: <Illustration name="filter" />, text: t().noMatches }
+                  : { illustration: <Illustration name="inbox" />, text: t().noMailDescription }
+              }
               phone={(row) => ({
                 lines: [row.subject, `${statusLabel(row.status, t())} · ${time(row.createdAt)}`],
               })}

@@ -370,12 +370,18 @@ export default function TableScreen(props: TableScreenProps) {
       return reversals();
     },
     order: order.by,
-    recordHref,
     save,
   });
   const remove = mutation.create<void, { row: Row; title: string }, { id: string; title: string }>({
     onBefore: async ({ row, title }, { cancel }) => {
-      if (!(await Dialog.confirm({ title: t().deleteQuestion({ name: title }), description: t().deleteDetail, confirm: t().deleteRecord })))
+      if (
+        !(await Dialog.confirm({
+          title: t().deleteQuestion({ name: title }),
+          description: t().deleteDetail,
+          confirm: t().deleteRecord,
+          danger: true,
+        }))
+      )
         return cancel();
       return { id: String(row.id), title };
     },
@@ -392,6 +398,16 @@ export default function TableScreen(props: TableScreenProps) {
       toast(denied ?? (changed ? t().changedBeforeDelete : t().deleteFailed), { status: "bad" });
     },
   });
+  const deleteAction = (row: Row) =>
+    readOnly(row)
+      ? undefined
+      : {
+          icon: "trash",
+          label: t().deleteRecord + ": " + columns.title(row),
+          danger: true,
+          disabled: remove.loading(),
+          onClick: () => void remove.mutate({ row, title: columns.title(row) }),
+        };
   const filtered = () => first().matching !== first().total;
   const count = () => (filtered() ? `${number(first().matching)} ${t().ofTotal({ total: number(first().total) })}` : first().total);
   const newRecord = () => v2Paths.record(props.base.id, props.table.id, "neu");
@@ -561,19 +577,14 @@ export default function TableScreen(props: TableScreenProps) {
                     }
                   : undefined
               }
-              rowAction={
-                canWrite()
-                  ? (row) =>
-                      readOnly(row)
-                        ? undefined
-                        : {
-                            icon: "trash",
-                            label: t().deleteRecord + ": " + columns.title(row),
-                            disabled: remove.loading(),
-                            onClick: () => void remove.mutate({ row, title: columns.title(row) }),
-                          }
-                  : undefined
-              }
+              rowAction={[
+                (row) => ({
+                  icon: "arrow-right",
+                  label: t().open + ": " + columns.title(row),
+                  href: recordHref(Number(row.id)),
+                }),
+                ...(canWrite() ? [deleteAction] : []),
+              ]}
             />
           </Show>
         </Pane>

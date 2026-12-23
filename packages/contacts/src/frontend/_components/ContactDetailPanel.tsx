@@ -410,7 +410,11 @@ export default function ContactDetailPanel(props: Props) {
               when={detailQuery.loading() || detailQuery.refreshing()}
               fallback={
                 props.showEmpty === false ? null : (
-                  <Placeholder icon="ti ti-id" class="h-full min-h-0 justify-center" description={<>{t().selectContactHint}</>} />
+                  <Placeholder
+                    illustration={<Illustration name="preview" />}
+                    class="h-full min-h-0 justify-center"
+                    description={t().selectContactHint}
+                  />
                 )
               }
             >

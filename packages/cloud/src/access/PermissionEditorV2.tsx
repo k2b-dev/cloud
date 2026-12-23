@@ -107,7 +107,7 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
   let addMark: HTMLElement | undefined;
   // v2 has one look: saves and failures always speak in their own row (the v1 `expanded` behaviour).
   const state = createPermissionEditorState(mergeProps(props, { expanded: true }), locale, {
-    confirm: (question) => confirm({ title: question.title, description: question.body, confirm: state.t().removeAccess }),
+    confirm: (question) => confirm({ title: question.title, description: question.body, confirm: state.t().removeAccess, danger: true }),
     // v2 is `expanded`: a failure speaks in its own row, with its message and "Try again"; one without a row left (the
     // entry went meanwhile) says so above the list
     error: setLoose,

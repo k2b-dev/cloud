@@ -21,7 +21,7 @@ import {
 } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, Match, on, Show, Switch } from "solid-js";
 import { groupColor, Sign } from "../people/people.port";
-import { Line, Lines, LineWords, None, Sec } from "../people/record.port";
+import { Line, Lines, LineWords, More, Sec } from "../people/record.port";
 import type { MembersDirectory } from "./directory";
 import { AddEntriesDialog, addEntry, type DeedResult, deed, EditGroupDialog, type Entry, removeEntry, searchEntries } from "./group-deeds";
 import { GroupSign } from "./groups.port";
@@ -306,13 +306,13 @@ const GroupDialogs = (props: {
 /** Asks, then takes an entry out; the record reads the group again. */
 const removal =
   (
-    question: { title: string; description: string; confirm: string; cancel: string },
+    question: { title: string; description: string; confirm: string; cancel: string; danger: true },
     run: () => Promise<DeedResult>,
     failed: (text: string) => void,
     done: () => void,
   ) =>
   async () => {
-    if (!(await Dialog.confirm({ ...question, danger: true }))) return;
+    if (!(await Dialog.confirm(question))) return;
     const result = await run();
     if (result.ok) done();
     else failed(result.message);
@@ -364,7 +364,7 @@ const GroupBody = (props: {
   };
   const more = (listed: { count: number; items: readonly unknown[] }) => (
     <Show when={listed.count > listed.items.length}>
-      <None>{t().moreCount({ count: number(listed.count - listed.items.length) })}</None>
+      <More>{t().moreCount({ count: number(listed.count - listed.items.length) })}</More>
     </Show>
   );
   const groupHref = (id: string) => groupsHref(props.listSearch, id);
@@ -468,6 +468,7 @@ const GroupBody = (props: {
                                     title: t().removeQuestion({ name: entry().name, group: name() }),
                                     description: t().removeText,
                                     confirm: t().remove,
+                                    danger: true,
                                     cancel: t().cancel,
                                   },
                                   () => removeEntry(props.record.id, "members", { type: kindOf(entry()), id: entry().id }),
@@ -503,6 +504,7 @@ const GroupBody = (props: {
                             title: t().removeQuestion({ name: groupDisplayName(child, locale()), group: name() }),
                             description: t().removeText,
                             confirm: t().remove,
+                            danger: true,
                             cancel: t().cancel,
                           },
                           () => removeEntry(props.record.id, "members", { type: "group", id: child.id }),
@@ -551,7 +553,7 @@ const GroupBody = (props: {
               count={props.record.managers.count ? number(props.record.managers.count) : undefined}
               deed={props.admin ? addButton(t().managersOne, "managers") : undefined}
             >
-              <Show when={props.record.managers.count > 0} fallback={<None>{t().onlyAdmins}</None>}>
+              <Show when={props.record.managers.count > 0} fallback={<Empty quiet text={t().onlyAdmins} />}>
                 <Lines>
                   <For each={props.record.managers.items}>
                     {(manager) => {
@@ -571,6 +573,7 @@ const GroupBody = (props: {
                                       title: t().removeManagerQuestion({ name: manager.name, group: name() }),
                                       description: t().removeManagerText,
                                       confirm: t().remove,
+                                      danger: true,
                                       cancel: t().cancel,
                                     },
                                     () => removeEntry(props.record.id, "managers", { type: kindOf(manager), id: manager.id }),
@@ -612,6 +615,7 @@ const GroupBody = (props: {
                                   title: t().leaveQuestion({ group: name(), parent: groupDisplayName(parent, locale()) }),
                                   description: t().removeText,
                                   confirm: t().remove,
+                                  danger: true,
                                   cancel: t().cancel,
                                 },
                                 () => removeEntry(parent.id, "members", { type: "group", id: props.record.id }),

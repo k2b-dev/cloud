@@ -580,7 +580,7 @@ function ScheduleArea(props: {
     run: (signal: AbortSignal) => Promise<void>,
     success: string,
   ) => {
-    if (await Dialog.confirm({ ...question, confirm: t().delete, cancel: t().cancel })) await props.write(run, success);
+    if (await Dialog.confirm({ ...question, confirm: t().delete, danger: true, cancel: t().cancel })) await props.write(run, success);
   };
 
   const addOpening = () =>
@@ -977,7 +977,15 @@ function DangerArea(props: { venue: Venue }) {
             <Button disabled={deletion.loading()} onClick={() => setOpen(false)}>
               {t().cancel}
             </Button>
-            <Button variant="primary" icon="trash" mutation={deletion} failed={false} disabled={typed() !== phrase()} action={remove}>
+            <Button
+              variant="primary"
+              danger
+              icon="trash"
+              mutation={deletion}
+              failed={false}
+              disabled={typed() !== phrase()}
+              action={remove}
+            >
               {t().deleteVenue}
             </Button>
           </>

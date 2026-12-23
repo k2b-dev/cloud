@@ -166,7 +166,7 @@ export default function ProfileForm(props: {
 
   /** Back to the list; a changed draft asks first, as the dialog did. */
   const leave = async () => {
-    if (dirty() && !(await Dialog.confirm({ title: t().discardQuestion, confirm: t().discard }))) return;
+    if (dirty() && !(await Dialog.confirm({ title: t().discardQuestion, confirm: t().discard, danger: true }))) return;
     void swapPage(props.cancelHref);
   };
 

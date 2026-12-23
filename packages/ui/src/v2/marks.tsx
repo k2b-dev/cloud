@@ -6,6 +6,7 @@ import { useControlMessages } from "./control-messages";
 import { Icon } from "./icon";
 import { linkOr } from "./link";
 import { noMemo } from "./no-memo";
+import { tipText } from "./tips";
 import { initialsOf, type OnNavigate, type Person, type State } from "./types";
 
 /** Inline custom properties are the primitive's own business: data colours and measured widths, never layout. */
@@ -596,7 +597,7 @@ export const Chip = (props: ChipProps) => {
             type="button"
             class="k2-chip-x"
             aria-label={t().removeValue({ label: remove().name })}
-            title={t().removeValue({ label: remove().name })}
+            data-k2-tip={tipText()}
             onClick={(event) => {
               // the focus goes on to the next remove button of the chips around, else the one before, once this one left
               const own = event.currentTarget;

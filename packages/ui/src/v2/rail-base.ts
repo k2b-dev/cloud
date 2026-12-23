@@ -58,7 +58,7 @@ export const mountRail = (aside: HTMLElement, seam: HTMLElement, host: HTMLEleme
     requestAnimationFrame(hand);
   };
 
-  // the hints are a chunk of their own; without it each symbol shows its title
+  // the hints are a chunk of their own; without it each symbol says its name in the shared tip
   let gone = false;
   const hints = import("./rail-hints").then(
     ({ mountHints }) => (gone ? undefined : mountHints(aside, host)),

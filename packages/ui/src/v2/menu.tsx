@@ -27,6 +27,7 @@ import { PageLayer } from "./page-layer";
 import { type DataColor, isDataColor } from "./palette";
 import { usePhone } from "./phone";
 import { safeProps } from "./safe-props";
+import { tipText } from "./tips";
 import { useToast } from "./toast";
 import type { OnNavigate, Status } from "./types";
 
@@ -238,12 +239,14 @@ export type TriggerProps = {
     }
   | {
       children?: undefined;
-      /** The name of the button without words; it shows as a hint. Defaults to "More actions". */
+      /** The name of the button without words; it shows as its tip. Defaults to "More actions". */
       label?: string;
     }
 );
 
 export type MenuProps = TriggerProps & {
+  /** Without words: what the tip says instead of the name, short where the name says more ("Actions" for "Actions for Invoices"). */
+  tip?: string;
   /** The entries: items, sections under a heading, and `"separator"` between groups. */
   items: readonly MenuEntry[];
   /**
@@ -1009,7 +1012,7 @@ const MenuRoot = (incoming: MenuRootProps) => {
         data-k2-offers={fold && iconOnly() && props.icon === undefined ? "" : undefined}
         data-grouping={props.grouping ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
-        title={iconOnly() ? name() : props.title}
+        data-k2-tip={iconOnly() ? tipText(props.tip) : props.title ? tipText(props.title) : undefined}
         tabindex={props.pointerOnly ? -1 : undefined}
         aria-hidden={props.pointerOnly ? "true" : undefined}
       >
@@ -1389,7 +1392,7 @@ export const RowDeedsButton = () => {
       data-variant="ghost"
       data-icon-only=""
       data-row-deeds=""
-      title={t().moreActions}
+      data-k2-tip={tipText(t().moreActions)}
       tabindex={-1}
       aria-hidden="true"
     >

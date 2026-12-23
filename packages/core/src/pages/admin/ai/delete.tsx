@@ -245,9 +245,9 @@ export function DeleteDialog(props: { target: AiDeleteTarget | null; onClose: ()
           <Button disabled={busy()} onClick={() => close(false)}>
             {t().cancel}
           </Button>
-          {/* k2b-ui gap: a destructive primary deed in a dialog is not red yet (#4275) */}
           <Button
             variant="primary"
+            danger
             icon="trash"
             disabled={!loaded() || !props.target || !ready(loaded()!, props.target)}
             mutation={confirmMutation}

@@ -398,6 +398,7 @@ export function NotePage(props: { mode: NoteMode }) {
                 {
                   label: t().removeFromList,
                   icon: "ti ti-eye-off",
+                  variant: "danger" as const,
                   action: async () => {
                     await app.store()?.remove(current.id);
                     navigate("/", { replace: true });

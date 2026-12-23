@@ -40,7 +40,7 @@
 .ih .ih-muted {
   color: var(--k2-n500);
 }
-.ih .ih-quiet {
+.ih .ih-dim {
   color: var(--k2-n400);
 }
 .ih .ih-warn-ink {
@@ -470,10 +470,6 @@
 .ih .ih-sep {
   color: var(--k2-n300);
 }
-.ih .ih-none {
-  padding: 16px var(--ih-gut);
-  color: var(--k2-n500);
-}
 .ih .ih-pages {
   display: flex;
   align-items: center;
@@ -680,44 +676,6 @@
   }
 }
 
-/* ── the empty mirror ──────────────────────────────────────────────────────────────────────────────────────── */
-.ih .ih-empty {
-  padding: 28px var(--ih-gut);
-  display: flex;
-  gap: 16px;
-  align-items: flex-start;
-  max-width: 720px;
-}
-.ih .ih-ic {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  background: var(--ih-tint2);
-  color: var(--ih-ink);
-  display: grid;
-  place-items: center;
-  flex: none;
-}
-.ih .ih-ic > i {
-  font-size: 21px;
-}
-.ih .ih-empty h2 {
-  font-size: 18px;
-  line-height: 24px;
-  font-weight: 600;
-  margin-bottom: 4px;
-}
-.ih .ih-t2 {
-  color: var(--k2-muted);
-  max-width: 560px;
-}
-.ih .ih-empty .ih-acts {
-  gap: 8px;
-  margin-top: 16px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
 /* ── the phone ─────────────────────────────────────────────────────────────────────────────────────────────── */
 @media (max-width: 700px) {
   .ih {
@@ -832,9 +790,5 @@
   }
   .ih .ih-vrow .ih-pl {
     display: none;
-  }
-  .ih .ih-empty {
-    flex-direction: column;
-    padding: 20px var(--ih-gut);
   }
 }

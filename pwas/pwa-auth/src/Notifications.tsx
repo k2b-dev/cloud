@@ -96,7 +96,7 @@ export function NotificationSettings(props: { push: Push; installation: Installa
             <DeniedSteps platform={props.installation.platform} />
           </Show>
           <Show when={props.push.state() === "active" || props.push.state() === "default"}>
-            <p class="auth-quiet">{t().pushPrivacy}</p>
+            <p class="auth-aside">{t().pushPrivacy}</p>
           </Show>
           <Show when={props.push.failed()}>
             <InlineGuidance tone="danger" role="alert">

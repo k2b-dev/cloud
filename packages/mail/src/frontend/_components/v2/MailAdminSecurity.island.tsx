@@ -154,6 +154,7 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
         title: words().deleteRuleQuestion({ value: policy.value }),
         description: words().deleteRuleDescription,
         confirm: words().deleteRule,
+        danger: true,
       });
       if (!agreed) return false;
       const response = await apiClient.admin.security.policies[":policyId"].$delete({ param: { policyId: policy.id } });
@@ -166,6 +167,7 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
         title: words().stopProtectingQuestion({ name: identity.name }),
         description: words().stopProtectingDescription,
         confirm: words().remove,
+        danger: true,
       });
       if (!agreed) return false;
       const response = await apiClient.admin.security["protected-identities"][":identityId"].$delete({
@@ -180,7 +182,12 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
       ? [{ label: words().startReview, icon: "shield-search", onClick: () => setOpen({ kind: "decision", report, decision: "in_review" }) }]
       : []),
     { label: words().confirmPhishing, icon: "shield-check", onClick: () => setOpen({ kind: "decision", report, decision: "confirmed" }) },
-    { label: words().dismissReport, icon: "shield-off", onClick: () => setOpen({ kind: "decision", report, decision: "dismissed" }) },
+    {
+      label: words().dismissReport,
+      icon: "shield-off",
+      danger: false, // a decision on the report, which stays in the list
+      onClick: () => setOpen({ kind: "decision", report, decision: "dismissed" }),
+    },
     ...(report.senderAddress
       ? [{ label: words().blockReportedSender, icon: "user-x", danger: true, onClick: () => blockSender(report) }]
       : []),

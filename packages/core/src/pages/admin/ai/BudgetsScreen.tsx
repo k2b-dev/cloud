@@ -8,7 +8,9 @@ import {
   Button,
   Cells,
   Check,
+  Empty,
   Field,
+  Illustration,
   Input,
   Menu,
   type NavProps,
@@ -192,9 +194,9 @@ export default function BudgetsScreen(props: { nav: NavProps; data: AiBudgetsDat
               current={open() ?? undefined}
               open={(rule) => ({ href: aiAreaHref({ sec: "budgets", rule: rule.scope }) })}
               empty={{
-                icon: "gauge",
-                text: `${t().noRules}. ${t().noRulesSub}`,
-                action: { label: t().addRule, icon: "plus", href: aiAreaHref({ sec: "budgets", rule: "new" }) },
+                illustration: <Illustration name="welcome" />,
+                text: t().noRules,
+                inlineAction: { label: t().noRulesAct, href: aiAreaHref({ sec: "budgets", rule: "new" }) },
               }}
               phone={(rule) => ({
                 // slot for #4208/#4223 (DP): the scope's mark (stack-2 for all, cube for one) in AI_COLOR leads the phone row
@@ -380,7 +382,6 @@ function BudgetDetail(props: { config: AiBudgetConfig; rule: string; models: Mod
           end={
             <>
               <Show when={!brake() && !isNew()}>
-                {/* k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true). */}
                 <Menu
                   label={t().moreActions}
                   items={[{ label: t().deleteRule, icon: "trash", danger: true, disabled: saving(), onClick: () => void remove() }]}
@@ -487,7 +488,7 @@ function BudgetDetail(props: { config: AiBudgetConfig; rule: string; models: Mod
           />
         }
       >
-        <Show when={!missing()} fallback={<Notice tone="bad">{t().ruleMissing}</Notice>}>
+        <Show when={!missing()} fallback={<Empty illustration={<Illustration name="missing" />} text={t().ruleMissing} />}>
           <Section icon="settings" title={t().ruleSettings}>
             {/* slot for #4208/#4223 (DP): the fields of this rule and its grants become Setting rows (name left, value at a fixed width) */}
             <Field label={t().ruleScope} error={!scopeAvailable() ? t().scopeUsed : undefined}>

@@ -478,7 +478,12 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   const handleDelete = async () => {
     if (deleteMutation.loading()) return;
     const itemId = item().id;
-    const confirmed = await confirm({ title: t.deleteItem, description: t.deleteItemQuestion({ title: item().title }), confirm: t.delete });
+    const confirmed = await confirm({
+      title: t.deleteItem,
+      description: t.deleteItemQuestion({ title: item().title }),
+      confirm: t.delete,
+      danger: true,
+    });
     if (confirmed) void deleteMutation.mutate({ itemId });
   };
 

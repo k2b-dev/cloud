@@ -69,10 +69,10 @@ export const deleteNotebook = async (props: AdminNotebookActionsProps, locale: s
     title: t.deleteNotebook,
     description: t.deleteNotebookQuestion({ name: props.notebookName }),
     confirm: t.delete,
+    danger: true,
     cancel: t.cancel,
   });
   if (!confirmed) return;
-  // k2b-ui gap: confirm has no danger tone yet (#4275); the question asks with its plain primary button meanwhile.
   const deleted = await apiClient[":id"]
     .$delete({ param: { id: props.notebookId } })
     .then((response) => response.ok)

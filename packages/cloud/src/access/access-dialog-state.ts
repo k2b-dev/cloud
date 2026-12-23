@@ -59,7 +59,8 @@ const readDirectory = async (params: Record<string, string>, signal: AbortSignal
 };
 
 /** A question the dialog asks before something that takes access away or drops changes; resolves `true` to go on. */
-export type AccessQuestion = { title: string; body: string; confirm: string; cancel: string };
+/** Taking access away and discarding changes are the only questions, so both ask in red. */
+export type AccessQuestion = { title: string; body: string; confirm: string; cancel: string; danger: true };
 
 /** One line of "What changes": the name, what happens to it, and a further sentence where one matters. */
 export type AccessChange = {
@@ -355,6 +356,7 @@ export function createAccessDialogState(
       body: `${t().confirmLoses({ names, name: props.resourceName, count: losing.length })} ${others > 0 ? t().confirmOthers({ count: others }) : t().confirmAlone}`,
       confirm: t().confirmRemove,
       cancel: t().confirmBack,
+      danger: true,
     };
   };
   const save = async () => {
@@ -421,6 +423,7 @@ export function createAccessDialogState(
         body: t().discardBody({ count: changes().length }),
         confirm: t().discard,
         cancel: t().keepEditing,
+        danger: true,
       });
       if (!discard || disposed) return;
     }

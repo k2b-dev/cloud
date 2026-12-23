@@ -1,6 +1,6 @@
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { prompts } from "@k2b/ui";
-import { Button, Menu, useToast, VirtualTableBody } from "@k2b/ui/v2";
+import { Button, Menu, tipText, useToast, VirtualTableBody } from "@k2b/ui/v2";
 import { batch, createEffect, createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { openPanel } from "../../../browser/panel";
 import { invokeCapabilityWithDataSchema } from "../../../capabilities/client";
@@ -262,7 +262,7 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
                   <div class="cp-rfbar">
                     <span class="cp-fchip">
                       {r().filterAutomation({ name: automationOf(entrypoint())?.title ?? entrypoint() })}
-                      <a href={query({ automation: undefined })} title={r().removeFilter}>
+                      <a href={query({ automation: undefined })} data-k2-tip={tipText(r().removeFilter)}>
                         <i class="ti ti-x" aria-hidden="true" />
                         <span class="sr-only">{r().removeFilter}</span>
                       </a>

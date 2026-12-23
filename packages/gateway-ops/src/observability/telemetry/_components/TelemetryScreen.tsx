@@ -101,7 +101,7 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
               ]}
             />
           }
-          end={<Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={href(props.state)} />}
+          end={<Button variant="ghost" icon="refresh" label={t().refresh} href={href(props.state)} />}
         />
       }
     >

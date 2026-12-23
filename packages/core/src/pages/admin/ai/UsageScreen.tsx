@@ -23,6 +23,7 @@ import {
   type Fact,
   Facts,
   FilterBar,
+  Illustration,
   Inline,
   type NavProps,
   Notice,
@@ -251,7 +252,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
           rowKey={groupKey}
           sort={sortable && column !== undefined ? { column, direction: q().direction === "asc" ? "ascending" : "descending" } : undefined}
           open={(row) => ({ href: target(row) })}
-          empty={{ icon: "chart-bar-off", text: t().noResults }}
+          empty={{ illustration: <Illustration name="filter" />, text: t().noResults }}
           phone={(row) => ({
             lines: [label(row), `${n(row.runs)} ${t().runs} · ${cost(row.cost)} ${unit()} · ${n(row.failed)} ${t().errors}`],
             ...(dimension === "users" && row.id ? { avatar: { name: label(row) } } : {}),
@@ -520,21 +521,30 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                   summary={usageRangeLabel(t(), q().range)}
                 >
                   <Canvas label={t().costOverTime} height={220}>
-                    <Show when={hasPoints(costSeries())} fallback={<Empty icon="chart-line" text={t().noCosts} />}>
+                    <Show
+                      when={hasPoints(costSeries())}
+                      fallback={<Empty illustration={<Illustration name="filter" />} text={t().noCosts} />}
+                    >
                       <TimeChart series={costSeries()} step={STEP[q().range]} format={(value) => cost(value)} axis={axis} />
                     </Show>
                   </Canvas>
                 </Section>
                 <Section icon="activity" title={t().usageOverTime}>
                   <Canvas label={t().usageOverTime} height={180}>
-                    <Show when={hasPoints(useSeries())} fallback={<Empty icon="chart-line" text={t().noTurns} />}>
+                    <Show
+                      when={hasPoints(useSeries())}
+                      fallback={<Empty illustration={<Illustration name="filter" />} text={t().noTurns} />}
+                    >
                       <TimeChart series={useSeries()} step={STEP[q().range]} format={(value) => n(value)} axis={axis} />
                     </Show>
                   </Canvas>
                 </Section>
                 <Section icon="stack-2" title={t().tokenVolume}>
                   <Canvas label={t().tokenVolume} height={180}>
-                    <Show when={hasPoints(tokenSeries())} fallback={<Empty icon="chart-line" text={t().noTokens} />}>
+                    <Show
+                      when={hasPoints(tokenSeries())}
+                      fallback={<Empty illustration={<Illustration name="filter" />} text={t().noTokens} />}
+                    >
                       <TimeChart series={tokenSeries()} step={STEP[q().range]} format={(value) => n(value)} axis={axis} />
                     </Show>
                   </Canvas>
@@ -573,7 +583,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                       rows={view().launches.rows()}
                       paging={view().launches.paging}
                       rowKey={(row) => row.appId}
-                      empty={{ icon: "apps", text: t().noLaunches }}
+                      empty={{ illustration: <Illustration name="filter" />, text: t().noLaunches }}
                       columns={[
                         { title: t().application, cell: (row) => row.appId },
                         { title: t().chats, width: { min: 80, default: 100 }, align: "end", cell: (row) => n(row.chats) },
@@ -628,7 +638,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                       const target = { run: null, feedback: row.id };
                       return { href: link({ page: view().feedback.pageOf(row) }, { open: target }), onNavigate: inPlace(target) };
                     }}
-                    empty={{ icon: "message-off", text: t().noMessageFeedback }}
+                    empty={{ illustration: <Illustration name="filter" />, text: t().noMessageFeedback }}
                     phone={(row) => ({
                       avatar: { name: person(row.userId, row.userLabel) },
                       lines: [
@@ -693,7 +703,7 @@ export default function UsageScreen(props: { nav: NavProps; data: AiUsageData })
                     const target = { run: `${row.kind}:${row.id}`, feedback: null };
                     return { href: link({ page: view().runs.pageOf(row) }, { open: target }), onNavigate: inPlace(target) };
                   }}
-                  empty={{ icon: "list-search", text: t().noResults }}
+                  empty={{ illustration: <Illustration name="filter" />, text: t().noResults }}
                   phone={(row) => ({
                     lines: [row.task, `${statusText(row.status)} · ${usageKindLabel(t(), row.kind)} · ${row.modelId ?? t().unknown}`],
                     time: date(row.createdAt),

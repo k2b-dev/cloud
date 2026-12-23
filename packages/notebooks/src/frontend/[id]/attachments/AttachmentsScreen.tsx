@@ -129,6 +129,7 @@ export default function AttachmentsScreen(
             ? t().deleteReferencedAttachmentConfirm({ filename: attachment.filename, count })
             : t().deleteAttachmentConfirm({ filename: attachment.filename }),
         confirm: t().delete,
+        danger: true,
       });
       if (!agreed) return cancel();
     },

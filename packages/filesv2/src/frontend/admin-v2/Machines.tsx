@@ -247,6 +247,7 @@ export const createMachines = (props: {
         title: t().revokeGrantQuestion({ name }),
         description: entry.path || "/",
         confirm: t().revokeGrant,
+        danger: true,
         cancel: t().cancel,
       }))
     )

@@ -323,7 +323,7 @@ describe("the head's search is its symbol on every width", () => {
         const field = page.locator(`${search} > input`);
         expect((await boxOf(page, search))?.width).toBe(36);
         // the folded symbol names itself under the pointer (its box, which the field covers)
-        expect(await page.locator(search).getAttribute("title")).toBe("Suchen");
+        expect(await page.locator(search).getAttribute("data-k2-tip")).toBe("Suchen");
         // pressed: a short overlay that grows to the left over its place, whole in sight; nothing beside it moves or folds
         const neighbours = () =>
           Promise.all([
@@ -444,16 +444,16 @@ describe("the head's search is its symbol on every width", () => {
           page.evaluate((search) => {
             const [own, nested] = [...document.querySelectorAll(search)];
             const of = (box: Element | undefined) =>
-              box ? [box.hasAttribute("data-head-search"), box.getAttribute("title"), box.hasAttribute("data-filled")] : null;
+              box ? [box.hasAttribute("data-head-search"), box.getAttribute("data-k2-tip"), box.hasAttribute("data-filled")] : null;
             return { own: of(own), nested: of(nested) };
           }, search);
-        expect(await marks()).toEqual({ own: [true, "Suchen", false], nested: [false, null, false] });
+        expect(await marks()).toEqual({ own: [true, null, false], nested: [false, null, false] });
         if (!live) return;
         // its keys are its own: typing fills only it, and Escape is the browser's (it clears the words), the focus stays
         const inner = page.getByRole("searchbox", { name: "Im Filter suchen" });
         await inner.focus();
         await page.keyboard.type("Rechnung");
-        expect(await marks()).toEqual({ own: [true, "Suchen", false], nested: [false, null, false] });
+        expect(await marks()).toEqual({ own: [true, null, false], nested: [false, null, false] });
         await page.keyboard.press("Escape");
         await settled(page);
         expect(await inner.evaluate((input) => document.activeElement === input)).toBe(true);

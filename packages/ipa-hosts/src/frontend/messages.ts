@@ -133,15 +133,18 @@ export const hostMessages = i18n.define({
       addHostNote: "You add a host at the host itself: “Add to hostgroup”.",
       nestedNote: ({ cn }: { cn: string }) => `Sub-groups are kept in FreeIPA. Their hosts belong to ${cn} through the sub-group too.`,
       emptyTitle: "No hosts from FreeIPA yet",
-      emptyText: ({ schedule }: { schedule: string }) =>
-        `Cloud reads hosts and host groups from FreeIPA and shows them here. The first sync runs on its schedule (${schedule}). You can also start it now.`,
+      emptyText: ({ schedule }: { schedule: string }) => `They arrive on schedule (${schedule}), or you can {action}.`,
+      syncFirst: "sync now",
       changeSchedule: "Change schedule",
+      syncFailed: "The sync did not start. Try again.",
       hostgroupShort: "Hostgroup",
       deleteHostLosing: ({ host, groups }: { host: string; groups: string }) =>
         `“${host}” is deleted in FreeIPA, not only in this list. It leaves these host groups: ${groups}. This cannot be undone; the device must then be added to FreeIPA again.`,
       deleteHostNoGroups: ({ host }: { host: string }) =>
         `“${host}” is deleted in FreeIPA, not only in this list. This cannot be undone; the device must then be added to FreeIPA again.`,
       noMatch: "No host matches.",
+      clearFilter: "Clear the filter",
+      clearSearch: "Clear the search",
       copied: "Copied",
     },
     de: {
@@ -275,15 +278,18 @@ export const hostMessages = i18n.define({
       addHostNote: "Einen Host nimmst du am Host selbst auf: „Zu Hostgruppe hinzufügen“.",
       nestedNote: ({ cn }) => `Untergruppen werden in FreeIPA gepflegt. Ihre Hosts gehören über die Untergruppe auch zu ${cn}.`,
       emptyTitle: "Noch keine Hosts aus FreeIPA",
-      emptyText: ({ schedule }) =>
-        `Cloud liest Hosts und Hostgruppen aus FreeIPA und zeigt sie hier. Der erste Abgleich läuft nach Zeitplan (${schedule}). Du kannst ihn auch gleich starten.`,
+      emptyText: ({ schedule }) => `Sie kommen nach Zeitplan (${schedule}), oder du kannst {action}.`,
+      syncFirst: "jetzt abgleichen",
       changeSchedule: "Zeitplan ändern",
+      syncFailed: "Der Abgleich ist nicht gestartet. Versuche es erneut.",
       hostgroupShort: "Hostgruppe",
       deleteHostLosing: ({ host, groups }) =>
         `„${host}“ wird in FreeIPA gelöscht, nicht nur in dieser Liste. Er verlässt damit diese Hostgruppen: ${groups}. Das lässt sich nicht rückgängig machen; danach muss das Gerät neu in FreeIPA eingetragen werden.`,
       deleteHostNoGroups: ({ host }) =>
         `„${host}“ wird in FreeIPA gelöscht, nicht nur in dieser Liste. Das lässt sich nicht rückgängig machen; danach muss das Gerät neu in FreeIPA eingetragen werden.`,
       noMatch: "Kein Host passt.",
+      clearFilter: "Filter zurücksetzen",
+      clearSearch: "Suche leeren",
       copied: "Kopiert",
     },
   },

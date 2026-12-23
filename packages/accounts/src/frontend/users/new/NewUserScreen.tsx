@@ -136,7 +136,12 @@ export default function NewUserScreen(props: NewUserScreenProps) {
     if (busy()) return;
     if (
       dirty() &&
-      !(await Dialog.confirm({ title: words().discardTitle, description: words().discardDescription, confirm: words().discard }))
+      !(await Dialog.confirm({
+        title: words().discardTitle,
+        description: words().discardDescription,
+        confirm: words().discard,
+        danger: true,
+      }))
     )
       return;
     void openPage(USERS_PATH);
@@ -450,7 +455,7 @@ export default function NewUserScreen(props: NewUserScreenProps) {
                         {(fact) => (
                           <div class="nu-row">
                             <span class="nu-label">{fact.label}</span>
-                            <span class="nu-value nu-quiet">{fact.value}</span>
+                            <span class="nu-value nu-muted">{fact.value}</span>
                           </div>
                         )}
                       </For>

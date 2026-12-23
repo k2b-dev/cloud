@@ -91,6 +91,7 @@ test("a dark section of a light page: its tip is dark too, though it stands at t
     expect(await tip.innerText()).toBe("Smaragd");
     // the tip's scope stands under body, outside the section: it names the section's theme
     expect(await tip.evaluate((element) => element.closest(".k2-ui")?.getAttribute("data-theme"))).toBe("dark");
-    expect(await tip.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(rgb("#fafafa"));
+    expect(await tip.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(rgb("#11151b"));
+    expect(await tip.evaluate((element) => getComputedStyle(element).color)).toBe(rgb("#fafafa"));
   });
 }, 20_000);

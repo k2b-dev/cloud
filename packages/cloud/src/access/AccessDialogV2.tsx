@@ -76,7 +76,14 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
   const state = createAccessDialogState(
     props,
     locale,
-    (question) => confirm({ title: question.title, description: question.body, confirm: question.confirm, cancel: question.cancel }),
+    (question) =>
+      confirm({
+        title: question.title,
+        description: question.body,
+        confirm: question.confirm,
+        cancel: question.cancel,
+        danger: question.danger,
+      }),
     finish,
   );
   const t = state.t;

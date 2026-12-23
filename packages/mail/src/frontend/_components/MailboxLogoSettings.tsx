@@ -214,6 +214,7 @@ export default function MailboxLogoSettings(props: { mailboxId: string; canManag
     const confirmed = await settings.confirm(messages().removeLogoDescription, {
       title: messages().removeLogoTitle,
       confirmText: messages().removeLogo,
+      danger: true,
     });
     if (confirmed) await remove.mutate(current.versionId);
   };

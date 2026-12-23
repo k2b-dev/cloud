@@ -564,7 +564,7 @@ describe("an account's API keys and directory access as record sections", () => 
         { principal: { type: "user", userId: PERSON_ID } },
       ]);
       await tab.getByRole("button", { name: "Verzeichniszugriff widerrufen: Ada Renz" }).click();
-      await tab.getByText(/Keine Einträge freigegeben/).waitFor();
+      await tab.getByText(/findet noch niemanden im Verzeichnis/).waitFor();
       expect(answers.deletes).toHaveLength(1);
       expect(errors).toEqual([]);
     } finally {

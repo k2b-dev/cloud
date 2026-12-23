@@ -218,7 +218,10 @@ export default function RulesScreen(props: RulesScreenProps) {
     setKeyEditing({ draft: newKeyDraft(kind, freeRuleName(ruleNames(rules())), fields()) });
   };
   const removeKey = async (kind: KeyKind, name: string, message: string) => {
-    if (!(await Dialog.confirm({ title: t().removeQuestion({ message }), description: t().removeDetail, confirm: t().remove }))) return;
+    if (
+      !(await Dialog.confirm({ title: t().removeQuestion({ message }), description: t().removeDetail, confirm: t().remove, danger: true }))
+    )
+      return;
     await save(withoutKeyRule(rules(), kind, name));
   };
   /** A kind the head offers: dimmed with the reason where the table cannot take one more. */
@@ -237,7 +240,7 @@ export default function RulesScreen(props: RulesScreenProps) {
   // a rule in the making is unsaved like the settings below: leaving the page or reloading it asks first
   protectUnsavedInput({
     dirty: () => editing() !== undefined || keyEditing() !== undefined,
-    confirm: () => Dialog.confirm({ title: t().leaveRule, description: t().leaveRuleDetail, confirm: t().leave }),
+    confirm: () => Dialog.confirm({ title: t().leaveRule, description: t().leaveRuleDetail, confirm: t().leave, danger: true }),
   });
   const setDraft = (patch: Partial<RuleDraft>) => setEditing((open) => open && { ...open, draft: { ...open.draft, ...patch } });
   const checkMessageWords = () => {
@@ -254,7 +257,10 @@ export default function RulesScreen(props: RulesScreenProps) {
     if (saved && editing() === open) setEditing(undefined);
   };
   const remove = async (name: string, message: string) => {
-    if (!(await Dialog.confirm({ title: t().removeQuestion({ message }), description: t().removeDetail, confirm: t().remove }))) return;
+    if (
+      !(await Dialog.confirm({ title: t().removeQuestion({ message }), description: t().removeDetail, confirm: t().remove, danger: true }))
+    )
+      return;
     await save({ ...rules(), checks: checks().filter((check) => check.name !== name) });
   };
 
@@ -515,7 +521,12 @@ export default function RulesScreen(props: RulesScreenProps) {
                                     ...(draftOf(check.when)
                                       ? [{ label: t().edit, icon: "pencil", disabled: locked(), onClick: () => startEdit(check.name) }]
                                       : []),
-                                    { label: t().remove, icon: "trash", onClick: () => void remove(check.name, check.message) },
+                                    {
+                                      label: t().remove,
+                                      icon: "trash",
+                                      danger: true,
+                                      onClick: () => void remove(check.name, check.message),
+                                    },
                                   ]}
                                 />
                               </div>

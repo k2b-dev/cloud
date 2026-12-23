@@ -414,6 +414,7 @@ export function PublicPageEditor(props: {
           title: t().deletePublicSection,
           description: t().deletePublicSectionQuestion({ title: intent.title }),
           confirm: t().delete,
+          danger: true,
           cancel: t().cancel,
         }),
       async (confirmed) => {

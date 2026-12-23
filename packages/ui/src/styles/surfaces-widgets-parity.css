@@ -789,7 +789,9 @@
   text-wrap: balance;
 }
 .k2b-ui .k2b-placeholder:has(> .k2-ill) > .k2b-placeholder__action { margin-top: 0.5rem; }
+.k2b-ui .k2b-placeholder .k2-state-way { white-space: nowrap; }
 .k2b-ui .k2b-placeholder .k2-state-inline {
+  white-space: normal;
   color: var(--k2b-action);
   background: none;
   border: 0;

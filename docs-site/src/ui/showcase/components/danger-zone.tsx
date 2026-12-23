@@ -26,6 +26,7 @@ export default showcase(DangerZone, {
         title: "Delete “Northwind”?",
         description: "This deletes 41 tasks and 12 files for everyone.",
         confirm: "Delete project",
+        danger: true,
       });
       if (yes) toast("“Northwind” was deleted.");
     };

@@ -9,6 +9,7 @@ import {
   createUniqueId,
   DEV,
   For,
+  Index,
   type JSX,
   mapArray,
   on,
@@ -62,6 +63,7 @@ import { createTableEditing } from "./table-edit";
 import { hasEditor } from "./table-edit-field";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
 import type { TableLayout } from "./table-layout";
+import { tipText } from "./tips";
 import type { TypeRole } from "./tokens";
 import { useTreeMessages } from "./tree-messages";
 import { type Action, type ColumnWidth, columnPx, draggable, type OnNavigate, type Person, type Status } from "./types";
@@ -844,10 +846,15 @@ export const List = (props: ListProps) => {
 export type RowLines = readonly [JSX.Element] | readonly [JSX.Element, JSX.Element] | readonly [JSX.Element, JSX.Element, JSX.Element];
 
 /** A separate shortcut beside the main target of a table row or a media tile. */
-export type RowAction = { icon: string; label: string; disabled?: boolean } & (
-  | { href: string; onNavigate?: OnNavigate; pressed?: never }
-  | { onClick: () => void; href?: never; pressed?: boolean }
-);
+export type RowAction = {
+  icon: string;
+  label: string;
+  disabled?: boolean;
+  /** Deletes, removes or revokes: red in a table row, where every other shortcut is blue. */
+  danger?: boolean;
+} & ({ href: string; onNavigate?: OnNavigate; pressed?: never } | { onClick: () => void; href?: never; pressed?: boolean });
+
+type RowActionOf<T> = (row: T) => RowAction | undefined;
 
 export type RowProps = {
   /**
@@ -1405,7 +1412,7 @@ export const Row = (incoming: RowProps) => {
         </Show>
         <Show when={props.badge}>
           {(badge) => (
-            <span class="k2-row-badge" title={badge().label}>
+            <span class="k2-row-badge" data-k2-tip={tipText(badge().label)}>
               <Icon name={badge().icon} label={badge().label} />
             </span>
           )}
@@ -1635,8 +1642,13 @@ type TableBase<T> = {
   sort?: { column: number; direction: "ascending" | "descending" };
   /** What a row opens, on the desktop and on the phone: its first cell is the link or button. */
   open?: (row: T) => OpenTarget;
-  /** A separate shortcut at the end of a table or phone row, before its menu. The main link remains the row's target. */
-  rowAction?: (row: T) => RowAction | undefined;
+  /**
+   * Shortcuts at the end of a table or phone row, before its menu. The main link remains the row's target. With several,
+   * pass one function per shortcut, such as open and delete: they stand side by side in one cell, and a row without one
+   * of them keeps its place. With a mouse they show under the pointer and with the focus; on a touch screen they stay.
+   * The phone form leaves out a link to the row's own target, which the whole row is there.
+   */
+  rowAction?: RowActionOf<T> | readonly RowActionOf<T>[];
   /**
    * The deeds of a row, such as "Rename" and "Move to trash". A "…" at the row's end shows while the pointer is
    * over the row, the focus is in it or its menu is open (the row then keeps the pointer's tint); its column keeps its
@@ -1858,18 +1870,19 @@ const ROW_MENU_PX = 44;
  * endOnHover`; a touch screen draws none), and its link names Shift+F10; the table's one menu (`RowsMenu`) opens them
  * on a long press, the "…" and the keys. `ref` hands the row's element to the table.
  */
-const PhoneRow = (props: RowProps & { shortcut?: RowAction; deeds?: RowDeedsState; ref?: (row: HTMLElement) => void }) => {
-  const [own, row] = splitProps(props, ["shortcut", "deeds", "ref"]);
+const PhoneRow = (props: RowProps & { shortcuts?: readonly RowAction[]; deeds?: RowDeedsState; ref?: (row: HTMLElement) => void }) => {
+  const [own, row] = splitProps(props, ["shortcuts", "deeds", "ref"]);
   const end = resolveChildren(() => row.end);
   const element = resolveChildren(() => (
     <RowDeeds.Provider value={own.deeds}>
       <Row
         {...row}
         end={
-          own.shortcut || own.deeds ? (
+          own.shortcuts?.length || own.deeds ? (
             <>
               {end()}
-              <Show when={own.shortcut}>{(action) => <Button {...action()} variant="ghost" />}</Show>
+              {/* always in sight on the phone, so none stands in red there */}
+              <Index each={own.shortcuts}>{(action) => <Button {...action()} danger={false} variant="ghost" />}</Index>
               <Show when={own.deeds}>
                 <RowDeedsButton />
               </Show>
@@ -1878,7 +1891,7 @@ const PhoneRow = (props: RowProps & { shortcut?: RowAction; deeds?: RowDeedsStat
             end()
           )
         }
-        endOnHover={!!own.deeds && !own.shortcut && !end()}
+        endOnHover={!!own.deeds && !own.shortcuts?.length && !end()}
       />
     </RowDeeds.Provider>
   ));
@@ -3164,11 +3177,29 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     if (!select || !eligibleKeys().has(rowKey)) return;
     select.onChange(on ? [...select.selected, rowKey] : select.selected.filter((selectedKey) => selectedKey !== rowKey));
   };
-  const actionWidth = () => (props.rowAction ? (selectRow() ? 68 : 36) : 0);
+  const actions = createMemo((): readonly RowActionOf<T>[] => {
+    const given = props.rowAction;
+    return !given ? [] : typeof given === "function" ? [given] : given;
+  });
+  const actionWidth = () => {
+    const count = actions().length;
+    if (count === 0) return 0;
+    if (selectRow()) return 52 * count + 16;
+    // at the row's end the last symbol stands on the table's edge, so the column holds that room too
+    return 28 * count + (props.menu ? 8 : 16);
+  };
+  /** The phone row is the link to its own target: a shortcut there would say it twice. */
+  const phoneActions = (row: T) => {
+    const target = selectRow() ? undefined : props.open?.(row);
+    return actions().flatMap((action) => {
+      const one = action(row);
+      return one && !(one.href !== undefined && one.href === target?.href) ? [one] : [];
+    });
+  };
   const selectionWidth = () => (!selection() ? 0 : selectRow() ? 56 : 44);
   const reserved = () => selectionWidth() + actionWidth() + (props.menu ? ROW_MENU_PX : 0);
   const span = () =>
-    (layout() ? personal.count() : columns().length) + (selection() ? 1 : 0) + (props.menu ? 1 : 0) + (props.rowAction ? 1 : 0);
+    (layout() ? personal.count() : columns().length) + (selection() ? 1 : 0) + (props.menu ? 1 : 0) + (actions().length > 0 ? 1 : 0);
   // The widths the grips gave columns, by index; a column keeps its default until then.
   const [sizes, setSizes] = createSignal<Readonly<Record<number, number>>>({});
   const columnWidth = (index: number) => {
@@ -3345,7 +3376,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           </td>
         )}
       </For>
-      <Show when={props.rowAction}>
+      <Show when={actions().length > 0}>
         <td data-row-action="" />
       </Show>
       <Show when={props.menu}>
@@ -3548,8 +3579,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   />
                 )}
               </For>
-              <Show when={props.rowAction}>
-                <col data-row-action="" />
+              <Show when={actions().length > 0}>
+                <col data-row-action="" style={{ width: `${actionWidth()}px` }} />
               </Show>
               <Show when={props.menu}>
                 <col data-row-menu="" />
@@ -3645,9 +3676,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   </th>
                 )}
               </For>
-              {/* This narrow column has no visible title. Give each action the same header context as the other cells. */}
-              <Show when={props.rowAction}>
-                <th scope="col" data-row-action="">
+              {/* This narrow column has no visible title. Give each action the same header context as the other cells.
+                  A table without column widths has no col elements: its first row sets the widths. */}
+              <Show when={actions().length > 0}>
+                <th scope="col" data-row-action="" style={sizeOf(actionWidth())}>
                   <span class="k2-hidden-text">{ui().actions}</span>
                 </th>
               </Show>
@@ -3894,9 +3926,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                   </td>
                                 )}
                               </For>
-                              <Show when={props.rowAction}>
+                              <Show when={actions().length > 0}>
                                 <td data-row-action="">
-                                  <Show when={props.rowAction?.(current())}>{(action) => <Button {...action()} variant="ghost" />}</Show>
+                                  <span class="k2-row-actions">
+                                    <Index each={actions()}>
+                                      {(action) => (
+                                        <Show when={action()(current())} fallback={<span />}>
+                                          {(one) => <Button {...one()} variant="ghost" />}
+                                        </Show>
+                                      )}
+                                    </Index>
+                                  </span>
                                 </td>
                               </Show>
                               <Show when={props.menu}>
@@ -4084,7 +4124,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               const row = () => (
                                 <Show when={!retainingRows()} fallback={<PhonePlaceholder form={form()} />}>
                                   <PhoneRow
-                                    shortcut={props.rowAction?.(current())}
+                                    shortcuts={phoneActions(current())}
                                     deeds={
                                       props.menu?.(current())?.length
                                         ? {

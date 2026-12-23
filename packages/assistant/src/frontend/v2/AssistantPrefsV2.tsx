@@ -488,7 +488,12 @@ export default function AssistantPrefsV2(props: {
                                                   onClick: () => void memory.togglePinned(item()),
                                                 },
                                                 "separator",
-                                                { label: v2().prefsDelete, icon: "trash", onClick: () => void memory.removeMemory(item()) },
+                                                {
+                                                  label: v2().prefsDelete,
+                                                  icon: "trash",
+                                                  danger: true,
+                                                  onClick: () => void memory.removeMemory(item()),
+                                                },
                                               ]}
                                             />
                                           </div>

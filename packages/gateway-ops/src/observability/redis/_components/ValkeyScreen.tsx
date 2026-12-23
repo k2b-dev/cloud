@@ -41,7 +41,7 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
       head={
         <Bar
           start={<InfrastructureTabs current="valkey" />}
-          end={<Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={valkeyHref(query(), props.state)} />}
+          end={<Button variant="ghost" icon="refresh" label={t().refresh} href={valkeyHref(query(), props.state)} />}
         />
       }
     >

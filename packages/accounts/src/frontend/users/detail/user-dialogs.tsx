@@ -48,6 +48,7 @@ export function EditUserDialog(props: { user: User; localEmailOptional: boolean;
         title: t().removeEmailQuestion({ email: props.user.mail }),
         description: t().removeEmailDescription({ name: props.user.displayName || props.user.uid }),
         confirm: t().removeEmail,
+        danger: true,
         cancel: t().cancel,
       });
       if (!agreed) return;

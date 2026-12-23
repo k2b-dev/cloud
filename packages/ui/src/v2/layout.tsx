@@ -54,6 +54,7 @@ import { safeProps } from "./safe-props";
 import { EmptyFrame, HeldValue, LoadingRows } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
+import { tipText } from "./tips";
 import { watchTouch } from "./touch";
 import { type Action, columnPx, draggable, type OnNavigate, type PaneWidth, type Person, type Status, type Width } from "./types";
 import { useVirtualMessages } from "./virtual-messages";
@@ -596,7 +597,7 @@ export const Workspace = (incoming: WorkspaceProps) => {
                 data-variant="ghost"
                 data-icon-only=""
                 aria-label={words().showSidebar}
-                title={words().showSidebar}
+                data-k2-tip={tipText()}
               >
                 <Icon name="layout-sidebar" />
               </button>
@@ -1867,7 +1868,7 @@ export type Tile = {
   /** Media only: the type on the picture's corner, such as `PDF`, or a video's length. */
   kind?: string;
   /** Media only: a separate shortcut on the picture, with the same icon, label and target as a Table rowAction. */
-  action?: RowAction;
+  action?: RowAction & { danger?: never };
   /** Media only: a quiet symbol at the end of the second line with its name, such as the sharing state. */
   sign?: { icon: string; label: string };
   /** The stable key of the tile, which a selection names; its `href` or title when not set. */

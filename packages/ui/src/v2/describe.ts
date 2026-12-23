@@ -422,7 +422,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       }
       case "Board": {
         const tiles = element.querySelectorAll("[data-k2-part='Board.Tile']").length;
-        const empty = element.querySelector(".k2-board-empty-title")?.textContent;
+        const empty = element.querySelector(".k2-board-empty .k2-state-title")?.textContent;
         return `Board ${quote(label)}${element.hasAttribute("data-arranged") ? " arranged" : ""}: ${tiles ? `${tiles} tiles` : `empty ${quote(empty)}`}`;
       }
       case "Board.Tile": {
@@ -782,7 +782,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       if (
         clips &&
         control.matches(".k2-pane-back > .k2-btn") &&
-        control.getAttribute("title") === label.textContent &&
+        control.getAttribute("data-k2-tip") === label.textContent &&
         labelStyle.textOverflow === "ellipsis" &&
         labelStyle.whiteSpace.startsWith("nowrap") &&
         // Only a compact record head deliberately leaves the arrow alone.

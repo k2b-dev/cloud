@@ -72,6 +72,7 @@ export default function MailAttachmentLinksSettings(props: { mailboxId: string; 
       await settings.confirm(messages().revokeLinkDescription({ filename: link.filename ?? link.contentType }), {
         title: messages().revokePublicLink,
         confirmText: messages().revokeLink,
+        danger: true,
       })
     )
       await revoke(link.id).mutate();

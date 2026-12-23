@@ -74,7 +74,7 @@ export const settingsMessages = i18n.define({
       skillResetFailed: "Could not reset the Skill.",
       appVersionLoading: "Loading app version…",
       appVersionFailed: "Could not load the app version.",
-      appVersionMissing: "The app has not published this Skill since the update. Start the app to compare and reset it.",
+      appVersionMissing: "Start the app once to compare this Skill with its version.",
       appVersionMatches: "This Skill matches the app version.",
       diffLegend: "Lines marked − are only in this Skill. Lines marked + come from the app.",
       unchangedLines: ({ count }: { count: number }) =>
@@ -328,8 +328,7 @@ export const settingsMessages = i18n.define({
       skillResetFailed: "Der Skill konnte nicht zurückgesetzt werden.",
       appVersionLoading: "App-Version wird geladen…",
       appVersionFailed: "Die App-Version konnte nicht geladen werden.",
-      appVersionMissing:
-        "Die App hat diesen Skill seit dem Update noch nicht veröffentlicht. Starte die App, um ihn zu vergleichen und zurückzusetzen.",
+      appVersionMissing: "Starte die App einmal, um diesen Skill mit ihrer Version zu vergleichen.",
       appVersionMatches: "Dieser Skill entspricht der App-Version.",
       diffLegend: "Mit − markierte Zeilen gibt es nur in diesem Skill. Mit + markierte Zeilen kommen aus der App.",
       unchangedLines: ({ count }) =>

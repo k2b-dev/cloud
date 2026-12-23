@@ -95,7 +95,7 @@ export default function BookHead(props: BookHeadProps) {
     </>
   );
   const commentsButton = () => (
-    <Button icon="message-circle" label={entry()} title={entry()} href={commentsHref(shown().href)} keep>
+    <Button icon="message-circle" label={entry()} tip={entry()} href={commentsHref(shown().href)} keep>
       {String(openComments())}
     </Button>
   );
@@ -105,11 +105,9 @@ export default function BookHead(props: BookHeadProps) {
         <span data-nb-book-view="">
           <Show
             when={shown().selectedNoteId && !shown().locked}
-            fallback={
-              <Button icon="layout-sidebar" label={book().openWorkspace} title={book().openWorkspace} href={workspaceHref("readonly")} />
-            }
+            fallback={<Button icon="layout-sidebar" label={book().openWorkspace} href={workspaceHref("readonly")} />}
           >
-            <Button icon="pencil" label={t().openAsEdit} title={t().openAsEdit} href={workspaceHref("write")} />
+            <Button icon="pencil" label={t().openAsEdit} href={workspaceHref("write")} />
           </Show>
         </span>
       </Show>

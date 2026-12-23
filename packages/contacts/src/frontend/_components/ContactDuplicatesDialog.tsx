@@ -1,5 +1,15 @@
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import { Button, dialogCore, InlineGuidance, PanelDialog, Placeholder, panelDialogOptions, prompts, useLocale } from "@k2b/ui";
+import {
+  Button,
+  dialogCore,
+  Illustration,
+  InlineGuidance,
+  PanelDialog,
+  Placeholder,
+  panelDialogOptions,
+  prompts,
+  useLocale,
+} from "@k2b/ui";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { Contact, ContactDuplicateMatch } from "../../service";
@@ -118,24 +128,18 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
           <Show
             when={!matches.error() || matches.data() !== undefined}
             fallback={
-              <div class="flex min-h-56 flex-col items-center justify-center gap-3 text-center">
-                <Placeholder state="error" title={t().couldNotCheckDuplicates} description={t().duplicatesErrorRecovery} variant="panel" />
-                <Button variant="secondary" size="sm" onClick={() => void matches.refresh()}>
-                  <i class="ti ti-refresh" /> {t().retry}
-                </Button>
-              </div>
+              <Placeholder
+                state="error"
+                title={t().couldNotCheckDuplicates}
+                description={t().duplicatesErrorRecovery}
+                variant="panel"
+                inlineAction={{ label: t().retry, onClick: () => void matches.refresh() }}
+              />
             }
           >
             <Show
               when={(matches.data() ?? []).length > 0}
-              fallback={
-                <Placeholder
-                  icon="ti ti-user-check"
-                  title={t().noDuplicatesFound}
-                  description={t().noDuplicatesDescription}
-                  variant="panel"
-                />
-              }
+              fallback={<Placeholder illustration={<Illustration name="done" />} title={t().noDuplicatesFound} variant="panel" />}
             >
               <div class="flex flex-col gap-2">
                 <For each={matches.data() ?? []}>

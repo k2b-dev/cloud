@@ -79,7 +79,7 @@ export function Details(props: {
       action: <CopyButton text={value.uid} label={t().copyUsername} size="md" iconOnly />,
     },
     ...(value.displayName ? [{ term: t().fullName, description: value.displayName }] : []),
-    { term: t().email, description: value.mail ?? <span class="auth-quiet">{t().noEmail}</span> },
+    { term: t().email, description: value.mail ?? <span class="auth-aside">{t().noEmail}</span> },
   ];
   const device = (): DescriptionListItem[] => {
     const value = details();

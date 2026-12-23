@@ -127,7 +127,13 @@ export function Demo() {
           <Bar
             end={
               <>
-                <Popover tip="Neu laden">
+                <Popover
+                  tip={
+                    <span>
+                      Neu <strong>laden</strong>
+                    </span>
+                  }
+                >
                   <Button variant="ghost" icon="refresh" label="Aktualisieren" onClick={did("reload")} />
                 </Popover>
                 <Button

@@ -46,7 +46,8 @@ const render = (empty: MailListEmpty, options: { locale?: "de" | "en"; path?: st
 };
 const motif = (html: string) => html.match(/data-k2-part="Illustration" data-name="([a-z]+)"/)?.[1] ?? null;
 const title = (html: string) => html.match(/<h2[^>]*class="k2-state-title[^>]*>([^<]*)</)?.[1] ?? null;
-const sentence = (html: string) => html.match(/class="k2-state-text">([\s\S]*?)<\/span>/)?.[1]?.replace(/<[^>]*>/g, "") ?? null;
+const sentence = (html: string) =>
+  html.match(/class="k2-state-text">([\s\S]*?)<\/span>(?:<!--[^>]*-->|\s)*<\/div>/)?.[1]?.replace(/<[^>]*>/g, "") ?? null;
 const actions = (html: string) =>
   [...html.matchAll(/<(?:a|button)\b[^>]*k2-state-inline[^>]*>([\s\S]*?)<\/(?:a|button)>/g)].map((match) =>
     match[1]!.replace(/<[^>]*>/g, ""),

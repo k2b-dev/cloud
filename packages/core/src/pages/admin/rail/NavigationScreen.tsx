@@ -14,6 +14,7 @@ import {
   Dialog,
   Field,
   IconInput,
+  Illustration,
   Input,
   Menu,
   type NavProps,
@@ -138,8 +139,7 @@ export default function NavigationScreen(props: NavigationScreenProps) {
   };
   const remove = async () => {
     const current = entry();
-    // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-    if (!current || !(await Dialog.confirm({ title: t().deleteConfirm, confirm: t().remove }))) return;
+    if (!current || !(await Dialog.confirm({ title: t().deleteConfirm, confirm: t().remove, danger: true }))) return;
     await write({ ...state(), entries: state().entries.filter((item) => item.shortcut.id !== current.shortcut.id) }, true);
   };
   const clearCacheMutation = mutation.create({
@@ -201,7 +201,11 @@ export default function NavigationScreen(props: NavigationScreenProps) {
             rowKey={(row) => row.shortcut.id}
             current={props.open ?? undefined}
             open={(row) => ({ href: `${NAVIGATION_PATH}?shortcut=${row.shortcut.id}` })}
-            empty={{ icon: "layout-sidebar", text: t().empty, action: newAction }}
+            empty={{
+              illustration: <Illustration name="welcome" />,
+              text: t().empty,
+              inlineAction: { label: newAction.label, href: newAction.href },
+            }}
             phone={(row) => ({ lines: [label(row.shortcut), audience(row)] })}
             columns={[
               {
@@ -330,7 +334,7 @@ export default function NavigationScreen(props: NavigationScreenProps) {
                     disabled={busy() || index() === state().entries.length - 1}
                     onClick={() => move(1)}
                   />
-                  <Button variant="text" icon="trash" disabled={busy()} onClick={() => void remove()}>
+                  <Button variant="text" danger icon="trash" disabled={busy()} onClick={() => void remove()}>
                     {t().remove}
                   </Button>
                 </Show>

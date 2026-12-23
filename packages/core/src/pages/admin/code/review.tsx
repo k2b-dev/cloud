@@ -303,6 +303,7 @@ export function createCodeReview(props: CodeReviewProps) {
       title: t().revokeTitle({ n: props.number }),
       description: t().revokeText({ title: props.title, n: props.number }),
       confirm: t().revokeConfirm,
+      danger: true,
     });
     if (!sure) return;
     setBusy(true);
@@ -845,8 +846,7 @@ export function ReviewDialog(props: { review: CodeReview }) {
           <Button disabled={sending()} onClick={close}>
             {t().dialogCancel}
           </Button>
-          {/* k2b-ui gap: a destructive confirm asks with a red button once #4275 lands (danger) */}
-          <Button variant="primary" busy={sending()} onClick={() => void submit()}>
+          <Button variant="primary" danger={!changes()} busy={sending()} onClick={() => void submit()}>
             {changes() ? t().changesConfirm : t().rejectConfirm({ n: p.number })}
           </Button>
         </>

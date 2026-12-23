@@ -252,6 +252,7 @@ export default function UserScreen(props: Props) {
         title: next ? t().grantLocalAdmin : t().revokeLocalAdmin,
         description: next ? t().grantLocalAdminConfirm({ uid: uid() }) : t().revokeLocalAdminConfirm({ uid: uid() }),
         confirm: next ? t().grantAdmin : t().revokeAdmin,
+        danger: !next,
         cancel: t().cancel,
       },
       () => setAdmin(user(), next, t()),
@@ -282,6 +283,7 @@ export default function UserScreen(props: Props) {
               t().profilePreserved,
             ].join(" "),
             confirm: t().makeLocal,
+            danger: true,
             cancel: t().cancel,
           },
       () => setProvider(user(), next, t()),
@@ -297,6 +299,7 @@ export default function UserScreen(props: Props) {
           t().deleteUserNoTransfer,
         ].join(" "),
         confirm: t().delete,
+        danger: true,
         cancel: t().cancel,
       },
       async () => {
@@ -346,7 +349,7 @@ export default function UserScreen(props: Props) {
           ...(allowed.local && !allowed.guest
             ? [
                 allowed.localAdmin
-                  ? { label: t().revokeAdmin, icon: "shield-x", onClick: () => void admin(false) }
+                  ? { label: t().revokeAdmin, icon: "shield-x", danger: true, onClick: () => void admin(false) }
                   : { label: t().grantAdmin, icon: "shield-check", onClick: () => void admin(true) },
               ]
             : []),
@@ -383,6 +386,7 @@ export default function UserScreen(props: Props) {
                     title: r().removeFromGroupQuestion({ name: uid(), group: name }),
                     description: r().removeFromGroupConsequence,
                     confirm: r().remove,
+                    danger: true,
                     cancel: t().cancel,
                   },
                   () => removeMembership(group.id, user().id, t()),
@@ -395,7 +399,7 @@ export default function UserScreen(props: Props) {
     );
   };
   const addAction = () => ({ label: r().addToGroups, icon: "users-plus", onClick: () => setDialog({ kind: "groups" }) });
-  const noGroups = () => <Empty illustration={<Illustration name="folder" />} text={t().noGroupMemberships} inlineAction={addAction()} />;
+  const noGroups = () => <Empty illustration={<Illustration name="welcome" />} text={t().noGroupMemberships} inlineAction={addAction()} />;
 
   const groups = () => (
     <Show when={groupsData()}>
@@ -498,6 +502,7 @@ export default function UserScreen(props: Props) {
                                   title: r().revokeDeviceQuestion({ name: device.name }),
                                   description: r().revokeDeviceConsequence,
                                   confirm: t().revokeDevice,
+                                  danger: true,
                                   cancel: t().cancel,
                                 },
                                 () => revokeSignInDevice(user().id, device.id, t()),
@@ -553,6 +558,7 @@ export default function UserScreen(props: Props) {
                                   title: r().removeAppDeviceQuestion({ name: device.name }),
                                   description: r().removeAppDeviceConsequence,
                                   confirm: t().removeAppDevice,
+                                  danger: true,
                                   cancel: t().cancel,
                                 },
                                 () => removeAppDevice(user().id, device.id, t()),
@@ -714,7 +720,7 @@ export default function UserScreen(props: Props) {
                               <a href={`/app/accounts/groups/${group.id}`}>
                                 <Mark icon="users-group" color={area.groups} />
                                 <b>{groupDisplayName(group, locale())}</b>
-                                <span class="ar-quiet">{[providerName(group), group.description].filter(Boolean).join(" · ")}</span>
+                                <span class="ar-muted">{[providerName(group), group.description].filter(Boolean).join(" · ")}</span>
                               </a>
                             </li>
                           )}
@@ -769,7 +775,10 @@ export default function UserScreen(props: Props) {
                     </h3>
                     <Show when={data().activity} fallback={<Failed text={r().activityFailed} onRetry={() => void showChanges()} />}>
                       {(entries) => (
-                        <Show when={entries().length > 0} fallback={<p class="ar-empty">{r().noActivity}</p>}>
+                        <Show
+                          when={entries().length > 0}
+                          fallback={<Empty illustration={<Illustration name="welcome" />} text={r().noActivity} />}
+                        >
                           <Digest
                             timeline
                             label={r().activity}

@@ -1,4 +1,4 @@
-import { Button, useLocale } from "@k2b/ui/v2";
+import { Button, tipText, useLocale } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { z } from "zod";
 import type { CodeAdminSummary } from "../../../code/admin";
@@ -121,7 +121,7 @@ export function AutomationSearch(props: {
             value={props.search}
             onInput={(e) => props.onSearch(e.currentTarget.value)}
           />
-          <button type="submit" title={r().searchAll} aria-label={r().searchAll}>
+          <button type="submit" aria-label={r().searchAll} data-k2-tip={tipText()}>
             <i class="ti ti-search" aria-hidden="true" />
           </button>
         </form>

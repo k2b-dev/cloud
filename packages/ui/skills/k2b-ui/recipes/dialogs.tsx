@@ -51,6 +51,7 @@ export default function SpaceMembers(props: { sendMs?: number }) {
       title: `Remove ${member.name}?`,
       description: `${member.name} will no longer see the tasks and files of this space.`,
       confirm: "Remove",
+      danger: true,
       cancel: "Cancel",
     });
     if (!agreed) return;

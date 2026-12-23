@@ -308,7 +308,7 @@ describe("Konfiguration › Felder", () => {
       expect(rows).toBe(1);
       expect(await swatches("Karte").getByRole("option").first().getAttribute("aria-label")).toBe("Keine Farbe");
       expect(await none("Karte").getAttribute("aria-selected")).toBe("true");
-      expect(await none("Karte").getAttribute("title")).toBe("Keine Farbe");
+      expect(await none("Karte").getAttribute("title")).toBeNull();
       expect(await tab.getByRole("textbox", { name: "Farbcode" }).count()).toBe(0);
       const panel = tab.locator("[data-k2-part=Popover]").filter({ visible: true });
       // the row starts where the title's words start and keeps at least that inset at the right

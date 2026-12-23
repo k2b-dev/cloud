@@ -102,7 +102,8 @@ for (const width of [1440, 1024])
       expect((await shown(page)).parts).toEqual(["k2-nav-title", "k2-nav-search", "k2-nav-groups", "k2-nav-list", "k2-nav-foot"]);
       const button = page.locator(".k2-ws-side .k2-nav-title .k2-nav-primary button");
       expect(await button.getAttribute("aria-label")).toBe("Neuer Chat");
-      expect(await button.getAttribute("title")).toBe("Neuer Chat");
+      expect(await button.getAttribute("title")).toBeNull();
+      expect(await button.getAttribute("data-k2-tip")).toBe("");
       expect(await button.innerText()).toBe("");
       const [title, plus] = [await box(page, ".k2-ws-side .k2-nav-title"), await box(page, ".k2-ws-side .k2-nav-primary")];
       expect(plus.top >= title.top && plus.bottom <= title.bottom).toBe(true);

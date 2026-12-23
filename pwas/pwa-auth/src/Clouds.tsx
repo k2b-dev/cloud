@@ -754,10 +754,10 @@ export function Clouds(props: {
               {/* One line in one place for every state, so nothing below it moves when the state changes. */}
               <Switch>
                 <Match when={line() === "offline"}>
-                  <p class="auth-status auth-quiet">{t().waitingForConnection}</p>
+                  <p class="auth-status auth-aside">{t().waitingForConnection}</p>
                 </Match>
                 <Match when={line() === "checking"}>
-                  <p class="auth-status auth-quiet">{t().checking}</p>
+                  <p class="auth-status auth-aside">{t().checking}</p>
                 </Match>
                 <Match when={line() === "error" && state()?.error}>
                   {(error) => (
@@ -800,14 +800,14 @@ export function Clouds(props: {
                   </p>
                 </Match>
                 <Match when={line() === "more"}>
-                  <p class="auth-status auth-quiet">{t().moreActions({ count: more() })}</p>
+                  <p class="auth-status auth-aside">{t().moreActions({ count: more() })}</p>
                 </Match>
                 <Match when={line() === "idle"}>
-                  <p class="auth-status auth-quiet">{t().noRequests}</p>
+                  <p class="auth-status auth-aside">{t().noRequests}</p>
                 </Match>
               </Switch>
               <Show when={more() > 0 && (line() === "pending" || line() === "failed")}>
-                <p class="auth-status auth-status--more auth-quiet">{t().moreActions({ count: more() })}</p>
+                <p class="auth-status auth-status--more auth-aside">{t().moreActions({ count: more() })}</p>
               </Show>
               {/* Only while something waits, the whole card opens the oldest request. It lies over the card's
                   content; the info button stays above it with its own target. */}

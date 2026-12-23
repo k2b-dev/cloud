@@ -391,7 +391,7 @@ div.pl-line .pl-words > b {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.pl-none {
+.pl-more {
   margin: 0;
   padding: 0 0 10px;
   color: var(--k2-subtle);
@@ -542,7 +542,7 @@ div.pl-line .pl-words > b {
 .pl-sec[data-kind="members"] .pl-sec-end {
   width: 170px;
 }
-.pl-sec[data-kind="members"] > .pl-none {
+.pl-sec[data-kind="members"] > .pl-more {
   padding: 12px var(--k2-edge);
 }
 .pl-sec[data-kind="members"] h2 {

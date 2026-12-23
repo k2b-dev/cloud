@@ -29,7 +29,7 @@ createRoot(() => {
   window.__toast = (message) => void toast(message);
 });
 window.__toggleSidebar = () => toggleWorkspaceSidebar();
-window.__confirm = () => confirm({ title: "Auftrag verwerfen?", confirm: "Verwerfen" });
+window.__confirm = () => confirm({ title: "Auftrag verwerfen?", confirm: "Verwerfen", danger: true });
 window.__openDialog = () => {
   const box = document.createElement("div");
   box.className = "k2-ui";

@@ -2,7 +2,7 @@ import { coreClient } from "@k2b/cloud/clients/core";
 import { dates } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Chip, Dialog, Empty, Failed, List, Loading, Menu, type MenuEntry, Notice, Row } from "@k2b/ui/v2";
+import { Chip, Dialog, Empty, Failed, Illustration, List, Loading, Menu, type MenuEntry, Notice, Row } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import StateWord from "../_area/StateWord";
 import { failure, STALE } from "./domains-api";
@@ -108,11 +108,11 @@ export default function Domains(props: DomainsProps) {
   /** Asks, then removes; a refusal shows above the list, and an old list is read again. */
   const remove = async (host: string) => {
     if (busy()) return;
-    // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
     const asked = await Dialog.confirm({
       title: t().removeTitle({ host }),
       description: t().removeText({ host, app: props.app.name }),
       confirm: t().removeConfirm,
+      danger: true,
     });
     if (!asked) return;
     setBusy(host);
@@ -241,7 +241,7 @@ export default function Domains(props: DomainsProps) {
       </Show>
       <Show when={domains.data() !== null || domains.refreshing()}>
         <Show when={domains.data() !== null} fallback={<Loading rows={1} lines={3} />}>
-          <Show when={ordered().length > 0} fallback={<Empty icon="world" text={t().empty} />}>
+          <Show when={ordered().length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().empty} />}>
             <List label={t().title}>
               <For each={ordered()}>{(domain) => <DomainRow domain={domain} />}</For>
             </List>

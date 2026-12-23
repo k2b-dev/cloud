@@ -642,7 +642,12 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
               fallback={
                 <Show
                   when={runs().length}
-                  fallback={<Empty icon={detailSearch() ? "search" : "player-play"} text={detailSearch() ? r().noMatch : t().noRuns} />}
+                  fallback={
+                    <Empty
+                      illustration={<Illustration name={detailSearch() ? "search" : "welcome"} />}
+                      text={detailSearch() ? r().noMatch : t().noRuns}
+                    />
+                  }
                 >
                   <Digest
                     timeline
@@ -668,7 +673,12 @@ export default function AutomationsScreen(props: AutomationsScreenProps) {
             >
               <Show
                 when={versions().length}
-                fallback={<Empty icon={detailSearch() ? "search" : "history"} text={detailSearch() ? r().noMatch : t().noVersions} />}
+                fallback={
+                  <Empty
+                    illustration={<Illustration name={detailSearch() ? "search" : "welcome"} />}
+                    text={detailSearch() ? r().noMatch : t().noVersions}
+                  />
+                }
               >
                 <Digest
                   timeline

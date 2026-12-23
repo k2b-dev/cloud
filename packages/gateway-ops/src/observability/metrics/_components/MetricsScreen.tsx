@@ -206,7 +206,14 @@ function TokenRow(props: { token: MetricsTokenRow; onRevoked: (id: string) => vo
     },
   });
   const revoke = async (token: MetricsTokenRow) => {
-    if (await confirm({ title: t().revokeMetricsToken, description: t().revokeTokenConfirm({ name: token.name }), confirm: t().revoke }))
+    if (
+      await confirm({
+        title: t().revokeMetricsToken,
+        description: t().revokeTokenConfirm({ name: token.name }),
+        confirm: t().revoke,
+        danger: true,
+      })
+    )
       return revocation.mutate(token);
   };
 
@@ -219,7 +226,7 @@ function TokenRow(props: { token: MetricsTokenRow; onRevoked: (id: string) => vo
           variant="ghost"
           icon="key-off"
           label={t().revokeNamedToken({ name: props.token.name })}
-          title={t().revokeMetricsToken}
+          tip={t().revokeMetricsToken}
           mutation={revocation}
           failed={(error) => error.message}
           action={() => void revoke(props.token)}

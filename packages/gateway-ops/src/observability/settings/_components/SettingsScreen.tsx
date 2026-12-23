@@ -72,6 +72,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
         title: g().deleteWebhookTitle,
         description: g().deleteWebhookConfirm({ name: webhook.name }),
         confirm: t().deleteAlert,
+        danger: true,
       }))
     )
       return;

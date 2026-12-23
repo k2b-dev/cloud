@@ -154,10 +154,9 @@ render(
               : undefined
           }
           empty={{
-            icon: "layout-dashboard",
             title: "Dein Start ist noch leer",
-            text: "Leg dir Widgets aus deinen Apps hierher: deine Termine, deine Schichten, das Wetter.",
-            action: { label: "Widget hinzufügen", icon: "plus", onClick: () => window.__k2Said?.push("add") },
+            text: "Du kannst {action}, etwa deine Termine, deine Schichten oder das Wetter.",
+            inlineAction: { label: "Widgets hinzufügen", onClick: () => window.__k2Said?.push("add") },
           }}
           foot={
             <Inline>

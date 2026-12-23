@@ -96,5 +96,6 @@ export const removeQuestion = (assignment: ShiftAssignment, timeZone: string, lo
     date: formatVenueSpan(assignment.startsAt, assignment.endsAt, timeZone, locale),
   }),
   confirm: t.remove,
+  danger: true,
   cancel: t.cancel,
 });

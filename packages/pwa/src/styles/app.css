@@ -43,6 +43,12 @@
   }
 }
 
+/* A state that is all the page holds stands in its middle. */
+.k2b-mobile-shell__body:has(> .k2b-placeholder, > .pwa-start > .k2b-placeholder) {
+  display: grid;
+  align-content: safe center;
+}
+
 .pwa-welcome,
 .pwa-start,
 .pwa-settings {
