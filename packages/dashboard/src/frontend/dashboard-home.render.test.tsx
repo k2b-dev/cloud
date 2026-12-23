@@ -88,7 +88,7 @@ test("an empty board offers to add a widget instead of a blank page", () => {
   const html = render(props([]));
   expect(html).not.toContain("data-k2-board-tile");
   expect(html).toContain("Dein Start ist noch leer");
-  expect(html).toContain("Widgets aus deinen Apps hinzufügen");
+  expect(html).toContain("Widgets hinzufügen");
 });
 
 test("widgets the server render has show at once, and the page renders the same from their JSON", () => {

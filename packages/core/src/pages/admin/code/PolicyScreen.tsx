@@ -202,10 +202,7 @@ export default function PolicyScreen(props: PolicyScreenProps) {
             <Section title={t().recentChanges} more={{ label: t().history, href: codeAreaHref({ sec: "history" }), forward: true }}>
               <Show when={ok(props.history) ? props.history : null} fallback={<LoadFailed text={t().historyFailedSub} />}>
                 {(history) => (
-                  <Show
-                    when={history().items.length}
-                    fallback={<Empty illustration={<Illustration name="welcome" />} text={t().historyEmptySub} />}
-                  >
+                  <Show when={history().items.length} fallback={<Empty quiet text={t().historyEmptySub} />}>
                     <Digest timeline label={t().recentChanges} activity={policyEvents(history().items, true)} />
                   </Show>
                 )}
