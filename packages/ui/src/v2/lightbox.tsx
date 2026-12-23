@@ -10,7 +10,13 @@ import { useLightboxShellMessages } from "./lightbox-messages";
 export type { LightboxRenderers } from "../content/lightbox-renderer-loader";
 
 /** One more command for the shown file, in the viewer's "…" menu. Give it a short label and a Tabler icon class. */
-export type LightboxAction = { label: string; icon: string; onClick: () => void };
+export type LightboxAction = {
+  label: string;
+  icon: string;
+  onClick: () => void;
+  /** For a command that destroys something, such as deleting the file: red, at the end of the menu after a line. */
+  danger?: boolean;
+};
 
 /**
  * A file or an existing view. Use `src` for files the browser can read directly and `load` for
@@ -26,8 +32,8 @@ export type LightboxItem = {
   file?: FileViewFile;
   /**
    * An address for an image, video, audio file, PDF or spreadsheet. A function resolves the address
-   * when the file opens. A retry or an expired video address requests a fresh one. Loaders receive
-   * a signal that aborts when the person changes files or closes the viewer.
+   * when the file opens. A retry, an expired video address and a new tab request a fresh one. Loaders
+   * receive a signal that aborts when the person changes files or closes the viewer; a new tab keeps its own.
    */
   src?: string | ((signal: AbortSignal) => Promise<string>);
   /** Loads text, Markdown, code, or the original bytes of a PDF or spreadsheet. */
@@ -44,6 +50,8 @@ export type LightboxItem = {
   open?: { label?: string; onOpen: () => void };
   /** More commands for this file, in the menu. One with an external-link icon takes the place of Open in new tab. */
   actions?: readonly LightboxAction[];
+  /** `false` leaves out Open in new tab, for a file whose server only offers it as a download. */
+  newTab?: false;
   /**
    * Anything else shown large, such as a chart or table the page already holds: drawn on a surface on the stage,
    * instead of a file. The caller passes what it already has, so nothing loads again.
@@ -72,7 +80,7 @@ export type LightboxProps = (Overlay | Embedded) & {
   items: readonly LightboxItem[];
   /** A control before the viewer's own commands, such as a Select button in a file chooser. */
   actions?: (item: LightboxItem) => JSX.Element;
-  /** Show the page column of a PDF at first. The default opens it over a wide page for documents with several pages. */
+  /** Show the page column of a PDF at first. The default opens it beside the pages of a wide viewer, over 1120 px. */
   initialPages?: "auto" | "closed" | "open";
   /** The initial PDF scale. Without a choice it fits the widest page up to actual size. */
   initialFit?: "page" | "width";

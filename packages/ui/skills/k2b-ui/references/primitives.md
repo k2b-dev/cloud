@@ -1853,8 +1853,10 @@ screens. Compact buttons keep 28 px.
   the tools in the middle and the commands as icon buttons at the end.
   On a phone and in a pane the tools stand on a strip of their own below.
   The "…" menu lists `item.actions` with their labels at any width and
-  closes when one is chosen, so confirm its result with a toast. An action
-  with the icon `ti ti-external-link` replaces Open in new tab.
+  closes when one is chosen, so confirm its result with a toast. Set
+  `danger: true` on an action that destroys something: red, last, after a
+  line. An action with the icon `ti ti-external-link` replaces Open in new
+  tab. Set `newTab: false` on an item its server only offers as a download.
   In a pane with a height, pass `embedded`, `items`
   and `renderers`. Use `initialPages="closed"` for a collapsed PDF page
   list or `initialFit="page"` for the whole page. A pane expands and

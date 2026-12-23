@@ -165,7 +165,8 @@ export default function TablePreview(props: {
   };
   const dates = createMemo(() => new Intl.DateTimeFormat(locale(), { timeZone: "UTC" }));
   const number = createMemo(() => new Intl.NumberFormat(locale(), { maximumFractionDigits: 15 }));
-  const money = createMemo(() => new Intl.NumberFormat(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  // an amount has at least two decimals and never fewer than the file: copying takes what stands in the cell
+  const money = createMemo(() => new Intl.NumberFormat(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 15 }));
   const display = (value: unknown, amount: boolean) =>
     value instanceof Date
       ? dates().format(value)

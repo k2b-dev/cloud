@@ -110,11 +110,22 @@ const kindOf = (item: LightboxItem, full: boolean): Kind => {
 };
 /** A PDF or a file shown as one has pages. */
 const paged = (kind: Kind) => kind === "pdf" || kind === "office";
-/** Pictures and pages have a scale. Text, tables and media fit the view by themselves. */
+/** Pictures and pages have tools for their scale. A text scales by the keys alone; tables and media fit the view. */
 const zoomable = (kind: Kind) => kind === "image" || paged(kind);
 /** An SVG opened as a page of its own could run scripts, so it gets no "Open in new tab". */
 const scripted = (item: LightboxItem) =>
   fileViewExtension(item.file?.path ?? item.name) === "svg" || item.file?.mediaType?.startsWith("image/svg") === true;
+const DATA = /^data:/i;
+/** A picture, video or sound in a data address. The type has no "+", so an SVG is none of them. */
+const MEDIA_DATA = /^data:((?:image|video|audio)\/[\w.-]+);base64,/i;
+/**
+ * Whether a tab may show the address. A copy of the bytes (`data:`, `blob:`) runs with the rights of the page, so only
+ * a type that brings no scripts opens; for any other address its server decides.
+ */
+const opens = (address: string, item: LightboxItem) =>
+  DATA.test(address)
+    ? MEDIA_DATA.test(address)
+    : !/^blob:/i.test(address) || /^(?:image|video|audio)\/[\w.-]+$/i.test(item.file?.mediaType ?? "");
 /** Keys inside these keep their own meaning. */
 const interactive = (target: EventTarget | null) =>
   target instanceof Element &&
@@ -124,6 +135,12 @@ const field = (target: EventTarget | null) =>
   target instanceof Element && Boolean(target.closest("input, textarea, select, [contenteditable=''], [contenteditable=true]"));
 /** A focused video or audio file keeps its keys: the arrows seek there instead of stepping to the next file. */
 const media = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest("video, audio"));
+const bytesOf = (base64: string) => {
+  const text = atob(base64);
+  const bytes = new Uint8Array(text.length);
+  for (let n = 0; n < text.length; n++) bytes[n] = text.charCodeAt(n);
+  return bytes;
+};
 // Stop at the byte limit even on chunked responses or a missing/incorrect size in the file list.
 const readFile = async (item: LightboxItem, signal: AbortSignal, table: boolean) => {
   const limit = table ? (workbook(item) ? workbookBytes : maxPreviewBytes["delimited-text"]) : maxPreviewBytes.pdf;
@@ -133,9 +150,7 @@ const readFile = async (item: LightboxItem, signal: AbortSignal, table: boolean)
     const data = await item.load(signal);
     signal.throwIfAborted();
     if (data.content.length > (data.encoding === "base64" ? 4 * Math.ceil(limit / 3) : limit)) throw over();
-    const blob = new Blob([data.encoding === "base64" ? Uint8Array.from(atob(data.content), (c) => c.charCodeAt(0)) : data.content], {
-      type,
-    });
+    const blob = new Blob([data.encoding === "base64" ? bytesOf(data.content) : data.content], { type });
     if (blob.size > limit) throw over();
     return blob;
   }
@@ -189,6 +204,8 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   const load = props.renderers;
   const views = load ? viewsOf(load) : undefined;
   const [full, setFull] = createSignal(views !== undefined && fullSheet(document.body));
+  /** Why the last command did not work, until the next press or the next file. */
+  const [problem, setProblem] = createSignal("");
   let dialog!: HTMLDialogElement;
   let stage!: HTMLDivElement;
   let strip: HTMLDivElement | undefined;
@@ -215,11 +232,14 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     kind() === "video" || kind() === "audio" ? (stage?.querySelector<HTMLMediaElement>("video, audio") ?? null) : null;
   createEffect(
     on(item, (active, previous) => {
-      if (previous && state() === "ready") Object.assign(place(previous), { zoom: zoom(), angle: angle(), scroll: stage?.scrollTop });
+      if (previous && state() === "ready") Object.assign(place(previous), { zoom: zoom(), angle: angle() });
       const saved = active && place(active);
       setPdf(undefined);
       fitImage = undefined;
       setSource(undefined);
+      setProblem("");
+      // a text scrolls in the stage; the next one starts at its first line
+      stage.scrollTop = 0;
       setAngle(saved?.angle ?? 0);
       setZoom(saved?.zoom ?? 1);
       setPages(0);
@@ -273,7 +293,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   let point: LightboxPoint | undefined;
   /** Sets the scale the person chose; `at` is the place on the screen that stays, such as the pointer. */
   const zoomTo = (value: number, at?: LightboxPoint) => {
-    if (!zooms()) return;
+    if (!zooms() && !(kind() === "text" && state() === "ready")) return;
     point = at;
     setZoom(clampZoom(value));
     point = undefined;
@@ -455,8 +475,9 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       "touchmove",
       (event) => {
         // Let the viewer finish its own swipe. Otherwise the next tap can be
-        // consumed by Chromium to stop inertial scrolling.
-        if (gallery() && event.cancelable && event.touches.length === 1) event.preventDefault();
+        // consumed by Chromium to stop inertial scrolling. An enlarged picture
+        // keeps the finger: the browser moves it.
+        if (gallery() && event.cancelable && event.touches.length === 1 && !stage.querySelector("[data-larger]")) event.preventDefault();
         const now = fingers(event.touches);
         if (!pinch || !now) return;
         if (event.cancelable) event.preventDefault();
@@ -540,18 +561,51 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   };
   /** The item's own way to a new tab, which takes the place of the viewer's. */
   const ownTab = () => item()?.actions?.find((action) => tabler(action.icon) === "external-link");
+  /** Browsers open no data address in a tab, so its bytes get an address of their own until the viewer closes. */
+  const copies = new Map<string, string>();
+  onCleanup(() => {
+    for (const copy of copies.values()) URL.revokeObjectURL(copy);
+  });
+  const tabAddress = (address: string, current: LightboxItem) => {
+    if (!opens(address, current)) throw new Error("No tab for this type");
+    const type = MEDIA_DATA.exec(address)?.[1];
+    if (!type) return address;
+    const copy = copies.get(address) ?? URL.createObjectURL(new Blob([bytesOf(address.slice(address.indexOf(",") + 1))], { type }));
+    copies.set(address, copy);
+    return copy;
+  };
+  const openTab = async (current: LightboxItem, address: string) => {
+    const { src } = current;
+    let tab: Window | null = null;
+    setProblem("");
+    try {
+      // bytes the page holds stay valid, and so does an address the item names itself
+      if (typeof src !== "function" || /^(?:data|blob):/i.test(address)) {
+        window.open(tabAddress(address, current), "_blank", "noopener");
+        return;
+      }
+      // A resolved address may have run out since the file opened, so the tab asks for a new one. It opens with the
+      // press, before the address is there, because a browser blocks a tab that opens later.
+      tab = window.open("", "_blank");
+      if (!tab) return void setProblem(t().tabBlocked);
+      tab.opener = null;
+      tab.location.replace(tabAddress(await src(new AbortController().signal), current));
+    } catch {
+      tab?.close();
+      if (item() === current) setProblem(t().tabFailed);
+    }
+  };
   const newTab = (): { label: string; run?: () => void } | undefined => {
     const own = ownTab();
     if (own) return { label: own.label, run: () => own.onClick() };
     const current = item();
-    if (!current || gallery()) return;
+    if (!current || current.newTab === false || gallery()) return;
     const address = source();
-    const show = address ? () => window.open(address, "_blank", "noopener") : undefined;
-    if (paged(kind())) return { label: t().newTab, run: pdf()?.open ?? show };
+    if (paged(kind()))
+      return { label: t().newTab, run: pdf()?.open ?? (address ? () => window.open(address, "_blank", "noopener") : undefined) };
     if ((kind() !== "image" && kind() !== "video" && kind() !== "audio") || scripted(current)) return;
-    // browsers open no data address in a tab
-    if (typeof current.src === "string" && current.src.startsWith("data:")) return;
-    return { label: t().newTab, run: show };
+    if (typeof current.src === "string" && !opens(current.src, current)) return;
+    return { label: t().newTab, run: address && opens(address, current) ? () => void openTab(current, address) : undefined };
   };
   /** Every command with its words, also those a narrow head shows no button for. */
   const more = (): MenuEntry[] => {
@@ -561,9 +615,13 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     const tab = newTab();
     const document = pdf();
     const { open } = current;
+    const deeds = (danger: boolean) =>
+      (current.actions ?? [])
+        .filter((action) => Boolean(action.danger) === danger)
+        .map((action) => ({ label: action.label, icon: tabler(action.icon), danger, onClick: () => action.onClick() }));
     return [
-      ...(open ? [{ label: open.label ?? t().open, icon: "arrow-up-right", onClick: () => open.onOpen() }] : []),
-      ...(current.actions ?? []).map((action) => ({ label: action.label, icon: tabler(action.icon), onClick: () => action.onClick() })),
+      ...(open ? [{ label: open.label ?? t().open, icon: "file-arrow-right", onClick: () => open.onOpen() }] : []),
+      ...deeds(false),
       ...(downloadable() ? [{ label: t().download, icon: "download", onClick: download }] : []),
       ...(tab?.run && !own ? [{ label: tab.label, icon: "external-link", onClick: tab.run }] : []),
       ...(document
@@ -573,6 +631,8 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
             { label: t().last, icon: "arrow-bar-to-down", onClick: () => document.jump(pages() - 1) },
           ]
         : []),
+      // what destroys stands last, after a line of the menu
+      ...deeds(true),
     ];
   };
   const fileList = (): MenuEntry[] => [
@@ -615,6 +675,10 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
         event.preventDefault();
         close();
       }}
+      onPointerDown={(event) => {
+        // a press on the message leaves it, or the press would land beside the file and close the viewer
+        if (event.target instanceof Element && !event.target.matches(".k2-lightbox-status")) setProblem("");
+      }}
       onMouseDown={stagePress}
       onTouchStart={touchStart}
       onTouchMove={touchMove}
@@ -645,7 +709,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
             }
           >
             <div class="k2-lightbox-name" title={facts()}>
-              <Menu variant="ghost" items={fileList()}>
+              <Menu variant="ghost" name={t().switch} items={fileList()}>
                 {nameParts()}
               </Menu>
             </div>
@@ -721,7 +785,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
           <Show when={item()?.open}>
             {(open) => (
               <span class="k2-lightbox-open">
-                <Button variant="ghost" icon="arrow-up-right" label={open().label ?? t().open} onClick={() => open().onOpen()} />
+                <Button variant="ghost" icon="file-arrow-right" label={open().label ?? t().open} onClick={() => open().onOpen()} />
               </span>
             )}
           </Show>
@@ -811,6 +875,11 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
             )}
           </Show>
         </div>
+        <Show when={problem()}>
+          <span class="k2-lightbox-status" role="alert">
+            {problem()}
+          </span>
+        </Show>
       </div>
       <Show when={props.items.length > 1}>
         <nav ref={strip} class="k2-lightbox-strip" data-k2-part="Lightbox.Strip" aria-label={t().files} on:keydown={stripKeys}>
@@ -1144,7 +1213,7 @@ const LightboxStage = (props: {
             {(loaded) => {
               const FileView = loaded().FileView;
               return (
-                <article class="k2-lightbox-text">
+                <article class="k2-lightbox-text" style={{ "--k2-lightbox-scale": String(props.zoom()) }}>
                   <FileView
                     variant="plain"
                     file={props.item.file ?? { path: props.item.name }}

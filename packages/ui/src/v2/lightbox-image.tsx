@@ -33,7 +33,8 @@ export const LightboxImage = (props: {
     return { width: (own?.width ?? 0) * props.zoom(), height: (own?.height ?? 0) * props.zoom() };
   };
   const box = () => (sideways() ? { width: drawn().height, height: drawn().width } : drawn());
-  const larger = () => box().width > view().width || box().height > view().height;
+  /** Larger than the view, by more than a fitted size can be off through its rounding. */
+  const larger = () => box().width > view().width + 1 || box().height > view().height + 1;
 
   const fit = (mode: FitMode) => {
     const own = natural();

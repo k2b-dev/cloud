@@ -280,16 +280,18 @@ import { Lightbox } from "@k2b/ui/v2";
 
 **Loading:** pass the `signal` that each loader receives to your request, so that closing or switching files stops it. A failed load offers **Retry**.
 
-**Actions:** put the commands of a file in its `actions`. The **More actions** menu lists them at any width and closes when someone chooses one, so confirm its result with a toast. An action with the icon `ti ti-external-link` replaces **Open in new tab**. The `actions` prop of the component adds your own buttons; use `variant="ghost"` for them.
+**Actions:** put the commands of a file in its `actions`. The **More actions** menu lists them at any width and closes when someone chooses one, so confirm its result with a toast. Mark a command that destroys something with `danger: true`: it stands in red at the end of the menu. An action with the icon `ti ti-external-link` replaces **Open in new tab**. The `actions` prop of the component adds your own buttons; use `variant="ghost"` for them.
 
 **Keyboard**
 
 - Left and Right arrow: previous or next file. In a playing video or audio file they seek.
-- `+`, `-` and `0`: zoom in, zoom out, reset.
+- `+`, `-` and `0`: zoom in, zoom out, reset. They also change the size of a text, which has no zoom buttons.
 - Space: play or pause a video or audio file. For other files it closes the viewer, as Escape does.
 - In a PDF: Home and End for the first and last page, Ctrl or Command with F to search and with P to print.
 
-**PDF:** `initialPages` opens or closes the page thumbnails, and `initialFit` fits the page or its width. By default the thumbnails open for a document with several pages on a wide screen, and stay closed in a pane. The button at the start of the head opens and closes them. For a protected PDF the viewer offers the original in a new tab, where the browser asks for the password. A scanned image can have up to 36 million pixels, enough for an A4 page at 600 dpi. Above that the viewer offers the original file in a new tab.
+**PDF:** `initialPages` opens or closes the page thumbnails, and `initialFit` fits the page or its width. By default the thumbnails open on a wide screen, for a single page too, and stay closed in a pane. The button at the start of the head opens and closes them. For a protected PDF the viewer offers the original in a new tab, where the browser asks for the password. A scanned image can have up to 36 million pixels, enough for an A4 page at 600 dpi. Above that the viewer offers the original file in a new tab.
+
+**New tab:** the viewer opens pictures, video, audio and PDFs in a tab of their own. When `src` is a function, it runs once more for the tab, so an address that has run out does no harm. Set `newTab: false` on an item when your server offers the file only as a download. An SVG gets no such button, because it could run scripts there.
 
 **Tables:** the viewer detects delimiter and encoding, and people can change both. A workbook has one tab per sheet. The limits are 2 MiB for CSV and TSV, and 64 MiB for XLSX (128 MiB unpacked).
 

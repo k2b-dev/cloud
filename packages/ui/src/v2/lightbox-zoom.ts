@@ -2,7 +2,6 @@
 export type ReadingPlace = {
   zoom?: number;
   angle: number;
-  scroll?: number;
   left?: number;
   top?: number;
   sidebar?: boolean;

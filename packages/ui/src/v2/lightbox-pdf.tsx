@@ -182,8 +182,11 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   createEffect(() => {
     if (typeof Highlight === "undefined") return;
     const shown = matches()[hit()];
-    CSS.highlights.set(MATCHES, new Highlight(...matches().filter((range) => range !== shown)));
-    CSS.highlights.set(CURRENT_MATCH, new Highlight(...(shown ? [shown] : [])));
+    const [others, current] = [new Highlight(), new Highlight()];
+    // one by one: a long document has more matches than a call takes arguments
+    for (const range of matches()) (range === shown ? current : others).add(range);
+    CSS.highlights.set(MATCHES, others);
+    CSS.highlights.set(CURRENT_MATCH, current);
   });
   onCleanup(() => {
     if (typeof Highlight === "undefined") return;
@@ -426,6 +429,8 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
     measure();
     const resize = new ResizeObserver(measure);
     resize.observe(scroller.parentElement ?? scroller);
+    // the page column takes its width from the pages; with their border, a scroll bar that comes or goes changes nothing
+    resize.observe(scroller, { box: "border-box" });
     // Pages near the view draw and get their text first. Without an IntersectionObserver every page counts as near.
     if (typeof IntersectionObserver === "undefined") createEffect(() => setNear(new Set(pages().map((_, index) => index))));
     else

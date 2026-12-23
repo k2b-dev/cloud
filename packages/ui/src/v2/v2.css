@@ -14833,6 +14833,8 @@
 .k2-ui .k2-lightbox-scale > .k2-btn {
   min-width: 58px;
   font: var(--k2-t-row);
+}
+.k2-ui .k2-lightbox-percent {
   font-weight: 500;
 }
 /* the scale and the count are values that open their list; the value alone says so */
@@ -15202,6 +15204,7 @@
 
 /* A text on its sheet: the reading measure and the type of a page, with its own first heading. */
 .k2-ui .k2-lightbox-text {
+  --k2-lightbox-scale: 1;
   box-sizing: border-box;
   width: min(100% - 48px, 780px);
   place-self: start center;
@@ -15209,6 +15212,10 @@
   padding: clamp(20px, 5cqw, 58px);
   background: var(--k2-surface);
   overflow-wrap: anywhere;
+}
+/* the renderers set their own sizes, so the scale of the keys takes what they draw: text, line height and code alike */
+.k2-ui .k2-lightbox-text > * {
+  zoom: var(--k2-lightbox-scale);
 }
 /* The sheet is a page of its own, so its Markdown takes the type of a page and not the small one of a preview. The
    repeated class outranks the type that `FileView` brings along. */
@@ -15630,7 +15637,7 @@
   .k2-ui .k2-lightbox-tools .k2-lightbox-scale > .k2-btn {
     min-width: 58px;
   }
-  .k2-ui .k2-lightbox:not([data-strip])[data-tools] > .k2-lightbox-main {
+  .k2-ui .k2-lightbox:not([data-strip], [data-touch-gallery])[data-tools] > .k2-lightbox-main {
     margin-bottom: calc(50px + env(safe-area-inset-bottom));
   }
   .k2-ui .k2-lightbox[data-strip] .k2-lightbox-tools {

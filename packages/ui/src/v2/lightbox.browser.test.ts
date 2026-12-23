@@ -18,6 +18,8 @@ const origin = "http://k2-lightbox.test/";
 // the icon font, served from the package, so the controls show their icons in the pictures
 const icons = readFileSync(resolve(ui, "dist/tabler.css"), "utf8").replace(/url\((["']?)(?:\.\/)?(?!data:|https?:)/g, `url($1${origin}`);
 const entry = resolve(import.meta.dir, "lightbox.fixture.ts");
+/** A picture of one pixel. */
+const dot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const result = await Bun.build({
   entrypoints: [entry],
   files: {
@@ -72,6 +74,20 @@ const result = await Bun.build({
     });
     if (query.has("locked")) items.splice(0, items.length, { name: "Contract.pdf", src: "/locked.pdf", downloadUrl: "/locked.pdf" });
     if (query.has("tone")) items.splice(0, items.length, { name: "Tone.wav", src: "/tone.wav", downloadUrl: "/tone.wav" }, items[1]);
+    // a picture the page holds as data, one whose data could run scripts, and a sound its server only offers as a download
+    if (query.has("held")) items.splice(0, items.length,
+      { name: "Chart.png", src: async () => { window.renewed++; return ${JSON.stringify(dot)}; } },
+      { name: "Sketch.png", src: async () => picture("#93c5fd", 400, 300) },
+      { name: "Voice.wav", src: "/tone.wav", newTab: false });
+    // an address that opens once
+    if (query.has("once")) items.splice(0, items.length, { name: "Voice.wav", src: async () => {
+      if (window.renewed++) throw new Error("offline");
+      return "/tone.wav";
+    } });
+    if (query.has("danger")) for (const item of items) item.actions = [
+      { label: "Delete", icon: "ti ti-trash", danger: true, onClick: () => window.done.push("delete") },
+      { label: "Rename", icon: "ti ti-pencil", onClick: () => window.done.push("rename") },
+    ];
     if (query.has("offer")) items.splice(0, items.length, { name: "Offer.csv", load: async () => ({ encoding: "utf8", mediaType: "text/csv",
       content: "Article;Length (mm);Price (€);Note\\n001;2400;1.258,00;A remark that is far longer than the least width of a column\\n002;640;12,50;Short\\n" }) });
     if (query.has("gallery")) items.splice(0, items.length, ...["Front","Side","Back"].map(name=>({
@@ -137,7 +153,9 @@ const workbook = await files.createZip(
     },
     ...[1, 2].map((n) => ({
       filename: `xl/worksheets/sheet${n}.xml`,
-      source: `<worksheet><sheetData><row r="1"><c r="A1"><v>${n * 14}</v></c></row></sheetData></worksheet>`,
+      source:
+        `<worksheet><sheetData><row r="1"><c r="A1"><v>${n * 14}</v></c><c r="B1" t="inlineStr"><is><t>Price (€)</t></is></c></row>` +
+        `<row r="2"><c r="B2"><v>1.2345</v></c></row><row r="3"><c r="B3"><v>12.5</v></c></row></sheetData></worksheet>`,
     })),
   ],
   { compressionLevel: 0 },
@@ -302,6 +320,38 @@ const marked = (page: Page) =>
     const current = typeof CSS !== "undefined" && "highlights" in CSS ? CSS.highlights.get("k2-lightbox-current-match") : undefined;
     return current ? [...current].map((range) => range.toString()).join("") : (getSelection()?.toString() ?? "");
   });
+/**
+ * One finger from one point to another. Chromium takes a real touch through the driver; WebKit on Linux has no touch
+ * input, so there the same sequence arrives as touch events carrying their points, which is all the Lightbox reads.
+ */
+const swipe = async (page: Page, from: [number, number], to: [number, number]) => {
+  if (browserName === "chromium") {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from[0], y: from[1] }] });
+    for (let step = 1; step <= 5; step++)
+      await cdp.send("Input.dispatchTouchEvent", {
+        type: "touchMove",
+        touchPoints: [{ x: from[0] + ((to[0] - from[0]) * step) / 5, y: from[1] + ((to[1] - from[1]) * step) / 5 }],
+      });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    return;
+  }
+  await page.evaluate(
+    ([from, to]) => {
+      const stage = document.elementFromPoint(from[0], from[1]) ?? document.querySelector(".k2-lightbox-stage")!;
+      const send = (type: string, touches: [number, number][], changed: [number, number]) => {
+        const event = new Event(type, { bubbles: true });
+        const point = ([clientX, clientY]: [number, number]) => ({ identifier: 1, target: stage, clientX, clientY });
+        Object.defineProperties(event, { touches: { value: touches.map(point) }, changedTouches: { value: [point(changed)] } });
+        stage.dispatchEvent(event);
+      };
+      send("touchstart", [from], from);
+      send("touchmove", [to], to);
+      send("touchend", [], to);
+    },
+    [from, to] as const,
+  );
+};
 const boxOf = async (page: Page, selector: string) => {
   const box = await page.locator(selector).first().boundingBox();
   if (!box) throw new Error(`${selector} has no box`);
@@ -845,40 +895,10 @@ describe("v2 Lightbox", () => {
     const page = await load({ width: 390, phone: true });
     try {
       await page.locator(".k2-lightbox-image").waitFor();
-      // Chromium takes a real touch through the driver; WebKit on Linux has no touch input, so there the same sequence
-      // arrives as touch events carrying their points, which is all the Lightbox reads.
-      const swipe = async (from: [number, number], to: [number, number]) => {
-        if (browserName === "chromium") {
-          const cdp = await page.context().newCDPSession(page);
-          await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: from[0], y: from[1] }] });
-          for (let step = 1; step <= 5; step++)
-            await cdp.send("Input.dispatchTouchEvent", {
-              type: "touchMove",
-              touchPoints: [{ x: from[0] + ((to[0] - from[0]) * step) / 5, y: from[1] + ((to[1] - from[1]) * step) / 5 }],
-            });
-          await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-          return;
-        }
-        await page.evaluate(
-          ([from, to]) => {
-            const stage = document.elementFromPoint(from[0], from[1]) ?? document.querySelector(".k2-lightbox-stage")!;
-            const send = (type: string, touches: [number, number][], changed: [number, number]) => {
-              const event = new Event(type, { bubbles: true });
-              const point = ([clientX, clientY]: [number, number]) => ({ identifier: 1, target: stage, clientX, clientY });
-              Object.defineProperties(event, { touches: { value: touches.map(point) }, changedTouches: { value: [point(changed)] } });
-              stage.dispatchEvent(event);
-            };
-            send("touchstart", [from], from);
-            send("touchmove", [to], to);
-            send("touchend", [], to);
-          },
-          [from, to] as const,
-        );
-      };
-      await swipe([320, 400], [80, 410]);
+      await swipe(page, [320, 400], [80, 410]);
       await settled(page);
       expect(await name(page)).toBe("Quarterly-report-of-the-northern-region-2026.pdf");
-      await swipe([200, 300], [205, 600]);
+      await swipe(page, [200, 300], [205, 600]);
       await settled(page);
       expect(await page.locator("dialog.k2-lightbox").count()).toBe(0);
     } finally {
@@ -1058,6 +1078,9 @@ test("an XLSX opens from original bytes and switching sheets updates the table",
     await page.getByRole("button", { name: "Pine" }).click();
     await page.getByRole("table", { name: "Pine" }).getByRole("button", { name: "A1 28" }).waitFor();
     expect(await page.getByRole("table", { name: "Oak" }).count()).toBe(0);
+    // an amount keeps every decimal of the file, because the cell is also what copying takes
+    await page.getByRole("button", { name: "B2 1.2345", exact: true }).waitFor();
+    await page.getByRole("button", { name: "B3 12.50", exact: true }).waitFor();
   } finally {
     await page.context().close();
   }
@@ -1168,6 +1191,52 @@ test("a touch gallery fits the whole picture and keeps controls within the viewp
     await page.keyboard.press("Escape");
     await image.waitFor({ state: "detached" });
     expect(await page.getByRole("button", { name: "View files" }).evaluate((e) => e === document.activeElement)).toBe(true);
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("in a touch gallery a finger moves an enlarged picture, and steps between pictures that fit", async () => {
+  const page = await load({ search: "?gallery", phone: true, width: 390 });
+  try {
+    await page.getByRole("img", { name: "Front.jpg" }).waitFor();
+    for (let n = 0; n < 5; n++) await page.getByRole("button", { name: "Zoom in", exact: true }).click();
+    await settled(page);
+    const across = () => page.locator(".k2-lightbox-picture").evaluate((area) => area.scrollLeft);
+    const before = await across();
+    if (browserName === "chromium") {
+      await swipe(page, [300, 420], [120, 420]);
+      await settled(page);
+      expect(await across()).toBeGreaterThan(before + 100);
+    } else {
+      // no touch input there: the viewer leaves the drag to the browser, which moves the picture
+      const taken = await page.locator(".k2-lightbox-image").evaluate((image) => {
+        const event = new Event("touchmove", { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "touches", { value: [{ identifier: 1, target: image, clientX: 120, clientY: 420 }] });
+        image.dispatchEvent(event);
+        return event.defaultPrevented;
+      });
+      expect(taken).toBe(false);
+    }
+    expect(await page.getByRole("img", { name: "Front.jpg" }).count()).toBe(1);
+    await choose(page, "Scale", "Fit page");
+    await settled(page);
+    await swipe(page, [300, 420], [80, 420]);
+    await page.getByRole("img", { name: "Side.jpg" }).waitFor();
+  } finally {
+    await page.context().close();
+  }
+});
+
+test("a single photo fills the touch gallery to its last pixel", async () => {
+  const page = await load({ search: "?gallery", phone: true, width: 390 });
+  try {
+    await page.locator(".k2-lightbox-image").waitFor();
+    await page.evaluate(() => Reflect.get(window, "keepFirst")());
+    await page.locator(".k2-lightbox-strip").waitFor({ state: "detached" });
+    await settled(page);
+    expect(await page.locator("dialog[data-touch-gallery]").count()).toBe(1);
+    expect(await boxOf(page, ".k2-lightbox-main")).toEqual({ x: 0, y: 0, width: 390, height: 844 });
   } finally {
     await page.context().close();
   }
@@ -1670,11 +1739,148 @@ describe("the functions of the viewer", () => {
     }
   });
 
+  test("the page column takes its width from the pages, which keep the fit they opened with", async () => {
+    const page = await load({ search: "?index=1", width: 960 });
+    try {
+      await page.locator(".k2-lightbox-pdf[data-drawn]").waitFor();
+      await settled(page);
+      const scale = async () => Number.parseInt((await percent(page)) ?? "", 10);
+      // the widest page, one on its side, stands in view as a whole
+      const opened = await scale();
+      expect(opened).toBeLessThan(100);
+      const column = page.getByRole("button", { name: "Page thumbnails" });
+      await column.click();
+      await settled(page);
+      expect(await scale()).toBeLessThan(opened);
+      expect(await page.locator(".k2-lightbox-pdf").evaluate((area) => area.scrollWidth - area.clientWidth)).toBe(0);
+      await column.click();
+      await settled(page);
+      expect(await scale()).toBe(opened);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("a text scales with the keys alone, and 0 gives it its size back", async () => {
+    const page = await load({ search: "?renderers&index=2", full: true });
+    try {
+      const heading = ".k2-lightbox-text h1";
+      await page.locator(heading).waitFor();
+      await settled(page);
+      expect(await page.locator(".k2-lightbox-tools").count()).toBe(0);
+      const height = async () => {
+        await settled(page);
+        return (await boxOf(page, heading)).height;
+      };
+      const own = await height();
+      await page.keyboard.press("+");
+      expect((await height()) / own).toBeCloseTo(1.2, 1);
+      await page.keyboard.press("-");
+      await page.keyboard.press("-");
+      expect((await height()) / own).toBeCloseTo(1 / 1.2, 1);
+      await page.keyboard.press("0");
+      expect(await height()).toBe(own);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("a resolved address is asked for again when the file opens in a tab, which keeps no way back", async () => {
+    const page = await load({ search: "?index=3&clip" });
+    try {
+      await page.locator(".k2-lightbox-video[data-sized]").waitFor();
+      await page.context().route(`${origin}clip.webm?n=1`, (route) => route.fulfill({ body: "fresh", contentType: "text/plain" }));
+      const opened = page.context().waitForEvent("page");
+      await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open in new tab" }).click();
+      const tab = await opened;
+      await tab.waitForURL(`${origin}clip.webm?n=1`);
+      expect(await tab.evaluate(() => window.opener)).toBeNull();
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("a picture the page holds as data opens in a tab as a copy; data that could run scripts does not", async () => {
+    const page = await load({ search: "?held" });
+    try {
+      const button = page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open in new tab" });
+      await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-image').waitFor();
+      const opened = page.context().waitForEvent("page");
+      await button.click();
+      const tab = await opened;
+      await tab.waitForURL(/^blob:/);
+      await tab.waitForFunction(() => document.images[0]?.naturalWidth === 1);
+      // the bytes are here already, so the file is not read again
+      expect(await page.evaluate(() => Reflect.get(window, "renewed"))).toBe(1);
+      await page.locator('.k2-lightbox-thumb[title="Sketch.png"]').click();
+      await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-image').waitFor();
+      expect(await button.isDisabled()).toBe(true);
+      // a file its server only offers as a download has no such button at all
+      await page.locator('.k2-lightbox-thumb[title="Voice.wav"]').click();
+      await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-audio').waitFor();
+      expect(await button.count()).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("a tab that cannot open closes again, and the viewer says why until the next press", async () => {
+    const page = await load({ search: "?once" });
+    try {
+      await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-audio').waitFor();
+      const button = page.locator(".k2-lightbox-actions").getByRole("button", { name: "Open in new tab" });
+      const opened = page.context().waitForEvent("page");
+      await button.click();
+      const tab = await opened;
+      if (!tab.isClosed()) await tab.waitForEvent("close");
+      const message = page.getByRole("alert");
+      expect(await message.innerText()).toBe("The file could not be opened in a new tab. Try again.");
+      // a press on the message keeps it and the viewer
+      await message.click();
+      expect(await message.count()).toBe(1);
+      await page.evaluate(() => {
+        window.open = () => null;
+      });
+      await button.click();
+      await message.getByText("The browser blocked the new tab.").waitFor();
+      await page.locator(".k2-lightbox-name").click();
+      await message.waitFor({ state: "detached" });
+      expect(await page.locator("dialog.k2-lightbox[open]").count()).toBe(1);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("a command that destroys stands in red at the end of the menu, after a line", async () => {
+    const page = await load({ search: "?danger" });
+    try {
+      for (const [file, drawn, before] of [
+        ["Garden-north-side.jpg", ".k2-lightbox-image", "Download"],
+        ["Quarterly-report-of-the-northern-region-2026.pdf", ".k2-lightbox-pdf[data-drawn]", "Last page"],
+      ] as const) {
+        await page.locator(`.k2-lightbox-thumb[title="${file}"]`).click();
+        await page.locator(drawn).waitFor();
+        await page.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" }).click();
+        const last = page.getByRole("menuitem").last();
+        await last.waitFor();
+        expect((await page.getByRole("menuitem").allInnerTexts()).slice(-2)).toEqual([before, "Delete"]);
+        expect(await last.getAttribute("data-danger")).toBe("");
+        expect(await last.evaluate((entry) => entry.previousElementSibling?.className)).toBe("k2-msep");
+        await page.keyboard.press("Escape");
+        await page.getByRole("menu").waitFor({ state: "detached" });
+      }
+      await choose(page, "More actions", "Delete");
+      expect(await page.evaluate(() => Reflect.get(window, "done"))).toEqual(["delete"]);
+    } finally {
+      await page.context().close();
+    }
+  });
+
   test("the name and the counter open the list of files, and choosing one shows it", async () => {
     const page = await load();
     try {
       await page.locator(".k2-lightbox-image").waitFor();
-      await page.locator(".k2-lightbox-name button").click();
+      await page.getByRole("button", { name: "Switch file: Garden-north-side.jpg", exact: true }).click();
       expect(await page.locator('[role="menuitemradio"][aria-checked="true"]').innerText()).toBe("Garden-north-side.jpg");
       await pick(page, "Archive.zip");
       expect(await name(page)).toBe("Archive.zip");
