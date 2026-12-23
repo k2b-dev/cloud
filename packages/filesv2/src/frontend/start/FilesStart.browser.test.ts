@@ -222,9 +222,12 @@ const expectations: Record<string, (page: Page) => Promise<void>> = {
     await page.locator(".fz-face img[data-ready]").nth(2).waitFor();
     const face = (name: string) => page.locator(".fz-tile", { hasText: name }).locator(".fz-face");
     expect(await face("Preisliste 2027.xlsx").locator(".filesv2-thumbnail__page--table img").count()).toBe(1);
-    const sheet = await face("Montage-Checkliste.md").locator(".filesv2-thumbnail__sign").boundingBox();
+    const phone = (page.viewportSize()?.width ?? 0) < 600;
+    // the phone's first two rows end before the Markdown file
+    const paper = face(phone ? "Aufmaß Küche Lindqvist.dxf" : "Montage-Checkliste.md");
+    const sheet = await paper.locator(".filesv2-thumbnail__sign").boundingBox();
     expect([sheet?.width, sheet?.height]).toEqual([80, 108]);
-    expect((await face("Montage-Checkliste.md").locator("i.ti-markdown").boundingBox())!.width).toBeGreaterThanOrEqual(30);
+    expect((await paper.locator(phone ? "i.ti-ruler-2" : "i.ti-markdown").boundingBox())!.width).toBeGreaterThanOrEqual(30);
     // a row has room for a photo alone: a document shows its sign, never an empty white page
     const pictured = await page
       .locator(".fz-row")
@@ -232,7 +235,6 @@ const expectations: Record<string, (page: Page) => Promise<void>> = {
     expect(pictured.length).toBeGreaterThan(0);
     expect(pictured.filter((name) => !/\.jpg$/.test(name))).toEqual([]);
     // what was done: in its column on a wide page, in the one line under the name on the phone
-    const phone = (page.viewportSize()?.width ?? 0) < 600;
     if (phone) await page.getByText("geöffnet · 10:02 · Küche Lindqvist").first().waitFor({ state: "visible" });
     else await page.locator(".fz-what", { hasText: "bearbeitet" }).first().waitFor({ state: "visible" });
   },
