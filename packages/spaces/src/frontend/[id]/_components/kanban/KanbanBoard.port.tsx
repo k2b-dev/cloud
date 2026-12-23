@@ -11,7 +11,7 @@ import {
   query,
 } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Avatar, announce, Button, Chip, Failed, Menu, Notice, Tools, tipText, useToast } from "@k2b/ui/v2";
+import { Avatar, announce, Button, Chip, Failed, Menu, Notice, Tools, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { apiClient } from "@/api/client";
 import {
@@ -1596,7 +1596,7 @@ export default function KanbanBoard(props: Props) {
                         data-spaces-kanban-fold={key}
                         aria-expanded="false"
                         aria-label={t.unfoldColumn({ column: bucket().label, count: countText(bucket()) })}
-                        data-k2-tip={tipText()}
+                        title={t.unfoldColumn({ column: bucket().label, count: countText(bucket()) })}
                         onClick={() => toggleFolded(key)}
                         class="sp-fold"
                         classList={{ "sp-target": isColumnTargetActive(key), "sp-bad": virtual === "overdue" }}
@@ -1807,7 +1807,7 @@ export default function KanbanBoard(props: Props) {
                                               data-dnd-card-handle
                                               data-spaces-kanban-grip={id}
                                               aria-label={t.dragItem({ title: item().title })}
-                                              data-k2-tip={tipText(t.drag)}
+                                              title={t.drag}
                                               aria-describedby={`spaces-kanban-grip-help-${props.spaceId}`}
                                               onClick={(event) => {
                                                 event.preventDefault();
@@ -1927,7 +1927,7 @@ export default function KanbanBoard(props: Props) {
                                           <Show when={item().createdByWorkload}>
                                             <span
                                               class="spaces-kanban-card-fact spaces-kanban-card-meta inline-flex shrink-0"
-                                              data-k2-tip={tipText(t.createdByWorkload)}
+                                              title={t.createdByWorkload}
                                             >
                                               <i class="ti ti-code text-xs" role="img" aria-label={t.createdByWorkload} />
                                             </span>

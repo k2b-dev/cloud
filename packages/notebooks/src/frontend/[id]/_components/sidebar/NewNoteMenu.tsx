@@ -19,7 +19,7 @@ export default function NewNoteMenu(props: {
       <Button
         variant="ghost"
         label={t().newNote}
-        tip={t().newNoteShortcut}
+        title={t().newNoteShortcut}
         icon="pencil-plus"
         busy={props.pending}
         onClick={() => props.choose({ type: "blank" })}

@@ -297,3 +297,42 @@ test("an open tip follows its button's new name and goes with the button", async
     await page.waitForFunction(() => !document.querySelector(".k2-tip:not([hidden])"));
   });
 }, 30_000);
+
+test("a symbol a screen draws itself says its browser hint in the same tip; words on the screen keep the hint", async () => {
+  await withPage(async (page) => {
+    const hint = (id: string) => page.locator(`#hint-${id}`);
+    // the first hover of the page loads the tip and takes the hint over
+    await hint("toggle").hover();
+    await tip(page).waitFor();
+    expect(await tip(page).textContent()).toBe("Details zeigen");
+    expect(await hint("toggle").getAttribute("title")).toBeNull();
+    // the screen changes its hint: the tip follows, and the browser's hint does not come back
+    await hint("toggle").click();
+    await button(page, "Details ausblenden").waitFor();
+    expect(await hint("toggle").getAttribute("title")).toBeNull();
+    await away(page);
+    await hint("toggle").hover();
+    await tip(page).filter({ hasText: "Details ausblenden" }).waitFor();
+    // a name of its own stays the name
+    await hint("link").hover();
+    await tip(page).filter({ hasText: "Als Buch lesen" }).waitFor();
+    expect(await hint("link").getAttribute("aria-label")).toBe("Notiz als Buch");
+    await hint("hidden").hover();
+    await tip(page).filter({ hasText: "Kacheln" }).waitFor();
+    // words of 1 px are for assistive technology alone, and a control without a name takes the hint as its name
+    expect(await hint("hidden").getAttribute("aria-label")).toBe("Kacheln");
+    await away(page);
+    // cut words keep the browser's hint, and a control that brings its own tip gets no second one
+    for (const id of ["words", "own"]) {
+      await hint(id).hover();
+      await rest(page);
+      expect(await tip(page).count()).toBe(0);
+      await away(page);
+    }
+    expect(await hint("words").getAttribute("title")).toBe("Tourenplanung KW 48");
+    expect(await hint("own").getAttribute("data-k2-tip")).toBeNull();
+    await page.keyboard.press("Tab");
+    await hint("link").focus();
+    await tip(page).filter({ hasText: "Als Buch lesen" }).waitFor();
+  });
+}, 30_000);

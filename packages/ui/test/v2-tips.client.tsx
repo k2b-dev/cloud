@@ -25,6 +25,8 @@ function Tips() {
   const [open, setOpen] = createSignal(false);
   const [view, setView] = createSignal("list");
   const [failed, setFailed] = createSignal(false);
+  const [details, setDetails] = createSignal(false);
+  const [ownHint, setOwnHint] = createSignal(false);
   createEffect(() => {
     if (failed()) document.querySelector<HTMLElement>("#bar > button")?.focus();
   });
@@ -58,6 +60,37 @@ function Tips() {
         <Button tip="Drucken">Drucken</Button>
         <Button title="Strg und S">Sichern</Button>
         <Button onClick={() => setOpen(true)}>Fenster</Button>
+      </div>
+      {/* controls a screen draws itself, with the browser's own hint */}
+      <div style={{ display: "flex", gap: "8px" }} id="hints">
+        <button
+          type="button"
+          id="hint-toggle"
+          aria-label={details() ? "Details ausblenden" : "Details zeigen"}
+          title={details() ? "Details ausblenden" : "Details zeigen"}
+          onClick={() => setDetails(!details())}
+        >
+          <i class="ti ti-info-circle" />
+        </button>
+        <a href="#book" id="hint-link" aria-label="Notiz als Buch" title="Als Buch lesen">
+          <i class="ti ti-book" />
+        </a>
+        <a href="#tiles" id="hint-hidden" title="Kacheln">
+          <i class="ti ti-grid" />
+          <span style={{ position: "absolute", width: "1px", height: "1px", overflow: "hidden" }}>Kacheln</span>
+        </a>
+        <a href="#name" id="hint-words" title="Tourenplanung KW 48">
+          Tourenpl…
+        </a>
+        <button
+          type="button"
+          id="hint-own"
+          aria-label="Merken"
+          title={ownHint() ? undefined : "Merken"}
+          onPointerEnter={() => setOwnHint(true)}
+        >
+          <i class="ti ti-star" />
+        </button>
       </div>
       <SegmentedControl
         label="Ansicht"

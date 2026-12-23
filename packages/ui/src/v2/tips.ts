@@ -2,6 +2,9 @@
  * The tip of a symbol: a control that shows no words says its name in the page's one tip, on hover and on the keyboard's
  * focus. The control only carries `data-k2-tip` (written by the server as well); the tip itself, its delay and its place
  * (`tip-layer.tsx`) load with the first hover or focus, so a page with hundreds of row buttons costs the same as before.
+ *
+ * A button or link that still has the browser's own hint (`title`) reaches the layer too: the layer takes it over where
+ * the control shows no words, so a page never mixes two kinds of tips.
  */
 import { isServer } from "solid-js/web";
 
@@ -10,13 +13,14 @@ type TipLayer = typeof import("./tip-layer");
 let layer: TipLayer | undefined;
 let asked = false;
 let started = false;
+const CONTROLS = "[data-k2-tip],button[title],a[title],[role=button][title]";
 /** What the pointer or the keyboard reached while the layer was on its way. */
 let waiting: HTMLElement | undefined;
 
 const reach = (event: Event) => {
   // a touch never opens a tip: the name stays with assistive technology
   if (event instanceof PointerEvent && event.pointerType === "touch") return;
-  const element = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-k2-tip]") : null;
+  const element = event.target instanceof Element ? event.target.closest<HTMLElement>(CONTROLS) : null;
   if (layer) {
     if (element) layer.aimTip(element);
     return;
