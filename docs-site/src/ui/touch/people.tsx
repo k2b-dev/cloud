@@ -7,6 +7,7 @@ import {
   Empty,
   Facts,
   HeadSearch,
+  Illustration,
   List,
   RecordHead,
   Row,
@@ -98,7 +99,7 @@ export default function People() {
           fallback={
             <Empty
               fill
-              icon="search-off"
+              illustration={<Illustration name="search" />}
               text="No results. Try a different name or team."
               action={{
                 label: "Reset",

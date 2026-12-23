@@ -1,6 +1,23 @@
 // Recipe: an overview of things that each have a face (the bases of Grids, the projects of a team). Each thing leads
 // with its mark in the sidebar, on its card and in its rows; people stand beside what they did.
-import { Bar, Chip, Digest, Empty, Input, List, Nav, Pane, Row, Section, StatusRow, Tabs, Text, Tiles, Workspace } from "@k2b/ui/v2";
+import {
+  Bar,
+  Chip,
+  Digest,
+  Empty,
+  Illustration,
+  Input,
+  List,
+  Nav,
+  Pane,
+  Row,
+  Section,
+  StatusRow,
+  Tabs,
+  Text,
+  Tiles,
+  Workspace,
+} from "@k2b/ui/v2";
 
 // The data colour and symbol of each base, the same in the sidebar and on the card.
 const base = {
@@ -195,7 +212,7 @@ export default function BasesOverview(props: Props) {
             </Section>
             <Section title="Recently opened" count={props.empty ? undefined : 4}>
               {props.empty ? (
-                <Empty icon="table" text="Nothing opened yet. A new base comes with its first tables." />
+                <Empty illustration={<Illustration name="welcome" />} text="Nothing opened yet. A new base comes with its first tables." />
               ) : (
                 <List label="Recently opened">
                   <Row
@@ -226,7 +243,7 @@ export default function BasesOverview(props: Props) {
           <Pane side label="Activity" width={{ min: 280, default: 340 }}>
             <Section title="Activity" count="today" more={{ label: "All activity", href: "/activity", forward: true }}>
               {props.empty ? (
-                <Empty icon="activity" text="See who changed what." />
+                <Empty illustration={<Illustration name="welcome" />} text="See who changed what." />
               ) : (
                 <Digest
                   label="Activity"

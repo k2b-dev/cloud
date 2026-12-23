@@ -366,7 +366,7 @@ test.skipIf(isServer)("after the deadline the reader says it waits for the mailb
     expect(waiting()?.textContent).toContain("Waiting for the mailbox");
     expect(waiting()?.textContent).toContain("The mailbox answers slowly. The body follows on its own.");
     expect(card().querySelector('.k2b-placeholder[data-state="loading"]')).toBeNull();
-    expect(card().querySelector("[data-mail-body-state]")?.className).toContain("min-h-44");
+    expect(card().querySelector("[data-mail-body-state]")?.className).toContain("min-h-60");
 
     answer = { state: "requested", waitedMs: 0 };
     const retry = waiting()!.querySelector<HTMLButtonElement>("button")!;

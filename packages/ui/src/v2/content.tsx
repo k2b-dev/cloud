@@ -3676,7 +3676,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             <Show when={windowed.previousFailed()}>
               <tr>
                 <td colSpan={span()}>
-                  <Failed text={virtualWords().failed} onRetry={windowed.retryPrevious} />
+                  <Failed quiet text={virtualWords().failed} onRetry={windowed.retryPrevious} />
                 </td>
               </tr>
             </Show>
