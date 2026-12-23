@@ -7,13 +7,14 @@ import { formatShortcut, toast } from "@k2b/ui";
 import { Button, Menu, Seam, usePhone } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { isOwnAppPath } from "../_internal/app-path";
 import { SEARCH_LIST_MIN_PX } from "../_internal/app-workspace-state";
 import { SEARCH_APP_RESULT_LIMIT, type SearchItem } from "../api/search/schemas";
 import { importOnDemand } from "../browser/reload";
 import { localTimeZone, MAX_QUERY_LENGTH, type ResourceSearch, rowDate, validDate, zoneFor } from "../browser/resource-search-state";
 import { searchDialogMessages } from "../browser/search-dialog-messages";
 import { invokeCapability, reviewCapabilityAction } from "../capabilities/client";
-import type { CapabilityActionReviewData } from "../contracts/capabilities";
+import type { CapabilityActionReviewData, CapabilityResult } from "../contracts/capabilities";
 import type { ResultActionPhase } from "./global-search-approval";
 
 /** The list's default width beside the preview, and on a window up to 1180 px (the mockup's two frames). */
@@ -92,7 +93,7 @@ export type GlobalSearchPortProps = {
   listWidth?: number;
   onListWidth: (px: number | undefined) => void;
   /** Opens the hit (Enter, a double click, "Open"). */
-  onOpen: (item: SearchItem) => void;
+  onOpen: (item: SearchItem, editor?: string) => void;
   onClose: () => void;
   /** Where Mod+Enter of the search goes: the port puts the hit's main Action there (see `GlobalSearchDialog`). */
   primary: { run: (item: SearchItem) => void };
@@ -272,15 +273,43 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
       { defer: true },
     ),
   );
-  const invoke = async (item: SearchItem, action: ResultAction) =>
-    invokeCapability({
+  // Pressing an Action again is the same request until the search answers anew: after a lost answer, or while the app
+  // still works on it, nothing happens twice. A refusal is final, so the next press asks again.
+  const requests = new WeakMap<ResultAction, string>();
+  const invoke = async (item: SearchItem, action: ResultAction) => {
+    const idempotencyKey = requests.get(action) ?? crypto.randomUUID();
+    requests.set(action, idempotencyKey);
+    const result = await invokeCapability({
       appId: item.appId,
       capabilityId: action.action,
       kind: "action",
       input: action.input,
       target: item.ref,
-      idempotencyKey: crypto.randomUUID(),
+      idempotencyKey,
     });
+    if (!result.ok && result.error.status >= 400 && result.error.status < 500) requests.delete(action);
+    return result;
+  };
+  // An Action can hand the person a new resource to edit. It is not the selected result.
+  let mounted = true;
+  onCleanup(() => {
+    mounted = false;
+  });
+  const openEditor = (item: SearchItem, result: CapabilityResult<unknown>) => {
+    const href = result.links?.find((link) => link.rel === "edit")?.href;
+    const hit = previewIsHit();
+    if (
+      !mounted ||
+      !hit ||
+      resultKey(hit) !== resultKey(item) ||
+      (phone() && !s.mobileDetails()) ||
+      !href ||
+      !isOwnAppPath(href, [`/app/${item.appId}`])
+    )
+      return false;
+    props.onOpen(item, href);
+    return true;
+  };
   const runAction = async (item: SearchItem, action: ResultAction) => {
     if (running() || !s.selectable(item)) return;
     setRunning(action.action);
@@ -298,7 +327,9 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
       }
       const result = await invoke(item, action);
       if (!result.ok) return void toast.error(result.error.message, { title: tt().notRunTitle });
-      toast.success(action.label, { title: tt().doneTitle });
+      if (openEditor(item, result.data)) return;
+      // The app's own words say what happened, such as a move that is only on its way.
+      toast.success(result.data.summary ?? action.label, { title: tt().doneTitle });
       s.preview.reload(item.ref);
       if (!phone()) s.focusInput();
     } finally {
@@ -313,7 +344,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
     if (asking()?.key !== current.key) return;
     if (!result.ok) return setAsking({ ...current, phase: "failed", error: result.error.message });
     setAsking({ ...current, phase: "done" });
-    s.preview.reload(current.item.ref);
+    if (!openEditor(current.item, result.data)) s.preview.reload(current.item.ref);
   };
   const declineAsked = () => {
     setAsking(undefined);

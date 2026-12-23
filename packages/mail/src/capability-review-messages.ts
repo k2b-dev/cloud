@@ -1,6 +1,27 @@
 import type { CapabilityActionCallReview } from "@k2b/cloud/contracts";
 
 const en = {
+  "message.reply": {
+    action: "Create a reply draft for {message}",
+    running: "Creating a reply draft for {message} …",
+    done: "Created a reply draft for {message}.",
+    confirm: "Create draft",
+    decline: "Cancel",
+  },
+  "message.forward": {
+    action: "Create a forwarding draft for {message}",
+    running: "Creating a forwarding draft for {message} …",
+    done: "Created a forwarding draft for {message}.",
+    confirm: "Create draft",
+    decline: "Cancel",
+  },
+  "message.archive": {
+    action: "Archive the message {message}",
+    running: "Archiving the message {message} …",
+    done: "Queued archiving of the message {message}.",
+    confirm: "Archive",
+    decline: "Cancel",
+  },
   "conversation.note.preserved": {
     action: "Kept the person’s summary for {conversation} unchanged.",
     running: "Kept the person’s summary for {conversation} unchanged.",
@@ -487,6 +508,27 @@ const en = {
 } satisfies Record<string, CapabilityActionCallReview["sentence"]>;
 
 const de = {
+  "message.reply": {
+    action: "Antwortentwurf für {message} erstellen",
+    running: "Antwortentwurf für {message} wird erstellt …",
+    done: "Antwortentwurf für {message} erstellt.",
+    confirm: "Entwurf erstellen",
+    decline: "Abbrechen",
+  },
+  "message.forward": {
+    action: "Weiterleitungsentwurf für {message} erstellen",
+    running: "Weiterleitungsentwurf für {message} wird erstellt …",
+    done: "Weiterleitungsentwurf für {message} erstellt.",
+    confirm: "Entwurf erstellen",
+    decline: "Abbrechen",
+  },
+  "message.archive": {
+    action: "Nachricht {message} archivieren",
+    running: "Nachricht {message} wird archiviert …",
+    done: "Archivieren der Nachricht {message} eingereiht.",
+    confirm: "Archivieren",
+    decline: "Abbrechen",
+  },
   "conversation.note.preserved": {
     action: "Zusammenfassung der Person für {conversation} beibehalten.",
     running: "Zusammenfassung der Person für {conversation} beibehalten.",

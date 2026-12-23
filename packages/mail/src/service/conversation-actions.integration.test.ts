@@ -2,7 +2,9 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { encryptSecret, toPgTextArray } from "@k2b/cloud/services";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
+import { mailCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";
+import { withAuthority } from "../permissions.test-fixture";
 import type { MailRequestContext } from "./auth";
 import { executeMutationCommand } from "./command-runtime";
 import { getCommandOutcomes } from "./commands";
@@ -234,6 +236,43 @@ suite("mail conversation actions", () => {
       WHERE command.correlation_id = ${archived.data.correlationId}
     `;
     expect(moved).toEqual([{ source: inboxId, message_id: questionId }]);
+  });
+
+  test("search archive queues only the selected mail and rejects a stale or ambiguous source", async () => {
+    const first = await addMessage({ folderId: inboxId, subject: "Search archive", minutesAgo: 0, uid: 20_001 });
+    const second = await addMessage({ folderId: inboxId, subject: "Re: Search archive", minutesAgo: 0, uid: 20_002 });
+    await addConversation("Search archive", [first, second]);
+    const [target] = await sql<{ short_id: string }[]>`SELECT short_id FROM mail.message_contents WHERE id = ${first}::uuid`;
+    const [source] = await sql<{ short_id: string }[]>`SELECT short_id FROM mail.folders WHERE id = ${inboxId}::uuid`;
+    const [other] = await sql<{ short_id: string }[]>`SELECT short_id FROM mail.folders WHERE id = ${sentId}::uuid`;
+    const capability = withAuthority({
+      ...context,
+      user: context.actor.kind === "user" ? context.actor.user : null,
+      requestId: "search-archive-one",
+      origin: "http",
+      locale: "en",
+      signal: new AbortController().signal,
+      target: { type: "mail.message", id: target!.short_id },
+      idempotencyKey: "search-archive-one",
+    });
+    const action = mailCapabilities.actions["message.archive"];
+    const moved = await action.run({ sourceFolderId: source!.short_id }, capability);
+    if (!moved.ok) throw new Error(moved.error.message);
+    const commands = await sql<{ message_id: string }[]>`
+      SELECT ref.message_id FROM mail.commands command
+      JOIN mail.remote_message_refs ref ON ref.id = (command.target ->> 'remoteMessageRefId')::uuid
+      WHERE command.correlation_id = ${moved.data.data.correlationId}
+    `;
+    expect(commands).toEqual([{ message_id: first }]);
+    // Replaying the same request while its command is queued names the same command.
+    expect(await action.run({ sourceFolderId: source!.short_id }, capability)).toMatchObject({
+      ok: true,
+      data: { data: { commands: moved.data.data.commands } },
+    });
+    expect(await action.run({ sourceFolderId: other!.short_id }, capability)).toMatchObject({ ok: false, error: { status: 409 } });
+    await addCopy({ messageId: first, folderId: sentId, uid: 20_003, flags: [] });
+    expect(await action.review({ sourceFolderId: source!.short_id }, capability)).toMatchObject({ ok: false, error: { status: 409 } });
+    expect(await action.run({ sourceFolderId: source!.short_id }, capability)).toMatchObject({ ok: false, error: { status: 409 } });
   });
 
   test("reports the state of queued commands so the workspace can tell when one failed", async () => {
