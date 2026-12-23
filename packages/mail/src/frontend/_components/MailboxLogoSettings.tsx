@@ -1,7 +1,7 @@
 import { chooseFiles } from "@k2b/cloud/browser/files";
 import { toBase64 } from "@k2b/stdlib";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import { Button, FileDropzone, InlineGuidance, NumberInput, Paper, Placeholder, toast, useLocale } from "@k2b/ui";
+import { Button, FileDropzone, Illustration, InlineGuidance, NumberInput, Paper, Placeholder, toast, useLocale } from "@k2b/ui";
 import { Canvas, createDraft, describeChanges, Field, Input, Section, useSettingsDialog } from "@k2b/ui/v2";
 import { batch, createEffect, createMemo, createSignal, createUniqueId, Match, on, onCleanup, Show, Switch } from "solid-js";
 import { isServer } from "solid-js/web";
@@ -254,7 +254,7 @@ export default function MailboxLogoSettings(props: { mailboxId: string; canManag
                 )}
               </Match>
               <Match when={logo() === null}>
-                <Placeholder icon="ti ti-upload" description={messages().noLogo} />
+                <Placeholder illustration={<Illustration name="upload" />} description={messages().noLogo} />
               </Match>
               <Match when={!logoQuery.loading() && logoQuery.error()}>
                 {(error) => (

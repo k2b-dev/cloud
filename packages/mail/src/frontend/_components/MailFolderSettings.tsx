@@ -1,5 +1,5 @@
 import { mutation } from "@k2b/stdlib/solid";
-import { announce, Button, PanelDialog, Placeholder, Switch, TextInput, toast, useLocale } from "@k2b/ui";
+import { announce, Button, Illustration, PanelDialog, Placeholder, Switch, TextInput, toast, useLocale } from "@k2b/ui";
 import type { MenuEntry, MenuItem } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
@@ -710,7 +710,11 @@ export default function MailFolderSettings(props: {
       <Show
         when={rowIds().length > 0}
         fallback={
-          <Placeholder icon="ti ti-folder" title={messages().noFoldersDiscovered} description={messages().noFoldersDiscoveredDescription} />
+          <Placeholder
+            illustration={<Illustration name="folder" />}
+            title={messages().noFoldersDiscovered}
+            description={messages().noFoldersDiscoveredDescription}
+          />
         }
       >
         <ul class="mail-folder-tree" aria-label={messages().folders}>

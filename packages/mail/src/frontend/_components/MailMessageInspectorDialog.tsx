@@ -4,6 +4,7 @@ import {
   dialogCore,
   formatFileViewSize,
   IconButtonLink,
+  Illustration,
   NoticeCard,
   PanelDialog,
   Placeholder,
@@ -311,7 +312,7 @@ function MailMessageInspectorDialog(props: {
                   >
                     <Show
                       when={current().headers.length > 0}
-                      fallback={<Placeholder icon="ti ti-file-unknown" description={messages().noExactHeaders} />}
+                      fallback={<Placeholder illustration={<Illustration name="missing" />} description={messages().noExactHeaders} />}
                     >
                       <table
                         class="w-full table-fixed border-collapse break-all text-left text-xs [&_tr]:align-top [&_th]:py-1 [&_th]:pr-3 [&_th]:font-medium [&_th]:text-primary [&_td:not([colspan])]:py-1 [&_td]:text-secondary"
@@ -341,7 +342,7 @@ function MailMessageInspectorDialog(props: {
                     when={current().source.available}
                     fallback={
                       <Placeholder
-                        icon="ti ti-file-unknown"
+                        illustration={<Illustration name="missing" />}
                         variant="panel"
                         title={messages().originalSourceUnavailable}
                         description={messages().originalSourceUnavailableDescription}

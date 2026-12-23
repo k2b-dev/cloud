@@ -1,6 +1,6 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
-import { Avatar, Button, FileTypeIcon, NoticeCard, Placeholder, ScrollArea, useLocale } from "@k2b/ui";
+import { Avatar, Button, FileTypeIcon, Illustration, NoticeCard, Placeholder, ScrollArea, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { SenderIdentity } from "../../contracts";
@@ -285,7 +285,7 @@ export default function MailComposerHistory(props: {
                   <Placeholder
                     state="empty"
                     variant="panel"
-                    icon="ti ti-history-off"
+                    illustration={<Illustration name="welcome" />}
                     title={t().noEarlierMessages}
                     description={t().noEarlierMessagesDescription}
                   />

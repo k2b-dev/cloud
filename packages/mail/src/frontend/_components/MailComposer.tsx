@@ -18,6 +18,7 @@ import {
   FileDropTarget,
   formatShortcut,
   IconButton,
+  Illustration,
   isPanesItemVisible,
   NoticeCard,
   type PanesLayout,
@@ -4696,7 +4697,7 @@ export default function MailComposer(props: {
             class="absolute inset-0 z-40 flex items-center justify-center bg-[var(--ui-surface)] p-6"
           >
             <Placeholder
-              icon="ti ti-check"
+              illustration={<Illustration name="done" />}
               variant="panel"
               title={outcome() === "sent" ? t().messageQueued : outcome() === "discarded" ? t().popoutDiscarded : t().popoutSaved}
               description={t().popoutCloseHint}
