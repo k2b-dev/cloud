@@ -6,6 +6,7 @@ import type { ConversationDraftSummary, MailDraft, MailDraftSeed, SenderIdentity
 import type { MessageDetail } from "../../service/messages";
 import type { MailComposerHost, MailInlineDraftControls } from "./MailComposer";
 import type { MailReplyBoxApi } from "./MailReplyBox";
+import type { MailReplyFrame } from "./mail-reply-frame";
 
 const now = "2026-11-12T10:00:00.000Z";
 const message: MessageDetail = {
@@ -194,7 +195,14 @@ describe("MailReplyBox", () => {
   });
 
   const mount = async (
-    options: { drafts?: () => ConversationDraftSummary[]; messages?: () => MessageDetail[]; onReconcile?: () => Promise<void> } = {},
+    options: {
+      onRegister?: (api: MailReplyBoxApi) => void;
+      canReplyAll?: boolean;
+      drafts?: () => ConversationDraftSummary[];
+      messages?: () => MessageDetail[];
+      onReconcile?: () => Promise<void>;
+      frame?: MailReplyFrame;
+    } = {},
   ) => {
     const [{ default: MailReplyBox }, { LocaleProvider }] = await Promise.all([import("./MailReplyBox"), import("@k2b/ui")]);
     let api: MailReplyBoxApi | undefined;
@@ -209,7 +217,7 @@ describe("MailReplyBox", () => {
             messages={options.messages?.() ?? [message]}
             conversationDrafts={options.drafts?.() ?? []}
             identities={[identity]}
-            canReplyAll={true}
+            canReplyAll={options.canReplyAll ?? true}
             customerName="Mara Lindqvist"
             currentUserId="Usr001"
             currentUserEmail={null}
@@ -220,6 +228,7 @@ describe("MailReplyBox", () => {
             liveDictation={false}
             returnHref="/app/mail/Box001"
             messageSource={() => null}
+            frame={options.frame}
             createNote={async (text, failed) => {
               const response = await fetch(`/api/mail/mailboxes/Box001/conversations/Conv01/comments`, {
                 method: "POST",
@@ -235,6 +244,7 @@ describe("MailReplyBox", () => {
             onExplainSenderUnavailable={() => undefined}
             register={(next) => {
               api = next;
+              options.onRegister?.(next);
             }}
           />
         </LocaleProvider>
@@ -284,6 +294,17 @@ describe("MailReplyBox", () => {
     expect(noDraftWrites()).toEqual([]);
   });
 
+  test("reply all uses the picked message, and a typed reply cannot silently change its source", async () => {
+    const { api } = await mount({ canReplyAll: false });
+    api().open("reply_all", { message: { ...message, id: "Msg002", cc: [{ name: null, address: "copy@example.test" }] } });
+    await waitFor(() => mounts.length === 2);
+    expect(posts("/draft-seeds")[1]!.body).toMatchObject({ origin: { input: { intent: "reply_all", sourceMessageId: "Msg002" } } });
+    typed = "Keep these words";
+    api().open("reply", { message: { ...message, id: "Msg003" } });
+    await Bun.sleep(20);
+    expect(posts("/draft-seeds")).toHaveLength(2);
+    expect(mounts[1]!.controls.text()).toBe(typed);
+  });
   test("a reply quotes the message it answers by default; a quoted selection goes in the text instead, never both", async () => {
     const { api } = await mount();
     await waitFor(() => posts("/draft-seeds").length === 1);
@@ -296,6 +317,77 @@ describe("MailReplyBox", () => {
     await waitFor(() => mounts.length === 2 && (mounts[1]!.controls.quoteText as Mock<(text: string) => void>).mock.calls.length === 1);
     expect(mounts[1]!.controls.quoteText).toHaveBeenCalledWith("> The van only fits twelve chairs.");
     expect(mounts[1]!.controls.appendText).not.toHaveBeenCalled();
+  });
+
+  test("an arrow used before the draft loads compares the actual source first", async () => {
+    const { api } = await mount({ drafts: () => [summary({ intent: "reply" })], onRegister: (box) => box.open("reply", { message }) });
+    expect(mounts[0]!.initialDraft?.id).toBe("Draft1");
+    expect(dom.root.querySelector("[data-mail-reply-switch-failed]")).toBeNull();
+    api().open("reply", { message: { ...message, id: "Msg002" } });
+    expect(dom.root.querySelector("[data-mail-reply-switch-failed]")?.textContent).toContain("another message");
+    expect(posts("/draft-seeds")).toHaveLength(0);
+  });
+
+  /** Lets a test decide when, and whether, the server answers with the draft. */
+  const holdDraft = () => {
+    const answer = globalThis.fetch;
+    const held = Promise.withResolvers<Response | undefined>();
+    globalThis.fetch = Object.assign(
+      async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost");
+        const instead = url.pathname.endsWith("/drafts/Draft1") ? await held.promise : undefined;
+        return instead?.clone() ?? answer(input, init);
+      },
+      { preconnect: answer.preconnect },
+    );
+    return held;
+  };
+
+  test("an arrow of another message, used before the draft loads, says that the draft answers another one", async () => {
+    await mount({
+      drafts: () => [summary()],
+      onRegister: (box) => box.open("reply", { message: { ...message, id: "Msg002" } }),
+    });
+    await waitFor(() => Boolean(dom.root.querySelector("[data-mail-reply-switch-failed]")));
+    expect(dom.root.querySelector("[data-mail-reply-switch-failed]")!.textContent).toContain("another message");
+    expect(mounts).toHaveLength(1);
+    expect(noDraftWrites()).toEqual([]);
+  });
+
+  test("a note chosen while the draft loads stays a note, whatever arrow was used before", async () => {
+    const held = holdDraft();
+    let annotate: (() => void) | undefined;
+    const mounted = mount({
+      drafts: () => [summary()],
+      frame: {
+        render: () => null,
+        placeholder: () => "",
+        modes: (state) => {
+          annotate = state.annotate;
+          return null;
+        },
+      },
+      onRegister: (box) => box.open("reply", { message: { ...message, id: "Msg002" } }),
+    });
+    await waitFor(() => Boolean(annotate));
+    annotate!();
+    held.resolve(undefined);
+    await mounted;
+    await Bun.sleep(20);
+    expect(dom.root.querySelector("[data-mail-reply-box='note'] textarea")).not.toBeNull();
+    expect(dom.root.querySelector("[data-mail-reply-switch-failed]")).toBeNull();
+  });
+
+  test("an arrow used before a draft that is gone answers its message once the box fills again", async () => {
+    holdDraft().resolve(Response.json({ message: "Draft not found" }, { status: 404 }));
+    const [drafts, setDrafts] = createSignal([summary()]);
+    const mounted = mount({ drafts, onRegister: (box) => box.open("reply", { message: { ...message, id: "Msg002" } }) });
+    await waitFor(() => Boolean(dom.root.textContent?.includes("Draft not found")));
+    setDrafts([]);
+    dom.root.querySelector<HTMLButtonElement>("[data-mail-reply-box='pending'] button")!.click();
+    await mounted;
+    await waitFor(() => mounts.at(-1)!.initialSeed?.sourceMessageId === "Msg002");
+    expect(posts("/draft-seeds").at(-1)!.body).toMatchObject({ origin: { input: { intent: "reply", sourceMessageId: "Msg002" } } });
   });
 
   test("an existing reply draft opens in its mode; switching keeps its text through the mode API", async () => {
