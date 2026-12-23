@@ -144,7 +144,6 @@ export function SystemPromptTab() {
               loading={prompt.loading}
               failed={prompt.error ? text("Could not load system prompt") : false}
               onRetry={() => void refetch()}
-              loadingText={text("Loading system prompt")}
             />
           }
         >

@@ -226,7 +226,6 @@ const germanText: Record<string, string> = {
   "Learning activity": "Lernaktivität",
   "Learning run details": "Details des Lernlaufs",
   "Loading learning activity": "Lernaktivität wird geladen",
-  "Loading system prompt": "System-Prompt wird geladen",
   "Manage access": "Zugriff verwalten",
   "Manage actions Gustav may run without asking each time.": "Aktionen verwalten, die Gustav ohne erneute Nachfrage ausführen darf.",
   "Manage supporting information Gustav can read when this Skill needs it.":
