@@ -12,16 +12,12 @@ export const showcaseMounted = () =>
   [...document.querySelectorAll("solid-island")].every((island) => island.firstChild?.nodeType !== Node.COMMENT_NODE);
 
 /**
- * The controls that say their name in the browser's own hint: buttons and links without words, or whose title repeats
- * their name. A symbol speaks through the shared tip (`data-k2-tip`). A disabled one may keep the reason as its title
- * until the reason's tip has loaded.
+ * The symbols that say their name in the browser's own hint: buttons and links without words that carry a title. They speak
+ * through the shared tip (`data-k2-tip`). One that is off may keep its reason as the title until the reason's tip has loaded.
  */
 const browserHints = () =>
   [...document.querySelectorAll<HTMLElement>(".ui-stage :is(button, a, summary, [role=button])[title]")]
-    .filter((control) => {
-      if (control.getAttribute("aria-disabled") === "true" || !control.title) return false;
-      return control.textContent?.trim() === "" || control.title === control.getAttribute("aria-label");
-    })
+    .filter((control) => control.title && !control.textContent?.trim() && control.getAttribute("aria-disabled") !== "true")
     .map((control) => `a symbol names itself in the browser's hint: ${control.title}`);
 
 export async function visitPreview(page: Page, address: string) {

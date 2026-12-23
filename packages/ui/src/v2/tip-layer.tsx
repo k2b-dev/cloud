@@ -129,7 +129,8 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
     },
     alive: () => !popup || popup.isConnected,
   });
-  // the control has its name already, so the tip only shows it
+  // The control has its name already, so the tip only shows it. It names no part: it is none of the page, and whoever looks
+  // for the open panel of a page does not meet it.
   return (
     <PageLayer from={at}>
       <tip.Popup
@@ -137,7 +138,6 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
           popup = element;
         }}
         class="k2-tip"
-        data-k2-part="Popover"
         side="top"
         sideOffset={6}
         collisionPadding={8}

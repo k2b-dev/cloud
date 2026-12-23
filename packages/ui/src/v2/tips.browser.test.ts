@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { splitV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-tips.client";
 
@@ -66,7 +66,7 @@ const rest = (page: Page) => page.waitForTimeout(750);
 
 test("no symbol carries the browser's hint, and a page of row buttons holds no tip before the first hover", async () => {
   await withPage(async (page) => {
-    expect(await page.locator("[data-icon-only][title], .k2-seg-item[title], .k2-dpick [title]").count()).toBe(0);
+    expect(await page.evaluate(() => document.querySelector("[data-icon-only][title], .k2-seg-item[title], .k2-dpick [title]"))).toBeNull();
     expect(await page.locator("[data-k2-tip]").count()).toBeGreaterThan(240);
     // only the two that bring their own: `Popover tip` and the reason of a button that is off
     await page.waitForFunction(() => document.querySelectorAll(".k2-tip").length === 2);
@@ -75,7 +75,7 @@ test("no symbol carries the browser's hint, and a page of row buttons holds no t
     const place = await page.evaluate(() =>
       JSON.stringify([...document.querySelectorAll("button")].map((each) => each.getBoundingClientRect())),
     );
-    await button(page, "Einstellungen").hover();
+    await hoverInPlace(button(page, "Einstellungen"));
     await tip(page).waitFor();
     // one shared tip and its layer came with the hover, and nothing moved
     expect(requested.length).toBeGreaterThan(before);
