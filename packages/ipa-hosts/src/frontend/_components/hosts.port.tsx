@@ -1,8 +1,9 @@
 // MOCKUP PORT: cloud-dev/ipa-hosts-v2 v9 (approved 30.11.). The mockup's markup nearly 1:1, styled by
-// `styles/hosts.port.css` under `.ih`. This module draws only: it imports nothing of @k2b/ui v2, so its markup is free
-// to carry the port's classes, and it stands inside the Hosts screen's Canvas. The deeds (buttons, menus, the search
-// field) come in as slots from `HostsScreen.tsx`, built with @k2b/ui.
+// `styles/hosts.port.css` under `.ih`. This module draws only and stands inside the Hosts screen's Canvas; of @k2b/ui it
+// uses the shared empty state. The deeds (buttons, menus, the search field) come in as slots from `HostsScreen.tsx`,
+// built with @k2b/ui.
 
+import { Empty, Illustration } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import type { IpaHost, IpaHostgroup } from "@/contracts";
 import type { hostMessages } from "../messages";
@@ -80,7 +81,7 @@ const GroupSign = (props: { warn?: boolean; small?: boolean }) => (
 const Dash = (props: { text: string | null | undefined }) => <>{props.text || <span class="ih-muted">–</span>}</>;
 const KeyCell = (props: { ctx: PortContext; host: IpaHost }) => (
   <Show when={!keyless(props.host)} fallback={<span class="ih-state ih-warn">{props.ctx.t.noKey}</span>}>
-    <span class="ih-mono ih-quiet">{keyTypes(props.host)}</span>
+    <span class="ih-mono ih-dim">{keyTypes(props.host)}</span>
   </Show>
 );
 
@@ -380,24 +381,15 @@ export const HostList = (props: {
         <span class="ih-c-mac">{t().macColumn}</span>
         <span class="ih-c-key">{t().ssh}</span>
       </div>
-      <Show
-        when={props.grouped}
-        fallback={
-          <Show when={props.flat.length > 0} fallback={<p class="ih-none">{t().noMatch}</p>}>
-            <For each={props.flat}>{(host) => <HostRow ctx={props.ctx} host={host} />}</For>
-          </Show>
-        }
-      >
-        <Show when={props.sections.length > 0} fallback={<p class="ih-none">{t().noMatch}</p>}>
-          <For each={props.sections}>
-            {(section, index) => (
-              <>
-                <GroupHead ctx={props.ctx} section={section} first={index() === 0} />
-                <For each={section.hosts}>{(host) => <HostRow ctx={props.ctx} host={host} />}</For>
-              </>
-            )}
-          </For>
-        </Show>
+      <Show when={props.grouped} fallback={<For each={props.flat}>{(host) => <HostRow ctx={props.ctx} host={host} />}</For>}>
+        <For each={props.sections}>
+          {(section, index) => (
+            <>
+              <GroupHead ctx={props.ctx} section={section} first={index() === 0} />
+              <For each={section.hosts}>{(host) => <HostRow ctx={props.ctx} host={host} />}</For>
+            </>
+          )}
+        </For>
         <Show when={props.emptyGroups.length > 0}>
           <div class="ih-eg">
             <I name="stack-2" />
@@ -422,20 +414,6 @@ export const HostList = (props: {
     </nav>
   );
 };
-
-/** A mirror that holds nothing yet: what it is, when the first sync runs, and the ways to start it. */
-export const EmptyMirror = (props: { ctx: PortContext; schedule: string; actions: JSX.Element }) => (
-  <div class="ih-empty">
-    <span class="ih-ic">
-      <I name="server" />
-    </span>
-    <div>
-      <h2>{props.ctx.t.emptyTitle}</h2>
-      <p class="ih-t2">{props.ctx.t.emptyText({ schedule: props.schedule })}</p>
-      <div class="ih-acts">{props.actions}</div>
-    </div>
-  </div>
-);
 
 /** An open host's sections: its facts, its groups, its MAC addresses and keys, and where the mirror comes from. */
 export const HostBody = (props: {
@@ -475,7 +453,7 @@ export const HostBody = (props: {
             <span class="ih-c">{props.ctx.number(host().memberofHostgroup.length)}</span>
             <span class="ih-end">{props.addToGroup}</span>
           </div>
-          <Show when={host().memberofHostgroup.length > 0} fallback={<p class="ih-note">{t().noGroupYet}</p>}>
+          <Show when={host().memberofHostgroup.length > 0} fallback={<Empty quiet text={t().noGroupYet} />}>
             <For each={host().memberofHostgroup}>
               {(cn) => (
                 <div class="ih-vrow">
@@ -497,7 +475,7 @@ export const HostBody = (props: {
             <h2>{t().macAddressesLabel}</h2>
             <span class="ih-c">{props.ctx.number(host().macAddress.length)}</span>
           </div>
-          <Show when={host().macAddress.length > 0} fallback={<p class="ih-note">{t().noMacYet}</p>}>
+          <Show when={host().macAddress.length > 0} fallback={<Empty quiet text={t().noMacYet} />}>
             <For each={host().macAddress}>
               {(mac) => (
                 <div class="ih-vrow">
@@ -559,7 +537,7 @@ export const GroupBody = (props: {
           <h2>{t().hosts}</h2>
           <span class="ih-c">{props.ctx.number(props.group.hostTotal)}</span>
         </div>
-        <Show when={hosts().length > 0} fallback={<p class="ih-note">{t().noHostsInGroup}</p>}>
+        <Show when={hosts().length > 0} fallback={<Empty illustration={<Illustration name="folder" />} text={t().noHostsInGroup} />}>
           <For each={hosts()}>
             {(host) => (
               <a class="ih-vrow" href={props.hostHref(host.fqdn)}>

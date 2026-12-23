@@ -370,7 +370,12 @@ export default function NotificationScreen(props: NotificationScreenProps) {
           </Show>
           <Show
             when={!draft()}
-            fallback={<Empty icon="send" text={props.audience.legacy ? t().createNewNotificationBatch : t().finalizeDraftForRecipients} />}
+            fallback={
+              <Empty
+                illustration={<Illustration name="welcome" />}
+                text={props.audience.legacy ? t().createNewNotificationBatch : t().finalizeDraftForRecipients}
+              />
+            }
           >
             <Show when={props.page > 1}>
               <Bar

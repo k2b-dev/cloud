@@ -5,6 +5,7 @@ import {
   Button,
   Chip,
   type Column,
+  Empty,
   Facts,
   Failed,
   FilterBar,
@@ -275,14 +276,7 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
               />
             }
           >
-            <Show
-              when={props.open}
-              fallback={
-                <Notice tone="warn" icon="alert-triangle">
-                  {d().entryGone}
-                </Notice>
-              }
-            >
+            <Show when={props.open} fallback={<Empty illustration={<Illustration name="missing" />} text={d().entryGone} />}>
               {(entry) => (
                 <>
                   <Section title={t().details}>
@@ -299,7 +293,7 @@ export default function DeletedAccountsScreen(props: DeletedAccountsScreenProps)
                     />
                   </Section>
                   <Section title={t().metadata} count={entry().meta.length}>
-                    <Show when={entry().meta.length > 0} fallback={<Text muted>{t().noMetadata}</Text>}>
+                    <Show when={entry().meta.length > 0} fallback={<Empty quiet text={t().noMetadata} />}>
                       <Facts items={entry().meta.map((item) => ({ label: item.key, value: item.value, mono: true }))} />
                     </Show>
                   </Section>

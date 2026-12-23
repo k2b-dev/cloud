@@ -450,7 +450,7 @@ export default function NewUserScreen(props: NewUserScreenProps) {
                         {(fact) => (
                           <div class="nu-row">
                             <span class="nu-label">{fact.label}</span>
-                            <span class="nu-value nu-quiet">{fact.value}</span>
+                            <span class="nu-value nu-muted">{fact.value}</span>
                           </div>
                         )}
                       </For>

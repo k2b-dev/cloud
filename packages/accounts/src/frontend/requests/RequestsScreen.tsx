@@ -1,6 +1,23 @@
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Avatar, Bar, Button, Chip, Dialog, Field, Inline, Input, Notice, Pane, StatusRow, Table, Tabs, Text, Workspace } from "@k2b/ui/v2";
+import {
+  Avatar,
+  Bar,
+  Button,
+  Chip,
+  Dialog,
+  Field,
+  Illustration,
+  Inline,
+  Input,
+  Notice,
+  Pane,
+  StatusRow,
+  Table,
+  Tabs,
+  Text,
+  Workspace,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { usePageSwap } from "@/frontend/lib/page-swap";
@@ -141,7 +158,11 @@ export default function RequestsScreen(props: RequestsScreenProps) {
           // k2b-ui gap: a Table opens every row or none; only pending requests have a page to open (the new-user form
           // with the request). In the pending view every row opens it, so the phone keeps "create" and "deny" there.
           open={props.status === "pending" && props.freeIpaEnabled ? (request) => ({ href: requestHref(request.id) }) : undefined}
-          empty={{ icon: "user-plus", text: props.status === "pending" ? r().emptyPending : t().noRequests }}
+          empty={
+            props.status === "pending"
+              ? { illustration: <Illustration name="done" />, text: r().emptyPending }
+              : { illustration: <Illustration name="welcome" />, text: t().noRequests }
+          }
           // k2b-ui gap: on the phone an address without a break point runs a few signs past the edge of the second line.
           phone={(request) => ({
             lines: [request.name, `${request.email} · ${request.requested}`],

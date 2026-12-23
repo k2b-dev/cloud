@@ -5,12 +5,15 @@ import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
+  Bar,
   Button,
   Canvas,
   confirm,
   Dialog,
+  Empty,
   Failed,
   Field,
+  Illustration,
   Input,
   Lookup,
   Menu,
@@ -28,7 +31,6 @@ import { DIRECTORY_ACCEPTED, type IpaHost, normalizeMacAddress } from "@/contrac
 import { hostMessages } from "../messages";
 import {
   Band,
-  EmptyMirror,
   type Group,
   GroupBody,
   HostBody,
@@ -424,6 +426,8 @@ export default function HostsScreen(props: HostsScreenProps) {
     for (const section of sections()) for (const host of section.hosts) seen.set(host.fqdn, host);
     return [...seen.values()].sort(byName);
   };
+  /** Nothing to list: the state takes the whole pane, without the column heads over nothing. */
+  const nothing = () => shownHosts().length === 0 && (props.grouping === "none" || emptyGroups().length === 0);
   /** The cron of the schedule in words where it is a common one, else as it stands. */
   const scheduleWords = () => {
     const cron = props.cron?.trim() ?? "";
@@ -682,7 +686,7 @@ export default function HostsScreen(props: HostsScreenProps) {
 
   const missing = (text: string) => (
     <Pane detail label={text} back={{ label: t().hosts, href: href({ group: null, host: null }) }}>
-      <Notice tone="warn">{text}</Notice>
+      <Empty illustration={<Illustration name="missing" />} text={text} />
     </Pane>
   );
 
@@ -811,27 +815,41 @@ export default function HostsScreen(props: HostsScreenProps) {
     >
       <Pane.Split>
         <Pane label={t().hosts} scrollKey="ipa-hosts" width={props.group || props.host ? { min: 300, default: 560 } : undefined}>
-          <Canvas label={t().hosts}>
-            <Port accent={props.accent} open={Boolean(props.group || props.host)}>
-              <Show
-                when={!emptyMirror()}
-                fallback={
-                  <EmptyMirror
-                    ctx={ctx()}
-                    schedule={scheduleWords()}
-                    actions={
-                      <>
-                        <Button variant="primary" icon="refresh" mutation={sync} failed={t().notDone} action={() => void sync.mutate()}>
-                          {t().syncNow}
-                        </Button>
-                        <Button variant="ghost" onClick={() => void openSchedule()}>
-                          {t().changeSchedule}
-                        </Button>
-                      </>
-                    }
+          <Show
+            when={!nothing()}
+            fallback={
+              <>
+                <Show when={emptyMirror() && sync.error()}>
+                  <Notice tone="bad">{t().syncFailed}</Notice>
+                </Show>
+                <Show
+                  when={emptyMirror()}
+                  fallback={
+                    <Empty
+                      illustration={<Illustration name={props.filter ? "filter" : "search"} />}
+                      text={t().noMatch}
+                      inlineAction={
+                        props.filter
+                          ? { label: t().clearFilter, href: href({ filter: null, group: null, host: null }), replace: true }
+                          : { label: t().clearSearch, href: href({ search: "", group: null, host: null }), replace: true }
+                      }
+                    />
+                  }
+                >
+                  <Empty
+                    illustration={<Illustration name="welcome" />}
+                    title={t().emptyTitle}
+                    text={t().emptyText({ schedule: scheduleWords() })}
+                    inlineAction={{ label: t().syncFirst, busy: sync.loading(), onClick: () => void sync.mutate() }}
                   />
-                }
-              >
+                </Show>
+                {/* the filter for hosts without keys reads one page of groups: another page may hold a match */}
+                <Show when={pager(props.paging, (page) => href({ page }))}>{(pages) => <Bar end={pages()} />}</Show>
+              </>
+            }
+          >
+            <Canvas label={t().hosts}>
+              <Port accent={props.accent} open={Boolean(props.group || props.host)}>
                 <HostList
                   ctx={ctx()}
                   grouped={props.grouping === "group"}
@@ -840,9 +858,9 @@ export default function HostsScreen(props: HostsScreenProps) {
                   emptyGroups={emptyGroups()}
                   pager={pager(props.paging, (page) => href({ page }))}
                 />
-              </Show>
-            </Port>
-          </Canvas>
+              </Port>
+            </Canvas>
+          </Show>
         </Pane>
         <Show when={props.host}>
           {(open) => (

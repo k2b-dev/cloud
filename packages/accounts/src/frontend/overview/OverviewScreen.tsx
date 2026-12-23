@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { Avatar, Canvas, Failed, Icon, Menu, Pane, Workspace } from "@k2b/ui/v2";
+import { Avatar, Canvas, Empty, Failed, Icon, Illustration, Menu, Pane, Workspace } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import AccountsNav from "../AccountsNav";
 import AuditHistory from "../audit/AuditHistory";
@@ -212,7 +212,10 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                       </a>
                     </span>
                   </h3>
-                  <Show when={props.myGroups.length > 0} fallback={<p class="ao-quiet">{o().noGroups}</p>}>
+                  <Show
+                    when={props.myGroups.length > 0}
+                    fallback={<Empty illustration={<Illustration name="welcome" />} text={o().noGroups} />}
+                  >
                     <For each={props.myGroups}>
                       {(group) => (
                         <a class="ao-row" href={group.href}>
@@ -272,7 +275,7 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                     )}
                   </For>
                   <Show when={clean().length > 0}>
-                    <p class="ao-quiet">{cleanLine()}</p>
+                    <p class="ao-note">{cleanLine()}</p>
                   </Show>
                 </section>
               </div>
@@ -288,7 +291,10 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                   </h3>
                   <Show when={admin().activity} fallback={<Failed text={o().activityFailed} onRetry={() => void showChanges()} />}>
                     {(rows) => (
-                      <Show when={rows().length > 0} fallback={<p class="ao-quiet">{t().noAuditEvents}</p>}>
+                      <Show
+                        when={rows().length > 0}
+                        fallback={<Empty illustration={<Illustration name="folder" />} text={t().noAuditEvents} />}
+                      >
                         <AuditHistory view="overview" label={o().activity} rows={rows()} />
                       </Show>
                     )}

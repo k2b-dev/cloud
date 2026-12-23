@@ -86,7 +86,7 @@ export default function RelationsView(props: RelationsViewProps) {
     <Show when={entries}>
       {(shown) => (
         <Section title={label}>
-          <Show when={shown().total > 0} fallback={<Text muted>{t().none}</Text>}>
+          <Show when={shown().total > 0} fallback={<Empty quiet text={t().none} />}>
             <For each={shown().ids}>{(id) => <Row mark={groupMark} lines={[name(id)]} href={pickHref(id)} onOpen={pickInPlace(id)} />}</For>
             <Show when={shown().total > shown().ids.length}>
               <Text type="meta">{t().andMore({ count: shown().total - shown().ids.length })}</Text>

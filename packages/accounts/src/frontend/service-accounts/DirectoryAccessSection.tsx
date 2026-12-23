@@ -4,7 +4,7 @@ import type { Principal } from "@k2b/cloud/contracts";
 import { principalLabel } from "@k2b/cloud/shared";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Empty, Failed, Loading, Notice, Row, Section } from "@k2b/ui/v2";
+import { Bar, Button, Empty, Failed, Illustration, Loading, Notice, Row, Section } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { useAccountsMessages } from "../messages";
 import { directoryMessages } from "./directory-messages";
@@ -139,7 +139,7 @@ export default function DirectoryAccessSection(props: DirectoryAccessSectionProp
         <Show when={!entries.error()} fallback={<Failed text={t().loadFailed} onRetry={() => entries.refresh()} />}>
           <Show when={!loading() && current()} fallback={<Loading rows={3} />}>
             {(snapshot) => (
-              <Show when={snapshot().items.length} fallback={<Empty icon="address-book" text={t().empty} />}>
+              <Show when={snapshot().items.length} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().empty} />}>
                 <For each={snapshot().items}>
                   {(entry) => (
                     <Row

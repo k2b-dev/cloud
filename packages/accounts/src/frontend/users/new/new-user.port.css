@@ -99,7 +99,7 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.nu-quiet {
+.nu-muted {
   color: var(--k2-n500);
 }
 

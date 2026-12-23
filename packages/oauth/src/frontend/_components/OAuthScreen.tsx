@@ -550,7 +550,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
       </Cells>
       <Show when={!client.serviceAccountId}>
         <Section title={t().newPerDay} count={t().last30Days}>
-          <Show when={connectionsOf(client).perDay.some((count) => count > 0)} fallback={<Text muted>{t().noConnectionsIn30Days}</Text>}>
+          <Show when={connectionsOf(client).perDay.some((count) => count > 0)} fallback={<Empty quiet text={t().noConnectionsIn30Days} />}>
             <Canvas label={t().newPerDay}>
               <DayBars
                 values={connectionsOf(client).perDay}
@@ -583,7 +583,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
       </Section>
       <Show when={!client.serviceAccountId}>
         <Section title={t().connected} count={number(props.connectedPeople?.total ?? 0)}>
-          <Show when={(props.connectedPeople?.people.length ?? 0) > 0} fallback={<Text muted>{t().nobodyConnectedYet}</Text>}>
+          <Show when={(props.connectedPeople?.people.length ?? 0) > 0} fallback={<Empty quiet text={t().nobodyConnectedYet} />}>
             <For each={props.connectedPeople?.people ?? []}>
               {(person) => (
                 <Row

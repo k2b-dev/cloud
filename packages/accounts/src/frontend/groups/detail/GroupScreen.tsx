@@ -497,13 +497,13 @@ export default function GroupScreen(props: GroupScreenProps) {
                 <div>
                   <dt>{a().members}</dt>
                   <dd>
-                    {props.group.members} <span class="gr-quiet">{t().memberMix(props.group.mix)}</span>
+                    {props.group.members} <span class="gr-muted">{t().memberMix(props.group.mix)}</span>
                   </dd>
                 </div>
                 <div>
                   <dt>{t().managedBy}</dt>
                   <dd>
-                    <Show when={props.group.managers.faces.length > 0} fallback={<span class="gr-quiet">{t().noManagers}</span>}>
+                    <Show when={props.group.managers.faces.length > 0} fallback={<span class="gr-muted">{t().noManagers}</span>}>
                       <a
                         href={props.tab === "managers" ? undefined : tabHref("managers")}
                         aria-label={t().managersCount(props.group.managers.total)}
@@ -516,7 +516,7 @@ export default function GroupScreen(props: GroupScreenProps) {
                 <div>
                   <dt>{t().subGroups}</dt>
                   <dd>
-                    {props.group.subGroups} <span class="gr-quiet">{t().subGroupsMeta}</span>
+                    {props.group.subGroups} <span class="gr-muted">{t().subGroupsMeta}</span>
                   </dd>
                 </div>
                 <Show when={changed()}>
@@ -693,7 +693,7 @@ export default function GroupScreen(props: GroupScreenProps) {
                       <dl class="gr-fl">
                         <dt>{a().description}</dt>
                         <dd>
-                          <Show when={props.group.description} fallback={<span class="gr-quiet">{a().noDescription}</span>}>
+                          <Show when={props.group.description} fallback={<span class="gr-muted">{a().noDescription}</span>}>
                             {props.group.description}
                           </Show>
                         </dd>

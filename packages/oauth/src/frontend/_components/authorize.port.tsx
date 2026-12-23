@@ -111,7 +111,7 @@ export const AuthorizeAction = (props: { children: JSX.Element }) => <div class=
 
 /** The quiet other answer, centred under the deed, such as "Ablehnen": a button of the server's form. */
 export const AuthorizeQuietSubmit = (props: { form: string; name: string; value: string; children: JSX.Element }) => (
-  <div class="ov-quiet">
+  <div class="ov-other">
     <button type="submit" form={props.form} name={props.name} value={props.value}>
       {props.children}
     </button>
@@ -120,7 +120,7 @@ export const AuthorizeQuietSubmit = (props: { form: string; name: string; value:
 
 /** A quiet way on, centred under the deed. */
 export const AuthorizeQuietLink = (props: { href: string; children: JSX.Element }) => (
-  <div class="ov-quiet">
+  <div class="ov-other">
     <a href={props.href}>{props.children}</a>
   </div>
 );

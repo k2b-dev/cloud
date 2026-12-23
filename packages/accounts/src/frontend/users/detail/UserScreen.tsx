@@ -714,7 +714,7 @@ export default function UserScreen(props: Props) {
                               <a href={`/app/accounts/groups/${group.id}`}>
                                 <Mark icon="users-group" color={area.groups} />
                                 <b>{groupDisplayName(group, locale())}</b>
-                                <span class="ar-quiet">{[providerName(group), group.description].filter(Boolean).join(" · ")}</span>
+                                <span class="ar-muted">{[providerName(group), group.description].filter(Boolean).join(" · ")}</span>
                               </a>
                             </li>
                           )}
@@ -769,7 +769,10 @@ export default function UserScreen(props: Props) {
                     </h3>
                     <Show when={data().activity} fallback={<Failed text={r().activityFailed} onRetry={() => void showChanges()} />}>
                       {(entries) => (
-                        <Show when={entries().length > 0} fallback={<p class="ar-empty">{r().noActivity}</p>}>
+                        <Show
+                          when={entries().length > 0}
+                          fallback={<Empty illustration={<Illustration name="folder" />} text={r().noActivity} />}
+                        >
                           <Digest
                             timeline
                             label={r().activity}

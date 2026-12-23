@@ -83,7 +83,7 @@ export default function ProxyAuthScreen(props: ProxyAuthScreenProps) {
       fallback={
         <AdminWorkspace nav={props.nav} head={<Bar start={<Text>{t().appName}</Text>} />}>
           <Pane label={t().clients}>
-            <Empty icon="lock" text={t().noAccess} action={{ label: t().backToClients, href: LIST }} />
+            <Empty illustration={<Illustration name="lock" />} text={t().noAccess} inlineAction={{ label: t().openAgain, href: LIST }} />
           </Pane>
         </AdminWorkspace>
       }
