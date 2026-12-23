@@ -72,7 +72,9 @@ export const loadBookRoute = async ({
         Placeholder({
           variant: "panel",
           illustration: createComponent(Illustration, { name: count > 0 ? "preview" : "welcome" }),
-          description: count > 0 ? t.selectNote : t.empty,
+          title: count > 0 ? t.noPageOpenTitle : t.empty,
+          titleLevel: 2,
+          description: count > 0 ? t.noPageOpen : t.emptyHint,
         }),
       ),
     };

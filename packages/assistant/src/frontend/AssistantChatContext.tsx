@@ -187,9 +187,18 @@ function AssistantChatContextView(
   const text = useAssistantText();
   const copy = useAssistantCopy();
   const [search, setSearch] = createSignal("");
+  /** The search field: it has the focus again after "clear the search", which leaves with its state. */
+  let searchField: HTMLInputElement | undefined;
   const includes = (title: string) => !props.category || title.toLocaleLowerCase().includes(search().trim().toLocaleLowerCase());
   const section = (category: ContextCategory) => !props.category || props.category === category;
   const limit = () => (props.category ? Infinity : CONTEXT_PREVIEW_LIMIT);
+  /** What a tab without entries says; the knowledge tab has none only in a chat without a Project. */
+  const emptyCategory = () =>
+    props.category === "files"
+      ? { title: text("No files yet"), text: text("Files you attach and files Gustav creates appear here.") }
+      : props.category === "sources"
+        ? { title: text("No sources yet"), text: text("Sources Gustav uses for its answers appear here.") }
+        : { title: text("No Project knowledge"), text: text("This chat belongs to no Project.") };
   const openMarkdown = (title: string, markdown: string, icon?: string) =>
     props.onOpenView
       ? props.onOpenView({
@@ -290,8 +299,10 @@ function AssistantChatContextView(
       fallback={
         <Placeholder
           state={props.state.error() ? "error" : "loading"}
-          description={props.state.error() ? text("Could not load context.") : ""}
-          inlineAction={props.state.error() ? { label: text("Retry"), onClick: () => void props.state.refresh() } : undefined}
+          title={props.state.error() ? text("Context not loaded") : undefined}
+          titleLevel={3}
+          description={props.state.error() ? text("You can {action}.") : ""}
+          inlineAction={props.state.error() ? { label: text("try again"), onClick: () => void props.state.refresh() } : undefined}
         />
       }
     >
@@ -398,7 +409,13 @@ function AssistantChatContextView(
         return (
           <div ref={root} class={props.category ? "flex flex-col gap-4" : "flex flex-col gap-3"}>
             <Show when={props.category}>
-              <TextInput value={search()} onValueChange={setSearch} aria-label={text("Search")} placeholder={text("Search")} />
+              <TextInput
+                ref={searchField}
+                value={search()}
+                onValueChange={setSearch}
+                aria-label={text("Search")}
+                placeholder={text("Search")}
+              />
             </Show>
             <Show
               when={
@@ -415,8 +432,21 @@ function AssistantChatContextView(
             >
               <div role="status">
                 <Placeholder
-                  state={search() ? "no-results" : "empty"}
-                  description={text(search() ? "No matching items." : "No items yet.")}
+                  state={search().trim() ? "no-results" : "empty"}
+                  title={search().trim() ? copy().noMatchFor({ query: search().trim() }) : emptyCategory().title}
+                  titleLevel={3}
+                  description={search().trim() ? text("You can {action} or enter another term.") : emptyCategory().text}
+                  inlineAction={
+                    search().trim()
+                      ? {
+                          label: text("clear the search"),
+                          onClick: () => {
+                            setSearch("");
+                            searchField?.focus();
+                          },
+                        }
+                      : undefined
+                  }
                 />
               </div>
             </Show>
@@ -672,7 +702,7 @@ export const assistantChatSidebarActions = (input: {
           input.onOpenView({
             key: `${input.chatId}:project:${file.id}`,
             title: file.path.replace(/^.*\//u, ""),
-            render: () => <AssistantFilePreview source={source} path={file.path} />,
+            render: () => <AssistantFilePreview item={assistantFileLightboxItem({ ...file, source, scope: "project" })} />,
           });
         }
       : undefined,

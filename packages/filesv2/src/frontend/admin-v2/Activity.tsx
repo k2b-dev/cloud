@@ -45,6 +45,7 @@ import {
   adminWho,
   entryBase,
   loadAdminBaseLabels,
+  sideBase,
 } from "../admin-history";
 import { useAdminHistoryMessages } from "../admin-history-messages";
 import { openAdminBasePicker, openExportHistoryDialog } from "../ExportHistoryDialog";
@@ -177,6 +178,10 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
     now: props.now,
     timeZone: props.timeZone,
     describePlace: adminPlaceDescriber(byBinding(), a(), locale()),
+    describeStorage: (side) => {
+      const base = sideBase(side, byBinding());
+      return base ? adminBaseLabel(base, a(), locale()) : undefined;
+    },
   }));
   const rows = createMemo(() => historyRows(entries(), { batches: true }));
   const limited = () =>
@@ -343,7 +348,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
             {(tone) => <State tone={tone()}>{adminWhat(row, a())}</State>}
           </Show>
           {" · "}
-          <Text weight="strong">{adminItem(row, a()) ?? "–"}</Text>
+          <Text weight="strong">{adminItem(row, a(), env()) ?? "–"}</Text>
         </>
       ),
       place: baseOf(row),
@@ -369,7 +374,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                 const line = { key: entry.id, lead: entry, kind: "single" as const, entries: [entry] };
                 return {
                   id: entry.id,
-                  text: [adminWhat(line, a()), adminItem(line, a())].filter(Boolean).join(" · "),
+                  text: [adminWhat(line, a()), adminItem(line, a(), env())].filter(Boolean).join(" · "),
                   time: adminTime(entry, locale(), env()),
                   at: entry.time,
                 };
@@ -429,7 +434,13 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                     {(chip) => (
                       <span class="fa-fchip">
                         <span class="fa-k">{chip.key}:</span> {chip.value}
-                        <Button variant="ghost" icon="x" label={`${t().clearFilter}: ${chip.key}`} onClick={chip.clear} />
+                        <Button
+                          danger={false /* the × of a filter's chip */}
+                          variant="ghost"
+                          icon="x"
+                          label={`${t().clearFilter}: ${chip.key}`}
+                          onClick={chip.clear}
+                        />
                       </span>
                     )}
                   </For>

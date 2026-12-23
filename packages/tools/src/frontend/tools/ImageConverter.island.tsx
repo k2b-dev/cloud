@@ -564,7 +564,12 @@ export function ImageConverterView(props: ImageConverterViewProps = {}) {
                             {failure() ? `${intakeT()[`${failure()!.reason}Title`]} ${lineOf(current())}` : lineOf(current())}
                           </Text>,
                         ]}
-                        action={{ label: t().remove, onClick: () => removeImage(current().id), disabled: exportMutation.loading() }}
+                        action={{
+                          label: t().remove,
+                          danger: true,
+                          onClick: () => removeImage(current().id),
+                          disabled: exportMutation.loading(),
+                        }}
                       />
                     }
                   >

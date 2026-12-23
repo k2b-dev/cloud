@@ -1,7 +1,7 @@
 import { Link, type LinkNavigateEvent, navigate } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { query as queries } from "@k2b/stdlib/solid";
-import { Button, IconButton, Placeholder, SegmentedControl, TextInput, type ToastHandle, toast, useLocale } from "@k2b/ui";
+import { IconButton, Illustration, Placeholder, SegmentedControl, TextInput, type ToastHandle, toast, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { hexColor } from "@/frontend/lib/color";
@@ -252,12 +252,7 @@ export default function MyTasks(props: Props) {
     return data ? Math.max(0, data.counts[data.view] - data.items.length) : 0;
   };
 
-  const empty = () =>
-    view() === "mine"
-      ? { title: o.nothingAssigned, description: o.allCaughtUp }
-      : view() === "today"
-        ? { title: o.nothingToday, description: o.allCaughtUp }
-        : { title: o.nothingUpcoming, description: o.allCaughtUp };
+  const allDone = () => (view() === "mine" ? o.nothingAssigned : view() === "today" ? o.nothingToday : o.nothingUpcoming);
 
   /** One task or event: its check, or a mark for an event, then title, Space and date as a link to the task. */
   const rowView = (item: () => WorkItem) => {
@@ -354,6 +349,7 @@ export default function MyTasks(props: Props) {
   };
   const foundById = createMemo(() => new Map((found() ?? []).map((item) => [item.shortId, item])));
   const foundIds = createMemo(() => [...foundById().keys()]);
+  const searchFailed = () => Boolean(term() && search().trim() === term() && matches.error());
 
   return (
     <div class="spaces-pwa">
@@ -369,21 +365,43 @@ export default function MyTasks(props: Props) {
             }}
           />
           <p class="spaces-pwa-space__hits" role="status">
-            <Show
-              when={term() && search().trim() === term() && matches.error()}
-              fallback={found() ? t.hits({ count: found()!.length }) : search().trim() ? o.loadingWork : ""}
-            >
-              {t.searchFailed}{" "}
-              <Button size="sm" variant="secondary" onClick={() => void matches.refresh()}>
-                {t.retry}
-              </Button>
+            {/* Without a match the state below says it; the line keeps its place and speaks for assistive technology. */}
+            <Show when={!searchFailed()}>
+              <span classList={{ "sr-only": found()?.length === 0 }}>
+                {found() ? t.hits({ count: found()!.length }) : search().trim() ? o.loadingWork : ""}
+              </span>
             </Show>
           </p>
         </div>
-        <Show when={found()?.length}>
-          <ul class="spaces-pwa__list" aria-label={t.tasks}>
-            <For each={foundIds()}>{(id) => rowView(() => foundById().get(id)!)}</For>
-          </ul>
+        <Show
+          when={!searchFailed()}
+          fallback={
+            <Placeholder
+              variant="panel"
+              state="error"
+              illustration={<Illustration name="error" />}
+              description={t.searchFailed}
+              inlineAction={{ label: t.retry, onClick: () => void matches.refresh() }}
+            />
+          }
+        >
+          <Show when={found()}>
+            <Show
+              when={foundIds().length}
+              fallback={
+                <Placeholder
+                  variant="panel"
+                  state="no-results"
+                  illustration={<Illustration name="search" />}
+                  description={`${t.noSearchMatch({ query: term() })}.`}
+                />
+              }
+            >
+              <ul class="spaces-pwa__list" aria-label={t.tasks}>
+                <For each={foundIds()}>{(id) => rowView(() => foundById().get(id)!)}</For>
+              </ul>
+            </Show>
+          </Show>
         </Show>
       </Show>
       <Show when={!props.searching}>
@@ -405,18 +423,13 @@ export default function MyTasks(props: Props) {
         <Show
           when={items().length}
           fallback={
+            // Loading, failed and done stand in one place at one size; while it loads the state draws its own spinner.
             <Placeholder
+              variant="panel"
               state={work.error() ? "error" : active() ? "empty" : "loading"}
-              icon={work.error() ? "ti ti-alert-circle" : "ti ti-circle-check"}
-              title={work.error() ? o.workLoadFailed : active() ? empty().title : o.loadingWork}
-              description={work.error() ? undefined : active() ? empty().description : undefined}
-              action={
-                work.error() ? (
-                  <Button variant="secondary" size="sm" onClick={() => void work.refresh()}>
-                    {o.retry}
-                  </Button>
-                ) : undefined
-              }
+              illustration={work.error() ? <Illustration name="error" /> : active() ? <Illustration name="done" /> : undefined}
+              description={work.error() ? `${o.workLoadFailed}.` : active() ? `${allDone()}.` : o.loadingWork}
+              inlineAction={work.error() ? { label: o.retry, onClick: () => void work.refresh() } : undefined}
             />
           }
         >

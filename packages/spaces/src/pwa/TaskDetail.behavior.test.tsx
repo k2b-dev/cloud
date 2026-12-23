@@ -2,6 +2,7 @@ import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../../ui/test/dom";
+import { myTasksMessages } from "./messages";
 import type { TaskDetailState } from "./TaskDetail";
 import type { PwaTask } from "./task";
 
@@ -556,6 +557,27 @@ test("offline the task stays readable, says why, and offers no picker", () => {
   expect(root.querySelector(".spaces-pwa-task__props--edit button")).toBeNull();
   expect(root.querySelector(".spaces-pwa-task__title-button")).toBeNull();
   expect(boxes(root).every((box) => box.disabled)).toBe(true);
+});
+
+test("a failed new search names who stays assigned, one person or several", async () => {
+  const emre = { ...lena, id: "33333333-3333-4333-8333-333333333333", displayName: "Emre Example", uid: "emre" };
+  for (const [people, sentence] of [
+    [[emre], "Emre stays assigned."],
+    [[lena, emre], "Lena, Emre stay assigned."],
+  ] as const) {
+    const root = mount({ kind: "ready", task: { ...task, people: [...people] } });
+    answers.push(Response.json({ message: "Offline" }, { status: 503 }));
+    const trigger = picker(root, 2).querySelector<HTMLButtonElement>("button")!;
+    trigger.dispatchEvent(new FocusEvent("focus"));
+    trigger.click();
+    await waitFor(() => !!menuItem("Try again"), "retry");
+    expect(menuItem("People could not be loaded")!.textContent).toContain(sentence);
+    dispose();
+    dom!.cleanup();
+  }
+  const { t } = myTasksMessages.resolve(["de"]);
+  expect(t.peopleStay({ names: "Emre", count: 1 })).toBe("Emre bleibt zuständig.");
+  expect(t.peopleStay({ names: "Lena, Emre", count: 2 })).toBe("Lena, Emre bleiben zuständig.");
 });
 
 test("a failed new search drops the previous people and offers retry", async () => {

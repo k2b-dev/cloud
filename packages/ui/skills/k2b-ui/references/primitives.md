@@ -6,7 +6,7 @@ exports provide context, compose other parts or use another marker name.
 See [screen rules](rules.md#before-building-a-screen) for styling limits.
 
 Shared types include `Action = { label, icon?, href?,
-onNavigate?, onClick?, meta?, forward?, disabled?, reason?, busy?, items? }` (`items`: further choices, such as
+onNavigate?, onClick?, meta?, forward?, disabled?, reason?, busy?, danger?, items? }` (`items`: further choices, such as
 "Later" with its times: the action is then a menu button, and a submenu where a bar folds it into
 its "…"; `reason`, with `disabled`: why it cannot be taken now, as `Button reason`; an action with `items` shows no
 reason, it is only dimmed), `Width = { min, default }` (px), `Status =
@@ -24,6 +24,17 @@ unavailable while its button is busy; the folded entry shows no spinner.
 `Section.more`. Menu entries
 use their existing returned-Promise progress, rather than `Action.busy`.
 For `Failed.onRetry` and retained content see [failed loads](data.md#failed-loads).
+
+`Action danger` is for what deletes, removes, revokes or discards something,
+also when a trash can bring it back: red as `Button danger` wherever the
+action becomes a button (`Row action`, `Section.actions`, `Field action`,
+Notice `actions` and `deeds`, StatusRow `selection`, Empty), and a red entry
+in the "…" of a bar that folded it. The box stays the same, so an action may turn red
+later (`danger: !done`). Ask with `Dialog.confirm` first. An action with
+`items` stays plain: each entry says it for itself. A `DangerZone` is red by its
+place. A quiet `Button` with a bin or a removing × takes `danger` as well; closing, a
+filter's reset, a chip's × and "Discard" beside Save stay quiet. The `confirm-danger`
+check finds an action or a button without it.
 
 **Links that open in place.** An enabled link keeps its real `href`
 before hydration. A disabled link can remain an anchor without an address.
@@ -958,7 +969,7 @@ open and delete, pass one function each:
 `rowAction={[row => ({ icon: "arrow-right", label: "Open: " + row.title, href: href(row) }), row => canDelete(row) ? { icon: "trash", label: "Delete: " + row.title, danger: true, onClick: () => remove(row) } : undefined]}`.
 They stand side by side in one cell and show while the pointer or the focus is in
 the row; a touch screen keeps them in sight. The symbols draw no box in the row's
-tint: what opens is blue, `danger` is red. Never build an "open" column beside a
+tint, on the phone neither: what opens is blue, `danger` is red. Never build an "open" column beside a
 delete shortcut. Each takes 28 px, and the last symbol ends on the table's edge. The
 phone form keeps the shortcuts and the picture beside the selection box, but leaves
 out a link to the row's own target. Pass the same action to a media tile.
@@ -1107,7 +1118,7 @@ decoration; where they say only when, it carries the name for screen readers); `
 takes a `mark` as well.
 
 `menu(row) => MenuEntry[]` gives each row its deeds ("Rename",
-"Move to bin"), in groups with lines between them: a "…" at the
+"Move to bin"), in groups with air between them: a "…" at the
 row's end in a column of its own that keeps its room, shown only under the
 pointer, with the focus in the row or while its menu is open (the row then
 keeps the pointer's tint), no Tab stop; a right-click or a long press on the
@@ -1227,7 +1238,9 @@ out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
 `newTab` (with `href`: opens in a new tab, so a form beside the words keeps
 what was filled in, such as terms to accept), `icon` (a quiet symbol 6 px
 before the words, held to them on a wrapping line, such as the kind of a
-table in a list of names).
+table in a list of names), `wideOnly` (words the phone leaves out, such as
+a count beside a head's actions; never the only place of what a person
+needs).
 Every value that refers to a person, place, document or other destination
 uses `Text href`: it renders an `a`, keeps the surrounding ink and draws
 an underline with a 3 px offset. Do not add a blue tone. A leading `Mark`
@@ -1286,6 +1299,9 @@ dialog or a sheet it stands on the title's edge. Put it there directly, no
 wrapper and no `Section`. Markdown a person may edit in a form, such as
 instructions in a settings dialog, is a `MarkdownField` from
 `@k2b/editor/field`: it reads as `Prose` and loads the editor only to edit.
+Use `quiet` and `onBlur` for a description saved in place. For a comment,
+use `rows` and `maxRows` to bound growth and `send={{ label, busy }}` with
+`onSubmit` to keep the arrow beside the text.
 
 ### Inline
 
@@ -1418,8 +1434,8 @@ in detail. See [bar geometry](look.md#3-data-in-rows).
 ### Reactions
 
 `Reactions label reactions={[{ key, emoji, count, own?, label? }]} onToggle? add?`:
-reactions to a comment or message, a framed round chip per emoji with its
-count, pressed (app tint) where the reader reacted; `label` on a reaction
+reactions to a comment or message, a round chip per emoji with its count,
+as high as a tag (24 px) and without a frame, pressed (app tint) where the reader reacted; `label` on a reaction
 says who reacted (its hint). A press calls `onToggle(key)`; the app adds or
 takes back the reader's own and passes the new list; the chip keeps its
 place and the focus. `add: { onPick }` opens the searchable emoji picker,
@@ -1430,9 +1446,10 @@ opens the app's own picker at the button. A pick closes the built-in panel
 and calls `onPick(emoji)`. The app owns counts, distinct-emoji limits and
 save errors; at a limit, allow existing emoji and reject new ones in that
 callback. Without `onToggle` the chips are no controls. In a column the
-group stands on the text edge. Emoji and count stand 4 px apart. On a
-coarse pointer, chips and the add button stay visibly 36 px high, with
-8 px gaps; their hit areas reach 44 px high and meet without overlapping.
+group stands on the text edge. Emoji and count stand 4 px apart. The add
+button is a sign alone, with a quiet surface under the pointer. On a
+coarse pointer all stay 24 px high, with 8 px gaps; their hit areas reach
+44 px high and meet without overlapping.
 
 ### EmojiPicker
 
@@ -1604,9 +1621,12 @@ For mutation outcomes follow [Changes](data.md#changes).
   that takes no input; the browser leaves it out of a sent form),
   `autofocus` (only for the one field a page is for, never in a dialog).
   `align="end"` puts an amount at the end with tabular figures; `end="€"` adds a quiet unit without changing ordinary inputs.
-  Use `variant="subtle"` for a value people usually keep. A dashed
-  underline marks the editable text until hover or focus. It also works
-  with `multiline`. A single-line subtle input directly in a table cell fits a dense row.
+  Use `variant="subtle"` for a value people usually keep. It reads as
+  plain text, without a line or a frame; the pointer brings a light
+  surface and a pencil, touch always shows the pencil, and focus brings
+  the ordinary frame without moving the text. It also works
+  with `multiline`. A single-line subtle input directly in a table cell fits a dense row
+  and shows the cell's tint without a pencil.
   Keep the ordinary field for values people need to enter.
   Use `onCommit` to read the value on native `change`, for example to parse an amount.
   Without a `Field`, use `id` to connect a separate label and `invalid` with
@@ -1945,6 +1965,12 @@ For mutation outcomes follow [Changes](data.md#changes).
   and `renderers`. Use `initialPages="closed"` for a collapsed PDF page
   list or `initialFit="page"` for the whole page. A pane expands and
   restores without reloading. Use stable items and forward abort signals.
+  In a column, dialog, panel, tab or unfolded result that names the file,
+  reserve its height and add `compact`. Keep square edges and one strip of
+  tools below, between two lines. Put **Open large preview** with
+  `arrows-maximize` in the surrounding head. Use the same action for
+  `onOpen` on a fitted picture. `onPageChange` and the
+  item's `page` carry the page of a PDF from one view to the other.
   Serve the PDF engine, worker, and decoder modules emitted by the bundler
   with the app. A scan can contain up to 36 million pixels per image.
   For larger images the viewer offers the original PDF in a new tab.
@@ -2488,7 +2514,8 @@ spacing and level-three section headings.
   button red, for every deed that takes something away: it deletes, removes,
   revokes or disconnects, also when a trash can bring it back, or discards what
   the person entered. A question that only leaves, pauses, resets a view or
-  publishes stays blue. The `confirm-danger` check finds a question without it.
+  publishes stays blue. The `confirm-danger` check finds a question without it,
+  and a menu entry or an `Action` that leads there.
   An alert dialog without a close button,
   never a sheet; focus starts on the other button, Escape answers no, a
   press outside does nothing. Call it from a menu entry with `void`, so the
@@ -2507,6 +2534,7 @@ spacing and level-three section headings.
   turns the `title` of a button or link without visible words into this tip. A `title`
   stays right only for the whole of words that a narrow place cuts.
 
+- Keep up to seven actions flat, group longer menus by task in sets of two to five with short localized titles after the untitled frequent actions, and put destructive actions last, in red and set apart by space. Draw no lines between groups.
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). `hosted` marks the page's own "…" in its head:
   a host that repeats it in a bar of its own on the phone
@@ -2574,8 +2602,9 @@ spacing and level-three section headings.
   (no heading); `choice: ""` when none is chosen yet. Options carry no
   `href`, `onNavigate`, `onClick`, `checked`, submenu or panel (the types
   refuse them): views that are pages are links in a plain section, the
-  open one with `page`. Lines around sections and before the
-  first `danger` entry come by themselves. `columns` (2 to 4) lays the sections side by
+  open one with `page`. Air around sections and before the
+  first `danger` entry comes by itself; a menu draws no line, and a
+  heading stands on the edge of the entries' signs. `columns` (2 to 4) lays the sections side by
   side, for a menu of three or more sections of a few entries each, such as
   an order's or an article's "…": give
   each section an `icon`, put a key in `meta`; a line runs over the whole
@@ -2627,7 +2656,8 @@ spacing and level-three section headings.
   nothing is chosen: its room stays at the end of the list, so nothing
   moves when it comes. Below 600 px of the pane the actions keep their
   symbols; what has no room goes into "…" from the end, before `more`. A
-  deed that destroys stands only in `more`, `danger`, and asks first. While
+  deed that destroys stands best in `more`, `danger`, and asks first; on the solid
+  bar an action with `danger` keeps the bar's ink and is red in the "…". While
   an action is busy the views and filters rest in place. Keep the same
   `createCollectionSelection` across views. Its optional `scope` returns the
   confirmed result key and eligible total. Change the key on a filter or
@@ -2759,6 +2789,8 @@ With `action.floats` that button leaves the phone, where `Workspace primary`
 repeats it. `secondary` is a quieter second way out after it. `quiet` is one
 line without a motif, only where content stays in sight, such as a calendar
 that keeps its empty days.
+In the list of a `Nav` an `Empty` with an `illustration` stands in the middle
+of the room down to the foot.
 
 `icon` and `tone` are deprecated for empty states on `Empty`, `Placeholder`,
 `empty` and `detailEmpty`. They draw no icon. Never add a

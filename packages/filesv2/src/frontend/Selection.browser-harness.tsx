@@ -44,6 +44,8 @@ render(() => {
             bases={[base]}
             source="/app/filesv2"
             uploads={uploads}
+            editor={flags.has("office") ? { documentFormat: "odf" } : undefined}
+            onEdit={() => {}}
             onOpenDirectory={(path) => host.setAttribute("data-opened", path)}
             onShare={(paths) => {
               host.setAttribute("data-shared", JSON.stringify(paths));

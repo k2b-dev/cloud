@@ -334,16 +334,16 @@ describe("Filesv2 interactions", () => {
 
     [...dom.root.querySelectorAll<HTMLElement>(".filesv2-list__row")].find((row) => row.textContent?.includes(pdf.name))!.click();
     await settleLeases();
-    // The preview stands in the panel; its corner icon opens it large, and no "Preview" action repeats it.
+    // The file stands in the panel; the icon in the head opens it large, and no "Preview" action repeats it.
     expect([...dom.root.querySelectorAll<HTMLButtonElement>("button")].some((button) => button.textContent?.trim() === "Preview")).toBe(
       false,
     );
-    dom.root.querySelector<HTMLButtonElement>('.filesv2-glance__expand[aria-label="Open large preview"]')!.click();
+    dom.root.querySelector<HTMLButtonElement>('.filesv2-inspector__tools [aria-label="Open large preview"]')!.click();
     await settleLeases();
 
     // The large preview is the Lightbox; pdf.js draws only in a real browser, so here it ends in its failure state with
     // Download, without a frame.
-    const lightbox = dom.document.querySelector<HTMLDialogElement>("dialog.k2-lightbox")!;
+    const lightbox = dom.document.querySelector<HTMLDialogElement>("dialog.k2-lightbox:not([data-inline])")!;
     expect(lightbox.getAttribute("aria-label")).toBe(pdf.name);
     expect(lightbox.querySelector("iframe")).toBeNull();
     // Each action keeps its name for keyboard and screen-reader users, in the head.
@@ -453,10 +453,9 @@ describe("Filesv2 interactions", () => {
     [...dom.root.querySelectorAll<HTMLElement>(".filesv2-list__row")].find((row) => row.textContent?.includes(notPdf.name))!.click();
     await flush();
     await Bun.sleep(0);
-    // A .pdf is treated as a PDF until its bytes are read. The details show its first-page preview, which reads no
-    // bytes; the large preview in the Lightbox reads them.
+    // A .pdf is treated as a PDF until its bytes are read.
     expect(await actions()).toContain("Open in new tab");
-    dom.root.querySelector<HTMLButtonElement>('.filesv2-glance__expand[aria-label="Open large preview"]')!.click();
+    dom.root.querySelector<HTMLButtonElement>('.filesv2-inspector__tools [aria-label="Open large preview"]')!.click();
     for (let round = 0; round < 8; round++) {
       for (const request of requests)
         if (request.kind === "download" && !request.signal.aborted)
@@ -466,7 +465,7 @@ describe("Filesv2 interactions", () => {
     }
 
     // The Lightbox cannot draw it and says so, with Download in its place; the details keep their commands.
-    const lightbox = dom.document.querySelector<HTMLDialogElement>("dialog.k2-lightbox")!;
+    const lightbox = dom.document.querySelector<HTMLDialogElement>("dialog.k2-lightbox:not([data-inline])")!;
     expect(lightbox.textContent).toContain("This file cannot be opened");
     expect([...lightbox.querySelectorAll(".k2-lightbox-notice button")].map((button) => button.textContent?.trim())).toContain("Download");
     expect(dom.root.querySelector('.filesv2-inspector button[aria-label="More actions"]')).not.toBeNull();
@@ -475,27 +474,12 @@ describe("Filesv2 interactions", () => {
   test("PDF preview actions follow the German locale", async () => {
     const dom = createDomTestHarness();
     dom.document.documentElement.lang = "de";
-    const { default: FilePreview } = await import("../src/frontend/FilePreview");
     const { LocaleProvider } = await import("@k2b/ui");
     const { Lightbox } = await import("@k2b/ui/v2");
     const { fileLightboxItem } = await import("../src/frontend/file-lightbox");
     const { browserMessages } = await import("../src/frontend/browser-messages");
     const entry = { name: "Bericht.pdf", path: "Bericht.pdf", directory: false, size: 8, modified: "2026-09-17T10:00:00Z" };
-    // Small, the preview has one command, which opens it large.
-    const dispose = render(
-      () =>
-        createComponent(LocaleProvider, {
-          locale: "de",
-          get children() {
-            return createComponent(FilePreview, { baseId: "base-1", entry, onExpand: () => {} });
-          },
-        }),
-      dom.root,
-    );
-    expect([...dom.root.querySelectorAll("a, button")].map((action) => action.getAttribute("aria-label"))).toEqual([
-      "Große Vorschau öffnen",
-    ]);
-    // Large, the Lightbox names Files' commands and its own in German.
+    // The Lightbox names Files' commands and its own in German.
     const b = browserMessages.resolve(["de"]).t;
     const item = fileLightboxItem(
       "base-1",
@@ -514,7 +498,7 @@ describe("Filesv2 interactions", () => {
     );
     const host = dom.document.createElement("div");
     dom.document.body.append(host);
-    const disposeLightbox = render(
+    const dispose = render(
       () =>
         createComponent(LocaleProvider, {
           locale: "de",
@@ -526,12 +510,11 @@ describe("Filesv2 interactions", () => {
     );
     await flush();
     cleanup = async () => {
-      disposeLightbox();
       dispose();
       await dom.settlePopupTimers();
       dom.cleanup();
     };
-    const actions = dom.document.querySelectorAll("dialog.k2-lightbox:not([data-inline]) .k2-lightbox-actions :is(a, button)");
+    const actions = dom.document.querySelectorAll("dialog.k2-lightbox .k2-lightbox-actions :is(a, button)");
     expect([...actions].map((action) => action.getAttribute("aria-label"))).toEqual([
       "Im Dokument suchen",
       "In neuem Tab öffnen",

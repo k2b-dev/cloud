@@ -232,9 +232,9 @@ describe("the attachments page on v2", () => {
   test("an empty list that cannot be read again says so and offers a retry, not that there are none yet", async () => {
     const { context, tab, errors } = await open(wide, PATH, { sample: "empty" });
     try {
-      const none = tab.getByText("Noch keine Anhänge", { exact: false });
+      const none = tab.getByRole("heading", { name: "Noch keine Anhänge", level: 2 });
       const failed = tab.locator('[data-k2-part="Pane"] [data-k2-part="Failed"]');
-      const retry = failed.getByRole("button", { name: "Erneut versuchen" });
+      const retry = failed.getByRole("button", { name: "erneut versuchen", exact: true });
       await none.waitFor();
       let requests = 0;
       const { userId, permission, dateConfig, presentationMode } = notesContext(sampleNotes());
@@ -277,7 +277,8 @@ describe("the attachments page on v2", () => {
         });
       });
       await tab.locator(`.k2-ws-side a[href="${PATH}"]`).click();
-      await failed.getByText("Die Liste konnte nicht geladen werden.").waitFor();
+      await failed.getByRole("heading", { name: "Anhänge nicht geladen", level: 2 }).waitFor();
+      expect(await failed.locator(".k2-state-text").textContent()).toBe("Du kannst es erneut versuchen.");
       await none.waitFor({ state: "detached" });
       // the search and the kinds stay where they are; a second failure keeps the retry
       await tab.getByRole("searchbox", { name: "Anhänge durchsuchen" }).waitFor();

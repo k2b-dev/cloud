@@ -10,6 +10,7 @@ import { createMailboxOverview } from "./MailboxOverview";
 import type { MailboxSettingsSource } from "./MailboxSettings";
 import MailboxSettings from "./MailboxSettings";
 import { MailContactDirectoryProvider } from "./mail-contact-directory-context";
+import { mailRetry } from "./mail-failure-text";
 import { mailSettingsMessages } from "./mail-settings-messages";
 
 type MailboxSettingsDialogOutcome = { deleted?: boolean };
@@ -69,7 +70,14 @@ function MailboxSettingsDialog(props: MailboxSettingsDialogProps) {
           foot={null}
         >
           <Show when={settings.error()} fallback={<Loading rows={4} />}>
-            {(error) => <Failed text={error().message} onRetry={() => void settings.refresh()} />}
+            {(error) => (
+              <Failed
+                title={messages().mailboxSettingsFailedTitle}
+                titleLevel={3}
+                {...mailRetry(locale(), error().message, messages().failedLoadMailboxSettings)}
+                onRetry={() => void settings.refresh()}
+              />
+            )}
           </Show>
         </Dialog>
       }

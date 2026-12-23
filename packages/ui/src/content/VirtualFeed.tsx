@@ -1415,6 +1415,7 @@ export function VirtualFeed<T>(props: VirtualFeedProps<T>): JSX.Element {
           type="button"
           class="k2b-virtual-feed__end"
           data-edge="start"
+          data-beside-heading={props.stickySeparators && props.separator ? "" : undefined}
           aria-label={feedMessages().feedNewAboveCount({ count: shownCount() })}
           onClick={() => {
             scrollToStart();

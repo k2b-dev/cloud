@@ -483,6 +483,9 @@ describe("global search v2 (mockup port)", () => {
         submit: "Speichern",
         then: { action: "mail.message.note" },
       };
+      // The opened page asks for its preview after a delay. Leave it first, so only the page under test is counted.
+      const address = page.url();
+      await page.goto("about:blank");
       let issued = 0;
       await page.route("**/api/search/preview?*", (route) => {
         if (new URL(route.request().url()).searchParams.get("id") !== "message1") return route.continue();
@@ -506,7 +509,7 @@ describe("global search v2 (mockup port)", () => {
       const saved = held({
         json: { status: "done", summary: "Notiz gespeichert", view: { version: 1, blocks: [{ kind: "Text", text: "Neue Ansicht" }] } },
       });
-      await page.reload();
+      await page.goto(address);
       await waitForRows(page, 6);
       const shown = page.locator(".cloud-blocks__form");
       const field = shown.getByRole("textbox", { name: "Meine Notiz" });
@@ -983,40 +986,78 @@ describe("global search v2 (mockup port)", () => {
       const state = port(page).locator(".gs-list .k2-state");
       const drawn = () =>
         state.evaluate((element) => {
+          const gaps = (shown: Element) => {
+            const list = shown.closest(".gs-list")!.getBoundingClientRect();
+            return {
+              above: shown.firstElementChild!.getBoundingClientRect().top - list.top,
+              below: list.bottom - shown.lastElementChild!.getBoundingClientRect().bottom,
+            };
+          };
           const dialog = element.closest("[data-port]")!;
           const box = dialog.getBoundingClientRect();
           const motif = element.querySelector(".k2-ill")!.getBoundingClientRect();
           return {
             motif: element.querySelector(".k2-ill")!.getAttribute("data-name"),
             centred: Math.abs(motif.left + motif.width / 2 - (box.left + box.width / 2)) <= 1,
+            // the free place between the filters and the foot, above and below the motif, the words and the way out
+            middle: Math.abs(gaps(element).above - gaps(element).below) <= 1,
             beside: dialog.querySelectorAll('.gs-pv, .gs-body [role="separator"]').length,
           };
         });
-      await state.getByText("Keine Treffer für „zwetschgenkuchen“.").waitFor();
+      await state.getByRole("heading", { name: "Keine Treffer für „zwetschgenkuchen“", exact: true }).waitFor();
+      await state.getByText("Du kannst die Suche leeren oder einen anderen Begriff eingeben.").waitFor();
       await settled(page);
-      expect(await drawn()).toEqual({ motif: "search", centred: true, beside: 0 });
+      expect(await drawn()).toEqual({ motif: "search", centred: true, middle: true, beside: 0 });
       await shoot(page, "nothing-found-1440");
 
       await page.route("**/api/search?*", (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
       await port(page).locator('input[role="combobox"]').fill("zwetschge");
       await state.getByText("Die Suche ist gerade nicht erreichbar.").waitFor();
       await settled(page);
-      expect(await drawn()).toEqual({ motif: "error", centred: true, beside: 0 });
+      expect(await drawn()).toEqual({ motif: "error", centred: true, middle: true, beside: 0 });
       await shoot(page, "failed-1440");
       await state.getByRole("button", { name: "Erneut versuchen" }).click();
-      await state.getByText("Keine Treffer für „zwetschge“.").waitFor();
+      await state.getByText("Keine Treffer für „zwetschge“").waitFor();
 
       // an action nobody has stands alone too, and a hit brings the preview back
       await port(page).locator('input[role="combobox"]').fill(">zwetschge");
-      await state.getByText("Keine passende Aktion.").waitFor();
+      await state.getByText("Keine passende Aktion").waitFor();
       await settled(page);
-      expect(await drawn()).toEqual({ motif: "search", centred: true, beside: 0 });
+      // the line that explains actions keeps its place at the top, so the state has the middle of the rest
+      expect(await drawn()).toMatchObject({ motif: "search", centred: true, beside: 0 });
       await port(page).locator('input[role="combobox"]').fill("rechnung 2026-118");
       await waitForRows(page, 6);
       await port(page).locator(".gs-pv").waitFor();
       expect(await port(page).locator('.gs-body [role="separator"]').count()).toBe(1);
     } finally {
       await close();
+    }
+  }, 30_000);
+
+  test("nothing found on the phone stands in the middle, and its way out empties the field, which keeps the focus", async () => {
+    for (const view of [phone, desktop]) {
+      const { page, close } = await open(view, "q=zwetschgenkuchen");
+      try {
+        const state = port(page).locator(".gs-list .k2-state");
+        await state.getByRole("heading", { name: "Keine Treffer für „zwetschgenkuchen“", exact: true }).waitFor();
+        await settled(page);
+        const room = await state.evaluate((element) => {
+          const list = element.closest(".gs-list")!.getBoundingClientRect();
+          return [
+            element.firstElementChild!.getBoundingClientRect().top - list.top,
+            list.bottom - element.lastElementChild!.getBoundingClientRect().bottom,
+          ];
+        });
+        expect(Math.abs(room[0]! - room[1]!)).toBeLessThanOrEqual(1);
+        if (view === phone) await shoot(page, `nothing-found-${view.width}`);
+        await state.getByRole("button", { name: "die Suche leeren" }).click();
+        await state.waitFor({ state: "detached" });
+        const field = port(page).locator('input[role="combobox"]');
+        expect(await field.inputValue()).toBe("");
+        expect(await field.evaluate((input) => input === document.activeElement)).toBe(true);
+      } finally {
+        await close();
+      }
     }
   }, 30_000);
 

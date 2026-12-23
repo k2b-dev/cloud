@@ -11,7 +11,7 @@ import {
   query,
 } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Avatar, announce, Button, Chip, Failed, Menu, Notice, Tools, useToast } from "@k2b/ui/v2";
+import { Avatar, announce, Button, Chip, Empty, Failed, Menu, Tools, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { apiClient } from "@/api/client";
 import {
@@ -1724,15 +1724,19 @@ export default function KanbanBoard(props: Props) {
                           fallback={
                             <>
                               <DropLine bucketKey={key} index={0} />
-                              <p class="spaces-kanban-column-empty px-2.5 py-2">
-                                {bucket().unfilteredTotal
-                                  ? t.noMatchingItems
-                                  : virtual === "blocked"
-                                    ? t.blockedColumnHelp
-                                    : virtual === "overdue"
-                                      ? t.overdueColumnHelp
-                                      : t.noItems}
-                              </p>
+                              {/* One of several columns: a motif in each would fill the board, so each says one line. */}
+                              <Empty
+                                quiet
+                                text={
+                                  bucket().unfilteredTotal
+                                    ? t.noMatchingItems
+                                    : virtual === "blocked"
+                                      ? t.nothingBlocked
+                                      : virtual === "overdue"
+                                        ? t.nothingOverdue
+                                        : t.noItems
+                                }
+                              />
                             </>
                           }
                         >

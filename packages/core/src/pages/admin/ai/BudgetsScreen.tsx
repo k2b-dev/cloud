@@ -516,6 +516,7 @@ function BudgetDetail(props: { config: AiBudgetConfig; rule: string; models: Mod
                   action={{
                     label: t().delete,
                     icon: "x",
+                    danger: true,
                     disabled: saving(),
                     onClick: () =>
                       setRule((current) => ({ ...current, grants: current.grants.filter((_, position) => position !== index()) })),

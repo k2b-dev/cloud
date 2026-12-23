@@ -74,6 +74,7 @@ describe("Spaces detail due date command", () => {
     const detail = {
       item: task,
       comments: { items: [], page: 1, perPage: 50, total: 0, hasNext: false },
+      history: { rows: [], nextCursor: null },
       commentTarget: { itemId: task.id, recurrenceId: null },
       recurringContext: null,
       references: [],

@@ -11,6 +11,24 @@ import { SuccessCheck } from "./success-check";
 /** A prompt's `variant` is its tone too: a success, warning or danger prompt carries the dialog tone of that name. */
 export const promptTone = (variant: DialogOptions["variant"]): DialogTone | undefined => (variant === "primary" ? undefined : variant);
 
+/**
+ * The head of a question before something is taken away: its title alone, as in v2's `Dialog.confirm`. The red button
+ * carries the warning, so there is no icon, and the two answers are the only ways out in sight. The tone's word stays
+ * for screen readers.
+ */
+export const QuestionHeader = (props: { title?: string }): JSX.Element => (
+  <Show when={props.title}>
+    {(title) => (
+      <header class="k2b-dialog__header">
+        <span class="k2b-sr-only" data-dialog-tone-label>
+          {dialogToneLabel(resolveUiMessages(), "danger")}
+        </span>
+        <h2>{title()}</h2>
+      </header>
+    )}
+  </Show>
+);
+
 /** A warning asks for care, not for a destructive act: its confirm button stays primary. */
 export const promptButtonVariant = (variant: DialogOptions["variant"]): "danger" | "primary" | "success" =>
   variant === undefined || variant === "warning" ? "primary" : variant;

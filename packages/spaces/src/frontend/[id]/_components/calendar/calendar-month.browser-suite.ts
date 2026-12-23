@@ -514,7 +514,7 @@ const dialogWhen = (dialog: ReturnType<Page["getByRole"]>) =>
 /** The bar's "+ Filter", which adds a filter. */
 const addFilter = (page: Page) => filterBar(page).getByRole("button", { name: "Filter", exact: true });
 /** The bar's count of what the calendar shows, as the page says it in English. */
-const COUNT = /^\d+ entr(y|ies)$|^Nothing planned$/;
+const COUNT = /^\d+ entr(y|ies)$|^Nothing planned( from \d\d:\d\d)?$/;
 /** The boxes of the bar's visible controls and its count, rounded, to show that nothing in it moved. */
 const barControls = (page: Page) =>
   page.locator(".sp-cal-toolbar").evaluate(
@@ -676,7 +676,9 @@ describe(`Spaces month view in ${browserName}`, () => {
       await page.locator('.sp-cal-phone .sp-cal-pd[href*="cd=2026-10-16"]').tap();
       await page.waitForURL(/cd=2026-10-16/);
       expect(await page.locator('.sp-cal-phone .sp-cal-pd[aria-current="date"]').getAttribute("href")).toContain("cd=2026-10-16");
-      await page.locator(".sp-cal-phone .xp-gh").first().waitFor();
+      // nothing stands from the chosen day to the end of its week: one motif with its sentence takes the agenda's place
+      await page.locator('.sp-cal-agenda [data-k2-part="Empty"]', { hasText: /^Nothing planned for Fri 16 – Sun / }).waitFor();
+      expect(await page.locator('.sp-cal-agenda [data-k2-part="Illustration"]').getAttribute("data-name")).toBe("calendar");
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
     } finally {
       await page.context().close();
@@ -1536,6 +1538,11 @@ describe(`Spaces month view in ${browserName}`, () => {
         Array.from(document.querySelector(".k2b-content-calendar")!.children, (child) => child.className.split(" ")[0]),
       );
       expect(parts).toEqual(["k2b-calendar-header", "k2b-calendar-body"]);
+      // A symbol without words says its label in the page's tip, which reads `aria-label`; hidden words inside the
+      // symbol name it for a screen reader only.
+      const labels = (symbols: Element[]) => symbols.map((symbol) => symbol.getAttribute("aria-label"));
+      expect(await page.locator(".sp-cal-pnav [data-k2-tip]").evaluateAll(labels)).toEqual(["Zurück", "Weiter"]);
+      expect(await page.locator('[data-k2-tip=""]').evaluateAll(labels)).not.toContain(null);
       // The filter bar is one line inside the calendar's header; its first button opens the sheet with every filter.
       const bar = await box(page, '[data-k2-part="FilterBar"]');
       const header = await box(page, ".k2b-calendar-header");
@@ -1574,6 +1581,29 @@ describe(`Spaces month view in ${browserName}`, () => {
     } finally {
       await page.context().close();
     }
+  }, 60_000);
+
+  test("phone: the longest month names stand whole beside Today, the arrows and the row's buttons", async () => {
+    // "October 2026" always fit; the widest names of both languages ended in "…", in the month and in the day view.
+    const cases = [
+      ["en", 9, "month", "September 2026"],
+      ["de", 9, "month", "September 2026"],
+      ["de", 12, "month", "Dezember 2026"],
+      ["en", 9, "day", "September 2026"],
+      ["de", 9, "day", "September 2026"],
+      ["de", 12, "day", "Dezember 2026"],
+    ] as const;
+    const shown: unknown[] = [];
+    for (const [locale, month, view] of cases) {
+      const visit = { ...base, id: "Visit1", title: "Visit", startsAt: at(month, 9, "09:00"), endsAt: at(month, 9, "10:00") };
+      const page = await open(phone, { locale, href: monthHref(`2026-${String(month).padStart(2, "0")}-09`, view), items: [visit] });
+      try {
+        shown.push([locale, month, view, await periodTitle(page)]);
+      } finally {
+        await page.context().close();
+      }
+    }
+    expect(shown).toEqual(cases.map(([locale, month, view, text]) => [locale, month, view, { text, whole: true }]));
   }, 60_000);
 
   test("every view keeps the filter bar inside its own header; light screenshots of each on a desktop and a phone", async () => {

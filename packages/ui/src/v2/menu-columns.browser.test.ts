@@ -133,7 +133,7 @@ test("hovering an entry changes its fill only: nothing in the menu moves", async
   });
 });
 
-test("390: the sheet puts the sections under each other in one column, with a line between each two", async () => {
+test("390: the sheet puts the sections under each other in one column, with air between each two", async () => {
   await withPage(
     async (page) => {
       await page.getByRole("button", { name: "Mehr zum Artikel" }).click();

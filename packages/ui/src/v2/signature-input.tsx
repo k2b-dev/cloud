@@ -177,7 +177,14 @@ export function SignatureInput(props: SignatureInputProps) {
             </Button>
           </Show>
           <Show when={props.value}>
-            <Button variant="ghost" label={t().remove} icon="trash" disabled={props.disabled || pending()} onClick={() => apply(null)} />
+            <Button
+              danger
+              variant="ghost"
+              label={t().remove}
+              icon="trash"
+              disabled={props.disabled || pending()}
+              onClick={() => apply(null)}
+            />
           </Show>
         </div>
       </Show>

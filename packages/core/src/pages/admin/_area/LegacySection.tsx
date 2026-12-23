@@ -63,7 +63,9 @@ export default function LegacySection(props: { items: LegacyRow[] }) {
       title={t().legacySettings}
       count={items().length}
       summary={t().legacySettingsDescription}
-      actions={[{ label: t().cleanUp, icon: "trash", onClick: () => void cleanUp(), disabled: busy() || items().length === 0 }]}
+      actions={[
+        { label: t().cleanUp, icon: "trash", danger: true, onClick: () => void cleanUp(), disabled: busy() || items().length === 0 },
+      ]}
     >
       <Show when={snapshot.error()}>{(error) => <Notice tone="bad">{error().message}</Notice>}</Show>
       <Table

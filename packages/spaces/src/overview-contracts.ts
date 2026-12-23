@@ -62,3 +62,40 @@ export type OverviewWork = z.infer<typeof OverviewWorkSchema>;
  * (mockup v6, frame "home": seven, then "Show more"). The server's first picture and the browser's next pages use it.
  */
 export const MY_WORK_ACTIVITY_PAGE = 7;
+
+/**
+ * Every kind of entry the activity of a Space records. `activity.record` takes no other, and each has a sentence of its
+ * own in the overview, so a new kind cannot reach a person as its raw key. Stored entries of older kinds may still exist.
+ */
+export const SPACE_ACTIVITY_ACTIONS = [
+  "space.created",
+  "space.updated",
+  "task.created",
+  "task.updated",
+  "task.completed",
+  "task.reopened",
+  "task.deleted",
+  "task.claimed",
+  "task.released",
+  "task.taken_over",
+  "task.progress",
+  "event.created",
+  "event.updated",
+  "event.completed",
+  "event.reopened",
+  "event.deleted",
+  "item.moved",
+  "item.assignees.updated",
+  "item.tags.updated",
+  "comment.created",
+  "comment.updated",
+  "comment.deleted",
+  "checklist.created",
+  "checklist.updated",
+  "checklist.completed",
+  "checklist.reopened",
+  "checklist.deleted",
+  "attachment.added",
+  "attachment.deleted",
+] as const;
+export type SpaceActivityAction = (typeof SPACE_ACTIVITY_ACTIONS)[number];

@@ -175,6 +175,30 @@ export const backfillClaimAssignees = async (db = sql): Promise<number> => {
   return added;
 };
 
+/**
+ * Completes items that stand in a done status without being completed: older releases created an item there, or changed
+ * its status in the details, without completing it. Runs on every start; a start without such items only reads. The last
+ * change stands in for the unknown time of completion, and a completed task keeps no claim.
+ */
+export const completeItemsInDoneStatus = async (db = sql): Promise<number> => {
+  const [repaired] = await db<{ count: number }[]>`
+    WITH completed AS (
+      UPDATE spaces.items i SET completed_at = i.updated_at
+      FROM spaces.columns c
+      WHERE c.id = i.column_id AND c.is_done AND i.completed_at IS NULL
+      RETURNING i.id
+    ), released AS (
+      UPDATE spaces.task_work tw SET claim = NULL
+      FROM completed
+      WHERE tw.item_id = completed.id AND tw.claim IS NOT NULL
+    )
+    SELECT COUNT(*)::int AS count FROM completed
+  `;
+  const count = repaired?.count ?? 0;
+  if (count > 0) console.log(`  ✓ spaces completion follows status: ${count} item(s) completed`);
+  return count;
+};
+
 export const migrate = async (): Promise<void> => {
   await sql`CREATE EXTENSION IF NOT EXISTS btree_gist`.simple();
 
@@ -708,6 +732,7 @@ export const migrate = async (): Promise<void> => {
   await createIndexes(sql, "spaces.item_assignees", [{ name: "idx_item_assignees_user", definition: "(user_id)" }]);
   await migrateAssigneePrincipals({ table: "item_assignees" });
   console.log("  ✓ spaces.item_assignees table");
+  await completeItemsInDoneStatus();
   await backfillClaimAssignees();
 
   await sql`

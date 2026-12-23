@@ -94,7 +94,7 @@ export default function SignInSection(props: { userId: string; profile: UserProf
           <Row
             icon="trash"
             lines={[t().deleteAccount, t().deleteAccountDescription]}
-            action={{ label: t().delete, onClick: () => void remove() }}
+            action={{ label: t().delete, danger: true, onClick: () => void remove() }}
           />
         </Section>
       </Show>

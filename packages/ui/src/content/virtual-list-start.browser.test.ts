@@ -321,6 +321,19 @@ describe(`VirtualFeed anchor="start" in ${browserName}`, () => {
     const button = page.locator(".k2b-virtual-feed__end[data-edge='start']");
     expect(await button.getAttribute("aria-label")).toBe("New above, 3 new");
     expect(await button.textContent()).toContain("New above");
+    // It stands in the line of the heading that stays, after its name: over a row it would cover the row's words.
+    const place = await page.evaluate(() => {
+      const box = document.querySelector(".k2b-virtual-feed__end")!.getBoundingClientRect();
+      const heading = document.querySelector(".k2b-virtual-feed__sticky > .k2b-virtual-feed__separator")!;
+      const line = heading.getBoundingClientRect();
+      const name = heading.querySelector("span")!.getBoundingClientRect();
+      return {
+        inLine: box.top >= line.top && box.bottom <= line.bottom + 2 && box.right <= line.right,
+        onOneMiddle: Math.abs((box.top + box.bottom - name.top - name.bottom) / 2) <= 0.5,
+        afterName: box.left > name.right,
+      };
+    });
+    expect(place).toEqual({ inLine: true, onOneMiddle: true, afterName: true });
     await page.waitForFunction(() => document.querySelector("[role='log']")?.textContent === "3 new items above");
     await button.click();
     await frames(page, 3);

@@ -109,11 +109,12 @@ describe("For you", () => {
     const { page, errors } = await load(desktop, { forYouPage: true });
     try {
       const section = page.getByRole("region", { name: "For you" });
-      await section.getByText("“For you” could not be loaded.").waitFor();
-      await section.getByRole("button", { name: "Try again" }).click();
-      await section.getByText("“For you” could not be loaded.").waitFor();
-      await section.getByRole("button", { name: "Try again" }).click();
-      await section.getByText("Nothing for you yet.").waitFor();
+      await section.getByRole("heading", { name: "“For you” not loaded", level: 2 }).waitFor();
+      await section.getByRole("button", { name: "try again" }).click();
+      await section.getByRole("heading", { name: "“For you” not loaded", level: 2 }).waitFor();
+      await section.getByRole("button", { name: "try again" }).click();
+      await section.getByRole("heading", { name: "Nothing for you yet", level: 2 }).waitFor();
+      await section.getByText("Mentions and replies to you appear here.").waitFor();
       // A new mention arrives: the count and the page follow without a reload.
       seed();
       harness.setForYou(

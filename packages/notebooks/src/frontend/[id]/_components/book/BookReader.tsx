@@ -76,7 +76,9 @@ export default function BookReader(props: BookReaderProps) {
               <Placeholder
                 variant="panel"
                 illustration={<Illustration name={props.initial.hasNotes ? "preview" : "welcome"} />}
-                description={props.initial.hasNotes ? t().selectNote : t().empty}
+                title={props.initial.hasNotes ? t().noPageOpenTitle : t().empty}
+                titleLevel={2}
+                description={props.initial.hasNotes ? t().noPageOpen : t().emptyHint}
               />
             </article>
           )}

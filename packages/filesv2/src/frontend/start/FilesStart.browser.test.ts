@@ -4,7 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
 import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
@@ -344,8 +344,47 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
     await page.getByText("Noch unbestätigt").filter({ visible: true }).first().waitFor({ state: "visible" });
     if (width >= 600) {
       await page.getByText("6 Einträge · bleiben, bis die Administration leert").first().waitFor({ state: "visible" });
-      expect(await page.getByRole("button", { name: "Alter Entwurf.pdf wiederherstellen" }).count()).toBe(1);
+      const deed = page.getByRole("button", { name: "Alter Entwurf.pdf wiederherstellen" });
+      expect(await deed.count()).toBe(1);
+      // the deed stands on the middle of its row's words
+      const middle = async (part: Locator) => {
+        const box = (await part.boundingBox())!;
+        return box.y + box.height / 2;
+      };
+      const name = page.getByText("Alter Entwurf.pdf", { exact: true }).filter({ visible: true }).first();
+      expect(Math.abs((await middle(deed)) - (await middle(name)))).toBeLessThanOrEqual(1);
+      return;
     }
+    // when and from where in one line; the deed stands beside both lines, clear of every word of its row
+    await page.getByText("heute, 08:40 · Angebote", { exact: true }).filter({ visible: true }).waitFor({ state: "visible" });
+    const seen = await page.evaluate(() => {
+      const words = (root: Element) => {
+        const found: { text: string; box: DOMRect; cut: boolean }[] = [];
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const parent = node.parentElement;
+          if (!node.textContent?.trim() || !parent?.checkVisibility() || parent.closest("button, .k2-visually-hidden")) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const frame = root.getBoundingClientRect();
+          for (const box of range.getClientRects())
+            found.push({ text: node.textContent, box, cut: box.left < frame.left || box.right > frame.right });
+        }
+        return found;
+      };
+      const deeds = [...document.querySelectorAll<HTMLButtonElement>('button[aria-label$=" wiederherstellen"]')].filter((deed) =>
+        deed.checkVisibility(),
+      );
+      const covered = deeds.flatMap((deed) => {
+        const own = deed.getBoundingClientRect();
+        return words(deed.closest('[role="listitem"]')!)
+          .filter(({ box }) => box.left < own.right && box.right > own.left && box.top < own.bottom && box.bottom > own.top)
+          .map(({ text }) => text);
+      });
+      const head = [...document.querySelectorAll('[data-slot="head"]')].find((element) => element.textContent?.includes("Papierkorb von"))!;
+      return { deeds: deeds.length, covered, head: words(head).map(({ text }) => text.trim()) };
+    });
+    expect(seen).toEqual({ deeds: 5, covered: [], head: ["Papierkorb von Werkstatt"] });
   },
   "papierkorb-leer": async (page) => {
     await onePlace(page, "done", ["Der Papierkorb dieser Ablage ist leer."]);

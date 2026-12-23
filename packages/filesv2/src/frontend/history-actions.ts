@@ -21,6 +21,8 @@ export type HistoryEnvironment = {
   timeZone: string;
   /** Breadcrumb of the folder that contains a place, base label first. Without one the raw folder path is shown. */
   describePlace?: (place: HistoryPlace) => readonly string[] | undefined;
+  /** Label of the storage a side stands for (`side.storage`). Without one the row says "a storage", never its identifier. */
+  describeStorage?: (side: VisibleSide) => string | undefined;
   /** Display name and Tabler icon of a calling application; unknown applications read "Another app". */
   appInfo?: (appId: string) => { label: string; icon?: string } | undefined;
   /** URL of a supported execution page. Rows link "View run" only when this returns a URL. */
@@ -98,7 +100,7 @@ export const isCurrent = (side: ActivitySide): side is CurrentSide =>
   side.visibility === "full" && side.source === "current" && side.publicBaseId !== null;
 
 /** The visible side that names the subject: where it went, else where it was. In the trash it lies under an ID, so there the name it had counts. */
-const subjectSide = (entry: ActivityEntry) =>
+export const subjectSide = (entry: ActivityEntry) =>
   (entry.action === "item.trash" ? [entry.before, entry.after] : [entry.after, entry.before]).find(visible) ?? null;
 export const subjectName = (entry: ActivityEntry) => subjectSide(entry)?.name ?? null;
 export const isDirectory = (entry: ActivityEntry): boolean | null => {
@@ -262,8 +264,11 @@ export function dayHeading(iso: string, locale: string, t: HistoryMessages, env:
 
 export type HistoryRowModel = {
   key: string;
-  /** `renameMove`: one item renamed and moved by one person at one time, newer entry first. */
-  kind: "single" | "batch" | "saves" | "renameMove";
+  /**
+   * `renameMove`: one item renamed and moved by one person at one time, newer entry first. `looks`: an administrator
+   * opened one storage again and again.
+   */
+  kind: "single" | "batch" | "saves" | "looks" | "renameMove";
   /** Newest entry first. The row's time, actor and state come from the lead. */
   entries: readonly ActivityEntry[];
   lead: ActivityEntry;
@@ -279,6 +284,14 @@ const saveGroup = (entry: ActivityEntry) =>
         subjectSide(entry)?.path ?? null,
       ])
     : null;
+
+/** An administrator who reads on opens the same storage every few minutes: this close together it is one visit. */
+const SAME_VISIT_MS = 60 * 60_000;
+const lookGroup = (entry: ActivityEntry) => {
+  const side = subjectSide(entry);
+  if (entry.action !== "admin.read" || entry.state !== "done" || !side) return null;
+  return JSON.stringify([entry.actor.kind, entry.actor.userId, entry.via, side.visibility === "full" ? side.root : null, side.path]);
+};
 
 const RELOCATIONS = new Set<HistoryAction>(["item.rename", "item.move"]);
 /** One minute: a rename and a move, or a run of changes, this close together read as one operation. */
@@ -329,7 +342,7 @@ function repeatedUploads(entries: readonly ActivityEntry[]): Set<ActivityEntry> 
  * Presentation rows in the given order. Entries of one batch become one row at the batch's first visible entry; its
  * count is what this person can see, never the stored batch size. Consecutive editor saves of one person, channel
  * and run become one row; each save stays its own stored entry. With `merge`, an upload that broke off and was done
- * again shows only as the finished one.
+ * again shows only as the finished one, and an administrator's visit to one storage is one row.
  */
 export function historyRows(entries: readonly ActivityEntry[], options: { batches: boolean; merge?: boolean }): HistoryRowModel[] {
   const rows: HistoryRowModel[] = [];
@@ -366,6 +379,16 @@ export function historyRows(entries: readonly ActivityEntry[], options: { batche
     const group = saveGroup(entry);
     if (group && previous && !previous.key.startsWith("batch:") && saveGroup(previous.lead) === group) {
       rows[rows.length - 1] = { ...previous, kind: "saves", entries: [...previous.entries, entry] };
+      continue;
+    }
+    const look = options.merge ? lookGroup(entry) : null;
+    if (
+      look &&
+      previous &&
+      lookGroup(previous.lead) === look &&
+      Math.abs(Date.parse(previous.entries.at(-1)!.time) - Date.parse(entry.time)) <= SAME_VISIT_MS
+    ) {
+      rows[rows.length - 1] = { ...previous, kind: "looks", entries: [...previous.entries, entry] };
       continue;
     }
     rows.push({ key: entry.id, kind: "single", entries: [entry], lead: entry });
@@ -603,12 +626,19 @@ function memberParts(row: HistoryRowModel, t: HistoryMessages, env: HistoryEnvir
   return fill(t[note.key], { object: [now(side)], ...(note.place ? { at: [sidePlace(env, side, links)] } : {}) });
 }
 
-function objectParts(entry: ActivityEntry, t: HistoryMessages, options: SentenceOptions): Part[] {
+function objectParts(entry: ActivityEntry, t: HistoryMessages, env: HistoryEnvironment, options: SentenceOptions): Part[] {
   const subject = subjectName(entry);
   const directory = options.directory ?? isDirectory(entry);
   const pronoun = directory === true ? t.theFolder : directory === false ? t.theFile : t.theItem;
   if (options.context === "activity") {
     const side = subjectSide(entry);
+    if (side?.storage) {
+      const label = env.describeStorage?.(side);
+      if (!label) return [text(t.aStorage)];
+      const named = [subjectPart({ ...side, name: label }, entry, t, !!options.links) ?? name(label)];
+      // "Einkauf fehlt am letzten bekannten Ort": a finding starts with the name itself
+      return entry.action.startsWith("item.") ? named : fill(t.theStorage, { name: named });
+    }
     const part = side ? subjectPart(side, entry, t, !!options.links) : null;
     return part ? [part] : [text(pronoun)];
   }
@@ -621,7 +651,7 @@ function objectParts(entry: ActivityEntry, t: HistoryMessages, options: Sentence
 export function sentence(row: HistoryRowModel, t: HistoryMessages, env: HistoryEnvironment, options: SentenceOptions): Part[] {
   const entry = row.lead;
   const actor = actorParts(actorOf(entry, t, env), t);
-  const object = objectParts(entry, t, options);
+  const object = objectParts(entry, t, env, options);
   const ongoing = entry.state !== "done";
   const { before, after } = entry;
   const links = !!options.links && options.context === "activity";

@@ -121,6 +121,7 @@ function GuestMembersV2(props: MemberPickerProps): JSX.Element {
                 lines={[member.displayName, member.serviceAccountKind ? accountKindLabel(t, member.serviceAccountKind) : ""]}
                 end={
                   <Button
+                    danger={false /* takes a name off a list that is only being made */}
                     variant="ghost"
                     icon="x"
                     label={t().removeName({ name: member.displayName })}

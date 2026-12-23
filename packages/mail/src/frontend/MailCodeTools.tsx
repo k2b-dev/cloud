@@ -608,7 +608,17 @@ export default function MailCodeCatchUp(props: {
           </>
         }
       >
-        <Show when={count() > 0} fallback={<Placeholder illustration={<Illustration name="filter" />} description={t().previewEmpty} />}>
+        <Show
+          when={count() > 0}
+          fallback={
+            <Placeholder
+              illustration={<Illustration name="filter" />}
+              title={t().previewEmptyTitle}
+              titleLevel={3}
+              description={t().previewEmpty}
+            />
+          }
+        >
           <p class="mail-code-catchup__scope">{scope(count())}</p>
           <ul class="mail-code-catchup__rows">
             <Row icon="ti-circle-check" tone="ok">

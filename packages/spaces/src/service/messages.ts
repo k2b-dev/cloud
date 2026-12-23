@@ -98,7 +98,7 @@ const catalog = i18n.define({
       item: "Item",
       resource: "Resource",
       reference: "Reference",
-      blockedBy: "Blocked by",
+      blockedBy: "Depends on",
       title: "Title",
       description: "Description",
       deadline: "Deadline",
@@ -224,7 +224,6 @@ const catalog = i18n.define({
       importUpdate: "Update",
 
       widgetEmptyTitle: "Nothing on today",
-      widgetEmptySubtitle: "No events scheduled and no open tasks",
       widgetOverdue: "overdue",
       widgetToday: "today",
       widgetUntil: ({ time }: { time: string }) => `until ${time}`,
@@ -338,7 +337,7 @@ const catalog = i18n.define({
       item: "Eintrag",
       resource: "Ressource",
       reference: "Referenz",
-      blockedBy: "Blockiert durch",
+      blockedBy: "Hängt ab von",
       title: "Titel",
       description: "Beschreibung",
       deadline: "Fällig am",
@@ -459,7 +458,6 @@ const catalog = i18n.define({
       importUpdate: "aktualisieren",
 
       widgetEmptyTitle: "Heute steht nichts an",
-      widgetEmptySubtitle: "Keine Termine und keine offenen Aufgaben",
       widgetOverdue: "überfällig",
       widgetToday: "heute",
       widgetUntil: ({ time }) => `bis ${time}`,

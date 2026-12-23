@@ -232,6 +232,18 @@
   min-width: 0;
   padding: 6px 0 10px;
 }
+/* nothing found or a failed search: the one state stands in the middle of the whole free place */
+[data-port="global-search"] .gs-body.is-alone > .gs-list,
+[data-port="global-search"] .gs-none {
+  display: flex;
+  flex-direction: column;
+}
+[data-port="global-search"] .gs-body.is-alone > .gs-list {
+  padding-block: 8px;
+}
+[data-port="global-search"] .gs-none {
+  flex: 1 0 auto;
+}
 [data-port="global-search"] .gs-gh {
   display: flex;
   align-items: center;

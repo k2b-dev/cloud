@@ -410,14 +410,6 @@ body.k2b-ui > .sp-kc[aria-hidden="true"] {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-/* an empty column says one quiet sentence at the cards' text edge */
-.spaces-kanban-column-empty {
-  margin: 0;
-  padding: 0 4px;
-  font-size: 12px;
-  line-height: 16px;
-  color: var(--k2-n500);
-}
 
 /* "Show n more" under the cards */
 .sp-colmore {

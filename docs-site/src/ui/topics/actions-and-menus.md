@@ -34,8 +34,16 @@ Every control of a head stays on the phone, a `Popover` and a `Menu` alike. Only
 
 ### Menu
 
+Keep up to seven actions in a plain list. For longer menus, put two to five related actions together. Lead with the most frequent actions without a heading. Give each following group a short translated name such as “Share” or “Move and copy”. Use `title` in a `Menu` section and `sectionLabel` in a `Dropdown` section. The heading also names the group for screen readers, including in context menus and phone sheets.
+
+Put **Copy Cloud ID** with sharing and links. Otherwise put it last in the first group or just before the destructive actions. Keep destructive actions last, in red and apart from the rest. They need no heading of their own. Space separates the groups. Do not draw lines between them.
+
+For a selection with many actions, `StatusRow selection.menu` receives the entries that did not fit. Return those entries in groups, keeping their handlers and disabled states.
+
+Count a submenu once and check its contents separately. Exclude value and resource pickers, app and account switchers, and search results. The `menu-groups` check reads array literals and literal spreads. A nearby `menu-groups: allow <reason>` comment explains a genuine exception. In development, menus also warn about long lists assembled at runtime.
+
 - The person picks one action or one option, and the menu closes.
-- Entries, sections under a heading, a choice with a tick, toggles, a submenu, a red action after a line.
+- Entries, sections under a heading, a choice with a tick, toggles, a submenu, a red action set apart at the end.
 - The same entries go to the row's "…" and to its `Menu.Context`.
 - An action with further choices, such as "Later" with its times in a selection's bar, is an `Action` with `items`: as a button it opens them as a menu, and where the bar folds it into its "…" it is a submenu there, on the phone the next step of the sheet.
 
@@ -87,7 +95,7 @@ A button without words needs a `label`. It is the button's name and its tip. If 
 
 **The same action in every row.** Create one mutation per row with `mutation.keyed((id) => …)` in the component that holds the list. Rows then run side by side, and a row that is drawn again keeps its running call. Bind several buttons to one mutation only if one call at a time is right, such as a reorder: the pressed button turns busy and the others take no press.
 
-**Dangerous actions.** Use `danger` for what deletes, removes or revokes something, also when a trash can bring it back, and ask first with [`Dialog.confirm`](/en/ui/v2/dialogs-and-overlays/dialog-confirm). Group several of them in a [`DangerZone`](/en/ui/v2/forms-and-input/danger-zone).
+**Dangerous actions.** Use `danger` for what deletes, removes or revokes something, also when a trash can bring it back, and ask first with [`Dialog.confirm`](/en/ui/v2/dialogs-and-overlays/dialog-confirm). This also holds for a quiet button of a symbol alone, such as a bin or an × that removes a member from a group. Closing, resetting a filter, the × of a chip and a “Discard” beside **Save** stay quiet. An action as data takes `danger` too, such as the `action` of a `Row`, the `actions` of a `Section` or a `Notice`, and the deeds of a selection in a `StatusRow`: it is red at every place that draws it, and stays red as an entry when a bar folds it into its “…”. Group several of them in a [`DangerZone`](/en/ui/v2/forms-and-input/danger-zone), which is red by itself.
 
 **A button in place of a value.** Mark a `ghost` button that stands where a value would, such as “Add file” in a record's facts, with `flush`. Its words then line up with the values around it. `Menu` and `Popover` have the same prop. Do not use it in a head or a bar.
 
@@ -144,7 +152,7 @@ Place it last in the `Pane` of the list and keep it there while `count` is `0`. 
 #### Details
 
 - **Too little room:** the actions lose their words first and then move into the “…” menu, the last one first. The words stay as a hint, so every action needs an `icon`.
-- **Deleting:** put it in `more` with `danger` and ask first.
+- **Deleting:** put it in `more` with `danger` and ask first. Among the `actions` it keeps the ink of the blue bar and turns red only in the “…” menu.
 - **Keyboard:** the bar is one Tab stop and the arrow keys move inside it. Escape calls `onClear`, but closes an open menu or dialog first.
 - **While an action is `busy`**, the rest of the bar and the filters of the list are locked.
 - **Failure:** keep the selection and pass `failure` with the reason and a retry. The bar shows it in place of the actions.

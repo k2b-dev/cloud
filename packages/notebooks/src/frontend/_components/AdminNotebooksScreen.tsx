@@ -281,9 +281,18 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
               <Empty
                 // a view of notebooks to look after that holds none is finished work
                 illustration={<Illustration name={props.search ? "search" : props.view ? "done" : "folder"} />}
+                title={
+                  props.search
+                    ? t().noHitsTitle({ search: props.search })
+                    : props.view === "noaccess"
+                      ? t().noneWithoutAccessTitle
+                      : props.view === "quiet"
+                        ? t().noneQuietTitle
+                        : t().noNotebooksTitle
+                }
                 text={
                   props.search
-                    ? t().noMatching({ search: props.search })
+                    ? t().searchOffer
                     : props.view === "noaccess"
                       ? t().noneWithoutAccess
                       : props.view === "quiet"
@@ -491,6 +500,8 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
                       fallback={
                         <Empty
                           illustration={<Illustration name={detail().historyVisible ? "welcome" : "lock"} />}
+                          title={detail().historyVisible ? t().noHistoryTitle : t().historyMembersOnlyTitle}
+                          titleLevel={4}
                           text={detail().historyVisible ? t().noHistory : t().historyMembersOnly}
                         />
                       }
@@ -534,7 +545,13 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
       fallback={
         <AdminWorkspace nav={props.nav}>
           <Pane label={t().notebooks}>
-            <Failed illustration={<Illustration name="lock" />} text={t().accessLost} onRetry={() => void swapPage(location.href)} />
+            <Failed
+              illustration={<Illustration name="lock" />}
+              title={t().accessLostTitle}
+              text={t().accessLost}
+              retryLabel={t().tryAgain}
+              onRetry={() => void swapPage(location.href)}
+            />
           </Pane>
         </AdminWorkspace>
       }

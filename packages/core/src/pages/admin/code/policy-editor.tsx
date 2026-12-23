@@ -298,7 +298,7 @@ export function PolicyNotices(props: { editor: CodePolicyEditor; pausedHref: str
           title={t().saveFailedTitle}
           actions={[
             { label: t().retrySave, onClick: () => void e.save(), disabled: !e.ready() || e.saving() },
-            { label: t().discard, onClick: () => e.edit(e.baseline()), disabled: e.saving() },
+            { label: t().discard, danger: true, onClick: () => e.edit(e.baseline()), disabled: e.saving() },
           ]}
         >
           {t().saveFailedSub}

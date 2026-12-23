@@ -192,7 +192,7 @@ export default ssr<AuthContext>(async (c) => {
           ctx={ctx}
           mode={readonlyMode ? "read" : "edit"}
           canEdit={canWrite && !selectedNote?.lockedAt}
-          emptyText={ctx.sidebarTree.total === 0 ? t.noNotes : t.selectNote}
+          emptyText={t.selectNote}
           note={
             selectedNote
               ? {

@@ -248,6 +248,7 @@ export function Board<T extends BoardTile>(incoming: BoardProps<T>) {
                       onClick={() => step(tileProps.id, 1)}
                     />
                     <Button
+                      danger
                       variant="ghost"
                       icon="x"
                       label={t().remove({ name: name() })}

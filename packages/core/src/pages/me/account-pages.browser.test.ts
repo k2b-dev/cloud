@@ -333,6 +333,13 @@ describe("account pages on v2", () => {
           const links = await events.locator("a").evaluateAll((items) => items.map((item) => item.getAttribute("href")));
           expect(links).toEqual(expected.map((entry) => `/me/activity?kind=${delivery ? "deliveries" : "sign-ins"}&entry=${entry.id}`));
           if (recent) continue;
+          // from 700 px an entry is one line: what happened, quietly where, and the time at the end; only the reason of a
+          // failed delivery may take a second one
+          if (view === desktop) {
+            await settled(tab);
+            const heights = await events.locator("> .k2-row").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+            expect(heights.filter((_, index) => !delivery || index !== 4)).toEqual(expected.slice(delivery ? 1 : 0).map(() => 42));
+          }
           const problem = events.filter({ hasText: delivery ? "Raum für die Vollversammlung" : "Unbekannter Sicherheitsschlüssel" });
           const text = await problem.innerText();
           if (delivery) {

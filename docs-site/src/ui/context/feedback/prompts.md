@@ -14,7 +14,7 @@ Use `prompts.error` only when the user must read a failure and decide how to con
 
 ## On a phone
 
-Below 64rem a prompt rises from the bottom edge as a sheet, within thumb reach. It has the sheet's handle and motion: it slides in and follows the handle, and the handle or a drag down slides it out and dismisses it the way Escape does, instantly with reduced motion. A dismiss handler that decides later keeps the sheet out until it answers; a prompt with `cancelBehavior: "ignore"` keeps its sheet and shows no handle bar. On a phone the title wraps to up to three lines instead of ending in an ellipsis. A form focuses its first field. From 64rem every prompt stays the dialog in the middle. A `size: "full"` prompt keeps its edge-to-edge frame, and a `surface: "bare"` prompt or a `prompts.dialog` without its header keeps its own chrome. The choice is made when the prompt opens and needs no option.
+Below 64rem a prompt rises from the bottom edge as a sheet, within thumb reach. It has the sheet's handle and motion: it slides in and follows the handle, and the handle or a drag down slides it out and dismisses it the way Escape does, instantly with reduced motion. A dismiss handler that decides later keeps the sheet out until it answers; a prompt with `cancelBehavior: "ignore"` keeps its sheet and shows no handle bar. On a phone the title wraps to up to three lines instead of ending in an ellipsis. A form focuses its first field. From 64rem every prompt stays the dialog in the middle. A `size: "full"` prompt keeps its edge-to-edge frame, a `surface: "bare"` prompt or a `prompts.dialog` without its header keeps its own chrome, and a [question before something is taken away](#question-before-something-is-taken-away) stands in the middle there too. The choice is made when the prompt opens and needs no option.
 
 ## Import
 
@@ -54,7 +54,7 @@ Cancellation returns `false`, `null`, or `undefined` according to the method. Ha
 | `title`, `icon` | Name the dialog and add a muted Tabler icon. The header sits flat on the dialog surface like the `PanelDialog` header. A long title stays on one line and ends with an ellipsis; the native hint shows all of it. |
 | `confirmText`, `cancelText` | Override action labels. `cancelText: false` hides the cancel button in `prompts.form`. |
 | `confirmationPhrase` | Requires an exact typed phrase before `prompts.confirm` can confirm. |
-| `variant` | Selects `primary`, `success`, `warning`, or `danger` treatment. A question that deletes, removes, revokes, or discards something uses `danger`. `success`, `warning`, and `danger` also give the prompt that [dialog tone](/en/ui/layout/panel-dialog#tone): a 2 px edge in its colour and the tone's icon instead of `icon`. `success` and `danger` colour the action button too; `warning` keeps a primary button, because it asks for care, not for a destructive act. `prompts.success` has the success tone and `prompts.error` the danger tone. |
+| `variant` | Selects `primary`, `success`, `warning`, or `danger` treatment. A question that deletes, removes, revokes, or discards something uses `danger`; see [Question before something is taken away](#question-before-something-is-taken-away). `success` and `warning`, and `danger` on every prompt but `prompts.confirm`, also give the prompt that [dialog tone](/en/ui/layout/panel-dialog#tone): a 2 px edge in its colour and the tone's icon instead of `icon`. `success` and `danger` colour the action button too; `warning` keeps a primary button, because it asks for care, not for a destructive act. `prompts.success` has the success tone and `prompts.error` the danger tone. |
 | `size` | Selects `small`, `medium`, `large`, `wide`, or `full`. `full` fills the viewport minus a small margin and goes edge to edge below 64rem, with safe-area padding. Its frame never scrolls: the header stays at the top and the content fills the rest of the height. |
 | `surface` | Uses the standard panel or a caller-owned `bare` surface. |
 | `header` | Set to `false` when a custom dialog owns its header. |
@@ -70,6 +70,18 @@ Use `surface: "bare"` with `header: false` only when the custom content supplies
 
 ```ts
 await prompts.success("The invoice is ready to send.", { title: "Invoice issued", celebrate: true });
+```
+
+## Question before something is taken away
+
+`prompts.confirm` with `variant: "danger"` looks like `Dialog.confirm` with `danger` from `@k2b/ui/v2`: the title, the words, and two buttons, of which only the agreeing one is red. It has no coloured edge and no icon, so `icon` has no effect, and it is 480 px wide whatever its `size`. Escape, a click beside it, and **Cancel** answer no. Below 64rem it stands in the middle with 16 px beside it instead of rising as a sheet. A question with a `confirmationPhrase` has the same look and stays a sheet on a phone, so its field and buttons sit above the keyboard. Screen readers still hear "Caution" as the dialog's description.
+
+```tsx
+const confirmed = await prompts.confirm("It stays in the trash for 30 days.", {
+  title: "Move “Offer.pdf” to the trash?",
+  confirmText: "Move to trash",
+  variant: "danger",
+});
 ```
 
 ## Warning confirmation

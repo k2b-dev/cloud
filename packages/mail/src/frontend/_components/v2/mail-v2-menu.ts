@@ -72,5 +72,7 @@ export const mailV2RareAsSubmenus = (entries: readonly MenuEntry[], rare: readon
     title: "",
     items: [{ label: section.title, ...(section.icon ? { icon: section.icon } : {}), items: section.items }],
   });
-  return [...entries.filter((entry) => !isRare(entry)), ...entries.filter(isRare).map(opens)];
+  const danger = (entry: MenuEntry) => entry !== "separator" && "label" in entry && entry.danger;
+  const regular = entries.filter((entry) => !isRare(entry) && !danger(entry));
+  return [...regular, ...entries.filter(isRare).map(opens), ...entries.filter(danger)];
 };

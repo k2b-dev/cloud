@@ -23,7 +23,7 @@ describe("a Space on v2", () => {
     test(`${view}: empty search centres one inline reset in the available pane`, async () => {
       const { tab, context, errors } = await open(wide, `/app/spaces/Space1?view=${view}&q=missing`, "empty");
       try {
-        const action = tab.getByRole("button", { name: "reset the active filters" });
+        const action = tab.getByRole("button", { name: "Clear filters" });
         await action.waitFor();
         const result = await action.evaluate((button) => {
           const state = button.closest('[data-k2-part="Empty"]')!;
@@ -34,8 +34,12 @@ describe("a Space on v2", () => {
             x: (icon.left + icon.right - scroll.left - scroll.right) / 2,
             y: (icon.top + text.bottom - scroll.top - scroll.bottom) / 2,
             line: getComputedStyle(button).textDecorationLine,
+            motif: state.querySelector<SVGElement>(".k2-ill")!.dataset.name,
+            words: state.textContent,
           };
         });
+        // the search hides everything: the motif and the sentence say so, with the one way back
+        expect([result.motif, result.words]).toEqual(["search", "No matching items. Clear filters"]);
         expect(Math.abs(result.x)).toBeLessThan(2);
         expect(Math.abs(result.y)).toBeLessThan(2);
         expect(result.line).toBe("underline");
@@ -46,6 +50,25 @@ describe("a Space on v2", () => {
         await context.close();
       }
     }, 30_000);
+    // Another order, other groups or every status hide nothing: the Space is empty, not the search's result.
+    for (const [query, words] of [
+      ["", "No open items."],
+      ["&sort=priority.desc&groupBy=none", "No open items."],
+      ["&status=all", "No items yet."],
+    ] as const)
+      test(`${view}${query}: a Space without items says that nothing is there, without a filter to clear`, async () => {
+        const { tab, context, errors } = await open(wide, `/app/spaces/Space1?view=${view}${query}`, "empty");
+        try {
+          const state = tab.locator('[data-k2-part="Pane"] [data-k2-part="Empty"]');
+          await state.waitFor();
+          expect(await state.locator('[data-k2-part="Illustration"]').getAttribute("data-name")).toBe("welcome");
+          expect(await state.textContent()).toBe(words);
+          expect(await state.locator("button, a").count()).toBe(0);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 30_000);
   }
   for (const view of [wide, narrow, phone])
     for (const [address, state] of [
@@ -192,14 +215,12 @@ describe("a Space on v2", () => {
   test("on the phone an open item with three people names the first and +2 on one line", async () => {
     const { context, tab, errors } = await open(phone, "/app/spaces/Space1?view=list&item=Item01", "worst");
     try {
-      const assigned = tab.locator(".it-dfacts").getByRole("button", { name: "Robin Example +2", exact: true });
+      const assigned = fact(tab, "Assigned").getByRole("button");
       await assigned.waitFor();
-      const [due, room] = [await tab.locator(".it-when button").boundingBox(), await tab.locator(".it-when").boundingBox()];
+      expect(await assigned.locator(".it-ft").textContent()).toBe("Robin Example +2");
+      expect((await assigned.boundingBox())!.height).toBeLessThanOrEqual(34);
+      const [due, room] = [await fact(tab, "Due").getByRole("button").boundingBox(), await tab.locator(".it-dfacts").boundingBox()];
       expect(due!.x + due!.width).toBeLessThanOrEqual(room!.x + room!.width + 0.5);
-      expect(await assigned.count()).toBe(1);
-      expect(
-        await assigned.evaluate((button) => getComputedStyle(button).whiteSpace === "nowrap" && button.scrollWidth <= button.clientWidth),
-      ).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -548,10 +569,39 @@ describe("a Space on v2", () => {
         expect(await detail.locator(".it-step, .it-pos, .it-foot").count()).toBe(0);
         expect(await detail.getByText("Who has access").count()).toBe(0);
         expect(await detail.getByText("Properties", { exact: true }).count()).toBe(0);
-        expect(await detail.getByRole("region", { name: "Depends on" }).count()).toBe(1);
         const facts = head.locator(".it-dfacts > div");
-        expect((await facts.locator("dt").allTextContents()).slice(0, 5)).toEqual(["Status", "Assigned", "Due", "Priority", "Estimate"]);
-        expect(await facts.nth(2).locator("dd").textContent()).toBe("Today, 16:00 in 7 h");
+        expect(await facts.locator("dt").allTextContents()).toEqual([
+          "Status",
+          "Assigned",
+          "Due",
+          "Priority",
+          "Estimate",
+          "Tags",
+          "Reactions",
+          "Claimed",
+          "Depends on",
+        ]);
+        // The box stands in the middle of the title's capitals, 22 px large.
+        const [box, middle] = await head.evaluate((element) => {
+          const line = element.querySelector<HTMLElement>(".it-h1")!;
+          const range = document.createRange();
+          range.setStart(line.firstChild!, 0);
+          range.setEnd(line.firstChild!, 1);
+          const style = getComputedStyle(line);
+          const pen = document.createElement("canvas").getContext("2d")!;
+          pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const letter = pen.measureText("H");
+          const glyphs = range.getBoundingClientRect();
+          const baseline = glyphs.top + letter.fontBoundingBoxAscent;
+          const tick = element.querySelector<HTMLElement>(".it-tick input")!.getBoundingClientRect();
+          return [
+            { width: tick.width, height: tick.height, middle: tick.top + tick.height / 2 },
+            baseline - letter.actualBoundingBoxAscent / 2,
+          ] as const;
+        });
+        expect([box.width, box.height]).toEqual([22, 22]);
+        expect(Math.abs(box.middle - middle)).toBeLessThanOrEqual(0.75);
+        expect(await facts.nth(2).locator("dd").textContent()).toBe("Today, 16:00 in\u00a07\u00a0h");
         const bar = head.locator(".it-barrow");
         await bar.waitFor({ state: view.width >= 1024 ? "visible" : "hidden" });
         const top = await head.evaluate((el) => el.getBoundingClientRect().top - el.parentElement!.getBoundingClientRect().top);
@@ -562,15 +612,24 @@ describe("a Space on v2", () => {
             return { x: Math.round(rect.x), y: Math.round(rect.y), width: rect.width };
           }),
         );
-        if (view.width === 320) {
+        if ((await head.boundingBox())!.width < 380) {
+          expect(layout[0]!.x).toBe(layout[1]!.x);
           expect(layout[0]!.y).toBeLessThan(layout[1]!.y);
         } else {
           expect(layout[0]!.y).toBe(layout[1]!.y);
           expect(layout[0]!.x).toBeLessThan(layout[1]!.x);
-          expect(layout[0]!.x).toBe(layout[2]!.x);
-          expect(layout[1]!.x).toBe(layout[3]!.x);
-          expect(layout[0]!.y).toBeLessThan(layout[2]!.y);
         }
+        expect(layout[0]!.x).toBe(layout[2]!.x);
+        expect(layout[0]!.y).toBeLessThan(layout[2]!.y);
+        if (view.width > 1024) expect(layout[1]!.x).toBe(layout[3]!.x);
+        // In the first column every fact's words start on one edge.
+        const words = await facts.evaluateAll((rows) =>
+          rows
+            .filter((row) => row.getBoundingClientRect().x === rows[0]!.getBoundingClientRect().x)
+            .map((row) => `${row.querySelector("dt")!.textContent} ${Math.round(row.querySelector(".it-ft")!.getBoundingClientRect().x)}`),
+        );
+        const edge = words[0]!.split(" ").at(-1);
+        expect(words.filter((word) => word.split(" ").at(-1) !== edge)).toEqual([]);
         await shoot(tab, `space-task-${view.width}.png`);
         expect(await detail.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
         expect(await head.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
@@ -631,8 +690,16 @@ describe("a Space on v2", () => {
     try {
       const details = tab.locator(".it-dfacts > div").filter({ has: tab.locator("dt").filter({ hasText: "Estimate" }) });
       await details.getByRole("button").click();
-      const input = tab.getByRole("spinbutton", { name: /Estimate/ });
+      const input = tab.getByRole("spinbutton", { name: "Minutes" });
       const save = tab.getByRole("button", { name: "Save", exact: true });
+      await input.waitFor();
+      await settled(tab);
+      // The field keeps the panel's edge, as its title and its button do.
+      const sides = await input.evaluate((field) => {
+        const [box, panel] = [field.parentElement!, field.closest('[role="dialog"]')!].map((node) => node.getBoundingClientRect());
+        return [box!.left - panel!.left, panel!.right - box!.right];
+      });
+      for (const side of sides) expect(side).toBeGreaterThanOrEqual(12);
       await input.fill("-1");
       expect(await save.isDisabled()).toBe(true);
       await input.fill("25");
@@ -651,7 +718,7 @@ describe("a Space on v2", () => {
       const clear = patch();
       await save.click();
       expect((await clear).postDataJSON()).toEqual({ estimatedDurationMinutes: null });
-      await details.getByRole("button", { name: /—/ }).waitFor();
+      await details.getByRole("button", { name: "Add estimate" }).waitFor();
       await details.getByRole("button").click();
       expect(await input.inputValue()).toBe("");
       expect(errors).toEqual([]);
@@ -660,24 +727,24 @@ describe("a Space on v2", () => {
     }
   }, 60000);
 
-  test("a checklist starts with an add button and Escape returns focus without closing the task", async () => {
+  test("without subtasks a checklist is one of the add buttons; it opens in place, and Escape returns the focus to it", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05");
     try {
       const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
       const section = detail.locator('.it-sec[aria-label="Checklist"]');
-      await section.waitFor();
-      expect(await section.locator("h3").evaluate((head) => head.firstChild?.textContent)).toBe("Checklist");
-      const add = section.getByRole("button", { name: "Add subtask…" });
+      const add = detail.locator(".it-adds.it-pad").getByRole("button", { name: "Checklist" });
+      await add.waitFor();
+      expect(await section.count()).toBe(0);
       const input = section.getByRole("textbox", { name: "Add subtask…" });
-      expect(await input.count()).toBe(0);
       await add.click();
       await input.waitFor();
       expect(await input.evaluate((field) => field === document.activeElement)).toBe(true);
       await input.fill("Keep the item open");
       await input.press("Escape");
-      expect(await input.count()).toBe(0);
+      await section.waitFor({ state: "detached" });
+      await settled(tab);
       expect(await add.evaluate((button) => button === document.activeElement)).toBe(true);
-      expect(await detail.locator('[data-k2-part="Section"][aria-label="Checklist"]').count()).toBe(0);
+      expect(await detail.locator(".it-dhead").count()).toBe(1);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -685,17 +752,26 @@ describe("a Space on v2", () => {
   }, 60_000);
 
   for (const view of [wide, phone]) {
-    test(`${view.name}: empty task resources show only the three add actions`, async () => {
+    test(`${view.name}: an empty task offers everything it can take in one row of equal buttons, and nothing else`, async () => {
       const { context, tab, errors } = await open(view, "/app/spaces/Space1?view=list&item=Item05");
       try {
         const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
-        const controls = detail.locator(".it-resource-actions");
+        const controls = detail.locator(".it-adds.it-pad");
         await controls.waitFor();
-        expect(await controls.getByRole("button").allTextContents()).toEqual(["Image or video", "Link", "Cloud resource"]);
-        for (const name of ["Add image or video", "Add link", "Link Cloud resource"]) {
+        expect(await controls.getByRole("button").allTextContents()).toEqual(["Checklist", "File", "Link", "Cloud resource"]);
+        for (const name of ["Add file", "Add link", "Link Cloud resource"]) {
           expect(await controls.getByRole("button", { name, exact: true }).count()).toBe(1);
         }
-        expect(await detail.locator(':is([aria-label="Links"], [aria-label="Attachments"])').count()).toBe(0);
+        const looks = await controls.getByRole("button").evaluateAll((all) =>
+          all.map((button) => {
+            const style = getComputedStyle(button);
+            return `${button.getBoundingClientRect().height} ${style.font} ${style.color} ${style.borderColor} ${style.backgroundColor}`;
+          }),
+        );
+        expect(new Set(looks).size).toBe(1);
+        expect(await detail.getByRole("textbox", { name: "Description" }).getAttribute("aria-placeholder")).toBe("Add description");
+        expect(await detail.locator(".it-dfacts").getByRole("button", { name: "Reaction" }).count()).toBe(1);
+        expect(await detail.locator(':is([aria-label="Links"], [aria-label="Attachments"], [aria-label="Checklist"])').count()).toBe(0);
         expect(await controls.evaluate((root) => root.scrollWidth <= root.clientWidth)).toBe(true);
         await controls.getByRole("button", { name: "Add link" }).click();
         await tab.getByRole("dialog", { name: "Add link" }).waitFor();
@@ -708,7 +784,202 @@ describe("a Space on v2", () => {
     }, 60_000);
   }
 
-  test("a short comment starts with the composer and history and metadata open on demand", async () => {
+  for (const view of [wide, phone]) {
+    test(`${view.name}: everything in a task starts on one edge, and what shares a line shares its middle`, async () => {
+      const address = "/app/spaces/Space1?view=list&item=Item05";
+      const detail = spaceScreenProps(address).state.selectedItemDetail!;
+      const at = detail.item.createdAt;
+      const person = spaceScreenProps("/app/spaces/Space1?view=list&item=Item01").state.selectedItemDetail!.item.assignees?.[0];
+      if (!person) throw new Error("The first task of the fixture has nobody assigned");
+      const full = {
+        ...detail,
+        item: { ...detail.item, assignees: [person], priority: "high" },
+        history: {
+          rows: [
+            {
+              id: "Act001",
+              at,
+              icon: "ti ti-plus",
+              sentence: "Robin Example created the task",
+              by: "Robin Example",
+              summary: "created the task",
+              count: 1,
+              details: [],
+            },
+          ],
+          nextCursor: "older",
+        },
+        checklist: [
+          { id: "Chk001", label: "Shelf B, top row", completed: true, createdAt: at, updatedAt: at },
+          { id: "Chk002", label: "Shelf B, bottom row", completed: false, createdAt: at, updatedAt: at },
+        ],
+        attachments: [
+          { id: "Att001", filename: "Shelf plan.pdf", mimeType: "application/pdf", sizeBytes: 2_048, kind: "file", createdAt: at },
+        ],
+      };
+      const { context, tab, errors } = await open(view, "/app/spaces/Space1?view=list", "usual", {
+        api: (url) => (url.pathname === "/api/spaces/Space1/items/Item05/detail" ? full : undefined),
+      });
+      try {
+        await tab.getByRole("link", { name: "Count stock on shelf B" }).click();
+        const pane = tab.locator('[data-k2-part="Pane"][data-detail]');
+        await pane.locator(".it-crow").nth(1).waitFor();
+        await settled(tab);
+        const seen = await pane.evaluate((root) => {
+          const x = (selector: string) => [...root.querySelectorAll(selector)].map((node) => node.getBoundingClientRect().x);
+          const middle = (node: Element) => {
+            const box = node.getBoundingClientRect();
+            return box.y + box.height / 2;
+          };
+          const facts = [...root.querySelectorAll(".it-dfacts > div")];
+          const edge = x(".it-tick-title")[0]!;
+          // The two columns of facts: where each starts, seen from the first one's box.
+          const columns = [...new Set(facts.map((fact) => Math.round(fact.getBoundingClientRect().x)))];
+          return {
+            boxes: [...x(".it-crow > .it-tick"), ...x(".it-art"), ...x(".it-sh")].map((left) => Math.round((left - edge) * 2) / 2),
+            // 2 px of air on the left belong to a sign, none to a face.
+            signs: facts
+              .filter((fact) => Math.round(fact.getBoundingClientRect().x) === columns[0])
+              .map((fact) => Math.round((fact.querySelector(".it-fi > [data-name]")!.getBoundingClientRect().x + 2 - edge) * 2) / 2),
+            adds: Math.round((x(".it-adds.it-pad > button > :first-child")[0]! + 2 - edge) * 2) / 2,
+            words: columns.map((column) => [
+              ...new Set(
+                facts
+                  .filter((fact) => Math.round(fact.getBoundingClientRect().x) === column)
+                  .map((fact) => Math.round(fact.querySelector(".it-ft")!.getBoundingClientRect().x - fact.getBoundingClientRect().x)),
+              ),
+            ]),
+            // Where the words of the way to older entries start, seen from the words of an entry.
+            older: (() => {
+              const starts = [".it-older", '.it-sec[aria-label="History"] [data-k2-part="Digest"]'].map((part) => {
+                const texts = document.createTreeWalker(root.querySelector(part)!, NodeFilter.SHOW_TEXT);
+                let words = texts.nextNode();
+                while (words && !words.textContent?.trim()) words = texts.nextNode();
+                const range = document.createRange();
+                range.selectNode(words!);
+                return range.getBoundingClientRect().x;
+              });
+              return Math.abs(starts[0]! - starts[1]!);
+            })(),
+            face: Math.round(
+              root.querySelector('.it-fi [data-k2-part="Avatar"]')!.getBoundingClientRect().x -
+                (root.querySelector('.it-fi [data-name="flag"]')!.getBoundingClientRect().x + 2),
+            ),
+            rows: [...root.querySelectorAll(".it-crow")].map((row) => {
+              const [box, words, button] = [".it-tick", "textarea", ".it-rowx > button"].map((part) => middle(row.querySelector(part)!));
+              return [Math.abs(box! - words!) <= 0.5, Math.abs(box! - button!) <= 0.5];
+            }),
+          };
+        });
+        expect(new Set(seen.boxes)).toEqual(new Set([0]));
+        expect(new Set(seen.signs)).toEqual(new Set([0]));
+        expect(seen.adds).toBe(0);
+        expect(seen.older).toBeLessThanOrEqual(1);
+        // The words after a sign and after a face, in both columns.
+        expect(new Set(seen.words.flat()).size).toBe(1);
+        if (view.width >= 1024) expect(seen.face).toBe(0);
+        expect(seen.rows).toEqual([
+          [true, true],
+          [true, true],
+        ]);
+        const apart = await pane.locator('.it-sec[aria-label="More about this task"]').evaluate((section) => {
+          const words = document.createRange();
+          words.selectNodeContents([...section.querySelectorAll("dd")].at(-1)!.querySelector("[class]")!);
+          const [value, copy] = [words, section.querySelector("dd button")!].map((part) => part.getBoundingClientRect());
+          return value!.y + value!.height / 2 - (copy!.y + copy!.height / 2);
+        });
+        expect(Math.abs(apart)).toBeLessThanOrEqual(1);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
+
+  test("a reader's reactions stand next to the tags", async () => {
+    const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05&reader&reactions");
+    try {
+      const pane = tab.locator('[data-k2-part="Pane"][data-detail]');
+      await pane.locator(".it-reacts > *").first().waitFor();
+      await settled(tab);
+      expect(await pane.locator(".it-composer").count()).toBe(0);
+      const tags = await pane.locator(".it-tags").boundingBox();
+      const reactions = await pane.locator(".it-reacts").boundingBox();
+      expect(reactions!.x).toBeGreaterThan(tags!.x);
+      expect(Math.abs(tags!.y + tags!.height / 2 - reactions!.y - reactions!.height / 2)).toBeLessThanOrEqual(1);
+      expect(await pane.locator(".it-reacts button").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  for (const device of [wide, phone, { ...phone, width: 360, name: "360" }]) {
+    test(`${device.name}: quiet description keeps its words in place, saves on leaving and preserves failed drafts`, async () => {
+      const writes: unknown[] = [];
+      const address = "/app/spaces/Space1?view=list&item=Item05&description";
+      const detail = spaceScreenProps(address).state.selectedItemDetail!;
+      const original = detail.item.description;
+      const { context, tab, errors } = await open(device, address, "usual", {
+        api: (url, route) => {
+          if (url.pathname.endsWith("/detail")) return detail;
+          if (route.request().method() !== "PATCH") return;
+          const body = route.request().postDataJSON();
+          writes.push(body);
+          if (writes.length === 1) return Response.json({ message: "Offline" }, { status: 503 });
+          detail.item.description = body.description;
+          return detail.item;
+        },
+      });
+      try {
+        const field = tab.locator(".it-desc .k2-mdfield");
+        await field.waitFor();
+        const words = () =>
+          field.evaluate((root) => {
+            const line = root.querySelector(".k2-prose p, .cm-line")!;
+            const range = document.createRange();
+            range.selectNodeContents(line);
+            return [...range.getClientRects()].filter((r) => r.width).map((r) => [r.x, r.y, r.width, r.height].map(Math.round));
+          });
+        expect(await field.locator(".k2-mdfield-bar, button").count()).toBe(0);
+        const read = await words();
+        expect(read.length).toBeGreaterThan(1);
+        await field.getByRole("textbox").focus();
+        await field.locator(".cm-content").waitFor();
+        await settled(tab);
+        expect(await words()).toEqual(read);
+        expect(await field.evaluate((node) => [getComputedStyle(node).outlineWidth, getComputedStyle(node).boxShadow])).toEqual([
+          "1px",
+          "none",
+        ]);
+        await tab.keyboard.press("ControlOrMeta+A");
+        await tab.keyboard.type("New description");
+        await tab.keyboard.press("Tab");
+        await tab.locator(".it-desc").getByText("Offline").waitFor();
+        expect(await field.textContent()).toContain("New description");
+        await tab.locator(".it-desc").getByRole("button", { name: "Retry" }).click();
+        await tab.locator(".it-desc").getByText("Offline").waitFor({ state: "detached" });
+        expect(writes).toEqual(Array(2).fill({ description: "New description", expectedDescription: original }));
+        for (const key of ["Escape", "ControlOrMeta+Enter"]) {
+          await field.locator(".cm-content").focus();
+          await tab.keyboard.press("ControlOrMeta+A");
+          await tab.keyboard.type(key);
+          await Promise.all([tab.waitForRequest((req) => req.method() === "PATCH"), tab.keyboard.press(key)]);
+          await tab.waitForFunction(() => document.querySelector(".it-desc .cm-content")?.getAttribute("contenteditable") === "true");
+          expect(await field.evaluate((root) => root.contains(document.activeElement))).toBe(false);
+        }
+        expect(writes.slice(2)).toEqual([
+          { description: "Escape", expectedDescription: "New description" },
+          { description: "ControlOrMeta+Enter", expectedDescription: "Escape" },
+        ]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
+
+  test("the comment field has only its send button, and history and details stand open below it", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05");
     try {
       const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
@@ -716,22 +987,18 @@ describe("a Space on v2", () => {
       await comments.waitFor();
       expect(await comments.locator("h3").count()).toBe(0);
       expect(await comments.getByRole("button", { name: "Post comment" }).isDisabled()).toBe(true);
-      await comments.getByRole("button", { name: "Insert @" }).click();
-      await comments.locator(".cm-content").waitFor();
-      expect(await comments.locator(".cm-content").innerText()).toBe("@");
-      expect(await comments.getByRole("button", { name: "Post comment" }).isEnabled()).toBe(true);
+      expect(await comments.locator(".it-composer").getByRole("button").count()).toBe(1);
       const history = detail.locator('.it-sec[aria-label="History"]');
-      const toggle = history.getByRole("button", { name: "History", exact: true });
-      expect(await toggle.getAttribute("aria-expanded")).toBe("false");
-      await toggle.click();
-      expect(await toggle.getAttribute("aria-expanded")).toBe("true");
-      await toggle.click();
-      expect(await toggle.getAttribute("aria-expanded")).toBe("false");
-      const more = detail.getByRole("button", { name: "More about this task" });
-      expect(await more.getAttribute("aria-expanded")).toBe("false");
-      await more.click();
-      expect(await more.getAttribute("aria-expanded")).toBe("true");
-      expect(await detail.locator('[data-k2-part="Section"]').count()).toBe(0);
+      const more = detail.locator('.it-sec[aria-label="More about this task"]');
+      for (const section of [history, more]) {
+        await section.waitFor();
+        expect(await section.locator(":scope > h3").getByRole("button").count()).toBe(0);
+      }
+      expect(await more.locator("dt").allTextContents()).toEqual(["Created", "Updated", "ID"]);
+      // Every head starts on the edge of the box beside the title.
+      const edges = await detail.locator(".it-sh").evaluateAll((heads) => heads.map((head) => Math.round(head.getBoundingClientRect().x)));
+      const box = await detail.locator(".it-tick input").first().boundingBox();
+      expect(new Set([...edges, Math.round(box!.x)]).size).toBe(1);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -785,14 +1052,14 @@ describe("a Space on v2", () => {
       const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
       await detail.locator('.it-sec[aria-label="Comments"]').waitFor();
       expect(await detail.locator("[data-k2-canvas] .it-resources[data-port]").count()).toBe(1);
-      for (const label of ["Checklist", "Comments", "History"]) {
+      for (const label of ["Description", "Comments", "History"]) {
         const section = detail.locator(`.it-sec[aria-label="${label}"]`);
         expect(await section.count()).toBe(1);
         expect([label, await section.getAttribute("data-port")]).toEqual([label, ""]);
         expect([label, await section.evaluate((element) => element.closest("[data-k2-canvas]") !== null)]).toEqual([label, true]);
       }
       await tab.goto(new URL("/app/spaces/Space1?view=list&item=Item06&mail", tab.url()).href);
-      const invitations = tab.locator('[data-k2-part="Pane"][data-detail] .it-sec[aria-label="Invitations"]');
+      const invitations = tab.locator(".it-rows .it-rrow").filter({ hasText: "Invitation to" });
       await invitations.waitFor();
       expect(await invitations.getAttribute("data-port")).toBe("");
       expect(errors).toEqual([]);
@@ -801,7 +1068,7 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
-  test("1440: an open event reads as the frame: its facts, its properties, and its history behind the menu", async () => {
+  test("1440: an open event reads as a task does: its facts, then its history and its details, without a menu", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item06");
     try {
       const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
@@ -812,12 +1079,8 @@ describe("a Space on v2", () => {
       expect(when).toMatch(/\d{1,2}:\d{2}–\d{1,2}:\d{2}$/);
       expect(when).not.toContain("2026");
       expect(when).not.toContain("·");
-      expect((await facts.nth(1).locator("dd").textContent())?.trim()).toMatch(/2$/);
+      expect(await facts.nth(1).locator(".it-ft").textContent()).toBe("Kim Example +1");
       expect(await facts.locator("dt").allTextContents()).not.toContain("Estimate");
-      expect(await detail.locator('.it-sec[aria-label="History"]').count()).toBe(0);
-      expect(await detail.locator('.it-sec[aria-label="More about this event"]').count()).toBe(0);
-      await detail.getByRole("button", { name: "More item actions" }).first().click();
-      await tab.getByRole("menuitem", { name: "Show details and history" }).click();
       await detail.locator('.it-sec[aria-label="History"]').waitFor();
       await detail.locator('.it-sec[aria-label="More about this event"]').waitFor();
       expect(errors).toEqual([]);
@@ -826,14 +1089,19 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
-  // The frame "event": an open event's invitations are a section of the same form, the ways to prepare an invitation in
-  // its head, where the invitation stands and the people invited as rows.
-  test("an open event's invitations are the frame's section with Prepare invitation in its head", async () => {
+  test("an invitation joins the resources and opens the complete recipient list", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item06&mail");
     try {
-      const section = tab.locator('[data-k2-part="Pane"][data-detail] .it-sec[aria-label="Invitations"]');
-      await section.waitFor();
-      expect(await section.locator("h3 .it-sh-act").getByRole("button", { name: "Prepare invitation" }).count()).toBe(1);
+      const row = tab.locator(".it-rows .it-rrow");
+      await row.getByText("Draft in Mail").waitFor();
+      await row.getByRole("button", { name: "Invitation to Kim Example and 3 more" }).click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByText("dispatch@forwarder.example.com").waitFor();
+      expect(await dialog.textContent()).toContain("Sam Example");
+      await tab.keyboard.press("Escape");
+      await row.getByRole("button", { name: "Invitation actions" }).click();
+      await tab.getByRole("menuitem", { name: "Invite again" }).waitFor();
+      expect(await tab.getByRole("menuitem", { name: "Prepare cancellation" }).count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -872,6 +1140,7 @@ describe("a Space on v2", () => {
       await head.getByRole("button", { name: "Space menu" }).click();
       const search = tab.getByRole("menuitem", { name: /Search in/ });
       await search.waitFor();
+      await shoot(tab, "space-menu-light-1440.png");
       // its shortcut as keycaps of the keyboard in use: Ctrl elsewhere, ⌘ on a Mac (`keyboardPlatformScript` names it)
       const caps = () =>
         search.locator(".k2-kbd-key").evaluateAll((keys) => keys.filter((key) => key.checkVisibility()).map((key) => key.textContent));

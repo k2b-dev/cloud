@@ -311,7 +311,9 @@ A v2 page can also give its own menu to the phone bar. Pass the same
 `actions`. Below 64rem, where the phone bar shows, the menu appears beside
 the shell's search, leaving the head's width for its view tabs. The bar and
 the head use the same breakpoint, so at every width and browser font size
-exactly one of them shows the menu. Once the page's island runs, the bar's
+exactly one of them shows the menu. While a detail that covers the phone's page
+puts its own actions into its way back (`backActions` of `Pane`), the bar's menu
+gives way to them, so two "…" never stand side by side. Once the page's island runs, the bar's
 button opens the head's own menu (`hostedMenus` of `@k2b/ui/v2`), on a phone
 as a sheet. It holds the same entries as in the head: when a long title leaves
 no room for the head's buttons, those buttons come first, then a line, then the

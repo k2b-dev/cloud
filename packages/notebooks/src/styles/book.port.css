@@ -93,8 +93,20 @@
   font-family: var(--font-mono);
   font-size: 0.85em;
 }
+/* the editor's ink (`theme.ts` in @k2b/editor) */
+.nb-book .notebook-book-content {
+  --nb-ink: var(--color-zinc-950);
+  --nb-quote: #22863a;
+  --nb-mark: var(--color-gray-400);
+}
+.dark .nb-book .notebook-book-content {
+  --nb-ink: var(--color-zinc-100);
+  --nb-quote: #7ee787;
+  --nb-mark: var(--color-gray-500);
+}
+.nb-book .notebook-book-content,
 .nb-book .notebook-book-content li {
-  color: var(--k2-n800);
+  color: var(--nb-ink);
 }
 .nb-book .notebook-book-content :not(pre) > code {
   /* Leave room for the backticks visible in the rich editor. */
@@ -105,11 +117,85 @@
   font-size: inherit;
   line-height: 26px;
 }
-.nb-book .notebook-book-content .k2b-callout > .k2b-notice-card__body > p {
-  margin: 0;
+/* in the box as in the editor's: its own ink, and one empty line between two blocks */
+.nb-book .notebook-book-content .k2b-callout li {
+  color: inherit;
 }
-.nb-book .notebook-book-content blockquote p {
-  color: var(--k2-n600);
+.nb-book .notebook-book-content .k2b-callout > .k2b-notice-card__body > * {
+  margin-block: 0;
+}
+.nb-book .notebook-book-content .k2b-callout > .k2b-notice-card__body > * + * {
+  margin-top: 26px;
+}
+/* A quote as the editor shows it: its mark before every line and its words in the quote's colour, no line beside it. The
+   mark is drawn, not written, so it is neither read aloud nor copied. (`.nb-book-col` outweighs the dark rule of app.css.) */
+.nb-book .nb-book-col .notebook-book-content blockquote {
+  --nb-ink: var(--nb-quote);
+  padding-left: 0;
+  border-left: 0;
+  color: var(--nb-ink);
+}
+.nb-book .notebook-book-content blockquote > p {
+  position: relative;
+  margin-block: 0 1.6rem;
+}
+.nb-book .notebook-book-content blockquote > p::before,
+.nb-book .notebook-book-content blockquote > p .notebook-book-quote-line::before {
+  content: "> ";
+  content: "> " / "";
+  color: var(--nb-mark);
+}
+.nb-book .notebook-book-content blockquote blockquote > p::before,
+.nb-book .notebook-book-content blockquote blockquote > p .notebook-book-quote-line::before {
+  content: "> > ";
+  content: "> > " / "";
+}
+/* the line between two paragraphs of a quote has its mark, too */
+.nb-book .notebook-book-content blockquote > p:has(+ p)::after {
+  content: ">";
+  content: ">" / "";
+  position: absolute;
+  top: 100%;
+  left: 0;
+  color: var(--nb-mark);
+}
+.nb-book .notebook-book-content blockquote blockquote > p:has(+ p)::after {
+  content: "> >";
+  content: "> >" / "";
+}
+/* A tag as the editor's pill (`.nb-inline-tag` in note.port.css), as high, so it never makes its line higher, and as
+   wide: without the "×" its word stands in the middle, and the words after it stand at the same place. */
+.nb-book .notebook-book-content a.notebook-book-tag:not(.notebook-book-query *) {
+  --nb-tag-ink: var(--k2-ok);
+  align-items: center;
+  height: 20px;
+  padding: 0 12px;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 9%, var(--k2-surface));
+  color: var(--nb-tag-ink);
+  font: 500 12px / 20px var(--k2-font);
+  text-transform: lowercase;
+  white-space: nowrap;
+}
+.nb-book .notebook-book-content a.notebook-book-tag[data-tone="1"]:not(.notebook-book-query *) {
+  --nb-tag-ink: var(--k2-blue-ink);
+}
+.nb-book .notebook-book-content a.notebook-book-tag[data-tone="2"]:not(.notebook-book-query *) {
+  --nb-tag-ink: var(--k2-ai);
+}
+.nb-book .notebook-book-content a.notebook-book-tag[data-tone="3"]:not(.notebook-book-query *) {
+  --nb-tag-ink: var(--k2-warn);
+}
+.nb-book .notebook-book-content a.notebook-book-tag:not(.notebook-book-query *):is(:hover, :focus-visible) {
+  background: color-mix(in srgb, currentColor 17%, var(--k2-surface));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (any-pointer: coarse) {
+  .nb-book .notebook-book-content a.notebook-book-tag:not(.notebook-book-query *) {
+    margin-block: 4px;
+    margin-inline-end: 4px;
+  }
 }
 .nb-book .notebook-book-content hr {
   margin-block: 24px;
@@ -123,49 +209,188 @@
   color: inherit;
 }
 
-/* Tasks, as the mockup draws them in a note (`.task`, `.cb`): the box stands on the text edge instead of a bullet, the
-   words on the bullets' words. A finished task's own words are grey and struck, also its paragraphs where the list is
-   loose (the box then stands in the first one); every other block in it keeps its own state: a nested list, a quote with
-   tasks of its own (an inline block takes no strike from the text around it). */
-.nb-book .notebook-book-content li:has(> input[type="checkbox"]),
-.nb-book .notebook-book-content li:has(> p:first-child > input[type="checkbox"]:first-child) {
+/* Lists, where and as the editor draws them (`listTheme` in @k2b/editor, markdown/lists.ts): each level is one step wide,
+   its sign stands in the step before the words, and a thin line leads from the sign down to what is nested below it. The
+   browser would put its own signs elsewhere and in another colour, so the page draws them; an empty string as the list
+   style keeps the list a list for a screen reader. The page's own lists (contents, queries, maps) keep their look. */
+.nb-book .notebook-book-content {
+  --nb-list-step: 1.625rem;
+}
+@media (max-width: 640px) {
+  .nb-book .notebook-book-content {
+    --nb-list-step: 1.375rem;
+  }
+}
+.nb-book .notebook-book-content :is(ul, ol):not(nav *, figure *, .notebook-book-query *) {
+  padding-left: var(--nb-list-step);
+  list-style-type: "";
+}
+.nb-book .notebook-book-content :is(ul, ol):not(nav *, figure *, .notebook-book-query *) > li {
   position: relative;
-  margin-left: -1.5rem;
-  padding-left: 1.5rem;
-  list-style: none;
+}
+.nb-book .notebook-book-content li > :is(ul, ol) {
+  position: relative;
+  margin-block: 0;
+}
+.nb-book .notebook-book-content li > :is(ul, ol)::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: calc(var(--nb-list-step) / -2 - 0.5px);
+  width: 1px;
+  background: var(--k2b-text);
+  opacity: 0.14;
+  pointer-events: none;
+}
+/* the dot of a level: filled, a ring, a square, and again */
+.nb-book .notebook-book-content ul {
+  --nb-dot: 0.375rem;
+  --nb-dot-line: 0;
+  --nb-dot-round: 50%;
+  --nb-dot-fill: currentColor;
+}
+.nb-book .notebook-book-content li ul {
+  --nb-dot: 0.4rem;
+  --nb-dot-line: 1.5px;
+  --nb-dot-round: 50%;
+  --nb-dot-fill: none;
+}
+.nb-book .notebook-book-content li li ul {
+  --nb-dot: 0.35rem;
+  --nb-dot-line: 0;
+  --nb-dot-round: 1px;
+  --nb-dot-fill: currentColor;
+}
+.nb-book .notebook-book-content li li li ul {
+  --nb-dot: 0.375rem;
+  --nb-dot-line: 0;
+  --nb-dot-round: 50%;
+  --nb-dot-fill: currentColor;
+}
+.nb-book .notebook-book-content li li li li ul {
+  --nb-dot: 0.4rem;
+  --nb-dot-line: 1.5px;
+  --nb-dot-round: 50%;
+  --nb-dot-fill: none;
+}
+.nb-book .notebook-book-content li li li li li ul {
+  --nb-dot: 0.35rem;
+  --nb-dot-line: 0;
+  --nb-dot-round: 1px;
+  --nb-dot-fill: currentColor;
+}
+.nb-book .notebook-book-content ul:not(nav *, figure *, .notebook-book-query *) > li::before {
+  content: "";
+  position: absolute;
+  top: calc((1lh - var(--nb-dot)) / 2);
+  left: calc((var(--nb-list-step) + var(--nb-dot)) / -2);
+  box-sizing: border-box;
+  width: var(--nb-dot);
+  height: var(--nb-dot);
+  border: var(--nb-dot-line) solid currentColor;
+  border-radius: var(--nb-dot-round);
+  background: var(--nb-dot-fill);
+  color: var(--k2b-text-muted);
+}
+/* a number ends beside the words; numbered lists in each other count 1. a. i. */
+.nb-book .notebook-book-content ol {
+  --nb-number: decimal;
+}
+.nb-book .notebook-book-content ol ol {
+  --nb-number: lower-alpha;
+}
+.nb-book .notebook-book-content ol ol ol {
+  --nb-number: lower-roman;
+}
+.nb-book .notebook-book-content ol ol ol ol {
+  --nb-number: decimal;
+}
+.nb-book .notebook-book-content ol ol ol ol ol {
+  --nb-number: lower-alpha;
+}
+.nb-book .notebook-book-content ol ol ol ol ol ol {
+  --nb-number: lower-roman;
+}
+.nb-book .notebook-book-content ol:not(nav *, figure *, .notebook-book-query *) > li::before {
+  content: counter(list-item, var(--nb-number)) ".";
+  position: absolute;
+  top: 0;
+  left: calc(-1 * var(--nb-list-step));
+  display: flex;
+  justify-content: flex-end;
+  box-sizing: border-box;
+  width: var(--nb-list-step);
+  padding-right: 0.375rem;
+  color: var(--k2b-text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Tasks: the box stands in the step of the dot; in a numbered list it has a step of its own after the number. A finished
+   task's own words are quiet and struck, also its paragraphs where the list is loose (the box then stands in the first
+   one); every other block in it keeps its own state: a nested list, a quote with tasks of its own (an inline block takes
+   no strike from the text around it). */
+.nb-book .notebook-book-content ul > .notebook-book-task::before {
+  content: none;
+}
+.nb-book .notebook-book-content ol > .notebook-book-task {
+  padding-left: var(--nb-list-step);
 }
 .nb-book .notebook-book-content li input[type="checkbox"] {
   position: absolute;
-  top: calc((1lh - 16px) / 2);
-  left: 0;
-  border: 1.5px solid var(--k2-n400);
-  border-radius: 4px;
-  background: var(--k2-surface);
+  top: calc((1lh - 1rem) / 2);
+  left: calc((var(--nb-list-step) + 1rem) / -2);
+  border: 1px solid var(--k2b-border-strong);
+  border-radius: 0.25rem;
+  background: var(--k2b-surface);
   box-shadow: none;
   opacity: 1;
   cursor: default;
 }
-.nb-book .notebook-book-content li input[type="checkbox"]:checked {
-  border-color: var(--k2-blue);
-  background: var(--k2-blue);
+.nb-book .notebook-book-content ol > li > :is(input[type="checkbox"], p:first-child > input[type="checkbox"]) {
+  left: calc((var(--nb-list-step) - 1rem) / 2);
 }
-.nb-book .notebook-book-content li:has(> input[type="checkbox"]:checked),
-.nb-book .notebook-book-content li:has(> p:first-child > input[type="checkbox"]:checked) {
-  color: var(--k2-n500);
+.nb-book .notebook-book-content li input[type="checkbox"]::before {
+  display: none;
+}
+/* the editor's tick: two strokes as gradients */
+.nb-book .notebook-book-content li input[type="checkbox"]:checked {
+  border-color: var(--k2b-action-solid);
+  background:
+    linear-gradient(45deg, transparent 27%, #fff 29.5%, #fff 49.2%, transparent 51.7%) 23.08% 0 / 22% 100% no-repeat,
+    linear-gradient(135deg, transparent 41.1%, #fff 43.6%, #fff 60.6%, transparent 63.1%) 68.97% 0 / 42% 100% no-repeat,
+    var(--k2b-action-solid);
+  forced-color-adjust: none;
+}
+.nb-book .notebook-book-content li.notebook-book-task-done {
+  color: var(--k2b-placeholder-color);
   text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, currentColor 60%, transparent);
 }
 .nb-book .notebook-book-content li > p {
   color: inherit;
 }
-.nb-book .notebook-book-content li > input[type="checkbox"]:checked ~ :is(ul, ol, blockquote, pre, div, figure, table),
+/* in a loose list the entries stand a blank line apart, also after what is nested in one */
+.nb-book .notebook-book-content li > p,
 .nb-book .notebook-book-content li > p:first-child ~ :not(p) {
+  margin-block: 0 1.6rem;
+}
+.nb-book .notebook-book-content li > p:has(+ :is(ul, ol)) {
+  margin-bottom: 0;
+}
+.nb-book .notebook-book-content li > input[type="checkbox"]:checked ~ :is(ul, ol, blockquote, pre, div, figure, table),
+.nb-book .notebook-book-content .notebook-book-task-done > p:first-child ~ :not(p) {
   display: inline-block;
   width: 100%;
   vertical-align: top;
 }
-/* in a loose list the entries stand a paragraph apart, also after what is nested in one */
-.nb-book .notebook-book-content li > p:first-child ~ :not(p) {
-  margin-block: 0 14px;
+.nb-book .notebook-book-content .notebook-book-task-done:last-child > p:first-child ~ :not(p):last-child {
+  margin-bottom: 0;
+}
+/* what is nested in a numbered task starts one step in, not two */
+.nb-book .notebook-book-content ol > .notebook-book-task > :is(ul, ol) {
+  width: calc(100% + var(--nb-list-step));
+  margin-left: calc(-1 * var(--nb-list-step));
 }
 
 /* A reference moves to the next line as one and wraps inside its fill only when it is wider than the line, so its sign
@@ -203,8 +428,8 @@
   color: var(--k2b-code-keyword);
 }
 
-/* A table stands on the text edge, as the v2 Prose table does (`.k2-prose` in v2.css): its box does not bleed past the
-   paragraphs, the first column starts and the last one ends on their edge. */
+/* A table of a query stands on the text edge, as the v2 Prose table does (`.k2-prose` in v2.css): its box does not bleed
+   past the paragraphs, the first column starts and the last one ends on their edge. */
 .nb-book .notebook-book-content .md-table-wrap {
   margin-inline: 0;
 }
@@ -215,6 +440,81 @@
 .nb-book .notebook-book-content :is(th, td):last-child,
 .nb-book .notebook-book-content :is(th, td):last-child > .md-table-cell {
   padding-inline-end: 0;
+}
+/* A table of the note stands where the editor's grid does (`.k2b-ste-table` in @k2b/ui, text-editor.css), column by
+   column and row by row. The grid keeps room for its handles above and left of it, for "+ column" beside it and for
+   "+ row" below it, and that room cannot go: the grid scrolls sideways, so it clips whatever stands outside it, and on a
+   phone "+ row" is higher than the blank line below. So Book keeps the same room empty, or everything after a table would
+   stand higher here than while it is written. Paper has no editor beside it: there a table takes the page's width. */
+@media screen {
+  .nb-book .notebook-book-content > .md-table-wrap {
+    --nb-grid-start: 28px;
+    --nb-grid-top: 22px;
+    --nb-grid-end: 32px;
+    --nb-grid-row: 32px;
+    --nb-grid-cell: 18rem;
+    --nb-grid-first: 18rem;
+    /* the cells' words stand on the text edge where the page has the room for it left of the text */
+    --nb-grid-room: max(1rem, (100cqi - 44rem) / 2);
+    position: relative;
+    top: -6px;
+    container-type: inline-size;
+    margin-left: calc(-1 * min(var(--nb-grid-start) + 12px, var(--nb-grid-room)));
+    padding: var(--nb-grid-top) 0 var(--nb-grid-row) var(--nb-grid-start);
+    border-bottom: 4px solid transparent;
+  }
+  .nb-book .notebook-book-content > .md-table-wrap > .md-table {
+    width: max-content;
+    min-width: calc(100cqw - var(--nb-grid-end));
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 14px;
+    line-height: 1.45;
+    /* the band under the pointer's column ends with the table */
+    clip-path: inset(0);
+  }
+  .nb-book .notebook-book-content > .md-table-wrap > .md-table :is(th, td) {
+    height: 1px;
+    min-width: 4.5rem;
+    max-width: var(--nb-grid-cell);
+    border-bottom: 1px solid var(--k2b-border);
+  }
+  .nb-book .notebook-book-content > .md-table-wrap > .md-table :is(th, td) > .md-table-cell {
+    box-sizing: border-box;
+    min-width: 4.5rem;
+    max-width: var(--nb-grid-cell);
+    min-height: 37px;
+    padding: 8px 12px;
+    overflow-wrap: anywhere;
+  }
+  .nb-book .notebook-book-content > .md-table-wrap > .md-table :is(th, td):first-child > .md-table-cell {
+    max-width: var(--nb-grid-first);
+  }
+  .nb-book .notebook-book-content > .md-table-wrap > .md-table th > .md-table-cell {
+    font-weight: 650;
+  }
+  .nb-book .notebook-book-content > .md-table-wrap > .md-table .md-table-cell:is(.md-align-right, .md-align-center) {
+    margin-left: auto;
+  }
+  .nb-book .notebook-book-content > .md-table-wrap > .md-table .md-table-cell.md-align-center {
+    margin-right: auto;
+  }
+  @container notebook-surface (min-width: 48rem) {
+    .nb-book .notebook-book-content > .md-table-wrap {
+      --nb-grid-room: 3.5rem;
+    }
+  }
+  /* narrower than a desktop: larger handles, a higher "+ row", no "+ column", smaller columns */
+  @media (max-width: 63.999rem) {
+    .nb-book .notebook-book-content > .md-table-wrap {
+      --nb-grid-start: 30px;
+      --nb-grid-top: 30px;
+      --nb-grid-end: 0px;
+      --nb-grid-row: 44px;
+      --nb-grid-cell: 14rem;
+      --nb-grid-first: 8.5rem;
+    }
+  }
 }
 
 /* The way on at the page's end: the page before and the page after, under a line (the mockup's `.pager`). */

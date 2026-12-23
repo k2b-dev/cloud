@@ -73,6 +73,7 @@ const FabButton = (props: { action: Action }) => (
     disabled={props.action.disabled}
     reason={props.action.reason}
     busy={props.action.busy}
+    danger={props.action.danger}
   >
     {props.action.label}
   </ButtonPart>

@@ -6,7 +6,7 @@ import { render } from "solid-js/web";
 import AssistantQueue, { type AssistantQueueEntry } from "./AssistantQueue";
 
 // Automationen als Code v5, section 7, with fictional data: a chat where an automation wrote with data and waits in the
-// queue. (The Code list and Waiting for you are v2 now; `v2/AssistantV2.browser.test.ts` holds them.)
+// queue. (The Code list and Waiting for you are v2 now; see `v2/AssistantV2.code.browser.test.ts` and `v2/AssistantV2.navigation.browser.test.ts`.)
 const query = new URLSearchParams(location.search);
 const locale = query.get("lang") === "en" ? "en" : "de";
 

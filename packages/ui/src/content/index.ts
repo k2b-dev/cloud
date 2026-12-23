@@ -40,7 +40,7 @@ export type { CodeDisplayLanguage, CodeDisplayProps } from "./CodeDisplay";
 export { default as CodeDisplay } from "./CodeDisplay";
 export { CALENDAR_TIME_MAX_LANES } from "./calendar-days";
 export { MONTH_MAX_LANES } from "./calendar-month-layout";
-export { type CalendarSnapshot, type CalendarSnapshotOptions, planCalendarSnapshot } from "./calendar-snapshot";
+export { type CalendarSnapshot, type CalendarSnapshotOptions, calendarReachesBeforeDay, planCalendarSnapshot } from "./calendar-snapshot";
 export { type ChartCursor, createChartCursor } from "./chart-cursor";
 export type {
   ChartExplorerCharts,

@@ -60,6 +60,12 @@ export type Action = {
   /** The button's deed is running: progress keeps its dimensions, name and focus, and takes no repeat press. */
   busy?: boolean;
   /**
+   * The action deletes, removes, revokes or discards something, also when a trash can bring it back: red wherever it
+   * stands, as `Button danger`, and in the "…" of a bar that folded it. Ask with `Dialog.confirm` before it acts. With
+   * `items` each entry of the menu says it for itself.
+   */
+  danger?: boolean;
+  /**
    * Further choices behind the action, such as "Später" with its times: as a button it opens them as a menu, and in
    * the "…" of a bar that folded it, it is a submenu entry, also in the phone's sheet. In place of `onClick` and
    * `href`.

@@ -269,18 +269,17 @@ test("the administration history renders the authorized first page as one timeli
   expect(html).not.toContain('data-k2-part="Loading"');
 });
 
-test("folders and files without a preview show the sign of their kind in a row, in a tile and as the large preview", () => {
+test("folders and files without a preview show the sign of their kind in a row and in a tile", () => {
   for (const [name, directory, type] of [
     ["Projects", true, "folder"],
     ["archive.zip", false, "archive"],
   ] as const) {
-    for (const mode of ["row", "grid", "hero"] as const) {
+    for (const mode of ["row", "grid"] as const) {
       const html = renderToString(() => (
         <FileThumbnail
           baseId="demo"
           entry={{ name, path: name, directory, size: 12, modified: "2026-01-01T00:00:00Z" }}
           large={mode === "grid"}
-          hero={mode === "hero"}
         />
       ));
       expect(html).toContain("filesv2-thumbnail");
@@ -290,22 +289,21 @@ test("folders and files without a preview show the sign of their kind in a row, 
       } else {
         expect(html).toContain("k2b-icon-tile k2b-file-type-icon");
         expect(html).toContain(`data-file-type="${type}"`);
-        expect(html).toContain(`data-size="${mode === "row" ? "md" : "lg"}"`);
+        expect(html).toContain('data-size="md"');
       }
       expect(html).not.toContain("<img");
     }
   }
 });
 
-test("a photo puts its versioned preview address into the first HTML everywhere, a PDF in a tile and as the large preview", () => {
+test("a photo puts its versioned preview address into the first HTML everywhere, a PDF in a tile", () => {
   for (const name of ["report.pdf", "photo.png"]) {
-    for (const mode of ["row", "grid", "hero"] as const) {
+    for (const mode of ["row", "grid"] as const) {
       const html = renderToString(() => (
         <FileThumbnail
           baseId="demo"
           entry={{ name, path: `Team/${name}`, directory: false, size: 12, modified: "2026-01-01T00:00:00Z", revision: "r7" }}
           large={mode === "grid"}
-          hero={mode === "hero"}
         />
       ));
       // A row has no room for a page: a white square says less than the sign of its kind, and asks for nothing.
@@ -314,8 +312,7 @@ test("a photo puts its versioned preview address into the first HTML everywhere,
         expect(html).not.toContain("<img");
         continue;
       }
-      const size = mode === "hero" ? "large" : "small";
-      expect(html).toContain(`src="/api/filesv2/bases/demo/preview?path=Team%2F${name}&amp;rev=r7&amp;size=${size}"`);
+      expect(html).toContain(`src="/api/filesv2/bases/demo/preview?path=Team%2F${name}&amp;rev=r7&amp;size=small"`);
       expect(html).toContain('loading="lazy"');
       // The box holds its place before the preview arrives: no icon first, so nothing swaps in a cached preview.
       expect(html).not.toContain("k2b-file-type-icon");

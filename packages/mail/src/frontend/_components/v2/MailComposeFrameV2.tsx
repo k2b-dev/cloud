@@ -101,6 +101,7 @@ export function MailComposeFrameV2(props: { parts: MailComposeFrameParts; text: 
             )}
           </Show>
           <Button
+            danger
             variant="ghost"
             icon="trash"
             label={parts().discard.label()}

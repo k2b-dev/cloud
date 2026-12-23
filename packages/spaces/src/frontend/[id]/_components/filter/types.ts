@@ -209,6 +209,16 @@ export function hasActiveFilters(filter: FilterState): boolean {
   );
 }
 
+/** Whether the search or a filter can hide an item. The order, the groups and the status "all" hide none. */
+export const narrowsItems = (filter: FilterState): boolean =>
+  hasActiveFilters({
+    ...filter,
+    status: filter.status === "all" ? defaultFilter.status : filter.status,
+    sort: defaultFilter.sort,
+    sortDesc: defaultFilter.sortDesc,
+    groupBy: defaultFilter.groupBy,
+  });
+
 /**
  * The part of the URL filter a Kanban board honors. Columns are the board itself, completion is
  * decided by each column, and sort, grouping, and paging belong to the list.

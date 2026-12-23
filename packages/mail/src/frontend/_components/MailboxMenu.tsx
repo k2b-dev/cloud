@@ -1,5 +1,6 @@
 import { Dropdown, type DropdownSection, useLocale } from "@k2b/ui";
 import { createMemo, Show } from "solid-js";
+import { mailMenuGroups } from "./mail-menu-groups";
 import { createMailRefresh } from "./mail-refresh";
 import { mailSidebarMessages } from "./mail-sidebar-messages";
 
@@ -106,7 +107,7 @@ export function MailboxMenuButton(props: {
   const sections = () => [...(props.leading ?? []), ...props.menu.sections(), ...(props.trailing ?? [])];
   return (
     <Show when={sections().length > 0}>
-      <Dropdown.Root items={sections()} position="bottom-right" label={props.label} phone="sheet">
+      <Dropdown.Root items={mailMenuGroups(sections())} position="bottom-right" label={props.label} phone="sheet">
         <Dropdown.Trigger
           iconOnly
           type="button"

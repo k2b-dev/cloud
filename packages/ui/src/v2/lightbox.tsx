@@ -40,6 +40,8 @@ export type LightboxItem = {
   load?: (signal: AbortSignal) => Promise<FileViewContent>;
   /** Loads a preview PDF, such as one converted from an Office file. A rejection shows "Preview not possible". */
   preview?: (signal: AbortSignal) => Promise<Blob>;
+  /** The page a PDF opens on at first, from 1, such as the page a smaller view of the same file shows. */
+  page?: number;
   /** A small image for the film strip; without it the strip shows the file's type icon. */
   thumbnail?: string;
   /** Adds Download to the header. */
@@ -61,6 +63,8 @@ export type LightboxItem = {
 
 type Overlay = {
   embedded?: false;
+  compact?: never;
+  onOpen?: never;
   /** The caller owns the position so it can also update a selection behind the viewer. */
   index: number;
   onIndexChange: (index: number) => void;
@@ -70,6 +74,13 @@ type Overlay = {
 type Embedded = {
   /** The parent supplies a height. The file stays mounted across expansion and restoration. */
   embedded: true;
+  /**
+   * For a place that already names the file and holds its commands, such as a details column: the file and, where it has
+   * a scale, one strip of tools below it, without the head. The place offers its own way to open the file large.
+   */
+  compact?: boolean;
+  /** Runs on a press on a picture that is no larger than its place, such as to open it large. */
+  onOpen?: () => void;
   /** Omit both index props to let the embedded view manage its own position. */
   index?: number;
   onIndexChange?: (index: number) => void;
@@ -78,6 +89,8 @@ type Embedded = {
 
 export type LightboxProps = (Overlay | Embedded) & {
   items: readonly LightboxItem[];
+  /** The page of a PDF in view, from 1, so another view of the file can go on there (`LightboxItem.page`). */
+  onPageChange?: (page: number) => void;
   /** A control before the viewer's own commands, such as a Select button in a file chooser. */
   actions?: (item: LightboxItem) => JSX.Element;
   /** Show the page column of a PDF at first. The default opens it beside the pages of a wide viewer, over 1120 px. */
@@ -107,7 +120,8 @@ const loadFrame = () =>
 /**
  * Preview files in place or over the whole screen. For an overlay, mount the component to open it and
  * remove it in `onClose`. Inside a pane, use `embedded` and give the parent a height. The same viewer
- * expands from there and returns without reopening the document.
+ * expands from there and returns without reopening the document. `compact` leaves out its head, for a column that
+ * names the file itself.
  *
  * Pass a stable item per file so returning to it restores the PDF position, zoom and rotation. Use `src`
  * for pictures, media, PDF or original CSV, TSV and XLSX bytes. Use `load` for text or in-memory bytes

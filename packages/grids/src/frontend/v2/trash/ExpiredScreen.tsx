@@ -378,7 +378,7 @@ export default function ExpiredScreen(props: ExpiredScreenProps) {
         <Show when={manages() && !moved()}>
           <SelectionBar
             count={chosen().size}
-            actions={[{ label: t().destroy, icon: "trash-x", onClick: () => void destroy(), busy: sending() }]}
+            actions={[{ label: t().destroy, icon: "trash-x", danger: true, onClick: () => void destroy(), busy: sending() }]}
             onClear={() => setChosen(new Set<string>())}
           />
         </Show>

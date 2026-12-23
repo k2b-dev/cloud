@@ -159,7 +159,9 @@ describe("the note details on v2: recovery and pagination", () => {
     answer = () => Response.json({ message: "Unavailable" }, { status: 503 });
     const dispose = await renderPanel();
     try {
-      expect(button("Erneut versuchen")).toBeDefined();
+      const failed = section("Aktivität")!.querySelector('[data-k2-part="Failed"]')!;
+      expect(failed.querySelector("h4")?.textContent).toBe("Aktivität nicht geladen");
+      expect(failed.querySelector(".k2-state-text")?.textContent).toBe("Du kannst es erneut versuchen.");
       const covered: Promise<void>[] = [];
       window.dispatchEvent(
         new CustomEvent(WORKSPACE_EVENT, {
@@ -178,7 +180,7 @@ describe("the note details on v2: recovery and pagination", () => {
       await Bun.sleep(0);
       expect(requests).toEqual([]);
       answer = () => Response.json({ data: [activity(0)], nextCursor: null });
-      button("Erneut versuchen")!.click();
+      button("erneut versuchen")!.click();
       await until(() => authors().includes("Author 0"));
       await Promise.all(covered);
       expect(requests).toHaveLength(1);

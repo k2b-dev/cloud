@@ -8,6 +8,7 @@ export const workspaceMessages = i18n.define({
   messages: {
     en: {
       resource: "Resource",
+      resourceFailedTitle: "Resource not loaded",
       resourceUnavailable: "This resource is unavailable or you no longer have access.",
       resourceOpen: "Open",
       resourceRetry: "Try again",
@@ -30,6 +31,7 @@ export const workspaceMessages = i18n.define({
       unpin: "Unpin",
       pinHint: "stays in this chat",
       close: "Close",
+      tabs: "Tabs",
       closeOthers: "Close others",
       metaApp: "Studio app",
       metaVisualization: "Visualization",
@@ -50,6 +52,7 @@ export const workspaceMessages = i18n.define({
     },
     de: {
       resource: "Ressource",
+      resourceFailedTitle: "Ressource nicht geladen",
       resourceUnavailable: "Diese Ressource ist nicht verfügbar oder du hast keinen Zugriff mehr.",
       resourceOpen: "Öffnen",
       resourceRetry: "Erneut versuchen",
@@ -72,6 +75,7 @@ export const workspaceMessages = i18n.define({
       unpin: "Lösen",
       pinHint: "bleibt in diesem Chat",
       close: "Schließen",
+      tabs: "Tabs",
       closeOthers: "Andere schließen",
       metaApp: "Studio-App",
       metaVisualization: "Visualisierung",

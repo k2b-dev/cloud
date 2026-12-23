@@ -182,8 +182,9 @@ describe("a draft in the mailbox's reader place", () => {
   test("a review whose version is gone says so and leads to the draft as it is now", async () => {
     const shown = await load("revision=2");
     expect(shown?.changed).toEqual({
-      text: expect.stringContaining("Dieser Entwurf hat sich geändert"),
-      current: { label: expect.any(String), href: "/app/mail/Box001?draftView=Drf001" },
+      title: "Dieser Entwurf hat sich geändert",
+      text: "Kehre zur Frage zurück und lass den Assistenten den Entwurf erneut prüfen. Du kannst auch {action}.",
+      current: { label: "den aktuellen Entwurf ansehen", href: "/app/mail/Box001?draftView=Drf001" },
     });
     expect(shown?.facts).toEqual([]);
   });

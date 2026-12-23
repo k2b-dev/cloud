@@ -413,6 +413,7 @@ function Orphans(props: { t: PulseAdminMessages; signal: AbortSignal }) {
                     action={{
                       label: props.t.delete,
                       icon: "trash",
+                      danger: true,
                       disabled: busy() !== null,
                       onClick: () => void remove(item().database),
                     }}

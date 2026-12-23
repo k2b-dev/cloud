@@ -106,7 +106,14 @@ function createFilesNav(props: FilesNavProps) {
                 href: filesUrl(place.baseId, place.path),
                 onNavigate: props.onNavigate,
                 current: opened(place),
-                menu: [{ label: t().removeQuickAccess, icon: "star-off", onClick: () => void props.quick.remove(place) }],
+                menu: [
+                  {
+                    label: t().removeQuickAccess,
+                    icon: "star-off",
+                    danger: false, // the folder stays, and one press on its star brings the shortcut back
+                    onClick: () => void props.quick.remove(place),
+                  },
+                ],
               })),
             },
           ]
