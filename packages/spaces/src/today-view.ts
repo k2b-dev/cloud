@@ -11,7 +11,7 @@ type Entry = { id: string; spaceId: string; spaceName: string; spaceColor: strin
 export type SpacesToday = {
   openTodoCount: number;
   urgentCount: number;
-  events: readonly (Entry & { startsAt: string | null; endsAt: string | null })[];
+  events: readonly (Entry & { startsAt: string | null; endsAt: string | null; allDay?: boolean })[];
   todos: readonly (Entry & { deadline: string | null; priority: "low" | "medium" | "high" | "urgent" | null })[];
 };
 type Answer = Pick<CapabilityResult<unknown>, "summary" | "view" | "widget">;
@@ -52,7 +52,22 @@ export const spacesTodayAnswer = (
   if (day.openTodoCount === 0 && day.events.length === 0) return { view: { version: 1, blocks: [list([], {})] }, widget };
 
   const nowIso = options.now.toISOString();
-  const timed = day.events.flatMap((event) => (event.startsAt ? [{ ...event, startsAt: event.startsAt }] : []));
+  const today = dates.formatDateKey(options.now, dateConfig);
+  /** The event's hours of today, cut at midnight on either side, and its words in the agenda; none when it fills the day. */
+  const hoursToday = ({ startsAt, endsAt, allDay }: SpacesToday["events"][number]) => {
+    if (!startsAt || allDay) return undefined;
+    const began = dates.formatDateKey(startsAt, dateConfig) < today;
+    const goesOn = endsAt !== null && dates.formatDateKey(endsAt, dateConfig) > today;
+    if (began && (goesOn || !endsAt)) return undefined;
+    const start = began ? 0 : hourOf(startsAt, dateConfig.timeZone);
+    const end = goesOn ? 24 : endsAt ? hourOf(endsAt, dateConfig.timeZone) : 0;
+    return {
+      start,
+      end: end > start ? end : Math.min(24, start + 0.5),
+      time: began && endsAt ? t.widgetUntil({ time: dates.formatTime(endsAt, dateConfig) }) : dates.formatTime(startsAt, dateConfig),
+    };
+  };
+  const events = day.events.map((event) => ({ event, hours: hoursToday(event) }));
   const stateOf = (startsAt: string | null, endsAt: string | null) =>
     endsAt && new Date(endsAt) <= options.now
       ? { state: "past" }
@@ -71,10 +86,10 @@ export const spacesTodayAnswer = (
     return formatDeadline(value, dateConfig, { now: options.now });
   };
   const rows = [
-    ...day.events.map((event) => ({
+    ...events.map(({ event, hours }) => ({
       ...base("event", event),
       sign: "ti ti-calendar-event",
-      ...(event.startsAt ? { time: dates.formatTime(event.startsAt, dateConfig) } : {}),
+      ...(hours ? { time: hours.time } : {}),
       meta: t.widgetToday,
       ...colorOf(event.spaceColor),
       ...stateOf(event.startsAt, event.endsAt),
@@ -95,16 +110,9 @@ export const spacesTodayAnswer = (
         rows.map(({ id, title, space, href, sign, meta }) => ({ id, title, space, href, sign, ...(meta ? { meta } : {}) })),
         { meta: ["meta"], icon: ["sign"] },
       );
-  const spans = timed.map((event) => {
-    const start = hourOf(event.startsAt, dateConfig.timeZone);
-    const end = event.endsAt ? hourOf(event.endsAt, dateConfig.timeZone) : 0;
-    return {
-      start,
-      end: end > start ? end : Math.min(24, start + 0.5),
-      label: event.title.slice(0, 200),
-      ...colorOf(event.spaceColor),
-    };
-  });
+  const spans = events.flatMap(({ event, hours }) =>
+    hours ? [{ start: hours.start, end: hours.end, label: event.title.slice(0, 200), ...colorOf(event.spaceColor) }] : [],
+  );
   const from = Math.min(DAY_FROM, ...spans.map((span) => Math.floor(span.start)));
   const to = Math.max(DAY_TO, ...spans.map((span) => Math.ceil(span.end)));
   const bar: Block[] =

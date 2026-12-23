@@ -5,7 +5,7 @@ section: Operations
 order: 1143
 description: Configure the default S3 bucket, further buckets and public image delivery.
 tags: [operations, storage, s3, configuration]
-updated: 2026-12-09
+updated: 2026-12-23
 ---
 
 # Object store operations
@@ -62,6 +62,12 @@ a stable error code and a safe explanation, with advice for the permission or
 connection to check. Provider messages, keys and signed URLs are never stored
 in the check. Correct the settings, then test again. If cleanup fails, remove
 leftover test objects after repair.
+
+The buckets need **no CORS rules**. Pictures, videos and downloads follow signed
+links on the endpoint's own address, which a browser allows without them. What a
+page itself reads there, such as the text or table of a file preview, comes
+through the application. An app that lets a page call `fetch` on a signed URL
+works only where the operator added such a rule, so do not build on it.
 
 Grant the key `s3:ListBucket` on the bucket and `s3:PutObject`, `s3:GetObject`
 and `s3:DeleteObject` on its objects so the connection test can complete.

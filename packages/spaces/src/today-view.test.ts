@@ -88,6 +88,31 @@ test("a day with a clock is an agenda, and large draws it as a bar above", () =>
   expect(draw(day, undefined).blocks).toEqual(blocks);
 });
 
+test("an event from yesterday stands with the hours it still takes today, and one that fills the day has no clock", () => {
+  const { blocks } = draw(
+    {
+      events: [
+        event(1, { startsAt: "2026-12-01T21:00:00.000Z", endsAt: "2026-12-02T01:00:00.000Z" }),
+        event(2, { startsAt: "2026-12-01T23:00:00.000Z", endsAt: "2026-12-03T23:00:00.000Z", allDay: true }),
+        event(3, { startsAt: "2026-12-01T08:00:00.000Z", endsAt: "2026-12-04T16:00:00.000Z" }),
+        event(4, { startsAt: "2026-12-02T21:00:00.000Z", endsAt: "2026-12-03T01:00:00.000Z" }),
+      ],
+    },
+    "large",
+  );
+  expect(blocks[0]).toMatchObject({
+    kind: "Timeline",
+    from: 0,
+    to: 24,
+    spans: [
+      { start: 0, end: 2, label: "Termin 1" },
+      { start: 22, end: 24, label: "Termin 4" },
+    ],
+  });
+  if (blocks[1]?.kind !== "List") throw new Error("no rows");
+  expect(blocks[1].items.map((row) => (row as { time?: string }).time)).toEqual(["bis 02:00", undefined, undefined, "22:00"]);
+});
+
 test("a day without a clock lists its entries with sign and due day, two in medium and six in large", () => {
   const todos = Array.from({ length: 6 }, (_, index) => todo(index, index === 1 ? { priority: "low", deadline: null } : {}));
   const medium = draw({ todos }, "medium");

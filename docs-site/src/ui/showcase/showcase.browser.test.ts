@@ -39,6 +39,8 @@ const open = async (path: string, width = 1440, theme: "light" | "dark" = "light
   const page: Page = await browser!.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
   if (theme === "dark") await page.context().addCookies([{ name: "cloud_docs_theme", value: theme, url: origin }]);
   const errors = pageErrors(page);
+  // The development reload stream is not under test, and WebKit reports it as an error when a link leaves the page early.
+  await page.addInitScript(() => Object.defineProperty(window, "__ssr_reload", { value: true }));
   // A topic draws its dialogs in small windows that load when they come into view. Until then the network never counts as idle.
   const topic = topics.some(({ href }) => href === path);
   await page.goto(`${origin}${path}`, { waitUntil: topic ? "load" : "networkidle" });
@@ -73,6 +75,42 @@ describe("overview", () => {
       await page.close();
     }
   }, 60_000);
+
+  test("the outline ends at the window edge and the page shares the reader's face", async () => {
+    for (const path of ["/en/ui", "/en/ui/v2/lists-and-tables", "/en/docs/build/define-app"]) {
+      const { page, errors } = await open(path);
+      try {
+        for (const width of [1440, 2560]) {
+          await page.setViewportSize({ width, height: 900 });
+          await settled(page);
+          const outline = page.locator(".fibel-outline:visible");
+          const gap = await outline.evaluate((el) => document.documentElement.clientWidth - el.getBoundingClientRect().right);
+          expect(gap).toBeLessThanOrEqual(64);
+          expect(gap).toBeGreaterThanOrEqual(0);
+          const face = (selector: string) =>
+            page
+              .locator(selector)
+              .first()
+              .evaluate((el) => getComputedStyle(el).fontFamily);
+          expect(await face("main h1")).toBe(await face("[data-sidebar] a"));
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
+  test("every page preloads the icon font its styles ask for", async () => {
+    for (const path of ["/", "/en/apps", "/en/docs/build/define-app", "/en/ui", "/en/ui/v2/forms-and-input/code-input"]) {
+      const html = await (await fetch(origin + path)).text();
+      const href = html.match(/<link rel="preload" href="([^"]*\/tabler-icons-[^"]*)"/)?.[1];
+      expect(href, path).toBeDefined();
+      expect((await fetch(origin + href)).status).toBe(200);
+      const sheet = html.match(/href="([^"]*\/generated\/(?:tabler|cloud-ui)\.css)"/)?.[1];
+      expect(await (await fetch(origin + sheet)).text()).toContain(href!.split("/").pop()!);
+    }
+  });
 
   test("the search filters the topics, keeps the address and offers a way back from no result", async () => {
     const { page, errors } = await open("/en/ui");
@@ -227,6 +265,11 @@ describe("topic pages", () => {
 describe("navigation", () => {
   test("Charts is a topic of Components and only the active page exposes its children", async () => {
     const { page, errors } = await open("/en/ui/charts");
+    // WebKit reports a script that a page still loads when the next link leaves it, so each page mounts first.
+    const arrive = async (path: string) => {
+      await page.waitForURL(`**${path}`);
+      await page.waitForFunction(showcaseMounted);
+    };
     try {
       const links = page.locator(".ui-component-card a");
       expect(await links.evaluateAll((cards) => cards.map((card) => card.getAttribute("href")))).toEqual(
@@ -245,16 +288,17 @@ describe("navigation", () => {
       expect(await side.locator("details details, [aria-label^='Toggle ']").count()).toBe(0);
       expect(await page.locator(".ui-show__crumbs").innerText()).toContain("Components");
       await links.filter({ hasText: "Line chart" }).click();
-      await page.waitForURL("**/en/ui/charts/line");
+      await arrive("/en/ui/charts/line");
       expect(await side.locator('.fibel-subnav [aria-current="page"]').innerText()).toBe("Line chart");
       await side.locator(".fibel-subnav a").last().click();
-      await page.waitForURL("**/en/ui/charts/dashboards/liquidity");
+      await arrive("/en/ui/charts/dashboards/liquidity");
       await side.locator('a[href="/en/ui/v2/forms-and-input"]').click();
-      await page.waitForURL("**/en/ui/v2/forms-and-input");
+      await arrive("/en/ui/v2/forms-and-input");
       expect(await side.locator(".fibel-subnav").count()).toBe(1);
       expect(await side.locator('.fibel-subnav a[href^="/en/ui/charts/"]').count()).toBe(0);
       expect(await side.locator('.fibel-subnav a[href$="/input"]').count()).toBe(1);
       await page.goBack();
+      await arrive("/en/ui/charts/dashboards/liquidity");
       expect(await side.locator('.fibel-subnav [aria-current="page"]').innerText()).toBe("Liquidity dashboard");
       expect(errors).toEqual([]);
     } finally {

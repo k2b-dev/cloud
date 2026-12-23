@@ -502,8 +502,9 @@ else {
   test("shows an all-day event as all day and says how many items the bounded list leaves out", async () => {
     const fair = {
       ...task("Item03", "Summer fair"),
-      startsAt: "2026-10-04T00:00:00.000Z",
-      endsAt: "2026-10-05T00:00:00.000Z",
+      allDay: true,
+      startsAt: "2026-10-03T22:00:00.000Z",
+      endsAt: "2026-10-04T22:00:00.000Z",
     };
     const meeting = {
       ...task("Item04", "Planning meeting"),

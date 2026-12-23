@@ -1,52 +1,56 @@
 # camt.052 account reports
 
-Use `camt.parse(xml, options?)` from `@k2b/stdlib/finance`. It returns
-`FinanceResult<CamtDocument>` synchronously, without DOM/WASM. The finance peers
-are Zod 4, ibantools 4 and saxes 6. Root stdlib imports stay isolated.
+Use the [finance peers and errors](finance.md). Import `camt` from
+`@k2b/stdlib/finance`. Supply a decoded standalone XML Document in
+`urn:iso:std:iso:20022:tech:xsd:camt.052.001.08`.
 
-Only the exact `urn:iso:std:iso:20022:tech:xsd:camt.052.001.08` Document namespace
-is supported. Prefixes are resolved automatically; never configure a bank name.
-Other versions/messages, ZIP and transport envelopes are not supported. The
-application supplies a decoded XML string containing a standalone Document.
+```text
+camt.parse: (xml: string, options?: CamtParseOptions) => FinanceResult<CamtDocument>
+```
 
-Result hierarchy is document -> reports -> entries -> detail groups ->
-transactions. Entry amounts and batch/transaction details must not be added
-together. Missing detail amounts/directions remain absent. Amounts are exact
-unsigned decimal strings with their own currency; `CRDT`/`DBIT` and optional
-reversal are separate. Preserve pending/proprietary status; do not infer payment
-completion. No FX, rounding, reconciliation, inherited amounts, deduplication,
-missing-page fetches or bank-data lookup is performed.
+For the optional ISO XSD check import `validateCamtXml` and `camtSchemaSha256`
+from `@k2b/stdlib/finance/validate`.
 
-Typed fields include report accounts, balances, dates, pagination, entry status
-and codes, transaction references, party/account data and remittance. Additional
-fields and structured remittance are available in plain namespace-aware XML
-element trees; the complete tree is `result.data.document`. Comments/PIs are
-omitted; entities/CDATA become text. No byte-exact XML roundtrip is promised.
+```text
+validateCamtXml: (xml: string, options?: CamtLimits) => Promise<FinanceResult<void>>
+```
 
-The default rejects the file for an unreadable balance. When the application
-accepts entries independently, `camt.parse(xml, { invalidBalances: "report" })`
-keeps valid balances and entries. Surface every `report.balanceIssues` item.
-Its `index` counts all original balances in this report from zero. The first
-issue for that balance includes the XML path, source location, and message.
-An invalid entry amount or document still rejects the file. Never infer a
-zero balance from a missing value. Check the installed version for this option.
+```text
+type CamtLimits = {
+  maxCharacters?: number;
+  maxElements?: number;
+  maxDepth?: number;
+};
+type CamtParseOptions = CamtLimits & {
+  invalidBalances?: "reject" | "report";
+};
+```
 
-Input parsing is not full XSD validation. Import `validateCamtXml` and
-`camtSchemaSha256` from `@k2b/stdlib/finance/validate` for the optional ISO .08 XSD
-check, requiring `libxml2-wasm@0.6.0` and Web Crypto. No external schemas/entities
-are loaded. DTDs fail before WASM; ordinary comments and CDATA are supported.
-Optional-validator browser builds retain the same conditional Node `module`
-external setting as SEPA; pure JS reading needs no such setting.
+Both calls accept positive safe integer limits. Defaults are 10485760 UTF-16
+code units, 250000 elements and depth 64. DTDs fail. Only the reader accepts
+`invalidBalances`. Default `"reject"` fails the file. With `"report"`, show
+every `CamtBalanceIssue` in `report.balanceIssues`. Its index counts original
+balances from zero. Invalid entry amounts still reject the file.
 
-Both APIs default to limits of 10 Mi UTF-16 code units, 250,000 elements, depth
-64. Options are `maxCharacters`, `maxElements`, `maxDepth` (positive safe integers).
-XML paths use local names and zero-based occurrence indices with parser
-line/column locations when available. Codes additionally include
-`unsupported_format` and `input_limit`. Input errors have BAD_INPUT; unavailable
-checker dependencies or schema hash mismatches have INTERNAL.
+```ts
+import { camt } from "@k2b/stdlib/finance";
 
-Read `docs/camt.md`, `src/finance/camt-types.ts`, and `examples/camt.ts` in the
-repository for the public contract. The XSD is from ISO 20022; tests also use
-public MNB documents. No actual Sparkasse export has been verified. The saxes
-upstream is archived; preserve strict XML/namespace regression coverage when
-updating or replacing it.
+function balanceIssues(xml: string) {
+  const result = camt.parse(xml, { invalidBalances: "report" });
+  if (!result.ok) throw new Error(result.error.message);
+  return result.data.reports.flatMap(report => report.balanceIssues ?? []);
+}
+```
+
+Read `CamtDocument.reports` as `CamtReport[]`. Each report holds a `CamtAccount`,
+`CamtBalance` values and `CamtEntry` records. Each entry can contain
+`CamtEntryDetails` groups with `CamtTransaction` records. Avoid double counting.
+Keep `CamtAmount` decimal text and currency separate from `CamtDirection`
+(`CRDT` or `DBIT`) and reversal. Preserve `CamtCode` status and `CamtDate` precision.
+Inspect `CamtBankTransactionCode`, `CamtParty` and the full `CamtXmlElement`
+tree at `result.data.document` for additional details. Reconcile independently.
+
+Missing transaction amounts and directions stay absent. Never inherit them from the
+enclosing entry or infer a zero balance from a missing value. Pending and proprietary
+statuses do not establish payment completion. Handle reversals, deduplication and
+missing report pages in the application. Retain the original XML for byte-exact storage.

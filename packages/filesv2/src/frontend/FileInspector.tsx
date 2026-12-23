@@ -29,7 +29,7 @@ import { isCurrentChange } from "./activity-versions";
 import type { InspectorHistory } from "./Browser";
 import { baseLabel } from "./base-label";
 import { useBrowserMessages } from "./browser-messages";
-import FilePreview from "./FilePreview";
+import FilePreview, { hasPreview } from "./FilePreview";
 import { FileTags } from "./FileTags";
 import FileThumbnail from "./FileThumbnail";
 import { apiFailure, contentLease, inlinePdfHref, previewKind } from "./file-preview";
@@ -39,7 +39,6 @@ import { useHistoryMessages } from "./history-messages";
 import { itemHistoryRequest, itemHistorySource, sharePeriod } from "./history-requests";
 import ItemHistory from "./ItemHistory";
 import { useFilesMessages } from "./messages";
-import { previewRevision, previewSource } from "./preview-client";
 import ShareHistory, { createShareAccess, type ShareAccessRequest } from "./ShareHistory";
 
 /** One entry in the shared details outline: header, preview, properties, contents, history and technical details; a summary for several. */
@@ -53,8 +52,8 @@ export default function FileInspector(props: {
   onMarksChanged?: () => void;
   onNavigate: (event: LinkNavigateEvent) => Promise<void>;
   onOpen: (entry: FileEntry) => void;
-  /** Opens the large preview; `onNotPdf` reports a `.pdf` whose bytes are no PDF. */
-  onPreview: (entry: FileEntry, onNotPdf?: () => void) => void;
+  /** Opens the large preview. */
+  onPreview: (entry: FileEntry) => void;
   /** Files Collabora can open; the primary action then edits instead of previewing. */
   editable?: (entry: FileEntry) => boolean;
   canEdit?: boolean;
@@ -130,9 +129,6 @@ export default function FileInspector(props: {
     },
   });
   const entry = () => (details.data()?.key === source() && !details.error() ? details.data()?.result.entry : null);
-  const revision = (file: FileEntry) => JSON.stringify([props.base.id, props.base.locationKey, file.path, file.modified]);
-  // The preview reads a `.pdf` anyway; once its bytes show it is no PDF, the viewer tab would only open an error page.
-  const [notPdf, setNotPdf] = createSignal<string | null>(null);
   const cloudId = useCloudIdCopy();
   const entryRef = (item: FileEntry) => {
     const id = item.resourceId ?? details.data()?.result.resourceId ?? entryRefId(props.base.id, item.path);
@@ -163,19 +159,16 @@ export default function FileInspector(props: {
       <i class="ti ti-x" aria-hidden="true" />
     </IconButton>
   );
-  const expand = (item: FileEntry) => props.onPreview(item, () => setNotPdf(revision(item)));
   const readOnly = (item: FileEntry) => item.actions?.write === false;
-  /** Photos, PDFs and Office documents show the preview service's picture of their first page. */
-  const pictured = (item: FileEntry) => ["image", "pdf", "office"].includes(previewSource(item) ?? "");
   /** The file's preview stands in the panel; Collabora files keep Edit as their main action. */
-  const inlinePreview = (item: FileEntry) => !item.directory && !props.editable?.(item) && Boolean(previewKind(item));
+  const inlinePreview = (item: FileEntry) => hasPreview(item) && !props.editable?.(item);
   const metaLine = (item: FileEntry) =>
     item.directory ? t().kindFolder : `${fileKindLabel({ name: item.name }, locale())} · ${formatFileViewSize(item.size, locale())}`;
   // Rarer commands on the entry; Share and Download stay beside the main action.
   const headerMenu = (item: FileEntry): DropdownItem[] => [
     {
       items: [
-        ...(!item.directory && notPdf() !== revision(item)
+        ...(!item.directory
           ? [{ label: t().openInTab, icon: "ti ti-external-link", disabled: props.busy, action: () => void openInTab(item) }]
           : []),
         {
@@ -325,45 +318,14 @@ export default function FileInspector(props: {
                   />
                   <DetailPanel.Body scrollPreserveKey={`filesv2-inspector:${props.base.id}:${item().path}`}>
                     <DetailPanel.Group>
-                      {/* The preview leads the body without a heading of its own: the icon in its corner, or a click on a
-                        picture, opens it large. Photos, PDFs and Office documents show the service's preview of their
-                        first page; texts, video and audio keep their own preview. */}
-                      <Show when={!item().directory && (pictured(item()) || previewKind(item()))}>
-                        <div class="filesv2-inspector-preview" data-preview={previewSource(item()) ?? previewKind(item()) ?? undefined}>
-                          <Show
-                            keyed
-                            when={
-                              pictured(item())
-                                ? JSON.stringify([props.base.id, props.base.locationKey, item().path, previewRevision(item())])
-                                : null
-                            }
-                            fallback={
-                              <Show keyed when={revision(item())}>
-                                {(key) => (
-                                  <div class="filesv2-preview">
-                                    <FilePreview
-                                      onNotPdf={() => setNotPdf(key)}
-                                      baseId={props.base.id}
-                                      entry={item()}
-                                      onDownload={() => props.onDownload([item()])}
-                                    />
-                                  </div>
-                                )}
-                              </Show>
-                            }
-                          >
-                            <button type="button" class="filesv2-hero" onClick={() => expand(item())} aria-label={t().expand}>
-                              <FileThumbnail baseId={props.base.id} locationKey={props.base.locationKey} entry={item()} large hero />
-                            </button>
-                          </Show>
-                          <Show when={pictured(item())}>
-                            <div class="k2b-pill k2-floatbar filesv2-inspector-preview__expand">
-                              <IconButton size="sm" variant="ghost" label={t().expand} onClick={() => expand(item())}>
-                                <i class="ti ti-arrows-maximize" aria-hidden="true" />
-                              </IconButton>
-                            </div>
-                          </Show>
-                        </div>
+                      {/* The preview leads the body without a heading of its own; a press on it opens the file large. */}
+                      <Show when={hasPreview(item())}>
+                        <FilePreview
+                          baseId={props.base.id}
+                          locationKey={props.base.locationKey}
+                          entry={item()}
+                          onExpand={() => props.onPreview(item())}
+                        />
                       </Show>
                       <Show when={details.data()?.result.tags && item().resourceId} keyed>
                         {(id) => (

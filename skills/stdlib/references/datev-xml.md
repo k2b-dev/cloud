@@ -1,61 +1,112 @@
-# DATEV XML-Schnittstelle online (Belegtransfer)
+# DATEV XML packages
 
-Requires `@k2b/stdlib >= 0.30.0`; file-only `documentImage` requires >= 0.36.0.
-Full contract: `docs/datev-xml.md`.
+Use the [finance peers and error contract](finance.md). The synchronous
+`@k2b/stdlib/finance` writer produces ZIP bytes without checking XSDs.
 
-- `datevXml.validate(unknown)` and `datevXml.serialize(DatevXmlPackage)` from
-  `@k2b/stdlib/finance`: synchronous, pure JS, no XSD engine. `serialize` returns
-  `DatevXmlFile` with `bytes` (ZIP), `documentXml`, `lineCount`, and per document
-  `dataFile`, `xml`, `amount` (exact signed sum) and `files`.
-- `createDatevXmlPackage(input, { schemas })` from `@k2b/stdlib/finance/validate`:
-  serialize plus XSD check of document.xml and every ledger file; returns bytes
-  only when all pass. Use it for files given to DATEV. Needs `libxml2-wasm@0.6.0`.
-- `validateDatevXml(xml, { schema: "document" | "ledger", schemas })` checks one file.
-- The stdlib does not ship DATEV's XSDs. `schemas` maps the four file names to
-  their text; get them from `datevXmlSchemaSource.url` (version 6.0), keep them
-  privately, load on Bun with `loadDatevXmlSchemas(dir)` from `@k2b/stdlib/bun`.
-  Missing file: `INTERNAL`/`validator_unavailable`; hash mismatch:
-  `INTERNAL`/`schema_integrity` (`datevXmlSchemaSha256` per file).
-- Package: `format: "datev-xml-online-6.0"`, `currency: "EUR"`, `createdAt` as
-  local `YYYY-MM-DDTHH:mm:ss` (no offset), `generatorInfo` (sender name, 1–40),
-  optional `generatingSystem`, `description`, `documents` (1–4999).
-- Document `kind`: `accountsPayableLedger` / `accountsReceivableLedger`
-  (`period`, `folder`, `documentDate`, `documentNumber`, `lines`, `files`, party
-  and date fields) or `cashLedger` (`period`, `cashRegister: { accountNumber } |
-  { name }`, `documentDate`, `lines` with required `text`, `files`).
-- Amounts: `"-12.30"` strings, never `0.00`. Invoice lines share one sign
-  (negative = correction); cash lines may mix (negative = expense).
-- Text: DATEV repertoire only (ASCII, Latin-1 letters, `€`, CJK, Hangul), NFC, no
-  edge spaces; `text` max 30. Nothing is cut or replaced; failures carry paths.
-- File names: ASCII, unique case-insensitively, DATEV file types (no HEIC, WebP,
-  ZIP), max 100 characters; `datev-ledger-<digits>.xml` and `document.xml` are
-  reserved; bytes 1 B–20 MB, signatures checked for PDF and images.
-- Callers map supplier invoice numbers to the invoiceId pattern, replace
-  typographic characters, use a deterministic GUID per document and the month of
-  the document date as period. Consignor credit notes are `accountsPayableLedger`.
-- A passing check does not prove the client's DATEV settings (fiscal year,
-  folder and cash register names, accounts, BU keys); test-import once.
+```text
+datevXml.validate: (input: unknown) => FinanceResult<DatevXmlPackage>
+datevXml.serialize: (input: DatevXmlPackage) => FinanceResult<DatevXmlFile>
+```
 
-## Images with separate monthly bookings (0.36.0)
+```text
+type DatevXmlFileDocument =
+  | {
+      dataFile: string;
+      xml: string;
+      amount: string;
+      files: string[];
+    }
+  | {
+      dataFile?: never;
+      xml?: never;
+      amount?: never;
+      files: string[];
+    };
+type DatevXmlFile = {
+  bytes: Uint8Array;
+  documentXml: string;
+  documents: DatevXmlFileDocument[];
+  lineCount: number;
+};
+```
 
-Use `{ kind: "documentImage", guid, files }`, with no ledger fields. GUID is
-required (hex 8-4-4-4-12, 36 characters, no braces, both cases preserved); files
-must contain 1–49 attachments. Only File extensions appear in `document.xml`,
-no generated `datev-ledger-*.xml`; XSD validation checks the administrative file.
-Output `documents` retains input order; image entries contain only `files`.
-Check `entry.dataFile !== undefined` before using `xml`/`amount`. Images add
-zero to `lineCount`; existing ledger kinds and their bytes stay unchanged.
+## Package input
 
-Reuse `guid` as each matching CSV row's `documentGuid` (see `finance.md`).
-DATEV documents the exact CSV cell `"BEDI ""<GUID>"""`; this is not an assumption.
-Both hex cases follow `p10037` in the [official XSDs](https://developer.datev.de/assets/XSD_3c866dbe96.zip),
-but CSV case-insensitive lookup is not guaranteed; reuse identical spelling.
-[DATEV's XML guide](https://developer.datev.de/de/file-formats/details/datev-xml-interface-online/getting-started)
-explicitly supports pure archiving of images with GUID. Expected filing under
-"Sonstige Belege" is an assumption to test: omitted `type` is called "ohne
-Belegtyp" by the XSD; the client configuration and UI label are not proven here.
-Check that images do not land in the inbox or receive separate booking proposals:
-`Document_v060.xsd` warns of duplicate bookings when booking-relevant documents
-also have booking data transferred separately. File-only default routing is
-unspecified; confirm it during the test import.
-**Release verification note:** Ein Testimport in DATEV ist hier nicht möglich; die Kanzlei muss einmal Testimport plus Beleglink prüfen.
+`DatevXmlPackage` takes `format: "datev-xml-online-6.0"`, `currency: "EUR"`,
+`generatorInfo` (1–40 characters), local `createdAt` (`YYYY-MM-DDTHH:mm:ss`,
+2000–2099, no offset) and a nonempty `documents` array. `generatingSystem` and
+`description` are optional. Each `DatevXmlDocument` uses one of four kinds.
+
+- `accountsPayableLedger` (`DatevXmlAccountsPayable`) or `accountsReceivableLedger`
+  (`DatevXmlAccountsReceivable`) needs `folder`, `documentNumber` and nonempty
+  `lines` of `DatevXmlInvoiceLine`. All line amounts share one sign.
+  Negative amounts mark corrections.
+- `cashLedger` (`DatevXmlCash`) takes `cashRegister` with either `accountNumber`
+  or `name`. Each `DatevXmlCashLine` needs `text` up to 30 characters. Signs may differ.
+- Both ledger forms need `period` (`YYYY-MM`), `documentDate` in that month,
+  `files` and nonempty lines with nonzero fixed-cent strings such as `"-12.30"`.
+  A `guid` is optional and requires a file.
+- `documentImage` (`DatevXmlDocumentImage`) takes only `kind`, `guid` and nonempty
+  `files`. Use a bare hexadecimal GUID in 8-4-4-4-12 form. Reuse its exact case
+  as `documentGuid` on matching CSV postings. Images add no ledger XML or lines.
+  Check `entry.dataFile !== undefined` before using `xml` and `amount`.
+- Reuse a stable GUID for each document across exports. When bookings arrive separately
+  by CSV, test-import the package and verify that images are archived without separate
+  booking proposals. Inbox routing can produce duplicate bookings. Schema validation
+  cannot establish the recipient's filing configuration.
+
+A `DatevXmlAttachment` has `name: string` and nonempty `bytes: Uint8Array`.
+Use distinct file names and GUIDs across the package, ignoring case.
+Keep names ASCII. The writer reserves `document.xml` and `datev-ledger-<digits>.xml`.
+Use the exported `datevXmlLimits` to size a package.
+
+Normalize DATEV text to NFC and remove leading and trailing whitespace. Unsupported
+characters fail validation. Document numbers take 1–36 ASCII letters, digits or
+`$%&*+-/`. Attachment basenames start with an ASCII letter or digit and contain at most
+95 characters from `[A-Za-z0-9._-]`. Use an allowed extension. HEIC, WebP and ZIP are
+rejected. PDF and supported image signatures are checked.
+
+```text
+documents: 4999
+lines: 5000             // per ledger
+filesPerDocument: 49
+fileBytes: 20000000
+packageBytes: 465000000
+zipEntries: 65535
+```
+
+## Checked output
+
+Import these functions from `@k2b/stdlib/finance/validate`.
+
+```text
+validateDatevXml: (xml: string, options: { schema: "document" | "ledger"; schemas: DatevXmlSchemas }) => Promise<FinanceResult<void>>
+createDatevXmlPackage: (input: DatevXmlPackage, options: { schemas: DatevXmlSchemas }) => Promise<FinanceResult<DatevXmlFile>>
+```
+
+The package ships no DATEV XSD files. Obtain the archive identified by
+`datevXmlSchemaSource.url` and verify `archiveSha256`. Preserve the original UTF-8 text
+and CRLF line endings of the four required files. Extra files are ignored.
+Supply the four
+`DatevXmlSchemaFile` names in `datevXmlSchemaSha256` with their exact UTF-8
+text in `DatevXmlSchemas` (`Readonly<Record<string, string>>`).
+Missing files produce `validator_unavailable` and wrong hashes `schema_integrity`.
+The package checker validates `document.xml` and each ledger before returning bytes.
+
+`@k2b/stdlib/bun` exports the directory reader. It skips missing files and leaves
+integrity checks to the validator.
+
+```text
+loadDatevXmlSchemas: (directory: string) => Promise<DatevXmlSchemas>
+```
+
+```ts
+import { loadDatevXmlSchemas } from "@k2b/stdlib/bun";
+import type { DatevXmlPackage } from "@k2b/stdlib/finance";
+import { createDatevXmlPackage } from "@k2b/stdlib/finance/validate";
+
+async function checkedPackage(input: DatevXmlPackage, directory: string) {
+  const schemas = await loadDatevXmlSchemas(directory);
+  return createDatevXmlPackage(input, { schemas });
+}
+```
