@@ -60,6 +60,10 @@ test("a Select loads the list's behaviour only when someone reaches for it", asy
     expect(select.inputs.some((input) => input.endsWith("select-live.tsx"))).toBe(false);
     expect(select.lazy.some((input) => input.endsWith("select-live.tsx"))).toBe(true);
     expect(select.lazy.some((input) => input.includes("@ui-sdk/core/dist/components/select/"))).toBe(true);
+    // the search in the field is a lazy step as well: its shell stands in the page, its list and its keys do not
+    expect(select.inputs.filter((input) => input.includes("@ui-sdk/core/dist/components/combobox/"))).toEqual([]);
+    expect(select.inputs.some((input) => input.endsWith("select-search-live.tsx"))).toBe(false);
+    expect(select.lazy.some((input) => input.endsWith("select-search-live.tsx"))).toBe(true);
     console.info(`select entry static closure: ${select.bytes} bytes`);
   } finally {
     await rm(directory, { recursive: true, force: true });

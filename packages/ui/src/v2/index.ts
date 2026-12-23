@@ -156,6 +156,7 @@ export {
   Select,
   type SelectOption,
   type SelectProps,
+  type SelectSearchProps,
   Setting,
   type SettingProps,
   Slider,

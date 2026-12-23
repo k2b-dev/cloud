@@ -15,12 +15,12 @@ import {
   Field,
   Illustration,
   Input,
-  Lookup,
   Menu,
   type NavProps,
   Notice,
   Pane,
   RecordHead,
+  Select,
   Text,
   useToast,
 } from "@k2b/ui/v2";
@@ -559,13 +559,16 @@ export default function HostsScreen(props: HostsScreenProps) {
           }
         >
           <Show when={failure()}>{(text) => <Notice tone="bad">{text()}</Notice>}</Show>
-          <Lookup
-            label={t().searchGroups}
-            value={adding() ?? []}
-            onChange={setAdding}
-            load={loadGroups(() => [...host.memberofHostgroup, ...added()])}
-            minChars={1}
-          />
+          <Field label={t().hostgroups}>
+            <Select
+              multiple
+              placeholder={t().searchGroups}
+              noResults={t().noGroupFound}
+              value={adding() ?? []}
+              onChange={setAdding}
+              load={loadGroups(() => [...host.memberofHostgroup, ...added()])}
+            />
+          </Field>
         </Dialog>
         <Dialog
           title={t().editNamed({ name: host.fqdn })}

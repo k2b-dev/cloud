@@ -302,6 +302,7 @@ export default function GroupScreen(props: GroupScreenProps) {
       return {
         title: t().addToGroupsTitle,
         lookup: t().lookupGroups,
+        placeholder: t().findGroup,
         load: loadEntities(
           {
             kinds: ["group"],
@@ -318,6 +319,7 @@ export default function GroupScreen(props: GroupScreenProps) {
     return {
       title: props.tab === "managers" ? t().addManagersTitle : t().addMembersTitle,
       lookup: t().lookupPeople({ groups, agents }),
+      placeholder: t().findPeople({ groups, agents }),
       load: loadEntities(
         {
           kinds: ["user", ...(groups ? (["group"] as const) : []), ...(agents ? (["service_account"] as const) : [])],
@@ -407,6 +409,7 @@ export default function GroupScreen(props: GroupScreenProps) {
           <AddEntriesDialog
             title={spec().title}
             lookup={spec().lookup}
+            placeholder={spec().placeholder}
             load={spec().load}
             add={spec().add}
             role={props.tab === "managers" ? "managers" : props.tab === "member-of" ? "parents" : "members"}

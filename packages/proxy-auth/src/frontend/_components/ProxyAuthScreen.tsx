@@ -17,13 +17,13 @@ import {
   Field,
   Illustration,
   Input,
-  Lookup,
   Menu,
   type NavProps,
   Notice,
   Pane,
   Row,
   Section,
+  Select,
   Steps,
   Table,
   Tabs,
@@ -585,13 +585,14 @@ function Directory(props: ProxyAuthScreenProps & { denied: () => void }) {
           />
         </Field>
         <Field label={t().allowedGroups}>
-          <Lookup
-            label={t().allowedGroups}
+          <Select
+            multiple
+            placeholder={t().findGroup}
+            noResults={t().noGroupFound}
             value={draft().groups}
             onChange={(groups) => setDraft({ ...draft(), groups })}
             load={loadGroups}
             known={known()}
-            minChars={0}
           />
         </Field>
       </Dialog>

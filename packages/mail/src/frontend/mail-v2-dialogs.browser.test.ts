@@ -333,9 +333,8 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
       const link = dialog(page).getByRole("button", { name: "Space-Element verknüpfen" });
       // nothing chosen yet: nothing to link
       expect(await link.isDisabled()).toBe(true);
-      await dialog(page)
-        .getByRole("option", { name: /Lieferung Eichenplatten annehmen/ })
-        .click();
+      await dialog(page).getByRole("combobox").fill("Lief");
+      await page.getByRole("option", { name: /Lieferung Eichenplatten annehmen/ }).click();
       await link.click();
       await dialog(page).waitFor({ state: "detached" });
       const [post] = await calls(sent, "POST", 1);
@@ -421,8 +420,8 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
       await reader(page).locator('[data-k2-part="RecordHead"]').getByRole("button", { name: "Weitere Aktionen" }).click();
       await page.getByRole("menuitem", { name: "Verknüpfen", exact: true }).click();
       await page.getByRole("menuitem", { name: "Vorhandenes verknüpfen …" }).click();
-      const option = dialog(page).getByRole("option", { name: /Lieferung Eichenplatten annehmen/ });
-      await option.click();
+      await dialog(page).getByRole("combobox").fill("Lief");
+      await page.getByRole("option", { name: /Lieferung Eichenplatten annehmen/ }).click();
       const link = dialog(page).getByRole("button", { name: "Space-Element verknüpfen" });
       await link.click();
       await dialog(page).getByText("Die Aufgabe ist archiviert.").waitFor();
@@ -598,13 +597,13 @@ describe("Mail v2: the reader's dialogs are v2 dialogs", () => {
       };
       await chooseLink();
       await dialog(page).getByRole("heading", { name: "Space-Element verknüpfen" }).waitFor();
-      expect(await dialog(page).locator('[data-k2-part="Lookup"]').count()).toBe(0);
+      expect(await dialog(page).getByRole("combobox").count()).toBe(0);
       await dialog(page).getByRole("button", { name: "Abbrechen" }).click();
       await dialog(page).waitFor({ state: "detached" });
       await chooseLink();
       await dialog(page).getByRole("heading", { name: "Space-Element verknüpfen" }).waitFor();
       release();
-      await dialog(page).locator('[data-k2-part="Lookup"]').waitFor();
+      await dialog(page).getByRole("combobox").waitFor();
       await settled(page);
       expect(await dialog(page).count()).toBe(1);
       expect(errors).toEqual([]);

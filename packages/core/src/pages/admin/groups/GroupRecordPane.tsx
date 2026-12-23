@@ -259,6 +259,7 @@ const GroupDialogs = (props: {
           t={t()}
           title={t().addMembers({ group: props.name })}
           lookup={t().entries}
+          placeholder={t().findEntry}
           hint={t().groupGoesIn}
           load={load(["user", "group", "service_account"])}
           add={(entry) => addEntry(id(), "members", entry)}
@@ -270,6 +271,7 @@ const GroupDialogs = (props: {
           t={t()}
           title={t().addInside({ group: props.name })}
           lookup={t().groupsWord}
+          placeholder={t().searchGroups}
           hint={t().groupGoesIn}
           load={load(["group"])}
           add={(entry) => addEntry(id(), "members", entry)}
@@ -281,6 +283,7 @@ const GroupDialogs = (props: {
           t={t()}
           title={t().addManagers({ group: props.name })}
           lookup={t().entries}
+          placeholder={t().findEntry}
           hint={t().managersHint}
           load={load(["user", "group", "service_account"])}
           add={(entry) => addEntry(id(), "managers", entry)}
@@ -292,6 +295,7 @@ const GroupDialogs = (props: {
           t={t()}
           title={t().addParents({ group: props.name })}
           lookup={t().groupsWord}
+          placeholder={t().searchGroups}
           hint={t().parentHint}
           load={load(["group"])}
           // this group goes in as a member of each group chosen

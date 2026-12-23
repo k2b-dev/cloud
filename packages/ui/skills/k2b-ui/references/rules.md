@@ -27,7 +27,8 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | editing a value in a table | Give the column a stable `id` and an `editor`. Return a `TableSaveResult` from the save. Use `readOnlyReason` to explain a lock. | `editable-table.tsx` |
 | a searchable list with filters | Declare `defineListQuery` once. Use `FilterBar search={…} statements="below"`, count in the active tab and `display` on the right. Sort by column header or use `ListOrder sort="icon"` for tiles. | `filtered-table.tsx`, [list queries](list-queries.md) |
 | work due above a list | `Pending` in the same scrolling pane, one item per kind, no section when empty | `filtered-table.tsx` |
-| filter values that load (people, customers) | a `lookup` field: `FilterBar` opens `Lookup`; in a form, `Lookup` itself | `filtered-table.tsx` |
+| filter values that load (people, customers) | a `lookup` field: `FilterBar` opens `Lookup` | `filtered-table.tsx` |
+| people, groups or records chosen in a form or a dialog, one or several | `Select load={…}` in a `Field`, with `placeholder` and `noResults`, `multiple` for several; never a `Lookup`, whose list stays open between the fields | `form.tsx` (state `people`) |
 | a period in a filter, a report or a column header | Use `field.dateRange` in a list query, `PeriodPicker` for a standalone pill or `PeriodPanel` for a custom trigger. | `period-picker.tsx` |
 | saved views of a list | `FilterBar views` with the app's `ViewStore`s (cookie, own table, none); leave it out and nothing is saved | – |
 | a month of events, an agenda in a narrow pane | `Calendar` directly in a `Pane` | `calendar.tsx` |

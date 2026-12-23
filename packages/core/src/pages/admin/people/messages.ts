@@ -178,6 +178,7 @@ export const peopleMessages = i18n.define({
         `The account is signed out everywhere and leaves ${groups === 1 ? "1 group" : `${groups} groups`}. Its shares end; no other account inherits them, not even with the same email. This cannot be undone.`,
       deleteForGood: "Delete for good",
       lookupFailed: "The groups could not be searched.",
+      findGroup: "Search groups",
       moreActions: "More actions",
     },
     de: {
@@ -355,6 +356,7 @@ export const peopleMessages = i18n.define({
         `Das Konto wird überall abgemeldet und verlässt ${groups === 1 ? "1 Gruppe" : `${groups} Gruppen`}. Seine Freigaben entfallen; kein anderes Konto erbt sie, auch nicht mit derselben E-Mail. Das lässt sich nicht rückgängig machen.`,
       deleteForGood: "Endgültig löschen",
       lookupFailed: "Die Gruppen ließen sich nicht durchsuchen.",
+      findGroup: "Gruppe suchen",
       moreActions: "Weitere Aktionen",
     },
   },

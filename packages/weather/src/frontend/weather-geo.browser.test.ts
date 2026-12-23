@@ -235,12 +235,12 @@ for (const width of [390, 768, 1440])
         // the head's primary on wide screens, the floating main action on the phone: both say "Ort hinzufügen"
         await page.getByRole("button", { name: "Ort hinzufügen", exact: true }).filter({ visible: true }).first().click();
         const dialog = page.getByRole("dialog");
-        const input = dialog.getByRole("searchbox").or(dialog.getByRole("combobox")).first();
+        const input = dialog.getByRole("combobox");
         await input.fill("Ul");
         await page.waitForTimeout(400);
         expect(searches).toBe(0);
         await input.fill("Ulm");
-        await dialog.getByRole("option", { name: /Ulm/ }).waitFor();
+        await page.getByRole("option", { name: /Ulm/ }).waitFor();
         for (const [name, href] of [
           ["Geoapify", "https://www.geoapify.com/"],
           ["OpenStreetMap", "https://www.openstreetmap.org/copyright"],
@@ -262,7 +262,7 @@ for (const width of [390, 768, 1440])
         await page.screenshot({ path: resolve(screenshots, `city-suggestions-${dark ? "dark" : "light"}-${width}.png`) });
         const add = dialog.getByRole("button", { name: "Hinzufügen", exact: true });
         expect(await add.isDisabled()).toBe(true);
-        await dialog.getByRole("option", { name: /Ulm/ }).click();
+        await page.getByRole("option", { name: /Ulm/ }).click();
         await add.click();
         await page.waitForURL("**/app/weather/abc123");
         expect(posted).toEqual({ name: place.name, state: place.state, lat: place.lat, lon: place.lon, provenance });
@@ -280,8 +280,12 @@ test("Weather shows why the city search failed and closes without a save", async
     await page.goto(server.url.href);
     await page.getByRole("button", { name: "Ort hinzufügen", exact: true }).filter({ visible: true }).first().click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("searchbox").or(dialog.getByRole("combobox")).first().fill("Ulm");
+    await dialog.getByRole("combobox").fill("Ulm");
     await dialog.getByText("Heute aufgebraucht, ab 23.10.2026 wieder.").waitFor();
+    // the first Escape closes the list of places, the second the dialog
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Erneut versuchen" }).waitFor({ state: "hidden" });
+    await dialog.waitFor({ state: "visible" });
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
     expect(posted).toBeUndefined();
@@ -470,8 +474,8 @@ test("a save that fails offline keeps the dialog open and says the place was not
     await page.goto(server.url.href);
     await page.getByRole("button", { name: "Ort hinzufügen", exact: true }).filter({ visible: true }).first().click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByRole("searchbox").or(dialog.getByRole("combobox")).first().fill("Ulm");
-    await dialog.getByRole("option", { name: /Ulm/ }).click();
+    await dialog.getByRole("combobox").fill("Ulm");
+    await page.getByRole("option", { name: /Ulm/ }).click();
     await dialog.getByRole("button", { name: "Hinzufügen", exact: true }).click();
     await dialog.getByText("Der Ort konnte nicht hinzugefügt werden").waitFor();
     expect(await dialog.isVisible()).toBe(true);
@@ -503,8 +507,8 @@ for (const width of [1440, 390])
       await page.goto(server.url.href);
       await page.getByRole("button", { name: "Ort hinzufügen", exact: true }).filter({ visible: true }).first().click();
       const dialog = page.getByRole("dialog");
-      await dialog.getByRole("searchbox").or(dialog.getByRole("combobox")).first().fill("Ulm");
-      await dialog.getByRole("option", { name: /Ulm/ }).click();
+      await dialog.getByRole("combobox").fill("Ulm");
+      await page.getByRole("option", { name: /Ulm/ }).click();
       const add = dialog.getByRole("button", { name: "Hinzufügen", exact: true });
       await add.click();
       await dialog.locator("button[aria-busy=true]").waitFor();

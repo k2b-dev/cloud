@@ -15,8 +15,6 @@ import {
   Field,
   Inline,
   Input,
-  Lookup,
-  Menu,
   Notice,
   phoneQuery,
   Select,
@@ -52,7 +50,7 @@ import { spaceCommandMessages } from "../../../../commands";
 import { useSpaceMessages } from "../../messages";
 import { templateIcon } from "./create-menu";
 import { allDayEnd, allDayStart, DEADLINE_DEFAULT_TIME, dateOnlyRange, datePart, instantFromLocalDateTime } from "./item-form/date";
-import { priorityOptions } from "./item-form/options";
+import { assigneeChoice, priorityChoices, priorityOptions, tagChoices } from "./item-form/options";
 import { BLANK_TEMPLATE, browserTimeZone, MAX_TEMPLATE_CHIPS, NO_DATE, OTHER_DATE, templateDraftSource } from "./item-form/templates";
 import type { ItemFormData, ItemFormProps, ItemType, Priority } from "./item-form/types";
 
@@ -517,7 +515,7 @@ export default function ItemForm(props: ItemFormProps) {
     if (!response.ok) throw new Error(t.loadAssigneesFailed);
     const users = await response.json();
     peopleSeen.push(...users);
-    return { items: users.slice(0, context.limit).map((user) => ({ value: user.id, label: user.displayName })) };
+    return { items: users.slice(0, context.limit).map(assigneeChoice) };
   };
   const pickPeople = (ids: string[]) =>
     setAssignees(
@@ -526,11 +524,6 @@ export default function ItemForm(props: ItemFormProps) {
         return known ? [known] : [];
       }),
     );
-  const tagNames = () =>
-    selectedTags()
-      .map((id) => props.tags?.find((tag) => tag.id === id)?.name)
-      .filter(Boolean)
-      .join(", ");
   /** The day and the time of a value the form keeps (a date key or an instant), as the person reads them. */
   const dayOf = (value: string) => (value ? datePart(value, props.dateConfig) : "");
   const timeOf = (value: string) => (value && !isDateOnlyDeadline(value) ? dates.formatTime(value, props.dateConfig) : "");
@@ -840,29 +833,20 @@ export default function ItemForm(props: ItemFormProps) {
             />
           </Field>
           <Field label={t.priority} name="priority" optional={t.optional}>
-            <Select
-              value={priority() ?? ""}
-              options={[
-                { value: "", label: t.noPriority },
-                ...priorityOptions(props.dateConfig?.locale).map((option) => ({ value: option.id, label: option.label })),
-              ]}
-              onChange={setPriority}
-            />
+            <Select value={priority() ?? ""} options={priorityChoices(props.dateConfig?.locale)} onChange={setPriority} />
           </Field>
         </Field.Row>
         <Show when={props.tags && props.tags.length > 0}>
           <Field label={t.tags} name="tags" optional={t.optional}>
-            {/* k2b-ui gap: no tags input in v2 yet (#4191); the tags are ticked in a menu. */}
-            <Menu
-              items={(props.tags ?? []).map((tag) => ({
-                label: tag.name,
-                checked: selectedTags().includes(tag.id),
-                onClick: () =>
-                  setSelectedTags((current) => (current.includes(tag.id) ? current.filter((id) => id !== tag.id) : [...current, tag.id])),
-              }))}
-            >
-              {tagNames() || t.selectTags}
-            </Menu>
+            <Select
+              multiple
+              search
+              placeholder={t.findTag}
+              noResults={t.noTagFound}
+              value={selectedTags()}
+              options={tagChoices(props.tags ?? [])}
+              onChange={setSelectedTags}
+            />
           </Field>
         </Show>
         <Show when={!isEditMode() && !isEvent() && (templateId() !== BLANK_TEMPLATE || checklist().length > 0)}>
@@ -885,10 +869,12 @@ export default function ItemForm(props: ItemFormProps) {
           <Check switch label={t.assignMe} checked={assignCreator()} onChange={setAssignCreator} />
         </Show>
         <Field label={t.assignees} name="assignees" hint={t.assigneesDescription} optional={t.optional}>
-          <Lookup
-            label={t.searchPeople}
+          <Select
+            multiple
+            placeholder={t.findPerson}
+            noResults={t.nobodyFound}
             value={assignees().map((person) => person.id)}
-            known={assignees().map((person) => ({ value: person.id, label: person.displayName }))}
+            known={assignees().map(assigneeChoice)}
             load={loadPeople}
             onChange={pickPeople}
           />
