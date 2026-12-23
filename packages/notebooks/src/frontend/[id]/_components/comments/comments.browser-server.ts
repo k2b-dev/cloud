@@ -291,6 +291,10 @@ export const startCommentsServer = async () => {
   const calls: Call[] = [];
   /** Keys whose first save failed on purpose ("fail once"). */
   const failedOnce = new Set<string>();
+  /** The comment each key made, with the payload it came with. */
+  const saved = new Map<string, { payload: string; created: Annotation }>();
+  /** Set by a saved "list lost": the next read of the comments fails. */
+  let listFails = false;
   const projection = (): AnnotationProjection => ({
     text,
     contentHash: "hash",
@@ -312,12 +316,25 @@ export const startCommentsServer = async () => {
     const [id, action] = parts;
     const item = find(id);
     const input = (body ?? {}) as Record<string, unknown>;
-    if (request.method === "GET" && !id) return Response.json(projection());
+    if (request.method === "GET" && !id) {
+      if (listFails) {
+        listFails = false;
+        return fail(500, "Kommentare konnten nicht geladen werden.");
+      }
+      return Response.json(projection());
+    }
     if (request.method === "POST" && !id) {
-      if (input.body === "fail" || (input.body === "fail once" && !failedOnce.has(String(input.idempotencyKey)))) {
-        failedOnce.add(String(input.idempotencyKey));
+      const key = String(input.idempotencyKey);
+      const payload = JSON.stringify(input);
+      // As the server does: a key names one payload, so the same again returns its comment and another one is refused.
+      const known = saved.get(key);
+      if (known)
+        return known.payload === payload ? Response.json(known.created) : fail(409, "Der Schlüssel gehört zu einem anderen Inhalt.");
+      if (input.body === "fail once" && !failedOnce.has(key)) {
+        failedOnce.add(key);
         return fail(500, "Nicht gespeichert.");
       }
+      if (input.body === "refused") return fail(409, "Die Stelle wurde nicht gefunden.");
       const quote = String(input.quote);
       const from =
         typeof input.offsetHint === "number" && text.startsWith(quote, input.offsetHint) ? input.offsetHint : text.indexOf(quote);
@@ -329,7 +346,9 @@ export const startCommentsServer = async () => {
         canDelete: true,
       };
       items.push(created);
-      return Response.json(created);
+      saved.set(key, { payload, created });
+      listFails = input.body === "list lost";
+      return input.body === "answer lost" ? fail(502, "Keine Antwort.") : Response.json(created);
     }
     if (!item) return fail(404, "Notiz oder Kommentar nicht gefunden");
     if (action === "resolve") {
@@ -438,6 +457,8 @@ export const startCommentsServer = async () => {
       committedSnapshot = snapshot(text);
       items = scenario.items();
       calls.length = 0;
+      saved.clear();
+      listFails = false;
       const mode = url.searchParams.get("mode") === "source" ? "source" : "rich";
       const readOnly = url.searchParams.has("readonly");
       const canWrite = !url.searchParams.has("reader");

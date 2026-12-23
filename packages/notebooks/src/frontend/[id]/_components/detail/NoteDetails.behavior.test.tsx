@@ -61,7 +61,6 @@ describe("the note details on v2: recovery and pagination", () => {
           versionReads.push(url);
           return answerVersion(url);
         }
-        if (url.pathname === "/api/notebooks/Book01/notes/Note01/versions") return Response.json({ data: [], pagination: { total: 0 } });
         if (url.pathname === "/api/notebooks/Book01/notes/Note01/backlinks") return answerBacklinks();
         expect(url.pathname).toBe("/api/notebooks/overview/activity");
         expect(url.searchParams.get("notebook")).toBe("Book01");
@@ -595,7 +594,7 @@ describe("the note details on v2: recovery and pagination", () => {
       dispose();
     }
   });
-  test("the note keeps its title and version link beside properties and activity", async () => {
+  test("the note keeps its title above properties and activity; its versions stay with the menu", async () => {
     const dispose = await renderPanel(true, {
       noteAuthors: { createdBy: { kind: "user", id: "paul", displayName: "Paul Wagner", avatarHash: null }, lastEditedBy: null },
     });
@@ -608,10 +607,7 @@ describe("the note details on v2: recovery and pagination", () => {
       const values = [...properties.querySelectorAll("dd")].map((value) => value.textContent?.replace(/\s+/g, " ").trim());
       expect(values[0]).toBe("Paul Wagner · 13. Okt. 2026");
       expect(properties.querySelector('a[href*="mode=versions"]')).toBeNull();
-      const history = section("Versionsverlauf")!;
-      history.querySelector<HTMLButtonElement>("button[data-fold]")!.click();
-      await until(() => history.querySelector("a") !== null);
-      expect(history.querySelector('a[href="/app/notebooks/Book01/notes/Note01?mode=versions"]')).not.toBeNull();
+      expect(section("Versionsverlauf")).toBeUndefined();
       expect(section("Zugriff")).toBeUndefined();
       expect(section("Kommentare")).toBeUndefined();
       expect(section("Aktivität")).toBeDefined();
@@ -642,8 +638,11 @@ describe("the note details on v2: recovery and pagination", () => {
       const row = dom.root.querySelector<HTMLButtonElement>('.nb-ix button[data-view="attachments"]')!;
       expect(row.querySelector(".nb-ct")?.textContent).toBe("3");
       row.click();
-      await until(() => Boolean(section("Anhänge")));
-      const rows = [...section("Anhänge")!.querySelectorAll('[data-k2-part="Row"]')];
+      const list = () => dom.root.querySelector('[data-k2-part="List"][aria-label="Anhänge"]');
+      await until(() => Boolean(list()));
+      // the row that opened the list is its one heading
+      expect(section("Anhänge")).toBeUndefined();
+      const rows = [...list()!.querySelectorAll('[data-k2-part="Row"]')];
       expect(rows.map((item) => item.querySelector(".k2-row-title")?.textContent)).toEqual([
         "Lieferschein.pdf",
         "Bestand.xlsx",

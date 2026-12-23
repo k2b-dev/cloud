@@ -440,7 +440,11 @@ export default function MailReplyBox(props: {
     return text || null;
   };
 
+  /** A request that came before the draft it has to be compared with. A later choice of the person replaces it. */
+  let afterLoad: Parameters<MailReplyBoxApi["open"]> | undefined;
+
   const openDraft = (id: string, selection?: DraftTextSelection) => {
+    afterLoad = undefined;
     gone.delete(id);
     // Text typed while the last reply waited to send becomes a copy to restore, never mixed in by itself.
     const typed = takeTypedText();
@@ -546,6 +550,7 @@ export default function MailReplyBox(props: {
   let writeSummary: ((body: string) => Promise<void>) | undefined;
   let retrySummary = false;
   const enterNote = () => {
+    afterLoad = undefined;
     setWindowIntent(undefined);
     if (mode() === "note") return noteField?.focus();
     writeSummary = props.frame?.summaryWriter?.();
@@ -563,6 +568,7 @@ export default function MailReplyBox(props: {
   };
 
   const chooseMode = (next: MailReplyMode) => {
+    afterLoad = undefined;
     setWindowIntent(undefined);
     if (next === "note") return enterNote();
     const wasNote = mode() === "note";
@@ -648,8 +654,9 @@ export default function MailReplyBox(props: {
     setWindowIntent(undefined);
     untrack(() => current.detach?.());
   });
-  props.register({
+  const api: MailReplyBoxApi = {
     open: (requested, options = {}) => {
+      afterLoad = undefined;
       // Without a verified sender, Reply says why and leads an administrator to the setting that fixes it.
       if (requested !== "note" && !props.identities.some((identity) => identity.status === "verified"))
         return props.onExplainSenderUnavailable();
@@ -664,6 +671,12 @@ export default function MailReplyBox(props: {
       setWindowIntent(undefined);
       const current = mount();
       const message = options.message;
+      // The list of drafts does not say which message a draft answers: compare once the draft itself is here.
+      if (message && !current && (replyDraft() || draftId())) {
+        afterLoad = [requested, options];
+        if (!loading) settle({ autofocus: !options.window });
+        return;
+      }
       // Resolve the source before opening the window. An existing draft keeps its recipients.
       const source = message ?? sourceMessage();
       const replaceSeed =
@@ -698,7 +711,14 @@ export default function MailReplyBox(props: {
       if (!current && !loading) settle({ autofocus: true });
     },
     openDraft,
-  });
+  };
+  createEffect(
+    on(mount, (current) => {
+      // The draft can be gone by now. Then a new reply to the newest message stands here, and the request still counts.
+      if (current && afterLoad) api.open(...afterLoad);
+    }),
+  );
+  props.register(api);
 
   /** Takes the draft back from its window into the box; from a large window with the caret where it stood. */
   let bringingBack = false;

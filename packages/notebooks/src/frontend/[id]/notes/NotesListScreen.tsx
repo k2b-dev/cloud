@@ -25,6 +25,7 @@ import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-j
 import { apiClient } from "@/api/client";
 import { NOTES_PAGE_MAX, NOTES_PER_PAGE, NOTES_SEARCH_MAX } from "../../../lib/notes-list";
 import { isPresentationMode } from "../../../lib/presentation-mode";
+import { withSidebarFilter } from "../../../lib/sidebar-filter";
 import type { SidebarNote } from "../../../lib/sidebar-tree";
 import type { PageListEntry } from "../../../service/page-list";
 import { usePageSwap } from "../../lib/page-swap";
@@ -96,13 +97,15 @@ export default function NotesListScreen(
   onMount(() => {
     const onEvent = (event: Event) => {
       const change = (event as CustomEvent<WorkspaceEventDetail>).detail.event;
-      if (change.type === "note.deleted") setGone((ids) => new Set([...ids, change.noteId]));
+      if (change.notebookId === notebookId() && change.type === "note.deleted") setGone((ids) => new Set([...ids, change.noteId]));
     };
     window.addEventListener(WORKSPACE_EVENT, onEvent);
     onCleanup(() => window.removeEventListener(WORKSPACE_EVENT, onEvent));
   });
   const number = (value: number) => new Intl.NumberFormat(locale()).format(value);
-  const href = (next: NotesState, page = 1) => notesHref(notebookId(), query(), next, page, props.mode);
+  // The sidebar beside this list keeps its own filter while the list's search, filters and order change.
+  const href = (next: NotesState, page = 1) =>
+    withSidebarFilter(notesHref(notebookId(), query(), next, page, props.mode), sidebar.filter());
   const search = (text: string) => {
     const next = query().set(state(), "q", text.trim());
     if (next) void showChanges(href(next));
@@ -122,37 +125,45 @@ export default function NotesListScreen(
     loadPage: async (_source, { cursor, abortSignal }) => {
       const page = cursor ?? props.page;
       const { filters, search, sort } = props.state;
-      const response = await apiClient[":id"]["note-list"].$get(
-        {
-          param: { id: notebookId() },
-          query: {
-            page: String(page),
-            sort: sort.field,
-            direction: sort.direction,
-            ...(filters.favorite === undefined ? {} : { favorite: filters.favorite ? "yes" : "no" }),
-            ...(filters.tag ? { tag: filters.tag } : {}),
-            ...(search ? { q: search } : {}),
+      const read = async (page: number) => {
+        const response = await apiClient[":id"]["note-list"].$get(
+          {
+            param: { id: notebookId() },
+            query: {
+              page: String(page),
+              sort: sort.field,
+              direction: sort.direction,
+              ...(filters.favorite === undefined ? {} : { favorite: filters.favorite ? "yes" : "no" }),
+              ...(filters.tag ? { tag: filters.tag } : {}),
+              ...(search ? { q: search } : {}),
+            },
           },
-        },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(t().moreFailed);
-      const result = await response.json();
-      if (result.page !== page) throw new Error(t().moreFailed);
-      return { page, items: result.items.map(({ id, ...note }) => ({ ...note, shortId: id })), hasMore: result.hasMore };
+          { init: { signal: abortSignal } },
+        );
+        if (!response.ok) throw new Error(t().moreFailed);
+        const result = await response.json();
+        if (result.page !== page) throw new Error(t().moreFailed);
+        return { items: result.items.map(({ id, ...note }): NoteRow => ({ ...note, shortId: id })), hasMore: result.hasMore };
+      };
+      // A note that left the list moved the later ones up, so the first of them now stand at the end of the page before.
+      const [moved, next] = await Promise.all([page > props.page && left() > 0 ? read(page - 1) : undefined, read(page)]);
+      return { page, items: [...(moved?.items ?? []), ...next.items], hasMore: next.hasMore };
     },
   });
-  const rows = createMemo(() => {
-    const seen = new Set(gone());
-    const rows: NoteRow[] = [];
-    for (const page of pages.pages())
-      for (const note of page.items) {
-        if (seen.has(note.shortId)) continue;
-        seen.add(note.shortId);
-        rows.push(note);
-      }
-    return rows;
+  /** A star taken away or given here can leave the filter this list was read with. */
+  const leftFilter = (note: NoteRow) => {
+    const wanted = props.state.filters.favorite;
+    return wanted !== undefined && sidebar.favorites.isFavorite({ id: note.shortId, favorite: note.favorite ?? wanted }) !== wanted;
+  };
+  /** Every loaded note once, and those of them that are still in the list. */
+  const loaded = createMemo(() => {
+    const notes = new Map<string, NoteRow>();
+    for (const page of pages.pages()) for (const note of page.items) if (!notes.has(note.shortId)) notes.set(note.shortId, note);
+    return [...notes.values()];
   });
+  const rows = createMemo(() => loaded().filter((note) => !gone().has(note.shortId) && !leftFilter(note)));
+  const left = () => loaded().length - rows().length;
+  const total = () => props.total - left();
   const column = (field: NotesState["sort"]["field"], label: string) => {
     const active = () => state().sort.field === field;
     const ascending = () => state().sort.direction === "asc";
@@ -169,7 +180,7 @@ export default function NotesListScreen(
     );
   };
   const noteHref = (note: PageListEntry) =>
-    buildNoteUrl(notebookId(), note.shortId, isPresentationMode(props.mode) ? props.mode : undefined);
+    withSidebarFilter(buildNoteUrl(notebookId(), note.shortId, isPresentationMode(props.mode) ? props.mode : undefined), sidebar.filter());
   const change = (next: NotesState) => {
     void showChanges(href(next));
   };
@@ -208,14 +219,14 @@ export default function NotesListScreen(
                   label: t().allNotes,
                   icon: "list",
                   href: href(query().reset()),
-                  count: state().view !== "favorites" ? props.total : undefined,
+                  count: state().view !== "favorites" ? total() : undefined,
                   current: state().view !== "favorites",
                 },
                 {
                   label: t().favorites,
                   icon: "star",
                   href: href(favoritesView()),
-                  count: state().view === "favorites" ? props.total : undefined,
+                  count: state().view === "favorites" ? total() : undefined,
                   current: state().view === "favorites",
                 },
               ]}
@@ -249,7 +260,7 @@ export default function NotesListScreen(
             state={state()}
             onChange={change}
             icons={{ favorite: "star", tag: "hash" }}
-            sheetResults={t().notesCount({ count: number(props.total) })}
+            sheetResults={t().notesCount({ count: number(total()) })}
             end={<ListOrder history="manual" query={query()} state={state()} onChange={change} />}
           />
         </>
@@ -263,7 +274,8 @@ export default function NotesListScreen(
         )}
       </Show>
       <Show
-        when={props.items.length > 0}
+        // an old link to a later page keeps its way back to the earlier rows
+        when={rows().length > 0 || pages.hasMore() || props.page > 1}
         fallback={
           <Empty
             illustration={<Illustration name={state().search ? "search" : filtered() ? "filter" : "folder"} />}
@@ -275,7 +287,9 @@ export default function NotesListScreen(
                     onNavigate: () => showChanges(href(query().reset())),
                     href: href(query().reset()),
                   }
-                : undefined
+                : !inFavorites() && sidebar.canWrite
+                  ? { label: sidebar.t().firstNote, onClick: () => sidebar.actions.handleCreateNote() }
+                  : undefined
             }
           />
         }
@@ -289,7 +303,7 @@ export default function NotesListScreen(
             </Show>
             <table
               class="nb-tbl"
-              aria-rowcount={Math.max(rows().length, props.total - (props.page - 1) * NOTES_PER_PAGE - gone().size) + 1}
+              aria-rowcount={Math.max(rows().length, total() - (props.page - 1) * NOTES_PER_PAGE) + 1}
               aria-label={t().notes}
             >
               <colgroup>

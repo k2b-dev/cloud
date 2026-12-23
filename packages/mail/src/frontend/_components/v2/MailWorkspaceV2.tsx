@@ -37,6 +37,7 @@ import { mailCodeEntry } from "../mail-code-entry";
 import { useMailContactDirectory } from "../mail-contact-directory-context";
 import { mailConversationListMessages } from "../mail-conversation-list-messages";
 import { mailConversationRowMenuItems } from "../mail-conversation-menu";
+import { MAX_MAIL_CONVERSATION_SELECTION } from "../mail-conversation-selection";
 import { mailListRowKey } from "../mail-list-projection";
 import { createMailboxManagement } from "../mail-mailbox-management";
 import type { MailboxPreferences } from "../mail-mailbox-preferences";
@@ -122,6 +123,8 @@ export default function MailWorkspaceV2(props: {
   const requestUrl = () => mailRouteUrl(c().requestPath());
   const search = () => c().searchControls;
   const listText = createMemo(() => mailConversationListMessages.resolve([locale()]).t);
+  /** A list of mail, as conversations or as single messages (not Drafts, the Outbox or Events). */
+  const mailList = () => !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode;
 
   // ── Links open in place ────────────────────────────────────────────────────────────────────────────────────────
   // Rows, tabs and sidebar entries are real links (a new tab, a page before hydration); a plain click opens them in
@@ -251,6 +254,25 @@ export default function MailWorkspaceV2(props: {
     openId: () => c().data.mailbox.id,
     assignedOnly: () => c().assignedOnly(),
     eventsBadge: () => c().eventsEntry()?.badge,
+    // Conversations or single messages: the choice belongs to a list of mail, and it is the way back from either.
+    display: () =>
+      mailList()
+        ? {
+            label: text().display,
+            icon: "list",
+            items: [
+              {
+                title: listText().chooseListView,
+                choice: c().data.listMode,
+                onChoose: (value) => c().updateListMode(value === "messages" ? "messages" : "conversations"),
+                items: [
+                  { value: "conversations", label: listText().conversationView },
+                  { value: "messages", label: listText().messageView },
+                ],
+              },
+            ],
+          }
+        : undefined,
     openMailbox: props.shell.openMailbox,
     settings: (id) => {
       if (id === c().data.mailbox.id) void c().openSettings("details");
@@ -292,6 +314,11 @@ export default function MailWorkspaceV2(props: {
         folders: c().listCounts().folders,
         canWrite: c().canWrite(),
         scheduledCount: data.scheduledCount,
+        sendProblems: {
+          label: c().sidebarText().sendProblems,
+          count: data.viewCounts.send_problems,
+          active: data.activeView === "send_problems",
+        },
         current: {
           // a search runs through the whole mailbox, which stays marked while it shows its hits (V6)
           folderId: data.folderId,
@@ -434,13 +461,11 @@ export default function MailWorkspaceV2(props: {
       done: { today: counts.doneToday, automated: counts.doneByAutomation },
     };
   };
-  /** A list of conversations (not Drafts, the Outbox or Events). */
-  const conversations = () =>
-    c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode;
+  const conversations = () => c().data.listMode === "conversations" && mailList();
   /** A search or a filter of the list: its head row says its hits instead of the figure (V6). */
   const searching = () => Boolean(c().data.query || c().data.search.expression);
   /** The hits' head row stands over hits only: without one the empty place says so and clears the search. */
-  const hits = () => conversations() && searching() && items().length > 0;
+  const hits = () => mailList() && searching() && items().length > 0;
   /** How many messages the Outbox holds; at none its row above the list goes, the empty place says it. */
   const waiting = () => c().data.scheduledPage?.total ?? c().data.scheduledCount;
   /** The words searched for, which the rows mark where they stand (V6): free words, not a field's "from:" and the like. */
@@ -626,7 +651,7 @@ export default function MailWorkspaceV2(props: {
             // Conversations have a status row only while a selection is under way: its box chooses all, its deeds act
             // on the chosen ones (V2). Drafts, the Outbox and Events keep theirs, which names them.
             status={
-              <Show when={(!conversations() && !c().data.draftsMode && !(c().data.scheduledMode && waiting() === 0)) || selecting()}>
+              <Show when={(!mailList() && !c().data.draftsMode && !(c().data.scheduledMode && waiting() === 0)) || selecting()}>
                 <StatusRow
                   select={
                     c().canWrite() &&
@@ -636,7 +661,7 @@ export default function MailWorkspaceV2(props: {
                     items().some((item) => item.conversationId)
                       ? {
                           label: c().t().selectAllConversations,
-                          checked: selectionCount() === 0 ? false : selectionCount() >= items().length ? true : "mixed",
+                          checked: selectionCount() === 0 ? false : c().allConversationsSelected() ? true : "mixed",
                           onChange: () => c().toggleAllConversations(),
                         }
                       : undefined
@@ -668,7 +693,10 @@ export default function MailWorkspaceV2(props: {
                   selection={
                     selecting()
                       ? {
-                          count: text().selected({ count: formatCount(selectionCount()) }),
+                          count:
+                            selectionCount() >= MAX_MAIL_CONVERSATION_SELECTION
+                              ? text().limitReached({ count: formatCount(selectionCount()) })
+                              : text().selected({ count: formatCount(selectionCount()) }),
                           actions: selectionActions(),
                           clear: { label: text().clearSelection, onClick: () => c().exitHeadSelection() },
                         }
@@ -678,6 +706,11 @@ export default function MailWorkspaceV2(props: {
               </Show>
             }
           >
+            <Show when={c().liveUnavailable()}>
+              <Notice tone="warn" actions={[{ label: text().retry, onClick: () => location.reload() }]}>
+                {listText().updatesPaused}
+              </Notice>
+            </Show>
             <Switch
               fallback={
                 <MailListV2

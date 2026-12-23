@@ -266,6 +266,7 @@ export function createMailboxSearch(props: {
         requestedRoute = null;
         quickSearchPending = false;
         if (!own) {
+          setValidationError(false);
           // Another route, such as Back, a link or the search builder, wins over what the field still holds.
           quickSearch.cancel();
           setSearchValue(props.query);

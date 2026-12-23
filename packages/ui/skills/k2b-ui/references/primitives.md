@@ -2663,7 +2663,9 @@ puts the action at the end. `Failed` uses the same marker and accepts
   focus that comes to the state reaches. There is no icon and no coloured
   circle: `icon` and `tone` are deprecated and only choose the motif. In a
   menu, a list of suggestions, a lookup or the sidebar the same `Empty` is one
-  quiet line without a motif. Never draw an empty line of your own. `fill` for
+  quiet line without a motif. Never draw an empty line of your own. Set
+  `quiet` for that line only where content stays in sight, such as a calendar
+  that keeps its empty days. `fill` for
   a state that is all its place holds, such as a panel page whose content it
   replaced: motif, sentence and ways out stand in the middle of the whole
   free place, in a column of full height. `action.floats`
@@ -2706,7 +2708,8 @@ puts the action at the end. `Failed` uses the same marker and accepts
   hidden from assistive technology; `said` on the first bar of one load says
   "loading" once. Rows of `Row` load with `Loading`, a `Table` with its own
   `loading`.
-- `Failed`: `text` (what could not be loaded and what stays as it is),
+- `Failed`: `quiet?` (one line without a drawing, where content stays in
+  sight), `text` (what could not be loaded and what stays as it is),
   `onRetry`; the button says "Try again". Only for data that never
   loaded, in its place; beside content that stays, a `Notice` strip with a
   retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
@@ -2721,7 +2724,7 @@ puts the action at the end. `Failed` uses the same marker and accepts
   for a missing item, missing access, lost connection or failed load.
   `done` is the general check. Reserve `inbox` for messages. The frame
   stays at 160 × 120 px in the inherited theme, and at most 96 × 72 px in a
-  drawing (`Canvas`) or a board's column. The words supply the
+  drawing (`Canvas`) or a tile of a board. The words supply the
   accessible description. Keep menus, individual rows and autocomplete
   results to their built-in compact status lines. See
   `illustrated-states.tsx`.

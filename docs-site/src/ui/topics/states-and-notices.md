@@ -62,7 +62,7 @@ short status line. Leave those states to the control.
 - The data loaded, and there is nothing (yet), or nothing that matches the filter.
 - Write a short title and one sentence with an underlined action. Use a second action only when people regularly need it.
 - It always shows a motif, in the middle of its place. There is no icon and no coloured circle. `illustration` names the situation; without it the motif is `welcome`, the first entry of a place.
-- In a menu, a list of suggestions, a lookup and the sidebar it is one quiet line in the middle, without a motif. The library does this by itself.
+- In a menu, a list of suggestions, a lookup and the sidebar it is one quiet line in the middle, without a motif. The library does this by itself. Set `quiet` for that line only where content stays in sight, such as a calendar that keeps its empty days.
 - A place that is empty because something went wrong and that cannot be loaded again from there, such as an error page, takes `<Illustration name="error" />` and no retry; data to load again is `Failed`.
 
 ### Failed
@@ -108,7 +108,7 @@ Use `Empty` when the data has loaded and there is nothing to show. If loading fa
 - **Translations.** Keep the whole sentence with its `{action}` in the message catalogue, so each language can place it. Without `{action}` the link follows the sentence.
 - **Names in the sentence.** If the sentence quotes something a person typed, put it before `{action}`. Only the last `{action}` becomes the link.
 - **Link or button.** Pass `href` when the action leads to another page and `onClick` when it changes this one. Set `busy` on it while it runs.
-- **Place.** `fill` centres the state in the free space. Leave it out in a list, so the sentence stands where the rows would.
+- **Place.** The state stands in the middle of the free space of its page, pane or section. `fill` lets it take all of that space where nothing else stands.
 - **Old calls.** `icon` and `tone` still work and only choose the motif that fits them. Do not use them in new code.
 - **Heading.** `title` is a level 2 heading. Set `titleLevel` when the state stands below another heading.
 
@@ -198,6 +198,7 @@ If older content is still on screen, keep it and put a [`Notice`](/en/ui/v2/stat
 
 #### Details
 
+- **Beside content.** `quiet` leaves out the drawing: one line in the middle, for a deed that failed or a next page that did not load while the content stays in sight.
 - **While it retries.** `Failed` has no busy state. Show [`Loading`](/en/ui/v2/states-and-notices/loading) in its place until the answer arrives:
 
 ```tsx

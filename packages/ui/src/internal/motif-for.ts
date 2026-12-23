@@ -5,14 +5,15 @@ const motifs: readonly (readonly [RegExp, IllustrationName])[] = [
   [/alert|exclamation|bug/, "error"],
   [/search|zoom/, "search"],
   [/filter|chart|adjustments/, "filter"],
-  [/lock|shield/, "lock"],
-  [/check|floppy/, "done"],
+  // a whole word: a clock is no lock
+  [/(?:^|-)lock/, "lock"],
+  [/check(?!box|list)|floppy/, "done"],
   [/calendar|clock|alarm|hourglass/, "calendar"],
   [/mail|inbox|message|send/, "inbox"],
   [/cloud-off|wifi|offline|plug-(?:x|off|connected-x)/, "offline"],
   [/upload/, "upload"],
   [/click|pointer|sidebar|device-desktop/, "preview"],
-  [/(file|folder|photo|map|map-pin|compass|video|qrcode)-off|unknown|question|trash/, "missing"],
+  [/(file|folder|photo|map|map-pin|compass|video|qrcode)-off|unknown|question/, "missing"],
   [/file|folder|book|note|photo/, "folder"],
 ];
 

@@ -253,7 +253,8 @@ const windowSize = (limit?: number) => Math.min(SIDEBAR_MAX_WINDOW, Math.max(1, 
  * language, then fetch dates, icons, locks and child existence only for the union of visible IDs. */
 export const readLevelWindows = async (
   params: RootParams & {
-    levels: Array<{ parentId: string | null; offset: number; limit: number }>;
+    /** `last` reads the final row of the level, whatever its size. */
+    levels: Array<{ parentId: string | null; offset: number; limit: number; last?: boolean }>;
   },
 ): Promise<TreeLevelWindow[]> => {
   const { notebookId, levels, homepageId } = params;
@@ -271,9 +272,9 @@ export const readLevelWindows = async (
   const pick = <Key extends LevelKey>(keys: Key[], order: (a: Key, b: Key) => number) => {
     const groups = Map.groupBy(keys, (key) => key.parentId ?? null);
     for (const group of groups.values()) group.sort((a, b) => homeFirst(a, b) || order(a, b));
-    return levels.map(({ parentId, offset, limit }) => {
+    return levels.map(({ parentId, offset, limit, last }) => {
       const group = groups.get(parentId) ?? [];
-      const start = Math.min(group.length, Math.max(0, offset));
+      const start = Math.min(group.length, Math.max(0, last ? group.length - 1 : offset));
       return { parentId, offset: start, total: group.length, ids: group.slice(start, start + windowSize(limit)).map((key) => key.shortId) };
     });
   };

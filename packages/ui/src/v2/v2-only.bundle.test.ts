@@ -491,6 +491,8 @@ const lightboxFrameBudget = Math.ceil(62_059 * 1.1);
 const frameHelpers = [
   "content/file-view-preview.ts",
   "internal/focus-return.ts",
+  "internal/motif-frame.tsx", // Failed draws its motif
+  "internal/state-drawings.ts",
   "internal/state-sentence.tsx",
   "internal/truncated-title.ts",
   "surfaces/Skeleton.tsx", // createDelayedLoading

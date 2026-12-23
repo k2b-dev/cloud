@@ -145,6 +145,10 @@ describe("Empty and Failed with an illustration", () => {
       ["lock", "lock"],
       ["checks", "done"],
       ["calendar-off", "calendar"],
+      // a clock is no lock, a shield guards nothing away, and a box to tick is nothing done
+      ["clock-off", "calendar"],
+      ["shield", "welcome"],
+      ["checkbox", "welcome"],
       ["mail", "inbox"],
       ["cloud-off", "offline"],
       ["cloud-upload", "upload"],
@@ -162,6 +166,10 @@ describe("Empty and Failed with an illustration", () => {
     const failed = renderToString(() => createComponent(Failed, { text: "Nicht geladen.", onRetry: () => {} }));
     expect(motif(failed)).toBe("error");
     expect(failed).not.toContain("ti-");
+    // beside content that stays: one line, no motif
+    const quiet = renderToString(() => createComponent(Failed, { quiet: true, text: "Nicht gespeichert.", onRetry: () => {} }));
+    expect(quiet).toContain('data-quiet=""');
+    expect(quiet).not.toContain("k2-ill");
   });
 });
 

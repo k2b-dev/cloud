@@ -45,6 +45,8 @@ export type EmptyProps = {
    * grows in a column of full height; the place grows with taller content, so nothing is cut away above.
    */
   fill?: boolean;
+  /** One quiet line without a motif, where content stays in sight: a calendar that keeps its empty days. */
+  quiet?: boolean;
   /**
    * @deprecated Nothing draws the icon any more: it only chooses the motif that fits it. Pass an `illustration`, or
    * leave both out.
@@ -56,8 +58,8 @@ export type EmptyProps = {
 
 /** `Empty` around a picture it is given (internal): a part that draws one motif only loads no other. */
 export const EmptyFrame = (props: Omit<EmptyProps, "illustration" | "icon" | "tone"> & { picture: JSX.Element }) => (
-  <div class="k2-state" data-k2-part="Empty" data-fill={props.fill ? "" : undefined}>
-    {props.picture}
+  <div class="k2-state" data-k2-part="Empty" data-fill={props.fill ? "" : undefined} data-quiet={props.quiet ? "" : undefined}>
+    {!props.quiet && props.picture}
     {props.title && (
       <Dynamic component={`h${props.titleLevel ?? 2}`} class="k2-state-title">
         {props.title}

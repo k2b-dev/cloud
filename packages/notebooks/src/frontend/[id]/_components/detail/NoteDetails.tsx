@@ -16,6 +16,7 @@ import {
   type Fact,
   Facts,
   Failed,
+  List,
   Loading,
   Menu,
   type MenuEntry,
@@ -321,22 +322,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
   const offline = () => props.mode === "edit" && !sync().connected;
   const [reconnecting, setReconnecting] = createSignal(false);
   const [propertiesOpen, setPropertiesOpen] = createSignal(false);
-  // The two newest recovery points are enough for the shortcut. The full view owns paging and comparison.
-  const [versionsOpen, setVersionsOpen] = createSignal(false);
-  const recentVersions = query.create({
-    source: noteId,
-    enabled: () => open() && versionsOpen(),
-    load: async (id, { abortSignal }) => {
-      const response = await apiClient[":id"].notes[":noteId"].versions.$get(
-        { param: { id: props.notebookId, noteId: id }, query: { page: "1", per_page: "2" } },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(t().versionsCouldNotLoad);
-      const page = await response.json();
-      return { id, rows: page.data, total: page.pagination.total };
-    },
-  });
-  const latest = () => (recentVersions.data()?.id === noteId() ? recentVersions.data() : undefined);
   const [activityExpanded, setActivityExpanded] = createSignal(false);
   /** What the activity read last asked for: a failed refresh says so above the rows, a failed older page at their end. */
   const [activityRead, setActivityRead] = createSignal<"fresh" | "older">("fresh");
@@ -704,7 +689,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
       setTags(detail.relations.tags);
       setActivityExpanded(false);
       setPropertiesOpen(false);
-      setVersionsOpen(false);
       const ids = detail.attachments.map((attachment) => attachment.id);
       setAttachmentSnapshot({ source: buildAttachmentSource(detail.noteId, ids), attachments: detail.attachments });
       setAttachmentRoute({ noteId: detail.noteId, ids });
@@ -766,7 +750,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
 
   // ── Derived view state ────────────────────────────────────────────────
 
-  /** The note's title is its first H1 and already heads the panel; the outline lists what comes below it. */
+  /** The note's title is its first H1 and already heads the panel; the outline lists what comes below it, from one heading on. */
   const outline = createMemo(() => {
     const items = tocItems();
     return items[0]?.level === 1 ? items.slice(1) : items;
@@ -1257,11 +1241,11 @@ export default function NoteDetails(props: NoteDetailsProps) {
           </Canvas>
         }
       >
-        <Show when={outline().length >= 2 || tasks().total > 0}>
+        <Show when={outline().length > 0 || tasks().total > 0}>
           <Canvas label={t().contents}>
             <div class="nb-details">
               <Show
-                when={outline().length >= 2}
+                when={outline().length > 0}
                 fallback={
                   <TasksOnly title={t().tasks} tasks={tasks()} tasksLabel={t().noteTasks({ done: tasks().done, total: tasks().total })} />
                 }
@@ -1354,11 +1338,12 @@ export default function NoteDetails(props: NoteDetailsProps) {
                 </Match>
 
                 <Match when={view() === "attachments"}>
-                  <Section level={3} title={t().attachments} count={visibleAttachments().length || undefined}>
-                    <Show
-                      when={!attachmentMetadata.error()}
-                      fallback={<Failed text={t().attachmentsLoadDescription} onRetry={() => void attachmentMetadata.refresh()} />}
-                    >
+                  <Show
+                    when={!attachmentMetadata.error()}
+                    fallback={<Failed text={t().attachmentsLoadDescription} onRetry={() => void attachmentMetadata.refresh()} />}
+                  >
+                    {/* The row that opened the list already names and counts it. */}
+                    <List label={t().attachments}>
                       {/* k2b-ui gap: a Row has no image thumbnail (Mark thumbnail #4208); an image shows its kind's symbol. */}
                       <For each={visibleAttachments()}>
                         {(attachment) => (
@@ -1377,8 +1362,8 @@ export default function NoteDetails(props: NoteDetailsProps) {
                           </Menu.Context>
                         )}
                       </For>
-                    </Show>
-                  </Section>
+                    </List>
+                  </Show>
                 </Match>
               </Switch>
             </IndexSection>
@@ -1401,45 +1386,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
 
         <Section level={3} title={t().properties} open={propertiesOpen()} onOpenChange={setPropertiesOpen}>
           <Facts items={propertyFacts} />
-        </Section>
-        <Section
-          level={3}
-          title={t().versionHistory}
-          count={latest()?.total}
-          open={versionsOpen()}
-          onOpenChange={setVersionsOpen}
-          more={{ label: t().openVersionHistory, href: buildVersionsUrl(props.notebookId, noteId()) }}
-        >
-          <Show when={recentVersions.error()}>
-            <Failed text={t().versionsCouldNotLoad} onRetry={() => void recentVersions.refresh()} />
-          </Show>
-          <Show
-            when={latest()}
-            fallback={
-              <Show when={recentVersions.loading()}>
-                <Loading rows={2} lines={2} lead="timeline" />
-              </Show>
-            }
-          >
-            {(page) => (
-              <Show when={page().rows.length} fallback={<Row lines={[t().noVersions]} />}>
-                <Digest
-                  timeline
-                  label={t().versionHistory}
-                  activity={page().rows.map((version) => ({
-                    id: version.id,
-                    icon: "history",
-                    person: version.contributors?.[0] ? person(version.contributors[0]) : undefined,
-                    actor: version.contributors?.map((entry) => entry.displayName).join(", ") || null,
-                    text: t().versionSaved,
-                    time: relative(version.createdAt),
-                    at: version.createdAt,
-                    href: buildVersionsUrl(props.notebookId, noteId(), version.id),
-                  }))}
-                />
-              </Show>
-            )}
-          </Show>
         </Section>
 
         {/* The first activity page comes from the same authorized server snapshot as the note. */}

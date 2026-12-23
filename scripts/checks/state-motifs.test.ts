@@ -23,6 +23,12 @@ test("finds a line of the app's own in the place of a list without entries, once
 test("finds an icon or a tone on Empty", () => {
   expect(keys('<Empty icon="inbox" text={t.none} />')).toEqual(["icon | Empty icon"]);
   expect(keys('<Empty icon={failed ? "x" : "y"} tone="bad" text={t.none} />')).toEqual(["icon | Empty icon", "icon | Empty tone"]);
+  expect(keys('<Placeholder icon="ti ti-lock" title={t.none} />')).toEqual(["icon | Placeholder icon"]);
+  expect(keys('<Placeholder state="loading" icon="ti ti-refresh" title={t.wait} />')).toEqual([]);
+  expect(keys('<Table empty={{ icon: "inbox", text: t.none }} />')).toEqual(["icon | empty icon"]);
+  expect(keys('<Table empty={search() ? { icon: "x", text: t.no } : { text: t.none }} />')).toEqual(["icon | empty icon"]);
+  expect(keys('<Workspace detailEmpty={{ icon: "mail", text: t.choose }} />')).toEqual(["icon | detailEmpty icon"]);
+  expect(keys('<Table empty={{ illustration: <Illustration name="search" />, text: t.none }} />')).toEqual([]);
 });
 
 test("leaves the shared states, their wrappers and utility classes alone", () => {
@@ -32,6 +38,7 @@ test("leaves the shared states, their wrappers and utility classes alone", () =>
   expect(keys("<Show when={rows().length} fallback={<Empty text={t.none} />}><List /></Show>")).toEqual([]);
   expect(keys("<Show when={rows().length} fallback={<div><Failed text={t.no} onRetry={retry} /></div>}><List /></Show>")).toEqual([]);
   expect(keys('<i class="flex-none sm:pointer-events-none select-none leading-none" />')).toEqual([]);
+  expect(keys('<div class="k2b-quiet-scrollbar">{rows}</div>')).toEqual([]);
   expect(keys("<Show when={open()} fallback={<p>{t.closed}</p>}><List /></Show>")).toEqual([]);
   expect(keys("<Show when={tags().length} fallback={<span>{t.none}</span>}><Tags /></Show>")).toEqual([]);
 });

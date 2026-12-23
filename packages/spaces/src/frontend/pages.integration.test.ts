@@ -195,7 +195,7 @@ const seed = async (scale: Scale) => {
       jsonb_build_object('itemTitle', 'Item 1'), ${NOW}::timestamptz - n * interval '1 hour', ${NOW}::timestamptz - n * interval '1 hour'
     FROM generate_series(1, ${scale.events}) AS n`;
   const cookie = await sessionCookie(id);
-  return { id, cookie, main: main.short_id, mainId: main.id, single: single.short_id, item: item!.short_id };
+  return { id, cookie, spaces: scale.spaces, main: main.short_id, mainId: main.id, single: single.short_id, item: item!.short_id };
 };
 
 type Fixture = Awaited<ReturnType<typeof seed>>;
@@ -410,17 +410,19 @@ const measure = async (fixture: Fixture, admin: string) => {
       pages[target.name] = sourcePages;
       // every island's props as the HTML carries them: what the browser parses before it hydrates
       bytes[target.name] = islandProps(html).total;
-      // Both responsive tables reserve the next page after all 50 rows. Only the two idle tails can carry
+      // Both responsive tables reserve the next page after all rows of the first one: 50 in a Space's table, 100 in the
+      // administration, which has a second page only in the worst case. Only the two idle tails can carry
       // placeholders on first render. A placeholder in the first page or an active read still fails the test.
       const tails: string[] = [];
-      if (target.name === "table") {
+      const firstPage = target.name === "table" ? 50 : target.name === "admin" && fixture.spaces >= 100 ? 100 : undefined;
+      if (firstPage) {
         new HTMLRewriter()
-          .on('tr[data-more][data-virtual-index="50"]:not([aria-busy]) [data-k2-part="Loading"]', {
+          .on(`tr[data-more][data-virtual-index="${firstPage}"]:not([aria-busy]) [data-k2-part="Loading"]`, {
             element() {
               tails.push("desktop");
             },
           })
-          .on('.k2-virtual-end[data-virtual-index="50"]:not([aria-busy]) [data-k2-part="Loading"]', {
+          .on(`.k2-virtual-end[data-virtual-index="${firstPage}"]:not([aria-busy]) [data-k2-part="Loading"]`, {
             element() {
               tails.push("phone");
             },

@@ -242,21 +242,36 @@ export default function NoteLookPickers(props: LookPickersProps) {
     props.onClose();
     void props.store.save(props.picker === "symbol" ? { icon: null } : { cover: null });
   };
+  let choosing = false;
+  let choice: AbortController | undefined;
+  onCleanup(() => choice?.abort());
   const upload = async () => {
+    choice?.abort();
+    choice = new AbortController();
+    const { signal } = choice;
+    const note = props.store.noteId();
+    const current = () => !signal.aborted && props.store.noteId() === note && props.store.picker() === "cover";
     setUploadError(null);
-    const [file] = await chooseFiles({ accept: "image/*" }).catch(() => []);
-    if (!file) return;
-    setUploading(true);
     try {
+      choosing = true;
+      const [file] = await chooseFiles({ accept: "image/*", signal });
+      if (!signal.aborted) choosing = false;
+      if (!file || !current()) return;
+      setUploading(true);
       const sized = (await maybeShrinkOversizeImage(file)) ?? file;
+      if (!current()) return;
       if (sized.size > MAX_ATTACHMENT_SIZE_BYTES) throw new Error(t().tooLarge);
-      const attachment = await uploadFile(props.store.notebookId, sized);
+      const attachment = await uploadFile(props.store.notebookId, sized, signal);
+      if (!current()) return;
       props.store.addImage({ id: attachment.id, filename: attachment.filename });
       pickCover({ kind: "image", value: attachment.id });
     } catch (error) {
-      setUploadError(error instanceof Error ? error.message : t().saveFailed);
+      if (current()) setUploadError(error instanceof Error ? error.message : t().saveFailed);
     } finally {
-      setUploading(false);
+      if (!signal.aborted) {
+        choosing = false;
+        setUploading(false);
+      }
     }
   };
 
@@ -275,7 +290,7 @@ export default function NoteLookPickers(props: LookPickersProps) {
       queueMicrotask(() => panel?.querySelector<HTMLElement>(".nb-swatches > button, .nb-thumbs > button, .nb-up")?.focus());
     const outside = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (panel?.contains(target) || props.opener()?.contains(target)) return;
+      if (choosing || panel?.contains(target) || props.opener()?.contains(target)) return;
       props.store.setPicker(null);
     };
     document.addEventListener("pointerdown", outside, true);

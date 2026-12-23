@@ -28,7 +28,7 @@ export type MailComposeFrameParts = {
   cc: JSX.Element;
   bcc: JSX.Element;
   ccShown: Accessor<boolean>;
-  showCc: () => void;
+  showCc: (field: "cc" | "bcc") => void;
   /** The subject field. */
   subject: JSX.Element;
   /** Someone else writing along in a shared draft. */

@@ -1,6 +1,8 @@
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import { Button, IconButton, Placeholder, SettingsCollection, TextInput, toast, useLocale } from "@k2b/ui";
+import { toast } from "@k2b/ui";
+import { Button, Empty, Failed, Input, List, Loading, Menu, Row, Section, Setting, useLocale } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
+import { isServer } from "solid-js/web";
 import { apiClient } from "@/api/client";
 import { PAGE_TEMPLATE_NAME_MAX_LENGTH, type PageTemplateSummary } from "@/lib/page-templates";
 import type { Notebook } from "../sidebar/types";
@@ -14,7 +16,9 @@ import { readErrorMessage } from "./utils";
 export function TemplatesSection(props: { settings: import("@k2b/ui/v2").Settings; notebook: Notebook; canWrite: boolean }) {
   const locale = useLocale();
   const t = () => notebookSettingsMessages.resolve([locale()]).t;
+  // client-only: this panel mounts when the user opens settings or visits its tab.
   const templates = query.create({
+    enabled: () => !isServer,
     source: () => props.notebook.id,
     load: async (notebookId, { abortSignal }): Promise<PageTemplateSummary[]> => {
       const res = await apiClient[":id"]["page-templates"].$get({ param: { id: notebookId } }, { init: { signal: abortSignal } });
@@ -93,74 +97,64 @@ export function TemplatesSection(props: { settings: import("@k2b/ui/v2").Setting
 
   return (
     <Show
-      when={!templates.loading() || templates.data()}
-      fallback={<Placeholder state="loading" variant="panel" title={t().loadingTemplates} />}
-    >
-      <Show
-        when={templates.data()}
-        fallback={
-          <Placeholder
-            state="error"
-            variant="panel"
-            description={t().templatesLoadFailed}
-            inlineAction={{ label: t().retry, onClick: () => void templates.refresh() }}
-          />
-        }
-      >
-        <Show when={editing()}>
-          <TextInput aria-label={t().templateName} value={name} onValueChange={setName} maxLength={PAGE_TEMPLATE_NAME_MAX_LENGTH} />
-          <Show when={taken()}>{t().templateNameTaken}</Show>
-          <Button onClick={() => setEditing(undefined)}>{t().cancel}</Button>
+      when={templates.data()}
+      fallback={
+        <Show when={templates.error()} fallback={<Loading rows={3} lead="icon" />}>
+          <Failed text={t().templatesLoadFailed} onRetry={() => void templates.refresh()} />
         </Show>
-        <SettingsCollection
-          title={t().ownTemplates}
-          description={props.canWrite ? t().ownTemplatesDescription : t().templatesReadOnly}
-          empty={t().noOwnTemplates}
-        >
-          <For each={own()}>
-            {(template) => (
-              <SettingsCollection.Item
-                title={template.name}
-                icon={<i class={`${template.icon} text-base text-dimmed`} aria-hidden="true" />}
-              >
-                <Show when={props.canWrite}>
-                  <SettingsCollection.Item.Actions>
-                    <IconButton
-                      label={t().renameTemplateLabel({ name: template.name })}
-                      tooltip={t().rename}
-                      size="sm"
-                      disabled={busy() || !!editing()}
-                      onClick={() => void askRename(template)}
-                    >
-                      <i class="ti ti-pencil" aria-hidden="true" />
-                    </IconButton>
-                    <IconButton
-                      label={t().deleteTemplateLabel({ name: template.name })}
-                      tooltip={t().delete}
-                      size="sm"
-                      disabled={busy() || !!editing()}
-                      onClick={() => void askDelete(template)}
-                    >
-                      <i class="ti ti-trash" aria-hidden="true" />
-                    </IconButton>
-                  </SettingsCollection.Item.Actions>
-                </Show>
-              </SettingsCollection.Item>
-            )}
-          </For>
-        </SettingsCollection>
-        <SettingsCollection title={t().builtInTemplates} description={t().builtInTemplatesDescription}>
+      }
+    >
+      <Show when={editing()}>
+        <Setting name="template-name" label={t().templateName} error={taken() ? t().templateNameTaken : undefined}>
+          <Input label={t().templateName} value={name()} onInput={setName} maxLength={PAGE_TEMPLATE_NAME_MAX_LENGTH} />
+          <Button variant="text" onClick={() => setEditing(undefined)}>
+            {t().cancel}
+          </Button>
+        </Setting>
+      </Show>
+      <Section level={3} title={t().ownTemplates}>
+        <Show when={own().length} fallback={<Empty quiet text={t().noOwnTemplates} />}>
+          <List label={t().ownTemplates}>
+            <For each={own()}>
+              {(template) => (
+                <Row
+                  icon={template.icon.replace(/^ti ti-/, "")}
+                  lines={[template.name]}
+                  end={
+                    props.canWrite ? (
+                      <Menu
+                        label={t().templateActions({ name: template.name })}
+                        items={[
+                          { label: t().rename, icon: "pencil", disabled: busy() || !!editing(), onClick: () => askRename(template) },
+                          {
+                            label: t().delete,
+                            icon: "trash",
+                            danger: true,
+                            disabled: busy() || !!editing(),
+                            onClick: () => void askDelete(template),
+                          },
+                        ]}
+                      />
+                    ) : undefined
+                  }
+                />
+              )}
+            </For>
+          </List>
+        </Show>
+      </Section>
+      <Section level={3} title={t().builtInTemplates}>
+        <List label={t().builtInTemplates}>
           <For each={builtIn()}>
             {(template) => (
-              <SettingsCollection.Item
-                title={template.name}
-                description={template.description ?? undefined}
-                icon={<i class={`${template.icon} text-base text-dimmed`} aria-hidden="true" />}
+              <Row
+                icon={template.icon.replace(/^ti ti-/, "")}
+                lines={template.description ? [template.name, template.description] : [template.name]}
               />
             )}
           </For>
-        </SettingsCollection>
-      </Show>
+        </List>
+      </Section>
     </Show>
   );
 }

@@ -92,9 +92,15 @@ if (!isServer)
         expect(options).toHaveLength(1);
         expect(options[0]?.textContent).toContain("Contact Ada");
         expect(options[0]?.querySelector(".ti-user")).not.toBeNull();
+        input.value = "another";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        expect(dom.root.querySelector('[role="option"]')).toBeNull();
+        options[0]!.click();
+        expect(recipients).toEqual([]);
       } else {
         expect(dom.root.querySelector('[role="listbox"]')).toBeNull();
         expect(input.value).toBe("ad");
+        expect(Boolean(dom.root.querySelector('[role="alert"]'))).toBe(mailboxFails && contactFails);
       }
       expect(requests.some((url) => url.includes("recipient-suggestions"))).toBe(mailbox);
       if (!contacts && !mailbox) expect(requests).toHaveLength(0);

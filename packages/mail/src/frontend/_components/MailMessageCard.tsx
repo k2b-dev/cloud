@@ -6,6 +6,7 @@ import {
   type DropdownAction,
   type DropdownItem,
   IconButton,
+  Illustration,
   Placeholder,
   StatusBadge,
   Tooltip,
@@ -579,7 +580,7 @@ export default function MailMessageCard(props: {
                       ) : waitingForMailbox() ? (
                         <div role="status" data-mail-body-waiting>
                           <Placeholder
-                            icon="ti ti-hourglass"
+                            illustration={<Illustration name="calendar" />}
                             description={bodyUnavailable() ? messages().bodyUnavailable : messages().bodyWaitsForMailbox}
                             inlineAction={{ label: messages().requestBodyAgain, busy: refreshing(), onClick: () => void refresh() }}
                           />
