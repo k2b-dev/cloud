@@ -1,4 +1,4 @@
-import { Button, Check, Facts, Popover, Text } from "@k2b/ui/v2";
+import { Button, Check, Facts, Field, Input, Popover, Text } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { showcase } from "../showcase";
 
@@ -18,7 +18,7 @@ export default showcase(Popover, {
     "text",
     "icon",
     "title",
-    { name: "content", values: { facts: "Facts", ticks: "Ticks", text: "Text" } },
+    { name: "content", values: { facts: "Facts", ticks: "Ticks", text: "Text", form: "Field with buttons" } },
     { name: "variant", values: ["secondary", "ghost", "text"] },
     "disabled",
   ],
@@ -26,6 +26,7 @@ export default showcase(Popover, {
     Facts: {},
     Ticks: { text: "Columns", icon: "columns", title: "Show columns", content: "ticks" },
     Text: { text: "How is this counted?", title: "", content: "text", variant: "text" },
+    Form: { text: "Due", icon: "calendar", title: "Due", content: "form" },
     "Icon only": { text: "", icon: "info-circle", title: "About this figure", content: "text", variant: "ghost" },
     Hint: { hint: true, open: false, text: "Export", icon: "download" },
     Disabled: { disabled: true, open: false },
@@ -36,6 +37,7 @@ export default showcase(Popover, {
     const [due, setDue] = createSignal(true);
     const [owner, setOwner] = createSignal(true);
     const [notes, setNotes] = createSignal(false);
+    const [day, setDay] = createSignal("21 December");
     return p.hint ? (
       <Popover tip="Exports the 24 invoices you see">
         <Button icon={p.icon}>{p.text}</Button>
@@ -61,9 +63,21 @@ export default showcase(Popover, {
               <Check label="Owner" checked={owner()} onChange={setOwner} />
               <Check label="Notes" checked={notes()} onChange={setNotes} />
             </>
+          ) : p.content === "form" ? (
+            <Field label="Date" name="due">
+              <Input value={day()} onInput={setDay} />
+            </Field>
           ) : (
             <Text>All invoices sent this month, without the ones you cancelled.</Text>
           )
+        }
+        foot={
+          p.content === "form" ? (
+            <>
+              <Button onClick={() => setDay("")}>Clear</Button>
+              <Button variant="primary">Save</Button>
+            </>
+          ) : undefined
         }
       >
         {p.text}

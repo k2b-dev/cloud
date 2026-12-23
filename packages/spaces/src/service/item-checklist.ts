@@ -46,18 +46,23 @@ const getTaskContext = async (itemId: string, db: SqlExecutor = sql, lock = fals
   return item ?? null;
 };
 
-/** Records a checklist change in `tx` and announces it to open pages of the Space. */
+/** Records what happened to a checklist entry in `tx`, by its words, and announces it to open pages of the Space. */
 const recordChange = async (
-  params: { itemId: string; context: ItemContext; actor: SpaceActivityIdentity; action: string },
+  params: { itemId: string; context: ItemContext; actor: SpaceActivityIdentity; action: string; label: string; before?: string },
   tx: SqlExecutor,
 ) => {
+  const { label, before = label } = params;
   await activity.record(
     {
       spaceId: params.context.space_id,
       itemId: params.itemId,
       actor: params.actor,
       action: params.action,
-      metadata: { itemTitle: params.context.title },
+      metadata: {
+        itemTitle: params.context.title,
+        entry: label,
+        ...(before === label ? {} : { changes: { entry: { from: before, to: label } } }),
+      },
     },
     tx,
   );
@@ -128,7 +133,8 @@ export const create = async (params: {
         VALUES (${shortId}, ${params.itemId}, ${label}, ${nextRank}, ${params.data.completed ?? false})
         RETURNING id, short_id, label, completed, created_at, updated_at
       `;
-      if (row) await recordChange({ itemId: params.itemId, context, actor: params.actor, action: "checklist.created" }, tx);
+      if (row)
+        await recordChange({ itemId: params.itemId, context, actor: params.actor, action: "checklist.created", label: row.label }, tx);
       return row ? { ok: true, data: row } : { ok: false, error: "Failed to create checklist entry", status: 500 };
     }),
   );
@@ -147,25 +153,31 @@ export const update = async (params: {
   const result = await sql.begin(async (tx): Promise<MutationResult<ChecklistRow>> => {
     const context = await getTaskContext(params.itemId, tx, true);
     if (!context) return { ok: false, error: "Task not found", status: 404 };
-    const [row] = await tx<ChecklistRow[]>`
-      UPDATE spaces.item_checklist_entries
-      SET label = COALESCE(${label ?? null}, label),
-          completed = COALESCE(${params.data.completed ?? null}, completed),
+    // joined to itself, the entry also returns what it was before
+    const [row] = await tx<(ChecklistRow & { label_before: string; completed_before: boolean })[]>`
+      UPDATE spaces.item_checklist_entries entry
+      SET label = COALESCE(${label ?? null}, entry.label),
+          completed = COALESCE(${params.data.completed ?? null}, entry.completed),
           updated_at = now()
-      WHERE id = ${params.id} AND item_id = ${params.itemId}
-      RETURNING id, short_id, label, completed, created_at, updated_at
+      FROM spaces.item_checklist_entries before
+      WHERE entry.id = ${params.id} AND entry.item_id = ${params.itemId} AND before.id = entry.id
+      RETURNING entry.id, entry.short_id, entry.label, entry.completed, entry.created_at, entry.updated_at,
+        before.label AS label_before, before.completed AS completed_before
     `;
     if (!row) return { ok: false, error: "Checklist entry not found", status: 404 };
-    await recordChange(
-      {
-        itemId: params.itemId,
-        context,
-        actor: params.actor,
-        action:
-          params.data.completed === undefined ? "checklist.updated" : params.data.completed ? "checklist.completed" : "checklist.reopened",
-      },
-      tx,
-    );
+    const checked = row.completed !== row.completed_before;
+    if (checked || row.label !== row.label_before)
+      await recordChange(
+        {
+          itemId: params.itemId,
+          context,
+          actor: params.actor,
+          action: !checked ? "checklist.updated" : row.completed ? "checklist.completed" : "checklist.reopened",
+          label: row.label,
+          before: row.label_before,
+        },
+        tx,
+      );
     return { ok: true, data: row };
   });
   if (!result.ok) return result;
@@ -177,11 +189,11 @@ export const remove = async (params: { itemId: string; id: string; actor: SpaceA
   const result = await sql.begin(async (tx): Promise<MutationResult<void>> => {
     const context = await getTaskContext(params.itemId, tx, true);
     if (!context) return { ok: false, error: "Task not found", status: 404 };
-    const rows = await tx<{ id: string }[]>`
-      DELETE FROM spaces.item_checklist_entries WHERE id = ${params.id} AND item_id = ${params.itemId} RETURNING id
+    const [removed] = await tx<{ label: string }[]>`
+      DELETE FROM spaces.item_checklist_entries WHERE id = ${params.id} AND item_id = ${params.itemId} RETURNING label
     `;
-    if (rows.length === 0) return { ok: false, error: "Checklist entry not found", status: 404 };
-    await recordChange({ itemId: params.itemId, context, actor: params.actor, action: "checklist.deleted" }, tx);
+    if (!removed) return { ok: false, error: "Checklist entry not found", status: 404 };
+    await recordChange({ itemId: params.itemId, context, actor: params.actor, action: "checklist.deleted", label: removed.label }, tx);
     return { ok: true, data: undefined };
   });
   if (!result.ok) return result;

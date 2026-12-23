@@ -13,6 +13,11 @@ export type PopoverPanelProps = TriggerProps & {
   title?: string;
   /** What the panel shows: v2 primitives such as `Text`, `Facts`, `Check`, `Field`. */
   content: JSX.Element;
+  /**
+   * The buttons of a small form, the main one last: at the end, one edge from the right and from the bottom, without a
+   * line. They stay in view while a long content scrolls above them.
+   */
+  foot?: JSX.Element;
   /** Whether the panel is open, for a caller that closes it itself, such as after a pick; with `onOpenChange`. */
   open?: boolean;
   /** Called when the panel opens or closes, by its button, Escape or a press outside. */
@@ -87,8 +92,19 @@ const Panel = (incoming: PopoverPanelProps) => {
         <div class="k2-pop-body">
           <OverPage>{props.content}</OverPage>
         </div>
+        <PanelFoot>{props.foot}</PanelFoot>
       </popover.Popup>
     </>
+  );
+};
+
+/** The panel's buttons, made once inside the open panel: a `Show` that read the slot again would make them again. */
+const PanelFoot = (props: { children: JSX.Element }) => {
+  const foot = resolveChildren(() => props.children);
+  return (
+    <Show when={foot.toArray().some((part) => part != null && part !== false)}>
+      <div class="k2-pop-foot">{foot()}</div>
+    </Show>
   );
 };
 

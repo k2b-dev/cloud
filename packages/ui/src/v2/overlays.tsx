@@ -372,10 +372,20 @@ const DialogRoot = (incoming: DialogProps) => {
         <div class="k2-bar">
           <DialogAside>{props.footStart}</DialogAside>
           <DialogStatus>{props.status}</DialogStatus>
-          <div class="k2-bar-end">{props.foot}</div>
+          <DialogButtons>{props.foot}</DialogButtons>
         </div>
       </div>
     </dialog.Popup>
+  );
+};
+
+/** The buttons of the foot, made once inside the open dialog as its status is; a dialog without any says so to the stylesheet. */
+const DialogButtons = (props: { children: JSX.Element }) => {
+  const foot = resolveChildren(() => props.children);
+  return (
+    <div class="k2-bar-end" data-empty={foot.toArray().some((part) => part != null && part !== false) ? undefined : ""}>
+      {foot()}
+    </div>
   );
 };
 
