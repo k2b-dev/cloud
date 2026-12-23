@@ -1630,7 +1630,7 @@ describe("the functions of the viewer", () => {
     }
   });
 
-  test("a picture opens in a new tab at its own address, prints and downloads from the head", async () => {
+  test("a PDF and a sound open in a new tab; a PDF prints and downloads from the head", async () => {
     const page = await load({ search: "?tone&index=1" });
     try {
       await page.locator(".k2-lightbox-pdf[data-drawn]").waitFor();
