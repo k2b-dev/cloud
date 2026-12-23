@@ -85,18 +85,13 @@ const MailComposerHistoryBody = (props: {
         <Show
           when={current()}
           fallback={
-            <Show when={detail.error()} fallback={<Placeholder state="loading" variant="compact" title={t().loadingMessage} />}>
+            <Show when={detail.error()} fallback={<Placeholder state="loading" variant="inline" title={t().loadingMessage} />}>
               {(error) => (
                 <Placeholder
                   state="error"
-                  variant="compact"
-                  title={t().messageLoadFailed}
+                  variant="inline"
                   description={error().message}
-                  action={
-                    <Button variant="secondary" size="sm" type="button" onClick={() => void detail.refresh()}>
-                      {t().retry}
-                    </Button>
-                  }
+                  inlineAction={{ label: t().retry, onClick: () => void detail.refresh() }}
                 />
               )}
             </Show>
@@ -115,7 +110,7 @@ const MailComposerHistoryBody = (props: {
                   fallback={
                     <Placeholder
                       state={message().hydrationStatus === "failed" ? "error" : "empty"}
-                      variant="compact"
+                      variant="inline"
                       title={message().hydrationStatus === "failed" ? t().bodySyncFailed : t().noMessageBody}
                     />
                   }
@@ -299,12 +294,8 @@ export default function MailComposerHistory(props: {
                 <Placeholder
                   state="error"
                   variant="panel"
-                  title={t().historyFailedKeepsDraft}
-                  action={
-                    <Button variant="secondary" size="sm" type="button" onClick={() => void history.refresh()}>
-                      {t().retry}
-                    </Button>
-                  }
+                  description={t().historyFailedKeepsDraft}
+                  inlineAction={{ label: t().retry, onClick: () => void history.refresh() }}
                 />
               </Show>
             }

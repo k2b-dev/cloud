@@ -292,12 +292,12 @@ test.skipIf(isServer)(
 
       refreshButton()!.click();
       expect(refreshes).toBe(1);
-      expect(refreshButton()?.disabled).toBe(true);
+      expect(refreshButton()?.getAttribute("aria-disabled")).toBe("true");
       expect(refreshButton()?.getAttribute("aria-busy")).toBe("true");
       refreshButton()!.click();
       expect(refreshes).toBe(1);
       finishRefresh();
-      await waitFor(() => refreshButton()?.disabled === false);
+      await waitFor(() => refreshButton()?.hasAttribute("aria-disabled") === false);
       expect(bodyRequests.requests).toEqual([{}, { retry: true }]);
 
       setMessages([{ ...envelopeOnly, hydrationStatus: "complete", plainText: "The numbers are attached.", sourceAvailable: true }]);
@@ -364,9 +364,10 @@ test.skipIf(isServer)("after the deadline the reader says it waits for the mailb
 
     expect(waiting()?.getAttribute("role")).toBe("status");
     expect(waiting()?.textContent).toContain("Waiting for the mailbox");
-    expect(waiting()?.textContent).toContain("The mailbox answers slowly. The body follows on its own.");
+    expect(waiting()?.textContent).toContain("The body follows on its own.");
+    expect(waiting()?.querySelector(".k2-ill")?.getAttribute("data-name")).toBe("calendar");
     expect(card().querySelector('.k2b-placeholder[data-state="loading"]')).toBeNull();
-    expect(card().querySelector("[data-mail-body-state]")?.className).toContain("min-h-44");
+    expect(card().querySelector("[data-mail-body-state]")?.className).toContain("min-h-52");
 
     answer = { state: "requested", waitedMs: 0 };
     const retry = waiting()!.querySelector<HTMLButtonElement>("button")!;
@@ -463,7 +464,7 @@ test.skipIf(isServer)("a failed body shows the error, asks for no body on open a
     expect(bodyRequests.requests).toEqual([]);
 
     const retry = failed()!.querySelector<HTMLButtonElement>("button")!;
-    expect(retry.textContent).toBe("Try again");
+    expect(retry.textContent).toBe("request it again");
     retry.click();
     // The reset body loads again; its retry was its request, so the new open state asks no second time.
     await waitFor(() => card().querySelector('.k2b-placeholder[data-state="loading"]') !== null);

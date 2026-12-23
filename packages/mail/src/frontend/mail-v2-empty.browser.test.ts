@@ -107,22 +107,38 @@ describe("Mail's empty list", () => {
       }
     }, 60_000);
 
-  test("a folder, a search and a failed load each show their own picture", async () => {
-    for (const [query, motif, title] of [
+  test("a folder, a search, the Outbox and a failed load each show their own picture and no figure of 0", async () => {
+    const shots = process.env.MAIL_V2_SHOTS;
+    for (const [name, query, motif, title] of [
       // without a folder the list is all mail of the mailbox, not its inbox
-      ["?inbox=empty", "done", "Alles erledigt"],
-      ["?folder=Sent1&inbox=empty", "folder", "Dieser Ordner ist leer"],
-      ["?q=Angebot%202027&inbox=empty", "search", "Nichts gefunden für „Angebot 2027“"],
-      ["?listError=load_failed&inbox=empty", "error", "Konnte nicht geladen werden"],
+      ["all", "?inbox=empty", "done", "Alles erledigt"],
+      ["folder", "?folder=Sent1&inbox=empty", "folder", "Dieser Ordner ist leer"],
+      ["search", "?q=Angebot%202027&inbox=empty", "search", "Nichts gefunden für „Angebot 2027“"],
+      ["outbox", "?scheduled=1&empty=1", "calendar", "Keine wartenden Nachrichten"],
+      ["failed", "?listError=load_failed&inbox=empty", "error", "Konnte nicht geladen werden"],
     ] as const) {
       const { page, errors } = await open(query, { width: 1440, height: 900 });
       try {
         const shown = await state(page);
-        expect({ motif: shown.motif, size: shown.size, title: shown.title }).toEqual({ motif, size: [160, 120], title });
+        expect({ motif: shown.motif, size: shown.size, title: shown.title, centred: shown.centred }).toEqual({
+          motif,
+          size: [160, 120],
+          title,
+          centred: true,
+        });
+        // the place says that it is empty; no head above it counts to 0
+        expect(await page.locator(".msearch, [data-k2-part='StatusRow']").count()).toBe(0);
+        expect(await page.getByText(/^0 (Treffer|Nachrichten)/).count()).toBe(0);
         expect(errors).toEqual([]);
+        if (shots)
+          for (const width of [1440, 390]) {
+            await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+            await settled(page);
+            await page.screenshot({ path: `${shots}/mail-empty-${name}-${width}.png` });
+          }
       } finally {
         await page.close();
       }
     }
-  }, 60_000);
+  }, 120_000);
 });

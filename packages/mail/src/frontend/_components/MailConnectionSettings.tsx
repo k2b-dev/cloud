@@ -580,20 +580,14 @@ export function MailConnectionSettings(props: ProviderSettingsProps) {
             title={messages().noConnectedAccount}
             description={messages().noConnectedAccountDescription}
             icon="ti ti-plug-off"
-            action={
-              <Button
-                size="sm"
-                type="button"
-                disabled={props.reloading}
-                onClick={() => {
-                  resetEditor();
-                  void openConnectionEditor();
-                }}
-              >
-                <i class="ti ti-plus" aria-hidden="true" />
-                {messages().connectAccount}
-              </Button>
-            }
+            inlineAction={{
+              label: messages().connectAccount,
+              busy: props.reloading,
+              onClick: () => {
+                resetEditor();
+                void openConnectionEditor();
+              },
+            }}
           />
         }
       >

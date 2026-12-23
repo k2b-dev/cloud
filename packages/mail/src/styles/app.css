@@ -975,11 +975,6 @@
   margin: 0;
 }
 
-.k2b-ui .mail-quick-look__text .mail-quick-look__quiet {
-  color: var(--k2b-text-muted);
-  white-space: normal;
-}
-
 .k2b-ui .mail-quick-look__foot {
   display: flex;
   min-width: 0;
@@ -3044,7 +3039,7 @@
 .k2b-ui .mail-code-catchup__load {
   padding-top: 1.625rem;
 }
-.k2b-ui .mail-code-catchup__quiet {
+.k2b-ui .mail-code-catchup__hint {
   display: flex;
   align-items: flex-start;
   gap: 0.5rem;
@@ -3053,7 +3048,7 @@
   font-size: 0.75rem;
   line-height: 1.25rem;
 }
-.k2b-ui .mail-code-catchup__quiet > i {
+.k2b-ui .mail-code-catchup__hint > i {
   font-size: 0.875rem;
   line-height: 1.25rem;
 }
@@ -3062,12 +3057,6 @@
   color: var(--k2b-text);
   font-size: 0.875rem;
   font-weight: 600;
-  line-height: 1.25rem;
-}
-.k2b-ui .mail-code-catchup__entry {
-  margin: 0;
-  color: var(--k2b-text);
-  font-size: 0.8125rem;
   line-height: 1.25rem;
 }
 .k2b-ui .mail-code-catchup__rows {

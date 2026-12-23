@@ -1,5 +1,5 @@
 import type { DateContext } from "@k2b/stdlib";
-import { Dialog, Digest, Empty, Failed, Icon, openDialog, Section } from "@k2b/ui/v2";
+import { Dialog, Digest, Empty, Failed, Icon, Illustration, openDialog, Section } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import type { MailActivityEvent } from "../../service/collaboration";
 import { conversationActivityDays } from "./mail-activity-presentation";
@@ -38,7 +38,7 @@ export const openMailActivityDialog = (options: {
             />
           }
         >
-          <For each={days} fallback={<Empty icon="history" text={t.noActivity} />}>
+          <For each={days} fallback={<Empty illustration={<Illustration name="welcome" />} text={t.noActivity} />}>
             {([day, entries]) => (
               <Section title={day}>
                 <Digest

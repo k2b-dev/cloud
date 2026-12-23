@@ -1833,7 +1833,7 @@ describe("MailComposer robustness", () => {
       await waitFor(() => Boolean(dom.root.textContent?.includes("You can close this window")));
       // The covered composer leaves the keyboard and screen readers; the confirmation takes the focus.
       expect(dom.root.querySelector<HTMLElement>("footer")!.closest("[inert]")).not.toBeNull();
-      expect(dom.document.activeElement?.textContent).toContain("Close window");
+      expect(dom.document.activeElement?.textContent).toBe("close this window");
     } finally {
       navigate.mockRestore();
       close.mockRestore();

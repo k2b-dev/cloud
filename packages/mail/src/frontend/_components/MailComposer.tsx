@@ -4666,14 +4666,11 @@ export default function MailComposer(props: {
             class="absolute inset-0 z-40 flex items-center justify-center bg-[var(--ui-surface)] p-6"
           >
             <Placeholder
-              icon={outcome() === "sent" ? "ti ti-send" : outcome() === "discarded" ? "ti ti-trash" : "ti ti-device-floppy"}
+              icon="ti ti-check"
+              variant="panel"
               title={outcome() === "sent" ? t().messageQueued : outcome() === "discarded" ? t().popoutDiscarded : t().popoutSaved}
               description={t().popoutCloseHint}
-              action={
-                <Button variant="secondary" type="button" onClick={() => window.close()}>
-                  {t().closeWindow}
-                </Button>
-              }
+              inlineAction={{ label: t().closeWindow, onClick: () => window.close() }}
             />
           </div>
         )}

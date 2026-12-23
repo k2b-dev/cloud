@@ -1,3 +1,4 @@
+import { Empty, Illustration } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 
 /** Mail-specific sections and details inside the shared Code history. */
@@ -11,7 +12,7 @@ export const CodeBodyPort = (props: { children: JSX.Element }) => <div class="ma
 
 /**
  * The retired rules above the history (code-ueberall v4, Mail's tab `mailRules()`): a quiet lead, then one row per rule
- * with its name and when it last ran (the mockup's `.tb`); a count of the rest under it, or a quiet sentence for none.
+ * with its name and when it last ran (the mockup's `.tb`); a count of the rest under it, or the shared empty state.
  */
 export const RulesPort = (props: {
   label: string;
@@ -23,7 +24,7 @@ export const RulesPort = (props: {
 }) => (
   <section class="sec rules" aria-label={props.label}>
     <p class="lead">{props.lead}</p>
-    <Show when={props.rows.length > 0} fallback={<p class="quiet">{props.none}</p>}>
+    <Show when={props.rows.length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={props.none} />}>
       <table class="tb">
         <thead>
           <tr>
@@ -78,8 +79,8 @@ export const SectionPort = (props: { title: string; count?: number; children: JS
   </section>
 );
 
-/** A quiet sentence in place of rows, such as "Die Regeln haben an diesem Tag nichts getan." */
-export const QuietPort = (props: { children: JSX.Element }) => <p class="quiet">{props.children}</p>;
+/** A small fact in an opened line, such as "Rückgängig gemacht von …" or how many steps are not shown. */
+export const NotePort = (props: { children: JSX.Element }) => <p class="note">{props.children}</p>;
 
 /** The detail of an opened line: a small label, then its lines (reasons, steps), then a link. */
 export const DetailPort = (props: { label?: string | undefined; lines: { text: string; state?: { word: string; tone: PortTone } }[] }) => (

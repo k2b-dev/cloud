@@ -710,11 +710,7 @@ export default function MailFolderSettings(props: {
       <Show
         when={rowIds().length > 0}
         fallback={
-          <Placeholder
-            icon="ti ti-folder-off"
-            title={messages().noFoldersDiscovered}
-            description={messages().noFoldersDiscoveredDescription}
-          />
+          <Placeholder icon="ti ti-folder" title={messages().noFoldersDiscovered} description={messages().noFoldersDiscoveredDescription} />
         }
       >
         <ul class="mail-folder-tree" aria-label={messages().folders}>

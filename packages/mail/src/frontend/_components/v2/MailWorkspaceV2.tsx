@@ -418,8 +418,7 @@ export default function MailWorkspaceV2(props: {
   // inbox, or another folder.
   const emptyList = (): MailListEmpty => {
     const data = c().data;
-    // a list of conversations says its hits and clears the search in its head row (V6); the empty place adds no second way
-    if (data.query || data.search.expression) return { kind: "search", query: data.query, reset: !conversations() };
+    if (data.query || data.search.expression) return { kind: "search", query: data.query };
     if (data.activeView || data.savedViewId) return { kind: "view" };
     const role = data.folderId
       ? (c()
@@ -440,6 +439,10 @@ export default function MailWorkspaceV2(props: {
     c().data.listMode === "conversations" && !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode;
   /** A search or a filter of the list: its head row says its hits instead of the figure (V6). */
   const searching = () => Boolean(c().data.query || c().data.search.expression);
+  /** The hits' head row stands over hits only: without one the empty place says so and clears the search. */
+  const hits = () => conversations() && searching() && items().length > 0;
+  /** How many messages the Outbox holds; at none its row above the list goes, the empty place says it. */
+  const waiting = () => c().data.scheduledPage?.total ?? c().data.scheduledCount;
   /** The words searched for, which the rows mark where they stand (V6): free words, not a field's "from:" and the like. */
   const searchTerms = createMemo(() =>
     [
@@ -588,7 +591,7 @@ export default function MailWorkspaceV2(props: {
             width={{ min: 320, default: 432, wide: "table" }}
             scrollKey={`mail-list-${c().data.mailbox.id}`}
             head={
-              chips().length || search().validationError() || (conversations() && searching()) ? (
+              chips().length || search().validationError() || hits() ? (
                 <>
                   <Show when={chips().length > 0}>
                     <Bar
@@ -604,7 +607,7 @@ export default function MailWorkspaceV2(props: {
                   <Show when={search().validationError()}>
                     <Notice tone="warn">{listText().searchTooLong}</Notice>
                   </Show>
-                  <Show when={conversations() && searching()}>
+                  <Show when={hits()}>
                     <Canvas label={text().resetSearch}>
                       <SearchHead
                         hits={text().searchHits({ count: formatCount(items().length), more: Boolean(c().data.nextListCursor) })}
@@ -623,7 +626,7 @@ export default function MailWorkspaceV2(props: {
             // Conversations have a status row only while a selection is under way: its box chooses all, its deeds act
             // on the chosen ones (V2). Drafts, the Outbox and Events keep theirs, which names them.
             status={
-              <Show when={(!conversations() && !c().data.draftsMode) || selecting()}>
+              <Show when={(!conversations() && !c().data.draftsMode && !(c().data.scheduledMode && waiting() === 0)) || selecting()}>
                 <StatusRow
                   select={
                     c().canWrite() &&
@@ -658,9 +661,7 @@ export default function MailWorkspaceV2(props: {
                       : c().data.draftsMode
                         ? `${c().data.listTitle} · ${formatCount(c().data.draftsPage?.total ?? 0)}`
                         : c().data.scheduledMode
-                          ? c()
-                              .conversationText()
-                              .waitingForDelivery({ count: c().data.scheduledPage?.total ?? c().data.scheduledCount })
+                          ? c().conversationText().waitingForDelivery({ count: waiting() })
                           : // conversations show this row only while a selection is under way, whose count stands here
                             c().data.listTitle
                   }

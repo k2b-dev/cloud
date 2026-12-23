@@ -1,6 +1,5 @@
 import { query } from "@k2b/stdlib/solid";
 import {
-  Button,
   ButtonLink,
   dialogCore,
   formatFileViewSize,
@@ -137,17 +136,7 @@ function MailMessageInspectorDialog(props: {
                     variant="panel"
                     title={messages().couldNotInspectMessage}
                     description={error().message}
-                    action={
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        type="button"
-                        disabled={inspector.refreshing()}
-                        onClick={() => void inspector.refresh()}
-                      >
-                        <i class="ti ti-refresh" aria-hidden="true" /> {messages().retry}
-                      </Button>
-                    }
+                    inlineAction={{ label: messages().retry, busy: inspector.refreshing(), onClick: () => void inspector.refresh() }}
                   />
                 )}
               </Show>
@@ -322,7 +311,7 @@ function MailMessageInspectorDialog(props: {
                   >
                     <Show
                       when={current().headers.length > 0}
-                      fallback={<Placeholder state="empty" variant="compact" title={messages().noExactHeaders} />}
+                      fallback={<Placeholder icon="ti ti-file-unknown" description={messages().noExactHeaders} />}
                     >
                       <table
                         class="w-full table-fixed border-collapse break-all text-left text-xs [&_tr]:align-top [&_th]:py-1 [&_th]:pr-3 [&_th]:font-medium [&_th]:text-primary [&_td:not([colspan])]:py-1 [&_td]:text-secondary"
@@ -352,7 +341,7 @@ function MailMessageInspectorDialog(props: {
                     when={current().source.available}
                     fallback={
                       <Placeholder
-                        state="empty"
+                        icon="ti ti-file-unknown"
                         variant="panel"
                         title={messages().originalSourceUnavailable}
                         description={messages().originalSourceUnavailableDescription}
@@ -372,17 +361,11 @@ function MailMessageInspectorDialog(props: {
                               variant="panel"
                               title={messages().couldNotLoadSourcePreview}
                               description={error().message}
-                              action={
-                                <Button
-                                  variant="secondary"
-                                  size="sm"
-                                  type="button"
-                                  disabled={sourcePreview.refreshing()}
-                                  onClick={() => void sourcePreview.refresh()}
-                                >
-                                  <i class="ti ti-refresh" aria-hidden="true" /> {messages().retry}
-                                </Button>
-                              }
+                              inlineAction={{
+                                label: messages().retry,
+                                busy: sourcePreview.refreshing(),
+                                onClick: () => void sourcePreview.refresh(),
+                              }}
                             />
                           )}
                         </Show>

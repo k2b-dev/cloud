@@ -188,38 +188,20 @@ function MailComposerCalendarDialog(props: {
             />
             <Show
               when={!destinationQuery.loading()}
-              fallback={<Placeholder state="loading" variant="compact" align="left" title={t().loadingWritableSpaces} />}
+              fallback={<Placeholder state="loading" variant="inline" title={t().loadingWritableSpaces} />}
             >
               <Show
                 when={!destinationQuery.error()}
                 fallback={
                   <Placeholder
                     state="error"
-                    variant="compact"
-                    align="left"
-                    title={t().writableSpacesUnavailable}
-                    description={destinationQuery.error()?.message}
-                    action={
-                      <Button variant="secondary" size="sm" type="button" onClick={() => void destinationQuery.refresh()}>
-                        {t().retry}
-                      </Button>
-                    }
+                    variant="inline"
+                    description={destinationQuery.error()?.message ?? ""}
+                    inlineAction={{ label: t().retry, onClick: () => void destinationQuery.refresh() }}
                   />
                 }
               >
-                <Show
-                  when={destinations().length > 0}
-                  fallback={
-                    <Placeholder
-                      state="empty"
-                      variant="compact"
-                      align="left"
-                      icon="ti ti-calendar-off"
-                      title={t().noWritableSpaces}
-                      description={t().noWritableSpacesDescription}
-                    />
-                  }
-                >
+                <Show when={destinations().length > 0} fallback={<Placeholder variant="inline" description={t().noWritableSpaces} />}>
                   <Select
                     label={t().space}
                     placeholder={t().chooseSpace}
@@ -269,38 +251,20 @@ function MailComposerCalendarDialog(props: {
                   >
                     <Show
                       when={!eventQuery.loading()}
-                      fallback={<Placeholder state="loading" variant="compact" align="left" title={t().loadingEvents} />}
+                      fallback={<Placeholder state="loading" variant="inline" title={t().loadingEvents} />}
                     >
                       <Show
                         when={!eventQuery.error()}
                         fallback={
                           <Placeholder
                             state="error"
-                            variant="compact"
-                            align="left"
-                            title={t().eventsUnavailable}
-                            description={eventQuery.error()?.message}
-                            action={
-                              <Button variant="secondary" size="sm" type="button" onClick={() => void eventQuery.refresh()}>
-                                {t().retry}
-                              </Button>
-                            }
+                            variant="inline"
+                            description={eventQuery.error()?.message ?? ""}
+                            inlineAction={{ label: t().retry, onClick: () => void eventQuery.refresh() }}
                           />
                         }
                       >
-                        <Show
-                          when={events().length > 0}
-                          fallback={
-                            <Placeholder
-                              state="empty"
-                              variant="compact"
-                              align="left"
-                              icon="ti ti-calendar-off"
-                              title={t().noEvents}
-                              description={t().noEventsDescription}
-                            />
-                          }
-                        >
+                        <Show when={events().length > 0} fallback={<Placeholder variant="inline" description={t().noEvents} />}>
                           <Select
                             label={t().event}
                             placeholder={t().chooseEvent}

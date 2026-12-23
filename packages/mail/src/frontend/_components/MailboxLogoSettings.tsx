@@ -254,20 +254,17 @@ export default function MailboxLogoSettings(props: { mailboxId: string; canManag
                 )}
               </Match>
               <Match when={logo() === null}>
-                <Placeholder icon="ti ti-photo" title={messages().noLogo} description={messages().noLogoDescription} />
+                <Placeholder icon="ti ti-upload" description={messages().noLogo} />
               </Match>
-              <Match when={logoQuery.error() && !logoQuery.loading()}>
-                <Placeholder
-                  state="error"
-                  title={messages().failedLoadLogo}
-                  description={logoQuery.error()?.message === messages().failedLoadLogo ? undefined : logoQuery.error()?.message}
-                  action={
-                    <Button variant="secondary" size="sm" type="button" onClick={() => void logoQuery.refresh()}>
-                      <i class="ti ti-refresh" aria-hidden="true" />
-                      {messages().retry}
-                    </Button>
-                  }
-                />
+              <Match when={!logoQuery.loading() && logoQuery.error()}>
+                {(error) => (
+                  <Placeholder
+                    state="error"
+                    title={error().message === messages().failedLoadLogo ? undefined : messages().failedLoadLogo}
+                    description={error().message}
+                    inlineAction={{ label: messages().retry, onClick: () => void logoQuery.refresh() }}
+                  />
+                )}
               </Match>
               <Match when={true}>
                 <Placeholder state="loading" title={messages().loadingLogo} />

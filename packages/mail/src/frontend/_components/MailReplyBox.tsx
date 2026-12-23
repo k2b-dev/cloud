@@ -1122,11 +1122,13 @@ export default function MailReplyBox(props: {
                       >
                         <Placeholder
                           state="error"
-                          variant="compact"
-                          align="left"
-                          title={noSender() ? t().noSender : t().loadFailed}
-                          description={loadError() ?? undefined}
-                          onRetry={noSender() ? props.onExplainSenderUnavailable : () => settle()}
+                          variant="inline"
+                          class="my-auto"
+                          description={noSender() ? t().noSender : (loadError() ?? t().loadFailed)}
+                          inlineAction={{
+                            label: t().retry,
+                            onClick: () => (noSender() ? props.onExplainSenderUnavailable() : settle()),
+                          }}
                         />
                       </Show>
                     </section>

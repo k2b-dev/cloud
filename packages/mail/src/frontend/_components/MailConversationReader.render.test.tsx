@@ -214,8 +214,9 @@ describe("Mail conversation reader", () => {
   test("renders a failed body as an error with its retry", () => {
     const html = renderReader([], { messages: [{ ...message, hydrationStatus: "failed", plainText: null, sanitizedHtml: null }] });
     expect(html).toContain('data-state="error"');
+    expect(html).toContain('data-name="error"');
     expect(html).toContain("The message body could not be synchronized");
-    expect(html).toContain("Try again");
+    expect(html).toContain("request it again");
   });
 
   test("Automatic shows only HTML in dark mode even when real plain text exists", () => {

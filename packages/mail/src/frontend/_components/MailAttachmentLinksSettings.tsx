@@ -1,7 +1,7 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import { toast } from "@k2b/ui";
-import { Button, Failed, Loading, Notice, Row, Text, useLocale, usePhone, VirtualList } from "@k2b/ui/v2";
+import { Button, Empty, Failed, Illustration, Loading, Notice, Row, Text, useLocale, usePhone, VirtualList } from "@k2b/ui/v2";
 import { createMemo, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { apiClient } from "../../api/client";
@@ -104,14 +104,7 @@ export default function MailAttachmentLinksSettings(props: { mailboxId: string; 
             {messages().sharedLinksRefreshFailed}
           </Notice>
         </Show>
-        <Show
-          when={links().length}
-          fallback={
-            <Text muted>
-              {messages().noSharedLinks} · {messages().noSharedLinksDescription}
-            </Text>
-          }
-        >
+        <Show when={links().length} fallback={<Empty illustration={<Illustration name="welcome" />} text={messages().noSharedLinks} />}>
           <VirtualList
             label={messages().sharedLinks}
             items={links()}

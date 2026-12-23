@@ -1,5 +1,5 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
-import { Button, type Completion, Panes, type PanesItem, type PanesLayout, Placeholder, useLocale } from "@k2b/ui";
+import { type Completion, Panes, type PanesItem, type PanesLayout, Placeholder, useLocale } from "@k2b/ui";
 import type { TextEditorController } from "@k2b/ui/text-editor";
 import type { Accessor, JSX } from "solid-js";
 import { createEffect, createMemo, createSignal, For, on, onMount, Show } from "solid-js";
@@ -84,14 +84,9 @@ export default function MailComposerEditor(props: {
           state={editorFailed() ? "error" : "loading"}
           variant="panel"
           class={props.inline ? "min-h-12" : "h-full min-h-72"}
-          title={editorFailed() ? t().editorFailed : t().preparingDraft}
-          action={
-            editorFailed() ? (
-              <Button variant="secondary" onClick={() => void loadEditor()}>
-                {t().retry}
-              </Button>
-            ) : undefined
-          }
+          title={editorFailed() ? undefined : t().preparingDraft}
+          description={editorFailed() ? t().editorFailed : ""}
+          inlineAction={editorFailed() ? { label: t().retry, onClick: () => void loadEditor() } : undefined}
         />
       }
     >
@@ -171,13 +166,9 @@ export default function MailComposerEditor(props: {
             state="error"
             variant="panel"
             class="h-full min-h-72 overflow-y-auto"
-            title={t().previewFailed}
-            description={message() === t().previewFailed ? undefined : message()}
-            action={
-              <Button variant="secondary" size="sm" type="button" loading={props.previewPending()} onClick={props.onRetryPreview}>
-                {t().retry}
-              </Button>
-            }
+            title={message() === t().previewFailed ? undefined : t().previewFailed}
+            description={message() === t().previewFailed ? `${message()}.` : message()}
+            inlineAction={{ label: t().retry, busy: props.previewPending(), onClick: () => props.onRetryPreview() }}
           />
         )}
       </Show>

@@ -2,7 +2,6 @@ import type { CloudTheme } from "@k2b/cloud/shared";
 import type { DateContext } from "@k2b/stdlib";
 import {
   Avatar,
-  Button,
   ContextMenu,
   type DropdownAction,
   type DropdownItem,
@@ -552,13 +551,9 @@ export default function MailMessageCard(props: {
               <Show when={props.message.hydrationErrorCode === "MIME_TEXT_REPAIR_FAILED"}>
                 <Placeholder
                   state="error"
-                  variant="compact"
-                  title={messages().textRepairFailed}
-                  action={
-                    <Button variant="secondary" size="sm" loading={refreshing()} onClick={() => void retryFailedBody()}>
-                      {messages().retryBody}
-                    </Button>
-                  }
+                  variant="inline"
+                  description={messages().textRepairFailed}
+                  inlineAction={{ label: messages().retryBody, busy: refreshing(), onClick: () => void retryFailedBody() }}
                 />
               </Show>
               <Show
@@ -566,22 +561,20 @@ export default function MailMessageCard(props: {
                 keyed
                 fallback={
                   props.message.hydrationStatus === "body" || props.message.hydrationStatus === "complete" ? (
-                    <Placeholder state="empty" variant="compact" title={messages().noBody} />
+                    <Placeholder state="empty" variant="inline" title={messages().noBody} />
                   ) : (
-                    // Every pending state has an icon, a title, one hint and one action in a reserved
-                    // height, so switching between them moves nothing below the body.
-                    <div class="min-h-44" data-mail-body-state>
+                    // Every pending state has a motif or the turning icon, a title and one sentence with its action, in the
+                    // middle of a reserved height, so switching between them moves nothing below the body.
+                    <div class="flex min-h-52 flex-col justify-center" data-mail-body-state>
                       {props.message.hydrationStatus === "failed" ? (
                         <Placeholder
                           state="error"
                           title={messages().bodySyncFailed}
                           description={bodyUnavailable() ? messages().bodyUnavailable : messages().bodySyncFailedRetry}
-                          action={
-                            <Show when={!bodyUnavailable()}>
-                              <Button variant="secondary" size="sm" loading={refreshing()} onClick={() => void retryFailedBody()}>
-                                {messages().retryBody}
-                              </Button>
-                            </Show>
+                          inlineAction={
+                            bodyUnavailable()
+                              ? undefined
+                              : { label: messages().requestBodyInline, busy: refreshing(), onClick: () => void retryFailedBody() }
                           }
                         />
                       ) : waitingForMailbox() ? (
@@ -590,11 +583,7 @@ export default function MailMessageCard(props: {
                             icon="ti ti-hourglass"
                             title={messages().bodyWaitsForMailbox}
                             description={bodyUnavailable() ? messages().bodyUnavailable : messages().bodyWaitsForMailboxHint}
-                            action={
-                              <Button variant="secondary" size="sm" loading={refreshing()} onClick={() => void refresh()}>
-                                {messages().requestBodyAgain}
-                              </Button>
-                            }
+                            inlineAction={{ label: messages().requestBodyAgain, busy: refreshing(), onClick: () => void refresh() }}
                           />
                         </div>
                       ) : (
@@ -602,11 +591,7 @@ export default function MailMessageCard(props: {
                           state="loading"
                           title={messages().bodySyncing}
                           description={messages().bodyLoadsFirst}
-                          action={
-                            <Button variant="secondary" size="sm" loading={refreshing()} onClick={() => void refresh()}>
-                              {messages().refreshMessage}
-                            </Button>
-                          }
+                          inlineAction={{ label: messages().refreshMessage, busy: refreshing(), onClick: () => void refresh() }}
                         />
                       )}
                     </div>

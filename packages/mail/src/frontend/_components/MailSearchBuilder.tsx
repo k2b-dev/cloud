@@ -8,6 +8,7 @@ import {
   NoticeCard,
   NumberInput,
   PanelDialog,
+  Placeholder,
   panelDialogFixedOptions,
   prompts,
   SegmentedControl,
@@ -545,7 +546,7 @@ function MailSearchRootEditor(props: {
           </Show>
         }
       >
-        <Show when={standardFilterCount() > 0} fallback={<p class="text-sm text-dimmed">{messages().addFilterHint}</p>}>
+        <Show when={standardFilterCount() > 0} fallback={<Placeholder variant="inline" description={messages().addFilterHint} />}>
           <div class="flex flex-col gap-2">
             <Index each={rootChildren()}>
               {(child, index) => (
@@ -593,7 +594,7 @@ function MailSearchRootEditor(props: {
             <i class="ti ti-chevron-down text-dimmed transition-transform group-open:rotate-180" aria-hidden="true" />
           </summary>
           <div class="flex flex-col gap-2">
-            <Show when={advancedGroupCount() > 0} fallback={<p class="text-sm text-dimmed">{messages().noAdvancedGroups}</p>}>
+            <Show when={advancedGroupCount() > 0} fallback={<Placeholder variant="inline" description={messages().noAdvancedGroups} />}>
               <Index each={rootChildren()}>
                 {(child, index) => (
                   <Show when={isMailSearchGroup(child())}>
