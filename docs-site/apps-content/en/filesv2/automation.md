@@ -449,9 +449,22 @@ access must also be restricted. Administrative file addresses are
 
 Permanent CLI deletion needs `--yes` and `--confirm-path` matching the complete
 path returned by inventory or the administrator browser. Never derive it from
-an unverified name. A pending result is unfinished; investigate before
-`admin operations retry <operation-id> --yes`. Rebuild and statistics commands
-affect the entire Filegate root, including paths outside a configured prefix.
+an unverified name. Deletion by storage name also needs `--location-key` with
+the `locationKey` from the current inventory or `admin files ls`. The same name
+can mean another storage after a change of the storage server, so the server
+refuses a request without the key (`location_key_required`) or with an old one
+(`binding_changed`). The API routes for permanent deletion have the same rule.
+Read the inventory again, then confirm the deletion again.
+
+A pending result is unfinished; investigate before
+`admin operations retry <operation-id> --yes`. A pending deletion takes only the
+entry it was confirmed for. If the entry was edited in the meantime, the retry
+is refused with `source_changed`. To delete the edited entry, confirm it again
+with its current `entryId` and `revision`; the administration page does this for
+you. The new deletion replaces the pending one only when no removal has begun.
+
+Rebuild and statistics commands affect the entire Filegate root, including paths
+outside a configured prefix.
 
 Automatic archival covers previously assigned Cloud directories after confirmed
 local identity deletion. On Filegate, it also covers a group that loses its POSIX

@@ -340,7 +340,7 @@ with a shared batch ID; a folder move records the whole tree once.
 | `done` | Files has evidence of completion |
 | `failed` | A definite refusal made no change |
 | `unclear` | A missing response leaves the outcome unproven |
-| `not_done` | An upload was confirmed aborted or expired without publication |
+| `not_done` | An upload was confirmed aborted or expired without publication, or an administrator replaced a deletion before it began |
 
 A plausible destination is not proof of completion. An uncertain restore or
 transfer does not authorize another move or overwrite. Pending work remains

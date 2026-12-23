@@ -41,6 +41,16 @@ unavailable until you restore the settings.
 Files creates storage automatically only when automatic creation is on for the
 Cloud area. The setting is off by default.
 
+A name keeps its storage. While Files has a record of a storage, also of an
+archived or deleted one, another account or group with the same name gets no
+storage in either store, even after you change the paths for homes and groups.
+The step is refused with `binding_conflict`.
+
+Permanent deletion by name needs the key of the storage that was shown
+(`locationKey` in the inventory). Update scripts that delete storage, entries, or
+versions through the API or the CLI: a request without the key is refused with
+`location_key_required`.
+
 ### Before new storage goes to the bucket
 
 Check these points before you choose object storage, or before you enable Files
