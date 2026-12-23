@@ -486,7 +486,7 @@ export default function LogsScreen(props: LogsScreenProps) {
                           onNavigate: () => change(base()),
                         },
                       }
-                    : { icon: "list-search", text: t().noEntries }
+                    : { illustration: <Illustration name="search" />, text: t().noEntries }
                 }
                 phone={(row) => ({
                   lines: [row.message, [row.source, row.requestId, row.duration].filter(Boolean).join(" · ")],

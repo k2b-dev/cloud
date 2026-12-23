@@ -212,7 +212,7 @@ export default function NatsScreen(props: NatsScreenProps) {
               label={t().cluster}
               rows={props.nodes}
               rowKey={(row) => row.id}
-              empty={{ icon: "server-off", text: t().empty }}
+              empty={{ illustration: <Illustration name="welcome" />, text: t().empty }}
               phone={(row) => ({ lines: [row.name, `${row.version} · ${row.storage}`], marks: worded(row.state) })}
               columns={
                 props.stream
@@ -266,7 +266,7 @@ export default function NatsScreen(props: NatsScreenProps) {
                       text: t().noMatches,
                       inlineAction: { label: t().clearFilters, href: PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
                     }
-                  : { icon: "database-off", text: t().empty }
+                  : { illustration: <Illustration name="welcome" />, text: t().empty }
               }
               phone={(row) => ({
                 lines: [row.name, [row.kind, row.messages, row.storage].join(" · ")],

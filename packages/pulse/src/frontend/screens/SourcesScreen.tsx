@@ -3,7 +3,7 @@ import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { replaceUrl, swapPage } from "@k2b/ssr/nav";
 import { dates, text } from "@k2b/stdlib";
 import { clipboard } from "@k2b/stdlib/browser";
-import { useLocale } from "@k2b/ui";
+import { Illustration, useLocale } from "@k2b/ui";
 import {
   Band,
   Bar,
@@ -534,8 +534,16 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
               open={(source) => ({ href: sourceHref(source) })}
               empty={
                 search().trim()
-                  ? { icon: "search", text: words().noMatches, action: { label: words().clearSearch, onClick: () => changeSearch("") } }
-                  : { icon: "database", text: t().noSources, action: { label: t().newSource, icon: "plus", onClick: () => openAdd() } }
+                  ? {
+                      illustration: <Illustration name="search" />,
+                      text: words().noMatches,
+                      action: { label: words().clearSearch, onClick: () => changeSearch("") },
+                    }
+                  : {
+                      illustration: <Illustration name="welcome" />,
+                      text: t().noSources,
+                      action: { label: t().newSource, icon: "plus", onClick: () => openAdd() },
+                    }
               }
               phone={(source) => ({
                 mark: sourceMark(source),
@@ -1019,7 +1027,7 @@ function SourceDetail(props: {
       </Show>
       <Show when={source().kind === "metrics"}>
         <Section title={words().scrapesTitle}>
-          <Show when={props.scrapes.length > 0} fallback={<Empty icon="history" text={t().noScrapes} />}>
+          <Show when={props.scrapes.length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noScrapes} />}>
             <Canvas label={words().scrapesTitle}>
               <FetchLogDrawing rows={logRows()} label={words().scrapesTitle} />
             </Canvas>

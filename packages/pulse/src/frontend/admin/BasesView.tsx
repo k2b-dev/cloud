@@ -697,7 +697,7 @@ export default function BasesView(props: { label: string; initialPolicy: PulsePo
             virtual={{ restoreKey: "pulse-admin-bases" }}
             paging={pages}
             open={(row) => ({ onOpen: () => row.store.state !== "deleting" && !deletedIds().has(row.id) && setEditing(row) })}
-            empty={{ icon: "database", text: t().basesEmpty }}
+            empty={{ illustration: <Illustration name="welcome" />, text: t().basesEmpty }}
             phone={(row) => ({
               mark: { icon: iconName(row.icon ?? ""), color: baseColor(row.color ?? "") },
               lines: [

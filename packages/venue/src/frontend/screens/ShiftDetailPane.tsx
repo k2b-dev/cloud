@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Canvas, Check, Chip, Empty, Facts, List, Menu, Notice, Pane, Row, Section, Text } from "@k2b/ui/v2";
+import { Bar, Button, Canvas, Check, Chip, Empty, Facts, Illustration, List, Menu, Notice, Pane, Row, Section, Text } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, on, Show } from "solid-js";
 import type { ShiftAssignment, UpcomingSlot, Venue } from "../../contracts";
 import { formatVenueSpan } from "../../time-format";
@@ -135,7 +135,7 @@ export default function ShiftDetailPane(props: {
         )}
       </Show>
       <Section icon="users" title={t().people} count={people().length}>
-        <Show when={people().length > 0} fallback={<Empty icon="user-plus" text={t().noOneYet} />}>
+        <Show when={people().length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noOneYet} />}>
           <List label={t().people}>
             <For each={people()}>
               {(person) => (

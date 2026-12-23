@@ -158,7 +158,7 @@ export default function MetricsScreen(props: MetricsScreenProps) {
                     onNavigate: ({ href }) => swapPage(href, { replace: true }),
                   },
                 }
-              : { icon: "chart-bar-off", text: t().noMatchingMetrics }
+              : { illustration: <Illustration name="filter" />, text: t().noMatchingMetrics }
           }
           phone={(row) => ({ lines: [row.name, `${row.source} · ${row.type} · ${row.series}`] })}
           columns={[

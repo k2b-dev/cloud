@@ -1,5 +1,5 @@
 import { timed } from "@k2b/stdlib/solid";
-import { announce, Breadcrumbs, Button, createDelayedLoading, IconButton, Placeholder, TextInput } from "@k2b/ui";
+import { announce, Breadcrumbs, Button, createDelayedLoading, IconButton, Illustration, Placeholder, TextInput } from "@k2b/ui";
 import { batch, createEffect, createMemo, createSignal, type JSX, Match, onCleanup, Show, Switch } from "solid-js";
 import { FILE_PROVIDER_CONTEXT_MAX_REFS, type FileProviderContext, type FileProviderEntry } from "../contracts/file-provider";
 import { CloudResourceRefSchema } from "../contracts/resource-reference";
@@ -355,12 +355,19 @@ export function FolderContents(props: {
           fallback={
             <Show
               when={folder.contextual() && folder.location()?.trail.length === 1}
-              fallback={<Placeholder variant="panel" class="cloud-file-chooser__state" icon="ti ti-folder" title={props.t().emptyFolder} />}
+              fallback={
+                <Placeholder
+                  variant="panel"
+                  class="cloud-file-chooser__state"
+                  illustration={<Illustration name="folder" />}
+                  title={props.t().emptyFolder}
+                />
+              }
             >
               <Placeholder
                 variant="panel"
                 class="cloud-file-chooser__state"
-                icon="ti ti-file-search"
+                illustration={<Illustration name="search" />}
                 title={props.noMatchingFiles ?? props.t().noMatchingFiles}
               />
             </Show>

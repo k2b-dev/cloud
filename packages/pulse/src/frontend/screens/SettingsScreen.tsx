@@ -15,6 +15,7 @@ import {
   Empty,
   Facts,
   Failed,
+  Illustration,
   Input,
   List,
   Nav,
@@ -500,7 +501,7 @@ function Members(props: { base: PulseBase; canAdmin: boolean; initial: AccessEnt
     if (wrote && !owner.signal.aborted) await Promise.all([load(), props.refreshBase().catch(() => undefined)]);
   };
   return (
-    <Show when={props.canAdmin} fallback={<Empty icon="users" text={t().accessDescription} />}>
+    <Show when={props.canAdmin} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().accessDescription} />}>
       <Section
         icon="users"
         title={t().peopleAndGroups}

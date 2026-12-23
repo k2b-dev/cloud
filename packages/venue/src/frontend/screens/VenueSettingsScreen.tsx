@@ -15,6 +15,7 @@ import {
   Dialog,
   Empty,
   Field,
+  Illustration,
   ImageInput,
   Input,
   List,
@@ -507,7 +508,7 @@ function AccessArea(props: { settings: VenueSettingsContext; blocked: boolean; r
         summary={t().peopleAndGroupsDescription}
         actions={[{ label: t().editAccess, icon: "lock-access", disabled: props.blocked || editing(), onClick: () => void edit() }]}
       >
-        <Show when={people().length > 0} fallback={<Empty icon="users" text={words().nobodyHasAccess} />}>
+        <Show when={people().length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={words().nobodyHasAccess} />}>
           <List label={t().peopleAndGroups}>
             <For each={people()}>
               {(entry) => (
@@ -884,7 +885,10 @@ function ScheduleArea(props: {
         desc={words().regularHoursHint}
         action={addButton(words().addHoursShort, addOpening)}
       >
-        <Show when={props.settings.openingRules.length > 0} fallback={<Empty icon="clock" text={t().noRegularHours} />}>
+        <Show
+          when={props.settings.openingRules.length > 0}
+          fallback={<Empty illustration={<Illustration name="calendar" />} text={t().noRegularHours} />}
+        >
           <WeekPort label={t().regularHours} scale={["06", "10", "14", "18", "22"]} rows={weekRows()} hints={hints()} />
         </Show>
       </SectionPort>
@@ -894,7 +898,7 @@ function ScheduleArea(props: {
         desc={words().exceptionsHint}
         action={addButton(words().addExceptionShort, addException)}
       >
-        <Show when={upcoming().length > 0} fallback={<Empty icon="calendar-check" text={t().noUpcomingExceptions} />}>
+        <Show when={upcoming().length > 0} fallback={<Empty illustration={<Illustration name="done" />} text={t().noUpcomingExceptions} />}>
           <ExceptionsPort label={t().exceptions} rows={exceptionRows(upcoming())} />
         </Show>
       </SectionPort>
@@ -909,7 +913,7 @@ function ScheduleArea(props: {
         desc={words().shiftsHint}
         action={addButton(words().addShiftShort, addShift)}
       >
-        <Show when={weekly().length > 0} fallback={<Empty icon="calendar-off" text={t().noShifts} />}>
+        <Show when={weekly().length > 0} fallback={<Empty illustration={<Illustration name="calendar" />} text={t().noShifts} />}>
           <ShiftsPort
             label={t().shifts}
             columns={columns()}

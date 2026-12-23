@@ -8,6 +8,7 @@ import {
   Empty,
   Facts,
   Failed,
+  Illustration,
   Input,
   List,
   Loading,
@@ -709,7 +710,7 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
           </Show>
         </Show>
         <Show when={nothingListed() && !(props.inherited?.length ?? 0)}>
-          <Empty icon="users" text={t().nobodyYet} />
+          <Empty illustration={<Illustration name="welcome" />} text={t().nobodyYet} />
         </Show>
         <Show when={state.showGeneral() && (state.canEdit() || state.generalOn("authenticated") || state.generalOn("public"))}>
           <Section title={t().general}>

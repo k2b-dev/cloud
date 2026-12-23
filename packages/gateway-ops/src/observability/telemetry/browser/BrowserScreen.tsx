@@ -1,7 +1,7 @@
 import { api } from "@k2b/cloud/browser";
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
-import { useLocale } from "@k2b/ui";
+import { Illustration, useLocale } from "@k2b/ui";
 import { Bar, Button, Facts, Failed, FilterBar, type NavProps, Pane, Section, StatusRow, Table, Tabs, Text } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../../messages";
@@ -157,7 +157,7 @@ function BrowserRoutes(props: { query: BrowserQuery; state: BrowserState; initia
       paging={paging}
       rowKey={(row) => row.key}
       open={(row) => ({ href: row.href })}
-      empty={{ icon: "route-off", text: t().empty }}
+      empty={{ illustration: <Illustration name="welcome" />, text: t().empty }}
       phone={(row) => ({ lines: [row.route, `${row.app} · LCP ${row.lcp} · INP ${row.inp} · CLS ${row.cls}`] })}
       columns={[
         { title: t().app, width: { min: 90, default: 110 }, cell: (row) => row.app, drop: true },

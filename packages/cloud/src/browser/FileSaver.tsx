@@ -1,5 +1,5 @@
 import { text } from "@k2b/stdlib";
-import { Button, createCollectionSelection, FileGrid, Format, Placeholder, ProgressBar, TextInput, useLocale } from "@k2b/ui";
+import { Button, createCollectionSelection, FileGrid, Format, Illustration, Placeholder, ProgressBar, TextInput, useLocale } from "@k2b/ui";
 import { batch, createEffect, createMemo, createSignal, createUniqueId, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
 import { createStore } from "solid-js/store";
 import { FILE_PROVIDER_NAME_CONFLICT } from "../contracts/file-provider";
@@ -366,7 +366,7 @@ export function FileSaver(props: {
             <Placeholder
               variant="panel"
               class="cloud-file-chooser__state"
-              icon="ti ti-folder-off"
+              illustration={<Illustration name="missing" />}
               title={t().noSaveProviders}
               description={t().noSaveProvidersHint}
             />

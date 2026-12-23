@@ -913,7 +913,7 @@ export default function RunsScreen(props: RunsScreenProps) {
                       onNavigate: () => change(base()),
                     },
                   }
-                : { icon: "check", text: t().noMinutes }
+                : { illustration: <Illustration name="done" />, text: t().noMinutes }
             }
             phone={(row) => ({
               lines: [row.name, [appLabel(row.appId), row.source].filter(Boolean).join(" · ")],
@@ -960,7 +960,7 @@ export default function RunsScreen(props: RunsScreenProps) {
             label={t().schedules}
             rows={list}
             rowKey={(row) => `${row.appId}:${row.schedulerId}:${row.id}`}
-            empty={{ icon: "calendar-time", text: t().noSchedules }}
+            empty={{ illustration: <Illustration name="calendar" />, text: t().noSchedules }}
             phone={(row) => ({
               lines: [
                 row.id,

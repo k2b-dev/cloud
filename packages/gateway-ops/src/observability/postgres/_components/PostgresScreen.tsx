@@ -142,7 +142,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
                     text: t().noMatchingTables,
                     inlineAction: { label: t().clear, href: POSTGRES_PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
                   }
-                : { icon: "table-off", text: t().noMatchingTables }
+                : { illustration: <Illustration name="welcome" />, text: t().noMatchingTables }
             }
             phone={(row) => ({
               lines: [`${row.schema}.${row.name}`, `${row.total} · ${row.rows} ${t().rows}`],
@@ -184,7 +184,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
               label={t().sessions}
               rows={props.sessions.rows}
               rowKey={(row) => row.pid}
-              empty={{ icon: "plug-off", text: t().noClientBackends }}
+              empty={{ illustration: <Illustration name="offline" />, text: t().noClientBackends }}
               phone={(row) => ({ lines: [row.application ?? t().unnamed, `PID ${row.pid} · ${row.query}`], marks: worded(row.state) })}
               columns={[
                 { title: "PID", width: { min: 70, default: 80 }, align: "end", cell: (row) => row.pid },
@@ -223,7 +223,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
               label={t().indexes}
               rows={props.indexes.rows}
               rowKey={(row) => row.key}
-              empty={{ icon: "list-search", text: t().noUserIndexes }}
+              empty={{ illustration: <Illustration name="search" />, text: t().noUserIndexes }}
               phone={(row) => ({ lines: [row.name, `${row.table} · ${row.size} · ${row.scans}`] })}
               columns={[
                 { title: t().index, width: { min: 200, default: 300 }, cell: (row) => ({ lines: [row.name, row.table] }) },

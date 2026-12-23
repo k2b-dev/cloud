@@ -9,6 +9,7 @@ import {
   Empty,
   Failed,
   FilterBar,
+  Illustration,
   Input,
   ListOrder,
   Loading,
@@ -517,7 +518,7 @@ export default function TableScreen(props: TableScreenProps) {
                 fallback={
                   <Empty
                     fill
-                    icon="table"
+                    illustration={<Illustration name="welcome" />}
                     text={t().noRecords({ table: props.table.name })}
                     inlineAction={canWrite() ? { label: props.table.recordName, href: newRecord() } : undefined}
                   />
@@ -525,7 +526,7 @@ export default function TableScreen(props: TableScreenProps) {
               >
                 <Empty
                   fill
-                  icon="filter-off"
+                  illustration={<Illustration name="filter" />}
                   text={t().noneForFilters({ table: props.table.name })}
                   inlineAction={{
                     label: t().resetFilters,

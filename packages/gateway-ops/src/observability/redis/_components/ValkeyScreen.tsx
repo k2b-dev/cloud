@@ -104,7 +104,7 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
                   text: t().noMatchingRedisPrefixes,
                   inlineAction: { label: t().clear, href: VALKEY_PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
                 }
-              : { icon: "database-off", text: t().noMatchingRedisPrefixes }
+              : { illustration: <Illustration name="welcome" />, text: t().noMatchingRedisPrefixes }
           }
           phone={(row) => ({ lines: [row.prefix, `${row.count} · ${row.share}`] })}
           columns={[

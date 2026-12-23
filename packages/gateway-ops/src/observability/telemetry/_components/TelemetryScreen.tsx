@@ -157,7 +157,7 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
                       text: t().noTrafficRange,
                       inlineAction: { label: t().clear, href: TELEMETRY_PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
                     }
-                  : { icon: "route-off", text: t().noTrafficRange }
+                  : { illustration: <Illustration name="welcome" />, text: t().noTrafficRange }
               }
               phone={(row) => ({ lines: [row.route, `${row.app} · ${row.requests} · ${row.errorRate}`] })}
               columns={(
@@ -223,7 +223,10 @@ export default function TelemetryScreen(props: TelemetryScreenProps) {
               }
             >
               <Section icon="list" title={t().requests} count={route().events.length} summary={route().summary}>
-                <Show when={route().events.length > 0} fallback={<Empty icon="list" text={t().noRetainedRequests} />}>
+                <Show
+                  when={route().events.length > 0}
+                  fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noRetainedRequests} />}
+                >
                   <List label={t().requests}>
                     <For each={route().events}>
                       {(event) => (

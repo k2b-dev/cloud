@@ -8,6 +8,7 @@ import {
   Dialog,
   Empty,
   Failed,
+  Illustration,
   List,
   Loading,
   Menu,
@@ -514,7 +515,7 @@ export function PublicPageEditor(props: {
                 })}
               </Notice>
             </Show>
-            <Show when={sections().length > 0} fallback={<Empty icon="layout-list" text={t().noSections} />}>
+            <Show when={sections().length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noSections} />}>
               <List label={t().sections}>
                 <For each={sections()}>
                   {(section, index) => (

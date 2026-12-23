@@ -366,7 +366,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
                             onNavigate: () => goRegistry(definitions().reset()),
                           },
                         }
-                      : { icon: "bell-off", text: t().noRegisteredDefinitions }
+                      : { illustration: <Illustration name="welcome" />, text: t().noRegisteredDefinitions }
                   }
                   phone={(row) => ({
                     lines: [row.label, [row.app.label, row.kind].join(" · ")],
@@ -445,7 +445,7 @@ export default function NotificationsScreen(props: NotificationsScreenProps) {
                             onNavigate: () => goLegacy(earlier().reset()),
                           },
                         }
-                      : { icon: "mail-off", text: t().noLegacyNotifications }
+                      : { illustration: <Illustration name="inbox" />, text: t().noLegacyNotifications }
                   }
                   phone={(row) => ({ lines: [row.subject, row.recipient], time: row.created, marks: statusChip(row.status) })}
                   columns={[

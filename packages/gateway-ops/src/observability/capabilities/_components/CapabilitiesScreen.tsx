@@ -152,7 +152,7 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
       rowKey={(row) => row.id}
       sticky
       open={(row) => ({ href: only(key, row.id) })}
-      empty={{ icon: "plug", text: t().noGroups }}
+      empty={{ illustration: <Illustration name="welcome" />, text: t().noGroups }}
       phone={(row) => ({
         lines: [row.label, row.executions],
         marks: row.failed > 0 ? <Chip status="bad">{String(row.failed)}</Chip> : undefined,
@@ -257,7 +257,7 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
           sticky
           current={current()}
           open={(row) => ({ href: href(props.state, { request: row.requestId, execution: row.id, cursor: row.cursor }) })}
-          empty={{ icon: "plug", text: t().noExecutions }}
+          empty={{ illustration: <Illustration name="welcome" />, text: t().noExecutions }}
           phone={(row) => ({
             lines: [row.capability, `${row.app.label} · ${row.origin.label}`],
             time: row.started,
