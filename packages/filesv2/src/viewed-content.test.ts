@@ -56,12 +56,12 @@ test("the answer is private, locked down and carries the version an editor saves
       await next();
     })
     .route("/", contentApi);
-  const read = spyOn(filesService, "content").mockResolvedValue({
+  const read = spyOn(filesService, "content").mockImplementation(async () => ({
     type: "text/markdown; charset=utf-8",
     length: "5",
     revision: '"r-1"',
     body: new Response("hello").body!,
-  });
+  }));
   try {
     const response = await app.request("/bases/base/content", {
       method: "POST",
@@ -78,8 +78,16 @@ test("the answer is private, locked down and carries the version an editor saves
       "cache-control": "private, no-store",
       "cross-origin-resource-policy": "same-origin",
     });
-    expect(read.mock.calls[0]?.[1]).toEqual({ baseId: "base", path: "Team/Notes.md" });
+    expect(read.mock.calls[0]?.[1]).toEqual({ baseId: "base", path: "Team/Notes.md", intent: "open" });
     expect(await response.text()).toBe("hello");
+    // A preview says so, and the content is read as one.
+    const preview = await app.request("/bases/base/content", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "Team/Notes.md", intent: "preview" }),
+    });
+    expect(preview.status).toBe(200);
+    expect(read.mock.calls[1]?.[1]).toEqual({ baseId: "base", path: "Team/Notes.md", intent: "preview" });
   } finally {
     read.mockRestore();
   }
