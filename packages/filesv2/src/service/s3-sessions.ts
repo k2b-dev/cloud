@@ -216,6 +216,8 @@ function expectedSegment(row: SessionRow, index: number): number {
   return segmentSize(row, index);
 }
 
+const segmentHash = (bytes: Uint8Array) => `sha256:${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}`;
+
 /** One whole segment: hashed, sent to S3 as part `index + 1`, then recorded. */
 async function storeSegment(
   row: SessionRow,
@@ -225,7 +227,7 @@ async function storeSegment(
   signal: AbortSignal,
 ): Promise<SessionStatus> {
   const size = bytes.byteLength;
-  const hash = `sha256:${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}`;
+  const hash = segmentHash(bytes);
   const etag = await objects.file(row.object_key).upload.part(row.upload_id!, index + 1, bytes, { signal });
   const [updated] = await sql<{ received: string; uploaded: number; expires_at: Date }[]>`
     WITH segment AS (
@@ -259,6 +261,22 @@ export async function writeS3Segment(
   const row = await read(root, id);
   const expected = expectedSegment(row, index);
   if (bytes.byteLength !== expected) throw fail(400, "invalid_argument", `Segment ${index} must hold ${expected} bytes.`);
+  // With every segment here, a commit may have joined them and stopped before it published the file. The upload then takes
+  // no segment again; the same bytes go on to the commit, which publishes the finished object.
+  if (
+    row.uploaded === segmentCount(Number(row.size), row.chunk_size) &&
+    (
+      await objects
+        .file(row.object_key)
+        .stat()
+        .catch(() => null)
+    )?.size === Number(row.size)
+  ) {
+    const [same] =
+      await sql`SELECT 1 FROM filesv2.s3_upload_segments WHERE session_id = ${id} AND index = ${index} AND hash = ${segmentHash(bytes)}`;
+    if (!same) throw fail(409, "idempotency_conflict", "This upload already holds other bytes.");
+    return status(row);
+  }
   try {
     return await storeSegment(row, index, bytes, objects, signal);
   } catch (error) {
