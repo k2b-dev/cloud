@@ -5,13 +5,21 @@
 /* Book's column is the editor's, so the title and the text stand at the same place while the note is written and here:
    the scroller's 1 rem beside the text, the text at most the note's measure wide, with room for the comments' dots and
    the margin beside it as the editor keeps it (app.css, `.notebook-comments-host .cm-content`), 40 px above the title
-   (20 px on the phone, note-look.port.css) and below the page the bar's room. */
+   (20 px on the phone, note-look.port.css) and below the page the bar's room.
+   How far the column stands from the left beside its margin is measured on the page, scrollbar included, as in the
+   editor. Registered, so it is a length before the article uses it: there `100cqi` is the scroller without its bar. */
+@property --nb-book-shift {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 24px;
+}
 .nb-book {
   container: notebook-surface / inline-size;
   /* the scroller, and the bar over its bottom edge */
   flex-direction: column;
 }
 .nb-book .notebook-book-main {
+  --nb-book-shift: max(1.5rem, (100cqi - 66.5rem) / 2);
   position: relative;
   container-type: inline-size;
 }
@@ -32,7 +40,7 @@
 @container notebook-surface (min-width: 69.5rem) {
   .nb-book:not([data-full-width]) .nb-book-col :is(.notebook-book-content, .nb-book-pn) {
     max-width: var(--notebook-measure);
-    margin-inline: max(1.5rem, (100cqi - 66.5rem) / 2) auto;
+    margin-inline: var(--nb-book-shift) auto;
   }
 }
 @container notebook-surface (min-width: 90rem) {
@@ -268,7 +276,8 @@
   padding-top: 0;
 }
 
-/* The page's contents in the margin, where the note has them while it is written. */
+/* The page's contents in the margin, where the note has them while it is written (CommentMargin.tsx): 40 px beside the
+   column and 12 px inside the margin, 16 px below the top. */
 .nb-book .nb-margin-contents {
   display: none;
 }
@@ -276,20 +285,20 @@
   .nb-book:not([data-full-width]) .nb-margin-contents {
     display: block;
     position: absolute;
-    top: 6rem;
-    left: calc(50% + 13.25rem);
+    top: 1rem;
+    left: calc(var(--nb-book-shift) + 48.25rem);
     width: 16.5rem;
   }
   .nb-book:not([data-full-width]) .notebook-book-main:has(.nb-look[data-cover]) .nb-margin-contents {
     top: calc(200px + 4rem);
   }
   .nb-book:not([data-full-width]) .nb-look[data-book] .nb-cover-wrap {
-    margin-inline: calc(-1rem - max(1.5rem, (100cqi - 66.5rem) / 2)) 0;
+    margin-inline: calc(-1rem - var(--nb-book-shift)) 0;
   }
 }
 @container notebook-surface (min-width: 90rem) {
   .nb-book:not([data-full-width]) .nb-margin-contents {
-    left: calc(50% + 24.5rem);
+    left: calc(50% + 25.25rem);
   }
   .nb-book:not([data-full-width]) .nb-look[data-book] .nb-cover-wrap {
     margin-inline: calc(50% - 50cqi);

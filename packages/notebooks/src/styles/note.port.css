@@ -395,12 +395,13 @@
 /* ── the title and the quiet line under it: the editor's first line (title-line.ts), its preview and Book's first
    heading (book.port.css) in one type ── */
 /* The editor's heading style sets 1.875em with a line height of 1.25 on the heading's text; the line's size makes that
-   the mockup's 32/40. The line itself stays low, so the text alone gives the height. */
+   the mockup's 32/40. The line itself stays low, so the text alone gives the height; the empty span of the hidden
+   heading mark beside it stays as low as the line. */
 .nb-note :is(.cm-line, .notebook-note-preview__line).nb-title-line {
   font-size: calc(32px / 1.875);
   line-height: 1;
 }
-.nb-note .cm-line.nb-title-line > span,
+.nb-note .cm-line.nb-title-line .nb-heading-1,
 .nb-note .notebook-note-preview__line.nb-title-line > .notebook-note-preview__heading-1 {
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -446,7 +447,7 @@
   .nb-note :is(.cm-line, .notebook-note-preview__line).nb-title-line {
     font-size: calc(26px / 1.875);
   }
-  .nb-note .cm-line.nb-title-line > span,
+  .nb-note .cm-line.nb-title-line .nb-heading-1,
   .nb-note .notebook-note-preview__line.nb-title-line > .notebook-note-preview__heading-1 {
     line-height: 32px;
   }

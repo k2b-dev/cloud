@@ -47,6 +47,7 @@ describe("independent Book live metadata regression", () => {
           historyIncomplete: false,
           cursor: null,
           now: "2026-10-16T17:30:00.000Z",
+          timeZone: "UTC",
         }),
       dom.root,
     );

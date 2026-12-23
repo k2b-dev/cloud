@@ -23,10 +23,10 @@ an existing one. Creating a notebook makes you its manager.
    to it lists the templates.
 3. Replace its first heading with `# First meeting` and add a sentence below it.
    The note's title in navigation becomes **First meeting**. Text saves automatically.
-4. Wait for pending changes to finish. Choose **Book** from the view switcher
-   above the note.
+4. Wait for pending changes to finish. Choose the book (**Read as book**) in the
+   bar at the bottom of the page.
 5. Your heading and sentence now appear as a reading page. Reload to confirm
-   the saved page is still there. Use the view switcher to return to writing.
+   the saved page is still there. Choose **Back to note** to return to writing.
 
 Choosing a template on the welcome page adds it to the address. Reload to reopen the form with that template, or use Back to return to the cards.
 

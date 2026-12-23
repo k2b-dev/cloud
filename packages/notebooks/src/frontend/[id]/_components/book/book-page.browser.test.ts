@@ -471,8 +471,9 @@ const bar = '.nb-book .nb-pill[data-mode="book"]';
 
 // cloud-dev/notebooks-lesen v3, variant C: no view has a head row, and the title is the first line at the same place in
 // every view, with the quiet line of its last change under it; the bar has one form in all of them. The
-// server's first picture is the subject (the editor replaces the note's preview without moving a line).
-for (const width of [1280, 390])
+// server's first picture is the subject (the editor replaces the note's preview without moving a line). At 1440 the
+// column makes room for its margin, at 1280 it stands in the middle.
+for (const width of [1440, 1280, 390])
   test(`${width}: the title and the line under it stand at the same place while the note is written, only shown, and in Book`, async () => {
     const views = [
       ["Bearbeiten", "/app/notebooks/book01/notes/note01?mode=write"],

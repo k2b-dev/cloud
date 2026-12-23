@@ -63,6 +63,7 @@ export default function NoteViewMenu(props: {
   const options = (): MenuItem[] => [
     {
       label: t().fullWidth,
+      icon: "arrows-horizontal",
       meta: wide() ? t().fullWidthHint : t().fullWidthNarrow,
       checked: fullWidth(),
       onClick: () => changeFullWidth(!fullWidth()),
