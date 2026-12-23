@@ -662,8 +662,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
       when={props.data.tables.length > 0}
       fallback={
         <div class="sq-state">
-          {/* the editor and the result stay in sight beside the side, and the result shows the motif of a first visit */}
-          <Empty quiet text={t().noTables} />
+          <Empty illustration={<Illustration name="welcome" />} text={t().noTables} />
         </div>
       }
     >
@@ -799,7 +798,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
         when={saved().length > 0}
         fallback={
           <div class="sq-state">
-            <Empty quiet text={t().savedEmpty} />
+            <Empty illustration={<Illustration name="welcome" />} text={t().savedEmpty} />
           </div>
         }
       >
@@ -896,7 +895,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
         when={runs().length > 0}
         fallback={
           <div class="sq-state">
-            <Empty quiet text={t().historyEmpty} />
+            <Empty illustration={<Illustration name="welcome" />} text={t().historyEmpty} />
           </div>
         }
       >

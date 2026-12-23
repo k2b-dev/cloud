@@ -985,12 +985,14 @@ describe("Grids v2 SQL console", () => {
         expect(await empty.tab.getByRole("searchbox", { name: "Tabelle oder Feld" }).count()).toBe(0);
         await shoot(empty.tab, `sql-no-tables-${view.name}`);
         expect(await axeViolations(empty.tab)).toEqual([]);
-        // the result has the motif of a first visit; the side beside it says its state in one quiet line in every tab
+        // every tab of the side has the motif over its sentence, as the result beside it has on a wide screen
         for (const which of ["Tabellen", "Gemerkt", "Verlauf"]) {
           await empty.tab.locator(".sq-seg").getByText(which, { exact: true }).click();
-          expect(await empty.tab.locator('.sq-side [data-k2-part="Empty"]').count()).toBe(1);
+          expect(
+            await empty.tab.locator('.sq-side [data-k2-part="Empty"] [data-k2-part="Illustration"]').filter({ visible: true }).count(),
+          ).toBe(1);
           expect(await empty.tab.locator('.sq [data-k2-part="Illustration"]').filter({ visible: true }).count()).toBe(
-            view === wide ? 1 : 0,
+            view === wide ? 2 : 1,
           );
         }
         expect(empty.errors).toEqual([]);

@@ -454,8 +454,7 @@
 }
 .sq-hist > .sq-state {
   flex: 1;
-  /* with the 8 px of the quiet line inside, its words keep the side's text edge where they wrap */
-  padding-inline: calc(var(--k2-edge) - 8px);
+  padding-inline: var(--k2-edge);
 }
 .sq-day {
   padding: 20px var(--k2-edge) 8px;

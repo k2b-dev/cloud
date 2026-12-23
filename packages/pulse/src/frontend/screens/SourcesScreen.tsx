@@ -476,7 +476,7 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
                 title={t().pulseDataRefreshFailed}
                 actions={[
                   {
-                    label: words().reload,
+                    label: words().retry,
                     icon: "refresh",
                     onClick: () => void Promise.all(readQueries().map((query) => query.refresh())),
                   },

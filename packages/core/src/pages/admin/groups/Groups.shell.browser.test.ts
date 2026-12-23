@@ -342,6 +342,8 @@ describe("Gruppen in the Cloud shell", () => {
       await tab.getByRole("button", { name: "Mitglied", exact: true }).click();
       const dialog = tab.getByRole("dialog", { name: "Mitglieder für Werkstatt" });
       await dialog.waitFor();
+      // the label names who can be added; the hint in the field is short enough to stand whole beside chosen names
+      expect(await dialog.getByRole("combobox").getAttribute("placeholder")).toBe("Name suchen");
       await dialog.getByRole("button", { name: "Abbrechen" }).click();
       await dialog.waitFor({ state: "hidden" });
       // only who stands in the group directly can be taken out here

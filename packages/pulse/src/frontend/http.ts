@@ -1,3 +1,19 @@
+import { i18n } from "@k2b/stdlib";
+
+const connectionMessages = i18n.define({
+  baseLocale: "en",
+  messages: {
+    en: { unreachable: "No connection to the server. Check your connection and try again." },
+    de: { unreachable: "Keine Verbindung zum Server. Prüfe deine Verbindung und versuche es erneut." },
+  },
+});
+
+/** Without a connection `fetch` rejects with the browser's own English words, and the screens show an error's message. */
+const unreachable = (error: unknown): unknown => {
+  if (!(error instanceof TypeError) || typeof document === "undefined") return error;
+  return new TypeError(connectionMessages.resolve([document.documentElement.lang || "en"]).t.unreachable, { cause: error });
+};
+
 const withJsonContentType = (init?: RequestInit): Headers => {
   const headers = new Headers(init?.headers);
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/json");
@@ -29,6 +45,8 @@ export const jsonFetch = async <T>(
   const response = await fetch(url, {
     ...init,
     headers: withJsonContentType(init),
+  }).catch((error) => {
+    throw unreachable(error);
   });
   if (!response.ok) {
     const body: unknown = await response.json().catch(() => null);

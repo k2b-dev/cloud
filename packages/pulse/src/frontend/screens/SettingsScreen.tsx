@@ -164,7 +164,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
                 tone="bad"
                 icon="alert-circle"
                 title={t().pulseDataRefreshFailed}
-                actions={[{ label: words().reload, icon: "refresh", onClick: () => void refreshBase().catch(() => undefined) }]}
+                actions={[{ label: words().retry, icon: "refresh", onClick: () => void refreshBase().catch(() => undefined) }]}
               >
                 {t().refreshBeforeChanges}
               </Notice>

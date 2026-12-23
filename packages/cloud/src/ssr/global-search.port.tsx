@@ -109,6 +109,8 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
   const tt = () => searchDialogMessages.resolve([s.locale()]).t;
   const t = s.t;
   const previewWaits = () => s.canSearch() && !s.commandMode() && (s.pendingApps().length > 0 || s.waiting());
+  /** Nothing was found, or the search failed without hits: the one state fills the dialog, without a seam and a preview. */
+  const alone = () => s.noMatches() || (s.run().failed && !s.showResults());
   /** Where one area found nothing: the way to the same search everywhere. */
   const beyond = () => {
     const scope = s.scope();
@@ -698,7 +700,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
         </Switch>
       </div>
 
-      <div class="gs-body">
+      <div class="gs-body" classList={{ "is-alone": alone() }}>
         <div
           ref={(element) => (s.refs.body = element)}
           class="gs-list"
@@ -850,7 +852,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
         </div>
 
         {/* the seam stands between the two columns of the grid; the phone has one column and no seam */}
-        <Show when={!phone()}>
+        <Show when={!phone() && !alone()}>
           <Seam
             label={tt().listWidth}
             value={width() ?? listDefault()}
@@ -861,120 +863,119 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
           />
         </Show>
 
-        <section class="gs-pv" aria-label={tt().preview}>
-          <Show
-            when={previewIsHit()}
-            fallback={
-              <div class="gs-pvb">
-                {/* the list says that nothing was found or that the search failed; the preview adds nothing to it */}
-                <Show when={!s.noMatches() && !(s.run().failed && !s.showResults())}>
+        <Show when={!alone()}>
+          <section class="gs-pv" aria-label={tt().preview}>
+            <Show
+              when={previewIsHit()}
+              fallback={
+                <div class="gs-pvb">
                   <PreviewPlace waiting={previewWaits()} text={previewWaits() ? tt().previewSoon : tt().previewPick} />
-                </Show>
-              </div>
-            }
-          >
-            {(item) => (
-              <>
-                <div class="gs-pvh">
-                  <button
-                    ref={back}
-                    type="button"
-                    class="gs-back"
-                    onClick={() => {
-                      s.setMobileDetails(false);
-                      s.focusInput();
-                    }}
-                  >
-                    <i class="ti ti-chevron-left" aria-hidden="true" />
-                    {tt().back}
-                  </button>
-                  <MarkSquare icon={item().icon ?? item().appIcon} accent={accentOf(item())} size="head" />
-                  <div class="gs-hx">
-                    <div class="gs-k">{headLine(item())}</div>
-                    {/* h3: the reader views' panels head with h4 */}
-                    <h3>
-                      <Marked text={item().title} words={words()} />
-                    </h3>
+                </div>
+              }
+            >
+              {(item) => (
+                <>
+                  <div class="gs-pvh">
+                    <button
+                      ref={back}
+                      type="button"
+                      class="gs-back"
+                      onClick={() => {
+                        s.setMobileDetails(false);
+                        s.focusInput();
+                      }}
+                    >
+                      <i class="ti ti-chevron-left" aria-hidden="true" />
+                      {tt().back}
+                    </button>
+                    <MarkSquare icon={item().icon ?? item().appIcon} accent={accentOf(item())} size="head" />
+                    <div class="gs-hx">
+                      <div class="gs-k">{headLine(item())}</div>
+                      {/* h3: the reader views' panels head with h4 */}
+                      <h3>
+                        <Marked text={item().title} words={words()} />
+                      </h3>
+                    </div>
                   </div>
-                </div>
-                <div class="gs-pvb" ref={previewBody}>
-                  <Switch>
-                    <Match when={s.preview().state === "loading" || (s.previewView() && !s.blockTree())}>
-                      <div class="gs-pskel" aria-busy="true">
-                        <i style={{ height: "132px" }} />
-                        <i style={{ height: "18px", width: "80%" }} />
-                        <i style={{ height: "18px", width: "64%" }} />
-                        <i style={{ height: "18px", width: "72%" }} />
-                      </div>
-                    </Match>
-                    <Match when={s.previewView() && s.blockTree()}>
-                      {(tree) => (
-                        <>
-                          <Show when={s.previewNote()}>
-                            {(note) => (
-                              <p class="cloud-blocks__form-note" role="status">
-                                <i class="ti ti-circle-check" aria-hidden="true" />
-                                {note()}
-                              </p>
-                            )}
-                          </Show>
-                          <Dynamic
-                            component={tree()}
-                            blocks={s.previewView()!.blocks}
-                            host="preview"
-                            locale={s.locale()}
-                            timeZone={localTimeZone()}
-                            form={s.previewForm()}
-                          />
-                        </>
+                  <div class="gs-pvb" ref={previewBody}>
+                    <Switch>
+                      <Match when={s.preview().state === "loading" || (s.previewView() && !s.blockTree())}>
+                        <div class="gs-pskel" aria-busy="true">
+                          <i style={{ height: "132px" }} />
+                          <i style={{ height: "18px", width: "80%" }} />
+                          <i style={{ height: "18px", width: "64%" }} />
+                          <i style={{ height: "18px", width: "72%" }} />
+                        </div>
+                      </Match>
+                      <Match when={s.previewView() && s.blockTree()}>
+                        {(tree) => (
+                          <>
+                            <Show when={s.previewNote()}>
+                              {(note) => (
+                                <p class="cloud-blocks__form-note" role="status">
+                                  <i class="ti ti-circle-check" aria-hidden="true" />
+                                  {note()}
+                                </p>
+                              )}
+                            </Show>
+                            <Dynamic
+                              component={tree()}
+                              blocks={s.previewView()!.blocks}
+                              host="preview"
+                              locale={s.locale()}
+                              timeZone={localTimeZone()}
+                              form={s.previewForm()}
+                            />
+                          </>
+                        )}
+                      </Match>
+                      <Match when={true}>
+                        <Show when={item().previewUrl?.startsWith("/") && !s.previewFailed()}>
+                          <img class="gs-image" src={item().previewUrl} alt="" onError={() => s.setPreviewFailed(true)} />
+                        </Show>
+                        <Show when={s.previewMetadata().length > 0}>
+                          <dl class="gs-det">
+                            <For each={s.previewMetadata()}>
+                              {(entry) => (
+                                <div>
+                                  <dt>{entry.label}</dt>
+                                  <dd>
+                                    {entry.format && validDate(entry.value)
+                                      ? entry.format === "date-time"
+                                        ? dates.formatDateTime(entry.value, { locale: s.locale(), timeZone: zoneFor(entry) })
+                                        : dates.formatDate(entry.value, { locale: s.locale(), timeZone: zoneFor(entry) })
+                                      : entry.value}
+                                  </dd>
+                                </div>
+                              )}
+                            </For>
+                          </dl>
+                        </Show>
+                      </Match>
+                    </Switch>
+                    {/* the approval stands after the thing it changes, above the bar (mockup scenario 7) */}
+                    <Show when={asking()?.key === resultKey(item()) && Approval() ? asking() : undefined}>
+                      {(current) => (
+                        <Dynamic
+                          component={Approval()!}
+                          item={current().item}
+                          label={current().action.label}
+                          review={current().review}
+                          locale={s.locale()}
+                          timeZone={localTimeZone()}
+                          phase={current().phase}
+                          error={current().error}
+                          onConfirm={() => void confirmAsked()}
+                          onDecline={declineAsked}
+                        />
                       )}
-                    </Match>
-                    <Match when={true}>
-                      <Show when={item().previewUrl?.startsWith("/") && !s.previewFailed()}>
-                        <img class="gs-image" src={item().previewUrl} alt="" onError={() => s.setPreviewFailed(true)} />
-                      </Show>
-                      <Show when={s.previewMetadata().length > 0}>
-                        <dl class="gs-det">
-                          <For each={s.previewMetadata()}>
-                            {(entry) => (
-                              <div>
-                                <dt>{entry.label}</dt>
-                                <dd>
-                                  {entry.format && validDate(entry.value)
-                                    ? entry.format === "date-time"
-                                      ? dates.formatDateTime(entry.value, { locale: s.locale(), timeZone: zoneFor(entry) })
-                                      : dates.formatDate(entry.value, { locale: s.locale(), timeZone: zoneFor(entry) })
-                                    : entry.value}
-                                </dd>
-                              </div>
-                            )}
-                          </For>
-                        </dl>
-                      </Show>
-                    </Match>
-                  </Switch>
-                  {/* the approval stands after the thing it changes, above the bar (mockup scenario 7) */}
-                  <Show when={asking()?.key === resultKey(item()) && Approval() ? asking() : undefined}>
-                    {(current) => (
-                      <Dynamic
-                        component={Approval()!}
-                        item={current().item}
-                        label={current().action.label}
-                        review={current().review}
-                        locale={s.locale()}
-                        timeZone={localTimeZone()}
-                        phase={current().phase}
-                        error={current().error}
-                        onConfirm={() => void confirmAsked()}
-                        onDecline={declineAsked}
-                      />
-                    )}
-                  </Show>
-                </div>
-              </>
-            )}
-          </Show>
-        </section>
+                    </Show>
+                  </div>
+                </>
+              )}
+            </Show>
+          </section>
+        </Show>
       </div>
 
       <div class="gs-ft">
