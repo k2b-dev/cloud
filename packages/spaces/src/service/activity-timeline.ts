@@ -56,6 +56,7 @@ export const activityTimelineMessages = i18n.define({
       assignees: ({ actor, kind }: Words) => `${actor} changed the ${kind}'s assignees`,
       assigned: (words: Words) => `${words.actor} assigned the ${words.kind} to ${peopleEn(words)}`,
       unassigned: (words: Words) => `${words.actor} unassigned ${peopleEn(words)} from the ${words.kind}`,
+      assignedSelf: ({ actor, kind }: Words) => `${actor} assigned the ${kind} to themselves`,
       assignedToYou: ({ actor, kind }: Words) => `${actor} assigned the ${kind} to you`,
       unassignedYou: ({ actor, kind }: Words) => `${actor} unassigned you from the ${kind}`,
       attached: ({ actor, value }: Words) => `${actor} attached “${value}”`,
@@ -119,6 +120,7 @@ export const activityTimelineMessages = i18n.define({
         `${words.actor} ${words.self ? "hast" : "hat"} ${words.kind === "task" ? "die Aufgabe" : "den Termin"} ${peopleDe(words)} zugewiesen`,
       unassigned: (words: Words) =>
         `${words.actor} ${words.self ? "hast" : "hat"} die Zuweisung von ${peopleDe(words)} ${words.kind === "task" ? "zur Aufgabe" : "zum Termin"} entfernt`,
+      assignedSelf: ({ actor, kind }: Words) => `${actor} hat sich ${kind === "task" ? "die Aufgabe" : "den Termin"} selbst zugewiesen`,
       assignedToYou: ({ actor, self, kind }: Words) =>
         `${actor} ${self ? "hast" : "hat"} dir ${kind === "task" ? "die Aufgabe" : "den Termin"} zugewiesen`,
       unassignedYou: ({ actor, self, kind }: Words) =>
@@ -179,6 +181,7 @@ const itemHeadings = i18n.define({
       assignees: () => "Changed assignees",
       assigned: (words: Words) => `Assigned to ${peopleEn(words)}`,
       unassigned: (words: Words) => `Unassigned ${peopleEn(words)}`,
+      assignedSelf: () => "Assigned to themselves",
       assignedToYou: () => "Assigned to you",
       unassignedYou: () => "Removed your assignment",
       attached: ({ value }: Words) => `Attached “${value}”`,
@@ -225,6 +228,7 @@ const itemHeadings = i18n.define({
       assignees: () => "Zuständigkeiten geändert",
       assigned: (words) => `${peopleDe(words)} zugewiesen`,
       unassigned: (words) => `Zuweisung von ${peopleDe(words)} entfernt`,
+      assignedSelf: () => "Sich selbst zugewiesen",
       assignedToYou: () => "Dir zugewiesen",
       unassignedYou: () => "Deine Zuweisung entfernt",
       attached: ({ value }) => `„${value}“ angehängt`,
@@ -333,6 +337,22 @@ const kindOf = (field: string) =>
           ? "recurrence"
           : field;
 
+/** The fields in the order a detail names them. */
+const FIELDS = [
+  "title",
+  "status",
+  "priority",
+  "deadline",
+  "schedule",
+  "estimate",
+  "location",
+  "description",
+  "url",
+  "recurrence",
+  "tags",
+  "assignees",
+] as const;
+
 const duration = (minutes: number, locale: string) =>
   [
     { unit: "hour", amount: Math.floor(minutes / 60) },
@@ -383,10 +403,12 @@ const describeActivity = (event: SpaceActivityEvent, options: Options) => {
   /** From when to when, on one day with the day once; without an end, only the start. */
   const span = (start: unknown, end: unknown, allDay: boolean) => {
     const from = date(start ?? end, allDay);
-    if (!from || typeof start !== "string" || typeof end !== "string" || start === end) return from;
-    const sameDay = dates.formatDateKey(start, dateConfig) === dates.formatDateKey(end, dateConfig);
-    if (sameDay) return allDay ? from : `${from}–${dates.formatTime(end, dateConfig)}`;
-    return `${from} – ${date(end, allDay)}`;
+    if (!from || typeof start !== "string" || typeof end !== "string" || start === end || !date(end)) return from;
+    // A whole day ends at the next midnight, which belongs to the day before it.
+    const last = allDay ? new Date(Date.parse(end) - 1).toISOString() : end;
+    const sameDay = dates.formatDateKey(start, dateConfig) === dates.formatDateKey(last, dateConfig);
+    if (sameDay) return allDay ? from : `${from}–${dates.formatTime(last, dateConfig)}`;
+    return `${from} – ${date(last, allDay)}`;
   };
   const assignees = event.action === "item.assignees.updated" ? event.metadata : event.metadata.assignees;
   const assigneeList = (key: "added" | "removed"): unknown[] => {
@@ -475,15 +497,20 @@ const describeActivity = (event: SpaceActivityEvent, options: Options) => {
       ? "assignedToYou"
       : removed.includes(options.assigneeId)
         ? "unassignedYou"
-        : !people || (people.added.length > 0 && people.removed.length > 0)
+        : !people ||
+            (people.added.length > 0 && people.removed.length > 0) ||
+            // Without a name there is nobody to say it of; the detail says that the account is gone.
+            [...people.added, ...people.removed].some((id) => !options.names?.has(id))
           ? "assignees"
-          : people.added.length > 0
-            ? "assigned"
-            : "unassigned";
+          : people.added.length === 0
+            ? "unassigned"
+            : people.added.length === 1 && people.added[0] === event.actor.id
+              ? "assignedSelf"
+              : "assigned";
     words.names = people ? [...people.added, ...people.removed].map(nameOf) : [];
     icon = "ti ti-user-check";
   } else if (event.action === "item.tags.updated" || kinds.has("tags")) {
-    action = !tags || (tags.added.length > 0 && tags.removed.length > 0) ? "tags" : tags.added.length > 0 ? "tagsAdded" : "tagsRemoved";
+    action = !tags || tags.added.length > 0 === tags.removed.length > 0 ? "tags" : tags.added.length > 0 ? "tagsAdded" : "tagsRemoved";
     words.names = tags ? [...tags.added, ...tags.removed].map((tag) => tag.name) : [];
     icon = "ti ti-tag";
   } else if (kinds.has("description")) action = "description";
@@ -532,7 +559,8 @@ const describeActivity = (event: SpaceActivityEvent, options: Options) => {
     if (several)
       return [
         ...pairs.map((entry) => `${entry.label}: ${both(entry)}`),
-        ...(["description", "url", "recurrence"] as const).filter((kind) => kinds.has(kind)).map((kind) => `${d[kind]}: ${d.edited}`),
+        // A text the history does not keep, and every field of an entry from before the values were kept.
+        ...FIELDS.filter((kind) => kinds.has(kind) && !(kind in changes)).map((kind) => `${d[kind]}: ${d.edited}`),
         ...lists.flatMap(({ label, added, removed }) => [
           ...(added.length ? [`${label}: ${d.addedNames({ names: added.join(", ") })}`] : []),
           ...(removed.length ? [`${label}: ${d.removedNames({ names: removed.join(", ") })}`] : []),
@@ -549,7 +577,7 @@ const describeActivity = (event: SpaceActivityEvent, options: Options) => {
             : [],
     );
     const complete =
-      action === "assignedToYou" || action === "unassignedYou"
+      action === "assignedToYou" || action === "unassignedYou" || action === "assignedSelf"
         ? words.names.length === 1
         : action !== "tags" && action !== "assignees" && words.names.length <= NAMED;
     // What someone noted while working, or as the result of the task.
