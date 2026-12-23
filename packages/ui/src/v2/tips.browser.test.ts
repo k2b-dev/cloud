@@ -68,7 +68,8 @@ test("no symbol carries the browser's hint, and a page of row buttons holds no t
   await withPage(async (page) => {
     expect(await page.locator("[data-icon-only][title], .k2-seg-item[title], .k2-dpick [title]").count()).toBe(0);
     expect(await page.locator("[data-k2-tip]").count()).toBeGreaterThan(240);
-    expect(await page.locator(".k2-tip").count()).toBe(1); // of `Popover tip`, which brings its own
+    // only the two that bring their own: `Popover tip` and the reason of a button that is off
+    await page.waitForFunction(() => document.querySelectorAll(".k2-tip").length === 2);
     const before = requested.length;
     const nodes = await page.evaluate(() => document.querySelectorAll("*").length);
     const place = await page.evaluate(() =>
@@ -89,8 +90,8 @@ test("no symbol carries the browser's hint, and a page of row buttons holds no t
 test("the tip opens after a moment, on a neighbour at once, above the symbol, and closes as the pointer leaves", async () => {
   await withPage(async (page) => {
     await page.evaluate(() => {
-      const seen: NonNullable<Window["__k2Seen"]> = [];
-      window.__k2Seen = seen;
+      const seen: NonNullable<Window["__k2TipsSeen"]> = [];
+      window.__k2TipsSeen = seen;
       document.addEventListener("pointerover", ({ target }) => {
         const over = target instanceof Element ? target.closest("[data-k2-tip]") : null;
         if (over) seen.push({ kind: "over", words: over.getAttribute("aria-label"), at: performance.now() });
@@ -107,7 +108,7 @@ test("the tip opens after a moment, on a neighbour at once, above the symbol, an
     await page.waitForFunction(() => document.querySelector(".k2-tip:not([hidden])")?.textContent === "Suchen");
     // measured in the page, so a slow runner's round trips do not count
     const waits = await page.evaluate(() => {
-      const seen = window.__k2Seen ?? [];
+      const seen = window.__k2TipsSeen ?? [];
       return ["Einstellungen", "Suchen"].map((name) => {
         const [over, told] = (["over", "tip"] as const).map(
           (kind) => seen.find((each) => each.kind === kind && each.words === name)?.at ?? 0,
@@ -123,10 +124,10 @@ test("the tip opens after a moment, on a neighbour at once, above the symbol, an
     expect(Math.abs(over.x + over.width / 2 - (at.x + at.width / 2))).toBeLessThanOrEqual(1);
     await away(page);
     // a short tip for a long name: the name stays the button's
-    await button(page, "Öffnen: IN-1840").hover();
+    await button(page, "Öffnen: Beleg 7").hover();
     await tip(page).waitFor();
     expect(await tip(page).textContent()).toBe("Öffnen");
-    expect(await button(page, "Öffnen: IN-1840").getAttribute("aria-description")).toBeNull();
+    expect(await button(page, "Öffnen: Beleg 7").getAttribute("aria-description")).toBeNull();
   });
 });
 
@@ -239,7 +240,7 @@ test("an open tip follows its button's new name and goes with the button", async
     await tip(page).waitFor();
     await page.evaluate(() => window.__k2Rename?.("Anhalten"));
     await page.waitForFunction(() => document.querySelector(".k2-tip:not([hidden])")?.textContent === "Anhalten");
-    await page.evaluate(() => window.__k2Remove?.());
+    await page.evaluate(() => window.__k2TipsRemove?.());
     await page.waitForFunction(() => !document.querySelector(".k2-tip:not([hidden])"));
   });
 });

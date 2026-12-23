@@ -7,9 +7,9 @@ declare global {
     /** Renames the button "Abspielen". */
     __k2Rename?: (name: string) => void;
     /** Takes the button "Abspielen" out of the page, under the pointer. */
-    __k2Remove?: () => void;
+    __k2TipsRemove?: () => void;
     /** What the pointer entered and what the tip said, with the time of each. */
-    __k2Seen?: { kind: "over" | "tip"; words: string | null; at: number }[];
+    __k2TipsSeen?: { kind: "over" | "tip"; words: string | null; at: number }[];
   }
 }
 
@@ -21,13 +21,13 @@ function Tips() {
   const [open, setOpen] = createSignal(false);
   const [view, setView] = createSignal("list");
   window.__k2Rename = setName;
-  window.__k2Remove = () => setThere(false);
+  window.__k2TipsRemove = () => setThere(false);
   return (
     <main style={{ padding: "60px 40px", display: "grid", gap: "24px", "justify-items": "start" }}>
       <div style={{ display: "flex", gap: "8px" }} id="bar">
         <Button variant="ghost" icon="settings" label="Einstellungen" />
         <Button variant="ghost" icon="search" label="Suchen" />
-        <Button variant="ghost" icon="eye" label="Öffnen: IN-1840" tip="Öffnen" />
+        <Button variant="ghost" icon="eye" label="Öffnen: Beleg 7" tip="Öffnen" />
         <Button variant="ghost" icon="chevron-right" label="Nächste Seite" disabled />
         <Button variant="ghost" icon="lock" label="Freigeben" disabled reason="Erst nach der Prüfung" />
         <Menu label="Weitere Aktionen" items={[{ label: "Umbenennen", onClick: () => {} }]} />
