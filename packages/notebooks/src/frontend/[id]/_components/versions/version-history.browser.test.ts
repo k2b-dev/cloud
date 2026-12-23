@@ -337,6 +337,12 @@ for (const viewport of viewports) {
           await page.locator(".nb-versions .k2-event a.k2-row-open").first().click();
           await article(page).waitFor();
           expect(new URL(page.url()).searchParams.get("version")).toBe("Version01");
+          if (viewport.name === "desktop") {
+            const graph = page.locator('a[href*="mode=graph"]').first();
+            expect(new URL((await graph.getAttribute("href")) ?? "", page.url()).searchParams.get("back")).toBe(
+              `${listUrl}&version=Version01`,
+            );
+          }
           await settle(page);
           const outline = await describeV2Page(page, "#root");
           expect(outline.includes("Problems (") ? outline : "").toBe("");

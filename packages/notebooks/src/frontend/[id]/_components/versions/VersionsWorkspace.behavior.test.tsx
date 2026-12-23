@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../../../../../ui/test/dom";
+import type { SidebarFilter } from "../../../../lib/sidebar-filter";
 import { buildNoteUrl, buildVersionsUrl } from "../../../params";
 import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
 
@@ -59,7 +60,6 @@ describe("version history pagination", () => {
           ctx,
           noteId: "Note01",
           noteTitle: "Runbook",
-          noteCreatedAt: "2025-10-02T08:00:00.000Z",
           isLocked: false,
           currentContentMd: "Current",
           dateConfig: { locale: "en", timeZone: "UTC" },
@@ -89,12 +89,8 @@ describe("version history pagination", () => {
       expect(head).not.toBeNull();
       // the page has no other h1: the note's name heads it
       expect([...dom.root.querySelectorAll("h1")].map((title) => title.textContent)).toEqual(["Runbook"]);
-      expect(head?.querySelector(".nb-ometa .nb-wide")?.textContent).toBe(`Versions · ${ctx.notebook.name} · created Oct 2, 2025`);
-      expect(head?.querySelector(".nb-ometa .nb-narrow")?.textContent).toBe("2 saved versions · by 2 people");
-      expect([...(head?.querySelectorAll(".nb-facts dt") ?? [])].map((term) => term.textContent)).toEqual(["Versions", "By", "Last"]);
-      expect(head?.querySelector(".nb-facts dd")?.textContent).toBe("2");
-      // everyone who changed the loaded versions, each once
-      expect(head?.querySelector('[data-k2-part="Avatar.Stack"]')?.getAttribute("aria-label")).toBe("Ada Renz, Jonas Kern");
+      expect(head?.querySelector(".nb-ometa")?.textContent).toBe(ctx.notebook.name);
+      expect(head?.querySelectorAll(".nb-facts").length).toBe(0);
       const views = [...(head?.querySelectorAll("nav a") ?? [])];
       expect(
         views.map((view) => [view.textContent?.replace(/\s+/g, " ").trim(), view.getAttribute("href"), view.getAttribute("aria-current")]),
@@ -151,7 +147,7 @@ describe("version history pagination", () => {
       expect(dom.document.querySelectorAll(".nb-versions .k2-event")).toHaveLength(1);
       expect(dom.document.querySelector(".nb-versions .k2-virtual-end button")).not.toBeNull();
       expect([...dom.document.querySelectorAll("button")].some((button) => button.textContent?.includes("Load more"))).toBe(false);
-      expect(dom.document.querySelector(".nb-vhead .nb-facts dd")?.textContent).toBe("21");
+      expect(dom.document.querySelector(".nb-vhead .nb-otabs em")?.textContent).toBe("21");
     } finally {
       dispose();
       dom.cleanup();
@@ -183,6 +179,8 @@ describe("version history restore", () => {
   beforeEach(() => {
     dom = createDomTestHarness();
     delegateEvents(["click"], dom.document);
+    // The page keeps the chosen version in its own address.
+    dom.window.history.replaceState(null, "", buildVersionsUrl("Book01", "Note01"));
     Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: dom.window.sessionStorage });
     // The harness binds browser globals one by one; v2 toasts walk their text, menus and links read these too.
     for (const name of PAGE_GLOBALS) Object.defineProperty(globalThis, name, { configurable: true, value: Reflect.get(dom.window, name) });
@@ -210,11 +208,11 @@ describe("version history restore", () => {
   });
 
   /** The version history, with Version01 open as the address says (`?version=Version01`), or none open. */
-  const mount = (isLocked = false, open: string | null = "Version01") => {
+  const mount = (isLocked = false, open: string | null = "Version01", initialComparison?: string, sidebarFilter: SidebarFilter = {}) => {
     dispose = render(
       () =>
         createComponent(VersionsWorkspace, {
-          ctx,
+          ctx: { ...ctx, sidebarFilter },
           noteId: "Note01",
           noteTitle: "Runbook",
           isLocked,
@@ -223,6 +221,7 @@ describe("version history restore", () => {
           initialVersions: [{ id: "Version01", noteId: "Note01", createdBy: null, createdAt: "2026-08-11T10:00:00.000Z" }],
           initialTotal: 1,
           initialVersionId: open,
+          initialComparison,
         }),
       dom.root,
     );
@@ -334,6 +333,7 @@ describe("version history restore", () => {
       });
     const content = (url: URL) =>
       Response.json({
+        createdAt: url.pathname.includes("/Older01/") ? "2026-07-01T10:00:00.000Z" : "2026-08-11T10:00:00.000Z",
         contentMd: url.pathname.includes("/Older01/") ? "Old line" : "Saved content",
         yjsSnapshot: "",
       });
@@ -350,6 +350,25 @@ describe("version history restore", () => {
       return live.closest<HTMLElement>('[role="menu"]')!;
     };
     const radios = (menu: HTMLElement) => [...menu.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+
+    test("a comparison from the address stays oldest first while the newest 100 load and omit both versions", async () => {
+      const list = Promise.withResolvers<Response>();
+      respond = async (request) => {
+        const url = new URL(request.url);
+        return url.pathname.endsWith("/versions") ? list.promise : content(url);
+      };
+      mount(false, "Saved02", "Older01");
+      await waitFor(() => !!dom.root.querySelector('[data-diff="removed"]'));
+      const checkOrder = () => {
+        expect(dom.root.querySelector('[data-diff="removed"]')?.textContent).toContain("Old line");
+        expect(dom.root.querySelector('[data-diff="added"]')?.textContent).toContain("Saved content");
+        expect(dom.root.textContent).not.toContain("Unknown version");
+      };
+      checkOrder();
+      list.resolve(Response.json({ data: [] }));
+      await flush();
+      checkOrder();
+    });
 
     test("reaches a version of the newest 100 that the list has not loaded, and compares with it", async () => {
       respond = async (request) => {
@@ -370,11 +389,44 @@ describe("version history restore", () => {
       expect(entries[0]).toContain("Current note");
       expect(entries[1]).toContain("2026");
       radios(menu)[1]!.click();
+      const graph = dom.root.querySelector<HTMLAnchorElement>('a[href*="mode=graph"]');
+      expect(new URL(graph!.href).searchParams.get("back")).toBe(
+        `${buildVersionsUrl("Book01", "Note01")}&version=Version01&compare=Older01`,
+      );
+      expect(dom.window.location.search).toContain("compare=Older01");
       // older first: the older version's line was removed, the open version's line added
       await waitFor(() => dom.root.textContent?.includes("Old line") ?? false);
       expect(dom.root.textContent).toContain("+1 −1");
       expect(dom.root.querySelector('[data-diff="removed"]')?.textContent).toContain("Old line");
       expect(dom.root.querySelector('[data-diff="added"]')?.textContent).toContain("Saved content");
+    });
+
+    test("the sidebar's filter stays in the address between the content, the changes and another comparison", async () => {
+      respond = async (request) => {
+        const url = new URL(request.url);
+        if (url.pathname.endsWith("/tree/list")) return Response.json({ total: 0, offset: 0, items: [] });
+        return url.pathname.endsWith("/versions") ? hundred() : content(url);
+      };
+      dom.window.history.replaceState(null, "", `${buildVersionsUrl("Book01", "Note01", "Version01")}&view=tag&tag=guide`);
+      mount(false, "Version01", undefined, { view: "tag", tag: "guide" });
+      await select();
+      const address = () => Object.fromEntries(new URLSearchParams(dom.window.location.search));
+      const open = { mode: "versions", version: "Version01", view: "tag", tag: "guide" };
+      button("Changes")!.click();
+      expect(address()).toEqual({ ...open, compare: "__current__" });
+      await waitFor(() => hundredRequests().length === 1);
+      await flush();
+      radios(await openMenu())[1]!.click();
+      expect(address()).toEqual({ ...open, compare: "Older01" });
+      button("Content")!.click();
+      expect(address()).toEqual(open);
+      const list = dom.root.querySelector<HTMLAnchorElement>('.nb-otabs a[aria-current="page"]')!;
+      expect(Object.fromEntries(new URL(list.href, "http://localhost").searchParams)).toEqual({
+        mode: "versions",
+        view: "tag",
+        tag: "guide",
+      });
+      await dom.settlePopupTimers();
     });
 
     test("a failed load says so in the menu, and Retry brings the versions", async () => {
@@ -426,7 +478,6 @@ describe("version history restore", () => {
   });
 
   test("a version opens from its row into the address, and back closes it", async () => {
-    dom.window.history.replaceState(null, "", buildVersionsUrl("Book01", "Note01"));
     mount(false, null);
     expect(dom.root.querySelector("article")).toBeNull();
     expect(dom.root.textContent).toContain("Nothing selected");

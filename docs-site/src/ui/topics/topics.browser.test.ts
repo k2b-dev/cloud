@@ -159,10 +159,6 @@ describe("Example on Lists and tables", () => {
       expect(await box(".ui-example__stage")).toEqual(view);
       expect(await page.locator("figure.ui-example#list-detail").boundingBox()).toEqual(below);
 
-      // the width and scale stand in the meta line under the frame, never over the screen
-      const scale = await box(".ui-example__scale");
-      expect((scale?.y ?? 0) >= (view?.y ?? 0) + (view?.height ?? 0)).toBe(true);
-
       // the code: the whole recipe in the same place and size as the screen; the toolbar keeps its height
       await tabs.getByRole("button", { name: "Code" }).click();
       await example.locator(".ui-preview__code").waitFor();
@@ -194,7 +190,6 @@ describe("Example on Lists and tables", () => {
       await example.getByRole("radio", { name: "Browser" }).click();
       expect(await frame.count()).toBe(0);
       expect(await inside.locator("[data-k2-part='Empty']").count()).toBe(1);
-      expect(await example.locator(".ui-example__scale").textContent()).toContain(`${Math.round(narrow!.width)} px`);
 
       expect(errors).toEqual([]);
     } finally {

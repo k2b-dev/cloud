@@ -147,6 +147,13 @@
   }
   .k2b-ui .assistant-context-boxcol > .assistant-context-box { pointer-events: auto; }
 }
+/* The context column takes the free margin beside the reading column: the text starts beside the chapter marks, as in a
+   narrow chat (`chat-chapters.css`). */
+@container assistant-chat (56rem <= width < 72rem) {
+  .k2b-ui .assistant-chat-layout:has(> .assistant-context-boxcol:not([data-empty])) .k2b-chat-timeline__navigation:has(.k2b-chat-chapters) + .k2b-chat-timeline__content {
+    padding-inline-start: 2rem;
+  }
+}
 
 /* The third grey for meta text (F8), light and dark. */
 .k2b-ui { --assistant-context-meta: #71717a; }

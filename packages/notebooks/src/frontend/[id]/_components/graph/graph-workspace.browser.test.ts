@@ -328,6 +328,8 @@ test("the search counts its matches and Enter moves into the graph", async () =>
   try {
     await page.locator('[data-k2-part="Canvas"] .notebook-graph').waitFor();
     const search = page.getByRole("searchbox", { name: "Find a note in the graph" });
+    await search.fill("no-such-note");
+    await page.getByText("0 matches", { exact: true }).waitFor();
     await search.fill("Kühl");
     await page
       .getByText(/\d+ match/)
@@ -368,5 +370,19 @@ test("notes without links appear in the network with the way back, and an empty 
     if (shots) await phone.screenshot({ path: `${shots}/graph-empty-light-390.png` });
   } finally {
     await phone.close();
+  }
+}, 60_000);
+
+test("clearing an empty list search keeps the active link filter", async () => {
+  const page = await open(handbook + "&list=1&links=linked&q=nomatchxyz");
+  try {
+    await page.getByText("No notes match this search.").waitFor();
+    await page.getByRole("button", { name: "Clear search", exact: true }).last().click();
+    await page.waitForFunction(() => !new URL(location.href).searchParams.has("q"));
+    expect(param(page, "links")).toBe("linked");
+    expect(param(page, "list")).toBe("1");
+    await page.locator('[data-k2-part="Table"]').first().waitFor();
+  } finally {
+    await page.close();
   }
 }, 60_000);
