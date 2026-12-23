@@ -1,7 +1,7 @@
 import { fileIcons } from "@k2b/stdlib";
 import { getFileViewPreviewKind } from "@k2b/ui";
 import { apiClient } from "../api/client";
-import { type DownloadLease, ErrorSchema, type FileEntry } from "../contracts";
+import { type DownloadIntent, type DownloadLease, ErrorSchema, type FileEntry } from "../contracts";
 
 export const fileIcon = (entry: FileEntry) =>
   `ti ${fileIcons.getFileIcon({ name: entry.name, type: entry.directory ? "directory" : "file" })}`;
@@ -55,14 +55,11 @@ export async function apiFailure(response: { json: () => Promise<unknown>; statu
   if (response.status === 401 || response.status === 403) throw new FilesApiError("forbidden", fallback, response.status);
   throw new Error(fallback);
 }
-/** `intent` `download` when the person saves the file; showing or reading it opens it (their recent entries tell the two apart). */
-export async function contentLease(
-  baseId: string,
-  path: string,
-  signal: AbortSignal,
-  fallback: string,
-  intent: "open" | "download" = "open",
-) {
+/**
+ * An address the browser itself follows: a tab, a download, a picture or a video. `intent` `download` when the person
+ * saves the file, `preview` for the small one in its details; everything else opens it, and their recent entries say so.
+ */
+export async function contentLease(baseId: string, path: string, signal: AbortSignal, fallback: string, intent: DownloadIntent = "open") {
   const response = await apiClient.bases[":baseId"].download.$post({ param: { baseId }, json: { path, intent } }, { init: { signal } });
   if (!response.ok) return apiFailure(response, fallback);
   return checkedLease(await response.json(), fallback);
@@ -78,33 +75,18 @@ export function checkedLease(lease: DownloadLease, fallback: string) {
 export const inlinePdfHref = (baseId: string, path: string) =>
   `/app/filesv2/pdf/${encodeURIComponent(baseId)}/${path.split("/").map(encodeURIComponent).join("/")}`;
 
-/** Byte bound is enforced while reading, even if a file changed after stat. No Cloud cookies or token reach Filegate. */
-export async function readPreview(baseId: string, entry: FileEntry, signal: AbortSignal, fallback: string) {
-  const lease = await contentLease(baseId, entry.path, signal, fallback);
-  const limit = (previewKind(entry) === "pdf" ? 50 : 2) * 1024 * 1024;
-  try {
-    const response = await fetch(lease.url, { signal, credentials: "omit", redirect: "error" });
-    if (!response.ok || !response.body) {
-      await response.body?.cancel();
-      throw new Error();
-    }
-    const reader = response.body.getReader();
-    const chunks: Uint8Array<ArrayBuffer>[] = [];
-    let size = 0;
-    try {
-      while (true) {
-        const part = await reader.read();
-        if (part.done) break;
-        size += part.value.byteLength;
-        if (size > limit) throw new Error();
-        chunks.push(new Uint8Array(part.value));
-      }
-    } finally {
-      await reader.cancel().catch(() => {});
-      reader.releaseLock();
-    }
-    return new Blob(chunks, { type: previewFile(entry).mediaType ?? "text/plain" });
-  } catch {
-    throw new Error(fallback);
-  }
+/**
+ * The bytes a viewer or editor shows, served by Cloud with the read right of a download. A page may not read them from a
+ * lease: the storage usually has an origin of its own, and a browser refuses that read unless its operator set up CORS.
+ */
+export async function readContent(baseId: string, path: string, signal: AbortSignal, fallback: string) {
+  // Offline, or cut off midway: what the browser says then is English and names no file.
+  const unread = (error: unknown): never => {
+    throw signal.aborted ? error : new Error(fallback);
+  };
+  const response = await apiClient.bases[":baseId"].content
+    .$post({ param: { baseId }, json: { path } }, { init: { signal } })
+    .catch(unread);
+  if (!response.ok) return apiFailure(response, fallback);
+  return new Response(await response.blob().catch(unread), { headers: response.headers });
 }

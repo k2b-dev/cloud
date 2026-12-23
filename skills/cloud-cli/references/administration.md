@@ -1,61 +1,44 @@
 # Administrator operations
 
-- The agent MUST use the `cld login` profile of the selected administrator. The default `read write` scopes cover diagnostics and routine settings.
-- Cloud checks the administrator role on every request. Scopes never make a standalone OAuth client an administrator.
-- The agent MUST read `cld admin reference` before an administration command. `cld admin <command> --help` lists the flags.
-- `cld admin diagnose --json` is the first diagnostic.
+Use `cld --profile NAME` for the approved administrator. Commands below omit the caller flag for brevity. Read `cld admin reference` and the command's `--help`. Start diagnostics with `cld admin diagnose --json`.
+
+The default login includes `read` and `write` for routine diagnostics and settings. Cloud checks the current administrator role. OAuth scopes alone cannot give a service account that role.
 
 ## Maintenance mode
 
-- The agent MUST ask the administrator before `cld admin maintenance on`. Every other Cloud user then sees only the maintenance page.
-- `--quiesce` also stops background work in every application. Before a migration or a backup, the agent MUST poll `cld admin maintenance status --json` until `quiet.quiet` equals `quiet.total`.
-- While maintenance is on, a command that calls an application exits with code `75`. Local commands, token renewal, and the `cld admin maintenance` commands stay available.
-- `cld admin maintenance bypass` prints a personal link for the administrator who runs it. The agent MUST give it only to that administrator and MUST NOT paste it into chats, issues, or logs.
+- Get explicit authorization before `cld admin maintenance on`. It affects the whole installation. `--until` announces a planned end. End maintenance explicitly with `cld admin maintenance off`.
+- For work requiring a quiet installation use `on --quiesce`. Poll `cld admin maintenance status --json` with a deadline. Verify `active`, `quiesce` and `quiet.quiet === quiet.total` for the expected applications. Stop if reports are missing.
+- `on --no-quiesce` resumes background work while maintenance stays active. Token renewal and maintenance commands remain available. Blocked application requests can cause exit `75`.
+- Treat the personal link from `cld admin maintenance bypass` as a secret. Deliver only to the requesting administrator through an approved private channel. Never paste it into chat, issues or logs.
 
 ## Agent accounts and API keys
 
-- `cld --profile <administrator> admin agents create <name> --profile <destination> --yes` creates an agent account. The `--profile` before `admin` selects the caller. The `--profile` after `create` names the local profile that receives the client credentials.
-- The agent MUST run this command only after the administrator approved the name and the destination profile.
-- The OAuth client of an agent account includes the `admin` scope.
-- `cld admin agents keys create` prints the token once. The agent MUST store stdout securely.
-- A full key acts as its account. No scope flags exist. `--models` limits a key to AI models.
+- `cld --profile ADMIN admin agents create NAME --profile DESTINATION --yes` creates an account and stores client credentials. Confirm the name and destination first. Check `cld profile list` for conflicts. Use a fresh destination.
+- The client requests `admin` scope. Grant resource access separately. If provisioning fails, check `cld admin agents ls --json` before retrying.
+- `cld admin agents keys create AGENT --name NAME` prints a token once. Route stdout to approved secret storage. A full key acts as the agent. Add `--models` to restrict the key to model access.
 
 ## Settings and secrets
 
-- `cld admin settings list` and `show` print types and presence, never values.
-- `set --value` accepts non-secret JSON. A secret setting requires JSON in a private file (`--from <file>`) or on stdin (`--from -`). The agent MUST NOT put a secret in an argument.
-- The agent MUST confirm the exact key and its owning application (`--app`) before `--yes`.
-- The agent MUST use `--replace-unreadable` only for an approved replacement of the whole value.
-- A change of the NATS servers discards the stored broker access.
-- Where `cld admin reference` lists a structured command for a setting, the agent MUST use that command and MUST read its help before a write.
+- Inspect `cld admin settings list` and `cld admin settings show KEY` for types and presence. They omit values. Use `--app ID` for application settings. Omit it for the platform catalog.
+- Use the owning structured command where available. Otherwise, `cld admin settings set KEY` replaces the whole value. Confirm the owner and key before `--yes`.
+- Use `--value` only for non-secret JSON. Pass secret JSON with `--from FILE` from a private file or `--from -` from stdin. Never put secrets in arguments.
+- Use `--replace-unreadable` only for an approved replacement of the entire unreadable value.
+- Changing `gateway.nats_admin_servers` clears `gateway.nats_admin_access`. Confirm that matching system-account access can be configured again before changing the server list. Restore that access afterward.
 
 ## AI models
 
 - The command groups are `cld admin ai providers`, `models`, `variants`, and `classes`.
-- `cld admin ai classes show` lists the slots and their variants. `cld admin ai classes set <slot> <variant-id|none>` assigns one variant.
-- Every mutation requires `--yes`. JSON passes through `--input-file` or stdin. Keys pass through `--key-file`.
-- The agent MUST read the current revision before a change. After HTTP `409`, the agent MUST reconcile with the current object.
-- A delete document MUST include `revision`, the assignment replacements, `retarget`, and `retargetTo`. The agent MUST inspect usage first.
+- Inspect slots with `cld admin ai classes show`. Assign one with `cld admin ai classes set SLOT VARIANT_ID --yes`. Use `none` to clear it.
+- Changes in these groups require `--yes`. Use `--input-file` or `--stdin` for JSON and `--key-file` or `--stdin` for provider keys.
+- Read the current revision before editing. Reconcile HTTP 409 with the current object.
+- Inspect usage before deletion. Include `revision`, `replacements`, `retarget` and `retargetTo` in the delete document.
 
 ## Elevated profile for dangerous actions
 
-Some actions need the `admin` scope, such as Sync recovery and application access repair. `cld admin reference` names them.
+Some operations require explicit `admin` scope, including Sync recovery and application access repair. Obtain it only for the authorized operation.
 
-```bash
-cld profile list
-cld login step-up-1 --server https://cloud.example --device --ttl 15m \
-  --scope 'openid profile email offline_access read write admin'
-cld --profile step-up-1 plugins list
-cld --profile step-up-1 plugins install admin
-cld --profile step-up-1 admin sync --help
-cld logout --profile step-up-1
-cld profile use <previous profile>
-```
-
-- The agent MUST get the `admin` scope only for an action that the administrator authorized.
-- The agent MUST first note the selected profile, which `cld profile list` marks with `*`. `cld login` makes the new profile the selected profile.
-- The agent MUST use a profile name that `cld profile list` does not show.
-- The agent MUST verify the Cloud-served `admin` module of the profile before use. After a conflict or a failed install, it MUST stop and clean up. It MUST NOT remove a package plugin.
-- The agent MUST pass `--profile <name>` for the approved action and MUST keep the normal `--yes` confirmation.
-- After the action, also after a failure, the agent MUST run `cld logout --profile <name>` and then `cld profile use <previous profile>`.
-- `cld logout <name>` ignores the name and signs out the selected profile. The agent MUST NOT use that form.
+1. Record the selected profile marked `*` in `cld profile list`. Choose an unused name for the temporary login. Substitute the approved server URL and profile names below.
+2. Run `cld login TEMP --server URL --device --ttl 15m --no-plugins --scope 'openid profile email offline_access read write admin'`. Login selects the new profile.
+3. Check `cld --profile TEMP plugins list`. Verify the Cloud serves the required module. For Sync, run `cld --profile TEMP plugins install admin` and `cld --profile TEMP admin sync --help`. Stop on conflicts or failure. Leave package plugins alone.
+4. Use `cld --profile TEMP` for the approved operation with its normal confirmation flags.
+5. After login always clean up, including on failure. Run `cld logout --profile TEMP` and `cld profile use PREVIOUS`. Check revocation warnings. Never use `cld logout TEMP`. A positional name is ignored.
