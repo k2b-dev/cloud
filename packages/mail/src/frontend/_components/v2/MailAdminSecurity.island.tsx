@@ -182,7 +182,12 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
       ? [{ label: words().startReview, icon: "shield-search", onClick: () => setOpen({ kind: "decision", report, decision: "in_review" }) }]
       : []),
     { label: words().confirmPhishing, icon: "shield-check", onClick: () => setOpen({ kind: "decision", report, decision: "confirmed" }) },
-    { label: words().dismissReport, icon: "shield-off", onClick: () => setOpen({ kind: "decision", report, decision: "dismissed" }) },
+    {
+      label: words().dismissReport,
+      icon: "shield-off",
+      danger: false, // a decision on the report, which stays in the list
+      onClick: () => setOpen({ kind: "decision", report, decision: "dismissed" }),
+    },
     ...(report.senderAddress
       ? [{ label: words().blockReportedSender, icon: "user-x", danger: true, onClick: () => blockSender(report) }]
       : []),

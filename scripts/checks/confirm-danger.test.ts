@@ -79,4 +79,20 @@ test("a primary button and a menu entry that take something away are red too", (
     check(`const more = <Menu items={[{ label: t().edit, onClick: edit }, ...(owner ? [${entry}] : [])]} />;`);
   expect(menu(`{ label: t().delete, icon: "trash", onClick: remove }`)).toHaveLength(1);
   expect(menu(`{ label: t().delete, icon: "trash", danger: true, onClick: remove }`)).toEqual([]);
+  // a decision against red needs its reason on a button as well
+  expect(check(`const foot = <Button variant="primary" danger={false} onClick={go}>Delete</Button>;`)).toHaveLength(1);
+  expect(
+    check(`const foot = <Button variant="primary" danger={false /* comes back with one press */} onClick={go}>Remove</Button>;`),
+  ).toEqual([]);
+});
+
+test("a menu entry is found where it is made: in a constant, in a function and in a list of its own", () => {
+  const entry = `{ label: t().delete, onClick: remove }`;
+  expect(check(`const items = () => [${entry}]; const more = <Menu items={items()} />;`)).toHaveLength(1);
+  expect(check(`function items() { return [${entry}]; } const more = <Menu items={[...items()]} />;`)).toHaveLength(1);
+  expect(check(`export const items = (row: Row): MenuEntry[] => [${entry}];`)).toHaveLength(1);
+  expect(check(`export const items: MenuItem[] = [${entry.replace("label", "danger: true, label")}];`)).toEqual([]);
+  // the v1 menu says it with its variant
+  expect(check(`const items = (): DropdownItem[] => [{ label: t().unlink, action: go }];`)).toHaveLength(1);
+  expect(check(`const items = (): DropdownItem[] => [{ label: t().unlink, variant: "danger", action: go }];`)).toEqual([]);
 });

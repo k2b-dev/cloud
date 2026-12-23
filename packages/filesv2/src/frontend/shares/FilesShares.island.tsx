@@ -9,6 +9,7 @@ import {
   confirm,
   HeadSearch,
   Icon,
+  Illustration,
   Inline,
   Menu,
   Notice,
@@ -401,7 +402,7 @@ export default function FilesShares(props: FilesSharesProps) {
               open={(share) => ({ href: sharesUrl(props.tab, share.id, search()) })}
               paging={pages}
               empty={{
-                icon: "world-share",
+                illustration: <Illustration name={search() ? "search" : "welcome"} />,
                 text: search() ? t().noMatch(search()) : props.tab === "ended" ? t().emptyEnded : t().emptyActive,
               }}
               // on the phone too, with its lock and its "…" (mockup v4, image 18 at 390)

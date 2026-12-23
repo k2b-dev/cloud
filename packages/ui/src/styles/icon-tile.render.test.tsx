@@ -43,12 +43,17 @@ const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({
 const declarationsFor = (selector: string) => rules.filter((rule) => rule.selector.split(",").includes(selector));
 
 describe("shared icon tile contract", () => {
-  test("chips only empty compact and panel placeholders", () => {
+  test("a placeholder has no chip: it shows a motif or one line, and a plain glyph only while it loads", () => {
     for (const variant of ["compact", "panel", "inline"] as const) {
-      for (const state of ["empty", "loading", "error"] as const) {
-        const html = render(() => createComponent(Placeholder, { state, variant, icon: "ti ti-inbox", title: "Notes" }));
-        tile(html, "k2b-placeholder__icon", state === "empty" && variant !== "inline");
-      }
+      tile(
+        render(() => createComponent(Placeholder, { state: "loading", variant, title: "Notes" })),
+        "k2b-placeholder__icon",
+        false,
+      );
+      for (const state of ["empty", "error"] as const)
+        expect(render(() => createComponent(Placeholder, { state, variant, icon: "ti ti-inbox", title: "Notes" }))).not.toContain(
+          "k2b-placeholder__icon",
+        );
     }
   });
 

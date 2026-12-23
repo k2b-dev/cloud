@@ -50,6 +50,7 @@ import { formatPeriodLabel, PeriodPanel, PeriodPanelContent } from "./period-pic
 import { phoneQuery, usePhone } from "./phone";
 import { safeProps } from "./safe-props";
 import { listenForSearch } from "./search-shortcut";
+import { QuietState } from "./states";
 import { useStatusToolbar } from "./status-toolbar";
 import { tipText } from "./tips";
 import { useToast } from "./toast";
@@ -1611,9 +1612,9 @@ const TreeOptions = (props: {
         <For
           each={visible()}
           fallback={
-            <p class="k2-fed-hint" role="status">
-              {t().noMatch({ query: search() })}
-            </p>
+            <div role="status">
+              <QuietState text={t().noMatch} />
+            </div>
           }
         >
           {({ option: { value, parent, label }, depth }) => (

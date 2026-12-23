@@ -158,7 +158,7 @@ export default function TaskChecklistSection(props: Props) {
                         <Bar
                           end={
                             <>
-                              <Button icon="trash" disabled={busy()} onClick={() => deleteEntry.mutate(entry.id)}>
+                              <Button icon="trash" danger disabled={busy()} onClick={() => deleteEntry.mutate(entry.id)}>
                                 {t.deleteChecklistEntry({ label: entry.label })}
                               </Button>
                               <Button busy={updateEntry.loading()} onClick={() => commitLabel(entry, draft()[entry.id] ?? entry.label)}>

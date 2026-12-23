@@ -1,5 +1,5 @@
 import { Chart } from "@k2b/ui";
-import { Empty, Failed, Loading, Section } from "@k2b/ui/v2";
+import { Empty, Failed, Illustration, Loading, Section } from "@k2b/ui/v2";
 import { showcase } from "../showcase";
 
 const settlements = [
@@ -60,7 +60,7 @@ export default showcase(Chart.BalanceFlow, {
       ) : p.content === "failed" ? (
         <Failed text="The settlements could not be loaded." onRetry={retry} />
       ) : p.content === "empty" ? (
-        <Empty icon="chart-dots" text="No settlements yet." />
+        <Empty illustration={<Illustration name="filter" />} text="No settlements yet." />
       ) : (
         <Chart.BalanceFlow periods={settlements.slice(-p.months)} currency="EUR" />
       )}

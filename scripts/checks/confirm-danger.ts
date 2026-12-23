@@ -19,6 +19,9 @@ const TEXT = new RegExp(
 /** The same for a message key, word by word: `deleteTitle`, `tokenRevokeConfirm`, but not `deletedToast`. */
 const inKey = (key: string): boolean => key.split(/(?=[A-Z])/).some((word) => DEEDS.includes(word.toLowerCase()));
 
+/** The types of a menu's entries, in v2 and v1: what is declared as one is an entry wherever a menu takes it from. */
+const MENU_TYPE = /\b(?:MenuEntry|MenuItem|DropdownItem|DropdownAction)\b/;
+
 const nameOf = (node: ts.PropertyName | undefined): string | undefined =>
   node && (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) ? node.text : undefined;
 
@@ -82,15 +85,17 @@ const valueOf = (entry: Property | undefined): ts.Expression | undefined =>
  * about comes from its words: their text, their message key, or the message's text in the catalogs.
  */
 export const confirmDangerFindings = (file: string, source: string, messages: Messages = new Map()): Finding[] => {
-  if (!/\bconfirm\b|"primary"|<Menu/.test(source)) return [];
+  if (!/\bconfirm\b|"primary"|<Menu/.test(source) && !MENU_TYPE.test(source)) return [];
   const { sourceFile, findings } = parseSource(file, source);
   const v2 = /from "(?:@k2b\/ui\/v2|\.\/(?:button|menu|overlays))"/.test(source);
   // a file that asks, or that makes the questions of one that does
   const asks = /\b(?:confirm|ask)\(|Question\b|\bConfirmOptions\b/.test(source);
 
   const constants = new Map<string, ts.Expression>();
+  const functions = new Map<string, ts.Node>();
   const constant = (node: ts.Node): void => {
     if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) constants.set(node.name.text, node.initializer);
+    if (ts.isFunctionDeclaration(node) && node.name && node.body) functions.set(node.name.text, node.body);
     ts.forEachChild(node, constant);
   };
   constant(sourceFile);
@@ -162,17 +167,38 @@ export const confirmDangerFindings = (file: string, source: string, messages: Me
     );
   const button = (node: ts.JsxElement) => {
     const variant = attributeOf(node.openingElement, "variant")?.initializer;
-    if (!variant || !ts.isStringLiteral(variant) || variant.text !== "primary" || attributeOf(node.openingElement, "danger")) return;
+    if (!variant || !ts.isStringLiteral(variant) || variant.text !== "primary") return;
+    const danger = attributeOf(node.openingElement, "danger");
+    const off = danger?.initializer && ts.isJsxExpression(danger.initializer) ? danger.initializer : undefined;
+    if (danger && (off?.expression?.kind !== ts.SyntaxKind.FalseKeyword || /\/[/*].*\p{L}/u.test(off.getText(sourceFile)))) return;
     const words = node.children.map((child) => {
       if (ts.isJsxText(child)) return TEXT.test(child.text) ? `"${child.text.trim()}"` : undefined;
       return ts.isJsxExpression(child) ? deed(child.expression) : undefined;
     });
     report(node, "This primary button", words.find(Boolean), "`danger`");
   };
+  const seen = new Set<ts.Node>();
+  /** The entries a menu takes: written in place, or in the constant or the function it names. */
   const entries = (node: ts.Node): void => {
-    if (ts.isObjectLiteralExpression(node) && property(node, "label") && property(node, "onClick") && !decided(node))
-      report(node, "This menu entry", deed(valueOf(property(node, "label"))));
-    ts.forEachChild(node, entries);
+    if (seen.has(node)) return;
+    seen.add(node);
+    if (ts.isObjectLiteralExpression(node) && property(node, "label")) {
+      const about = () => deed(valueOf(property(node, "label")));
+      if (property(node, "onClick") && !decided(node)) report(node, "This menu entry", about());
+      const variant = property(node, "variant");
+      if (property(node, "action") && !(variant && (/"danger"/.test(variant.getText(sourceFile)) || explained(variant))))
+        report(node, "This menu entry", about(), '`variant: "danger"`');
+    }
+    const named = ts.isCallExpression(node) ? node.expression : node;
+    if (ts.isIdentifier(named)) {
+      const made = constants.get(named.text) ?? functions.get(named.text);
+      if (made) entries(made);
+    }
+    ts.forEachChild(node, (child) => {
+      // what an entry does and how it looks is none of the menu
+      if ((ts.isPropertyAssignment(child) || ts.isMethodDeclaration(child)) && nameOf(child.name) !== "items") return;
+      entries(child);
+    });
   };
 
   const visit = (node: ts.Node): void => {
@@ -193,6 +219,18 @@ export const confirmDangerFindings = (file: string, source: string, messages: Me
       const items = attributeOf(node, "items");
       if (items) entries(items);
     }
+    const declared =
+      ts.isVariableDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionDeclaration(node) || ts.isSatisfiesExpression(node)
+        ? node.type
+        : undefined;
+    if (declared && MENU_TYPE.test(declared.getText(sourceFile))) {
+      const made = ts.isVariableDeclaration(node)
+        ? node.initializer
+        : ts.isSatisfiesExpression(node)
+          ? node.expression
+          : (node as ts.ArrowFunction | ts.FunctionDeclaration).body;
+      if (made) entries(made);
+    }
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
@@ -201,7 +239,8 @@ export const confirmDangerFindings = (file: string, source: string, messages: Me
 
 export const rule: Rule = {
   name: "confirm-danger",
-  description: "Questions, primary buttons and menu entries that delete, remove, revoke or discard something are red",
+  description:
+    "Questions, primary buttons and menu entries that delete, remove, revoke or discard something are red (a quiet button is not read: it may only open such a question)",
   run: async ({ workspaceRoot }) => {
     const roots = [join(workspaceRoot, "packages"), join(workspaceRoot, "pwas"), join(workspaceRoot, "docs-site", "src")];
     const files = roots

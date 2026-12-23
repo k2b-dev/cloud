@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { type launchBrowser, pageErrors, settled } from "../../../../packages/ui/test/browser";
+import { recordResizeObservers } from "../../../../packages/ui/test/resize-observers";
 import type { AnyShowcase } from "./showcase";
 import { variantSlug, variantValues } from "./values";
 
@@ -37,7 +38,12 @@ export function testVariants(
     let pages: Page[];
     beforeAll(async () => {
       pages = await Promise.all(
-        widths.map((width) => scene().browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" })),
+        widths.map(async (width) => {
+          const page = await scene().browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+          // A size loop still fails the example; the record names the observers behind it.
+          await recordResizeObservers(page);
+          return page;
+        }),
       );
     });
     afterAll(async () => {

@@ -131,6 +131,37 @@ test("the tip opens after a moment, on a neighbour at once, above the symbol, an
   });
 });
 
+test("the same hint on every cell does not run along with the pointer: each cell waits the whole moment", async () => {
+  await withPage(async (page) => {
+    await page.evaluate(() => {
+      const waited: number[] = [];
+      window.__k2TipsWaited = waited;
+      let over = 0;
+      let shown = false;
+      document.addEventListener("pointerover", () => (over = performance.now()), true);
+      new MutationObserver(() => {
+        const now = !!document.querySelector(".k2-tip:not([hidden])");
+        if (now && !shown) waited.push(performance.now() - over);
+        shown = now;
+      }).observe(document.body, { subtree: true, childList: true, attributes: true });
+    });
+    const cells = page.locator("#cells button");
+    await cells.nth(0).hover();
+    await tip(page).waitFor();
+    expect(await tip(page).textContent()).toBe("Doppelklick öffnet das Feld");
+    for (const cell of [1, 2, 3, 2, 1]) {
+      await cells.nth(cell).hover();
+      await page.waitForTimeout(120);
+    }
+    await cells.nth(4).hover();
+    await tip(page).waitFor();
+    const waited = await page.evaluate(() => window.__k2TipsWaited ?? []);
+    expect(waited.length).toBeGreaterThanOrEqual(2);
+    // measured in the page: a slow runner may rest on a cell long enough, but no tip comes sooner than its moment
+    for (const wait of waited) expect(wait).toBeGreaterThanOrEqual(400);
+  });
+});
+
 test("a menu's and a panel's symbol, a picker's arrow, a segment and a button that is off say their names too", async () => {
   await withPage(async (page) => {
     for (const [control, words] of [

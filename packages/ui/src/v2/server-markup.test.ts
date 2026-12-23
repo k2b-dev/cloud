@@ -637,18 +637,12 @@ test("a meter carries its state only when it has one", async () => {
   expect(renderToString(() => createComponent(Progress, { value: 9, of: 12 }))).not.toContain("data-status");
 });
 
-test("an empty state that went wrong carries its tone on its sign; a plain one stays neutral", () => {
-  const sign = (markup: string) => markup.match(/<span class="k2-sign"[^>]*>/)?.[0] ?? "";
+test("an empty state that went wrong shows the motif of an error, and no retry: it is not `Failed`", () => {
   const failed = renderToString(() =>
-    createComponent(Empty, { icon: "alert-triangle", text: "Die Seite konnte nicht geöffnet werden.", tone: "bad" }),
+    createComponent(Empty, { icon: "clock", text: "Die Seite konnte nicht geöffnet werden.", tone: "bad" }),
   );
-  expect(sign(failed)).toContain('data-tone="bad"');
-  const waiting = renderToString(() => createComponent(Empty, { icon: "clock", text: "Der Dienst startet gerade.", tone: "warn" }));
-  expect(sign(waiting)).toContain('data-tone="warn"');
-  // without a tone nothing is guessed, and no retry appears: it is not `Failed`
-  const plain = renderToString(() => createComponent(Empty, { icon: "inbox", text: "Noch keine Einlieferung." }));
-  expect(sign(plain)).not.toContain("data-tone");
-  expect(failed).not.toContain("refresh");
+  expect(failed).toContain('data-name="error"');
+  expect(failed).not.toContain("k2-state-inline");
 });
 
 // A note's outline comes from the server already at its levels, heard as such before any script runs.

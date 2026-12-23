@@ -116,23 +116,9 @@ test("390: a note with a title says it above its sentence, in the middle, with i
         return Math.abs(box.left - column.left - (column.right - box.right)) <= 1;
       });
       expect(centred).toBe(true);
-      // the screen's sign is the app's mark: a tinted square in the app's colour, not the neutral round sign
-      const sign = await pane.locator(".k2-sign").evaluate((element) => {
-        const neutral = document.createElement("span");
-        neutral.className = "k2-sign";
-        element.parentElement!.append(neutral);
-        const style = getComputedStyle(element);
-        const grey = getComputedStyle(neutral).backgroundColor;
-        neutral.remove();
-        const clear = /^rgba\(.*,\s*0\)$|^transparent$/.test(style.backgroundColor);
-        return {
-          radius: style.borderRadius,
-          tinted: !clear && style.backgroundColor !== grey,
-          size: element.getBoundingClientRect().width,
-        };
-      });
-      // this page sets no app colour: the sign takes the app tokens' blue rather than vanishing
-      expect(sign).toEqual({ radius: "10px", tinted: true, size: 40 });
+      const motif = pane.locator(".k2-ill");
+      expect(await motif.getAttribute("data-name")).toBe("preview");
+      expect(await motif.evaluate((element) => element.getBoundingClientRect().width)).toBe(160);
       expect((await measureV2Layout(page)).problems).toEqual([]);
     },
     "note",

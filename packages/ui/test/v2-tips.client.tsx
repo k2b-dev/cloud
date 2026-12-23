@@ -10,6 +10,8 @@ declare global {
     __k2TipsRemove?: () => void;
     /** What the pointer entered and what the tip said, with the time of each. */
     __k2TipsSeen?: { kind: "over" | "tip"; words: string | null; at: number }[];
+    /** How long the pointer was on its control each time the tip appeared. */
+    __k2TipsWaited?: number[];
   }
 }
 
@@ -38,6 +40,11 @@ function Tips() {
         <Show when={there()}>
           <Button variant="ghost" icon="player-play" label={name()} />
         </Show>
+      </div>
+      <div style={{ display: "flex" }} id="cells">
+        <For each={["Name", "Ort", "Menge", "Preis", "Frist"]}>
+          {(field) => <Button variant="ghost" icon="pencil" label={`Bearbeiten: ${field}`} tip="Doppelklick öffnet das Feld" />}
+        </For>
       </div>
       <div style={{ display: "flex", gap: "8px" }} id="words">
         <Button tip="Schickt die Rechnung an den Kunden">Senden</Button>

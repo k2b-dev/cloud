@@ -47,19 +47,42 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
     !words() ||
     element.matches('[aria-haspopup][aria-expanded="true"]') ||
     shows(element, words());
+  /** Words that are no name, such as "Double-click to edit" on every cell of a table. */
+  const hint = (element: HTMLElement | undefined) => !nameOf(element).includes(words());
+  // Such a hint does not run along with the pointer: after it closed, the same words wait the whole delay on the next
+  // control, where another name would open at once.
+  let last: { words: string; at: number } | undefined;
+  let resting: ReturnType<typeof setTimeout> | undefined;
+  const close = () => {
+    clearTimeout(resting);
+    if (hint(at())) last = { words: words(), at: performance.now() };
+    setOpen(false);
+  };
   const show = (element: HTMLElement | undefined) => {
-    // a hint that is no name, such as "Double-click to edit" on every cell of a table, does not run along with the pointer
-    const again = open() && element !== at() && wordsOf(element) === words() && !nameOf(element).includes(words());
+    clearTimeout(resting);
+    const other = element !== at();
+    const same = wordsOf(element) === words();
     setAt(element);
     setWords(wordsOf(element));
-    if (open() && (again || silent(element))) setOpen(false);
+    if (open() && ((other && same && hint(element)) || silent(element))) close();
+  };
+  const change = (next: boolean) => {
+    const element = at();
+    if (!next || !element || silent(element)) return close();
+    // sooner than the delay after the same words: the tip came without its delay
+    if (!hint(element) || last?.words !== words() || performance.now() - last.at > DELAY - 50) return setOpen(true);
+    last.at = performance.now();
+    clearTimeout(resting);
+    resting = setTimeout(() => {
+      if (at() === element && element.matches(":hover, :focus-visible") && !silent(element)) setOpen(true);
+    }, DELAY);
   };
   const tip = useTip(
     () => ({
       delay: DELAY,
       open: open(),
       onPayloadChange: (payload) => show(bound.get(String(payload))?.element),
-      onOpenChange: (next) => setOpen(next && !silent(at())),
+      onOpenChange: change,
     }),
     "shared",
   );
@@ -87,10 +110,10 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
   // The tip only repeats a name, so Escape closes it and still reaches what it stands on: a dialog whose first button
   // has the focus closes with one press.
   const escape = (event: KeyboardEvent) => {
-    if (event.key === "Escape") setOpen(false);
+    if (event.key === "Escape") close();
   };
   const press = (event: PointerEvent) => {
-    setOpen(false);
+    close();
     const element = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-k2-tip]") : null;
     if (!element) return;
     held = element;
@@ -104,6 +127,7 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
   onCleanup(() => {
     window.removeEventListener("keydown", escape, true);
     window.removeEventListener("pointerdown", press, true);
+    clearTimeout(resting);
     for (const { letGo } of bound.values()) letGo();
   });
   const aim = (element: HTMLElement) => {

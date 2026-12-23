@@ -195,7 +195,14 @@ export function createMailV2ReaderMenus(props: {
             },
           },
           ...(conversationState.reminderDueAt()
-            ? [{ label: readerText().removeReminder, icon: "bell-off", onClick: () => conversationState.setReminder(null) }]
+            ? [
+                {
+                  label: readerText().removeReminder,
+                  icon: "bell-off",
+                  danger: false, // the entry above sets it again
+                  onClick: () => conversationState.setReminder(null),
+                },
+              ]
             : []),
         ],
       },
@@ -211,6 +218,7 @@ export function createMailV2ReaderMenus(props: {
           ...links.items().map((item) => ({
             label: readerText().unlinkNamed({ name: item.title }),
             icon: "ti ti-unlink",
+            variant: "danger" as const,
             action: () => void links.unlink(item.id),
           })),
         ]

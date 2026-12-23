@@ -1,6 +1,8 @@
 import { Link } from "@k2b/ssr/nav";
 import { createEffect, createMemo, For, type JSX, onCleanup, onMount, children as resolveChildren, Show } from "solid-js";
 import { isServer } from "solid-js/web";
+import { DefaultIllustration } from "../internal/illustration";
+import { motifFor } from "../internal/motif-for";
 import { bindLongPress, dressDragCopies, useBoardOrder, useSizeChoice } from "./behavior/board";
 import { useBehaviorMessages } from "./behavior/messages";
 import { useBoardMessages } from "./board-messages";
@@ -276,9 +278,7 @@ export function Board<T extends BoardTile>(incoming: BoardProps<T>) {
           <Show when={props.empty}>
             {(empty) => (
               <div class="k2-board-empty">
-                <span class="k2-sign">
-                  <Icon name={empty().icon} />
-                </span>
+                <DefaultIllustration name={motifFor(empty().icon)} />
                 <span class="k2-board-empty-title">{empty().title}</span>
                 <span class="k2-board-empty-text">{empty().text}</span>
                 <Show when={empty().action}>{(action) => <ActionButton action={action()} variant="primary" />}</Show>

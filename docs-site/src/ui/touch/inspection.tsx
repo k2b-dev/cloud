@@ -3,6 +3,7 @@ import {
   Dialog,
   Empty,
   Field,
+  Illustration,
   Inline,
   Input,
   List,
@@ -131,7 +132,7 @@ export default function Inspection() {
         <Match when={completed() && !log()}>
           <Empty
             fill
-            icon="clipboard-check"
+            illustration={<Illustration name="done" />}
             title="Inspection round complete."
             text={reports().length + " checkpoints in the log."}
             action={{ label: "New round", icon: "refresh", onClick: reset }}
