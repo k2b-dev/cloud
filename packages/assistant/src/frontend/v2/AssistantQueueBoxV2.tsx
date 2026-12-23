@@ -15,7 +15,7 @@ const ORIGIN_ICON: Record<AssistantQueueEntry["origin"]["kind"], string> = {
  * Queued messages on the v2 page, as the approved mockup v2-assistant-panel-tabs v24 draws them (`.queue`): a box
  * between the plan and the field. Its head is built like the plan's above it: one button with the sign, "Vorgemerkt",
  * the count in grey, the next message while it is closed, and the chevron. Open, every entry is a row of one grid and
- * one line (Valentin, review of v4): the words on the field's text edge, cut with an ellipsis and whole in their title,
+ * one line: the words on the field's text edge, cut with an ellipsis and whole in their title,
  * then a fixed column of three plain symbols, a pencil for one's own ("Bearbeiten"), an x ("Entfernen") and an arrow
  * ("Jetzt senden"); a row that is not one's own keeps the pencil's place empty and shows its origin as a small sign
  * before the words (a wake-up's alarm clock), named for screen readers and in its title. A failed entry stays one

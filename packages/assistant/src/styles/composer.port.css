@@ -103,11 +103,11 @@
 }
 
 /* ── the queued messages (`.queue`): a box between the plan and the field ── */
-/* One grid for the head and every row (Valentin on v3: "klare Rhythmus und klare Struktur"). A row is one step high, the
+/* One grid for the head and every row. A row is one step high, the
    plan's head (34 px; 44 px on the phone), and its words start on the field's text edge (16 px) in 12.5/18. Its
    symbols stand in a fixed column of three places of 28 px (44 px on the phone), 2 px apart and 4 px from the box's
    edge, so their 8 px corners are concentric with its 12 px; the head's chevron stands in the last place. Every row
-   is exactly one step and one line (Valentin on v4): words and symbols share one middle, a long message ends in an
+   is exactly one step and one line: words and symbols share one middle, a long message ends in an
    ellipsis, an origin or a failure is a sign, never a second line. Two type styles: 12.5 in 500 for "Vorgemerkt",
    12.5 in 400 for the rest; colour tells the rest apart. No line inside the box: the steps part the rows. */
 * + .gq {

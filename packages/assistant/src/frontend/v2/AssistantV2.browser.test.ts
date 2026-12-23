@@ -1644,7 +1644,7 @@ describe("Assistant on v2", () => {
         expect(await page.locator(".k2b-chat-tasks").getAttribute("data-paused")).toBeNull();
         await settled(page);
         await shoot(page, `${view.name}-chat-busy`);
-        // One grid, one step (Valentin on v3: rhythm and structure): the head is a row like the others, as high as the
+        // One grid, one step: the head is a row like the others, as high as the
         // plan's head (34 px, 44 px on the phone), and keeps its height when it opens, so nothing below moves.
         const step = view.width > 480 ? 34 : 44;
         const side = view.width > 480 ? 28 : 44;
@@ -1663,7 +1663,7 @@ describe("Assistant on v2", () => {
           "Und schick mir die Summe je Kostenstelle als Tabelle.",
           "Belege der Woche zählen",
         ]);
-        // Every entry's deeds are plain symbols named by their deed (Valentin, review of v2): a pencil for one's own,
+        // Every entry's deeds are plain symbols named by their deed: a pencil for one's own,
         // an x and an arrow; the head has no deed of its own, and no text button is left.
         expect(await queue.getByRole("button", { name: "Entfernen" }).count()).toBe(2);
         expect(await queue.getByRole("button", { name: "Jetzt senden" }).count()).toBe(2);
@@ -1724,7 +1724,7 @@ describe("Assistant on v2", () => {
         // every row starts on the field's text edge, under the head's sign (with its words or its origin's sign)
         expect(grid.rows.map((row) => row.edge)).toEqual([grid.fieldEdge, grid.fieldEdge]);
         expect(grid.headEdge).toBe(grid.fieldEdge);
-        // every row is exactly one step and one line of words (Valentin on v4); no line inside the box
+        // every row is exactly one step and one line of words; no line inside the box
         expect(grid.rows.map((row) => [row.height, row.lines, row.wrap])).toEqual(grid.rows.map(() => [step, 1, "nowrap"]));
         expect(grid.lines.every((width) => width === "0px")).toBe(true);
         // the symbols' column is fixed: the arrow stands under the head's chevron, the x above the x, the pencil only
@@ -1775,7 +1775,7 @@ describe("Assistant on v2", () => {
           ),
         ).toBe("Jetzt senden Und schick mir die Summe je Kostenstelle als Tabelle.");
         await shoot(page, `${view.name}-chat-busy-queue`);
-        // A failed message and a long one stay one line too (Valentin on v4). Closed, the head shows the failure as a
+        // A failed message and a long one stay one line too. Closed, the head shows the failure as a
         // red sign before the next message; open, the failed row's retry symbol is red and names the failure, and the
         // long message ends in an ellipsis with its words whole in its title.
         const long =
