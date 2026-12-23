@@ -205,7 +205,7 @@ export const SearchField = (props: {
           {(value) => {
             const option = createMemo(() => model.entry(value));
             return (
-              <parts.Chip class="k2-chip" value={value} aria-label={option().label}>
+              <parts.Chip class="k2-chip" data-face={option().face ? "" : undefined} value={value} aria-label={option().label}>
                 <Show when={!model.waiting(value)} fallback={<span class="k2-skel" aria-hidden="true" />}>
                   <OptionFace option={option()} />
                   <span class="k2-chip-text" title={option().label}>

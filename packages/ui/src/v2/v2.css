@@ -10246,7 +10246,7 @@
   white-space: nowrap;
   overflow-wrap: normal;
 }
-.k2-ui .k2-input[data-search-select] > .k2-chip:has(> :is(.k2-av, .k2-mk):first-child) {
+.k2-ui .k2-input[data-search-select] > .k2-chip[data-face] {
   padding-inline-start: 3px;
 }
 .k2-ui .k2-input[data-search-select] > .k2-chip > :is(.k2-av, .k2-mk) {
@@ -10256,6 +10256,10 @@
 }
 .k2-ui .k2-input[data-search-select] > .k2-chip > .k2-mk {
   border-radius: 5px;
+}
+/* a dot takes only its own width, so it stands at the edge of its chip as an icon does */
+.k2-ui .k2-input[data-search-select] > .k2-chip > .k2-mi-lead {
+  width: auto;
 }
 .k2-ui .k2-input[data-search-select] > .k2-chip > .k2-skel {
   width: 72px;
@@ -21720,7 +21724,7 @@
     border-radius: 18px;
     padding-inline-start: 12px;
   }
-  .k2-ui .k2-input[data-search-select] > .k2-chip:has(> :is(.k2-av, .k2-mk):first-child) {
+  .k2-ui .k2-input[data-search-select] > .k2-chip[data-face] {
     padding-inline-start: 6px;
   }
   .k2-ui .k2-input[data-search-select] > .k2-chip > :is(.k2-av, .k2-mk) {

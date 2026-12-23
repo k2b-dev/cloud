@@ -151,13 +151,14 @@ test("several people: a press shows the first of a hundred, a choice is a chip, 
     expect(await field(page, "Zuständig").inputValue()).toBe("");
     await page.keyboard.press("Enter");
     expect(await chips(page, "Zuständig")).toEqual(["Clara Haas"]);
+    await settled(page);
     // a chip in the same row leaves the field its height
     expect((await box(page, "Zuständig").boundingBox())!.height).toBe(height);
     await page.getByRole("option", { name: "Ada Conrad", exact: true }).click();
     expect(await chips(page, "Zuständig")).toEqual(["Clara Haas", "Ada Conrad"]);
     expect(await page.getByRole("option", { name: "Ada Conrad", exact: true }).getAttribute("aria-selected")).toBe("true");
     expect(await data(page, "assignees")).toEqual(["p27", "p02"]);
-    expect(await list(page).isVisible()).toBe(true);
+    await list(page).waitFor({ state: "visible" });
     // a second press takes it back
     await page.getByRole("option", { name: "Ada Conrad", exact: true }).click();
     expect(await chips(page, "Zuständig")).toEqual(["Clara Haas"]);
@@ -332,7 +333,7 @@ test("in a dialog Escape closes the list first and the dialog after it; a chip's
     await shot(page, "people-dialog");
     await page.keyboard.press("Escape");
     await list(page).waitFor({ state: "detached" });
-    expect(await dialog.isVisible()).toBe(true);
+    await dialog.waitFor({ state: "visible" });
     await dialog.getByRole("button", { name: "Entfernen: Ada Alt" }).click();
     expect(await chips(page, "Personen")).toEqual([]);
     await page.waitForFunction(() =>
@@ -397,6 +398,7 @@ test("a plain Select shows an option's icon in its list and in the closed field,
     await page.getByRole("option", { name: "Niedrig", exact: true }).click();
     expect(await priority.locator(".k2-mi-lead > .ti-arrow-down").count()).toBe(1);
     expect(await priority.innerText()).toBe("Niedrig");
+    await settled(page);
     expect(await priority.boundingBox()).toEqual(before);
   });
 }, 30_000);

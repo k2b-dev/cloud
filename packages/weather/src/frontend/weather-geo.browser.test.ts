@@ -285,7 +285,7 @@ test("Weather shows why the city search failed and closes without a save", async
     // the first Escape closes the list of places, the second the dialog
     await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Erneut versuchen" }).waitFor({ state: "hidden" });
-    expect(await dialog.isVisible()).toBe(true);
+    await dialog.waitFor({ state: "visible" });
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
     expect(posted).toBeUndefined();

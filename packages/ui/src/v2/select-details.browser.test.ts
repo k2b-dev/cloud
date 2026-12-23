@@ -30,12 +30,26 @@ afterAll(async () => {
   await browser?.close();
 });
 
+/** Pins only `Date` in the page, for the code that runs after it; timers and frames stay real. */
+const pinDate = (at: number) => {
+  const RealDate = Date;
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0) super(at);
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return at;
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
+
 for (const width of [1440, 390])
   for (const dark of [false, true])
     test(`${width} ${dark ? "dark" : "light"}: ids survive hydration and activation; option details remain separate from the value`, async () => {
       const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: dark ? "dark" : "light" });
       page.setDefaultTimeout(3000);
-      await page.clock.setFixedTime(new Date("2026-12-10T12:00:00Z"));
       const errors = pageErrors(page);
       try {
         const { html, script } = server();
@@ -59,6 +73,7 @@ for (const width of [1440, 390])
         const uniqueIds = () =>
           page.locator("[id]").evaluateAll((els) => els.map((el) => el.id).filter((id, i, all) => all.indexOf(id) !== i));
         expect(await uniqueIds()).toEqual([]);
+        await page.evaluate(pinDate, Date.parse("2026-12-10T12:00:00Z"));
         await page.addScriptTag({ content: bundle });
         await settled(page);
         expect(await Promise.all(ids.map((id) => page.locator(`#${id}`).boundingBox()))).toEqual(before);
