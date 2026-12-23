@@ -300,7 +300,7 @@ describe("Filesv2 interactions", () => {
     expect([...dom.root.querySelectorAll<HTMLButtonElement>("button")].some((button) => button.textContent?.trim() === "Preview")).toBe(
       false,
     );
-    dom.root.querySelector<HTMLButtonElement>('.filesv2-inspector-preview__expand button[aria-label="Open large preview"]')!.click();
+    dom.root.querySelector<HTMLButtonElement>('.filesv2-glance__expand[aria-label="Open large preview"]')!.click();
     await settleLeases();
 
     // The large preview is the Lightbox; pdf.js draws only in a real browser, so here it ends in its failure state with
@@ -380,45 +380,6 @@ describe("Filesv2 interactions", () => {
     ]);
   });
 
-  test("a .pdf whose content is not a PDF offers only its download, not the viewer tab", async () => {
-    const dom = createDomTestHarness();
-    const { default: FilePreview } = await import("../src/frontend/FilePreview");
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = Object.assign(async () => new Response("<html>Demo</html>", { headers: { "content-type": "text/html" } }), {
-      preconnect: originalFetch.preconnect,
-    });
-    const downloads: string[] = [];
-    const dispose = render(
-      () =>
-        createComponent(FilePreview, {
-          baseId: "base-1",
-          entry: { name: "Kein PDF (Demo).pdf", path: "Kein PDF (Demo).pdf", directory: false, size: 17, modified: "2026-09-17T10:00:00Z" },
-          onDownload: () => downloads.push("download"),
-        }),
-      dom.root,
-    );
-    cleanup = () => {
-      dispose();
-      globalThis.fetch = originalFetch;
-      dom.cleanup();
-    };
-    for (let round = 0; round < 8; round++) {
-      for (const request of requests)
-        if (request.kind === "download" && !request.signal.aborted)
-          request.resolve(Response.json({ url: "https://filegate.test/lease/demo", method: "GET", expires: "2026-09-17T10:01:00Z" }));
-      await flush();
-      await Bun.sleep(0);
-    }
-
-    expect(dom.root.querySelector("iframe")).toBeNull();
-    expect(dom.root.querySelector("a")).toBeNull();
-    expect(dom.root.textContent).toContain("This file is not a PDF");
-    const actions = [...dom.root.querySelectorAll<HTMLButtonElement>("button")];
-    expect(actions.map((action) => action.textContent?.trim())).toEqual(["Download"]);
-    actions[0]!.click();
-    expect(downloads).toEqual(["download"]);
-  });
-
   test("a .pdf that holds no PDF fails in the Lightbox with Download, and the details keep their commands", async () => {
     const dom = createDomTestHarness();
     const Browser = await browserWithUploads();
@@ -449,7 +410,7 @@ describe("Filesv2 interactions", () => {
     // A .pdf is treated as a PDF until its bytes are read. The details show its first-page preview, which reads no
     // bytes; the large preview in the Lightbox reads them.
     expect(actions()).toContain("Open in new tab");
-    dom.root.querySelector<HTMLButtonElement>('.filesv2-inspector-preview__expand button[aria-label="Open large preview"]')!.click();
+    dom.root.querySelector<HTMLButtonElement>('.filesv2-glance__expand[aria-label="Open large preview"]')!.click();
     for (let round = 0; round < 8; round++) {
       for (const request of requests)
         if (request.kind === "download" && !request.signal.aborted)
@@ -474,9 +435,20 @@ describe("Filesv2 interactions", () => {
     const { fileLightboxItem } = await import("../src/frontend/file-lightbox");
     const { browserMessages } = await import("../src/frontend/browser-messages");
     const entry = { name: "Bericht.pdf", path: "Bericht.pdf", directory: false, size: 8, modified: "2026-09-17T10:00:00Z" };
-    // On its own, the preview of a PDF is only the document.
-    const dispose = render(() => createComponent(FilePreview, { baseId: "base-1", entry, onDownload: () => {} }), dom.root);
-    expect(dom.root.querySelectorAll("a, button")).toHaveLength(0);
+    // Small, the preview has one command, which opens it large.
+    const dispose = render(
+      () =>
+        createComponent(LocaleProvider, {
+          locale: "de",
+          get children() {
+            return createComponent(FilePreview, { baseId: "base-1", entry, onExpand: () => {} });
+          },
+        }),
+      dom.root,
+    );
+    expect([...dom.root.querySelectorAll("a, button")].map((action) => action.getAttribute("aria-label"))).toEqual([
+      "Große Vorschau öffnen",
+    ]);
     // Large, the Lightbox names Files' commands and its own in German.
     const b = browserMessages.resolve(["de"]).t;
     const item = fileLightboxItem(
