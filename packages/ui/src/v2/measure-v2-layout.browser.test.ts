@@ -348,6 +348,24 @@ describe("measureV2Layout", () => {
   );
 
   test(
+    "green: the lines in a menu open over the page end at the menu; red: the same line in the page",
+    async () => {
+      const line = '<div style="height:1px;width:180px;margin-left:auto;background:#888"></div>';
+      const page = await open(
+        columns(`<div popover="manual" style="margin:0;inset:80px 40px auto auto;padding:4px;border:0">${line}</div>${line}`),
+      );
+      try {
+        await page.locator("[popover]").evaluate((element: HTMLElement) => element.showPopover());
+        const { edge } = await measureV2Layout(page);
+        expect(edge).toEqual([expect.stringMatching(/^line div box at y 0 stops \d+(\.\d+)? px short of the left/)]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
     "green: a row's own line from its text on (a nav's list); red: the same line starting anywhere else",
     async () => {
       const row = (inset: string) =>

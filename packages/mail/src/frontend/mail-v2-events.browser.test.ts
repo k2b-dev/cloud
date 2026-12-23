@@ -41,7 +41,7 @@ describe("Mail v2 Events", () => {
       const head = page.locator('.k2-ws-main > [data-slot="head"]');
       expect(await head.locator('[data-k2-part="Tabs"]').count()).toBe(0);
       expect(await page.locator('.k2-ws-main input[type="search"]').count()).toBe(1);
-      expect(await page.locator('[data-k2-part="Section"]').count()).toBeGreaterThanOrEqual(2);
+      expect(await page.locator(".k2-digest > .k2-list-group").count()).toBeGreaterThanOrEqual(2);
       expect(await rows(page).filter({ hasText: "Antwort gesendet in Example request 1" }).count()).toBe(1);
       // nothing is filtered: no way back is offered
       expect(await status(page).getByRole("button", { name: "Zurücksetzen" }).count()).toBe(0);
