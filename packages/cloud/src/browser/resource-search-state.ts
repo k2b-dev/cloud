@@ -581,8 +581,8 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
   const previewForm = createMemo((): ViewFormHost | undefined => {
     const state = preview();
     const ref = previewRef();
-    if (state.state !== "view" || !state.formId || !ref) return undefined;
-    const host = issuedFormHost(state.formId, {
+    if (state.state !== "view" || !state.form || !ref) return undefined;
+    const host = issuedFormHost(state.form, {
       locale,
       onDone: (reply, confirmation) => (reply.view ? preview.replace(ref, reply.view, reply.formId, confirmation) : preview.forget(ref)),
       reload: () => preview.reload(ref),

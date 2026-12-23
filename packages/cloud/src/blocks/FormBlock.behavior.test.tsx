@@ -235,6 +235,8 @@ describe("FormBlock", () => {
   test("a refused entry shows the app's reason, and a rebuilt place sends the correction to the form issued in its stead", async () => {
     const { issuedFormHost } = await import("./issued-form-host");
     const issued = "8a1f0d2e-6b9c-4d3a-9f1e-2c4b5a6d7e8f";
+    // what the place keeps with its view, for as long as it keeps the view
+    const place = { id: issued };
     const next = "3c5b7a90-1d2e-4f60-8a7b-9c0d1e2f3a4b";
     const sent: unknown[] = [];
     const replies: ViewFormReply[] = [{ status: "failed", message: "This title already exists.", formId: next }, { status: "done" }];
@@ -247,7 +249,7 @@ describe("FormBlock", () => {
       { preconnect: original.preconnect },
     );
     try {
-      const view = await mount(issuedFormHost(issued, { locale: () => "en" }));
+      const view = await mount(issuedFormHost(place, { locale: () => "en" }));
       view.type("title", "Milk");
       view.submit();
       await waitFor(() => view.foot() === "This title already exists.", "the app's reason");
@@ -255,7 +257,7 @@ describe("FormBlock", () => {
       expect(view.button("Save note")?.disabled).toBe(false);
       cleanup();
 
-      const again = await mount(issuedFormHost(issued, { locale: () => "en" }));
+      const again = await mount(issuedFormHost(place, { locale: () => "en" }));
       again.type("title", "Bread");
       again.submit();
       await waitFor(() => again.foot() === "Sent", "the accepted correction");

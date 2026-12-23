@@ -1,5 +1,5 @@
-import { issuedFormHost, type ViewFormHost } from "@k2b/cloud/blocks/ui";
-import type { WidgetAnswer } from "@k2b/cloud/browser/widgets";
+import { type IssuedForm, issuedFormHost, type ViewFormHost } from "@k2b/cloud/blocks/ui";
+import type { WidgetAnswer, WidgetAnswerResponse } from "@k2b/cloud/browser/widgets";
 import type { DashboardWidgetSize } from "@k2b/cloud/contracts";
 import { mutation } from "@k2b/stdlib/solid";
 import {
@@ -171,17 +171,21 @@ export default function DashboardHome(props: DashboardHomeProps) {
       },
     }).finally(() => requests.delete(controller));
   };
+  /** The form Cloud issued with a widget's answer, kept for as long as the tile shows that answer. */
+  const issuedForms = new WeakMap<WidgetAnswerResponse, IssuedForm>();
   /** The form of a widget's view, answered by its issued id; its answer replaces the view, newer than any reload. */
   const formHost = (id: string): ViewFormHost | undefined => {
     const state = tiles()[id];
     const widget = state?.status === "ok" ? state.widget : undefined;
     if (!widget?.view || !widget.formId) return undefined;
-    const { formId: _answered, ...shown } = widget;
+    const { formId, ...shown } = widget;
+    const form = issuedForms.get(widget) ?? { id: formId };
+    issuedForms.set(widget, form);
     const askAgain = () => {
       const entry = board().find((candidate) => candidate.id === id);
       if (entry) load([entry], { quiet: true });
     };
-    return issuedFormHost(widget.formId, {
+    return issuedFormHost(form, {
       locale,
       onEditing: (editing) => {
         if (editing) return void formsInUse.add(id);

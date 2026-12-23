@@ -12,10 +12,10 @@ export const loadFormApproval = async (): Promise<ViewFormApproval | undefined> 
   (await importOnDemand(() => import("./FormApproval")))?.default;
 
 /**
- * A refused entry spends its ID, and Cloud issues the same form again. A place keeps the ID it was given and may build
- * its host anew at any time, so the ID to send next is kept here for the page's life.
+ * A form Cloud issued for a view. The place that shows the view keeps this object with it and may build its host anew at
+ * any time: a refused entry spends the ID, and the one issued in its stead takes its place here.
  */
-const reissued = new Map<string, string>();
+export type IssuedForm = { id: string };
 
 /**
  * The host of a form Cloud issued for a search preview or a dashboard widget: values go to Cloud's form route as the
@@ -23,7 +23,7 @@ const reissued = new Map<string, string>();
  * can replace its view. The sending code loads with the first answer, so a page without a form never carries it.
  */
 export const issuedFormHost = (
-  formId: string,
+  form: IssuedForm,
   options: {
     locale: () => string;
     onDone?: (reply: Done, confirmation: string) => void;
@@ -35,9 +35,9 @@ export const issuedFormHost = (
     const loaded = await importOnDemand(() => Promise.all([import("../capabilities/submit-view-form"), import("./form-messages")]));
     if (!loaded) return { status: "failed" };
     const [sending, messages] = loaded;
-    const reply = await sending.submitViewForm(reissued.get(formId) ?? formId, values, confirmation);
+    const reply = await sending.submitViewForm(form.id, values, confirmation);
     if (reply.status === "done") options.onDone?.(reply, reply.summary ?? messages.formWords(options.locale()).formSent);
-    if (reply.status === "failed" && reply.formId) reissued.set(formId, reply.formId);
+    if (reply.status === "failed" && reply.formId) form.id = reply.formId;
     return reply;
   },
   approval: loadFormApproval,

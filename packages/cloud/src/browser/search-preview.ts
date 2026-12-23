@@ -1,11 +1,12 @@
 import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js";
 import type { FormValues } from "../blocks/forms";
+import type { IssuedForm } from "../blocks/issued-form-host";
 import type { BoundBlockView } from "../blocks/schema";
 import type { CloudResourceRef } from "../contracts";
 
 /**
  * What the preview column shows for the active hit: its reader's view, or the search facts when there is none. A view
- * with a form carries the id Cloud issued for it; `note` confirms the answer that replaced the previous view.
+ * with a form carries the form Cloud issued for it; `note` confirms the answer that replaced the previous view.
  */
 export type SearchPreviewState =
   | { state: "idle" }
@@ -19,9 +20,14 @@ export const SEARCH_PREVIEW_CACHE_SIZE = 50;
 /** Arrow keys move fast through hits; only a hit the person rests on asks its reader. */
 export const SEARCH_PREVIEW_DELAY_MS = 150;
 
-type Preview = { view: BoundBlockView; formId?: string; draft?: { values?: FormValues } };
+type Preview = { view: BoundBlockView; form?: IssuedForm; draft?: { values?: FormValues } };
 
 const key = (ref: CloudResourceRef) => `${ref.type}\u0000${ref.id}`;
+
+const previewWith = (view: BoundBlockView, formId: string | undefined): Preview => ({
+  view,
+  ...(formId ? { form: { id: formId }, draft: {} } : {}),
+});
 
 /** Cloud checked and bound the view before it answered; this only tells an answer with a view from one without. */
 const previewOf = (body: unknown): Preview | null => {
@@ -30,7 +36,7 @@ const previewOf = (body: unknown): Preview | null => {
   if (!(view && typeof view === "object" && "version" in view && view.version === 1 && "blocks" in view && Array.isArray(view.blocks)))
     return null;
   const formId = "formId" in body && typeof body.formId === "string" ? body.formId : undefined;
-  return { view: { version: 1, blocks: view.blocks }, ...(formId ? { formId, draft: {} } : {}) };
+  return previewWith({ version: 1, blocks: view.blocks }, formId);
 };
 
 /**
@@ -105,7 +111,7 @@ export function createSearchPreview(ref: Accessor<CloudResourceRef | undefined>)
       setVersion((value) => value + 1);
     },
     replace: (changed: CloudResourceRef, view: BoundBlockView, formId: string | undefined, note: string) => {
-      const preview = { view, ...(formId ? { formId, draft: {} } : {}) };
+      const preview = previewWith(view, formId);
       remember(changed, preview);
       if (shown(changed)) setState({ state: "view", ...preview, note });
     },
