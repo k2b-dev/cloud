@@ -609,6 +609,7 @@ describe("Grids v2 SQL console", () => {
         await shoot(tab, `sql-worst-${view.name}`);
         // 200 tables, each with its label and its name in SQL to read, however long they are
         await showSide(tab, view, "Tabellen");
+        await settled(tab);
         const lines = await tab.locator(".sq-tree .tb").evaluateAll((all) =>
           all.map((line) => {
             const box = line.getBoundingClientRect();
@@ -650,8 +651,8 @@ describe("Grids v2 SQL console", () => {
         const line = side.getByRole("button", { name: "Ersatzteile", exact: true });
         await editor(tab).fill("SELECT  FROM ersatzteile");
         await editor(tab).evaluate((area: HTMLTextAreaElement) => area.setSelectionRange(7, 7));
-        await settled(tab);
         await showSide(tab, view, "Tabellen");
+        await settled(tab);
 
         // the drawing's numbers: the side 300 px wide or the whole phone, its tabs 48, the search 36, a table 36, a column 32
         const edge = view === phone ? 16 : 20;
@@ -707,7 +708,7 @@ describe("Grids v2 SQL console", () => {
         const query = "SELECT mindestbestand FROM ersatzteile";
         expect(await editor(tab).inputValue()).toBe(query);
         expect(await isFocused(editor(tab))).toBe(true);
-        expect(await side.isVisible()).toBe(view !== phone);
+        await tab.locator(".sq-side").waitFor({ state: view === phone ? "hidden" : "visible" });
 
         await runButton(tab).click();
         await tab.getByText("Campus-Café Nord", { exact: true }).waitFor();
@@ -733,7 +734,7 @@ describe("Grids v2 SQL console", () => {
         await settled(tab);
         expect(await editor(tab).inputValue()).toBe(query);
         expect(await isFocused(editor(tab))).toBe(true);
-        expect(await side.isVisible()).toBe(view !== phone);
+        await tab.locator(".sq-side").waitFor({ state: view === phone ? "hidden" : "visible" });
         await expectClean(tab);
         expect(errors).toEqual([]);
       } finally {
@@ -750,20 +751,20 @@ describe("Grids v2 SQL console", () => {
       const way = tab.getByRole("button", { name: "Tabellen, gemerkte Abfragen und Verlauf", exact: true });
       const main = tab.locator(".sq-main");
       await way.click();
-      expect(await main.isVisible()).toBe(false);
+      await main.waitFor({ state: "hidden" });
       expect(await isFocused(tab.locator(".sq-seg").getByRole("button", { name: "Tabellen", exact: true }))).toBe(true);
       await tab.keyboard.press("Escape");
-      expect(await main.isVisible()).toBe(true);
+      await main.waitFor();
       expect(await isFocused(way)).toBe(true);
       await showSide(tab, phone, "Gemerkt");
-      expect(await tab.getByText("Ersatzteile unter Mindestbestand", { exact: true }).isVisible()).toBe(true);
+      await tab.getByText("Ersatzteile unter Mindestbestand", { exact: true }).waitFor();
       await shoot(tab, "sql-saved-390");
       await tab.getByRole("button", { name: "Zurück zum Editor", exact: true }).click();
       expect(await isFocused(way)).toBe(true);
       await showSide(tab, phone, "Gemerkt");
       await tab.locator(".sq-side").getByText("Umsatz je Kunde", { exact: true }).click();
       expect(await editor(tab).inputValue()).toStartWith("-- Umsatz je Kunde");
-      expect(await main.isVisible()).toBe(true);
+      await main.waitFor();
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -816,7 +817,7 @@ describe("Grids v2 SQL console", () => {
       });
       try {
         await showSide(empty.tab, view, "Tabellen");
-        expect(await empty.tab.getByText("Diese Base hat noch keine Tabellen.", { exact: true }).isVisible()).toBe(true);
+        await empty.tab.getByText("Diese Base hat noch keine Tabellen.", { exact: true }).waitFor();
         expect(await empty.tab.getByRole("searchbox", { name: "Tabelle oder Feld" }).count()).toBe(0);
         await shoot(empty.tab, `sql-no-tables-${view.name}`);
         expect(await axeViolations(empty.tab)).toEqual([]);
