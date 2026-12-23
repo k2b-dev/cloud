@@ -344,7 +344,7 @@ describe("a Space's settings on v2", () => {
         const geometry = await panel.evaluate((root) => {
           const field = root.querySelector(".k2-input")!;
           const left = (el: Element) => el.getBoundingClientRect().left;
-          return Array.from(root.querySelectorAll(".k2-sh > :first-child"), (heading) => [
+          return Array.from(root.querySelectorAll(".sp-edge .k2-sh > :first-child"), (heading) => [
             heading.tagName,
             getComputedStyle(heading).fontSize,
             left(heading) - left(field),
@@ -354,6 +354,14 @@ describe("a Space's settings on v2", () => {
           ["H3", "12px", 0],
           ["H3", "12px", 0],
         ]);
+        // the editor keeps the text edge of its section on both sides
+        const [title, field, frame] = [
+          await panel.getByRole("heading", { name: "People and groups" }).boundingBox(),
+          await panel.locator(".k2-input").first().boundingBox(),
+          await panel.boundingBox(),
+        ];
+        expect(field!.x).toBeCloseTo(title!.x, 0);
+        expect(frame!.x + frame!.width - (field!.x + field!.width)).toBeCloseTo(field!.x - frame!.x, 0);
         expect(await panel.getByText("Person", { exact: true }).count()).toBe(0);
         expect(await panel.getByText("Group", { exact: true }).count()).toBe(0);
         expect(await layoutProblems(tab)).toEqual([]);

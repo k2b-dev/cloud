@@ -1221,7 +1221,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                   ))}
                 </dd>
               </div>
-              <div classList={{ "it-wide": isEvent() }}>
+              <div class="it-when" classList={{ "it-wide": isEvent() }}>
                 <dt>{isEvent() ? t.when : t.due}</dt>
                 <dd>
                   <Icon name="calendar-event" tone="subtle" />

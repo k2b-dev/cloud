@@ -258,9 +258,12 @@ test("the hydrated administration table continues a filtered Space list and pres
     expect(await rows.count()).toBeLessThan(80);
     expect(queries).toEqual([]);
     const last = rows.filter({ hasText: "Workshop 120" });
-    // The first step asks for page two, the second one reaches its last row.
+    // Measured rows move the end, so the list is scrolled until page two extends it; then its last row is in reach.
     expect(await bottom()).toBeGreaterThan(4000);
-    await page.waitForFunction(() => document.querySelector("table")?.getAttribute("aria-rowcount") === "122");
+    for (let step = 0; step < 50 && (await page.getByRole("table").getAttribute("aria-rowcount")) !== "122"; step++) {
+      await bottom();
+      await page.waitForTimeout(100);
+    }
     await bottom();
     await last.waitFor();
     expect(await last.locator("a").getAttribute("href")).toBe("/admin/spaces?view=noaccess&search=Workshop&page=2&open=sp0120");

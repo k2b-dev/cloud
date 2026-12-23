@@ -221,11 +221,7 @@ for (const view of [wide, phone]) {
           // a band across its column
           const column = await tab
             .locator(
-              kind === "wormholes"
-                ? "#wormholes"
-                : kind === "history"
-                  ? '.it-sec[aria-label="History"]'
-                  : '.it-sec[aria-label="Comments"]',
+              kind === "wormholes" ? "#wormholes" : kind === "history" ? '.it-sec[aria-label="History"]' : '.it-sec[aria-label="Comments"]',
             )
             .boundingBox();
           expect(box?.x).toBe(column?.x);

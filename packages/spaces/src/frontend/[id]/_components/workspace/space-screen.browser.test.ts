@@ -194,6 +194,8 @@ describe("a Space on v2", () => {
     try {
       const assigned = tab.locator(".it-dfacts").getByRole("button", { name: "Robin Example +2", exact: true });
       await assigned.waitFor();
+      const [due, room] = [await tab.locator(".it-when button").boundingBox(), await tab.locator(".it-when").boundingBox()];
+      expect(due!.x + due!.width).toBeLessThanOrEqual(room!.x + room!.width + 0.5);
       expect(await assigned.count()).toBe(1);
       expect(
         await assigned.evaluate((button) => getComputedStyle(button).whiteSpace === "nowrap" && button.scrollWidth <= button.clientWidth),
@@ -1069,7 +1071,7 @@ test("saving an unchanged deadline keeps it and an invalid time cannot write", a
     await input.fill("99:99");
     await input.blur();
     await save.click();
-    expect(await input.isVisible()).toBe(true);
+    await input.waitFor({ state: "visible" });
     expect(writes).toEqual([]);
     await input.fill("");
     await save.click();
@@ -1123,7 +1125,8 @@ test("an invalid visible start time cannot submit the previously valid event", a
     },
   });
   try {
-    await tab.getByRole("button", { name: "Edit item", exact: true }).click();
+    await tab.getByRole("button", { name: "More item actions" }).click();
+    await tab.getByRole("menuitem", { name: /^Edit item/ }).click();
     const dialog = tab.getByRole("dialog");
     const input = dialog.locator('[data-k2-part="TimeInput"] input[type="text"]').first();
     await input.fill("99:99");

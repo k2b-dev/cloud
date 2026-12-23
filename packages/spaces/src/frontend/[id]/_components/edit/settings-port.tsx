@@ -1,4 +1,4 @@
-import { type Action, Field, Inline, Section, Setting } from "@k2b/ui/v2";
+import { type Action, Canvas, Field, Inline, Section, Setting } from "@k2b/ui/v2";
 import { type JSX, Show } from "solid-js";
 
 export function PortSection(props: {
@@ -19,6 +19,17 @@ export function PortSection(props: {
     >
       {props.children}
     </Section>
+  );
+}
+
+/** Puts content without an edge of its own on the section's text edge (`styles/settings.port.css`). */
+export function PortEdge(props: { label: string; children: JSX.Element }) {
+  return (
+    <Canvas label={props.label}>
+      <div class="sp-edge" data-port="">
+        {props.children}
+      </div>
+    </Canvas>
   );
 }
 

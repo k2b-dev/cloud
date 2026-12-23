@@ -1,0 +1,5 @@
+/* The access editor is made for a dialog, whose body gives it the text edge. In a settings section it gets the same edge
+   here. k2b-ui gap: a section has no slot that puts content without an edge of its own on the text edge. */
+.sp-edge {
+  padding: 0 var(--k2-edge) 20px;
+}
