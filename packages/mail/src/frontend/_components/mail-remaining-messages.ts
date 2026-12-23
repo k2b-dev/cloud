@@ -716,7 +716,7 @@ export const mailRemainingMessages = i18n.define({
       allHeaders: "Alle Header",
       headerFields: ({ count }) => `${count} ${count === 1 ? "Feld" : "Felder"}`,
       noExactHeadersTitle: "Keine unveränderten Header",
-      noExactHeaders: "Für diese Nachricht liegen Mail keine vor.",
+      noExactHeaders: "Zu dieser Nachricht sind keine gespeichert.",
       rawHeaderBlock: "Unverarbeiteter Headerblock",
       originalSourceUnavailable: "Originaldaten nicht verfügbar",
       originalSourceUnavailableDescription:

@@ -312,6 +312,7 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
                   <Show when={localEmpty()}>
                     {(empty) => (
                       <Empty
+                        fill
                         illustration={<Illustration name={empty().filtered ? "filter" : "welcome"} />}
                         title={empty().title}
                         text={empty().text}

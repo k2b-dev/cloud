@@ -200,14 +200,17 @@ describe("authorized Book refresh routes", () => {
     expect(empty.kind).toBe("ok");
     if (empty.kind !== "ok") throw new Error(empty.kind);
     expect(empty.snapshot).toMatchObject({ hasNotes: false, selectedNoteId: null, title: null, locked: false });
-    expect(empty.snapshot.html).toContain("Noch keine Seiten");
+    // the state the page draws at first: a title above one sentence
+    expect(empty.snapshot.html).toMatch(/<h2[^>]*>Noch keine Seiten<\/h2>/);
+    expect(empty.snapshot.html).toContain("Hier erscheinen die Notizen dieses Notizbuchs als Seiten.");
 
     calls.tree.mockResolvedValue(1);
     const populated = await loadBookRoute({ ...params, href: "/app/notebooks/book01/", locale: "de" });
     expect(populated.kind).toBe("ok");
     if (populated.kind !== "ok") throw new Error(populated.kind);
     expect(populated.snapshot.hasNotes).toBe(true);
-    expect(populated.snapshot.html).toContain("Wähle eine Seite");
+    expect(populated.snapshot.html).toMatch(/<h2[^>]*>Keine Seite geöffnet<\/h2>/);
+    expect(populated.snapshot.html).toContain("Wähle eine Seite aus, um sie zu lesen.");
     expect(calls.content).not.toHaveBeenCalled();
   });
 });
