@@ -2,7 +2,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
+import { createComponent } from "solid-js";
+import { renderToString } from "solid-js/web";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-placeholders.client";
 
@@ -213,3 +216,33 @@ for (const width of [1440, 390])
       expect(found.larger).toEqual([]);
     });
   });
+
+test("a Placeholder of v1 keeps its words in place when loading ends, in every size", async () => {
+  registerSsrTestPlugin({ dev: true, rootDir: import.meta.dir });
+  const { Placeholder } = await import("../index");
+  const page = await browser.newPage({ viewport: { width: 1000, height: 600 } });
+  try {
+    const sheet = readFileSync(resolve(import.meta.dir, "../../dist/styles.css"), "utf8");
+    for (const variant of ["compact", "panel"] as const) {
+      const words = { variant, title: "Files", description: "One moment" };
+      const place = async (state: "loading" | "empty" | "error") => {
+        const html = renderToString(() => createComponent(Placeholder, { ...words, state }));
+        await page.setContent(
+          `<!doctype html><html lang="en"><style>${sheet}</style><body class="k2b-ui"><div>${html}</div></body></html>`,
+        );
+        await settled(page);
+        return page.evaluate(() =>
+          [".k2b-placeholder", ".k2b-placeholder__title", ".k2b-placeholder__description"].map((part) => {
+            const { top, height } = document.querySelector(part)!.getBoundingClientRect();
+            return [Math.round(top), Math.round(height)];
+          }),
+        );
+      };
+      const loading = await place("loading");
+      expect(await place("empty"), variant).toEqual(loading);
+      expect(await place("error"), variant).toEqual(loading);
+    }
+  } finally {
+    await page.close();
+  }
+});
