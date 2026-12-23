@@ -105,8 +105,9 @@ export const loadMailDraftReader = async (
     ...view(draft, [], {}),
     facts: [],
     changed: {
-      text: `${t.reviewChanged}. ${t.reviewChangedDescription}`,
-      current: { label: t.openCurrentDraft, href: mailDraftViewHref(mailboxShortId, null, draftShortId) },
+      title: t.reviewChanged,
+      text: t.reviewChangedDescription,
+      current: { label: t.openCurrentDraftInline, href: mailDraftViewHref(mailboxShortId, null, draftShortId) },
     },
   });
   if (revision !== null && (!/^[1-9]\d*$/.test(revision) || Number(revision) !== draft.revision)) return changed();

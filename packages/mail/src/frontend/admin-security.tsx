@@ -71,17 +71,17 @@ export default ssr<AuthContext>(async (c) => {
         }}
         reports={
           reports && !reports.ok
-            ? { failed: `${t.couldNotLoadReports}: ${localizeMailError(reports.error, locale).message}` }
+            ? { failed: localizeMailError(reports.error, locale).message }
             : { rows: reportRows(visibleReports, locale, dateConfig), total: counts.reports }
         }
         rules={
           policies && !policies.ok
-            ? { failed: `${t.couldNotLoadRules}: ${localizeMailError(policies.error, locale).message}` }
+            ? { failed: localizeMailError(policies.error, locale).message }
             : { rows: ruleRows(initialRules.rows, locale), total: counts.rules }
         }
         identities={
           identities && !identities.ok
-            ? { failed: `${t.couldNotLoadIdentities}: ${localizeMailError(identities.error, locale).message}` }
+            ? { failed: localizeMailError(identities.error, locale).message }
             : { rows: initialIdentities.rows, total: counts.identities }
         }
         trustedAuthservIds={settingsResult.ok ? settingsResult.data.trustedAuthservIds : null}

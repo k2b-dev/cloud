@@ -5,6 +5,7 @@ import { Empty, Failed, Illustration, Nav, Pane, Workspace } from "@k2b/ui/v2";
 import { createMemo, Show } from "solid-js";
 import { createMailboxCreation, type MailboxCreationContext } from "./_components/create-mailbox-dialog";
 import { MailContactDirectoryProvider } from "./_components/mail-contact-directory-context";
+import { mailRetry } from "./_components/mail-failure-text";
 import { mailOverviewMessages } from "./mail-overview-messages";
 
 /**
@@ -51,7 +52,8 @@ function MailLandingV2View(
             {(error) => (
               <Failed
                 illustration={<Illustration name="error" />}
-                text={`${messages().couldNotOpenMail}. ${error()}`}
+                title={messages().mailboxesFailedTitle}
+                {...mailRetry(locale(), error())}
                 onRetry={() => void swapPage(props.retryHref)}
               />
             )}

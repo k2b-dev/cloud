@@ -190,9 +190,11 @@ test.skipIf(isServer)("shows the empty, filtered empty, loading and error states
   }
   const failed = await renderFeed({ page: null, error: "Keine Berechtigung" });
   try {
-    expect(failed.dom.root.querySelector("[role='alert']")?.textContent).toContain("Ereignisse konnten nicht geladen werden.");
+    const alert = failed.dom.root.querySelector("[role='alert']");
+    expect(alert?.querySelector("h2")?.textContent).toBe("Ereignisse nicht geladen");
+    expect(alert?.textContent).toContain("Keine Berechtigung. Du kannst es erneut versuchen.");
     Array.from(failed.dom.root.querySelectorAll<HTMLButtonElement>("button"))
-      .find((button) => button.textContent?.trim() === "Erneut versuchen")!
+      .find((button) => button.textContent?.trim() === "erneut versuchen")!
       .click();
     expect(failed.retries()).toBe(1);
   } finally {

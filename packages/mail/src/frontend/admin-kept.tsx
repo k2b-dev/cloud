@@ -53,7 +53,7 @@ export default ssr<AuthContext>(async (c) => {
         total={page?.total ?? null}
         // the keeps per day of the last 30 days, oldest first; `null` when the count could not load
         perDay={perDay.ok ? perDay.data.map((day) => day.count) : null}
-        failure={result.ok ? null : `${t.loadFailed}: ${localizeMailError(result.error, locale).message}`}
+        failure={result.ok ? null : localizeMailError(result.error, locale).message}
         query={query}
         cursor={cursor}
         nextCursor={page?.nextCursor ?? null}
