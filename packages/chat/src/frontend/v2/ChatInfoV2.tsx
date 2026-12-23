@@ -184,7 +184,14 @@ function SharedV2(props: ChatSharedSectionProps): JSX.Element {
         </Notice>
       </Show>
       <Show when={shared.status() === "failed"}>
-        <Failed illustration={<Illustration name="error" />} text={t().sharedFailed} onRetry={() => shared.refresh()} />
+        <Failed
+          titleLevel={3}
+          illustration={<Illustration name="error" />}
+          title={t().sharedFailedTitle}
+          text={t().retryText}
+          retryLabel={t().retryInline}
+          onRetry={() => shared.refresh()}
+        />
       </Show>
       <Show when={shared.status() === "loading"}>
         <Loading rows={3} lines={2} />
@@ -192,7 +199,9 @@ function SharedV2(props: ChatSharedSectionProps): JSX.Element {
       <Show when={shared.status() === "ready" && shared.items().length === 0 && !shared.incomplete()}>
         <Empty
           illustration={<Illustration name={shared.kind() === "all" && shared.thread() === "all" ? "folder" : "filter"} />}
-          text={shared.kind() === "all" && shared.thread() === "all" ? t().nothingShared : t().nothingForFilter}
+          title={shared.kind() === "all" && shared.thread() === "all" ? t().nothingSharedTitle : t().nothingForFilterTitle}
+          titleLevel={3}
+          text={shared.kind() === "all" && shared.thread() === "all" ? t().nothingSharedText : t().nothingForFilterText}
         />
       </Show>
       <Show when={shared.status() !== "loading" && shared.items().length > 0}>
@@ -214,6 +223,7 @@ function SharedV2(props: ChatSharedSectionProps): JSX.Element {
  */
 export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
   const members = createMemberList(props);
+  let searchField: HTMLElement | undefined;
   // One deed object for the head's life: a live update (a rename) keeps its button, and so the focus on it.
   const addPeople = {
     get label() {
@@ -331,15 +341,35 @@ export default function ChatInfoV2(props: ChatInfoPanelProps): JSX.Element {
             placeholder={t().searchMembers}
             value={members.input()}
             onInput={members.setInput}
+            ref={(field) => (searchField = field)}
           />
           <Show when={members.status() === "error"}>
-            <Failed illustration={<Illustration name="error" />} text={t().membersFailed} onRetry={() => void members.load()} />
+            <Failed
+              titleLevel={3}
+              illustration={<Illustration name="error" />}
+              title={t().membersFailedTitle}
+              text={t().retryText}
+              retryLabel={t().retryInline}
+              onRetry={() => void members.load()}
+            />
           </Show>
           <Show when={members.status() === "loading" && members.rows.length === 0}>
             <Loading rows={4} lines={2} />
           </Show>
           <Show when={members.status() === "ready" && members.rows.length === 0 && members.query()}>
-            <Empty illustration={<Illustration name="search" />} text={t().noMemberMatches({ q: members.query() })} />
+            <Empty
+              illustration={<Illustration name="search" />}
+              title={t().noMatchesTitle({ q: members.query() })}
+              titleLevel={3}
+              text={t().noMatchesText}
+              inlineAction={{
+                label: t().clearSearch,
+                onClick: () => {
+                  members.setInput("");
+                  searchField?.focus();
+                },
+              }}
+            />
           </Show>
           <List label={t().membersTitle}>
             <For each={members.rows}>

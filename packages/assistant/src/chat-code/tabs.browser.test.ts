@@ -328,7 +328,8 @@ describe(`Tabs beside the chat in ${browserName}`, () => {
       await open(page, "web");
       const blocked = page.locator(".web-reader").getByRole("alert");
       await blocked.waitFor();
-      expect((await blocked.textContent())?.trim()).toBe(
+      expect(await blocked.getByRole("heading", { level: 2 }).textContent()).toBe("Seite nicht geholt");
+      expect((await blocked.locator(".k2b-placeholder__description").textContent())?.trim()).toBe(
         `Die Seite leitet auf eine Adresse weiter, die dieser Chat nicht erlaubt hat: ${finalUrl}`,
       );
     } finally {

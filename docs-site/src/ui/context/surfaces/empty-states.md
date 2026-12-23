@@ -8,8 +8,8 @@ The application owns the message and any recovery action.
 ## Use empty states
 
 Give a section, a pane, and an empty table the same treatment. Leave the space
-open, place one `Illustration` above a short sentence and put the next action
-in that sentence. Leave `surface` at its default, even when the state fills
+open, place one `Illustration` above a title and one short sentence, and put
+the next action in that sentence. Leave `surface` at its default, even when the state fills
 the page. Use `variant="panel"` for a whole work area.
 
 Choose the drawing by meaning. Use `done` for completed work and `inbox`
@@ -18,6 +18,12 @@ only for messages. The other names are `welcome`, `folder`, `calendar`,
 `offline`. The library also provides these drawings in `@k2b/ui/v2` for
 `Empty` and `Failed`. The picture is decorative. The words must make sense
 on their own.
+
+Say what is the matter in `title`: two to five words without a full stop,
+such as “No notes yet” or “Note not available”. Say in `description` what a
+person can do or expect, and do not repeat the title. Set `titleLevel` to the
+heading level of the place. The `state-titles` repository check reports a
+place without a title. A quiet line in a list or sidebar needs none.
 
 Give `inlineAction` a short label and either a real `href` or an `onClick`
 callback. The last `{action}` in the translated description sets the position

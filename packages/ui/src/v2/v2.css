@@ -11563,6 +11563,16 @@
 .k2-ui .k2-nav-list::-webkit-scrollbar {
   display: none;
 }
+/* A placeholder stands where the list's rows would: the list takes the room down to the foot, and the placeholder stands
+   in the middle of it, as in a pane. */
+.k2-ui .k2-nav-list:has(> .k2-state) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+.k2-ui .k2-nav-list > .k2-state {
+  margin-block: auto;
+}
 .k2-ui .k2-nav-foot {
   margin-top: auto;
   padding-top: 8px;

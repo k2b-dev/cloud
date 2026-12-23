@@ -14,6 +14,7 @@ import MailMessageBody from "./MailMessageBody";
 import { formatMailAddress } from "./mail-compose-derivation";
 import { mailComposerMessages } from "./mail-composer-messages";
 import { isOutgoingMessage, mergeLatestMessagePages } from "./mail-conversation-history";
+import { mailRetry } from "./mail-failure-text";
 import { formatMailMessageDateTime } from "./mail-message-presentation";
 import type { MailReplyPosition } from "./mail-workspace-preferences";
 
@@ -294,8 +295,9 @@ export default function MailComposerHistory(props: {
                 <Placeholder
                   state="error"
                   variant="panel"
-                  description={t().historyFailedKeepsDraft}
-                  inlineAction={{ label: t().retry, onClick: () => void history.refresh() }}
+                  title={t().historyFailedTitle}
+                  description={mailRetry(locale()).text}
+                  inlineAction={{ label: mailRetry(locale()).retryLabel, onClick: () => void history.refresh() }}
                 />
               </Show>
             }

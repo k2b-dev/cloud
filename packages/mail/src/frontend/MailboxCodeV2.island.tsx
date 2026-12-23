@@ -163,7 +163,7 @@ export default function MailboxCodeV2(props: {
       columns={{ rule: v().ruleColumn, until: v().untilColumn }}
       rows={rules.items.map((rule) => ({ name: rule.name, until: until(rule.lastRunAt) }))}
       more={rules.total > rules.items.length ? v().rulesMore({ count: rules.total - rules.items.length }) : undefined}
-      none={<Empty illustration={<Illustration name="welcome" />} text={v().rulesNone} />}
+      none={<Empty illustration={<Illustration name="welcome" />} title={v().rulesNoneTitle} text={v().rulesNone} />}
     />
   );
   const tabs = (): CodeProjectTab[] => [

@@ -266,13 +266,16 @@ describe("the notes list on v2", () => {
         const empty = tab.locator('[data-k2-part="Empty"]');
         const all = tab.locator('[data-k2-part="Tabs"]').getByRole("link", { name: "Alle Notizen" });
         await expectOutlineClean(tab);
-        expect(await empty.textContent()).toBe("Noch keine Favoriten: Füge Notizen über ihr Menü hinzu.");
+        expect(await empty.getByRole("heading", { level: 2 }).textContent()).toBe("Noch keine Favoriten");
+        expect(await empty.locator(".k2-state-text").textContent()).toBe("Füge Notizen über ihr Menü hinzu.");
         expect(await empty.locator('[data-k2-part="Illustration"]').getAttribute("data-name")).toBe("folder");
         await shoot(tab, `favorites-none-${view.width}`);
         await all.press("Enter");
         await tab.waitForURL((url) => !url.searchParams.has("view"));
         expect(new URL(tab.url()).search).toBe("?mode=book");
-        expect(await empty.textContent()).toContain("Noch keine Notizen.");
+        expect(await empty.getByRole("heading", { level: 2 }).textContent()).toBe("Noch keine Notizen");
+        expect(await empty.locator(".k2-state-text").textContent()).toBe("Hier kannst du die erste Notiz schreiben.");
+        await shoot(tab, `none-${view.width}`);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -284,8 +287,9 @@ describe("the notes list on v2", () => {
     const { context, tab, errors } = await open(wide, `${PATH}?favorite=yes&view=favorites&mode=book&q=missing`);
     try {
       const empty = tab.locator('[data-k2-part="Empty"]');
-      expect(await empty.textContent()).toContain("Keine Notiz passt zu diesen Filtern.");
-      await empty.getByRole("link", { name: "Filter zurücksetzen" }).click();
+      expect(await empty.getByRole("heading", { level: 2 }).textContent()).toBe("Keine passenden Notizen");
+      expect(await empty.locator(".k2-state-text").textContent()).toBe("Du kannst die Filter zurücksetzen, um alle Notizen zu sehen.");
+      await empty.getByRole("link", { name: "die Filter zurücksetzen" }).click();
       await tab.locator(".nb-notes").waitFor();
       expect(new URL(tab.url()).search).toBe("?mode=book");
       expect(await titles(tab)).toHaveLength(10);
@@ -738,9 +742,9 @@ test("deleting the last match leaves no empty table: the count and the way out f
   const { context, tab } = await open(wide, PATH + "?q=Tourenplanung&tag=logistik");
   try {
     await deleteNote(tab, "N00000");
-    await tab.getByText("Keine Notiz passt zu diesen Filtern.").waitFor();
+    await tab.getByRole("heading", { name: "Keine passenden Notizen", level: 2 }).waitFor();
     expect(await tab.locator('[data-k2-part="Tabs"] [aria-current="page"] .k2-tab-count').textContent()).toBe("0");
-    expect(await tab.getByRole("link", { name: "Filter zurücksetzen" }).first().getAttribute("href")).toBe(PATH);
+    expect(await tab.getByRole("link", { name: "die Filter zurücksetzen" }).getAttribute("href")).toBe(PATH);
     expect(await tab.locator(".nb-tbl").count()).toBe(0);
   } finally {
     await context.close();

@@ -134,7 +134,8 @@ describe("Chat in the panel beside a resource", () => {
     const view = document.querySelector('[data-k2-part="Pane"][aria-label="About Lager Ost"] .chat-resource-start')!;
     // The way back stands at the start of the pane's head line.
     expect(document.querySelector('[data-slot="head"] a[aria-label="All chats"]')?.getAttribute("href")).toBe("/app/chat/panel");
-    expect(view.textContent).toContain("Nobody has written here yet.");
+    expect(view.querySelector("h2.k2b-placeholder__title")?.textContent).toBe("No messages yet");
+    expect(view.textContent).toContain("Write the first message below.");
     expect(view.querySelector('textarea[placeholder="Message Lager Ost"]')).not.toBeNull();
     // An item without its thread is the same ready start, even when its container's chat exists.
     locateSpy.mockResolvedValue(ok({ conversation: "Werk01", thread: null, item: true, title: "Lieferplan KW47.csv", canWrite: true }));

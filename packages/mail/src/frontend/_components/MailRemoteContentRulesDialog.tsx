@@ -23,6 +23,7 @@ import { apiClient } from "../../api/client";
 import type { RemoteContentRuleScope } from "../../contracts";
 import type { RemoteContentRule } from "../../service/remote-content";
 import { readApiError } from "./api-response";
+import { mailRetry } from "./mail-failure-text";
 import { setRevokedRuleIds } from "./mail-revoked-image-rules";
 import { mailSettingsMessages } from "./mail-settings-messages";
 
@@ -86,7 +87,14 @@ export default function MailImageSettings(props: { mailboxId: string }) {
         when={rules.data()}
         fallback={
           <Show when={rules.error()} fallback={<Loading rows={3} />}>
-            {(error) => <Failed text={error().message} onRetry={() => void rules.refresh()} />}
+            {(error) => (
+              <Failed
+                title={messages().remoteImagesFailedTitle}
+                titleLevel={4}
+                {...mailRetry(locale(), error().message, messages().failedLoadRemoteImagePreferences)}
+                onRetry={() => void rules.refresh()}
+              />
+            )}
           </Show>
         }
       >
@@ -99,7 +107,14 @@ export default function MailImageSettings(props: { mailboxId: string }) {
             </Show>
             <Show
               when={current().length}
-              fallback={<Empty illustration={<Illustration name="welcome" />} text={messages().noAutomaticImageLoading} />}
+              fallback={
+                <Empty
+                  illustration={<Illustration name="welcome" />}
+                  title={messages().noAutomaticImageLoadingTitle}
+                  titleLevel={4}
+                  text={messages().noAutomaticImageLoading}
+                />
+              }
             >
               <VirtualList
                 items={current()}

@@ -132,13 +132,20 @@ export default function ForYou(props: {
             <Placeholder
               variant={items().length > 0 ? "inline" : "compact"}
               state="error"
-              description={t().forYouFailed}
-              inlineAction={{ label: t().retry, onClick: () => void load() }}
+              title={items().length > 0 ? undefined : t().forYouFailedTitle}
+              titleLevel={2}
+              description={items().length > 0 ? t().forYouFailed : t().retryText}
+              inlineAction={{ label: items().length > 0 ? t().retry : t().retryInline, onClick: () => void load() }}
             />
           </Show>
           <Show when={status() === "ready" && items().length === 0 && !incomplete()}>
             <div role="status">
-              <Placeholder description={t().forYouEmpty} illustration={<Illustration name="inbox" />} />
+              <Placeholder
+                title={t().forYouEmptyTitle}
+                titleLevel={2}
+                description={t().forYouEmpty}
+                illustration={<Illustration name="inbox" />}
+              />
             </div>
           </Show>
           <ul class="chat-for-you__list" aria-label={t().forYou}>

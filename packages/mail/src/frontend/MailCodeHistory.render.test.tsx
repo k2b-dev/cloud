@@ -67,7 +67,9 @@ test("the opened entry says why and leads to its conversation; opening it again 
 });
 
 test("a day without entries says so; a run opens with its steps, their states and error text in words", () => {
-  expect(text(render("leer"))).toContain("An diesem Tag haben die Regeln nichts getan.");
+  expect(text(render("leer"))).toContain(
+    "Kein Eintrag an diesem Tag Die Regeln haben nichts getan. Du kannst oben einen anderen Tag wählen.",
+  );
   const run = text(render("lauf"));
   expect(run).toContain("2 Schritte");
   expect(run).toContain("assign Erledigt");
@@ -96,8 +98,7 @@ test("on an older page, opening an entry or a run keeps both pages' cursors", ()
 test("a day that is not a date asks for a day in its field; runs that cannot be read say so with a way to try again", () => {
   const html = render("fehler");
   expect(text(html)).toContain("Wähle einen Tag im Kalender.");
-  expect(text(html)).toContain("Die früheren Läufe konnten nicht gelesen werden.");
-  expect(text(html)).toContain("Erneut versuchen");
+  expect(text(html)).toMatch(/Frühere Läufe nicht geladen Du kannst es\s+erneut versuchen/);
   const missing = renderData({ ...mailCodeHistoryFixture("tag"), run: { id: "gone", failed: true } });
   expect(text(missing)).toContain("Dieser Lauf konnte nicht gelesen werden.");
 });
@@ -106,7 +107,8 @@ test("a reader without the export permission sees the day but no runs section, n
   const html = renderData({ ...mailCodeHistoryFixture("tag"), runs: null, runsForbidden: true, run: null });
   expect(text(html)).toContain(mailCodeHistoryFixture("tag").items[0]!.by.name);
   expect(text(html)).not.toContain("Frühere Läufe");
-  expect(text(html)).not.toContain("Erneut versuchen");
+  expect(text(html)).not.toMatch(/erneut versuchen/i);
+  expect(text(html)).not.toContain("nicht geladen");
   expect(text(html)).not.toContain("konnte nicht gelesen werden");
 });
 

@@ -245,11 +245,12 @@ export default function AttachmentsScreen(
         when={items().length > 0}
         fallback={
           props.onRetry ? (
-            <Failed text={sidebar.t().listingLoadFailed} onRetry={props.onRetry} />
+            <Failed title={t().attachmentsNotLoadedTitle} text={t().tryAgainOffer} retryLabel={t().tryAgain} onRetry={props.onRetry} />
           ) : props.search || props.fileType ? (
             <Empty
               illustration={<Illustration name={props.search ? "search" : "filter"} />}
-              text={props.search ? t().noMatchingAttachments({ query: props.search }) : words().noMatches}
+              title={props.search ? t().noHitsTitle({ query: props.search }) : words().noKindTitle}
+              text={props.search ? t().searchOffer : words().showAllOffer}
               inlineAction={{
                 label: props.search ? t().clearSearch : words().showAll,
                 href: href("", 1, "all"),
@@ -257,7 +258,11 @@ export default function AttachmentsScreen(
               }}
             />
           ) : (
-            <Empty illustration={<Illustration name="upload" />} text={t().noAttachmentsDescription} />
+            <Empty
+              illustration={<Illustration name="upload" />}
+              title={t().noAttachmentsTitle}
+              text={sidebar.canWrite ? t().noAttachmentsDescription : t().attachmentsAppear}
+            />
           )
         }
       >
