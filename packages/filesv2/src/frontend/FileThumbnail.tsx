@@ -4,6 +4,39 @@ import type { FileEntry } from "../contracts";
 import { isMarkdown } from "../document-assets";
 import { loadPreview, previewRevision, previewSource, previewUrl } from "./preview-client";
 
+/** Where a printed page starts to say something, in shares of the picture: its blank margin ends there. */
+const contentCorner = (picture: HTMLImageElement) => {
+  const width = 320;
+  const height = Math.max(1, Math.round((width * picture.naturalHeight) / picture.naturalWidth));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) return { x: 0, y: 0 };
+  context.drawImage(picture, 0, 0, width, height);
+  const { data } = context.getImageData(0, 0, width, height);
+  let x = width;
+  let y = height;
+  for (let at = 0; at < width * height; at++) {
+    if (data[at * 4]! + data[at * 4 + 1]! + data[at * 4 + 2]! > 720) continue;
+    x = Math.min(x, at % width);
+    y = Math.min(y, Math.floor(at / width));
+  }
+  return y === height ? { x: 0, y: 0 } : { x: x / width, y: y / height };
+};
+/** A printed table is small inside wide margins. Its first cells come to the sheet's corner, as large as those of a CSV. */
+const tableStart = (picture: HTMLImageElement) => {
+  const ratio = picture.naturalHeight / picture.naturalWidth;
+  const zoom = ratio < 1 ? 240 : 170;
+  const corner = contentCorner(picture);
+  return {
+    width: `${zoom}%`,
+    "margin-left": `calc(0.75rem - ${corner.x * zoom}%)`,
+    "margin-top": `calc(0.625rem - ${corner.y * ratio * zoom}%)`,
+  };
+};
+const isSpreadsheet = (name: string) => /\.(xlsx?|ods)$/i.test(name);
+
 type ThumbnailProps = { baseId: string; locationKey?: string; entry: FileEntry; large?: boolean; hero?: boolean };
 
 /**
@@ -33,6 +66,11 @@ function Thumbnail(props: ThumbnailProps) {
   const [src, setSrc] = createSignal<string | null>(kind && kind !== "text" ? url : null);
   const [text, setText] = createSignal<string | null>(null);
   const [state, setState] = createSignal<"loading" | "ready" | "icon">(kind ? "loading" : "icon");
+  const [place, setPlace] = createSignal<ReturnType<typeof tableStart>>();
+  const shown = (picture: HTMLImageElement) => {
+    if (props.hero && isSpreadsheet(props.entry.name)) setPlace(tableStart(picture));
+    setState("ready");
+  };
   const placeholder = createDelayedLoading(() => state() === "loading");
   const controller = new AbortController();
   let objectUrl: string | undefined;
@@ -64,7 +102,7 @@ function Thumbnail(props: ThumbnailProps) {
     if (kind === "text") return void fetchPreview();
     // An image that failed before the page became interactive reported its error to nobody.
     if (image?.complete) {
-      if (image.naturalWidth > 0) setState("ready");
+      if (image.naturalWidth > 0) shown(image);
       else void fetchPreview();
     }
   });
@@ -108,7 +146,8 @@ function Thumbnail(props: ThumbnailProps) {
               decoding="async"
               draggable={false}
               data-ready={state() === "ready" ? "" : undefined}
-              onLoad={() => setState("ready")}
+              style={place()}
+              onLoad={(event) => shown(event.currentTarget)}
               onError={() => {
                 if (src() === url) void fetchPreview();
                 else setState("icon");
