@@ -45,6 +45,31 @@ export function adminCommands(locale?: string) {
     required: true,
     description: t({ en: "Exact root-relative path displayed by the API", de: "Exakter von der API angezeigter root-relativer Pfad" }),
   });
+  const locationKey = flag.string({
+    description: t({
+      en: "locationKey from the inventory or directory JSON; refuses when the name means another storage now",
+      de: "locationKey aus dem JSON von Bestand oder Verzeichnis; lehnt ab, wenn der Name jetzt eine andere Ablage meint",
+    }),
+  });
+  /** The server decides where a name leads now, so it also decides whether the key is missing. */
+  const deletionKey = flag.string({
+    description: t({
+      en: "locationKey from the current inventory or directory JSON; required when the storage is in object storage",
+      de: "locationKey aus dem aktuellen JSON von Bestand oder Verzeichnis; erforderlich, wenn die Ablage im Objektspeicher liegt",
+    }),
+  });
+  const entryId = flag.string({
+    description: t({
+      en: "entryId of the shown entry; with --revision it confirms exactly this entry",
+      de: "entryId des angezeigten Eintrags; mit --revision bestätigt es genau diesen Eintrag",
+    }),
+  });
+  const revision = flag.string({
+    description: t({
+      en: "revision of the shown entry, where it has one; refuses when the entry changed since",
+      de: "revision des angezeigten Eintrags, sofern vorhanden; lehnt ab, wenn er sich seither geändert hat",
+    }),
+  });
   const directoryText = t({
     en: "<storage>/<users|groups>/<name> or <storage>/archive/<archive-id>",
     de: "<ablage>/<users|groups>/<name> oder <ablage>/archive/<archiv-id>",
@@ -298,13 +323,21 @@ export function adminCommands(locale?: string) {
     command("admin versions delete", {
       summary: t({ en: "Permanently delete a file version", de: "Eine Dateiversion endgültig löschen" }),
       args: { file: entry, id: arg.required({ valueLabel: "version", description: t({ en: "Version ID", de: "Versions-ID" }) }) },
-      flags: { yes, confirmPath },
+      flags: { yes, confirmPath, locationKey: deletionKey },
       async run({ ctx, args, flags }) {
         requireYes(flags.yes);
         const { locator, path } = address(args.file);
         await result(
           ctx,
-          await api(ctx).admin.versions.$delete({ json: { ...locator, path, id: args.id, confirmPath: confirmation(flags.confirmPath) } }),
+          await api(ctx).admin.versions.$delete({
+            json: {
+              ...locator,
+              path,
+              id: args.id,
+              confirmPath: confirmation(flags.confirmPath),
+              locationKey: flags.locationKey,
+            },
+          }),
           { en: "Version deleted.", de: "Version gelöscht." },
         );
       },
@@ -360,13 +393,16 @@ export function adminCommands(locale?: string) {
         archivePath: flag.string({
           description: t({ en: "Archive path relative to the storage prefix", de: "Archivpfad relativ zum Ablagenprefix" }),
         }),
+        locationKey,
       },
       examples: ["cld filesv2 admin directories archive freeipa/groups/alumni --yes"],
       async run({ ctx, args, flags }) {
         requireYes(flags.yes);
         await result(
           ctx,
-          await api(ctx).admin.directories.archive.$post({ json: { ...currentDirectory(args.directory), archivePath: flags.archivePath } }),
+          await api(ctx).admin.directories.archive.$post({
+            json: { ...currentDirectory(args.directory), archivePath: flags.archivePath, locationKey: flags.locationKey },
+          }),
           {
             en: "Archival result:",
             de: "Archivierungsergebnis:",
@@ -377,25 +413,34 @@ export function adminCommands(locale?: string) {
     command("admin directories retire", {
       summary: t({ en: "Retire a directory from active use", de: "Verzeichnis außer Betrieb nehmen" }),
       args: { directory },
-      flags: { yes },
+      flags: { yes, locationKey },
       async run({ ctx, args, flags }) {
         requireYes(flags.yes);
-        await result(ctx, await api(ctx).admin.directories.retire.$post({ json: currentDirectory(args.directory) }), {
-          en: "Retirement result:",
-          de: "Ergebnis der Stilllegung:",
-        });
+        await result(
+          ctx,
+          await api(ctx).admin.directories.retire.$post({
+            json: { ...currentDirectory(args.directory), locationKey: flags.locationKey },
+          }),
+          { en: "Retirement result:", de: "Ergebnis der Stilllegung:" },
+        );
       },
     }),
     command("admin directories delete", {
       summary: t({ en: "Permanently delete an entire directory", de: "Ein ganzes Verzeichnis endgültig löschen" }),
       args: { directory },
-      flags: { yes, confirmPath },
+      flags: { yes, confirmPath, locationKey: deletionKey, entryId, revision },
       async run({ ctx, args, flags }) {
         requireYes(flags.yes);
         await result(
           ctx,
           await api(ctx).admin.directories.delete.$post({
-            json: { ...currentDirectory(args.directory), confirmPath: confirmation(flags.confirmPath) },
+            json: {
+              ...currentDirectory(args.directory),
+              confirmPath: confirmation(flags.confirmPath),
+              locationKey: flags.locationKey,
+              entryId: flags.entryId,
+              revision: flags.revision,
+            },
           }),
           { en: "Deletion result:", de: "Löschergebnis:" },
         );
@@ -507,13 +552,22 @@ export function adminCommands(locale?: string) {
         de: "Umgeht den Papierkorb. Gib den exakten root-relativen Pfad mit --confirm-path an.",
       }),
       args: { file: entry },
-      flags: { yes, confirmPath },
+      flags: { yes, confirmPath, locationKey: deletionKey, entryId, revision },
       async run({ ctx, args, flags }) {
         requireYes(flags.yes);
         const { locator, path } = address(args.file);
         await result(
           ctx,
-          await api(ctx).admin.entries.$delete({ json: { ...locator, path, confirmPath: confirmation(flags.confirmPath) } }),
+          await api(ctx).admin.entries.$delete({
+            json: {
+              ...locator,
+              path,
+              confirmPath: confirmation(flags.confirmPath),
+              locationKey: flags.locationKey,
+              entryId: flags.entryId,
+              revision: flags.revision,
+            },
+          }),
           {
             en: "Deletion result:",
             de: "Löschergebnis:",

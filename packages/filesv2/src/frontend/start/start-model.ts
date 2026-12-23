@@ -1,4 +1,4 @@
-import type { BaseSummary, BasesResult, FileEntry, MarkedEntry } from "../../contracts";
+import type { BaseSummary, BasesResult, FileEntry, MarkedEntry, QuickPlace } from "../../contracts";
 
 // What the server loads for "Zuletzt" and the island draws; plain types, so the loader needs no browser code.
 
@@ -21,6 +21,8 @@ export type FilesStartProps = {
   recent: StartRow[] | null;
   /** The person's active links, beside "Freigaben"; null when they could not be counted. */
   shareCount: number | null;
+  /** The marked folders, for the sidebar's quick access. */
+  quick: QuickPlace[];
   /** The server's time and zone, so the server and the browser show the same days and times. */
   now: string;
   timeZone: string;

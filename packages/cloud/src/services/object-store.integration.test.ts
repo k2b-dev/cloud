@@ -304,6 +304,16 @@ suite("platform object store against S3", () => {
       });
       expect(await tooLarge.exists()).toBe(false);
 
+      // A known total is refused while the parts are still loose, so the same upload can end within a higher budget.
+      const known = tracked("resumable/known-total.bin");
+      const loose = await known.upload.start();
+      const parts3 = [{ partNumber: 1, etag: await known.upload.part(loose, 1, first) }];
+      await expect(known.upload.complete(loose, parts3, { maxBytes: MiB, size: first.byteLength })).rejects.toMatchObject({
+        code: "storage_write_too_large",
+        outcome: "not_written",
+      });
+      expect(await known.upload.complete(loose, parts3, { maxBytes: 64 * MiB, size: first.byteLength })).toBe(first.byteLength);
+
       const abandoned = tracked("resumable/abandoned.bin");
       const ended = await abandoned.upload.start();
       await abandoned.upload.part(ended, 1, last);

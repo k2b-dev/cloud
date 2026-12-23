@@ -5,7 +5,7 @@ import { createDomTestHarness } from "../../ui/test/dom";
 
 // The star of a favorite tile with the island running: the tile leaves at once, and the way to every favorite stays.
 const posted: unknown[] = [];
-let answer: () => Response = () => Response.json({ favorite: false });
+let answer: () => Response | Promise<Response> = () => Response.json({ favorite: false });
 if (!isServer)
   mock.module("../src/api/client", () => ({
     apiClient: {
@@ -51,7 +51,7 @@ describe("Zuletzt with its island", () => {
     posted.length = 0;
     answer = () => Response.json({ favorite: false });
   });
-  const mount = () => {
+  const mount = (state = "zuletzt") => {
     const dom = createDomTestHarness();
     const { FilesStart, fixtures, ui } = modules!;
     const dispose = render(
@@ -59,8 +59,8 @@ describe("Zuletzt with its island", () => {
         createComponent(ui.LocaleProvider, {
           locale: "de",
           get children() {
-            // six favorites: the server sends one more than the row holds when more exist
-            return createComponent(FilesStart, fixtures.startStates.zuletzt!());
+            // "zuletzt" has six favorites: the server sends one more than the row holds when more exist
+            return createComponent(FilesStart, fixtures.startStates[state]!());
           },
         }),
       dom.root,
@@ -95,5 +95,35 @@ describe("Zuletzt with its island", () => {
     expect(posted).toHaveLength(1);
     expect(dom.root.querySelectorAll(".fz-tile")).toHaveLength(5);
     expect(star(dom, "Angebot 2026-118.pdf")).not.toBeNull();
+  });
+
+  test("two favorites removed right after each other both reach the server and stay away", async () => {
+    const answers = Promise.withResolvers<void>();
+    answer = async () => {
+      await answers.promise;
+      return Response.json({ favorite: false });
+    };
+    const dom = mount("alle");
+    const names = () => [...dom.root.querySelectorAll(".fz-tile .fz-name")].map((name) => name.textContent);
+    const [first, second, ...others] = names() as string[];
+    star(dom, first!).click();
+    await flush();
+    star(dom, second!).click();
+    await flush();
+    expect(posted).toHaveLength(2);
+    answers.resolve();
+    await flush();
+    expect(names()).toEqual(others);
+  });
+
+  test("the tile of a folder and its entry in the quick access are one mark and leave together", async () => {
+    const dom = mount("alle");
+    const quick = () => [...dom.root.querySelectorAll('[data-k2-part="Nav"] a[href*="path="]')].map((link) => link.textContent?.trim());
+    expect(quick()).toContain("Küche Lindqvist");
+    star(dom, "Küche Lindqvist").click();
+    await flush();
+    expect(quick()).not.toContain("Küche Lindqvist");
+    expect(star(dom, "Küche Lindqvist")).toBeNull();
+    expect(posted).toHaveLength(1);
   });
 });

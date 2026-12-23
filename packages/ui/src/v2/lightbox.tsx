@@ -9,8 +9,14 @@ import { useLightboxShellMessages } from "./lightbox-messages";
 
 export type { LightboxRenderers } from "../content/lightbox-renderer-loader";
 
-/** One more command for the shown file, before Download. Give it a short label and a Tabler icon class. */
-export type LightboxAction = { label: string; icon: string; onClick: () => void };
+/** One more command for the shown file, in the viewer's "…" menu. Give it a short label and a Tabler icon class. */
+export type LightboxAction = {
+  label: string;
+  icon: string;
+  onClick: () => void;
+  /** For a command that destroys something, such as deleting the file: red, at the end of the menu after a line. */
+  danger?: boolean;
+};
 
 /**
  * A file or an existing view. Use `src` for files the browser can read directly and `load` for
@@ -18,16 +24,16 @@ export type LightboxAction = { label: string; icon: string; onClick: () => void 
  * alone does not identify the format.
  */
 export type LightboxItem = {
-  /** The name in the header and in the dialog's accessible name. It never wraps. */
+  /** The name in the head and in the dialog's accessible name. It stays on one line and shortens there. */
   name: string;
-  /** Quiet facts after the name, such as "PDF · 5.1 MB". */
+  /** Quiet facts such as "PDF · 5.1 MB": the hint of the name, and the text of a file without a preview. */
   meta?: string;
   /** Path, media type and size help choose the renderer. The name supplies the default path. */
   file?: FileViewFile;
   /**
    * An address for an image, video, audio file, PDF or spreadsheet. A function resolves the address
-   * when the file opens. A retry or an expired video address requests a fresh one. Loaders receive
-   * a signal that aborts when the person changes files or closes the viewer.
+   * when the file opens. A retry, an expired video address and a new tab request a fresh one. Loaders
+   * receive a signal that aborts when the person changes files or closes the viewer; a new tab keeps its own.
    */
   src?: string | ((signal: AbortSignal) => Promise<string>);
   /** Loads text, Markdown, code, or the original bytes of a PDF or spreadsheet. */
@@ -40,10 +46,12 @@ export type LightboxItem = {
   downloadUrl?: string;
   /** Adds Download for a file the app hands out itself, such as through a short-lived lease. */
   onDownload?: () => void;
-  /** Adds an Open action. The caller chooses where it leads. */
+  /** Adds an Open command, in the menu on a phone. The caller chooses where it leads. */
   open?: { label?: string; onOpen: () => void };
-  /** More commands for this file, before Download. */
+  /** More commands for this file, in the menu. One with an external-link icon takes the place of Open in new tab. */
   actions?: readonly LightboxAction[];
+  /** `false` leaves out Open in new tab, for a file whose server only offers it as a download. */
+  newTab?: false;
   /**
    * Anything else shown large, such as a chart or table the page already holds: drawn on a surface on the stage,
    * instead of a file. The caller passes what it already has, so nothing loads again.
@@ -70,9 +78,9 @@ type Embedded = {
 
 export type LightboxProps = (Overlay | Embedded) & {
   items: readonly LightboxItem[];
-  /** A control after Open, such as a Select button in a file chooser. */
+  /** A control before the viewer's own commands, such as a Select button in a file chooser. */
   actions?: (item: LightboxItem) => JSX.Element;
-  /** Show PDF thumbnails at first. The default opens them for wide, full-screen documents with several pages. */
+  /** Show the page column of a PDF at first. The default opens it beside the pages of a wide viewer, over 1120 px. */
   initialPages?: "auto" | "closed" | "open";
   /** The initial PDF scale. Without a choice it fits the widest page up to actual size. */
   initialFit?: "page" | "width";

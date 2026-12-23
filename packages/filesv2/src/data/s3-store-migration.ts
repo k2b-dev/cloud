@@ -38,7 +38,8 @@ export async function migrateS3Store() {
     { name: "filesv2_s3_revisions_object", definition: "(object_key)" },
   ]);
   // An object whose last revision went away waits here until the installation's deletion delay has passed. The
-  // maintenance sweep takes due rows in `due_at` order, so a long queue of waiting rows costs a claim nothing.
+  // maintenance sweep takes due rows in `due_at` order, so a long queue of waiting rows costs a claim nothing. An object
+  // that lost several references has a row for each; the sweep looks the others up and waits for the latest.
   await sql`CREATE TABLE IF NOT EXISTS filesv2.s3_object_deletions (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     object_key text NOT NULL,
@@ -46,7 +47,10 @@ export async function migrateS3Store() {
     attempts int NOT NULL DEFAULT 0,
     last_error text
   )`.simple();
-  await createIndexes(sql, "filesv2.s3_object_deletions", [{ name: "filesv2_s3_deletions_due", definition: "(due_at)" }]);
+  await createIndexes(sql, "filesv2.s3_object_deletions", [
+    { name: "filesv2_s3_deletions_due", definition: "(due_at)" },
+    { name: "filesv2_s3_deletions_object", definition: "(object_key)" },
+  ]);
   // A browser upload in parts: one S3 multipart upload per session, one row per received segment.
   await sql`CREATE TABLE IF NOT EXISTS filesv2.s3_upload_sessions (
     id uuid PRIMARY KEY,

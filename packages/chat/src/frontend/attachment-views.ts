@@ -81,6 +81,8 @@ export const lightboxItem = (attachment: AttachmentView, t: Messages, locale: st
     load: kind && !read && kind !== "image" ? (signal) => readText(attachment, kind, signal) : undefined,
     thumbnail: isShownImage(attachment) ? attachment.href : undefined,
     downloadUrl: attachment.href,
+    // the server hands out video and audio only as a download, so a tab would save them instead of playing them
+    newTab: kind === "video" || kind === "audio" ? false : undefined,
     actions,
   };
 };

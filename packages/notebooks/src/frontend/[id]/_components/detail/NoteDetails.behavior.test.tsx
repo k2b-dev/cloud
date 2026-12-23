@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, setSystemTime, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../../../../../ui/test/dom";
@@ -6,6 +6,9 @@ import {
   ACTIVE_HEADING_EVENT,
   DETAIL_PANEL_STATE_EVENT,
   DETAIL_PANEL_TOGGLE_EVENT,
+  EDITOR_COPY_EVENT,
+  EDITOR_DOWNLOAD_EVENT,
+  NOTE_ACTION_EVENT,
   PRESENCE_EVENT,
   PRESENCE_LOCATIONS_EVENT,
   PRESENCE_STATUS_EVENT,
@@ -363,6 +366,52 @@ describe("the note details on v2: recovery and pagination", () => {
       expect(header()).toContain("Cleo Example");
     } finally {
       dispose();
+    }
+  });
+
+  test("copying and saving the text use the editor's text, and the saved one while no editor takes the request", async () => {
+    const { clipboard, files } = await import("@k2b/stdlib/browser");
+    const copied = spyOn(clipboard, "copy").mockResolvedValue(undefined);
+    const downloaded = spyOn(files, "downloadFileFromContent").mockImplementation(() => {});
+    const ask = (action: string) => window.dispatchEvent(new CustomEvent(NOTE_ACTION_EVENT, { detail: { action } }));
+    const take = (event: Event) => event.preventDefault();
+    const dispose = await renderPanel(false);
+    try {
+      ask("copy");
+      ask("markdown");
+      expect(copied.mock.calls).toEqual([["# Plan"]]);
+      expect(downloaded.mock.calls).toEqual([["# Plan", "Plan.md", "text/markdown"]]);
+      // a running editor takes the request and answers with its own text
+      window.addEventListener(EDITOR_COPY_EVENT, take);
+      window.addEventListener(EDITOR_DOWNLOAD_EVENT, take);
+      ask("copy");
+      ask("markdown");
+      expect(copied).toHaveBeenCalledTimes(1);
+      expect(downloaded).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(EDITOR_COPY_EVENT, take);
+      window.removeEventListener(EDITOR_DOWNLOAD_EVENT, take);
+      dispose();
+      copied.mockRestore();
+      downloaded.mockRestore();
+    }
+  });
+
+  test("only a person who may write gets links to the versions, which the server opens for no one else", async () => {
+    answer = () => Response.json({ data: [activity(0)], nextCursor: null });
+    for (const canWrite of [true, false]) {
+      const dispose = await renderPanel(true, {
+        canWrite,
+        mode: canWrite ? "edit" : "read",
+        tocItems: [{ id: "ziele", text: "Ziele", level: 2 }],
+      });
+      try {
+        // the edit and the note's creation
+        await until(() => rows().length === 2);
+        expect([canWrite, dom.root.querySelectorAll('a[href*="mode=versions"]').length > 0]).toEqual([canWrite, canWrite]);
+      } finally {
+        dispose();
+      }
     }
   });
 

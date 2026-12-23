@@ -6,6 +6,7 @@ import { ScrollArea } from "@k2b/ui";
 import { createRoot, createSignal } from "solid-js";
 import { createComponent, render } from "solid-js/web";
 import { notebookTableOptions } from "../../../lib/table-options";
+import { titleLineExtension } from "../../[id]/_components/editor/title-line";
 import { editor } from "./index";
 import { notebookListOptions, notebookMermaidOptions, notebookUrlOptions } from "./notebook-options";
 import { createQueryBlockPreviews } from "./query-blocks";
@@ -84,6 +85,7 @@ if (mode !== "book")
                 editor.katexExtension(),
                 editor.codeFontExtension(),
                 editor.tagPillExtension("book01"),
+                params.has("title") ? titleLineExtension(null) : [],
               ],
         ],
       }),

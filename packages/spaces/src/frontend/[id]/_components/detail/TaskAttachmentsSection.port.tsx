@@ -180,7 +180,7 @@ export default function TaskAttachmentsSection(props: {
     if (!response.ok) throw new Error(await readResponseError(response, t.readFileFailed));
     return { encoding: "utf8" as const, content: await response.text(), mediaType: attachment.mimeType };
   };
-  /** Every attachment in the Lightbox, in the order of the rows, with its deeds in the Lightbox's pill. */
+  /** Every attachment in the Lightbox, in the order of the rows, with its deeds in the Lightbox's menu. */
   const lightboxItems = createMemo<LightboxItem[]>(() =>
     attachments().map((attachment) => ({
       name: attachment.filename,
@@ -195,7 +195,9 @@ export default function TaskAttachmentsSection(props: {
       downloadUrl: contentUrl(attachment, true),
       actions: [
         { label: saveFilesLabel(locale()), icon: SAVE_FILES_ICON, onClick: () => void saveFiles([saveSource(attachment)]) },
-        ...(props.canWrite ? [{ label: t.deleteAttachment, icon: "ti ti-trash", onClick: () => void deleteAttachment(attachment) }] : []),
+        ...(props.canWrite
+          ? [{ label: t.deleteAttachment, icon: "ti ti-trash", danger: true, onClick: () => void deleteAttachment(attachment) }]
+          : []),
       ],
     })),
   );

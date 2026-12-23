@@ -115,8 +115,8 @@ const messages: Record<string, [string, string]> = {
     "Zuerst den ausstehenden Vorgang für dieses Verzeichnis erneut ausführen.",
   ],
   source_changed: [
-    "The directory changed after the operation started. Check its current contents before retrying.",
-    "Das Verzeichnis hat sich seit Beginn des Vorgangs geändert. Vor einem neuen Versuch den Bestand prüfen.",
+    "This entry has changed in the meantime. Check what is there now, then confirm the action again.",
+    "Dieser Eintrag hat sich inzwischen geändert. Prüfe, was jetzt dort liegt, und bestätige die Aktion dann neu.",
   ],
   configuration_changed: [
     "The operation belongs to a different storage configuration. Restore that configuration before retrying.",
@@ -144,8 +144,8 @@ const messages: Record<string, [string, string]> = {
   ],
 
   local_linux_disabled: [
-    "Enable local Linux identities to use personal and group Cloud storage.",
-    "Aktiviere lokale Linux-Identitäten für persönliche Cloud-Ablagen und Gruppenablagen.",
+    "Enable local Linux identities, or choose object storage for new Cloud storage in the Files settings.",
+    "Aktiviere lokale Linux-Identitäten oder wähle in den Einstellungen von Dateien den Objektspeicher für neue Cloud-Ablagen.",
   ],
   freeipa_disabled: ["Enable FreeIPA before enabling FreeIPA files.", "Aktiviere FreeIPA, bevor du FreeIPA-Dateien aktivierst."],
   invalid_configuration: ["Check the Filegate URL and storage configuration.", "Prüfe Filegate-URL und Ablagenkonfiguration."],
@@ -162,7 +162,10 @@ const messages: Record<string, [string, string]> = {
     "Nutzer-, Gruppen- und Archivpfade dürfen sich nicht überschneiden.",
   ],
   overlapping_roots: ["Choose separate Filegate roots for Cloud and FreeIPA.", "Wähle getrennte Filegate-Roots für Cloud und FreeIPA."],
-  not_configured: ["Configure the Filegate URL and token first.", "Konfiguriere zuerst Filegate-URL und Token."],
+  not_configured: [
+    "The storage chosen for Files is not connected. Enter the Filegate URL and token, or connect object storage for local accounts.",
+    "Der für Dateien gewählte Speicher ist nicht verbunden. Trage Filegate-URL und Token ein oder verbinde für lokale Konten den Objektspeicher.",
+  ],
   editor_disabled: [
     "Document editing is not configured for this Cloud.",
     "Die Dokumentbearbeitung ist in dieser Cloud nicht konfiguriert.",
@@ -229,6 +232,10 @@ const messages: Record<string, [string, string]> = {
     "Other previews are being generated. Try again shortly.",
     "Andere Vorschauen werden gerade erstellt. Bitte gleich erneut versuchen.",
   ],
+  location_key_required: [
+    "This storage is in object storage, and the request does not say which storage was shown. Read the inventory again, then confirm the deletion with its locationKey (--location-key in the CLI).",
+    "Diese Ablage liegt im Objektspeicher, und die Anfrage nennt nicht, welche Ablage angezeigt wurde. Lies den Bestand neu und bestätige die Löschung mit dessen locationKey (--location-key in der CLI).",
+  ],
   binding_changed: [
     "The storage binding changed. Check the original storage before retrying.",
     "Die Ablagenzuordnung hat sich geändert. Prüfe vor dem Wiederholen die ursprüngliche Ablage.",
@@ -275,11 +282,19 @@ const messages: Record<string, [string, string]> = {
     "The storage does not have enough free space for this file.",
     "Die Ablage hat nicht genug freien Speicherplatz für diese Datei.",
   ],
+  file_too_large: [
+    "This file is larger than this Cloud allows. Ask the administration to raise the limit.",
+    "Diese Datei ist größer, als diese Cloud erlaubt. Bitte die Administration, die Grenze zu erhöhen.",
+  ],
   upload_closed: ["This upload is no longer open. Start it again.", "Dieser Upload ist nicht mehr offen. Starte ihn erneut."],
   upload_incomplete: ["The upload has not transferred all data yet.", "Der Upload hat noch nicht alle Daten übertragen."],
   move_into_self: [
     "A folder cannot be moved or copied into itself.",
     "Ein Ordner kann nicht in sich selbst verschoben oder kopiert werden.",
+  ],
+  different_storage: [
+    "These two areas keep their files in different storage. Download the file and upload it there.",
+    "Die beiden Ablagen liegen auf verschiedenen Speichern. Lade die Datei herunter und lade sie dort hoch.",
   ],
   versioning_disabled: ["Versions are not enabled for this storage.", "Für diese Ablage sind Versionen nicht aktiviert."],
   search_limited: [

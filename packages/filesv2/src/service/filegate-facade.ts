@@ -1,6 +1,6 @@
 import { Filegate, type ListingOptions, type RootClient } from "@k2b/filegate";
 import { filegateMutation, type Mutation } from "./activity";
-import { S3_ROOT, S3RootClient } from "./s3-root";
+import { S3_ROOT, type S3LifecycleReceipt, S3RootClient, storageServer } from "./s3-root";
 
 type SearchOptions = ListingOptions & { path: string; storage: string; signal?: AbortSignal };
 
@@ -42,42 +42,49 @@ export function connectFilegate(
 }
 
 export class FilesFilegate {
-  #client: Filegate;
+  #client: () => Filegate;
   private constructor(
-    client: Filegate,
+    client: () => Filegate,
     public readonly serverUrl: string,
   ) {
     this.#client = client;
   }
   static connect(config: { url: string; token: string }, transport?: typeof fetch, requestAbort?: AbortSignal): FilesFilegate {
+    const { url, token } = config;
+    let client: Filegate | undefined;
     return new FilesFilegate(
-      new Filegate({
-        baseUrl: config.url,
-        token: config.token,
-        transferBaseUrl: config.url,
-        fetch: filegateApiFetch(transport, requestAbort),
-      }),
-      config.url,
+      () =>
+        (client ??= new Filegate({
+          baseUrl: url,
+          token,
+          transferBaseUrl: url,
+          fetch: filegateApiFetch(transport, requestAbort),
+        })),
+      url,
     );
   }
   as(...args: Parameters<Filegate["as"]>): FilesFilegate {
-    return new FilesFilegate(this.#client.as(...args), this.serverUrl);
+    const client = this.#client().as(...args);
+    return new FilesFilegate(() => client, this.serverUrl);
   }
   /** The root by its stored name: `S3_ROOT` is S3, every other name a Filegate root. */
   root(name: string): FilesRoot {
-    return new FilesRoot(name === S3_ROOT ? new S3RootClient(S3_ROOT) : this.#client.root(name), this.serverUrl);
+    return new FilesRoot(
+      name === S3_ROOT ? new S3RootClient(S3_ROOT) : this.#client().root(name),
+      storageServer({ url: this.serverUrl }, name),
+    );
   }
   archiveLease(...args: Parameters<Filegate["archiveLease"]>) {
-    return this.#client.archiveLease(...args);
+    return this.#client().archiveLease(...args);
   }
   leaseTransportUrl(url: string): string {
-    return this.#client.transferUrl(url);
+    return this.#client().transferUrl(url);
   }
   downloadRaw(...args: Parameters<Filegate["downloadRaw"]>) {
-    return this.#client.downloadRaw(...args);
+    return this.#client().downloadRaw(...args);
   }
   directSession(...args: Parameters<Filegate["directSession"]>) {
-    const session = this.#client.directSession(...args);
+    const session = this.#client().directSession(...args);
     // Segment writes cannot publish or abort a session.
     return { put: (...args: Parameters<typeof session.put>) => session.put(...args) };
   }
@@ -109,6 +116,11 @@ export class FilesRoot {
   /** S3 bytes stream through Cloud itself; Filegate's go through its transfer leases. */
   get s3(): boolean {
     return this.#client instanceof S3RootClient;
+  }
+  withLifecycleReceipt(receipt: S3LifecycleReceipt): FilesRoot {
+    return this.#client instanceof S3RootClient
+      ? new FilesRoot(this.#client.withLifecycleReceipt(receipt), this.serverUrl, this.guard)
+      : this;
   }
   as(...args: Parameters<RootClient["as"]>): FilesRoot {
     return new FilesRoot(this.#client.as(...args), this.serverUrl, this.guard);
@@ -206,6 +218,12 @@ export class FilesRoot {
     return this.guard && created.lease
       ? { ...created, lease: { ...created.lease, ...(await this.guard.lease("upload", args[0], created.lease)) } }
       : created;
+  }
+  /** One segment of an open S3 upload, from this process. Filegate takes its segments through `directSession` instead. */
+  async writeSegment(...args: Parameters<S3RootClient["writeSegment"]>) {
+    await this.guard?.check("write", args[0], true);
+    if (!(this.#client instanceof S3RootClient)) throw new Error("Only S3 storage takes segments in this process.");
+    return this.#client.writeSegment(...args);
   }
   commitSession(...args: Parameters<RootClient["commitSession"]>) {
     return this.#mutate("commitSession", args[0], () => this.#client.commitSession(...args));

@@ -14,7 +14,7 @@ const identity = () => ({ id: crypto.randomUUID(), shortId: testShortId() });
 /**
  * What moving to another page in Book costs (Book port review 29.11.): the statements of one switch snapshot for a
  * reader, measured on 29.11. and pinned. Access (1), the notebook, its page count and tags, then the note with its cached grant, its open comments and its people; the depth of the page and the size of the notebook add
- * none. The chapter line and Back / Next come from the levels Book's navigation already holds in the browser:
+ * none. Back / Next come from the levels Book's navigation already holds in the browser:
  * reading the navigation here cost 7 more for a page two levels down, one more for every level deeper.
  */
 const BOOK_SWITCH_STATEMENTS = 7;

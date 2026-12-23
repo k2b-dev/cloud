@@ -2,6 +2,7 @@ import { sql } from "@k2b/cloud";
 import { audit } from "@k2b/cloud/services";
 import { finishActivity, insertActivity } from "../data/activity";
 import type { ActivityReaderDependencies } from "./activity-reader";
+import { storageServer } from "./s3-root";
 
 /** One scope record per request/page, independent of the number of projected rows or sides. */
 export const recordAdminHistoryRead: ActivityReaderDependencies["recordAdminRead"] = async (call, bases, config, readScope, budget) => {
@@ -19,7 +20,7 @@ export const recordAdminHistoryRead: ActivityReaderDependencies["recordAdminRead
       call,
       {
         action: "admin.read",
-        serverUrl: config.url,
+        serverUrl: storageServer(config, base.root),
         root: base.root,
         baseId: base.id,
         directory: true,

@@ -215,7 +215,7 @@ describe("compact activity rows", () => {
     );
   });
 
-  test('"All" never shows opened files, and the "Who" chip switches between "Me", "All" and a person', async () => {
+  test('"All" never shows opened files; "Me" and "All" are the two halves, and one person is a filter', async () => {
     const changes: ActivityFilters[] = [];
     await view([entry({ action: "file.upload", after: live("vertrieb/A.pdf", { directory: false }) })], {
       opened: [openedFile("Grafik/Logo.svg", at(20))],
@@ -223,19 +223,21 @@ describe("compact activity rows", () => {
       people: [{ id: "10000000-0000-4000-8000-000000000009", label: "Mia Weber" }],
     });
     expect(dom.root.textContent).not.toContain("Logo.svg");
-    const who = [...dom.root.querySelectorAll<HTMLButtonElement>(".filesv2-history-head__filters button")].find((button) =>
-      button.textContent?.startsWith("Wer"),
-    )!;
-    expect(who.textContent).toContain("Alle");
-    who.click();
-    await flush();
-    const option = (label: string) =>
-      [...document.querySelectorAll<HTMLElement>("[role=menuitemradio], [role=menuitemcheckbox], [role=option], button")].find(
-        (item) => item.textContent?.trim() === label,
+    const button = (label: string) =>
+      [...dom.root.querySelectorAll<HTMLElement>(".filesv2-history-head button, .filesv2-history-head a")].find(
+        (item) => (item.getAttribute("aria-label") ?? item.textContent)?.trim() === label,
       )!;
-    option("Ich").click();
+    expect(button("Alle").getAttribute("aria-current")).toBeTruthy();
+    // nothing narrows the list, so no row of filters stands below the head
+    expect(dom.root.querySelector(".filesv2-history-filters")).toBeNull();
+    button("Ich").click();
     await flush();
     expect(changes.at(-1)).toEqual({ actor: "me" });
+    button("Filter").click();
+    await flush();
+    [...document.querySelectorAll<HTMLElement>("[role=menuitemradio]")].find((item) => item.textContent?.trim() === "Mia Weber")!.click();
+    await flush();
+    expect(changes.at(-1)).toEqual({ actor: "10000000-0000-4000-8000-000000000009" });
   });
 
   test('an empty "Me" leads to everyone\'s changes in one click', async () => {

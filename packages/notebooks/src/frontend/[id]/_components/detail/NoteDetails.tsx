@@ -48,8 +48,10 @@ import { type Attachment, confirmAndDownload } from "../editor/attachments-clien
 import { CONNECT_SETTLE_MS } from "../editor/sync-state";
 import { NoteSymbolGlyph } from "../look/NoteLook";
 import { NOTE_LOOK_EVENT } from "../look/note-look";
+import { useCopyNoteLink } from "../note-link";
 import { setDetailPanelOpen } from "../settings/NotebookSettingsStore";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
+import type { LastChange } from "../title-meta";
 import {
   type Face,
   FaceMark,
@@ -74,11 +76,14 @@ import {
   EDITOR_COPY_EVENT,
   EDITOR_DOWNLOAD_EVENT,
   EDITOR_PDF_EVENT,
+  type EditorPdfEventDetail,
   JUMP_TO_PARTICIPANT_EVENT,
   NAMED_BLOCK_SCROLL_EVENT,
   NAMED_BLOCKS_UPDATE_EVENT,
+  NOTE_ACTION_EVENT,
   NOTE_SOFT_NAVIGATED_EVENT,
   NOTE_TITLE_CHANGED_EVENT,
+  type NoteActionEventDetail,
   PRESENCE_EVENT,
   PRESENCE_LOCATIONS_EVENT,
   PRESENCE_RETRY_EVENT,
@@ -109,6 +114,8 @@ type OutlineEntry = TocItem & Partial<Pick<OutlineItem, "tasks" | "digest">>;
 type DetailView = "main" | "linkedBy" | "linksTo" | "attachments";
 
 export type NoteDetailsProps = {
+  /** Tells who changed the open note last and when, at first and after each save: the line under its title says the same. */
+  onLastChange?: (noteId: string, change: LastChange) => void;
   presentationMode?: PresentationMode;
   noteAuthors?: NoteAuthors;
   initialActivity?: NoteActivitySnapshot | null;
@@ -240,14 +247,15 @@ const LinkRows = (props: { label: string; rows: LinkRow[]; paging?: VirtualPagin
  *  - editor → SYNC_STATE_EVENT → offline state; panel → RECONNECT_EVENT retries
  *  - panel → TOC_SCROLL_EVENT / JUMP_TO_PARTICIPANT_EVENT → editor scrolls
  *  - panel → TOGGLE_RICH_MODE_EVENT → editor flips its `richMode` signal
- *  - panel → EDITOR_COPY_EVENT / EDITOR_DOWNLOAD_EVENT → editor uses its
+ *  - panel → EDITOR_COPY_EVENT / EDITOR_DOWNLOAD_EVENT / EDITOR_PDF_EVENT → editor uses its
  *    current `ytext` rather than the SSR-time `contentMd` snapshot
- *  - readonly rendering falls back to `contentMd` prop directly (no editor present)
+ *  - readonly rendering, and an editor that is not there, fall back to `contentMd`
  */
 export default function NoteDetails(props: NoteDetailsProps) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const toast = useToast();
+  const copyNoteLink = useCopyNoteLink();
   const formatCount = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const duplicateNote = useDuplicateNote(props.notebookId);
   const saveAsTemplate = useSaveAsTemplate(props.notebookId);
@@ -392,6 +400,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
     const logged = newestEdit()?.lastOccurredAt;
     return logged && Date.parse(logged) > Date.parse(updatedAt()) ? logged : updatedAt();
   };
+  createEffect(() => props.onLastChange?.(noteId(), { by: lastEditor(), at: editedAt() }));
   const visibleActivity = () => (activityExpanded() ? activityItems() : activityItems().slice(0, NEWEST_ACTIVITY));
   const hiddenActivity = () => Math.max(0, activityItems().length - NEWEST_ACTIVITY);
 
@@ -493,23 +502,24 @@ export default function NoteDetails(props: NoteDetailsProps) {
       ? `> **${t().historyIncompleteTitle}** ${t().historyIncompleteDetail}\n\n${contentMd() ?? ""}`
       : (contentMd() ?? "");
 
+  /**
+   * In Bearbeiten the running editor takes the request with the text as it stands. While it still loads, or could not
+   * load, nobody does, and the saved text serves.
+   */
+  const editorTakes = (name: string, detail?: EditorPdfEventDetail) =>
+    props.mode === "edit" && !window.dispatchEvent(new CustomEvent(name, { cancelable: true, detail }));
+
   const copyContent = () => {
-    if (props.mode === "edit") {
-      window.dispatchEvent(new CustomEvent(EDITOR_COPY_EVENT));
-    } else {
-      void clipboard.copy(exportContent()).then(
-        () => void toast(t().contentCopied, { status: "ok" }),
-        () => void toast(t().contentCopyFailed, { status: "bad" }),
-      );
-    }
+    if (editorTakes(EDITOR_COPY_EVENT)) return;
+    void clipboard.copy(exportContent()).then(
+      () => void toast(t().contentCopied, { status: "ok" }),
+      () => void toast(t().contentCopyFailed, { status: "bad" }),
+    );
   };
 
   const downloadContent = () => {
-    if (props.mode === "edit") {
-      window.dispatchEvent(new CustomEvent(EDITOR_DOWNLOAD_EVENT));
-    } else {
-      files.downloadFileFromContent(exportContent(), downloadFilename(), "text/markdown");
-    }
+    if (editorTakes(EDITOR_DOWNLOAD_EVENT)) return;
+    files.downloadFileFromContent(exportContent(), downloadFilename(), "text/markdown");
   };
 
   const openPdf = (markdown: string) => {
@@ -522,14 +532,12 @@ export default function NoteDetails(props: NoteDetailsProps) {
   };
 
   const downloadPdf = () => {
-    if (props.mode === "edit") {
-      window.dispatchEvent(new CustomEvent(EDITOR_PDF_EVENT, { detail: { open: openPdf } }));
-    } else {
-      openPdf(exportContent());
-    }
+    if (!editorTakes(EDITOR_PDF_EVENT, { open: openPdf })) openPdf(exportContent());
   };
 
   const canEditText = () => props.mode === "edit" && props.canWrite && !lockedAt();
+  /** The server opens versions only for those who may write, so a reader gets no link to them. */
+  const versionsHref = () => (props.canWrite ? buildVersionsUrl(props.notebookId, noteId()) : undefined);
 
   createEffect(() => {
     const id = noteId();
@@ -638,6 +646,13 @@ export default function NoteDetails(props: NoteDetailsProps) {
       if (detail && typeof detail.connected === "boolean") setSync(detail);
     };
     const onToggle = () => toggleOpen();
+    // the bar's "⋯" does what this panel's menu does, during the same tap
+    const onNoteAction = (event: Event) => {
+      const action = (event as CustomEvent<NoteActionEventDetail>).detail?.action;
+      if (action === "copy") copyContent();
+      else if (action === "markdown") downloadContent();
+      else if (action === "pdf") downloadPdf();
+    };
     const onRichChange = (event: Event) => {
       const detail = (event as CustomEvent<{ isRich: boolean }>).detail;
       if (typeof detail?.isRich === "boolean") setIsRich(detail.isRich);
@@ -722,6 +737,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
     window.addEventListener(PRESENCE_LOCATIONS_EVENT, onLocations);
     window.addEventListener(SYNC_STATE_EVENT, onSyncState);
     window.addEventListener(DETAIL_PANEL_TOGGLE_EVENT, onToggle);
+    window.addEventListener(NOTE_ACTION_EVENT, onNoteAction);
     window.addEventListener(RICH_MODE_CHANGED_EVENT, onRichChange);
     window.addEventListener(NOTE_SOFT_NAVIGATED_EVENT, onSoftNavigated);
     window.addEventListener(NOTE_TITLE_CHANGED_EVENT, onTitleChanged);
@@ -741,6 +757,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
       window.removeEventListener(PRESENCE_LOCATIONS_EVENT, onLocations);
       window.removeEventListener(SYNC_STATE_EVENT, onSyncState);
       window.removeEventListener(DETAIL_PANEL_TOGGLE_EVENT, onToggle);
+      window.removeEventListener(NOTE_ACTION_EVENT, onNoteAction);
       window.removeEventListener(RICH_MODE_CHANGED_EVENT, onRichChange);
       window.removeEventListener(NOTE_SOFT_NAVIGATED_EVENT, onSoftNavigated);
       window.removeEventListener(NOTE_TITLE_CHANGED_EVENT, onTitleChanged);
@@ -800,11 +817,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
     }
     return byHeading;
   });
-  const copyNoteLink = () =>
-    void clipboard.copy(new URL(buildNoteUrl(props.notebookId, noteId()), window.location.origin).href).then(
-      () => void toast(t().noteLinkCopied, { status: "ok" }),
-      () => void toast(t().noteLinkCopyFailed, { status: "bad" }),
-    );
 
   const words = () => countWords(contentMd());
   const cloudId = useCloudIdCopy();
@@ -882,7 +894,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
     { label: t().downloadAsMarkdown, icon: "download", onClick: downloadContent },
     { label: t().exportAsPdf, icon: "file-type-pdf", onClick: downloadPdf },
     "separator",
-    { label: t().versionHistory, icon: "history", href: buildVersionsUrl(props.notebookId, noteId()) },
+    ...(versionsHref() ? [{ label: t().versionHistory, icon: "history", href: versionsHref() }] : []),
     { label: t().showInGraph, icon: "affiliate", href: buildGraphUrl(props.notebookId, noteId(), props.presentationMode) },
     ...(props.canWrite
       ? [
@@ -1232,7 +1244,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
                     {t().retry}
                   </Button>
                 </Show>
-                <button type="button" class="nb-lnk nb-plink" onClick={copyNoteLink}>
+                <button type="button" class="nb-lnk nb-plink" onClick={() => copyNoteLink(props.notebookId, noteId())}>
                   <i class="ti ti-link" aria-hidden="true" />
                   {t().copyNoteLink}
                 </button>
@@ -1276,7 +1288,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
                   failed={
                     baselineFailedFor() ? { label: t().compareFailed, retry: t().retry, onRetry: () => void baseline.refresh() } : undefined
                   }
-                  changes={{ label: t().viewChanges, href: buildVersionsUrl(props.notebookId, noteId()) }}
+                  changes={versionsHref() ? { label: t().viewChanges, href: versionsHref()! } : undefined}
                 />
               </Show>
             </div>
@@ -1434,7 +1446,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
                       : t().createdNote,
                     time: relative(at),
                     at,
-                    href: buildVersionsUrl(props.notebookId, noteId()),
+                    href: versionsHref(),
                   };
                 });
                 return <Digest.Event virtual timeline connected={index() < activityRows().length - 1} entry={event()} />;

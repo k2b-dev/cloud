@@ -508,6 +508,26 @@ describe("saved storage connection", () => {
       unreadable.mockRestore();
     }
   });
+  test("configured() reports the operator's choice of a bucket without a request to the store", async () => {
+    const read = spyOn(settingsStore, "bulkRead").mockImplementation(async (keys) => new Map(keys.map((key) => [key, config[key]])));
+    const request = spyOn(globalThis, "fetch");
+    try {
+      expect(await storage.configured()).toBe(true);
+      for (const key of ["storage.endpoint", "storage.bucket"]) {
+        config = { ...defaults, [key]: "" };
+        expect(await storage.configured()).toBe(false);
+      }
+      // An unreadable address is a fault to report, not an installation without object storage.
+      read.mockRejectedValue(new settingsStore.SettingUnreadableError("storage.endpoint"));
+      expect(await storage.configured()).toBe(true);
+      read.mockRejectedValue(new Error("database unavailable"));
+      await expect(storage.configured()).rejects.toThrow("database unavailable");
+      expect(request).not.toHaveBeenCalled();
+    } finally {
+      request.mockRestore();
+      read.mockRestore();
+    }
+  });
   test("administrator probe writes, reads and deletes a single randomized object", async () => {
     let content: string | undefined;
     const requests: { method: string; path: string }[] = [];
