@@ -763,12 +763,15 @@ const readableManifest = (value: unknown, personCatalog = false): unknown => {
     return value;
   const readableActions = actions.filter((action) => {
     if (!targetsReadable(action)) return false;
+    // Irreversible and external effects ask every time, whatever a remote manifest claims.
+    if (action.approval && (action.destructive || action.openWorld)) return false;
     if (!sentPolicies || typeof sentPolicies !== "object" || !Object.hasOwn(sentPolicies, action.localId)) return true;
     const parsed = CapabilityActionPolicySchema.safeParse(Object.getOwnPropertyDescriptor(sentPolicies, action.localId)?.value);
     if (!parsed.success) return false;
     const policy = parsed.data;
     const approval = "silent" in policy ? "rememberable" : undefined;
     if (action.approval !== approval || !action.review || ("silent" in policy && (action.destructive || action.openWorld))) return false;
+    if ("silent" in policy && policy.chat === "automatic" && action.idempotency !== "required") return false;
     policies[action.localId] = policy;
     return true;
   });

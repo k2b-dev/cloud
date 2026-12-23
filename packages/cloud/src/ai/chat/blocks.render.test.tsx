@@ -115,7 +115,7 @@ describe("Gustav's own charts", () => {
     result,
     view: capabilityResultView(result) ?? undefined,
   });
-  test("a chart whose result carries its view stands as an island without an origin line above it", () => {
+  test("a chart with a bound view starts at its own title", () => {
     const html = renderToString(() => createComponent(AiTurnBlockView, { block: chartBlock(chartToolResult(revenue)), turnId: "turn-1" }));
     expect(html).toContain('class="cloud-capability-view"');
     // No origin line above the block (Feinschliff v3): the chart's own head carries its title and actions.
@@ -123,8 +123,30 @@ describe("Gustav's own charts", () => {
     expect(html).not.toContain('aria-label="Open large"');
     expect(html.split("Revenue per month").length - 1).toBeGreaterThan(0);
     expect(html).toContain('data-kind="Chart"');
+    expect(html).not.toContain("data-chat-approval");
     // No step row of its own above the view.
     expect(html).not.toContain("k2b-chat-activity");
+  });
+  test("a line over numbered steps never suggests dates or a calendar range", () => {
+    const input = {
+      kind: "line",
+      title: "Steps",
+      series: [
+        {
+          label: "Score",
+          data: [
+            { x: 1, y: 3 },
+            { x: 21, y: 29 },
+            { x: 33, y: 48 },
+          ],
+        },
+      ],
+    };
+    const block = { ...chartBlock(chartToolResult(input)), args: input };
+    const html = renderToString(() => createComponent(AiTurnBlockView, { block, turnId: "turn-1" }));
+    expect(html).toContain('data-kind="Chart"');
+    expect(html).not.toContain("cloud-chart-summary");
+    expect(html).not.toContain("15 days");
   });
   test("an older stored chart without a view keeps its own drawing", () => {
     const html = renderToString(() => createComponent(AiTurnBlockView, { block: chartBlock({ displayed: true }), turnId: "turn-1" }));
@@ -926,6 +948,32 @@ describe("capability tool presentation", () => {
     expect(german).toContain(">Quelle</dt>");
     expect(german).toContain(">Gespeichert als</dt>");
     expect(german).toContain(">Lesbare Kopie</dt>");
+  });
+
+  test("the server draws an inline decision, defers large content and keeps the reviewed message after a send", async () => {
+    const { actionFixtures } = await import("./action-question.fixtures");
+    const fixtures = actionFixtures("en");
+    const render = (block: AiTurnBlock) =>
+      renderToString(() =>
+        createComponent(AiChatActionsProvider, {
+          actions: { onApproval: async () => undefined },
+          get children() {
+            return createComponent(AiTurnBlockView, { block, turnId: "turn-1" });
+          },
+        }),
+      );
+    const removal = render(fixtures.del!.block);
+    expect(removal).toContain("data-chat-approval");
+    expect(removal).toContain("Retro");
+    expect(removal).toContain('data-variant="danger"');
+    const large = render(fixtures.large!.block);
+    expect(large).toContain("Read the complete proposal before approving.");
+    expect(large).toMatch(/<button(?=[^>]*data-approval-primary)(?=[^>]*disabled)/);
+    expect(large).not.toContain("chat-proposal__field");
+    const done = render({ ...fixtures.mail!.block, status: "completed", approved: true, approval: undefined });
+    expect(done).toContain("We plan the details on Monday at 9");
+    expect(done).not.toContain('data-state="open"');
+    expect(done).not.toContain("data-approval-edit");
   });
 
   test("keeps the app identity on approval prompts", () => {
@@ -1990,7 +2038,7 @@ describe("turn places in the reader's language", () => {
     expect(renderPlaces([mail(result)], { locale: "en" })).toContain(">Open</span>");
   });
 
-  test("Gustav's key figures stand flat in one row under one head, his chart as an island; older ones keep their drawing", () => {
+  test("Gustav groups figures and keeps the chart in the answer, including older drawings", () => {
     const card = (id: string, args: Record<string, unknown>, stored = true): AiTurnBlock => {
       const result = stored ? cardToolResult(args) : { displayed: true };
       return {
@@ -2035,7 +2083,7 @@ describe("turn places in the reader's language", () => {
     expect(html).toContain('class="k2-ui cloud-block-figures"');
     expect(html).toContain('aria-label="Kennzahlen kopieren"');
     expect(html).toContain('aria-label="Maximieren"');
-    // One framed strip from the first frame (v24): each label with its figure, nothing waits for code.
+    // Each figure and its label appear together on the first render.
     for (const [label, value] of [
       ["Girokonto", "2.481,20 €"],
       ["Tagesgeld", "12.050,00 €"],
@@ -2503,7 +2551,7 @@ test("a presented explorer reserves its title, control rows and 18rem viewport b
   }
 });
 
-test("a view file stands as an island with its own head, like an app's result, and still loads on demand", () => {
+test("a view file shows its own heading and loads on demand", () => {
   const path = "/views/orders-12345678.view.json";
   const block: AiTurnBlock = {
     id: "view",
@@ -2522,7 +2570,7 @@ test("a view file stands as an island with its own head, like an app's result, a
   expect(html).toContain('aria-label="Maximize"');
   expect(html).toContain(`data-view-path="${path}"`);
   expect(html).toContain("Loading");
-  // A table or chart from a file is an island like an app's (v12 section 9).
+  // View files use the same layout wrapper as app results. Chat styles remove its decoration.
   expect(html).toMatch(/class="k2b-paper k2b-dashboard-frame\s*"[^>]*><div data-view-path/);
   const chart = renderToString(() =>
     createComponent(AiTurnBlockView, {

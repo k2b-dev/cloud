@@ -52,6 +52,11 @@ which includes every destructive and open-world Action, and a call of a
 rememberable Action whose review leaves out the scope, because that call asks
 every time. Cloud records the level and checks the decision channel.
 
+A form in chat, search or a dashboard tile does not lower the level. After
+the person submits it, an Action that asks still shows its review and waits
+for a separate decision. So does a call whose review leaves out the scope, and
+a rememberable Action that gets fixed input the form does not show. See [Forms](/en/docs/platform/capability-views#forms).
+
 ## Where to decide
 
 A person can decide the same request in these places:
@@ -72,8 +77,9 @@ A person can decide the same request in these places:
   **All approvals** opens the full list, including group actions and
   the option to load more requests.
 
-The approvals page uses the same card as the chat: a sentence with typed chips,
-Cloud's reason line, the preview, two answers, and one outcome line. The reason
+The approvals page shows the same request as the chat in a compact card.
+Open **See everything** to inspect the proposal. In chat, a light background
+marks the pending decision and clears when you answer. The reason
 comes from the app's review or declared policy, not the model's explanation;
 legacy reviews and Actions without a policy use `app_asks`. Filling a missing
 reason in a displayed copy never changes the approval snapshot or its digest.

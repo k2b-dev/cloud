@@ -4,8 +4,8 @@ import { z } from "zod";
 
 /** The application that declares the place, as the panel names it. */
 export type AssistantPlaceApp = { id: string; name: string; icon: string | null };
-/** An action's policy as the panel reads it: `silent` asks once and can be remembered, `ask` asks every time. */
-export type AssistantPlacePolicy = { silent: "you" | "draft" | "shared"; routines?: false } | { ask: string };
+/** The panel shows the default. A live review can still require confirmation. */
+export type AssistantPlacePolicy = { silent: "you" | "draft" | "shared"; chat?: "automatic"; routines?: false } | { ask: string };
 /** One extra tool of a place: an action of the place's app; its policy decides when Gustav asks, as everywhere. */
 export type AssistantPlaceTool = { id: string; title: string; icon: string | null; policy: AssistantPlacePolicy | null };
 
@@ -35,7 +35,7 @@ export type AssistantPlaceView =
 const RefSchema = z.object({ type: z.string().min(1).max(180), id: z.string().min(1).max(512) }).strict();
 const AppSchema = z.object({ id: z.string().min(1), name: z.string().min(1), icon: z.string().nullable() });
 const PolicySchema = z.union([
-  z.object({ silent: z.enum(["you", "draft", "shared"]), routines: z.literal(false).optional() }),
+  z.object({ silent: z.enum(["you", "draft", "shared"]), chat: z.literal("automatic").optional(), routines: z.literal(false).optional() }),
   z.object({ ask: z.string() }),
 ]);
 // The panel reads only what it shows; the server validated the provider's answer already (AssistantPlaceSchema).
@@ -185,6 +185,10 @@ export const fetchAssistantPlace: PlaceLoader = async (ref, signal) => {
   return readAssistantPlace(ref, await response.json());
 };
 
-export type PlacePolicyText = { asks: "once" | "always" | null; reach: "you" | "draft" | "shared" | null };
+export type PlacePolicyText = { asks: "once" | "always" | "automatic" | null; reach: "you" | "draft" | "shared" | null };
 export const placePolicyText = (policy: AssistantPlacePolicy | null): PlacePolicyText =>
-  !policy ? { asks: null, reach: null } : "silent" in policy ? { asks: "once", reach: policy.silent } : { asks: "always", reach: null };
+  !policy
+    ? { asks: null, reach: null }
+    : "silent" in policy
+      ? { asks: policy.chat ?? "once", reach: policy.silent }
+      : { asks: "always", reach: null };
