@@ -10,7 +10,6 @@ export function ChartState(props: {
   reason?: string;
   onRetry?: () => void;
   empty?: JSX.Element;
-  emptyIcon?: string;
   emptyAction?: JSX.Element;
 }): JSX.Element {
   const ui = useUiMessages();
@@ -21,8 +20,7 @@ export function ChartState(props: {
       fallback={
         <Placeholder
           class="k2b-chart-explorer__state"
-          illustration={props.emptyIcon ? undefined : <Illustration name="filter" />}
-          icon={props.emptyIcon}
+          illustration={<Illustration name="filter" />}
           title={props.empty ?? ui().noData}
           action={props.emptyAction}
         />

@@ -1,13 +1,14 @@
 import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
 import { Canvas, Empty, Illustration, Pane, Workspace } from "@k2b/ui/v2";
-import { type Component, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { batch, type Component, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { AnnotationProjection } from "../../../lib/annotation-contracts";
 import type { NoteLook } from "../../../lib/note-appearance";
 import { notebookWorkspaceMessages } from "../messages";
-import { DETAIL_PANEL_STATE_EVENT } from "./detail/events";
+import { DETAIL_PANEL_STATE_EVENT, NOTE_SOFT_NAVIGATED_EVENT } from "./detail/events";
 import NoteDetails, { type NoteDetailsProps } from "./detail/NoteDetails";
+import { loadNoteEditor } from "./editor/load-editor";
 import type { NoteEditorProps } from "./editor/NoteEditor";
 import NotePreview from "./editor/NotePreview";
 import NoteLookHead from "./look/NoteLook";
@@ -51,20 +52,49 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
 
   // The editor loads after the first picture: the server and the first browser render both show the preview.
   const [Editor, setEditor] = createSignal<Component<NoteEditorProps>>();
+  /** How often the editor failed to load; a load that works starts over. */
+  const [failures, setFailures] = createSignal(0);
+  const failed = () => failures() > 0;
+  const [loading, setLoading] = createSignal(false);
+  let surface: HTMLDivElement | undefined;
+  const loadEditor = async () => {
+    if (loading()) return;
+    setLoading(true);
+    try {
+      const loaded = await loadNoteEditor();
+      // The text keeps its place: the editor starts below the room the message took, however often it wrapped.
+      const notice = surface?.querySelector<HTMLElement>(".nb-editor-error");
+      if (notice) surface?.style.setProperty("--nb-retry-space", `${notice.offsetHeight}px`);
+      batch(() => {
+        setEditor(() => loaded);
+        setFailures(0);
+      });
+    } catch (error) {
+      console.warn("[notebooks] Could not load the note editor", error);
+      setFailures((count) => count + 1);
+    } finally {
+      setLoading(false);
+    }
+  };
+  // Without the editor the note stays readable: nothing on the page offers to write until the retry worked.
+  const mode = () => (failed() ? "read" : props.mode);
   onMount(() => {
-    if (props.note) void import("./editor/NoteEditor").then((module) => setEditor(() => module.default));
+    if (props.note) void loadEditor();
     const onState = (event: Event) => setDetailsOpen((event as CustomEvent<{ isOpen: boolean }>).detail.isOpen);
+    const onNote = () => surface?.style.removeProperty("--nb-retry-space");
     window.addEventListener(DETAIL_PANEL_STATE_EVENT, onState);
+    window.addEventListener(NOTE_SOFT_NAVIGATED_EVENT, onNote);
     onCleanup(() => {
       window.removeEventListener(DETAIL_PANEL_STATE_EVENT, onState);
+      window.removeEventListener(NOTE_SOFT_NAVIGATED_EVENT, onNote);
     });
   });
 
   const page = (view: NoteView): NotePageProps => ({
     notebookId: props.ctx.notebook.id,
     noteId: note,
-    mode: props.mode,
-    canEdit: props.canEdit,
+    mode: mode(),
+    canEdit: props.canEdit && !failed(),
     me: view.preview.me,
     hasDetails: !!view.details,
     initialDetailsOpen: view.details?.initiallyOpen ?? false,
@@ -86,7 +116,15 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
           when={props.note}
           fallback={
             <Pane label={props.ctx.notebook.name}>
-              <Empty illustration={<Illustration name="preview" />} text={props.emptyText} />
+              <Empty
+                illustration={<Illustration name="preview" />}
+                text={props.emptyText}
+                inlineAction={
+                  sidebar.canWrite && !sidebar.tree.total()
+                    ? { label: t().firstNote, onClick: () => sidebar.actions.handleCreateNote() }
+                    : undefined
+                }
+              />
             </Pane>
           }
         >
@@ -99,13 +137,16 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
               images: view().images,
               locale,
             });
-            const lookHead = () => <NoteLookHead store={look} canEdit={props.mode === "edit" && props.canEdit} me={view().preview.me} />;
+            const lookHead = () => (
+              <NoteLookHead store={look} canEdit={props.mode === "edit" && props.canEdit} unavailable={failed()} me={view().preview.me} />
+            );
             return (
               <Pane.Split>
                 <Pane label={view().editor.noteTitle || t().untitled}>
                   {/* The note takes the whole height of its pane; the editor keeps its own scroller. */}
                   <Canvas label={t().editorSurface} height="fill">
                     <div
+                      ref={surface}
                       class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col"
                       data-full-width={props.ctx.fullWidth ? "" : undefined}
                       data-comments=""
@@ -137,6 +178,11 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                         mode={view().preview.mode}
                         historyIncomplete={view().preview.historyIncomplete}
                         head={lookHead()}
+                        onRetry={failed() ? () => void loadEditor() : undefined}
+                        // A release replaces the page's code files, so the same import then fails for good: from the
+                        // second failure on, only a fresh page can bring the editor.
+                        onReload={failures() > 1 ? () => window.location.reload() : undefined}
+                        retrying={loading()}
                       />
                       <Show when={props.mode === "read" || !Editor()}>
                         <NotePillRow {...page(view())} look={look.look} />

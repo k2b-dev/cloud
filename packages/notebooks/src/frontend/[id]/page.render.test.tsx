@@ -169,7 +169,9 @@ test("an empty notebook says so where the note would stand, in a v2 workspace", 
   expect((await islandProps(html, 'solid-island[data-file="NoteWorkspace.island.tsx"]')).note).toBeNull();
   const [empty, ...others] = await select(html, '[data-k2-part="Empty"]');
   expect(others).toEqual([]);
-  expect(empty?.text).toBe("Noch keine Notizen");
+  // one sentence and the one way on
+  expect(empty?.text).toBe("Noch keine Notizen Erste Notiz schreiben");
+  expect((await select(html, '[data-k2-part="Empty"] button')).map((button) => button.text)).toEqual(["Erste Notiz schreiben"]);
   // hiding the navigation moved to the v2 frame (lane Z2); the page keeps no control of its own for it
   expect(await select(html, ".k2b-app-workspace__main")).toEqual([]);
 });
@@ -328,7 +330,7 @@ test.each(["write", "book"] as const)("a notebook shown in %s mode owns the new-
 });
 
 test.each([
-  ["attachments", "/app/notebooks/:id/attachments", "/app/notebooks/book01/attachments?search=x&page=2", attachmentsHandler, false],
+  ["attachments", "/app/notebooks/:id/attachments", "/app/notebooks/book01/attachments?search=x", attachmentsHandler, false],
   ["notes", "/app/notebooks/:id/notes", "/app/notebooks/book01/notes?tag=ideas&q=x", notesHandler, false],
 ] as const)("the %s page of a notebook also records the notebook", async (name, route, path, pageHandler, bookMode) => {
   spies.push(spyOn(cloudServices, "get").mockResolvedValue("https://cloud.example.test"));
@@ -367,6 +369,12 @@ test.each([
   app.get(route, ...pageHandler);
   const response = await app.request(`https://cloud.example.test${path}`);
   expect(response.status).toBe(200);
+  // a page past the end, after a deletion or from an old link, opens the last page and keeps the search
+  if (name === "attachments") {
+    const past = await app.request(`https://cloud.example.test${path}&page=2`);
+    expect(past.status).toBe(302);
+    expect(past.headers.get("location")).toBe(path);
+  }
   const html = await response.text();
   expect(await select(html, 'solid-island[data-file="BookController.island.tsx"]')).toHaveLength(bookMode ? 1 : 0);
   const [, ...others] = await select(html, 'solid-island[data-file="RememberNotebook.island.tsx"]');

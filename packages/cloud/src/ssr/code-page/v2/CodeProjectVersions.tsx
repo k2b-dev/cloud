@@ -39,7 +39,7 @@ export function CodeProjectVersions(props: {
   return (
     <Show
       when={!props.state.versionsFailed}
-      fallback={<Empty icon="alert-triangle" tone="bad" title={t().versionsFailed} text={t().loadKeeps} retry={retry()} />}
+      fallback={<Empty motif="error" title={t().versionsFailed} text={t().loadKeeps} retry={retry()} />}
     >
       <div class="cp-runs cp-vers">
         <Pane>
@@ -75,9 +75,9 @@ export function CodeProjectVersions(props: {
                   fallback={
                     <Show
                       when={props.state.selectionFailed || selected()}
-                      fallback={<Empty icon="list-search" title={t().pickVersion} text={null} />}
+                      fallback={<Empty motif="preview" title={t().pickVersion} text={null} />}
                     >
-                      <Empty icon="alert-triangle" tone="bad" title={t().versionLoadFailed} text={t().selectionKeeps} retry={retry()} />
+                      <Empty motif="error" title={t().versionLoadFailed} text={t().selectionKeeps} retry={retry()} />
                     </Show>
                   }
                 >

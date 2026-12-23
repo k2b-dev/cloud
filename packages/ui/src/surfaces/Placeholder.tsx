@@ -1,6 +1,8 @@
 import { createMemo, type JSX, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { Button } from "../actions/Button";
+import { DefaultIllustration, type IllustrationName } from "../internal/illustration";
+import { motifFor } from "../internal/motif-for";
 import { type InlineStateAction, StateAction } from "../internal/state-action";
 import { StateSentence } from "../internal/state-sentence";
 import { useUiMessages } from "../intl/messages";
@@ -9,15 +11,19 @@ import { Paper } from "./Paper";
 export type PlaceholderAlign = "center" | "left";
 export type PlaceholderSurface = "none" | "paper";
 export type PlaceholderState = "empty" | "no-results" | "no-access" | "loading" | "error";
-/** `compact` stacks inside a section, `inline` is one row in a list or sidebar, `panel` fills a work area. */
+/** `compact` stacks inside a section, `inline` is one quiet row in a list or sidebar, `panel` fills a work area. */
 export type PlaceholderVariant = "compact" | "inline" | "panel";
 
 export type PlaceholderProps = {
   title?: JSX.Element;
   /** Use a heading when the state names its pane or section. */
   titleLevel?: 2 | 3 | 4;
-  /** A shared Illustration in the free space of a page, pane or section. Replaces the icon. */
+  /**
+   * The motif above the words, a shared Illustration. The state chooses one itself when not set; `inline` and
+   * `align="left"` stand as a line of text without one.
+   */
   illustration?: JSX.Element;
+  /** Chooses the motif that fits it; the icon itself is drawn only while loading. */
   icon?: string;
   action?: JSX.Element;
   align?: PlaceholderAlign;
@@ -40,17 +46,13 @@ export default function Placeholder(props: PlaceholderProps): JSX.Element {
   const align = () => props.align ?? "center";
   const state = () => props.state ?? "empty";
   const variant = () => props.variant ?? "compact";
-  const icon = () =>
-    props.icon ??
-    (state() === "loading"
-      ? "ti ti-loader-2"
-      : state() === "error"
-        ? "ti ti-alert-circle"
-        : state() === "no-results"
-          ? "ti ti-search-off"
-          : state() === "no-access"
-            ? "ti ti-lock"
-            : undefined);
+  const motif = (): IllustrationName | undefined => {
+    const current = state();
+    if (current === "loading" || variant() === "inline" || align() === "left") return undefined;
+    if (current === "error") return "error";
+    if (current === "no-results") return "search";
+    return current === "no-access" ? "lock" : motifFor(props.icon);
+  };
 
   return (
     <Dynamic
@@ -64,22 +66,12 @@ export default function Placeholder(props: PlaceholderProps): JSX.Element {
       aria-live={state() === "loading" ? "polite" : undefined}
       aria-busy={state() === "loading" ? "true" : undefined}
     >
-      {props.illustration ?? (
-        <Show when={icon()}>
-          {(iconClass) => (
-            // Quiet states share the chip; loading and error keep the same icon box without it.
-            <span
-              class={
-                ["empty", "no-results", "no-access"].includes(state()) && variant() !== "inline"
-                  ? "k2b-placeholder__icon k2b-icon-tile"
-                  : "k2b-placeholder__icon"
-              }
-            >
-              <i class={iconClass()} aria-hidden="true" />
-            </span>
-          )}
-        </Show>
-      )}
+      <Show when={state() === "loading"}>
+        <span class="k2b-placeholder__icon">
+          <i class={props.icon ?? "ti ti-loader-2"} aria-hidden="true" />
+        </span>
+      </Show>
+      {props.illustration ?? <Show when={motif()}>{(name) => <DefaultIllustration name={name()} />}</Show>}
       <Show when={props.title}>
         {(title) => (
           <Dynamic component={props.titleLevel ? `h${props.titleLevel}` : "p"} class="k2b-placeholder__title">

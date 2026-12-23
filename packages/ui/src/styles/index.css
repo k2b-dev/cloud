@@ -1,5 +1,6 @@
 @reference "tailwindcss";
 @import "./file-grid.css";
+@import "./chat-chapters.css";
 
 @layer properties, theme, base, components, utilities;
 

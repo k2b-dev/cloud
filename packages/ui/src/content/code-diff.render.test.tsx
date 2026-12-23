@@ -133,7 +133,7 @@ describe("CodeDiff server rendering", () => {
 
     const failed = html({ files, status: "error", errorDescription: "Nothing was decided.", onRetry: () => {} }, "de");
     expect(failed).toContain('role="alert"');
-    expect(failed).toContain("ti ti-cloud-off");
+    expect(failed).toContain('data-name="error"');
     expect(text(failed)).toContain("Der Code konnte nicht geladen werden");
     expect(text(failed)).toContain("Nothing was decided.");
     expect(text(failed)).toContain("Erneut versuchen");

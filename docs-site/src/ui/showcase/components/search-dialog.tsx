@@ -1,4 +1,4 @@
-import { Bar, Button, Empty, Failed, Input, List, Loading, Pane, Row, SearchDialog } from "@k2b/ui/v2";
+import { Bar, Button, Empty, Failed, Illustration, Input, List, Loading, Pane, Row, SearchDialog } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import { showcase } from "../showcase";
 
@@ -10,7 +10,9 @@ const entries = [
   { icon: "mail", name: "Re: Northwind delivery dates", place: "Mail · Jonas Roth, 9 Dec" },
 ];
 
-const Nothing = (props: { query: string }) => <Empty icon="search" text={`Nothing found for “${props.query}”.`} />;
+const Nothing = (props: { query: string }) => (
+  <Empty illustration={<Illustration name="search" />} text={`Nothing found for “${props.query}”.`} />
+);
 
 const Results = (props: { query: string }) => {
   const words = () => props.query.toLowerCase();

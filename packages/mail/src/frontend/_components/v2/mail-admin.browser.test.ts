@@ -184,7 +184,7 @@ const list = (overrides: Partial<NonNullable<KeptHarnessOptions["list"]>> = {}):
 });
 const record = (overrides: Partial<NonNullable<KeptHarnessOptions["record"]>> = {}): KeptHarnessOptions => ({
   locale: "de",
-  record: { nav: keptAdminNav(), record: keptRecord(), dateConfig: keptDateConfig, ...overrides },
+  record: { listHref: "/admin/mail/kept", nav: keptAdminNav(), record: keptRecord(), dateConfig: keptDateConfig, ...overrides },
 });
 
 /** How far the page reaches beyond its window sideways; 0 when nothing scrolls the page itself. */
@@ -337,6 +337,22 @@ describe("Mail admin continuation", () => {
 });
 
 describe("Admin › Mail › Kept on v2", () => {
+  test("a kept record goes back to the same search and page", async () => {
+    const page = await open(desktop, list({ query: "A & B", cursor: "next+2" }));
+    try {
+      expect(await page.locator('a[href="/admin/mail/kept/Box001/Con0001?q=A+%26+B&cursor=next%2B2"]').count()).toBeGreaterThan(0);
+    } finally {
+      await page.context().close();
+    }
+    const href = "/admin/mail/kept?q=A+%26+B&cursor=next%2B2";
+    const detail = await open(phone, record({ listHref: href }));
+    try {
+      expect(await detail.locator(`a[href="${href}"]`).filter({ visible: true }).count()).toBe(1);
+    } finally {
+      await detail.context().close();
+    }
+  }, 30_000);
+
   test("downloads a selection as one JSON file, and a failed download stays visible with a retry", async () => {
     const page = await open(desktop, list());
     try {
@@ -911,11 +927,7 @@ describe("Admin › Mail at its limits (break-ui)", () => {
       { locale: "de", security: securityWorstProps("identities") },
       "niederlassung-20.northwind-industries-holdings.example.org",
     ],
-    [
-      "a kept record at its limits",
-      { locale: "de", record: { nav: keptAdminNav(), record: keptWorstRecord(), dateConfig: keptDateConfig } },
-      "王秀英",
-    ],
+    ["a kept record at its limits", record({ record: keptWorstRecord() }), "王秀英"],
   ];
   for (const [name, options, text] of states)
     test(name, async () => {

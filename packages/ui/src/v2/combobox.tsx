@@ -10,7 +10,7 @@ import { type LookupLoad, useLookupSearch } from "./lookup-search";
 import type { MarkProps } from "./marks";
 import { Avatar, Mark } from "./marks";
 import { safeProps } from "./safe-props";
-import { Empty, Failed } from "./states";
+import { Failed, QuietState } from "./states";
 import type { Person } from "./types";
 
 export type ComboboxProps = {
@@ -289,7 +289,7 @@ export const Combobox = (incoming: ComboboxProps) => {
         </Show>
         <Show when={found.phase() === "done" && found.items().length === 0}>
           <div class="k2-lookup-state">
-            <Empty icon="search-off" text={words().noResults} />
+            <QuietState text={words().noResults} />
           </div>
         </Show>
       </combo.Popup>

@@ -1,6 +1,5 @@
 import { dates } from "@k2b/stdlib";
-import { Button, type ShowToast } from "@k2b/ui/v2";
-import { Show } from "solid-js";
+import { Illustration, type IllustrationName, type ShowToast, Empty as State } from "@k2b/ui/v2";
 import type { CodePageRun } from "../data";
 import type { CodeProjectText } from "./CodeProject";
 import type { CodeProjectMessages } from "./messages";
@@ -15,39 +14,24 @@ export const copyText = async (value: string, toast: ShowToast, v: CodeProjectMe
   }
 };
 
-/** An empty or failed place: a round sign, one line in bold, one quiet sentence, at most one deed. */
+/** An empty or failed place in the Code page: the motif, one sentence and at most one way on in it. */
 export function Empty(props: {
-  icon: string;
+  motif: IllustrationName;
   title: string;
   text: string | null;
-  tone?: "bad";
   retry?: { label: string; onClick: () => void };
   /** A way on from here, such as the versions while Files shows none. */
-  link?: { label: string; href: string; icon: string };
+  link?: { label: string; href: string };
 }) {
   return (
-    <div class="cp-empty" data-tone={props.tone}>
-      <span class="cp-ic" aria-hidden="true">
-        <i class={`ti ti-${props.icon}`} />
-      </span>
-      <p class="cp-t1">{props.title}</p>
-      <Show when={props.text}>
-        <p class="cp-t2">{props.text}</p>
-      </Show>
-      <Show when={props.retry}>
-        {(retry) => (
-          <Button icon="refresh" onClick={() => retry().onClick()}>
-            {retry().label}
-          </Button>
-        )}
-      </Show>
-      <Show when={props.link}>
-        {(link) => (
-          <Button icon={link().icon} href={link().href}>
-            {link().label}
-          </Button>
-        )}
-      </Show>
+    <div class="cp-empty">
+      <State
+        illustration={<Illustration name={props.motif} />}
+        title={props.text === null ? undefined : props.title}
+        text={props.text ?? props.title}
+        inlineAction={props.retry ?? props.link}
+        secondary={props.retry && props.link}
+      />
     </div>
   );
 }
