@@ -246,10 +246,10 @@ test("the hydrated administration table continues a filtered Space list and pres
     // Only the mounted body has row indices. The initial server markup can already scroll.
     const rows = page.locator("tbody tr[data-virtual-index]:has(a)");
     await rows.first().waitFor();
-    /** Scrolls the surface that holds the table and says how high it is. */
+    /** Scrolls the surface that holds the table and says how high it is. The table stays; its rows change while it scrolls. */
     const bottom = () =>
-      rows.first().evaluate((row) => {
-        let el = row.parentElement;
+      page.getByRole("table").evaluate((table) => {
+        let el = table.parentElement;
         while (el && !(el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY.match(/auto|scroll/))) el = el.parentElement;
         if (!el) throw new Error("The table has no scroller.");
         el.scrollTop = el.scrollHeight;

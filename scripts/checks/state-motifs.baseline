@@ -192,7 +192,6 @@ packages/notebooks/src/frontend/[id]/_components/editor/EmptyNoteTemplates.tsx |
 packages/notebooks/src/frontend/[id]/_components/editor/EmptyNoteTemplates.tsx | state | notebook-empty-templates__status
 packages/notebooks/src/frontend/[id]/_components/look/NoteLookPickers.tsx | line | fallback p
 packages/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx | icon | Placeholder icon
-packages/notebooks/src/frontend/[id]/_components/sidebar/NotebookSidebarBody.tsx | icon | Placeholder icon
 packages/notebooks/src/frontend/_components/AdminNotebooksScreen.tsx | line | fallback div
 packages/notebooks/src/frontend/_components/AdminNotebooksScreen.tsx | line | fallback p
 packages/notebooks/src/frontend/_components/AdminNotebooksScreen.tsx | line | fallback p

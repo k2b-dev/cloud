@@ -116,19 +116,19 @@ export default function GlobalSearchDialog(props: GlobalSearchDialogProps) {
   onCleanup(() => {
     active = false;
   });
-  const openItem = async (item: SearchItem) => {
+  const openItem = async (item: SearchItem, editor?: string) => {
     if (navigating()) return;
     setNavigating(true);
     setNavigationError(false);
     try {
-      remember(item);
+      if (!editor) remember(item);
       const handled = await requestSearchNavigation({
-        href: item.href,
-        ...(item.ref.type === "cloud.navigation" ? {} : { ref: item.ref }),
+        href: editor ?? item.href,
+        ...(editor || item.ref.type === "cloud.navigation" ? {} : { ref: item.ref }),
       });
       if (!active) return;
       props.close();
-      if (!handled) void swapPage(item.href);
+      if (!handled) void swapPage(editor ?? item.href);
     } catch {
       if (active) setNavigationError(true);
     } finally {
@@ -181,7 +181,7 @@ export default function GlobalSearchDialog(props: GlobalSearchDialogProps) {
       search={search}
       listWidth={props.listWidth}
       onListWidth={(px) => props.onListWidth?.(px)}
-      onOpen={(item) => void openItem(item)}
+      onOpen={(item, editor) => void openItem(item, editor)}
       onClose={() => props.close()}
       primary={primary}
       commandsLoading={commandsQuery.loading()}

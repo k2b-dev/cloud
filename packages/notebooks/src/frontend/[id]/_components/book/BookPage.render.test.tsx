@@ -22,6 +22,7 @@ const render = (
     createdBy: { kind: "user", id: "u-ada", displayName: "Ada Renz", avatarHash: null },
     lastEditedBy: { kind: "user", id: "u-lena", displayName: "Lena Hartwig", avatarHash: null },
   },
+  navigation?: Parameters<typeof BookPage>[0]["navigation"],
 ) =>
   renderToString(() =>
     createComponent(LocaleProvider, {
@@ -48,10 +49,12 @@ const render = (
               navigationHidden: false,
               fullWidth: false,
               tags: [{ tag: "handbook", count: 2 }],
-              navigation: bookNavigationState(
-                [{ id: "note01", title: "Getting started", children: [{ id: "note02", title: "Welcome", children: [] }] }],
-                selectedNoteId,
-              ),
+              navigation:
+                navigation ??
+                bookNavigationState(
+                  [{ id: "note01", title: "Getting started", children: [{ id: "note02", title: "Welcome", children: [] }] }],
+                  selectedNoteId,
+                ),
             });
           },
         });
@@ -60,6 +63,23 @@ const render = (
   );
 
 describe("Book on v2", () => {
+  test("before scripts run, Back reaches the last sub-page of a folded chapter and Next is beside it", async () => {
+    const all = bookNavigationState(
+      [
+        { id: "note01", title: "Guide", children: [{ id: "note03", title: "Setup" }] },
+        { id: "note02", title: "Welcome" },
+        { id: "note04", title: "Glossary" },
+      ],
+      "note02",
+    );
+    const html = render(false, false, "en", undefined, false, "note02", false, undefined, {
+      ...all,
+      levels: all.levels.slice(0, 1),
+      previousLevels: all.levels.slice(1),
+    });
+    expect((await selectHtml(html, '.nb-book-pn a[rel="prev"]'))[0]?.attributes.href).toContain("/notes/note03");
+    expect((await selectHtml(html, '.nb-book-pn a[rel="next"]'))[0]?.attributes.href).toContain("/notes/note04");
+  });
   test("only a rendered note becomes a print region", async () => {
     expect(await selectHtml(render(), "article#notebook-book-content[data-print-region]")).toHaveLength(1);
     expect(await selectHtml(render(false, false, "en", null), "[data-print-region]")).toHaveLength(0);

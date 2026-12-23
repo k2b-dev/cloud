@@ -111,7 +111,7 @@ export const mockNoteTree = (source: FixtureNode[] | (() => FixtureNode[])) => {
       for (let node = selected; node && node.id !== scope.homepageId; node = all.find((other) => other.id === node!.parentId))
         if (node.parentId && node.parentId !== null) way.unshift(node.parentId);
       const expanded = [...way, ...(selected && (selected.children ?? []).length > 0 ? [selected.id] : [])];
-      return { total: all.length, levels, expandedIds: expanded.map((id) => shortIdOf.get(id)!).filter(Boolean) };
+      return { total: all.length, levels, previousLevels: [], expandedIds: expanded.map((id) => shortIdOf.get(id)!).filter(Boolean) };
     }),
     spyOn(treeLevels, "resolveNotebookNoteIds").mockImplementation(async (_notebookId, shortIds) => {
       const ids = new Map(read().all.map((node) => [node.shortId, node.id]));
