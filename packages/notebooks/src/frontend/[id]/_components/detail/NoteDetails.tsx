@@ -1352,7 +1352,15 @@ export default function NoteDetails(props: NoteDetailsProps) {
                 <Match when={view() === "attachments"}>
                   <Show
                     when={!attachmentMetadata.error()}
-                    fallback={<Failed text={t().attachmentsLoadDescription} onRetry={() => void attachmentMetadata.refresh()} />}
+                    fallback={
+                      <Failed
+                        title={t().attachmentsNotLoadedTitle}
+                        titleLevel={3}
+                        text={t().tryAgainOffer}
+                        retryLabel={t().tryAgain}
+                        onRetry={() => void attachmentMetadata.refresh()}
+                      />
+                    }
                   >
                     {/* The row that opened the list already names and counts it. */}
                     <List label={t().attachments}>
@@ -1418,7 +1426,13 @@ export default function NoteDetails(props: NoteDetailsProps) {
           }
         >
           <Show when={activityFailed() && !noteActivity.loading() && !noteActivity.refreshing() && activityItems().length === 0}>
-            <Failed text={t().activityLoadShort} onRetry={retryActivity} />
+            <Failed
+              title={t().activityNotLoadedTitle}
+              titleLevel={4}
+              text={t().tryAgainOffer}
+              retryLabel={t().tryAgain}
+              onRetry={retryActivity}
+            />
           </Show>
           <Show
             when={!noteActivity.loading() && !(noteActivity.refreshing() && !activityLoaded())}

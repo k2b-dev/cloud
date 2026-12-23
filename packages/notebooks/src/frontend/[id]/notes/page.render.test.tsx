@@ -178,11 +178,17 @@ describe("the notes list", () => {
     list.mockResolvedValue({ items: [], total: 0 });
     const empty = async (query: string) => {
       const html = await (await request(`/app/notebooks/book01/notes?${query}`)).text();
-      const [state] = await selectHtml(html, '[data-k2-part="Empty"]');
-      return state?.text;
+      const [title] = await selectHtml(html, '[data-k2-part="Empty"] h2');
+      const [sentence] = await selectHtml(html, '[data-k2-part="Empty"] .k2-state-text');
+      return [title?.text, sentence?.text];
     };
-    expect(await empty("tag=garden")).toContain("No note carries this tag any more.");
-    expect(await empty("tag=garden&q=plan")).toContain("No note matches these filters.");
+    const reset = "You can reset the filters to see all notes.";
+    expect(await empty("tag=garden")).toEqual(["No note with this tag", reset]);
+    expect(await empty("tag=garden&q=plan")).toEqual(["No matching notes", reset]);
+    // a search alone names its words and clears only itself
+    expect(await empty("q=plan")).toEqual(["No matches for “plan”", "You can clear the search or enter another word."]);
+    // a reader has no first note to write
+    expect(await empty("")).toEqual(["No notes yet", "The notes of this notebook appear here."]);
   });
 
   test("the table requests only stars for rendered rows and shows them on arrival", async () => {

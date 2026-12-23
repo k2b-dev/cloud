@@ -353,10 +353,13 @@ test("notes without links appear in the network with the way back, and an empty 
     // the way back is the head's ×
     await page.getByRole("link", { name: "Close graph" }).waitFor();
     await page.goto(new URL("/app/notebooks/none01?mode=graph", server.url).href);
-    await page.getByText("This notebook has no notes yet.").waitFor();
+    await page.getByRole("heading", { name: "No notes yet", level: 2 }).waitFor();
+    expect(await page.locator('[data-k2-part="Empty"] .k2-state-text').textContent()).toBe(
+      "Notes and their links appear here. You can close the graph.",
+    );
     // no head row with a lone × (sol review of #5791): the empty state's own way out closes the graph
     expect(await page.locator('.k2-ws-main > [data-slot="head"] > .k2-bar').count()).toBe(0);
-    await page.locator('[data-k2-part="Empty"]').getByRole("link", { name: "Close graph" }).waitFor();
+    await page.locator('[data-k2-part="Empty"]').getByRole("link", { name: "close the graph" }).waitFor();
     expect((await measureV2Layout(page, { root: "[data-k2-workspace]" })).heads).toEqual([]);
     if (shots) await page.screenshot({ path: `${shots}/graph-empty-light-1440.png` });
   } finally {
@@ -365,7 +368,7 @@ test("notes without links appear in the network with the way back, and an empty 
   // the phone keeps no empty head row beside the empty state either
   const phone = await open("/app/notebooks/none01?mode=graph", 390);
   try {
-    await phone.getByText("This notebook has no notes yet.").waitFor();
+    await phone.getByRole("heading", { name: "No notes yet", level: 2 }).waitFor();
     expect((await measureV2Layout(phone, { root: "[data-k2-workspace]" })).heads).toEqual([]);
     if (shots) await phone.screenshot({ path: `${shots}/graph-empty-light-390.png` });
   } finally {
@@ -373,15 +376,21 @@ test("notes without links appear in the network with the way back, and an empty 
   }
 }, 60_000);
 
-test("clearing an empty list search keeps the active link filter", async () => {
+test("clearing an empty list search keeps the active link filter and the focus in the search", async () => {
   const page = await open(handbook + "&list=1&links=linked&q=nomatchxyz");
   try {
-    await page.getByText("No notes match this search.").waitFor();
-    await page.getByRole("button", { name: "Clear search", exact: true }).last().click();
+    await page.getByRole("heading", { name: "No matches for “nomatchxyz”", level: 2 }).waitFor();
+    expect(await page.locator('[data-k2-part="Empty"] .k2-state-text').textContent()).toBe(
+      "You can clear the search or enter another word.",
+    );
+    await page.getByRole("button", { name: "clear the search", exact: true }).click();
     await page.waitForFunction(() => !new URL(location.href).searchParams.has("q"));
     expect(param(page, "links")).toBe("linked");
     expect(param(page, "list")).toBe("1");
     await page.locator('[data-k2-part="Table"]').first().waitFor();
+    const search = page.getByRole("searchbox", { name: "Find a note in the graph" });
+    expect(await search.evaluate((field) => field === document.activeElement)).toBe(true);
+    expect(await search.inputValue()).toBe("");
   } finally {
     await page.close();
   }

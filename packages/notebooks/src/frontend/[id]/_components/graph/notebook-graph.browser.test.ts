@@ -606,7 +606,11 @@ test(`${browserName}: notebooks without links and filters that leave nothing sho
   }
   const linked = await open(graphPath("free01", "&links=linked"));
   try {
-    await linked.getByRole("button", { name: "Reset filters" }).click();
+    expect(await linked.getByRole("heading", { name: "No linked notes", level: 2 }).isVisible()).toBe(true);
+    expect(await linked.locator('[data-k2-part="Empty"] .k2-state-text').textContent()).toBe(
+      "This applies to the shown areas. You can reset the filters to see the notes again.",
+    );
+    await linked.getByRole("button", { name: "reset the filters" }).click();
     await linked.waitForFunction(() => document.querySelectorAll("[data-node]").length === 6);
     expect(search(linked).get("links")).toBeNull();
   } finally {
@@ -616,9 +620,12 @@ test(`${browserName}: notebooks without links and filters that leave nothing sho
   const hideAll = ["top", ...["wein", "komm", "vers", "inv", "sich", "onb"].map((id) => HANDBOOK_IDS[id])].join(",");
   const hidden = await open(graphPath("hand01", `&hide=${hideAll}`));
   try {
-    // one sentence that says why, and one way out
-    expect(await hidden.locator('[data-k2-part="Empty"]').getByText("All areas are hidden.").isVisible()).toBe(true);
-    await hidden.getByRole("button", { name: "Reset filters" }).click();
+    // a title that says why, and one sentence with the way out
+    expect(await hidden.getByRole("heading", { name: "All areas hidden", level: 2 }).isVisible()).toBe(true);
+    expect(await hidden.locator('[data-k2-part="Empty"] .k2-state-text').textContent()).toBe(
+      "You can reset the filters to see the notes again.",
+    );
+    await hidden.getByRole("button", { name: "reset the filters" }).click();
     await hidden.waitForFunction(() => document.querySelectorAll("[data-node]").length === 49);
     expect(search(hidden).get("hide")).toBeNull();
   } finally {
@@ -919,8 +926,9 @@ test(`${browserName}: isolated and filter-hidden centres offer a way out`, async
   const page = await open(graphPath("hand01", `&display=neighborhood&note=${HANDBOOK_IDS.rampe}`));
   try {
     const empty = page.locator('[data-k2-part="Empty"]');
+    expect(await empty.getByRole("heading", { level: 2 }).textContent()).toBe("No links yet");
     expect(await empty.locator(".k2-state-text").textContent()).toBe(
-      "“Alte Rampenzeiten” has no links yet. You can explore the whole notebook.",
+      "There is nothing to show around “Alte Rampenzeiten”. You can explore the whole notebook.",
     );
     expect(await empty.locator('[data-name="welcome"]').isVisible()).toBe(true);
     expect(await head(page).getByRole("link", { name: "Close graph", exact: true }).getAttribute("href")).toBe(
@@ -939,11 +947,10 @@ test(`${browserName}: isolated and filter-hidden centres offer a way out`, async
   const hidden = await open(graphPath("hand01", "&display=neighborhood&links=unlinked"));
   try {
     const empty = hidden.locator('[data-k2-part="Empty"]');
-    expect(await empty.locator(".k2-state-text").textContent()).toBe(
-      "The filters hide every link to “Wareneingang”. Reset filters to see them.",
-    );
+    expect(await empty.getByRole("heading", { level: 2 }).textContent()).toBe("Links hidden");
+    expect(await empty.locator(".k2-state-text").textContent()).toBe("You can reset the filters to see every link to “Wareneingang”.");
     expect(await empty.locator('[data-name="filter"]').isVisible()).toBe(true);
-    await hidden.getByRole("button", { name: "Reset filters", exact: true }).focus();
+    await hidden.getByRole("button", { name: "reset the filters", exact: true }).focus();
     await hidden.keyboard.press("Enter");
     await labelsPlaced(hidden);
     expect(await hidden.locator('[data-ring="1"]').count()).toBeGreaterThan(0);
@@ -959,9 +966,12 @@ test(`${browserName}: recentring onto a note whose links the filters hide focuse
   try {
     await page.locator('[data-node="tor000"]').focus();
     await page.keyboard.press("Space");
-    await page.getByText("The filters hide every link to “Torbelegung”. Reset filters to see them.", { exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Links hidden", exact: true }).waitFor();
+    expect(await page.locator('[data-k2-part="Empty"] .k2-state-text').textContent()).toBe(
+      "You can reset the filters to see every link to “Torbelegung”.",
+    );
     expect(search(page).get("note")).toBe("tor000");
-    await page.waitForFunction(() => document.activeElement?.textContent === "Reset filters");
+    await page.waitForFunction(() => document.activeElement?.textContent === "reset the filters");
     expect(await page.locator("[data-centred-announcement]").textContent()).toContain("“Torbelegung” is now in the center");
   } finally {
     await close(page);
@@ -1659,7 +1669,7 @@ test(`${browserName}: Reset filters into a scrolled Timeline keeps the focused r
     );
     await page.reload();
     await page.waitForFunction(() => window.notebookGraphFixture?.mounted);
-    await page.getByRole("button", { name: "Reset filters", exact: true }).focus();
+    await page.getByRole("button", { name: "reset the filters", exact: true }).focus();
     await page.keyboard.press("Enter");
     await timelineReady(page, model.edges.length);
     await page.waitForFunction(() => document.activeElement?.hasAttribute("data-row"));

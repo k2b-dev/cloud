@@ -19,6 +19,9 @@ export const bookMessages = i18n.define({
       chapters: "Chapters",
       tags: "Tags",
       empty: "No pages yet",
+      emptyHint: "The notes of this notebook appear here as pages.",
+      noPageOpenTitle: "No page open",
+      noPageOpen: "Choose a page to read it.",
       morePages: ({ count }: { count: number }) =>
         i18n.plural(count, "en", { one: "1 more page", other: `${count.toLocaleString("en")} more pages` }),
       earlierPages: ({ count }: { count: number }) =>
@@ -47,6 +50,9 @@ export const bookMessages = i18n.define({
       chapters: "Kapitel",
       tags: "Tags",
       empty: "Noch keine Seiten",
+      emptyHint: "Hier erscheinen die Notizen dieses Notizbuchs als Seiten.",
+      noPageOpenTitle: "Keine Seite geöffnet",
+      noPageOpen: "Wähle eine Seite aus, um sie zu lesen.",
       morePages: ({ count }) => i18n.plural(count, "de", { one: "1 weitere Seite", other: `${count.toLocaleString("de")} weitere Seiten` }),
       earlierPages: ({ count }) =>
         i18n.plural(count, "de", { one: "1 vorherige Seite", other: `${count.toLocaleString("de")} vorherige Seiten` }),
