@@ -135,7 +135,7 @@ export function createTableEditing<T>(options: Editing<T>) {
             <Button
               variant="ghost"
               label={t().row}
-              icon="edit"
+              icon="pencil"
               disabled={!draft.canLeave()}
               onClick={() => open({ rowId: props.rowId, columnId: field().id })}
             />
