@@ -143,6 +143,10 @@ describe("the day starts at 06:00", () => {
     expect(early(entry("Dinner", "2026-10-12T19:00", "2026-10-13T00:00"))).toEqual([]);
     expect(early(entry("Early bird", "2026-10-13T06:00", "2026-10-13T08:00"))).toEqual([]);
     expect(early(entry("Trip", "2026-10-12T22:00", "2026-10-14T02:00"))).toEqual(["2026-10-13", "2026-10-14"]);
+    // An entry over thousands of years costs no more than the picture's days.
+    const started = performance.now();
+    expect(early(entry("Forever", "2026-10-13T22:00", "9999-12-31T23:00"))).toEqual(["2026-10-14", "2026-10-15"]);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 
   test("only a timed event of a whole day or longer becomes a bar, also over a clock change", () => {

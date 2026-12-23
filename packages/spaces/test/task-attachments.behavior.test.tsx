@@ -94,6 +94,22 @@ describe("Spaces task attachments", () => {
     await done();
   });
 
+  test("a sound, which the server hands out as a download, offers no new tab; an image does", async () => {
+    const sound = { ...board, id: "Sound1", filename: "voice.mp3", mimeType: "audio/mpeg", kind: "file" } satisfies SpaceItemAttachment;
+    const { dom, done } = await mount([board, sound], false);
+    const offersTab = async (filename: string) => {
+      row(dom.root, filename)!.querySelector<HTMLButtonElement>("button.it-rmain")!.click();
+      await settle();
+      const dialog = dom.document.querySelector<HTMLElement>("dialog.k2-lightbox");
+      const named = [...(dialog?.querySelectorAll("[aria-label]") ?? [])].map((control) => control.getAttribute("aria-label"));
+      const commands = [...(await deeds(dialog)), ...named];
+      dialog?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click();
+      return commands.some((command) => /new tab/i.test(command ?? ""));
+    };
+    expect({ sound: await offersTab("voice.mp3"), image: await offersTab("broken-dialog.webp") }).toEqual({ sound: false, image: true });
+    await done();
+  });
+
   test("lists every file in its order, with a video's first frame, and the Lightbox steps through all of them", async () => {
     const { dom, done } = await mount(
       [

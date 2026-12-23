@@ -193,6 +193,8 @@ export default function TaskAttachmentsSection(props: {
         : { src: contentUrl(attachment) }),
       thumbnail: attachment.kind === "image" ? contentUrl(attachment) : undefined,
       downloadUrl: contentUrl(attachment, true),
+      // the route hands out a sound, and a video no browser plays, as a download: a new tab would show nothing
+      ...(/^(audio|video)\//.test(attachment.mimeType) && !isVideo(attachment) ? { newTab: false as const } : {}),
       actions: [
         { label: saveFilesLabel(locale()), icon: SAVE_FILES_ICON, onClick: () => void saveFiles([saveSource(attachment)]) },
         ...(props.canWrite

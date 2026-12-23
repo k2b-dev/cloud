@@ -202,14 +202,16 @@ export const placeEntry = <T>(
   return { kind: "band", bands };
 };
 
-/** The dates whose hours before the day's start an entry touches: they are drawn in the night of the day before. */
-const earlyKeys = <T>(entry: DayEntry<T>, hours: CalendarDayHours, context?: DateContext): string[] => {
+/** The dates from `first` to `last` whose hours before the day's start an entry touches: they are drawn in the night of the day before. */
+const earlyKeys = <T>(entry: DayEntry<T>, first: string, last: string, hours: CalendarDayHours, context?: DateContext): string[] => {
   if (entry.allDay) return [];
   const start = wallClock(entry.start, context);
   // The minute an entry ends on is no longer part of it.
   const end = entry.marker ? start : wallClock(new Date(Math.max(entry.start.getTime(), entry.end.getTime() - 60_000)), context);
-  const from = wallMinutes(start) < hours[0] * 60 ? start.slice(0, 10) : addDayKeys(start.slice(0, 10), 1);
-  const to = end.slice(0, 10);
+  const early = wallMinutes(start) < hours[0] * 60 ? start.slice(0, 10) : addDayKeys(start.slice(0, 10), 1);
+  // An entry can run for years: only the dates of the picture are counted.
+  const from = early < first ? first : early;
+  const to = end.slice(0, 10) > last ? last : end.slice(0, 10);
   return from <= to ? dayKeyRange(from, to) : [];
 };
 
@@ -226,7 +228,7 @@ export const buildDays = <T>(
     days.set(key, { key, bands: [], markers: [], spans: [], night: false, early: false, empty: true });
   const wake = wakeMinutes(hours);
   for (const entry of entries) {
-    for (const key of earlyKeys(entry, hours, context)) {
+    for (const key of earlyKeys(entry, first, last, hours, context)) {
       const day = days.get(key);
       if (day) day.early = true;
     }
