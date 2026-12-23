@@ -254,14 +254,15 @@
 .filesv2-glance__content > [data-ready] {
   opacity: 1;
 }
-/* A text or table lies on its sheet and runs out of the frame at the bottom, at a size that still reads. The sheet
-   leaves the button its own ground, as a page does. */
-.filesv2-glance__sheet {
-  align-self: end;
-  width: calc(100% - 6rem);
-  height: calc(100% - 1rem);
+/* Every document lies on one sheet, a text and a table as much as a drawn page: the same edge of ground on all four
+   sides, and its beginning at a size that still reads. */
+.filesv2-glance__sheet,
+.filesv2-thumbnail--hero.filesv2-thumbnail--preview:is([data-kind="pdf"], [data-kind="office"]) {
+  box-sizing: border-box;
+  width: calc(100% - 2rem);
+  height: calc(100% - 2rem);
   overflow: hidden;
-  border-radius: 0.25rem 0.25rem 0 0;
+  border-radius: 0.25rem;
   background: var(--k2b-surface);
   box-shadow: 0 0 0 1px var(--k2b-border);
 }
@@ -726,7 +727,7 @@
 .filesv2-search-loading__row:nth-child(3n + 1) .filesv2-search-loading__text {
   width: min(28rem, 70%);
 }
-/* Pictures fill the frame of the small preview; a page stands whole on it. */
+/* Pictures fill the frame of the small preview; a page starts at the top of its white sheet. */
 .filesv2-thumbnail--hero {
   box-sizing: border-box;
   width: 100%;
@@ -736,12 +737,19 @@
 .filesv2-thumbnail--hero img {
   border-radius: 0;
 }
-.filesv2-thumbnail--hero:is([data-kind="pdf"], [data-kind="office"]):not([data-wide]) {
-  padding-block: 0.75rem;
+.filesv2-thumbnail--hero.filesv2-thumbnail--preview:is([data-kind="pdf"], [data-kind="office"]) {
+  align-items: flex-start;
+  justify-content: flex-start;
+  background: #fff;
 }
-.filesv2-thumbnail--hero[data-wide] img {
-  object-fit: cover;
-  object-position: top;
+.filesv2-thumbnail--hero.filesv2-thumbnail--preview:is([data-kind="pdf"], [data-kind="office"]) img {
+  flex: none;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  border-radius: 0;
+  box-shadow: none;
 }
 
 /* Destination picker: a fixed-height tile grid so the dialog never changes height while browsing. */

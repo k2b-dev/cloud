@@ -94,6 +94,7 @@ const files: Record<string, [string, string | Buffer]> = {
   "Stock.csv": ["text/csv", "Item;Count\nPavilion;3\nStage platform;4\nExtension lead;12\n"],
   "Settings.json": ["application/json", JSON.stringify({ venue: "Riverside meadow", guests: 180 }, null, 2)],
   "Costs.xlsx": ["application/octet-stream", Buffer.from(workbook)],
+  "Minutes.docx": ["application/octet-stream", "PK"],
   "Song.mp3": ["audio/mpeg", "ID3"],
   "Poster.svg": [
     "image/svg+xml",
@@ -192,7 +193,9 @@ const cloudServer = () =>
         // The service keeps the first 2 KB of a text and draws pages and pictures; here only the text is asked for.
         if (url.searchParams.get("size") === "text" && files[name])
           return new Response(body(name)!.subarray(0, 2048), { headers: { "content-type": "text/plain; charset=utf-8" } });
-        if (name === "Report.pdf") return new Response(firstPage, { headers: { "content-type": "image/svg+xml" } });
+        if (name === "Report.pdf" || name === "Minutes.docx")
+          return new Response(firstPage, { headers: { "content-type": "image/svg+xml" } });
+        if (name === "Costs.xlsx") return new Response(printedTable, { headers: { "content-type": "image/svg+xml" } });
         return Response.json({ code: "preview_unsupported", message: "" }, { status: 404 });
       }
       const asset = sheets[path] ?? assets.get(path);
@@ -203,6 +206,8 @@ const cloudServer = () =>
     },
   });
 const firstPage = `<svg xmlns="http://www.w3.org/2000/svg" width="226" height="320"><rect width="100%" height="100%" fill="#fff"/><rect x="20" y="30" width="150" height="10" fill="#1e3a8a"/></svg>`;
+/** A spreadsheet as it prints: a small table inside wide margins; its first cell is dark. */
+const printedTable = `<svg xmlns="http://www.w3.org/2000/svg" width="905" height="1280"><rect width="100%" height="100%" fill="#fff"/><rect x="90" y="115" width="70" height="15" fill="#111827"/><rect x="190" y="115" width="70" height="15" fill="#6b7280"/><rect x="90" y="140" width="70" height="15" fill="#6b7280"/></svg>`;
 let storage: ReturnType<typeof storageServer>;
 let cloud: ReturnType<typeof cloudServer>;
 beforeAll(() => {
@@ -452,7 +457,9 @@ describe("the small preview", () => {
     "Settings.json": "Riverside meadow",
     "Stock.csv": "Extension lead",
   };
-  const names = [...Object.keys(shown), "Report.pdf", "Poster.svg", "Clip.webm", "Song.mp3", "Costs.xlsx"];
+  /** What the preview service draws as a page. */
+  const drawn = ["Report.pdf", "Minutes.docx", "Costs.xlsx"];
+  const names = [...Object.keys(shown), "Report.pdf", "Minutes.docx", "Costs.xlsx", "Poster.svg", "Clip.webm", "Song.mp3"];
   const small = (tab: Page) =>
     tab.evaluate(
       (files) => window.preview.small(files),
@@ -465,9 +472,9 @@ describe("the small preview", () => {
     try {
       await small(tab);
       for (const [name, words] of Object.entries(shown)) await tab.getByLabel(name, { exact: true }).getByText(words).first().waitFor();
-      for (const name of ["Report.pdf", "Poster.svg", "Clip.webm"])
+      for (const name of [...drawn, "Poster.svg", "Clip.webm"])
         await tab.getByLabel(name, { exact: true }).locator("[data-ready]").waitFor({ state: "attached" });
-      for (const name of ["Song.mp3", "Costs.xlsx"]) await tab.getByLabel(name, { exact: true }).locator(".k2b-file-type-icon").waitFor();
+      await tab.getByLabel("Song.mp3", { exact: true }).locator(".k2b-file-type-icon").waitFor();
       const frames = await tab.locator("section").evaluateAll((sections) =>
         sections.map((section) => {
           const frame = section.querySelector<HTMLElement>(".filesv2-glance")!;
@@ -487,6 +494,48 @@ describe("the small preview", () => {
       expect(session.leases.map((lease) => lease.intent)).toEqual(["preview", "preview"]);
       expect(session.contents).toEqual([]);
       if (shots) await tab.screenshot({ path: `${shots}/files-small-light-1440.png`, fullPage: true });
+      expect(errors).toEqual([]);
+    } finally {
+      await tab.context().close();
+    }
+  });
+
+  test("lays every document on the same sheet, and a spreadsheet starts with its first cells", async () => {
+    const { tab, errors } = await start(desktop);
+    try {
+      await small(tab);
+      for (const [name, words] of Object.entries(shown)) await tab.getByLabel(name, { exact: true }).getByText(words).first().waitFor();
+      for (const name of drawn) await tab.getByLabel(name, { exact: true }).locator("img[data-ready]").waitFor();
+      const documents = [...Object.keys(shown), ...drawn];
+      const edges = await Promise.all(
+        documents.map((name) =>
+          tab.getByLabel(name, { exact: true }).evaluate((section) => {
+            const frame = section.querySelector(".filesv2-glance")!.getBoundingClientRect();
+            const sheet = section.querySelector(".filesv2-glance__sheet, .filesv2-thumbnail")!;
+            const box = sheet.getBoundingClientRect();
+            const content = (sheet.querySelector("img") ?? sheet.firstElementChild!).getBoundingClientRect();
+            return {
+              edges: [box.left - frame.left, box.top - frame.top, frame.right - box.right, frame.bottom - box.bottom].map(Math.round),
+              // nothing of the ground shows through the sheet
+              filled: content.width >= box.width - 1,
+            };
+          }),
+        ),
+      );
+      expect(Object.fromEntries(documents.map((name, at) => [name, edges[at]]))).toEqual(
+        Object.fromEntries(documents.map((name) => [name, { edges: [16, 16, 16, 16], filled: true }])),
+      );
+      // The first cell of the printed table, 90 by 115 px inside its page of 905 px, stands in the sheet's corner.
+      const cell = await tab.getByLabel("Costs.xlsx", { exact: true }).evaluate((section) => {
+        const sheet = section.querySelector(".filesv2-thumbnail")!.getBoundingClientRect();
+        const page = section.querySelector("img")!.getBoundingClientRect();
+        const scale = page.width / 905;
+        return { left: page.left + 90 * scale - sheet.left, top: page.top + 115 * scale - sheet.top, height: 15 * scale };
+      });
+      expect(Math.abs(cell.left - 12)).toBeLessThanOrEqual(3);
+      expect(Math.abs(cell.top - 10)).toBeLessThanOrEqual(3);
+      expect(cell.height).toBeGreaterThanOrEqual(9);
+      if (shots) await tab.screenshot({ path: `${shots}/files-small-sheets-light-1440.png`, fullPage: true });
       expect(errors).toEqual([]);
     } finally {
       await tab.context().close();

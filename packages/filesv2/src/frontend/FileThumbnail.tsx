@@ -5,6 +5,39 @@ import { isMarkdown } from "../document-assets";
 import { loadPreview, previewRevision, previewSource, previewUrl } from "./preview-client";
 import { entrySign } from "./v2/entry-sign";
 
+/** Where a printed page starts to say something, in shares of the picture: its blank margin ends there. */
+const contentCorner = (picture: HTMLImageElement) => {
+  const width = 320;
+  const height = Math.max(1, Math.round((width * picture.naturalHeight) / picture.naturalWidth));
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d");
+  if (!context) return { x: 0, y: 0 };
+  context.drawImage(picture, 0, 0, width, height);
+  const { data } = context.getImageData(0, 0, width, height);
+  let x = width;
+  let y = height;
+  for (let at = 0; at < width * height; at++) {
+    if (data[at * 4]! + data[at * 4 + 1]! + data[at * 4 + 2]! > 720) continue;
+    x = Math.min(x, at % width);
+    y = Math.min(y, Math.floor(at / width));
+  }
+  return y === height ? { x: 0, y: 0 } : { x: x / width, y: y / height };
+};
+/** A printed table is small inside wide margins. Its first cells come to the sheet's corner, as large as those of a CSV. */
+const tableStart = (picture: HTMLImageElement) => {
+  const ratio = picture.naturalHeight / picture.naturalWidth;
+  const zoom = ratio < 1 ? 240 : 170;
+  const corner = contentCorner(picture);
+  return {
+    width: `${zoom}%`,
+    "margin-left": `calc(0.75rem - ${corner.x * zoom}%)`,
+    "margin-top": `calc(0.625rem - ${corner.y * ratio * zoom}%)`,
+  };
+};
+const isSpreadsheet = (name: string) => /\.(xlsx?|ods)$/i.test(name);
+
 type ThumbnailProps = { baseId: string; locationKey?: string; entry: FileEntry; large?: boolean; hero?: boolean };
 
 /**
@@ -38,10 +71,9 @@ function Thumbnail(props: ThumbnailProps) {
   const [src, setSrc] = createSignal<string | null>(kind && kind !== "text" ? url : null);
   const [text, setText] = createSignal<string | null>(null);
   const [state, setState] = createSignal<"loading" | "ready" | "icon">(kind ? "loading" : "icon");
-  /** A page wider than tall, such as a sheet or a slide, fills the frame; a tall one stands whole on it. */
-  const [wide, setWide] = createSignal(false);
+  const [place, setPlace] = createSignal<ReturnType<typeof tableStart>>();
   const shown = (picture: HTMLImageElement) => {
-    setWide(picture.naturalWidth > picture.naturalHeight);
+    if (props.hero && isSpreadsheet(props.entry.name)) setPlace(tableStart(picture));
     setState("ready");
   };
   const placeholder = createDelayedLoading(() => state() === "loading");
@@ -90,7 +122,6 @@ function Thumbnail(props: ThumbnailProps) {
         "k2b-skeleton": placeholder(),
       }}
       data-kind={kind ?? undefined}
-      data-wide={wide() ? "" : undefined}
       aria-hidden="true"
     >
       <Switch>
@@ -122,6 +153,7 @@ function Thumbnail(props: ThumbnailProps) {
               decoding="async"
               draggable={false}
               data-ready={state() === "ready" ? "" : undefined}
+              style={place()}
               onLoad={(event) => shown(event.currentTarget)}
               onError={() => {
                 if (src() === url) void fetchPreview();
