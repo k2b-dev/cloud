@@ -22,19 +22,29 @@ export function onDemandView<Module>(load: () => Promise<Module>) {
   // Register before an island removes its server children. Each document owns its registry.
   chartHandoff();
   const [module, setModule] = createSignal<Module | null>();
-  let loading: Promise<void> | undefined;
-  /** Loads the code once; a failed load can be tried again. */
-  const preload = (): Promise<void> => {
-    if (module()) return Promise.resolve();
-    loading ??= importOnDemand(load).then((loaded) => {
+  let loading: Promise<Module> | undefined;
+  /** One load at a time; a failed one can be tried again. */
+  const start = (): Promise<Module> => {
+    loading ??= load().finally(() => {
       loading = undefined;
-      setModule(() => loaded ?? null);
     });
     return loading;
   };
+  /** Loads the code ahead of its use. Nobody waits for it yet, so a failure stays silent: the part loads it again. */
+  const preload = async (): Promise<void> => {
+    if (module()) return;
+    const loaded = await start().catch(() => undefined);
+    if (loaded) setModule(() => loaded);
+  };
+  /** Loads the code for a part on the page, which says when that fails. */
+  const need = async () => {
+    if (module()) return;
+    const loaded = await importOnDemand(start);
+    setModule(() => loaded ?? null);
+  };
 
   function View(props: { name: string; pending: (failed: () => boolean) => JSX.Element; children: (module: Module) => JSX.Element }) {
-    onMount(() => void preload());
+    onMount(() => void need());
     const drawing = module() ? undefined : chartHandoff()(props.name);
     if (drawing) {
       // Its text fields stay usable; everything that needs the code waits.

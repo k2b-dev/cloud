@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { createSignal, Show } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../ui/test/dom";
@@ -94,3 +94,48 @@ domTest("without a drawing the place is kept, a failed load says so and the next
     await dom.cleanup();
   }
 });
+
+domTest.each(["before", "after"] as const)(
+  "code loaded ahead fails in silence; the part that needs it says so when it appears %s that failure",
+  async (appears) => {
+    const dom = createDomTestHarness();
+    const { onDemandView } = await import("./on-demand");
+    const warned = spyOn(console, "warn").mockImplementation(() => {});
+    const code = Promise.withResolvers<{ Field: typeof Field }>();
+    let loads = 0;
+    const part = onDemandView(() => {
+      loads += 1;
+      return code.promise;
+    });
+    let dispose = () => {};
+    const show = () => {
+      dispose = render(
+        () => (
+          <part.View name="note" pending={(failed) => <p>{failed() ? "Not available" : "Waiting"}</p>}>
+            {(loaded) => <loaded.Field />}
+          </part.View>
+        ),
+        dom.root,
+      );
+    };
+    try {
+      const ahead = part.preload();
+      if (appears === "before") show();
+      code.reject(new Error("offline"));
+      await ahead;
+      if (appears === "after") {
+        expect(warned).not.toHaveBeenCalled();
+        expect(part.failed()).toBe(false);
+        show();
+      }
+      await tick();
+      expect(loads).toBe(appears === "before" ? 1 : 2);
+      expect(dom.root.textContent).toBe("Not available");
+      expect(warned).toHaveBeenCalledTimes(1);
+    } finally {
+      dispose();
+      warned.mockRestore();
+      await dom.cleanup();
+    }
+  },
+);
