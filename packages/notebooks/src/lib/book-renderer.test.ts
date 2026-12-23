@@ -478,6 +478,24 @@ describe("Notebook Book HTML", () => {
     expect(html).toContain('class="notebook-book-tag"');
   });
 
+  test("a tag stands at the start of a line or after a space, as in the editor", () => {
+    const tags = (markdown: string) =>
+      [...render(markdown).html.matchAll(/class="notebook-book-tag"[^>]*>#([^<]*)</g)].map((match) => match[1]);
+    expect(tags("#one at the start, then #two and\n#three on its own line")).toEqual(["one", "two", "three"]);
+    expect(tags("- #one\n- **bold** #two\n\n> #three\n\n| #four |\n| --- |\n| a #five |")).toEqual(["one", "two", "three", "four", "five"]);
+    // right after another sign it is text of the note, which the notebook does not list as a tag either
+    expect(tags("**#bold** *#italic* ~~#struck~~ **bold**#behind ***#both***")).toEqual([]);
+    expect(render("**#bold**").html).toContain("<strong>#bold</strong>");
+    // the line before a tag keeps its break
+    expect(render("Line\n#tag").html).toMatch(/<p>Line<br \/><a class="notebook-book-tag"/);
+  });
+
+  test("every line of a quote carries its mark, no other line does", () => {
+    const { html } = render("> One\n> Two\n\nThree\nFour");
+    expect(html).toContain('One<br /><span class="notebook-book-quote-line"></span>Two');
+    expect(html).toContain("Three<br />Four");
+  });
+
   test("note links to a heading open the note at the heading's Book id", () => {
     const { html } = render(
       "[Restore](note://DEF456#restore) [Steps](note://DEF456#Backup%20&%20Restore) [Top](note://DEF456#---)\n\n| Link |\n| --- |\n| [Cell](note://DEF456#restore) |",
