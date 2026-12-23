@@ -1,5 +1,5 @@
 import { refreshCurrentPath, replaceUrl } from "@k2b/ssr/nav";
-import { text } from "@k2b/stdlib";
+import { formatDateKey, text } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -63,7 +63,6 @@ export default function FilesShares(props: FilesSharesProps) {
   const s = useStartMessages();
   const locale = useLocale();
   const toast = useToast();
-  const now = () => new Date(props.now).getTime();
 
   // a first page the server could not read loads in the browser, and a failure there offers to try again
   const pages = query.createInfinite({
@@ -95,7 +94,12 @@ export default function FilesShares(props: FilesSharesProps) {
   const shown = () => (props.tab === "ended" ? ended() : active()).filter(matches);
   const loaded = () => pages.pages().length > 0;
   const counted = (count: number) => (!loaded() ? undefined : pages.hasMore() ? `${count}+` : count);
-  const soon = createMemo(() => active().filter((share) => share.expiresAt && Date.parse(share.expiresAt) - now() <= SOON_DAYS * DAY));
+  /** Calendar days from today to a link's end, in the zone the page shows its times in. */
+  const calendarDay = (iso: string) => Date.parse(formatDateKey(iso, { timeZone: props.timeZone })) / DAY;
+  const daysLeft = (expiresAt: string) => calendarDay(expiresAt) - calendarDay(props.now);
+  const soon = createMemo(() => active().filter((share) => share.expiresAt && daysLeft(share.expiresAt) <= SOON_DAYS));
+  // the link whose content stands in full; another one starts with its first entries again
+  const [fullContent, setFullContent] = createSignal<string>();
 
   const date = (iso: string) =>
     new Intl.DateTimeFormat(locale(), { timeZone: props.timeZone, day: "2-digit", month: "2-digit", year: "numeric" }).format(
@@ -103,14 +107,17 @@ export default function FilesShares(props: FilesSharesProps) {
     );
   const shortDate = (iso: string) =>
     new Intl.DateTimeFormat(locale(), { timeZone: props.timeZone, day: "2-digit", month: "2-digit" }).format(new Date(iso));
+  const time = (iso: string) =>
+    new Intl.DateTimeFormat(locale(), { timeZone: props.timeZone, hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
   const bytes = (value: number) => text.pprintBytes(value, { mode: "si", locale: locale() });
   /** When a link ends: soon ones in days, in the warning tone; ended ones say how. */
   const expiry = (share: ShareView) => {
     if (share.state === "revoked") return <Text muted>{t().revoked}</Text>;
     if (share.state === "expired") return <Text muted>{t().expired}</Text>;
     if (!share.expiresAt) return t().never;
-    const days = Math.ceil((Date.parse(share.expiresAt) - now()) / DAY);
-    if (days <= 1) return <Text tone="warn">{t().tomorrow}</Text>;
+    const days = daysLeft(share.expiresAt);
+    if (days <= 0) return <Text tone="warn">{t().todayAt(time(share.expiresAt))}</Text>;
+    if (days === 1) return <Text tone="warn">{t().tomorrow}</Text>;
     if (days <= SOON_DAYS) return <Text tone="warn">{t().inDays(days)}</Text>;
     return shortDate(share.expiresAt);
   };
@@ -251,7 +258,9 @@ export default function FilesShares(props: FilesSharesProps) {
           mark={{ icon: kindIcon(share), color: kindColor(share) }}
           meta={`${kindWord(share)} · ${t().madeBy({ author: author(share), date: date(share.createdAt) })}`}
           facts={[
-            { label: t().validUntil, value: share.expiresAt ? date(share.expiresAt) : t().never },
+            share.state === "active"
+              ? { label: t().validUntil, value: share.expiresAt ? date(share.expiresAt) : t().never }
+              : { label: t().status, value: share.state === "revoked" ? t().revoked : t().expired },
             { label: t().calls, value: calls(share) },
             { label: t().password, value: share.passwordProtected ? t().passwordSet : t().passwordNone },
           ]}
@@ -282,7 +291,7 @@ export default function FilesShares(props: FilesSharesProps) {
         </Show>
       </Section>
       <Section title={t().contentTitle} level={3} count={pathsOf(share).length}>
-        <For each={pathsOf(share).slice(0, CONTENT_SHOWN)}>
+        <For each={fullContent() === share.id ? pathsOf(share) : pathsOf(share).slice(0, CONTENT_SHOWN)}>
           {(path) => {
             // the thing as it is now, with its picture and size where the server could read it
             const found = readNow(share, path);
@@ -297,8 +306,10 @@ export default function FilesShares(props: FilesSharesProps) {
             );
           }}
         </For>
-        <Show when={pathsOf(share).length > CONTENT_SHOWN}>
-          <Text muted>{t().moreEntries(pathsOf(share).length - CONTENT_SHOWN)}</Text>
+        <Show when={pathsOf(share).length > CONTENT_SHOWN && fullContent() !== share.id}>
+          <Button variant="text" onClick={() => setFullContent(share.id)}>
+            {t().allEntries(pathsOf(share).length)}
+          </Button>
         </Show>
       </Section>
       <Show when={share.publicNote}>
@@ -347,7 +358,7 @@ export default function FilesShares(props: FilesSharesProps) {
               end={
                 <>
                   <Text muted>{t().intro}</Text>
-                  <HeadSearch label={t().search} value={search()} onInput={find} />
+                  <HeadSearch label={pages.hasMore() ? t().searchLoaded : t().search} value={search()} onInput={find} />
                 </>
               }
             />
@@ -372,6 +383,11 @@ export default function FilesShares(props: FilesSharesProps) {
           <Show when={props.bases === null}>
             <Notice tone="warn" actions={[retry()]}>
               {t().storageFailed}
+            </Notice>
+          </Show>
+          <Show when={props.openFailed}>
+            <Notice tone="warn" actions={[retry()]}>
+              {t().openFailed}
             </Notice>
           </Show>
           <For each={props.issues}>

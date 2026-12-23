@@ -63,6 +63,7 @@ const files: Record<string, Classification> = {
   unlockShare: base(),
   createShare: base(),
   listShares: read,
+  ownShare: read,
   activeShareCount: read,
   revokeShare: read,
   publicShare: base(),

@@ -3,7 +3,7 @@ import type { requestCall } from "../../files-call";
 import { filesService } from "../../service";
 import { ACCESS_DAYS, CONTENT_SHOWN, type FilesSharesProps, hasShareStorage, type SharesTab } from "./shares-model";
 
-type SharesService = Pick<typeof filesService, "bases" | "listShares" | "activeShareCount" | "shareAccess" | "entry">;
+type SharesService = Pick<typeof filesService, "bases" | "listShares" | "ownShare" | "activeShareCount" | "shareAccess" | "entry">;
 
 /** A UTC calendar date, `YYYY-MM-DD`, as the access counts take it. */
 const utcDate = (at: Date) => at.toISOString().slice(0, 10);
@@ -19,7 +19,10 @@ export async function loadShares(
     service.listShares(call).catch(() => null),
     service.activeShareCount(call).catch(() => null),
   ]);
-  const open = (options.open && page?.items.find((share) => share.id === options.open)) || null;
+  // a link from a later page of the list, or beside a list that failed, is read by itself
+  const open = options.open
+    ? (page?.items.find((share) => share.id === options.open) ?? (await service.ownShare(call, options.open).catch(() => null)))
+    : null;
   const bases = storage?.items ?? null;
   const now = new Date(options.now);
   const paths = open && hasShareStorage(bases, open) ? (open.kind === "inbox" ? [open.scope] : open.items) : [];
@@ -50,6 +53,7 @@ export async function loadShares(
     shareCount,
     tab: options.tab,
     open,
+    openFailed: options.open !== null && !open,
     access,
     openEntries,
     q: options.q,

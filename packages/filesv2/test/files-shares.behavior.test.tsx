@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import { createComponent } from "solid-js";
+import { createComponent, createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 
@@ -86,5 +86,50 @@ describe("the shares on v2 with their island", () => {
     await flush();
     expect(dom.root.textContent).not.toContain("ließen sich nicht laden");
     expect(dom.root.textContent).toContain("Front für Kundin");
+  });
+
+  test("a link that shares more than five things names all of them on request, and the next link starts short again", async () => {
+    const dom = createDomTestHarness();
+    const { FilesShares, pages, ui } = modules!;
+    const many = (id: string, from: string) => ({
+      ...pages.shareItems[1]!,
+      id,
+      items: Array.from({ length: 7 }, (_, index) => `${from} ${index + 1}`),
+    });
+    const [open, setOpen] = createSignal(many("many", "Mappe"));
+    const dispose = render(
+      () =>
+        createComponent(ui.LocaleProvider, {
+          locale: "de",
+          get children() {
+            return createComponent(FilesShares, {
+              ...pages.sharesStates.freigaben!(),
+              get open() {
+                return open();
+              },
+            });
+          },
+        }),
+      dom.root,
+    );
+    cleanup = async () => {
+      dispose();
+      await dom.settlePopupTimers();
+      dom.cleanup();
+    };
+    await flush();
+    const detail = () => dom.root.querySelector("[data-detail]")!;
+    const all = () =>
+      [...detail().querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Alle 7 anzeigen");
+    expect(detail().textContent).toContain("Mappe 5");
+    expect(detail().textContent).not.toContain("Mappe 6");
+    all()!.click();
+    await flush();
+    expect(detail().textContent).toContain("Mappe 7");
+    expect(all()).toBeUndefined();
+    setOpen(many("other", "Ordner"));
+    await flush();
+    expect(detail().textContent).not.toContain("Ordner 6");
+    expect(all()).toBeDefined();
   });
 });

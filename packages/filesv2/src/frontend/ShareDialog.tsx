@@ -29,7 +29,10 @@ export function openShareDialog(options: {
   folder?: string;
   defaultTitle: string;
 }) {
-  return dialogCore.open<ShareView | null>((close) => <ShareForm {...options} close={close} />, panelDialogOptions);
+  return dialogCore.open<ShareView | null>(
+    (close, context) => <ShareForm {...options} close={close} setDismissHandler={context.setDismissHandler} />,
+    panelDialogOptions,
+  );
 }
 
 function ShareForm(props: {
@@ -39,6 +42,7 @@ function ShareForm(props: {
   folder?: string;
   defaultTitle: string;
   close: (value: ShareView | null) => void;
+  setDismissHandler: (handler: () => void) => void;
 }) {
   const b = useBrowserMessages();
   const p = useSharePasswordMessages();
@@ -51,6 +55,11 @@ function ShareForm(props: {
   const [showUploadNames, setShowUploadNames] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [created, setCreated] = createSignal<ShareView | null>(null);
+  // the answer carries the link's address once: the dialog stays until it is here, also for Escape and the backdrop
+  const dismiss = () => {
+    if (!busy()) props.close(created());
+  };
+  props.setDismissHandler(dismiss);
   const options: { value: Validity; label: string }[] = [
     { value: "1d", label: b().oneDay },
     { value: "7d", label: b().sevenDays },
@@ -88,8 +97,10 @@ function ShareForm(props: {
       const share = await response.json();
       setCreated(share);
       setPassword("");
+      setBusy(false);
+      if (!share.url) return;
       try {
-        if (share.url) await navigator.clipboard.writeText(share.url);
+        await navigator.clipboard.writeText(share.url);
         toast.success(b().copiedLink);
       } catch {
         toast.success(b().shareCreated);
@@ -106,7 +117,8 @@ function ShareForm(props: {
         title={props.kind === "inbox" ? b().shareInboxTitle : b().shareTitle}
         subtitle={props.defaultTitle}
         icon={props.kind === "inbox" ? "ti ti-inbox" : "ti ti-world-share"}
-        close={() => props.close(created())}
+        close={dismiss}
+        closeDisabled={busy()}
       />
       <Show
         when={!created()}
@@ -121,21 +133,27 @@ function ShareForm(props: {
               <Show when={created()?.passwordProtected}>
                 <InlineGuidance icon="ti ti-lock">{p().protected}</InlineGuidance>
               </Show>
-              <InlineGuidance icon="ti ti-key">{b().linkOnce}</InlineGuidance>
-              <div class="flex flex-col gap-1 text-sm">
-                <span class="font-medium">{b().shareLink}</span>
-                <code class="break-all rounded-md bg-[var(--k2b-surface-muted)] px-2 py-1 text-xs">{created()!.url}</code>
-              </div>
-              <div class="flex flex-wrap gap-2">
-                <CopyButton text={created()!.url ?? ""} label={b().copyLink} copiedLabel={b().copiedLink} />
-                <Button variant="ghost" size="sm" onClick={() => window.open(created()!.url ?? "", "_blank", "noopener")}>
-                  <i class="ti ti-external-link" aria-hidden="true" />
-                  {b().openLink}
-                </Button>
-              </div>
+              <Show when={created()?.url} fallback={<InlineGuidance tone="warning">{b().linkMissing}</InlineGuidance>}>
+                {(url) => (
+                  <>
+                    <InlineGuidance icon="ti ti-key">{b().linkOnce}</InlineGuidance>
+                    <div class="flex flex-col gap-1 text-sm">
+                      <span class="font-medium">{b().shareLink}</span>
+                      <code class="break-all rounded-md bg-[var(--k2b-surface-muted)] px-2 py-1 text-xs">{url()}</code>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
+                      <CopyButton text={url()} label={b().copyLink} copiedLabel={b().copiedLink} />
+                      <Button variant="ghost" size="sm" onClick={() => window.open(url(), "_blank", "noopener")}>
+                        <i class="ti ti-external-link" aria-hidden="true" />
+                        {b().openLink}
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </Show>
             </PanelDialog.Body>
             <PanelDialog.Footer>
-              <Button variant="primary" onClick={() => props.close(created())}>
+              <Button variant="primary" onClick={dismiss}>
                 {b().close}
               </Button>
             </PanelDialog.Footer>
@@ -187,7 +205,7 @@ function ShareForm(props: {
             <InlineGuidance icon="ti ti-users">{b().shareVisibility}</InlineGuidance>
           </PanelDialog.Body>
           <PanelDialog.Footer>
-            <Button type="button" variant="ghost" onClick={() => props.close(null)}>
+            <Button type="button" variant="ghost" disabled={busy()} onClick={dismiss}>
               {b().cancel}
             </Button>
             <Button type="submit" variant="primary" loading={busy()} disabled={!title().trim()}>
