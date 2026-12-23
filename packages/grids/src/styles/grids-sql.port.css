@@ -505,6 +505,10 @@
 .sq-hist {
   font-size: 13px;
 }
+/* the runs stand on the text edge of the saved queries and the line under them */
+.sq-hist > .k2-digest {
+  padding-inline: 18px;
+}
 .sq-hist .h {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

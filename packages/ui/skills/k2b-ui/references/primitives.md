@@ -1838,8 +1838,11 @@ screens. Compact buttons keep 28 px.
   an Apple keyboard and Ctrl elsewhere. A shortcut outside a `Menu`.
 - `Disclosure`: `title`, `open`, `onOpenChange`, children. Something that
   opens in place, such as an answer: a 44 px row with a chevron; its
-  content exists only while it is open. In a form, `inline` puts the chevron
-  beside the title and leaves the content edge to a `Band` of fields.
+  content exists only while it is open. `inline` makes it a section that
+  folds: the title is a section head with the chevron beside it. In a form it
+  leaves the content edge to a `Band` of fields; in a detail column (a side
+  pane, a port) it stands on the column's edge and its chevron shows on hover
+  and keyboard focus only, on touch always.
 - `Lightbox` previews images, media, PDFs, CSV, TSV and XLSX files.
   Import the component and its item, action and props types from
   `@k2b/ui/v2`. Include `@k2b/ui/v2.css` even on a page using the full stylesheet.
@@ -2123,7 +2126,8 @@ screens. Compact buttons keep 28 px.
   title, state: { icon, label, tone? }, text, href? }[]`, or `activity`:
   `{ id, person?, actor?, text, time, at?, place?, href?, onNavigate? }[]`.
   Use `<Digest timeline activity={events} />` for a history. A 1 px line
-  joins the 17 px markers. The component owns the 12 px side insets.
+  joins the 17 px markers. The markers start on the text edge of their place,
+  under the words of the head over them; add no padding of your own.
   Put the action in `text`, emphasizing the object with
   `<Text weight="strong">`. The line below shows `actor`, localized
   `time` and `place` ("Kim · 8 min ago · Planning"). Give `at` the ISO
@@ -2312,6 +2316,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `Pane` foot's: the buttons 48 px high, the main one taking the room the
   others leave; a `status` stands on a line of its own above them, short or
   long, so its coming or going leaves every button its size and place.
+  The buttons stand as far from the right and the bottom as the title from
+  the left (20 px, 16 px on the phone); `foot={null}` leaves no empty bar.
   Fields that Enter should send may stand in one `<form>` directly in the
   dialog: it lays them out as the dialog does, with the same gap and edge.
   `stage` is a whole task in columns, such as choosing files (places, a
@@ -2505,7 +2511,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   Give the same entries to a "…" in the row's `end` for those who do not
   right-click.
 - `Popover`: a panel behind a button: the button's look like `Menu`,
-  `title`, `content` (primitives such as `Check`, `Facts`, `Text`). Escape
+  `title`, `content` (primitives such as `Check`, `Facts`, `Text`), `foot`
+  (the buttons of one or two fields, the main one last and `primary`: no
+  line, one edge from the right and the bottom, in view while the content
+  scrolls; never a `Bar` in `content`). Escape
   and a press outside close it. Like the menu's "…", a button without words
   stays in a head on the phone; there the panel is a sheet from the bottom,
   which a swipe down also closes. `open` and `onOpenChange` let the caller

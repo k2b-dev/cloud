@@ -980,31 +980,28 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                     setEditingEstimate(open);
                   }}
                   content={
-                    <>
-                      <Field label={t.estimate} name="estimate" optional="min" error={!estimateValid() ? t.validEstimate : undefined}>
-                        <Input
-                          type="number"
-                          min={1}
-                          max={MAX_ESTIMATED_DURATION_MINUTES}
-                          value={estimateText()}
-                          onInput={setEstimateText}
-                        />
-                      </Field>
-                      <Bar
-                        end={
-                          <Button
-                            disabled={!estimateValid()}
-                            onClick={() => {
-                              if (!estimateValid()) return;
-                              setEditingEstimate(false);
-                              void estimateEdit.update(minutes());
-                            }}
-                          >
-                            {t.save}
-                          </Button>
-                        }
+                    <Field label={t.estimate} name="estimate" optional="min" error={!estimateValid() ? t.validEstimate : undefined}>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={MAX_ESTIMATED_DURATION_MINUTES}
+                        value={estimateText()}
+                        onInput={setEstimateText}
                       />
-                    </>
+                    </Field>
+                  }
+                  foot={
+                    <Button
+                      variant="primary"
+                      disabled={!estimateValid()}
+                      onClick={() => {
+                        if (!estimateValid()) return;
+                        setEditingEstimate(false);
+                        void estimateEdit.update(minutes());
+                      }}
+                    >
+                      {t.save}
+                    </Button>
                   }
                 >
                   {estimateLabel()}
@@ -1223,17 +1220,13 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                         <Popover
                           variant="text"
                           title={t.due}
-                          content={
+                          content={dueFields()}
+                          foot={
                             <>
-                              {dueFields()}
-                              <Bar
-                                end={
-                                  <>
-                                    <Button onClick={() => void deadlineEdit.update(null)}>{t.clear}</Button>
-                                    <Button onClick={() => void saveDue()}>{t.save}</Button>
-                                  </>
-                                }
-                              />
+                              <Button onClick={() => void deadlineEdit.update(null)}>{t.clear}</Button>
+                              <Button variant="primary" onClick={() => void saveDue()}>
+                                {t.save}
+                              </Button>
                             </>
                           }
                         >
