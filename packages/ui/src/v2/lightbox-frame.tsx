@@ -305,8 +305,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   const toggleSize = () => {
     const active = document.activeElement;
     dialog.close();
-    if (expanded()) dialog.open = true;
-    else dialog.showModal();
+    if (!expanded()) dialog.showModal();
     setExpanded(!expanded());
     if (active instanceof HTMLElement && dialog.contains(active)) active.focus({ preventScroll: true });
   };
@@ -527,8 +526,9 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
             `Lightbox: "${shown.name}" shows no preview: ${views ? "its view needs the stylesheet of @k2b/ui with a .k2b-ui ancestor" : "pass renderers={lightboxRenderers} from @k2b/ui"}.`,
           );
       });
-    if (props.embedded) dialog.open = true;
-    else {
+    // In a pane it shows without being open: the browser gives an open dialog, also one that is no layer, the next
+    // Escape, so a viewer that arrives under a dialog would take the key that closes it.
+    if (!props.embedded) {
       opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       openerRing = ringOnReturn(opener);
       opener?.blur();
@@ -668,6 +668,8 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     <dialog
       ref={dialog}
       class="k2-lightbox"
+      // in a pane it is a part of the page, a dialog only over the whole screen
+      role={expanded() ? undefined : "group"}
       aria-label={shownName()}
       data-kind={kind()}
       data-tools={scaled() ? "" : undefined}

@@ -286,7 +286,7 @@ const load = async ({
     .catch((error: unknown) => {
       throw new AggregateError([error, ...errors], "The fixture did not start");
     });
-  if (!failFrame) await page.locator("dialog.k2-lightbox[open]").waitFor();
+  if (!failFrame) await page.locator("dialog.k2-lightbox:is([open], [data-inline])").waitFor();
   return page;
 };
 const name = (page: Page) => page.locator(".k2-lightbox-name b").textContent();
@@ -984,7 +984,10 @@ test("embedded page keeps its document while expanding, rotating, jumping, searc
     expect(await page.locator(".k2-lightbox-pages,.k2-lightbox-strip").count()).toBe(0);
     const original = await sheet.elementHandle();
     const button = (name: string) => page.getByRole("button", { name, exact: true });
+    // In its pane the viewer is a part of the page; a dialog only while it fills the screen.
+    expect(await page.getByRole("dialog").count()).toBe(0);
     await button("Full screen").click();
+    expect(await page.getByRole("dialog").count()).toBe(1);
     await button("Page thumbnails").click();
     await page.locator('.k2-lightbox-pages [data-page="2"]').click();
     expect(await page.locator(".k2-lightbox-jump").inputValue()).toBe("3");

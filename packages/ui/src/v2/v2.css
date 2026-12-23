@@ -15047,7 +15047,7 @@
     --k2-lightbox-ground: var(--k2-canvas);
   }
 }
-.k2-ui .k2-lightbox[open] {
+.k2-ui .k2-lightbox:is([open], [data-inline]) {
   display: flex;
   flex-direction: column;
 }
@@ -15124,13 +15124,13 @@
   background: var(--k2-canvas);
 }
 /* a large surface: it fades in; it leaves at once, so its owner can open the next file right away */
-.k2-ui .k2-lightbox[open],
+.k2-ui .k2-lightbox:is([open], [data-inline]),
 .k2-ui .k2-lightbox[open]::backdrop {
   opacity: 1;
   transition: opacity 150ms ease-out;
 }
 @starting-style {
-  .k2-ui .k2-lightbox[open],
+  .k2-ui .k2-lightbox:is([open], [data-inline]),
   .k2-ui .k2-lightbox[open]::backdrop {
     opacity: 0;
   }
@@ -16277,7 +16277,7 @@
   background: rgb(9 9 11 / 0.32);
 }
 @media (prefers-reduced-motion: reduce) {
-  .k2-ui .k2-lightbox[open],
+  .k2-ui .k2-lightbox:is([open], [data-inline]),
   .k2-ui .k2-lightbox[open]::backdrop {
     transition: none;
   }
