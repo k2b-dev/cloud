@@ -90,7 +90,7 @@ const valueOf = (entry: Property | undefined): ts.Expression | undefined =>
  * red. What each is about comes from its words: their text, their message key, or the message's text in the catalogs.
  */
 export const confirmDangerFindings = (file: string, source: string, messages: Messages = new Map()): Finding[] => {
-  if (!/\bconfirm\b|"primary"|<Menu|\b(?:actions?|deeds|menu|rowAction)\b/.test(source) && !MENU_TYPE.test(source)) return [];
+  if (!/\bconfirm\b|<Button\b|<Menu|\b(?:actions?|deeds|menu|rowAction)\b/.test(source) && !MENU_TYPE.test(source)) return [];
   const { sourceFile, findings } = parseSource(file, source);
   const v2 = /from "(?:@k2b\/ui\/v2|\.\/(?:button|menu|overlays))"/.test(source);
   // a file that asks, or that makes the questions of one that does
@@ -170,17 +170,20 @@ export const confirmDangerFindings = (file: string, source: string, messages: Me
     tag.attributes.properties.find(
       (entry): entry is ts.JsxAttribute => ts.isJsxAttribute(entry) && entry.name.getText(sourceFile) === name,
     );
-  const button = (node: ts.JsxElement) => {
-    const variant = attributeOf(node.openingElement, "variant")?.initializer;
-    if (!variant || !ts.isStringLiteral(variant) || variant.text !== "primary") return;
-    const danger = attributeOf(node.openingElement, "danger");
+  /** A `Button`, also a quiet one of a symbol alone: its words, or the name (`label`) of its symbol. */
+  const button = (tag: ts.JsxOpeningLikeElement, children: readonly ts.JsxChild[]) => {
+    const danger = attributeOf(tag, "danger");
     const off = danger?.initializer && ts.isJsxExpression(danger.initializer) ? danger.initializer : undefined;
     if (danger && (off?.expression?.kind !== ts.SyntaxKind.FalseKeyword || /\/[/*].*\p{L}/u.test(off.getText(sourceFile)))) return;
-    const words = node.children.map((child) => {
+    // what only closes keeps its thing
+    if (attributeOf(tag, "closes") || inDangerZone(tag)) return;
+    const words = children.map((child) => {
       if (ts.isJsxText(child)) return TEXT.test(child.text) ? `"${child.text.trim()}"` : undefined;
       return ts.isJsxExpression(child) ? deed(child.expression) : undefined;
     });
-    report(node, "This primary button", words.find(Boolean), "`danger`");
+    const label = attributeOf(tag, "label")?.initializer;
+    const name = label && (ts.isJsxExpression(label) ? deed(label.expression) : ts.isStringLiteral(label) ? deed(label) : undefined);
+    report(tag, "This button", words.find(Boolean) ?? name, "`danger`");
   };
   const seen = new Set<ts.Node>();
   /** The entries a menu takes and the actions a component takes: written in place, or in the constant or function named. */
@@ -224,7 +227,9 @@ export const confirmDangerFindings = (file: string, source: string, messages: Me
     }
     // a question is told by its shape, so one that a helper builds or a call spreads is seen where it is written
     if (asks && ts.isObjectLiteralExpression(node) && property(node, "confirm")) question(node);
-    if (v2 && ts.isJsxElement(node) && node.openingElement.tagName.getText(sourceFile) === "Button") button(node);
+    if (v2 && ts.isJsxElement(node) && node.openingElement.tagName.getText(sourceFile) === "Button")
+      button(node.openingElement, node.children);
+    if (v2 && ts.isJsxSelfClosingElement(node) && node.tagName.getText(sourceFile) === "Button") button(node, []);
     if (
       v2 &&
       (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
