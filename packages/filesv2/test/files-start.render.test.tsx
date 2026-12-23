@@ -139,7 +139,7 @@ describe("Zuletzt, the start of Files", () => {
     expect(bare(few)).not.toContain(">Alle anzeigen<");
     // a PDF shows its first page from the preview service, versioned; a file the service does not draw keeps its sign
     expect(html).toContain(
-      'src="/api/filesv2/bases/b-werk/preview?path=Projekte%2FDatei+0.pdf&amp;rev=fs%3A2026-12-01T10%3A00%3A00Z%3A1024&amp;size=large"',
+      'src="/api/filesv2/bases/b-werk/preview?path=Projekte%2FDatei+0.pdf&amp;rev=fs%3A2026-12-01T10%3A00%3A00Z%3A1024&amp;size=small"',
     );
     expect(render({ favorites: [mark("Aufmaß.dxf", "2026-12-01T10:00:00Z")], favoriteCount: 1 })).not.toContain("/preview?");
     const all = render({ favorites, favoriteCount: FAVORITES_ROW + 1, allFavorites: true });
