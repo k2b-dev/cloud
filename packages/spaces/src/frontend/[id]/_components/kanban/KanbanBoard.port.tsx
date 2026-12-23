@@ -2025,7 +2025,7 @@ export default function KanbanBoard(props: Props) {
                             </Show>
                           }
                         >
-                          <Failed text={t.columnLoadFailed} onRetry={() => void paging?.retry()} />
+                          <Failed quiet text={t.columnLoadFailed} onRetry={() => void paging?.retry()} />
                         </Show>
                       </div>
                     </div>
