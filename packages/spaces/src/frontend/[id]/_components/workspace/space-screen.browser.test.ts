@@ -96,6 +96,27 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
+  for (const view of [wide, phone])
+    test(`${view.width}: the ring reaches the row edge without invisible actions intercepting a tap`, async () => {
+      const { tab, context } = await open(view, "/app/spaces/Space1?view=list", "usual");
+      try {
+        const tick = tab.locator(".sl-tick").first();
+        await tick.scrollIntoViewIfNeeded();
+        const result = await tick.evaluate((ring) => {
+          const row = ring.closest(".sl-it")!;
+          const actions = getComputedStyle(row.querySelector(".sl-acts")!);
+          const box = ring.getBoundingClientRect();
+          return {
+            intercepts: actions.opacity === "0" && actions.pointerEvents !== "none" && actions.display !== "none",
+            hits: document.elementFromPoint(box.x + box.width / 2, row.getBoundingClientRect().top + 4)?.closest(".sl-tick") === ring,
+          };
+        });
+        expect(result).toEqual({ intercepts: false, hits: true });
+      } finally {
+        await context.close();
+      }
+    });
+
   // Approved mockup v7 (spaces.css `.it`): on a wide screen a list row is ONE line of 44 px, the title with its note,
   // then the people and the urgency; on the phone it takes two lines of at least 56 px, the note under the title (#1516).
   for (const [view, address] of [
