@@ -223,7 +223,7 @@ describe("an upload that has not finished", () => {
       upload("pending", 50),
       done,
       upload("failed", 30),
-      upload("pending", 20, { actor: valentin }),
+      upload("pending", 20, { actor: { kind: "user", userId: "mia", name: "Mia Schulz" } }),
       upload("pending", 10, { after: live("vertrieb/Archiv/Plan.pdf", { directory: false }) }),
     ];
     expect(shown(kept)).toEqual(kept);
