@@ -606,7 +606,7 @@ test(`${browserName}: notebooks without links and filters that leave nothing sho
   }
   const linked = await open(graphPath("free01", "&links=linked"));
   try {
-    expect(await linked.getByRole("heading", { name: "No linked notes", level: 2 }).isVisible()).toBe(true);
+    await linked.getByRole("heading", { name: "No linked notes", level: 2 }).waitFor();
     expect(await linked.locator('[data-k2-part="Empty"] .k2-state-text').textContent()).toBe(
       "This applies to the shown areas. You can reset the filters to see the notes again.",
     );
