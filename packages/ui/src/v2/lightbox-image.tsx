@@ -1,0 +1,160 @@
+import { type Accessor, createComputed, createEffect, createSignal, type JSX, on, onCleanup, onMount } from "solid-js";
+import { clampZoom, type FitMode, followsStart, type LightboxPoint, type ReadingPlace } from "./lightbox-zoom";
+
+/**
+ * A picture on its sheet. Its zoom counts from the picture's own size: it opens fitted into the view, never larger than
+ * it is, and follows the view until the person chooses a zoom. Larger than the view it scrolls: by finger, wheel, or by
+ * dragging it with the mouse.
+ */
+export const LightboxImage = (props: {
+  src: string;
+  name: string;
+  zoom: Accessor<number>;
+  angle: number;
+  place: ReadingPlace;
+  /** The place on the screen the zoom grows from, such as the pointer; without one the middle of the view stays. */
+  point: () => LightboxPoint | undefined;
+  onScale: (value: number) => void;
+  onFit: (fit: (mode: FitMode) => void) => void;
+  onReady: () => void;
+  onError: () => void;
+}): JSX.Element => {
+  const [natural, setNatural] = createSignal<{ width: number; height: number }>();
+  const [view, setView] = createSignal({ width: 0, height: 0 });
+  const [dragging, setDragging] = createSignal(false);
+  let area!: HTMLDivElement;
+  let stack!: HTMLDivElement;
+  let sheet!: HTMLDivElement;
+  let image!: HTMLImageElement;
+
+  const sideways = () => props.angle % 180 !== 0;
+  const drawn = () => {
+    const own = natural();
+    return { width: (own?.width ?? 0) * props.zoom(), height: (own?.height ?? 0) * props.zoom() };
+  };
+  const box = () => (sideways() ? { width: drawn().height, height: drawn().width } : drawn());
+  const larger = () => box().width > view().width || box().height > view().height;
+
+  const fit = (mode: FitMode) => {
+    const own = natural();
+    if (!own || !area.clientWidth || !area.clientHeight) return;
+    // the stylesheet owns the room around the sheet; the picture reads it from there
+    const inset = 2 * Number.parseFloat(getComputedStyle(stack).paddingInlineStart);
+    const [width, height] = sideways() ? [own.height, own.width] : [own.width, own.height];
+    const across = (area.clientWidth - inset) / width;
+    const whole = Math.min(across, (area.clientHeight - inset) / height);
+    const value = clampZoom(mode === "width" ? across : mode === "page" ? whole : Math.min(1, whole));
+    props.place.start = mode === "start" ? value : undefined;
+    props.onScale(value);
+  };
+
+  /** What stays where it is while the picture grows or turns: a place in the view and the point of the sheet under it. */
+  let held = { x: 0, y: 0, across: 0.5, down: 0.5 };
+  createComputed(
+    on(
+      props.zoom,
+      () => {
+        const edge = area.getBoundingClientRect();
+        const now = sheet.getBoundingClientRect();
+        const point = props.point();
+        const x = point ? point.x - edge.left : area.clientWidth / 2;
+        const y = point ? point.y - edge.top : area.clientHeight / 2;
+        if (now.width && now.height)
+          held = { x, y, across: (edge.left + x - now.left) / now.width, down: (edge.top + y - now.top) / now.height };
+      },
+      { defer: true },
+    ),
+  );
+  createEffect(
+    on(
+      props.zoom,
+      () => {
+        const edge = area.getBoundingClientRect();
+        const now = sheet.getBoundingClientRect();
+        area.scrollBy(now.left + now.width * held.across - edge.left - held.x, now.top + now.height * held.down - edge.top - held.y);
+      },
+      { defer: true },
+    ),
+  );
+  createEffect(
+    on(
+      () => props.angle,
+      () => {
+        if (followsStart(props.place, props.zoom())) fit("start");
+        area.scrollTo((area.scrollWidth - area.clientWidth) / 2, (area.scrollHeight - area.clientHeight) / 2);
+      },
+      { defer: true },
+    ),
+  );
+
+  onMount(() => {
+    props.onFit(fit);
+    const resize = new ResizeObserver(() => {
+      setView({ width: area.clientWidth, height: area.clientHeight });
+      if (followsStart(props.place, props.zoom())) fit("start");
+    });
+    resize.observe(area);
+    onCleanup(() => resize.disconnect());
+  });
+
+  let start: { x: number; y: number; left: number; top: number } | null = null;
+  const stop = () => {
+    start = null;
+    setDragging(false);
+  };
+  return (
+    <div
+      ref={area}
+      class="k2-lightbox-picture"
+      onScroll={() => {
+        props.place.left = area.scrollLeft;
+        props.place.top = area.scrollTop;
+      }}
+    >
+      <div ref={stack} class="k2-lightbox-picture-stack">
+        <div
+          ref={sheet}
+          class="k2-lightbox-sheet"
+          data-larger={larger() ? "" : undefined}
+          data-dragging={dragging() ? "" : undefined}
+          style={{ width: `${box().width}px`, height: `${box().height}px`, "--k2-lightbox-height": `${box().height}px` }}
+          onPointerDown={(event) => {
+            // a finger scrolls by itself, with its momentum
+            if (event.pointerType !== "mouse" || event.button !== 0 || !larger()) return;
+            event.preventDefault();
+            event.currentTarget.setPointerCapture(event.pointerId);
+            start = { x: event.clientX, y: event.clientY, left: area.scrollLeft, top: area.scrollTop };
+            setDragging(true);
+          }}
+          onPointerMove={(event) => {
+            if (start) area.scrollTo(start.left + start.x - event.clientX, start.top + start.y - event.clientY);
+          }}
+          onPointerUp={stop}
+          onPointerCancel={stop}
+        >
+          <img
+            ref={image}
+            class="k2-lightbox-image"
+            src={props.src}
+            alt={props.name}
+            draggable={false}
+            style={{
+              width: `${drawn().width}px`,
+              height: `${drawn().height}px`,
+              transform: `translate(-50%, -50%) rotate(${props.angle}deg)`,
+            }}
+            onLoad={() => {
+              // an SVG without a size of its own takes the browser's default one
+              setNatural({ width: image.naturalWidth || 300, height: image.naturalHeight || 150 });
+              const { left = 0, top = 0, zoom } = props.place;
+              if (zoom === undefined || followsStart(props.place, zoom)) fit("start");
+              else area.scrollTo(left, top);
+              props.onReady();
+            }}
+            onError={props.onError}
+          />
+        </div>
+      </div>
+    </div>
+  );
+};
