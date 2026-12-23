@@ -107,7 +107,8 @@ for (const width of [260, 300, 320, 390, 480, 1024, 1440])
         ]);
         expect(joined[1]!.height).toBe(52);
         for (const [index, entry] of joined.entries()) {
-          expect([entry.edge, entry.gap, entry.right]).toEqual([12, 9, 12]);
+          // the marker starts on the text edge of its place, as the head over it does
+          expect([entry.edge, entry.gap, entry.right]).toEqual([width < 1024 ? 16 : 20, 9, width < 1024 ? 16 : 20]);
           expect(entry.type).toEqual(["12px", "16px"]);
           expect(entry.offset).toBeGreaterThanOrEqual(1);
           const next = joined[index + 1];
@@ -265,6 +266,7 @@ for (const width of [320, 1440]) {
         await feed.getByRole("link", { name: /^Vorgang 1 / }).waitFor();
         const windowState = () =>
           feed.evaluate((list) => {
+            const edge = innerWidth < 1024 ? 16 : 20;
             const rows = [...list.querySelectorAll<HTMLElement>(".k2-virtual-item")];
             const slots = rows.map((item) => {
               const row = item.querySelector(".k2-event")!;
@@ -279,12 +281,12 @@ for (const width of [320, 1440]) {
                 box.height === row.getBoundingClientRect().height &&
                 meta.bottom <= box.bottom &&
                 marker.width === 17 &&
-                marker.left === box.left + 12 &&
+                marker.left === box.left + edge &&
                 text.left === marker.right + 9 &&
                 text.height === 20 &&
                 meta.top === text.bottom + 1 &&
                 meta.height === 16 &&
-                (item.hasAttribute("data-last") ? rail.content === "none" : rail.width === "1px" && rail.left === "20px") &&
+                (item.hasAttribute("data-last") ? rail.content === "none" : rail.width === "1px" && rail.left === `${edge + 8}px`) &&
                 row.scrollWidth <= row.clientWidth
               );
             });
