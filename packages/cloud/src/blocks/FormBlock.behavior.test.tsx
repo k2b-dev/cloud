@@ -343,6 +343,25 @@ describe("FormBlock", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  test("an approval that expired says so and offers a new form", async () => {
+    const replies: ViewFormReply[] = [review, { status: "expired" }];
+    const reload = mock(() => {});
+    const view = await mount({
+      approval: async () => (await import("./FormApproval")).default,
+      submit: async () => replies.shift()!,
+      reload,
+    });
+    view.type("title", "Milk");
+    view.submit();
+    await waitFor(() => Boolean(view.button("Create note")), "the approval");
+    view.button("Create note")!.click();
+    await waitFor(() => view.foot()?.startsWith("This form is no longer open") ?? false, "the expired form");
+    expect(view.root.textContent).not.toContain("Creating");
+    expect(view.control("title").value).toBe("Milk");
+    view.button("Reload")!.click();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
   test("a review without the place's approval card sends nothing and keeps the form open", async () => {
     const submit = mock(async (): Promise<ViewFormReply> => review);
     const view = await mount({ submit });

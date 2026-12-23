@@ -187,6 +187,8 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
         setSummary(reply.summary);
         return setPhase("done");
       case "expired":
+        // Also after an approval: the card gives way to the foot, which says so and offers a new form.
+        setReview(undefined);
         return setPhase("expired");
       case "unknown":
         // Cloud may already have used the form: it is never sent twice. The values stay to be read.
