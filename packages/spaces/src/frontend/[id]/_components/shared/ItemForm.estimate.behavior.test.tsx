@@ -84,13 +84,14 @@ const mount = async (options: {
 
 if (isServer) test.skip("the estimate field uses browser conditions", () => {});
 else {
-  for (const value of [null, 30]) {
+  for (const value of [null, 10, 30]) {
     test(`a task opens with its own estimate (${value}) and accepts a manual change`, async () => {
       const { document, submit, cleanup } = await mount({ item: { estimatedDurationMinutes: value } });
       try {
         const input = document.querySelector<HTMLInputElement>('input[name="estimate"]')!;
         expect(input.value).toBe(String(value ?? ""));
         expect(input.placeholder).toBe("");
+        expect(input.min).toBe("1");
         expect(document.querySelector('[data-k2-part="Notice"][data-tone="ai"]')).toBeNull();
         expect((await submit()).estimatedDurationMinutes).toBe(value);
         input.value = "60";

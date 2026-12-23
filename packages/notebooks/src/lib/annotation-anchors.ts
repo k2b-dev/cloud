@@ -1,8 +1,8 @@
 import { SHARED_TEXT_NAME } from "@k2b/cloud/shared-text";
 import * as Y from "yjs";
 import { ANNOTATION_CONTEXT_LENGTH } from "./annotation-contracts";
+import { type AnnotationSelector, locateAnnotation, passageStandsAt } from "./annotation-passage";
 
-type Selector = { quote: string; prefix: string; suffix: string };
 /** Keep context within its UTF-16 bound without cutting an adjacent surrogate pair. */
 export const annotationContext = (text: string, from: number, to: number) => {
   let start = Math.max(0, from - ANNOTATION_CONTEXT_LENGTH);
@@ -27,24 +27,11 @@ export const absoluteAnnotationPosition = (doc: Y.Doc, position: Uint8Array): nu
     return null;
   }
 };
-const matches = (text: string, from: number, selector: Selector) =>
-  text.slice(from, from + selector.quote.length) === selector.quote &&
-  text.slice(Math.max(0, from - selector.prefix.length), from) === selector.prefix &&
-  text.slice(from + selector.quote.length, from + selector.quote.length + selector.suffix.length) === selector.suffix;
-
-/** Creation may use a caller's precise offset; recovery always requires unique context. */
-export const locateAnnotation = (text: string, selector: Selector, offsetHint?: number): number | null => {
-  if (offsetHint !== undefined && offsetHint <= text.length && matches(text, offsetHint, selector)) return offsetHint;
-  const needle = selector.prefix + selector.quote + selector.suffix;
-  const match = text.indexOf(needle);
-  if (match < 0 || text.indexOf(needle, match + 1) >= 0) return null;
-  return match + selector.prefix.length;
-};
 export const resolveAnnotation = (config: {
   doc: Y.Doc;
   start: Uint8Array;
   end: Uint8Array;
-  selector: Selector;
+  selector: AnnotationSelector;
   sameRevision: boolean;
 }) => {
   const from = absoluteAnnotationPosition(config.doc, config.start);
@@ -85,7 +72,7 @@ export const annotationHeadingPath = (text: string, offset: number): string[] =>
 };
 
 /** Exact occurrence selection is for creation only; orphan recovery stays context-only. */
-export const locateAnnotationPassage = (text: string, selector: Selector, offsetHint?: number, occurrence?: number) => {
+export const locateAnnotationPassage = (text: string, selector: AnnotationSelector, offsetHint?: number, occurrence?: number) => {
   let count = 0;
   let selected: number | null = null;
   let contextual: number | null = null;
@@ -93,12 +80,13 @@ export const locateAnnotationPassage = (text: string, selector: Selector, offset
   for (let from = text.indexOf(selector.quote); from >= 0; from = text.indexOf(selector.quote, from + 1)) {
     count++;
     if (count === occurrence) selected = from;
-    if (matches(text, from, selector)) {
+    if (passageStandsAt(text, from, selector)) {
       contextual = from;
       contextualCount++;
     }
   }
   if (occurrence !== undefined) return { from: selected, matches: count, ambiguous: false };
-  if (offsetHint !== undefined && matches(text, offsetHint, selector)) return { from: offsetHint, matches: count, ambiguous: false };
+  if (offsetHint !== undefined && passageStandsAt(text, offsetHint, selector))
+    return { from: offsetHint, matches: count, ambiguous: false };
   return { from: contextualCount === 1 ? contextual : null, matches: count, ambiguous: contextualCount > 1 };
 };

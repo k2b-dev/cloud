@@ -96,6 +96,27 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
+  for (const view of [wide, phone])
+    test(`${view.width}: the ring reaches the row edge without invisible actions intercepting a tap`, async () => {
+      const { tab, context } = await open(view, "/app/spaces/Space1?view=list", "usual");
+      try {
+        const tick = tab.locator(".sl-tick").first();
+        await tick.scrollIntoViewIfNeeded();
+        const result = await tick.evaluate((ring) => {
+          const row = ring.closest(".sl-it")!;
+          const actions = getComputedStyle(row.querySelector(".sl-acts")!);
+          const box = ring.getBoundingClientRect();
+          return {
+            intercepts: actions.opacity === "0" && actions.pointerEvents !== "none" && actions.display !== "none",
+            hits: document.elementFromPoint(box.x + box.width / 2, row.getBoundingClientRect().top + 4)?.closest(".sl-tick") === ring,
+          };
+        });
+        expect(result).toEqual({ intercepts: false, hits: true });
+      } finally {
+        await context.close();
+      }
+    });
+
   // Approved mockup v7 (spaces.css `.it`): on a wide screen a list row is ONE line of 44 px, the title with its note,
   // then the people and the urgency; on the phone it takes two lines of at least 56 px, the note under the title (#1516).
   for (const [view, address] of [
@@ -173,6 +194,8 @@ describe("a Space on v2", () => {
     try {
       const assigned = tab.locator(".it-dfacts").getByRole("button", { name: "Robin Example +2", exact: true });
       await assigned.waitFor();
+      const [due, room] = [await tab.locator(".it-when button").boundingBox(), await tab.locator(".it-when").boundingBox()];
+      expect(due!.x + due!.width).toBeLessThanOrEqual(room!.x + room!.width + 0.5);
       expect(await assigned.count()).toBe(1);
       expect(
         await assigned.evaluate((button) => getComputedStyle(button).whiteSpace === "nowrap" && button.scrollWidth <= button.clientWidth),
@@ -1022,3 +1045,96 @@ describe("a Space on v2", () => {
         }
       }, 60_000);
 });
+
+const fact = (tab: Page, label: string) => tab.locator(".it-dfacts > div").filter({ has: tab.locator("dt", { hasText: label }) });
+
+test("saving an unchanged deadline keeps it and an invalid time cannot write", async () => {
+  const writes: unknown[] = [];
+  const { tab, context } = await open(wide, "/app/spaces/Space1?view=list&item=Item05", "usual", {
+    api: (_url, route) => {
+      if (route.request().method() === "PATCH") {
+        writes.push(route.request().postDataJSON());
+        return {};
+      }
+    },
+  });
+  try {
+    const button = fact(tab, "Due").getByRole("button");
+    await button.click();
+    const panel = tab.locator('[data-k2-part="Popover"]');
+    const save = panel.getByRole("button", { name: "Save", exact: true });
+    await save.click();
+    await settled(tab);
+    expect(writes).toEqual([]);
+    await button.click();
+    const input = panel.locator('[data-k2-part="TimeInput"] input[type="text"]');
+    await input.fill("99:99");
+    await input.blur();
+    await save.click();
+    await input.waitFor({ state: "visible" });
+    expect(writes).toEqual([]);
+    await input.fill("");
+    await save.click();
+    await settled(tab);
+    expect(writes).toEqual([{ deadline: "2026-10-15" }]);
+  } finally {
+    await context.close();
+  }
+}, 60000);
+
+test("all-day detail stops on the last included day", async () => {
+  const { tab, context } = await open(wide, "/app/spaces/Space1?view=list&item=Cal002");
+  try {
+    const when = await fact(tab, "When").locator("dd").innerText();
+    expect(when).toContain("22");
+    expect(when).toContain("23");
+    expect(when).not.toContain("24");
+  } finally {
+    await context.close();
+  }
+}, 60000);
+
+test("an unsent comment stays with its task while other tasks open", async () => {
+  const { tab, context } = await open(wide, "/app/spaces/Space1?view=list&item=Item01");
+  try {
+    const field = tab.locator(".it-composer .k2-mdfield");
+    await field.getByRole("textbox").focus();
+    await tab.keyboard.type("Keep my comment");
+    await field.locator(".cm-content").waitFor();
+    const list = tab.locator(".sl-it a.sl-t");
+    await list.filter({ hasText: "Count stock on shelf B" }).click();
+    await tab.waitForURL(/item=Item05/);
+    await tab.locator('[data-k2-part="Pane"][data-detail] h2', { hasText: "Count stock on shelf B" }).waitFor();
+    expect(await field.innerText()).not.toContain("Keep my comment");
+    await tab.locator('.sl-it a.sl-t[href*="item=Item01"]').click();
+    await tab.waitForURL(/item=Item01/);
+    await field.filter({ hasText: "Keep my comment" }).waitFor();
+  } finally {
+    await context.close();
+  }
+}, 60000);
+
+test("an invalid visible start time cannot submit the previously valid event", async () => {
+  const writes: unknown[] = [];
+  const { tab, context } = await open(wide, "/app/spaces/Space1?view=list&item=Cal001", "usual", {
+    api: (_url, route) => {
+      if (route.request().method() === "PATCH") {
+        writes.push(route.request().postDataJSON());
+        return {};
+      }
+    },
+  });
+  try {
+    await tab.getByRole("button", { name: "More item actions" }).click();
+    await tab.getByRole("menuitem", { name: /^Edit item/ }).click();
+    const dialog = tab.getByRole("dialog");
+    const input = dialog.locator('[data-k2-part="TimeInput"] input[type="text"]').first();
+    await input.fill("99:99");
+    await dialog.getByRole("button", { name: "Save Item", exact: true }).click();
+    expect(await input.getAttribute("aria-invalid")).toBe("true");
+    expect(await input.inputValue()).toBe("99:99");
+    expect(writes).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60000);

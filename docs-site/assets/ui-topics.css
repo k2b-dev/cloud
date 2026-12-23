@@ -150,27 +150,6 @@
 .ui-example:not([data-measured]) .ui-example__stage iframe {
   visibility: hidden;
 }
-/* the width and scale in the meta line; its room is kept, so switching the width never moves the line */
-.ui-example__scale {
-  display: inline-block;
-  min-width: 15ch;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.ui-example__foot {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  align-items: center;
-  margin: 0;
-  padding: 11px 0;
-  color: var(--ui-muted);
-  font-size: 12px;
-}
-.ui-example__fill {
-  flex: 1;
-}
-
 /* Props: a table per part, generated from the types. */
 .ui-props-list {
   display: flex;
@@ -282,6 +261,10 @@
    The approved catalog mockup (fibel-ui-duo v5), ported 1:1 into Fibel's content area: breadcrumb, title and lead, the
    page column beside "On this page", the overview's search, featured chart and topic tiles, and the chart's stage and
    code. Light values come from the mockup; dark values keep the same steps on the site's dark tokens. */
+/* The outline ends at the window edge, like the outline of a Markdown page. */
+.fibel-reader main:has(> div > .ui-show) > div {
+  max-width: none;
+}
 .ui-show {
   --ui-line: var(--c-line);
   --ui-muted: #59667b;
@@ -308,7 +291,7 @@
   --ui-str: #12715b;
   --ui-focus: #6c9bff;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 202px;
+  grid-template-columns: minmax(0, 1fr) 14rem;
   gap: 4vw;
   color: var(--c-ink);
   font-size: 15px;

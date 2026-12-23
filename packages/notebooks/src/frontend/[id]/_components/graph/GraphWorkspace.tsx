@@ -2,7 +2,7 @@ import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import type { NavigationController } from "@k2b/ui";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Canvas, Empty, Illustration, Input, Menu, Pane, Tabs, Text, Workspace } from "@k2b/ui/v2";
+import { Bar, Button, Canvas, Empty, HeadSearch, Illustration, Menu, Pane, Tabs, Text, Workspace } from "@k2b/ui/v2";
 import { type JSX, Match, Show, Switch } from "solid-js";
 import type { NoteGraph } from "../../../../service/links";
 import { notebookWorkspaceMessages } from "../../messages";
@@ -151,9 +151,7 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
             end={
               <>
                 <Show when={g.model.notes.length > 0}>
-                  <Input
-                    type="search"
-                    icon="search"
+                  <HeadSearch
                     label={t().graphFindLabel}
                     placeholder={t().graphFind}
                     value={g.query()}
@@ -164,7 +162,7 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
                       jump();
                     }}
                     end={
-                      <Show when={g.query().trim()}>
+                      <Show when={g.query().trim() && !g.state().list}>
                         <Text type="meta">{t().graphHits({ count: g.hits().length })}</Text>
                       </Show>
                     }
@@ -272,6 +270,13 @@ function GraphView(props: Omit<GraphFrameProps, "graph"> & { graph: NoteGraph })
                     : t().graphFilterNoneLinked
               }
               inlineAction={{ label: t().graphResetFilters, onClick: g.resetFilters }}
+            />
+          </Match>
+          <Match when={g.state().list && g.query().trim() && g.hits().length === 0}>
+            <Empty
+              illustration={<Illustration name="search" />}
+              text={t().graphNoMatches}
+              inlineAction={{ label: t().clearSearch, onClick: () => g.update({ q: "" }) }}
             />
           </Match>
           <Match when={g.state().list}>

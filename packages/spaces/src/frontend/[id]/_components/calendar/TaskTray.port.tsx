@@ -28,6 +28,7 @@ type Props = {
   listHref: (section: TaskTraySection) => string | undefined;
   dateConfig?: DateContext;
   /** Starts dragging a task into the free time of the day above, to plan it there; without it tasks only open. */
+  onSchedule?: (item: SpaceItem) => void;
   onSchedulePointerDown?: (event: PointerEvent, item: SpaceItem) => void;
 };
 
@@ -258,6 +259,19 @@ export default function TaskTray(props: Props) {
                               )}
                             </Show>
                           </Link>
+                          <Show when={plannable() && props.onSchedule}>
+                            {/* The entry is 28 px high, lower than a v2 button. */}
+                            <button
+                              type="button"
+                              class="sp-tray-plan"
+                              aria-label={t.scheduleTask({ title: item.title })}
+                              title={t.scheduleTask({ title: item.title })}
+                              disabled={busy(item.id) || leaving.held().has(item.id)}
+                              onClick={() => props.onSchedule?.(item)}
+                            >
+                              <i class="ti ti-calendar-plus" aria-hidden="true" />
+                            </button>
+                          </Show>
                         </div>
                       </div>
                     </Row>

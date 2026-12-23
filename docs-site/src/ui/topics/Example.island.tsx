@@ -14,8 +14,6 @@ export type ExampleProps = {
   anchor?: RecipeName;
   /** What the screen is, for the frame's name and the tab list. */
   title: string;
-  /** The recipe's path in the repository, named in the foot. */
-  path: string;
   /** The whole recipe file. */
   source: string;
   /** The recipe's states beside its default, as value and label; the first is the default. */
@@ -83,7 +81,6 @@ export default function Example(props: ExampleProps) {
     });
   });
 
-  const lines = () => props.source.split("\n").length;
   return (
     <figure
       id={props.anchor}
@@ -128,17 +125,6 @@ export default function Example(props: ExampleProps) {
           </Show>
         </div>
       </Preview>
-      <figcaption class="ui-example__foot">
-        <i class="ti ti-file-code" aria-hidden="true" />
-        <code>{props.path}</code>
-        <span>· {lines()} lines</span>
-        {/* the width and scale of the screen, beside the path: never over the screen's own content */}
-        <span class="ui-example__scale">{shown() > 0 && `· ${shown()} px${scale() < 1 ? ` at ${Math.round(scale() * 100)} %` : ""}`}</span>
-        <span class="ui-example__fill" />
-        <span>
-          the same file is a recipe of the skill <code>k2b-ui</code>
-        </span>
-      </figcaption>
     </figure>
   );
 }

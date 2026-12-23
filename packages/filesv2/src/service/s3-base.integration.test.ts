@@ -328,6 +328,14 @@ suite("A Cloud base on S3, from upload to preview", () => {
     const inline = await service.inlinePdf(testCall(actor), { baseId, path: "report.pdf" }, AbortSignal.timeout(10_000));
     expect(await new Response(inline.body).text()).toBe(await pdf.text());
 
+    // What a page shows or edits comes through Cloud with the version it is saved against; S3 itself allows no page to read it.
+    const viewed = await service.content(testCall(actor), { baseId, path: "notes.md" }, AbortSignal.timeout(10_000));
+    expect(viewed).toMatchObject({ type: "text/markdown; charset=utf-8", length: String(text.size), revision: `"${notes.revision}"` });
+    expect(await new Response(viewed.body).text()).toBe(await text.text());
+    await expect(
+      service.content(testCall((await s3Person()).actor), { baseId, path: "notes.md" }, AbortSignal.timeout(10_000)),
+    ).rejects.toMatchObject({ status: 404 });
+
     expect(filegateRequests).toEqual([]);
   });
 

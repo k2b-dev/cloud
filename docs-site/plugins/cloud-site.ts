@@ -1,5 +1,5 @@
 import type { FibelPage, FibelPlugin } from "@k2b/fibel";
-import { renderFontPreloads } from "../src/font-assets";
+import { renderFontPreloads, renderIconFontPreload } from "../src/font-assets";
 import { renderSolidImportMap } from "../src/solid-import-map";
 
 // Keep the showcase layout and component styles out of the three-column reader.
@@ -15,14 +15,9 @@ export function cloudSitePlugin(): FibelPlugin {
     name: "cloud-site",
     setup(context) {
       const assets = `${context.config.routing.basePath}${context.config.routing.assetsPath}`;
-      // The fixed bar shrinks inside its reserved space. Changing it never reflows a scrolled article.
       context.bodyItems.push((page) =>
         page.collection
           ? `<script>{
-        const compact = () => document.documentElement.toggleAttribute("data-compact-nav", scrollY >= 24);
-        compact();
-        addEventListener("scroll", compact, { passive: true });
-        addEventListener("pageshow", compact);
         document.addEventListener("keydown", event => {
           if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.keyCode === 229 ||
               event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -59,7 +54,7 @@ export function cloudSitePlugin(): FibelPlugin {
           page.collection
             ? `<link rel="preload" href="${assets}/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>`
             : "",
-          !page.collection || page.collection.id === "ui" ? renderFontPreloads(assets, true) : "",
+          !page.collection || page.collection.id === "ui" ? renderFontPreloads(assets, true) : renderIconFontPreload(assets),
           renderSolidImportMap(assets),
           ...(page.collection
             ? [
