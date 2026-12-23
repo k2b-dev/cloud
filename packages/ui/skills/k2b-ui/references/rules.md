@@ -75,7 +75,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | a short hint on a button | `Popover tip` around the `Button` | `actions.tsx` |
 | "done" after an action, with a way back | `useToast()`, then `toast(text, { undo })` | `dialogs.tsx` |
 | a short task above the page (invite, save as a template) | `Dialog` with `title`, `foot`, `open`; a sheet on the phone | `dialogs.tsx` |
-| a question before something that cannot be taken back | `await Dialog.confirm({ title, confirm })` | `dialogs.tsx` |
+| a question before something that cannot be taken back; one that takes something away (delete, remove, revoke, disconnect, discard), also when a trash can bring it back | `await Dialog.confirm({ title, confirm })`; `danger: true` for the red button (the `confirm-danger` check asks for it) | `dialogs.tsx` |
 
 ## The rules
 

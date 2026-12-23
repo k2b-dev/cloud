@@ -209,6 +209,7 @@ export default function GroupScreen(props: GroupScreenProps) {
             ? a().removeManagerConfirm({ name: member.name })
             : a().removeMemberConfirm({ name: member.name }),
       confirm: a().remove,
+      danger: true,
       cancel: a().cancel,
     });
     const entity = entityOf(member.key);
@@ -253,6 +254,7 @@ export default function GroupScreen(props: GroupScreenProps) {
       title: a().deleteGroupQuestion({ name: props.group.name }),
       description: a().deleteGroupExplanation({ freeIpa: props.group.provider === "ipa" }),
       confirm: a().delete,
+      danger: true,
       cancel: a().cancel,
     });
     if (!agreed || busy()) return;

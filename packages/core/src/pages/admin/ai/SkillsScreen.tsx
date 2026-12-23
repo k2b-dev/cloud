@@ -75,13 +75,13 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
   const removeMutation = mutation.create({
     onBefore: () => ({ intent: { listHref: listHref() } }),
     mutation: async ([skill]: [skill: AiSkillRow], { abortSignal, intent }) => {
-      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
       const agreed = await Dialog.confirm({
         title: s().deleteSkill,
         description: skill.source
           ? s().deleteAppSkillConfirm({ name: skill.name, app: appName(skill.source) })
           : s().deleteSkillConfirm({ name: skill.name }),
         confirm: s().delete,
+        danger: true,
       });
       if (!agreed) return;
 
@@ -453,11 +453,11 @@ function AppVersionDialog(props: { open: boolean; skill: AiSkillRow; appName: st
   const resetMutation = mutation.create({
     // what is reset travels with the call, so a Retry repeats this Skill and this version
     mutation: async ({ skill, appVersion }: { skill: AiSkillRow; appVersion: string }, { abortSignal }) => {
-      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
       const agreed = await Dialog.confirm({
         title: s().resetToApp,
         description: s().resetToAppConfirm({ name: skill.name, app: props.appName }),
         confirm: s().resetToApp,
+        danger: true,
       });
       if (!agreed) return;
 

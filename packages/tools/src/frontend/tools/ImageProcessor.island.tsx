@@ -849,6 +849,7 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
       title: t().clearMarkup,
       description: t().clearMarkupConfirm,
       confirm: t().clearMarkupAction,
+      danger: true,
       cancel: t().cancel,
     });
     if (!confirmed) return;

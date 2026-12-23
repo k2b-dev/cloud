@@ -25,7 +25,14 @@ import { SectionLevel } from "./section-level";
 import { Disclosure } from "./structure";
 import { UnsavedBar } from "./unsaved-bar";
 
-export type SettingsQuestion = { title: string; body: string; confirm: string; cancel: string };
+export type SettingsQuestion = {
+  title: string;
+  body: string;
+  confirm: string;
+  cancel: string;
+  /** Agreeing takes something away: the agreeing button is red, as in `Dialog.confirm`. */
+  danger?: boolean;
+};
 export type SettingsPart = {
   /** Plain, safe display text only. Never include a password or a token. */
   changes: () => readonly string[];
@@ -86,7 +93,7 @@ export function createSettings() {
       setDetail(() => content);
     });
   const confirmDiscard = (dirty: () => boolean) =>
-    !dirty() || ask({ title: t().discardTitle, body: t().discardDetail, confirm: t().discard, cancel: ui().cancel });
+    !dirty() || ask({ title: t().discardTitle, body: t().discardDetail, confirm: t().discard, danger: true, cancel: ui().cancel });
   const add = (part: SettingsPart) => {
     setParts((current) => [...current, part]);
     onCleanup(() => setParts((current) => current.filter((value) => value !== part)));
@@ -221,7 +228,7 @@ function SettingsActions(props: { settings: Settings; disabled?: boolean; restor
               <div ref={cancel}>
                 <Button onClick={() => s.answer(false)}>{question().cancel}</Button>
               </div>
-              <Button variant="primary" onClick={() => s.answer(true)}>
+              <Button variant="primary" danger={question().danger} onClick={() => s.answer(true)}>
                 {question().confirm}
               </Button>
             </>
@@ -324,7 +331,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
     if (blocked() || s.locked() || s.detail()) return;
     if (
       (s.dirty() || props.unsaved) &&
-      !(await s.ask({ title: t().discardTitle, body: t().discardBody, confirm: t().discard, cancel: ui().cancel }))
+      !(await s.ask({ title: t().discardTitle, body: t().discardBody, confirm: t().discard, danger: true, cancel: ui().cancel }))
     )
       return;
     props.onClose();

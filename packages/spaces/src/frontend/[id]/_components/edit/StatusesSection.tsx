@@ -86,7 +86,9 @@ export function StatusesSection(props: {
     const removal = removals(column.id);
     if (removal.loading()) return;
     const current = props.columns.find((entry) => entry.id === column.id) ?? column;
-    if (await confirm({ title: m.deleteStatus, description: m.deleteStatusConfirm({ name: current.name }), confirm: m.delete }))
+    if (
+      await confirm({ title: m.deleteStatus, description: m.deleteStatusConfirm({ name: current.name }), confirm: m.delete, danger: true })
+    )
       await removal.mutate();
   };
 

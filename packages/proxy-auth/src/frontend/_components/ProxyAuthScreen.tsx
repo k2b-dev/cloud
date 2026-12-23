@@ -215,7 +215,12 @@ function Directory(props: ProxyAuthScreenProps & { denied: () => void }) {
     onError: (error) => setFailure(error.message),
   });
   const remove = async (client: ClientRow) => {
-    const agreed = await confirm({ title: t().deleteClient, description: t().deleteConfirm({ name: client.name }), confirm: t().delete });
+    const agreed = await confirm({
+      title: t().deleteClient,
+      description: t().deleteConfirm({ name: client.name }),
+      confirm: t().delete,
+      danger: true,
+    });
     if (!agreed) return;
     let action = removals.get(client.id);
     if (!action) {

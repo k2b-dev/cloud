@@ -249,7 +249,8 @@ export default function HostsScreen(props: HostsScreenProps) {
     setFailure(null), setGroupDraft({ cn: group.cn, name: group.cn, description: group.description ?? "" })
   );
   const deleteGroup = async (cn: string) => {
-    if (!(await confirm({ title: t().deleteGroup, description: t().deleteGroupConfirm({ name: cn }), confirm: t().delete }))) return;
+    if (!(await confirm({ title: t().deleteGroup, description: t().deleteGroupConfirm({ name: cn }), confirm: t().delete, danger: true })))
+      return;
     await run(
       `group:${cn}`,
       (signal) => apiClient.hostgroups[":cn"].$delete({ param: { cn } }, { init: { signal } }),
@@ -301,7 +302,7 @@ export default function HostsScreen(props: HostsScreenProps) {
       host.memberofHostgroup.length > 0
         ? t().deleteHostLosing({ host: host.fqdn, groups: host.memberofHostgroup.join(", ") })
         : t().deleteHostNoGroups({ host: host.fqdn });
-    if (!(await confirm({ title: t().deleteHost, description, confirm: t().deleteHost }))) return;
+    if (!(await confirm({ title: t().deleteHost, description, confirm: t().deleteHost, danger: true }))) return;
     await run(
       `host:${host.fqdn}`,
       (signal) => apiClient[":fqdn"].$delete({ param: { fqdn: host.fqdn } }, { init: { signal } }),
@@ -511,6 +512,7 @@ export default function HostsScreen(props: HostsScreenProps) {
                 return (
                   <Button
                     variant="ghost"
+                    danger
                     icon="minus"
                     mutation={remove}
                     failed={t().notDone}
@@ -519,6 +521,7 @@ export default function HostsScreen(props: HostsScreenProps) {
                         title: t().removeFromGroup,
                         description: t().removeFromGroupConfirm({ host: host.fqdn, group: cn }),
                         confirm: t().remove,
+                        danger: true,
                       });
                       if (agreed) void remove.mutate([host.fqdn, cn]);
                     }}

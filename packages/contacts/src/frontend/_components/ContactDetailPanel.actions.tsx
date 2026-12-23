@@ -251,6 +251,7 @@ export const createContactDetailActions = (config: {
       const confirmed = await prompts.confirm(message, {
         title: t().removeMemberTitle,
         icon: "ti ti-unlink",
+        variant: "danger",
         confirmText: t().remove,
         cancelText: t().cancel,
       });

@@ -74,6 +74,7 @@ export function TemplatesSection(props: { settings: import("@k2b/ui/v2").Setting
         title: t().deleteTemplate,
         body: t().deleteTemplateConfirm({ name: template.name }),
         confirm: t().delete,
+        danger: true,
         cancel: t().cancel,
       })
     )

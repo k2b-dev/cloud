@@ -84,6 +84,7 @@ export default function BaseHome(props: BaseHomeProps) {
           title: t().deleteQuestion({ base: base().name }),
           description: t().deleteDetail,
           confirm: t().delete,
+          danger: true,
         }))
       )
         return cancel();

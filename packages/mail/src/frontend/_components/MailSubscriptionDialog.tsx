@@ -186,6 +186,7 @@ export default function MailSubscriptions(props: {
     const confirmed = await confirm(messages().dispositionDescription({ disposition, name: item.name }), {
       title: disposition === "archive" ? messages().archiveExistingMessages : messages().trashExistingMessages,
       confirmText: disposition === "archive" ? messages().archiveMessages : messages().moveToTrash,
+      variant: disposition === "trash" ? "danger" : undefined,
     });
     if (!disposed && confirmed) await dispose.mutate({ item, disposition, idempotencyKey: crypto.randomUUID() });
   };

@@ -239,7 +239,8 @@ export default function NotificationScreen(props: NotificationScreenProps) {
     onError: fail,
   });
   const deleteDraft = async () => {
-    if (!(await Dialog.confirm({ title: t().deleteDraft, description: t().deleteDraftConfirm, confirm: t().deleteDraft }))) return;
+    if (!(await Dialog.confirm({ title: t().deleteDraft, description: t().deleteDraftConfirm, confirm: t().deleteDraft, danger: true })))
+      return;
     if ((await deletion.mutate()) === "success") void openPage(kindHref("notifications"));
   };
   const retryRecipient = async (row: RecipientRow) => {

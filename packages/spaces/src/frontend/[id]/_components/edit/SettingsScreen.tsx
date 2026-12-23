@@ -107,7 +107,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
     if (asking) return false;
     asking = true;
     try {
-      return await confirm({ title: m.discardChanges, description: m.discardChangesConfirm, confirm: m.discard });
+      return await confirm({ title: m.discardChanges, description: m.discardChangesConfirm, confirm: m.discard, danger: true });
     } finally {
       asking = false;
     }

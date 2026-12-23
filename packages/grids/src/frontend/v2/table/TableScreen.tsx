@@ -374,7 +374,14 @@ export default function TableScreen(props: TableScreenProps) {
   });
   const remove = mutation.create<void, { row: Row; title: string }, { id: string; title: string }>({
     onBefore: async ({ row, title }, { cancel }) => {
-      if (!(await Dialog.confirm({ title: t().deleteQuestion({ name: title }), description: t().deleteDetail, confirm: t().deleteRecord })))
+      if (
+        !(await Dialog.confirm({
+          title: t().deleteQuestion({ name: title }),
+          description: t().deleteDetail,
+          confirm: t().deleteRecord,
+          danger: true,
+        }))
+      )
         return cancel();
       return { id: String(row.id), title };
     },

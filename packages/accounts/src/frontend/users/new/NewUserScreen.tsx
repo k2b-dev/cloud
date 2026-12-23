@@ -136,7 +136,12 @@ export default function NewUserScreen(props: NewUserScreenProps) {
     if (busy()) return;
     if (
       dirty() &&
-      !(await Dialog.confirm({ title: words().discardTitle, description: words().discardDescription, confirm: words().discard }))
+      !(await Dialog.confirm({
+        title: words().discardTitle,
+        description: words().discardDescription,
+        confirm: words().discard,
+        danger: true,
+      }))
     )
       return;
     void openPage(USERS_PATH);

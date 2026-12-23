@@ -82,7 +82,7 @@ export function TagsSection(props: {
   };
   const remove = async (tag: SpaceTag) => {
     if (busy()) return;
-    if (!(await confirm({ title: m.deleteTag, description: m.deleteTagConfirm, confirm: m.delete }))) return;
+    if (!(await confirm({ title: m.deleteTag, description: m.deleteTagConfirm, confirm: m.delete, danger: true }))) return;
     if ((await deleteMut.mutate(tag)) === "error") toast(deleteMut.error()?.message ?? m.deleteTagFailed, { status: "bad" });
   };
   return (

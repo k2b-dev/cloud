@@ -306,6 +306,7 @@ export default function RevokeDevice(props: {
             </Button>
             <Button
               variant="primary"
+              danger
               icon="device-mobile-off"
               disabled={!online()}
               mutation={submitMutation}

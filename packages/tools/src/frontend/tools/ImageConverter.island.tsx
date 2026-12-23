@@ -239,6 +239,7 @@ export function ImageConverterView(props: ImageConverterViewProps = {}) {
       title: t().clearConfirmTitle,
       description: t().clearConfirm({ count: items().length }),
       confirm: t().clearConfirmAction,
+      danger: true,
       cancel: t().cancel,
     });
     if (!confirmed || loading() || exportLocked()) return;

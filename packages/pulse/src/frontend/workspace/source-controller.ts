@@ -236,6 +236,7 @@ export const createSourceController = (deps: SourceControllerDeps) => {
       title: t().removeSource,
       description: t().removeSourceConfirm({ name: source.name }),
       confirm: t().removeSource,
+      danger: true,
     });
     if (disposed || !confirmed || !requireWritable()) return;
     deps.setLoading(true);

@@ -167,7 +167,7 @@ export const UnsavedBar = <T extends object>(incoming: UnsavedBarProps<T>) => {
       if (event.target instanceof Element && event.target.closest(ownedEscape)) return;
       const many = count();
       if (many <= 1) return discard();
-      void confirm({ title: t().discardQuestion({ count: many }), confirm: t().discard }).then((yes) => {
+      void confirm({ title: t().discardQuestion({ count: many }), confirm: t().discard, danger: true }).then((yes) => {
         if (yes) discard();
       });
     };

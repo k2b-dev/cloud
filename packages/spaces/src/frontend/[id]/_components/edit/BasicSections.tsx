@@ -237,7 +237,7 @@ export function CalendarSection(props: { spaceId: string; icalToken: string | nu
   });
   const ask = async () => {
     if (regenerate.loading()) return;
-    if (await confirm({ title: m.regenerateToken, description: m.regenerateTokenConfirm, confirm: m.regenerateUrl }))
+    if (await confirm({ title: m.regenerateToken, description: m.regenerateTokenConfirm, confirm: m.regenerateUrl, danger: true }))
       void regenerate.mutate();
   };
   const icalUrl = () => (token() ? `${props.baseUrl}/api/spaces/calendar/ical/${token()}.ics` : null);
@@ -304,7 +304,14 @@ export function DangerSection(props: { spaceId: string; spaceName: string; delet
   });
   const ask = async () => {
     if (remove.loading()) return;
-    if (await confirm({ title: m.deleteSpace, description: m.deleteSpaceConfirm({ name: props.spaceName }), confirm: m.deleteSpace }))
+    if (
+      await confirm({
+        title: m.deleteSpace,
+        description: m.deleteSpaceConfirm({ name: props.spaceName }),
+        confirm: m.deleteSpace,
+        danger: true,
+      })
+    )
       void remove.mutate();
   };
   // The end of the General tab, a section of its own, so an address can lead to it (`#danger`); its deeds stand in the

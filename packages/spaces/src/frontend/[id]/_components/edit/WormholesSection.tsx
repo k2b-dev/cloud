@@ -222,7 +222,14 @@ export function WormholesSection(props: {
     if (removal.loading()) return;
     const current = wormholes().find((entry) => entry.id === wormhole.id) ?? wormhole;
     const label = current.target ? `${current.target.spaceName} / ${current.target.columnName}` : m.unavailableDestinationArticle;
-    if (await confirm({ title: m.deleteWormhole, description: m.deleteWormholeConfirm({ destination: label }), confirm: m.delete }))
+    if (
+      await confirm({
+        title: m.deleteWormhole,
+        description: m.deleteWormholeConfirm({ destination: label }),
+        confirm: m.delete,
+        danger: true,
+      })
+    )
       await removal.mutate();
   };
 

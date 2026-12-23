@@ -293,6 +293,7 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
       title: t().pwaRemoveTitle,
       description: t().pwaRemoveConfirm({ name: device.name }),
       confirm: t().pwaRemove,
+      danger: true,
     });
     if (accepted && !disposed) return removeMutation.mutate([device]);
   };

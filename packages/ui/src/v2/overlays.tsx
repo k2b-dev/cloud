@@ -459,8 +459,10 @@ export type ConfirmOptions = {
   /** The words of the other button; "Abbrechen" by default. */
   cancel?: string;
   /**
-   * Agreeing destroys something that cannot be taken back, such as "Endgültig löschen": the agreeing button is red, as
-   * a destroying entry of a menu is (`MenuItem danger`). Focus still starts on the other button.
+   * Agreeing takes something away: it deletes, removes, revokes or disconnects, also when a trash can bring it back, or
+   * it discards what the person entered. The agreeing button is red, as such an entry of a menu is (`MenuItem danger`).
+   * Focus still starts on the other button. A question that only leaves, pauses, resets a view or publishes stays blue.
+   * The `confirm-danger` check finds a question that takes something away without it.
    */
   danger?: boolean;
 };
@@ -492,7 +494,7 @@ export const overlayParent = (): Element => {
 
 /**
  * Asks before something happens that cannot be taken back, and resolves `true` when the person agrees:
- * `if (await Dialog.confirm({ title: "Auftrag verwerfen?", confirm: "Verwerfen" })) discard()`. An alert dialog in
+ * `if (await Dialog.confirm({ title: "Auftrag verwerfen?", confirm: "Verwerfen", danger: true })) discard()`. An alert dialog in
  * the shape of `Dialog`, without a close button: Escape and the other button answer no, focus starts on the other
  * button, a press outside does nothing, and it is never a sheet. The first `Workspace` on the page answers, also for
  * code in another island; without one, the question brings its own dialog to the end of the page until it is

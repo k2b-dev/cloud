@@ -186,7 +186,7 @@ export function ResourceApiKeysV2(props: ResourceApiKeysV2Props) {
               <Button disabled={busy()} onClick={() => setRevoking(undefined)}>
                 {t().cancel}
               </Button>
-              <Button variant="primary" busy={busy()} disabled={blocked()} onClick={() => void revoke(key())}>
+              <Button variant="primary" danger busy={busy()} disabled={blocked()} onClick={() => void revoke(key())}>
                 {t().revoke}
               </Button>
             </Inline>

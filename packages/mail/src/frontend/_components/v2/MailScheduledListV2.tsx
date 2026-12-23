@@ -129,7 +129,9 @@ export default function MailScheduledListV2(props: {
         foot={
           // waiting on is closing the question (its button, Escape): the foot holds the two ways to cancel
           <>
-            <Button onClick={() => answer("discard")}>{t().discardMessage}</Button>
+            <Button danger onClick={() => answer("discard")}>
+              {t().discardMessage}
+            </Button>
             <Button variant="primary" onClick={() => answer("draft")}>
               {t().keepAsDraft}
             </Button>

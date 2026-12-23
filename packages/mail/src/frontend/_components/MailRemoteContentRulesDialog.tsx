@@ -94,6 +94,7 @@ export default function MailImageSettings(props: { mailboxId: string }) {
                     lines={[rule().value, rule().scope === "sender" ? messages().sender : messages().domain]}
                     end={
                       <Button
+                        danger
                         label={messages().removeValue({ value: rule().value })}
                         busy={remove(rule().id).loading()}
                         disabled={!!rules.error()}

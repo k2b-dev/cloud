@@ -79,7 +79,7 @@ A button without words needs a `label`. If it can be disabled, say why with `rea
 
 **The same action in every row.** Create one mutation per row with `mutation.keyed((id) => …)` in the component that holds the list. Rows then run side by side, and a row that is drawn again keeps its running call. Bind several buttons to one mutation only if one call at a time is right, such as a reorder: the pressed button turns busy and the others take no press.
 
-**Dangerous actions.** Use `danger` for what cannot be undone and ask first with [`Dialog.confirm`](/en/ui/v2/dialogs-and-overlays/dialog-confirm). Group several of them in a [`DangerZone`](/en/ui/v2/forms-and-input/danger-zone).
+**Dangerous actions.** Use `danger` for what deletes, removes or revokes something, also when a trash can bring it back, and ask first with [`Dialog.confirm`](/en/ui/v2/dialogs-and-overlays/dialog-confirm). Group several of them in a [`DangerZone`](/en/ui/v2/forms-and-input/danger-zone).
 
 **A button in place of a value.** Mark a `ghost` button that stands where a value would, such as “Add file” in a record's facts, with `flush`. Its words then line up with the values around it. `Menu` and `Popover` have the same prop. Do not use it in a head or a bar.
 

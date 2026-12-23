@@ -154,6 +154,7 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
         title: words().deleteRuleQuestion({ value: policy.value }),
         description: words().deleteRuleDescription,
         confirm: words().deleteRule,
+        danger: true,
       });
       if (!agreed) return false;
       const response = await apiClient.admin.security.policies[":policyId"].$delete({ param: { policyId: policy.id } });
@@ -166,6 +167,7 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
         title: words().stopProtectingQuestion({ name: identity.name }),
         description: words().stopProtectingDescription,
         confirm: words().remove,
+        danger: true,
       });
       if (!agreed) return false;
       const response = await apiClient.admin.security["protected-identities"][":identityId"].$delete({

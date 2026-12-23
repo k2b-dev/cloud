@@ -1,0 +1,73 @@
+import { expect, test } from "bun:test";
+import { collectMessages, confirmDangerFindings, type Messages } from "./confirm-danger";
+import { parseSource } from "./files";
+
+const check = (body: string, catalog = "") => {
+  const messages: Messages = new Map();
+  collectMessages(parseSource("messages.ts", catalog).sourceFile, messages);
+  return confirmDangerFindings(
+    "packages/example/src/Screen.tsx",
+    `import { Button, confirm, Dialog, Menu } from "@k2b/ui/v2";\n${body}`,
+    messages,
+  );
+};
+
+test("a question that takes something away without the red button is found by its text and by its message key", () => {
+  for (const question of [
+    `{ title: "Delete invoice?", confirm: "Delete" }`,
+    `{ title: "Rechnung 7 löschen?", confirm: "Ja" }`,
+    `{ title: t().deleteQuestion({ name }), description: t().deleteDetail, confirm: t().yes }`,
+    `{ title: t().question, confirm: t().tokenRevokeConfirm }`,
+    `{ title: t().question, confirm: paused ? t().pause : t().remove }`,
+    `{ title: t().question, confirm: \`\${t().discard} (3)\` }`,
+  ])
+    expect(check(`await Dialog.confirm(${question});`)).toHaveLength(1);
+});
+
+test("a message key that says nothing is read in the catalogs, where every catalog that has it must agree", () => {
+  const ask = `await confirm({ title: t().question, confirm: t().clear });`;
+  const catalog = (en: string, de: string) => `i18n.define({ messages: { en: { clear: "${en}" }, de: { clear: "${de}" } } });`;
+  expect(check(ask, catalog("Clear", "Entfernen"))).toHaveLength(1);
+  expect(check(ask, catalog("Clear up", "Klären"))).toEqual([]);
+  expect(check(ask, catalog("Clear", "Entfernen") + catalog("Clear up", "Klären"))).toEqual([]);
+});
+
+test("a question that a helper builds or a call completes is found where it is written", () => {
+  expect(check(`export const removeQuestion = (t: Words) => ({ title: t.removeFromShift, confirm: t.remove });`)).toHaveLength(1);
+  expect(check(`await Dialog.confirm({ ...question, confirm: t().delete });`)).toHaveLength(1);
+});
+
+test("a red question, one that takes nothing away, and one that explains its blue button pass", () => {
+  for (const question of [
+    `{ title: "Delete invoice?", confirm: "Delete", danger: true }`,
+    `{ title: t().question, confirm: next ? t().grant : t().revoke, danger: !next }`,
+    `{ title: "Leave this page?", confirm: "Leave" }`,
+    `{ title: "Restore the deleted invoice?", confirm: "Restore" }`,
+    `{ title: "Gelöschte Rechnung wiederherstellen?", confirm: "Wiederherstellen" }`,
+    `{ title: "Remove the filter?", confirm: "Remove", danger: false /* only the view changes */ }`,
+  ])
+    expect(check(`await Dialog.confirm(${question});`)).toEqual([]);
+  expect(check(`await Dialog.confirm({ title: "Delete invoice?", confirm: "Delete", danger: false });`)).toHaveLength(1);
+});
+
+test("the sentence of an assistant's approval is no question of a page", () => {
+  expect(check(`const question = ask({ action: "Delete event", running: "Deleting", confirm: "Delete" });`)).toEqual([]);
+});
+
+test("a v1 question needs its danger variant", () => {
+  expect(check(`await prompts.confirm(t().body, { title: t().deleteNote, confirmText: t().delete });`)).toHaveLength(1);
+  expect(check(`await prompts.confirm(t().discardUnsaved);`)).toHaveLength(1);
+  expect(check(`await prompts.confirm(t().body, { title: t().deleteNote, variant: "danger" });`)).toEqual([]);
+  expect(check(`await prompts.confirm(t().body, { title: t().rename, confirmText: t().save });`)).toEqual([]);
+});
+
+test("a primary button and a menu entry that take something away are red too", () => {
+  expect(check(`const foot = <Button variant="primary" onClick={go}>{t().deleteForever}</Button>;`)).toHaveLength(1);
+  expect(check(`const foot = <Button variant="primary" onClick={go}>Delete</Button>;`)).toHaveLength(1);
+  expect(check(`const foot = <Button variant="primary" danger onClick={go}>{t().deleteForever}</Button>;`)).toEqual([]);
+  expect(check(`const foot = <Button variant="primary" onClick={go}>{t().save}</Button>;`)).toEqual([]);
+  const menu = (entry: string) =>
+    check(`const more = <Menu items={[{ label: t().edit, onClick: edit }, ...(owner ? [${entry}] : [])]} />;`);
+  expect(menu(`{ label: t().delete, icon: "trash", onClick: remove }`)).toHaveLength(1);
+  expect(menu(`{ label: t().delete, icon: "trash", danger: true, onClick: remove }`)).toEqual([]);
+});

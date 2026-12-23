@@ -167,6 +167,7 @@ export default function BookSettingsForm(props: Props) {
         title: t().deleteTagTitle,
         body: t().deleteTagConfirm({ name: tag.name }),
         confirm: t().delete,
+        danger: true,
         cancel: t().cancel,
       });
       if (!confirmed || disposed) return;

@@ -120,6 +120,7 @@ export function createMailConversationNotes(props: {
         title: t().deleteCommentTitle,
         description: t().deletedAuditTrail,
         confirm: t().deleteComment,
+        danger: true,
       });
       if (!confirmed || abortSignal.aborted || !conversationId || conversationId !== note.conversationId) return null;
       const response = await apiClient.mailboxes[":mailboxId"].conversations[":conversationId"].comments[":commentId"].$delete(

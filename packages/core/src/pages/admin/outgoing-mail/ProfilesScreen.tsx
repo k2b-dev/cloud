@@ -125,8 +125,14 @@ export default function ProfilesScreen(props: { nav: NavProps; profiles: Profile
     void swapPage(`${PATH}?profile=${profile.key}`);
   };
   const remove = async (profile: AdminMailProfile) => {
-    // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-    if (!(await Dialog.confirm({ title: t().deleteTitle, description: t().deleteConfirm({ name: profile.name }), confirm: t().delete })))
+    if (
+      !(await Dialog.confirm({
+        title: t().deleteTitle,
+        description: t().deleteConfirm({ name: profile.name }),
+        confirm: t().delete,
+        danger: true,
+      }))
+    )
       return;
     const response = await api.profiles[":key"].$delete({ param: { key: profile.key } });
     if (!response.ok) return void toast((await failure(response, t().deleteFailed, t())).message, { status: "bad" });

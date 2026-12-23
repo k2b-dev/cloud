@@ -60,7 +60,15 @@ export default function SignInSection(props: { userId: string; profile: UserProf
     if ((await signOut.mutate()) === "error") toast(t().signOutFailedToast, { status: "bad" });
   };
   const remove = async () => {
-    if (!(await confirm({ title: t().deleteAccountTitle, description: t().deleteAccountConfirm, confirm: t().delete, cancel: t().cancel })))
+    if (
+      !(await confirm({
+        title: t().deleteAccountTitle,
+        description: t().deleteAccountConfirm,
+        confirm: t().delete,
+        danger: true,
+        cancel: t().cancel,
+      }))
+    )
       return;
     const res = await apiClient.me.$delete({}).catch(() => null);
     if (!res?.ok) return toast(t().deleteAccountFailed, { status: "bad" });

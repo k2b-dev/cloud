@@ -71,6 +71,7 @@ export default function MailDraftsListV2(props: {
         title: drafts.t().deleteDraftQuestion,
         description: drafts.t().deleteDraftDescription({ subject: item.subject || drafts.t().noSubject }),
         confirm: drafts.t().deleteDraft,
+        danger: true,
       }),
     onLeave: keepFocus,
   });

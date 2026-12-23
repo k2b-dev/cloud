@@ -2410,7 +2410,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   step back (`event.preventDefault()` on its own element) keeps it open.
 - `Dialog.confirm({ title, confirm, description?, cancel?, danger? })`:
   resolves `true` when the person agrees. `danger` makes the agreeing
-  button red, for a deed that destroys ("Delete permanently"). An alert dialog without a close button,
+  button red, for every deed that takes something away: it deletes, removes,
+  revokes or disconnects, also when a trash can bring it back, or discards what
+  the person entered. A question that only leaves, pauses, resets a view or
+  publishes stays blue. The `confirm-danger` check finds a question without it.
+  An alert dialog without a close button,
   never a sheet; focus starts on the other button, Escape answers no, a
   press outside does nothing. Call it from a menu entry with `void`, so the
   menu closes while it asks. Opened while a modal `<dialog>` is open (a v1

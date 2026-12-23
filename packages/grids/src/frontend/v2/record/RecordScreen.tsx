@@ -569,7 +569,12 @@ export default function RecordScreen(props: RecordScreenProps) {
   const remove = mutation.create<void, void>({
     onBefore: async (_none, { cancel }) => {
       if (
-        !(await Dialog.confirm({ title: t().deleteQuestion({ name: title() }), description: t().deleteDetail, confirm: t().deleteRecord }))
+        !(await Dialog.confirm({
+          title: t().deleteQuestion({ name: title() }),
+          description: t().deleteDetail,
+          confirm: t().deleteRecord,
+          danger: true,
+        }))
       )
         return cancel();
     },
@@ -1196,7 +1201,7 @@ export default function RecordScreen(props: RecordScreenProps) {
             actions={
               <>
                 <Show when={!fresh() && !locked()}>
-                  <Button icon="trash" busy={remove.loading()} onClick={() => void remove.mutate()}>
+                  <Button danger icon="trash" busy={remove.loading()} onClick={() => void remove.mutate()}>
                     {t().deleteRecord}
                   </Button>
                   {/* the record's main action (mockup v3); on the phone it stands in the foot instead */}

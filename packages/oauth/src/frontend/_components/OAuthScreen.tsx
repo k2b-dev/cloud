@@ -431,6 +431,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
       title: revoke ? t().revokeClient : t().deleteClient,
       description: t().confirmRemove({ action, name: client.name }),
       confirm: action,
+      danger: true,
     });
     if (agreed) await removeNow(client);
   };
@@ -454,7 +455,12 @@ export default function OAuthScreen(props: OAuthScreenProps) {
     return action.mutate();
   };
   const regenerate = async (client: ClientRow) => {
-    const agreed = await confirm({ title: t().regenerateSecret, description: t().regenerateWarning, confirm: t().regenerate });
+    const agreed = await confirm({
+      title: t().regenerateSecret,
+      description: t().regenerateWarning,
+      confirm: t().regenerate,
+      danger: true,
+    });
     if (agreed) await regenerateNow(client);
   };
   const createRegeneration = (id: string) =>
