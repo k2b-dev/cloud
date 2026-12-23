@@ -117,6 +117,7 @@ function Thumbnail(props: ThumbnailProps) {
         "k2b-skeleton": placeholder(),
       }}
       data-kind={kind ?? undefined}
+      data-state={state()}
       aria-hidden="true"
     >
       <Switch>

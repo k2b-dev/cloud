@@ -2752,6 +2752,15 @@ suite("Files service and durable bindings", () => {
       await service.download(testCall(actor), { baseId, path: "offer.pdf", intent: "open" });
       await service.download(testCall(actor), { baseId, path: "offer.pdf", intent: "download" });
       expect(touch.mock.calls.map(([input]) => input.kind)).toEqual(["opened", "opened", "downloaded"]);
+      // the bytes Cloud serves itself: a viewer opens the file, the small preview beside a list does not
+      contents.set("freeipa:users/alice/offer.pdf", "%PDF-1.7");
+      const read = async (intent?: "open" | "preview") =>
+        void (await service.content(testCall(actor), { baseId, path: "offer.pdf", intent }, AbortSignal.timeout(10_000))).body.cancel();
+      await read("preview");
+      expect(touch).toHaveBeenCalledTimes(3);
+      await read();
+      await read("open");
+      expect(touch.mock.calls.slice(3).map(([input]) => input.kind)).toEqual(["opened", "opened"]);
     } finally {
       touch.mockRestore();
     }

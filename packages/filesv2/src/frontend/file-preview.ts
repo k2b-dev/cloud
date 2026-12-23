@@ -78,14 +78,21 @@ export const inlinePdfHref = (baseId: string, path: string) =>
 /**
  * The bytes a viewer or editor shows, served by Cloud with the read right of a download. A page may not read them from a
  * lease: the storage usually has an origin of its own, and a browser refuses that read unless its operator set up CORS.
+ * `preview` for what stands beside a list: the person did not open the file.
  */
-export async function readContent(baseId: string, path: string, signal: AbortSignal, fallback: string) {
+export async function readContent(
+  baseId: string,
+  path: string,
+  signal: AbortSignal,
+  fallback: string,
+  intent: Exclude<DownloadIntent, "download"> = "open",
+) {
   // Offline, or cut off midway: what the browser says then is English and names no file.
   const unread = (error: unknown): never => {
     throw signal.aborted ? error : new Error(fallback);
   };
   const response = await apiClient.bases[":baseId"].content
-    .$post({ param: { baseId }, json: { path } }, { init: { signal } })
+    .$post({ param: { baseId }, json: { path, intent } }, { init: { signal } })
     .catch(unread);
   if (!response.ok) return apiFailure(response, fallback);
   return new Response(await response.blob().catch(unread), { headers: response.headers });
