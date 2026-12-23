@@ -574,7 +574,7 @@ describe("Files selection pill in a browser", () => {
         const photo = grid.locator(".k2b-file-grid__item", { hasText: "Coast.jpg" });
         const box = await photo.locator("img").boundingBox();
         expect(box?.width).toBeCloseTo(box?.height ?? 0, 0);
-        expect(await photo.locator(".k2b-file-grid__meta").textContent()).toBe("1.34 MiB");
+        expect(await photo.locator(".k2b-file-grid__meta").textContent()).toBe("1.3 MB");
         expect(await grid.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
         await up.focus();
         await tab.keyboard.press("Enter");

@@ -185,3 +185,117 @@
     padding-block: 12px;
   }
 }
+
+/* One version in the history of a file (werkstatt-dezember v6, versionen): 38 px a line, dot, number, time, arrow. */
+.vl {
+  position: relative;
+  padding-inline-start: 26px;
+}
+.vl::before {
+  position: absolute;
+  top: 19px;
+  bottom: -19px;
+  left: 8px;
+  width: 1px;
+  background: var(--k2-n200);
+  content: "";
+}
+.vl:last-child::before {
+  display: none;
+}
+.vl-line {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 5px 0 0;
+  border: 0;
+  background: none;
+  color: var(--k2-text);
+  font: var(--k2-t-row);
+  text-align: start;
+  cursor: pointer;
+}
+/* The dot keeps the line off itself on whatever the row lies on. */
+.vl-line::before {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: -21px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n500);
+  box-shadow: 0 0 0 4px var(--k2-surface);
+  content: "";
+  translate: 0 -50%;
+}
+.vl[data-current] > .vl-line::before {
+  background: var(--k2-blue);
+}
+.vl-line > b {
+  flex: none;
+  font-weight: 600;
+}
+.vl-now {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  color: var(--k2-ok);
+  font: var(--k2-t-meta);
+}
+.vl-now::before {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--k2-ok-dot);
+  content: "";
+}
+.vl-line > time {
+  margin-inline-start: auto;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.vl-line > i {
+  flex: none;
+  margin-inline-start: 4px;
+  color: var(--k2-n500);
+  font-size: 14px;
+}
+.vl-line[aria-expanded="true"] > i {
+  rotate: 180deg;
+}
+.vl-line:focus-visible {
+  border-radius: var(--k2-r-control);
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -1px;
+}
+@media (hover: hover) {
+  .vl-line:hover > b {
+    text-decoration: underline 1px;
+    text-underline-offset: 3px;
+  }
+  .vl-line:hover > i {
+    color: var(--k2-text);
+  }
+}
+.vl-detail {
+  padding-block: 5px 13px;
+  color: var(--k2-subtle);
+  font: var(--k2-t-row);
+}
+@media (any-pointer: coarse) {
+  .vl::before {
+    top: 22px;
+    bottom: -22px;
+  }
+  .vl-line {
+    min-height: 44px;
+  }
+}

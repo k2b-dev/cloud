@@ -661,17 +661,20 @@ for (const touch of [false, true])
       });
       await preview.waitFor({ state: "visible" });
       expect(await history.getByText("Initial draft · Mia Weber").isVisible()).toBe(true);
-      const positions = await history.locator(".k2-event[data-timeline] > .k2-row").evaluateAll((rows) =>
+      // One line a version, as the draft has it: the number on the left, the time and the arrow on one edge at the end.
+      const lines = await history.locator(".vl-line").evaluateAll((rows) =>
         rows.map((row) => {
-          const title = row.querySelector(".k2-row-l1")!.getBoundingClientRect();
-          const meta = row.querySelector(".k2-event-time")!.getBoundingClientRect();
-          return { inset: Math.round(meta.left - title.left), below: meta.top >= title.bottom };
+          const box = (selector: string) => row.querySelector(selector)!.getBoundingClientRect();
+          const centre = (rect: DOMRect) => Math.round(rect.top + rect.height / 2);
+          return {
+            height: row.getBoundingClientRect().height,
+            left: Math.round(box("b").left - row.getBoundingClientRect().left),
+            arrow: Math.round(row.getBoundingClientRect().right - box("i").right),
+            level: Math.abs(centre(box("time")) - centre(box("b"))) <= 1,
+          };
         }),
       );
-      expect(positions).toEqual([
-        { inset: 0, below: true },
-        { inset: 0, below: true },
-      ]);
+      expect(lines).toEqual([0, 1].map(() => ({ height: touch ? 44 : 38, left: 0, arrow: 5, level: true })));
       await current.click();
       expect(await older.getAttribute("aria-expanded")).toBe("false");
       expect(await current.getAttribute("aria-expanded")).toBe("true");

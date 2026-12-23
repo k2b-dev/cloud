@@ -141,17 +141,10 @@ describe("Files history in the workspace", () => {
   const button = (root: ParentNode, label: string) =>
     [...root.querySelectorAll<HTMLButtonElement | HTMLAnchorElement>("button, a")].find((element) => element.textContent?.trim() === label);
 
-  const event = '[data-k2-part="Digest.Entry"]';
-  const versions = (root: ParentNode) => root.querySelectorAll<HTMLButtonElement>(event + " button[aria-expanded][aria-labelledby]");
-  const titlesOf = (root: ParentNode) =>
-    [...versions(root)].map((toggle) =>
-      document.getElementById(toggle.getAttribute("aria-labelledby")!)?.querySelector('[data-k2-part="Text"]')?.textContent?.trim(),
-    );
+  const event = ':is([data-k2-part="Digest.Entry"], .vl)';
+  const versions = (root: ParentNode) => root.querySelectorAll<HTMLButtonElement>(".vl-line");
+  const titlesOf = (root: ParentNode) => [...versions(root)].map((toggle) => toggle.querySelector("b")?.textContent?.trim());
   const changes = (root: ParentNode) => [...root.querySelectorAll(event)].filter((row) => !row.querySelector("button[aria-expanded]"));
-  function currentMetadata(root: ParentNode) {
-    const current = root.querySelector<HTMLButtonElement>('button[aria-current="true"]')!;
-    return document.getElementById(current.getAttribute("aria-describedby")!)!.textContent;
-  }
   async function currentDetails(root: ParentNode) {
     const current = root.querySelector<HTMLButtonElement>('button[aria-current="true"]')!;
     if (current.getAttribute("aria-expanded") !== "true") current.click();
@@ -576,8 +569,7 @@ describe("Files history in the workspace", () => {
     confirmEntry(file);
     await flush();
     const history = inspector().querySelector(".filesv2-item-history")!;
-    expect(currentMetadata(history)).toContain("Mia Schulz · ");
-    expect((await currentDetails(history)).textContent).toContain("restored from V1");
+    expect((await currentDetails(history)).textContent).toContain("Mia Schulz · restored from V1");
     expect([...history.querySelectorAll(event + " time")].map((time) => time.getAttribute("datetime"))).toEqual([
       restored.time,
       "2026-10-19T15:20:00.000Z",
@@ -821,8 +813,7 @@ describe("Files history in the workspace", () => {
     const list = inspector().querySelector(".filesv2-item-history")!;
     expect(list.querySelectorAll(event)).toHaveLength(4);
     expect(changes(list)).toHaveLength(1);
-    expect(currentMetadata(list)).toContain("Mia Schulz · ");
-    expect((await currentDetails(list)).textContent).toContain("updated");
+    expect((await currentDetails(list)).textContent).toContain("Mia Schulz · updated");
     expect(titlesOf(list)).toHaveLength(3);
     expect(button(list, "Restore")).toBeUndefined();
     versions(list)[1]!.click();
@@ -945,8 +936,7 @@ describe("Files history in the workspace", () => {
     await flush();
     expect(titles()).toEqual(["Version 1"]);
     expect(section().querySelectorAll(event)).toHaveLength(1);
-    expect(currentMetadata(section())).toContain("Lukas Pohl · ");
-    expect((await currentDetails(section())).textContent).toContain("uploaded");
+    expect((await currentDetails(section())).textContent).toContain("Lukas Pohl · uploaded");
     expect(rows()[0]!.getAttribute("aria-current")).toBe("true");
     expect(button(inspector(), "All activity")).toBeUndefined();
     // The place names the folder and not the file again; what only a developer reads is not on the page.
@@ -1021,7 +1011,6 @@ describe("Files history in the workspace", () => {
         await flush();
         expect(titles()[0]).toBe("Version 4");
         // The overwrite that produced R3 stays separate from the current file.
-        expect(currentMetadata(section())).not.toContain("Lukas Pohl");
         expect((await currentDetails(section())).textContent).not.toContain("Lukas Pohl");
         expect(changes(section())[0]?.textContent).toContain("Lukas Pohl");
         expect(apiRequests.some((item) => item.kind === "version-restore")).toBe(false);

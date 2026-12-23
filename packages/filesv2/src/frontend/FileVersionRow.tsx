@@ -1,6 +1,6 @@
 import { mutation } from "@k2b/stdlib/solid";
 import { formatFileViewSize, prompts, toast, useLocale } from "@k2b/ui";
-import { Button, Digest, Dot, Inline, SplitButton, Text } from "@k2b/ui/v2";
+import { Button, Inline, SplitButton, Text } from "@k2b/ui/v2";
 import { createMemo, createSignal, createUniqueId, onMount, Show } from "solid-js";
 import { apiClient } from "../api/client";
 import type { FileEntry, FileVersion } from "../contracts";
@@ -13,6 +13,7 @@ import { restoreVersion } from "./history-api";
 import { useHistoryMessages } from "./history-messages";
 import { MetaLine } from "./history-text";
 import { useFilesMessages } from "./messages";
+import VersionLine from "./v2/VersionLine.port";
 
 export type VersionFile = {
   baseId: string;
@@ -78,6 +79,8 @@ export default function FileVersionRow(props: {
     };
     return actions[change.action] ?? h().versionUpdated;
   });
+  /** Who saved this version, and how: "Emre Yilmaz · hochgeladen". */
+  const byLine = () => [author() && plain(actorParts(author()!, h())), action()].filter(Boolean).join(" · ");
   const facts = createMemo(() => {
     const row = props.line.change;
     return row ? metaParts(row, h(), locale(), props.env, { context: "item", dated: false }).filter((part) => part.kind !== "time") : [];
@@ -189,157 +192,134 @@ export default function FileVersionRow(props: {
   const splits = () => restore() && copy();
   const restoreAction = () => ({ label: t().restore, icon: "restore", disabled: disabled(), onClick: () => confirm(true) });
   return (
-    <Digest.Event
-      timeline
-      entry={{
-        id: props.line.key,
-        person: author()?.kind === "person" ? { name: author()!.label } : undefined,
-        actor: author() ? plain(actorParts(author()!, h())) : undefined,
-        current: !saved(),
-        toggleRef: (button) => {
-          toggle = button;
-        },
-        get open() {
-          return props.open;
-        },
-        onOpenChange: () => {
-          setConfirming(false);
-          props.onToggle();
-        },
-        at: date(),
-        time: formatWhen(date(), locale(), h(), props.env),
-        text: (
-          <>
-            <Text weight="strong">{label()}</Text>
-            <Show when={!saved()}>
-              {"\u00a0 "}
-              <Text type="meta" tone="ok">
-                <Dot status="new" />
-                {`\u00a0 ${h().versionCurrent}`}
-              </Text>
-            </Show>
-          </>
-        ),
-        get description() {
-          const error = command.error();
-          return error ? (
+    <VersionLine
+      label={label()}
+      current={saved() ? undefined : h().versionCurrent}
+      at={date()}
+      time={formatWhen(date(), locale(), h(), props.env)}
+      open={props.open}
+      onToggle={() => {
+        setConfirming(false);
+        props.onToggle();
+      }}
+      toggleRef={(button) => {
+        toggle = button;
+      }}
+      error={
+        <Show when={command.error()}>
+          {(error) => (
             <span role="alert">
               <Text type="meta" tone="bad">
-                {error.message}
+                {error().message}
               </Text>
             </span>
-          ) : undefined;
-        },
-        detail: () => (
+          )}
+        </Show>
+      }
+    >
+      <Show when={byLine()}>
+        {(text) => (
           <div>
-            <Show when={action()}>
-              {(text) => (
-                <div>
-                  <Text type="meta" muted>
-                    {text()}
-                  </Text>
-                </div>
-              )}
-            </Show>
-            <div>
-              <Text type="meta" muted>
-                {props.file.entry.name} · {formatFileViewSize(saved()?.size ?? props.file.entry.size, locale())}
-              </Text>
-            </div>
-            <Show when={facts().length}>
-              <MetaLine parts={facts()} />
-            </Show>
-            {/* Filegate records the comment editor, not the content author. */}
-            <Show when={saved()?.comment}>
-              {(text) => (
-                <div>
-                  <Text type="meta" muted>
-                    {[text(), saved()?.author].filter(Boolean).join(" · ")}
-                  </Text>
-                </div>
-              )}
-            </Show>
-            <Show when={confirming() && restore()}>
-              <p id={id}>{t().confirmRestore(label())}</p>
-            </Show>
-            <div
-              ref={actions}
-              role="group"
-              aria-labelledby={confirming() && restore() ? id : undefined}
-              aria-label={confirming() && restore() ? undefined : label()}
-            >
-              <Inline wrap>
-                <Show
-                  when={confirming() && restore()}
-                  fallback={
-                    <>
-                      <Button
-                        variant="secondary"
-                        icon="download"
-                        disabled={disabled()}
-                        onClick={() =>
-                          saved()
-                            ? void command.mutate({ ...target(), kind: "download", name: props.file.entry.name })
-                            : props.file.onDownload()
-                        }
-                      >
-                        {f().download}
-                      </Button>
-                      <Show when={saved()}>
-                        <Show
-                          when={restore()}
-                          fallback={
-                            <Show when={copy()}>
-                              <Button variant="primary" icon="file-plus" disabled={disabled()} onClick={() => void restoreAs()}>
-                                {t().restoreVersionAs}
-                              </Button>
-                            </Show>
-                          }
-                        >
-                          <Show
-                            when={splits()}
-                            fallback={
-                              <Button variant="primary" icon="restore" disabled={disabled()} onClick={() => confirm(true)}>
-                                {t().restore}
-                              </Button>
-                            }
-                          >
-                            <SplitButton
-                              variant="primary"
-                              action={restoreAction()}
-                              label={t().moreActions}
-                              items={[restoreCopy(), commentAction()]}
-                            />
-                          </Show>
-                        </Show>
-                        <Show when={write() && !splits()}>
-                          <Button
-                            variant="ghost"
-                            icon="message"
-                            label={t().commentVersion}
-                            disabled={disabled()}
-                            onClick={() => void comment()}
-                          />
-                        </Show>
-                      </Show>
-                    </>
+            <Text type="meta" muted>
+              {text()}
+            </Text>
+          </div>
+        )}
+      </Show>
+      <div>
+        <Text type="meta" muted>
+          {props.file.entry.name} · {formatFileViewSize(saved()?.size ?? props.file.entry.size, locale())}
+        </Text>
+      </div>
+      <Show when={facts().length}>
+        <MetaLine parts={facts()} />
+      </Show>
+      {/* Filegate records the comment editor, not the content author. */}
+      <Show when={saved()?.comment}>
+        {(text) => (
+          <div>
+            <Text type="meta" muted>
+              {[text(), saved()?.author].filter(Boolean).join(" · ")}
+            </Text>
+          </div>
+        )}
+      </Show>
+      <Show when={confirming() && restore()}>
+        <p id={id}>{t().confirmRestore(label())}</p>
+      </Show>
+      <div
+        ref={actions}
+        role="group"
+        aria-labelledby={confirming() && restore() ? id : undefined}
+        aria-label={confirming() && restore() ? undefined : label()}
+      >
+        <Inline wrap>
+          <Show
+            when={confirming() && restore()}
+            fallback={
+              <>
+                <Button
+                  variant="secondary"
+                  icon="download"
+                  disabled={disabled()}
+                  onClick={() =>
+                    saved() ? void command.mutate({ ...target(), kind: "download", name: props.file.entry.name }) : props.file.onDownload()
                   }
                 >
-                  <Button variant="primary" disabled={disabled()} busy={command.loading()} onClick={restoreHere}>
-                    {t().restore}
-                  </Button>
-                  <Button variant="text" disabled={command.loading()} onClick={() => confirm(false)}>
-                    {t().cancel}
-                  </Button>
+                  {f().download}
+                </Button>
+                <Show when={saved()}>
+                  <Show
+                    when={restore()}
+                    fallback={
+                      <Show when={copy()}>
+                        <Button variant="primary" icon="file-plus" disabled={disabled()} onClick={() => void restoreAs()}>
+                          {t().restoreVersionAs}
+                        </Button>
+                      </Show>
+                    }
+                  >
+                    <Show
+                      when={splits()}
+                      fallback={
+                        <Button variant="primary" icon="restore" disabled={disabled()} onClick={() => confirm(true)}>
+                          {t().restore}
+                        </Button>
+                      }
+                    >
+                      <SplitButton
+                        variant="primary"
+                        action={restoreAction()}
+                        label={t().moreActions}
+                        items={[restoreCopy(), commentAction()]}
+                      />
+                    </Show>
+                  </Show>
+                  <Show when={write() && !splits()}>
+                    <Button
+                      variant="ghost"
+                      icon="message"
+                      label={t().commentVersion}
+                      disabled={disabled()}
+                      onClick={() => void comment()}
+                    />
+                  </Show>
                 </Show>
-              </Inline>
-            </div>
-            <Show when={saved() && !props.file.entry.revision && copy()}>
-              <p>{t().restoreNeedsRevision}</p>
-            </Show>
-          </div>
-        ),
-      }}
-    />
+              </>
+            }
+          >
+            <Button variant="primary" disabled={disabled()} busy={command.loading()} onClick={restoreHere}>
+              {t().restore}
+            </Button>
+            <Button variant="text" disabled={command.loading()} onClick={() => confirm(false)}>
+              {t().cancel}
+            </Button>
+          </Show>
+        </Inline>
+      </div>
+      <Show when={saved() && !props.file.entry.revision && copy()}>
+        <p>{t().restoreNeedsRevision}</p>
+      </Show>
+    </VersionLine>
   );
 }

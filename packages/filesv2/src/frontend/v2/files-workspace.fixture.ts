@@ -67,8 +67,8 @@ export const folders: Record<string, FileEntry[]> = {
   [longPath]: [item(longPath, "Angebot 2026-118.pdf", "2026-12-02T07:31:00Z", people.mira, 319_488)],
   Vorlagen: [item("Vorlagen", "Angebot Vorlage.docx", "2026-12-01T13:36:00Z", people.mira, 38_912)],
 };
+/** The two earlier versions of the opened file; the third is the file as it is. */
 export const versions: FileVersion[] = [
-  { id: "v3", created: "2026-12-02T08:42:00Z", size: 4_404_019, pinned: false, comment: null, author: people.felix },
   { id: "v2", created: "2026-12-01T09:12:00Z", size: 4_298_752, pinned: false, comment: "Front heller", author: people.felix },
   { id: "v1", created: "2026-11-28T15:03:00Z", size: 4_190_208, pinned: false, comment: null, author: people.jonas },
 ];
@@ -126,7 +126,7 @@ const frontPath = `${kitchen}/Ansicht Front Eiche.jpg`;
 const front = side(frontPath);
 /** What happened to the one file whose details the tests open. */
 const ofFront: ActivityEntry[] = [
-  event("21", "file.upload", "2026-12-02T08:42:00Z", { after: front, by: people.felix }),
+  event("21", "file.upload", "2026-12-02T08:42:00Z", { after: { ...front, revision: "r-Ansicht Front Eiche.jpg" }, by: people.felix }),
   event("22", "share.create", "2026-12-01T09:20:00Z", { after: front }),
   event("23", "file.upload", "2026-12-01T09:12:00Z", { after: front, by: people.felix }),
   event("24", "file.create", "2026-11-28T15:03:00Z", { after: front, by: people.jonas }),
