@@ -562,7 +562,7 @@ for (const width of [1440, 390]) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       // a table stands where the editor draws its grid, with the room of its handles: on the desktop its first words stand
       // on the text edge, its lines reach 12 px past them and end 32 px before the edge ("+ column"); on the phone the row
-      // handles take 30 px of which the page margin gives 16, and the lines end on the edge
+      // handles take 30 px of which the page margin gives 16, and the lines reach the edge
       const table = await page.evaluate(() => {
         const round = (value: number) => Math.round(value * 10) / 10 + 0;
         const prose = document.querySelector("#notebook-book-content > p")!.getBoundingClientRect();
@@ -575,7 +575,12 @@ for (const width of [1440, 390]) {
           words: round(first.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(first).paddingLeft) - prose.left),
         };
       });
-      expect(table).toEqual(width === 1440 ? { lines: [-12, 32], box: 0, words: 0 } : { lines: [14, 0], box: 0, words: 26 });
+      if (width === 1440) expect(table).toEqual({ lines: [-12, 32], box: 0, words: 0 });
+      else {
+        // words that need more room than the phone has, as with the wider letters of WebKit, scroll inside the table's box
+        expect(table.lines[1]).toBeLessThanOrEqual(0);
+        expect({ ...table, lines: table.lines[0] }).toEqual({ lines: 14, box: 0, words: 26 });
+      }
       // short and long notes keep one reading width
       expect(await page.locator(main).evaluate((port) => getComputedStyle(port).scrollbarGutter)).toBe("stable");
       expect(await page.evaluate(() => (window as BookWindow).serverArticle === document.getElementById("notebook-book-content"))).toBe(
