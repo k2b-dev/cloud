@@ -1,6 +1,6 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Bar, Button, Check, Field, Input, Popover, useToast } from "@k2b/ui/v2";
+import { Button, Check, Field, Input, Popover, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceTaskChecklistEntry } from "@/contracts";
@@ -144,29 +144,33 @@ export default function TaskChecklistSection(props: Props) {
                     label={t.checklistEntryLabel}
                     title={t.checklistEntryLabel}
                     content={
-                      <>
-                        <Field label={t.checklistEntryLabel} name={`checklist-${entry.id}`}>
-                          <Input
-                            value={draft()[entry.id] ?? entry.label}
-                            disabled={busy()}
-                            onInput={(value) => setDraft((current) => ({ ...current, [entry.id]: value }))}
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter" && !isComposingKey(event)) commitLabel(entry, draft()[entry.id] ?? entry.label);
-                            }}
-                          />
-                        </Field>
-                        <Bar
-                          end={
-                            <>
-                              <Button icon="trash" disabled={busy()} onClick={() => deleteEntry.mutate(entry.id)}>
-                                {t.deleteChecklistEntry({ label: entry.label })}
-                              </Button>
-                              <Button busy={updateEntry.loading()} onClick={() => commitLabel(entry, draft()[entry.id] ?? entry.label)}>
-                                {t.save}
-                              </Button>
-                            </>
-                          }
+                      <Field label={t.checklistEntryLabel} name={`checklist-${entry.id}`}>
+                        <Input
+                          value={draft()[entry.id] ?? entry.label}
+                          disabled={busy()}
+                          onInput={(value) => setDraft((current) => ({ ...current, [entry.id]: value }))}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" && !isComposingKey(event)) commitLabel(entry, draft()[entry.id] ?? entry.label);
+                          }}
                         />
+                      </Field>
+                    }
+                    foot={
+                      <>
+                        <Button
+                          icon="trash"
+                          danger
+                          label={t.deleteChecklistEntry({ label: entry.label })}
+                          disabled={busy()}
+                          onClick={() => deleteEntry.mutate(entry.id)}
+                        />
+                        <Button
+                          variant="primary"
+                          busy={updateEntry.loading()}
+                          onClick={() => commitLabel(entry, draft()[entry.id] ?? entry.label)}
+                        >
+                          {t.save}
+                        </Button>
                       </>
                     }
                   />

@@ -3,7 +3,7 @@ import type { AiDraftContentPart } from "@k2b/cloud/ai";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { createDomTestHarness } from "../../../ui/test/dom";
-import { assistantApi } from "../api/client";
+import { AssistantApiError, assistantApi } from "../api/client";
 import type { AssistantQueueEntry } from "./AssistantQueue";
 import type { AssistantQueueHost } from "./AssistantQueueConnected";
 
@@ -33,6 +33,9 @@ const automation: AssistantQueueEntry = {
 };
 const content: AiDraftContentPart[] = [{ type: "text", text: own.text }];
 const flush = () => new Promise((resolve) => setTimeout(resolve, 10));
+/** What Cloud says about the entry when the removal itself got no clear answer. */
+const receiptOf = (answer: { state: "sending" | "submitted" | "failed"; error?: string | null } | null) =>
+  spyOn(assistantApi, "queuedMessageSendReceipt").mockResolvedValue((answer && { id: "q1", turnId: null, ...answer }) as never);
 
 /** The queue as the chat mounts it, with a host that records what the queue asks of the chat. */
 const mount = (options: { draft?: boolean; content?: AiDraftContentPart[] } = {}) => {
@@ -50,6 +53,7 @@ const mount = (options: { draft?: boolean; content?: AiDraftContentPart[] } = {}
     reload: async () => {
       calls.push("reload");
     },
+    generation: () => 0,
     hasDraft: () => options.draft ?? false,
     putIntoField: (id, parts) => {
       calls.push(`field:${id}:${parts.map((part) => (part.type === "text" ? part.text : "")).join("")}`);
@@ -75,7 +79,7 @@ const mount = (options: { draft?: boolean; content?: AiDraftContentPart[] } = {}
   );
   const button = (id: string, name: string) =>
     dom.root.querySelector<HTMLButtonElement>(`[data-entry="${id}"] button[aria-label="${name}"]`)!;
-  return { dom, calls, fieldContents, button, sendingId, failedIds, busy, setEntries };
+  return { host, dom, calls, fieldContents, button, sendingId, failedIds, busy, setEntries };
 };
 
 test("Send now holds the ring until Cloud answers, then reads the queue again", async () => {
@@ -113,8 +117,12 @@ test("a lost answer asks for the receipt; an entry Cloud did not send offers Sen
 test("Remove takes an entry out for everyone's entries and reads the queue again; a failure is reported", async () => {
   const cancel = spyOn(assistantApi, "cancelQueuedMessage")
     .mockResolvedValueOnce(undefined)
-    .mockRejectedValueOnce(new Error("Nicht erlaubt."));
-  cleanup.push(() => cancel.mockRestore());
+    .mockRejectedValueOnce(new AssistantApiError("Nicht erlaubt.", "FORBIDDEN"));
+  const receipt = receiptOf({ state: "failed", error: null });
+  cleanup.push(
+    () => cancel.mockRestore(),
+    () => receipt.mockRestore(),
+  );
   const { button, calls, busy } = mount();
   button("q2", "Entfernen").click();
   await flush();
@@ -122,7 +130,7 @@ test("Remove takes an entry out for everyone's entries and reads the queue again
   expect(calls).toEqual(["reload"]);
   button("q2", "Entfernen").click();
   await flush();
-  expect(calls).toEqual(["reload", "fail:Nicht erlaubt."]);
+  expect(calls).toEqual(["reload", "reload", "fail:Nicht erlaubt."]);
   expect(busy()).toBe(false);
 });
 
@@ -146,6 +154,101 @@ test("Edit moves one's own entry into the field, and asks first when the field h
   await flush();
   expect(cancel).toHaveBeenCalledWith("chat01", "q1");
   expect(empty.calls).toEqual([`field:chat01:${own.text}`, "reload"]);
+});
+
+test("Edit returns to its original chat and preserves edits made during removal", async () => {
+  const request = Promise.withResolvers<void>();
+  const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockReturnValue(request.promise);
+  cleanup.push(() => cancel.mockRestore());
+  const { host, button } = mount();
+  const put = spyOn(host, "putIntoField");
+  button("q1", "Bearbeiten").click();
+  host.conversationId = () => "chat02";
+  host.generation = () => 1;
+  request.resolve();
+  await flush();
+  expect(put).toHaveBeenCalledWith("chat01", content, true);
+});
+
+// Cloud drops the text with the entry, so after a lost answer only its receipt says where the text is. The list on the
+// page never decides: here it stays as it was, as after a failed read.
+for (const [reason, error] of [
+  ["without an answer", new TypeError("Failed to fetch")],
+  ["with a gateway's 503", new Error("Failed to remove queued message")],
+] as const)
+  test(`Edit keeps the text in exactly one place when the removal ends ${reason}`, async () => {
+    const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockRejectedValue(error);
+    cleanup.push(() => cancel.mockRestore());
+    for (const [answer, calls] of [
+      [{ state: "failed", error: "cancelled" }, [`field:chat01:${own.text}`, "reload"]],
+      [null, [`field:chat01:${own.text}`, "reload"]],
+      [{ state: "failed", error: null }, ["reload", "fail:Cloud konnte die Nachricht nicht herausnehmen. Sie ist noch vorgemerkt."]],
+      [{ state: "submitted" }, ["reload", "fail:Diese Nachricht wurde schon gesendet."]],
+      [{ state: "sending" }, ["reload", "fail:Diese Nachricht wurde schon gesendet."]],
+    ] as const) {
+      const receipt = receiptOf(answer);
+      const queue = mount();
+      queue.button("q1", "Bearbeiten").click();
+      await flush();
+      expect(receipt).toHaveBeenCalledWith("chat01", "q1");
+      expect(queue.calls).toEqual([...calls]);
+      expect(queue.busy()).toBe(false);
+      receipt.mockRestore();
+    }
+  });
+
+test("Edit puts the text into the field and says so while Cloud answers nothing at all", async () => {
+  const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockRejectedValue(new TypeError("Failed to fetch"));
+  const receipt = spyOn(assistantApi, "queuedMessageSendReceipt").mockRejectedValue(new TypeError("Failed to fetch"));
+  cleanup.push(
+    () => cancel.mockRestore(),
+    () => receipt.mockRestore(),
+  );
+  const { button, calls } = mount();
+  button("q1", "Bearbeiten").click();
+  await flush();
+  expect(calls).toEqual([
+    `field:chat01:${own.text}`,
+    "reload",
+    "fail:Cloud hat nicht geantwortet. Der Text steht wieder im Feld, die Nachricht ist vielleicht noch vorgemerkt.",
+  ]);
+});
+
+test("Edit asks about its own chat when another one opened before the lost answer", async () => {
+  const request = Promise.withResolvers<void>();
+  const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockReturnValue(request.promise);
+  const receipt = receiptOf({ state: "failed", error: null });
+  cleanup.push(
+    () => cancel.mockRestore(),
+    () => receipt.mockRestore(),
+  );
+  const { host, button } = mount();
+  const put = spyOn(host, "putIntoField");
+  button("q1", "Bearbeiten").click();
+  // The queue of the other chat does not list the entry, which is still queued in its own.
+  host.conversationId = () => "chat02";
+  host.content = () => undefined;
+  request.reject(new TypeError("Failed to fetch"));
+  await flush();
+  expect(receipt).toHaveBeenCalledWith("chat01", "q1");
+  expect(put).not.toHaveBeenCalled();
+});
+
+test("Edit keeps words that came into the field while its question was open", async () => {
+  const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockResolvedValue(undefined);
+  const { host, button } = mount({ draft: true });
+  const confirm = spyOn(prompts, "confirm").mockImplementation(async () => {
+    host.generation = () => 1;
+    return true;
+  });
+  cleanup.push(
+    () => cancel.mockRestore(),
+    () => confirm.mockRestore(),
+  );
+  const put = spyOn(host, "putIntoField");
+  button("q1", "Bearbeiten").click();
+  await flush();
+  expect(put).toHaveBeenCalledWith("chat01", content, true);
 });
 
 test("Edit returns checked quotes together with the person's words to the composer", async () => {
