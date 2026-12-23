@@ -5,6 +5,7 @@ import { createMemo, createSignal, createUniqueId, onMount, Show } from "solid-j
 import { apiClient } from "../api/client";
 import type { FileEntry, FileVersion } from "../contracts";
 import { useBrowserMessages } from "./browser-messages";
+import { startFileDownload } from "./downloads";
 import type { Versions } from "./FileInspector";
 import { apiFailure, checkedLease, FilesApiError } from "./file-preview";
 import { actorOf, actorParts, formatWhen, type HistoryEnvironment, type HistoryRowModel, metaParts, plain } from "./history-actions";
@@ -135,15 +136,8 @@ export default function FileVersionRow(props: {
           props.onActivity();
           void props.file.versions.refresh();
           break;
-        case "download": {
-          const link = document.createElement("a");
-          link.href = value.url;
-          link.download = value.name;
-          link.rel = "noreferrer";
-          document.body.append(link);
-          link.click();
-          link.remove();
-        }
+        case "download":
+          startFileDownload(value.url, value.name);
       }
     },
   });

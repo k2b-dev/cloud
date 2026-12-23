@@ -1,6 +1,7 @@
 import { LocaleProvider, toast } from "@k2b/ui";
 import { render } from "solid-js/web";
 import { UploadTransferError, type UploadTransferKind } from "../upload-transfer";
+import { startArchiveDownload, startFileDownload } from "./downloads";
 import { UploadSurface } from "./UploadPanel";
 import { createUploadQueue, type UploadOutcome, type UploadQueue } from "./upload-queue";
 
@@ -30,6 +31,8 @@ declare global {
       /** Any other toast, shown while the panel is in the rail. */
       notify: (text: string) => void;
       queue: UploadQueue<null>;
+      /** Starts a download the way every page of Files does. */
+      download: (kind: "file" | "archive", url: string) => void;
     };
   }
 }
@@ -43,6 +46,7 @@ render(
       {(() => {
         const queue = createUploadQueue<null>({
           reason: (error) => (error instanceof Error ? error.message : "failed"),
+          confirmLeave: () => window.confirm("Leaving stops the upload."),
           upload: (_, item, { signal, onProgress, onPhase, alive }) =>
             new Promise((resolve, reject) => {
               transfers.push({ path: item.path, progress: onProgress, alive, finishing: () => onPhase("finishing"), resolve, reject });
@@ -65,6 +69,7 @@ render(
           finishing: () => current().finishing(),
           notify: (text) => toast(text),
           queue,
+          download: (kind, url) => (kind === "file" ? startFileDownload(url, "Report.pdf") : startArchiveDownload({ url, manifest: "{}" })),
         };
         return <UploadSurface queue={queue} />;
       })()}
