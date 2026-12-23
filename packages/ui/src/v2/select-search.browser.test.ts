@@ -197,7 +197,8 @@ test("options the page has are a list: a press opens it, it stays for more, and 
     await opened(page);
     expect(await rows(page)).toEqual(["Markteinführung", "Papierlieferanten", "Café im Erdgeschoss"]);
     await topics.pressSequentially("papier");
-    await page.waitForFunction(() => document.querySelectorAll("[role=option]").length === 1);
+    await page.getByRole("option", { name: "Markteinführung", exact: true }).waitFor({ state: "detached" });
+    expect(await rows(page)).toEqual(["Papierlieferanten"]);
     await page.keyboard.press("Enter");
     // the text is empty again, the list open with every option, and nothing is marked: Enter changes nothing
     await page.getByRole("option", { name: "Markteinführung", exact: true }).waitFor();
