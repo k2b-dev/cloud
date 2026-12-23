@@ -19294,6 +19294,9 @@
 .k2-ui :is(.k2-pop, .k2-menu, .k2-lookup-state, .k2-nav, .k2-rowbox) .k2-state > .k2-ill[data-auto] {
   display: none;
 }
+.k2-ui :is(.k2-pop, .k2-menu, .k2-lookup-state, .k2-nav, .k2-rowbox) .k2-state:has(> .k2-ill[data-auto]) > .k2-state-text {
+  max-width: 100%;
+}
 @media not all and (min-width: 1024px) {
   /* The scroll area's spacer already clears the floating button for full-page states. */
   .k2-ui .k2-ws:has(> .k2-fab) .k2-state:has(> .k2-ill):not([data-done], [data-fill]) {

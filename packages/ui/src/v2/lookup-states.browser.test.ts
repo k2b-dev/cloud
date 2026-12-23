@@ -80,8 +80,9 @@ for (const mode of ["found", "failed", "empty", "chosen"])
       });
       expect(violations).toEqual([]);
       const state = page.locator(".k2-lookup-state > .k2-state");
-      if (mode === "failed" || mode === "empty") {
-        expect(await page.locator(".k2-lookup .k2-opt-head").count()).toBe(0);
+      if (mode !== "found") {
+        // what is chosen keeps its own head
+        expect(await page.locator(".k2-lookup .k2-opt-head").count()).toBe(mode === "chosen" ? 1 : 0);
         const line = await state.evaluate((element) => {
           const text = element.querySelector(".k2-state-text")!;
           const [box, words] = [element.getBoundingClientRect(), text.getBoundingClientRect()];
