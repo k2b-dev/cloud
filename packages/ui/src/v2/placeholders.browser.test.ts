@@ -199,11 +199,16 @@ for (const width of [1440, 390])
         );
         const larger = texts.filter((element) => size(element) > size(title)).map((element) => `${element.className}: ${size(element)}`);
         const first = body.firstElementChild!;
+        const box = dialog.getBoundingClientRect();
+        const room = Number.parseFloat(getComputedStyle(body).paddingBottom);
+        const buttons = [...dialog.querySelectorAll('[data-slot="foot"] .k2-btn')].map((button) => button.getBoundingClientRect());
         return {
           head: [Math.round(headBar.getBoundingClientRect().width), Math.round(dialog.getBoundingClientRect().width)],
           gap: first.getBoundingClientRect().top - headBar.getBoundingClientRect().bottom,
-          bottom: getComputedStyle(body).paddingBottom,
-          side: getComputedStyle(headBar).paddingInlineStart,
+          // the foot's buttons end the dialog; the content above them keeps at least the same room to them
+          bottom: Math.round(box.bottom - dialog.clientTop - Math.max(...buttons.map((button) => button.bottom))),
+          above: Math.min(...buttons.map((button) => button.top)) - body.getBoundingClientRect().bottom + room,
+          side: Number.parseFloat(getComputedStyle(headBar).paddingInlineStart),
           larger,
           counted: texts.length,
         };
@@ -211,7 +216,8 @@ for (const width of [1440, 390])
       expect(found.head[0]).toBe(found.head[1]!);
       expect(found.gap).toBeGreaterThanOrEqual(8);
       expect(found.bottom).toBe(found.side);
-      expect(found.bottom).toBe(width < 1024 ? "16px" : "20px");
+      expect(found.bottom).toBe(width < 1024 ? 16 : 20);
+      expect(found.above).toBeGreaterThanOrEqual(found.side);
       expect(found.counted).toBeGreaterThan(4);
       expect(found.larger).toEqual([]);
     });

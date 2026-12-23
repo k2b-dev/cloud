@@ -237,7 +237,6 @@ export default function AssistantQueue(props: AssistantQueueProps) {
           <span>
             {t().queued} · <span class="assistant-queue__count">{props.entries.length}</span>
           </span>
-          <span class="assistant-queue__hint">{t().order}</span>
         </div>
         <ol class="assistant-queue__rows">
           <For each={props.entries}>
@@ -252,6 +251,9 @@ export default function AssistantQueue(props: AssistantQueueProps) {
                       <i class="ti ti-pencil" aria-hidden="true" />
                     </IconButton>
                   </Show>
+                  <IconButton size="sm" label={t().remove} disabled={locked()} onClick={() => props.onRemove(entry)}>
+                    <i class="ti ti-x" aria-hidden="true" />
+                  </IconButton>
                   <Show
                     when={stateOf(entry) !== "sending"}
                     fallback={
@@ -269,9 +271,6 @@ export default function AssistantQueue(props: AssistantQueueProps) {
                       <i class="ti ti-send" aria-hidden="true" />
                     </IconButton>
                   </Show>
-                  <IconButton size="sm" label={t().remove} disabled={locked()} onClick={() => props.onRemove(entry)}>
-                    <i class="ti ti-x" aria-hidden="true" />
-                  </IconButton>
                 </span>
               </li>
             )}
