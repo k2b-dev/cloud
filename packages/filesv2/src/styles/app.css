@@ -255,12 +255,131 @@
   flex-basis: auto;
   font-size: 3rem;
 }
-.filesv2-preview {
+/* The small preview: one flat frame for every type, its height known before anything loads. The button lies over it,
+   so the file underneath takes no focus and no press of its own. */
+.filesv2-glance {
+  position: relative;
   min-width: 0;
-  max-width: 100%;
-  height: min(26rem, 60svh);
+  overflow: hidden;
+  border-radius: var(--k2b-radius-control);
+  background: var(--k2b-surface-muted);
 }
-.filesv2-folder-readme.filesv2-preview { height: min(20rem, 40svh); }
+.filesv2-glance__content {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-height: 22rem;
+  aspect-ratio: 1.37;
+  overflow: hidden;
+}
+.filesv2-glance__content > :is(img, video) {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+  opacity: 0;
+}
+.filesv2-glance__content > img {
+  object-fit: contain;
+}
+.filesv2-glance__content > [data-ready] {
+  opacity: 1;
+}
+/* A text or table lies on its sheet and runs out of the frame at the bottom, at a size that still reads. The sheet
+   leaves the button its own ground, as a page does. */
+.filesv2-glance__sheet {
+  align-self: end;
+  width: calc(100% - 6rem);
+  height: calc(100% - 1rem);
+  overflow: hidden;
+  border-radius: 0.25rem 0.25rem 0 0;
+  background: var(--k2b-surface);
+  box-shadow: 0 0 0 1px var(--k2b-border);
+}
+.filesv2-glance__sheet > * {
+  zoom: 0.62;
+  padding: 1.5rem;
+}
+.filesv2-glance__sheet > pre {
+  margin: 0;
+  color: var(--k2b-text);
+  font-family: var(--k2b-font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.filesv2-glance__sheet > table {
+  width: 100%;
+  padding: 0;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+.filesv2-glance__sheet td {
+  max-width: 14rem;
+  overflow: hidden;
+  padding: 0.625rem 1rem;
+  border-bottom: 1px solid var(--k2b-border);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filesv2-glance__sheet tr:first-child td {
+  font-weight: 600;
+}
+.filesv2-glance__expand {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  top: 0.5rem;
+  right: 0.5rem;
+  border-radius: 999px;
+}
+.filesv2-glance__expand[data-whole] {
+  inset: 0;
+  border-radius: inherit;
+}
+.filesv2-glance__expand > span {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid var(--k2b-border);
+  border-radius: 999px;
+  background: var(--k2b-surface);
+  color: var(--k2b-text-secondary);
+  font-size: 1rem;
+}
+.filesv2-glance__expand[data-whole] > span {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+}
+.filesv2-glance__expand:hover > span {
+  color: var(--k2b-text);
+}
+.filesv2-glance__expand:focus-visible {
+  outline: 2px solid var(--k2b-focus-ring);
+  outline-offset: -2px;
+}
+@media (any-pointer: coarse) {
+  .filesv2-glance__expand > span {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+/* A folder's README is there to be read: its own size, scrolling in place, beside the corner button. */
+.filesv2-folder-readme__text {
+  box-sizing: border-box;
+  height: min(20rem, 40svh);
+  overflow: auto;
+  padding: 1rem 3.5rem 1rem 1.25rem;
+}
+.filesv2-folder-readme__text > .k2b-content-markdown {
+  max-width: 72ch;
+}
 .filesv2-search {
   flex: 1 1 12rem;
   min-width: 0;
@@ -509,25 +628,18 @@
 .filesv2-search-loading__row:nth-child(3n + 1) .filesv2-search-loading__text {
   width: min(28rem, 70%);
 }
-.filesv2-hero {
-  display: block;
-  width: 100%;
-  border-radius: var(--k2b-radius-control);
-  overflow: hidden;
-  background: var(--k2b-surface-muted);
-}
-.filesv2-hero:focus-visible {
-  outline: 2px solid var(--k2b-focus-ring);
-}
+/* Pictures fill the frame of the small preview; a page stands whole on it. */
 .filesv2-thumbnail--hero {
+  box-sizing: border-box;
   width: 100%;
-  height: 12rem;
+  height: 100%;
   flex-basis: auto;
-  font-size: 3rem;
 }
 .filesv2-thumbnail--hero img {
-  max-height: 12rem;
   border-radius: 0;
+}
+.filesv2-thumbnail--hero:is([data-kind="pdf"], [data-kind="office"]) {
+  padding-block: 0.75rem;
 }
 
 /* Destination picker: a fixed-height tile grid so the dialog never changes height while browsing. */
@@ -767,10 +879,8 @@
 }
 
 .filesv2-folder-readme {
-  position: relative;
   flex: 0 0 auto;
-  min-height: 0;
-  padding: 0.25rem 0.75rem 0.75rem;
+  margin: 0.25rem 0.75rem 0.75rem;
 }
 /* The system-files dialog's three buttons wrap onto separate lines on phones. @k2b/ui stretches a button's tap area
    to 2.75rem above and below it on touch, so the lines keep 0.75rem apart there and no line takes another's taps. */
