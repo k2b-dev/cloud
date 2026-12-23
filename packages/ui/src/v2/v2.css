@@ -3608,12 +3608,12 @@
   > :is(.k2-facts, .k2-facts-line, .k2-facts-media, .k2-state, .k2-sec, .k2-codeline, .k2-disc[data-inline]) {
   --k2-edge: 0px;
 }
-/* a dialog opens in place, from a port too: it is a surface of its own and keeps its edge */
-.k2-ui [data-port] .k2-dialog {
+/* a dialog opens in place, from a column that gives the edge too: it is a surface of its own and keeps its edge */
+.k2-ui .k2-dialog {
   --k2-edge: 20px;
 }
 @media not all and (min-width: 1024px) {
-  .k2-ui [data-port] .k2-dialog {
+  .k2-ui .k2-dialog {
     --k2-edge: 16px;
   }
 }

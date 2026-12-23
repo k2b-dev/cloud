@@ -3564,18 +3564,10 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   color: var(--k2b-text);
 }
 /* The body of a section in the panel gives the edge, so a v2 part in it starts where the section's icon and its text do.
-   A dialog opens in place from there: it is a surface of its own and keeps its edge. */
+   A dialog that opens in place from there keeps its own (v2.css). */
 .k2b-ui .k2b-detail-panel .k2b-section__body,
 .k2b-ui .k2b-detail-panel .k2b-section__body .k2-ui {
   --k2-edge: 0px;
-}
-.k2b-ui .k2b-detail-panel .k2b-section__body .k2-dialog {
-  --k2-edge: 20px;
-}
-@media not all and (min-width: 1024px) {
-  .k2b-ui .k2b-detail-panel .k2b-section__body .k2-dialog {
-    --k2-edge: 16px;
-  }
 }
 
 /* Touch-first devices usually draw overlay scrollbars that reserve no gutter,
