@@ -168,6 +168,7 @@ export default ssr<AuthContext>(async (c) => {
         ignored={ignored}
         cells={cells}
         runtime={runtimeCells}
+        error={diagnostics.available ? null : diagnostics.error}
         warnings={diagnostics.warnings.map((warning) => ({
           tone: warning.tone === "red" ? "bad" : "warn",
           title: warning.title,

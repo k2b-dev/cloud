@@ -714,7 +714,11 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                 </div>
                 <Show
                   when={s.suggestions().length > 0}
-                  fallback={<p class="gs-hint">{s.run().failed ? t().searchFailed : s.catalogApps() ? t().noTags : t().loadingTags}</p>}
+                  fallback={
+                    <Show when={s.run().failed} fallback={<p class="gs-hint">{s.catalogApps() ? t().noTags : t().loadingTags}</p>}>
+                      <Failed quiet text={t().searchFailed} onRetry={() => s.startRun(s.searchUrl())} />
+                    </Show>
+                  }
                 >
                   <div role="listbox" id={`${s.id}-options`} aria-label={t().tagSuggestions}>
                     <For each={s.suggestions()}>
@@ -863,12 +867,12 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
             when={previewIsHit()}
             fallback={
               <div class="gs-pvb">
-                <Show
-                  when={s.canSearch() && !s.commandMode()}
-                  fallback={<Empty illustration={<Illustration name="preview" />} text={tt().previewPick} />}
-                >
-                  {/* the list says that nothing was found or that the search failed; the preview adds nothing to it */}
-                  <Show when={s.pendingApps().length > 0 || s.waiting()}>
+                {/* the list says that nothing was found or that the search failed; the preview adds nothing to it */}
+                <Show when={!s.noMatches() && !(s.run().failed && !s.showResults())}>
+                  <Show
+                    when={s.canSearch() && !s.commandMode() && (s.pendingApps().length > 0 || s.waiting())}
+                    fallback={<Empty illustration={<Illustration name="preview" />} text={tt().previewPick} />}
+                  >
                     <Empty quiet text={tt().previewSoon} />
                   </Show>
                 </Show>

@@ -784,6 +784,12 @@ describe("global search v2 (mockup port)", () => {
       await shoot(page, "failed-1440");
       await state.getByRole("button", { name: "Erneut versuchen" }).click();
       await state.getByText("Keine Treffer für „zwetschge“.").waitFor();
+
+      // an action nobody has: the preview does not offer to choose a result either
+      await port(page).locator('input[role="combobox"]').fill(">zwetschge");
+      await state.getByText("Keine passende Aktion.").waitFor();
+      await settled(page);
+      expect((await port(page).locator(".gs-pvb").innerText()).trim()).toBe("");
     } finally {
       await close();
     }

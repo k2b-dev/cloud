@@ -646,7 +646,7 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
       {/* The results stand above the list while the field holds a search; the list stays below them. */}
       <Show when={searchMode()}>
         <Section title={t().resultsFor({ query: query().trim() })}>
-          <Show when={!searchFailed()} fallback={<Failed text={access().retry} onRetry={() => search(query())} />}>
+          <Show when={!searchFailed()} fallback={<Failed text={t().searchFailed} onRetry={() => search(query())} />}>
             <Show when={!searching()} fallback={<Loading rows={3} lines={2} />}>
               <Show
                 when={results().length > 0}

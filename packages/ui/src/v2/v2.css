@@ -9444,7 +9444,7 @@
   z-index: 3;
   pointer-events: none;
 }
-.k2-ui .k2-codefield[data-plain][data-readonly]:focus-within::after {
+.k2-ui .k2-codefield[data-plain][data-readonly]:not([data-invalid]):focus-within::after {
   box-shadow: inset 0 0 0 1px var(--k2-line-control);
 }
 .k2-ui .k2-codefield[data-plain][data-invalid]::after {

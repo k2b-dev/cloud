@@ -72,7 +72,7 @@ export default function BrowserScreen(props: BrowserScreenProps) {
               onChange={change}
               icons={{ range: "clock", app: "apps", route: "route" }}
             />
-            <StatusRow lead={props.data ? t().p75Summary({ count: props.data.total }) : t().error} />
+            <Show when={props.data}>{(data) => <StatusRow lead={t().p75Summary({ count: data().total })} />}</Show>
           </>
         }
       >
@@ -98,9 +98,19 @@ export default function BrowserScreen(props: BrowserScreenProps) {
               <Text type="meta" muted>
                 {t().note}
               </Text>
-              <For each={data().charts}>
-                {(chart) => <OpsChartSection chart={chart} icon="chart-line" empty={filtered() ? t().noMatches : t().empty} />}
-              </For>
+              {/* without any measurement the list of routes says so, once */}
+              <Show when={data().charts.some((chart) => chart.error || chart.table.rows.length > 0)}>
+                <For each={data().charts}>
+                  {(chart) => (
+                    <OpsChartSection
+                      chart={chart}
+                      icon="chart-line"
+                      motif={filtered() ? "filter" : "welcome"}
+                      empty={filtered() ? t().noMatches : t().empty}
+                    />
+                  )}
+                </For>
+              </Show>
               <Section icon="route" title={t().routes} count={data().total}>
                 <BrowserRoutes query={query()} state={props.state} initial={data().initial} onDenied={() => setDenied(true)} />
               </Section>

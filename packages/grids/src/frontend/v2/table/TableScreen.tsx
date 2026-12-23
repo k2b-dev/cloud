@@ -243,6 +243,8 @@ export default function TableScreen(props: TableScreenProps) {
     if (next) change(next);
   };
   const clearFilters = () => ({ ...state(), filters: {}, search: undefined });
+  /** The records of this address could not be read: whether the table is empty is not known then. */
+  const unread = () => navigation.failed()?.error ?? records.error();
   const retry = () => {
     const failure = navigation.failed();
     if (failure) failure.retry();
@@ -523,35 +525,37 @@ export default function TableScreen(props: TableScreenProps) {
             />
           }
         >
-          <Show when={navigation.failed()?.error ?? records.error()}>
+          <Show when={unread()}>
             <Failed text={t().loadFailed} onRetry={retry} />
           </Show>
           <Show
             when={rows().length > 0}
             fallback={
-              <Show
-                when={filtered()}
-                fallback={
+              <Show when={!unread()}>
+                <Show
+                  when={filtered()}
+                  fallback={
+                    <Empty
+                      fill
+                      illustration={<Illustration name="welcome" />}
+                      text={t().noRecords({ table: props.table.name })}
+                      inlineAction={canWrite() ? { label: props.table.recordName, href: newRecord() } : undefined}
+                    />
+                  }
+                >
                   <Empty
                     fill
-                    illustration={<Illustration name="welcome" />}
-                    text={t().noRecords({ table: props.table.name })}
-                    inlineAction={canWrite() ? { label: props.table.recordName, href: newRecord() } : undefined}
+                    illustration={<Illustration name="filter" />}
+                    text={t().noneForFilters({ table: props.table.name })}
+                    inlineAction={{
+                      label: t().resetFilters,
+                      href: href(clearFilters()),
+                      onNavigate: () => {
+                        change(clearFilters());
+                      },
+                    }}
                   />
-                }
-              >
-                <Empty
-                  fill
-                  illustration={<Illustration name="filter" />}
-                  text={t().noneForFilters({ table: props.table.name })}
-                  inlineAction={{
-                    label: t().resetFilters,
-                    href: href(clearFilters()),
-                    onNavigate: () => {
-                      change(clearFilters());
-                    },
-                  }}
-                />
+                </Show>
               </Show>
             }
           >

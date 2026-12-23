@@ -11,11 +11,11 @@ const PREFIXES: [string, number][] = [
   ["notebooks:draft", 812],
 ];
 
-/** Valkey from invented diagnostics; `worst` adds the longest prefix, huge numbers and every warning. */
-export const ValkeyScreenFixture = (props: { search?: string; worst?: boolean; locale?: string }) => {
+/** Valkey from invented diagnostics; `none` finds no prefix, `error` could not read them, `worst` adds the longest prefix, huge numbers and every warning. */
+export const ValkeyScreenFixture = (props: { search?: string; worst?: boolean; none?: boolean; error?: string; locale?: string }) => {
   const locale = props.locale ?? "de";
   const state = valkeyQuery(locale).parse(new URLSearchParams(props.search ?? "")).state;
-  const rows: [string, number][] = props.worst ? [[LONG, 9_999_999_999], ...PREFIXES] : PREFIXES;
+  const rows: [string, number][] = props.none || props.error ? [] : props.worst ? [[LONG, 9_999_999_999], ...PREFIXES] : PREFIXES;
   const chart = opsCharts(
     [
       {
@@ -33,7 +33,7 @@ export const ValkeyScreenFixture = (props: { search?: string; worst?: boolean; l
         nav={fixtureNav}
         state={state}
         ignored={null}
-        error={null}
+        error={props.error ?? null}
         cells={[
           { icon: "key", label: "Schlüssel", value: props.worst ? "9.999.999.999" : "32.447", meta: "1.204 laufen ab" },
           { icon: "cpu", label: "Speicher", value: "812 MB", meta: "von 1 GB", tone: "warn" },

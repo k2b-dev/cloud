@@ -413,7 +413,17 @@ export default function CloudResourceSearch(props: CloudResourceSearchProps) {
           <Show
             when={suggestions().length > 0}
             fallback={
-              <p class="cloud-resource-search__hint">{run().failed ? t().searchFailed : catalogApps() ? t().noTags : t().loadingTags}</p>
+              <Show
+                when={run().failed}
+                fallback={<p class="cloud-resource-search__hint">{catalogApps() ? t().noTags : t().loadingTags}</p>}
+              >
+                <div class="cloud-resource-search__hint" role="status">
+                  {t().searchFailed}{" "}
+                  <Button variant="text" size="xs" onClick={() => startRun(searchUrl())}>
+                    {t().retry}
+                  </Button>
+                </div>
+              </Show>
             }
           >
             <div role="listbox" id={`${id}-options`} aria-label={t().tagSuggestions} class="cloud-resource-search__tags">
