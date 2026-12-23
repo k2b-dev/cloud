@@ -1,6 +1,6 @@
 import { Link } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
-import { Button, Check, useLocale, useToast } from "@k2b/ui/v2";
+import { Check, useLocale, useToast } from "@k2b/ui/v2";
 import { createComputed, createSignal, createUniqueId, For, type JSX, onCleanup, Show, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { SpaceItem } from "@/contracts";
@@ -260,13 +260,17 @@ export default function TaskTray(props: Props) {
                             </Show>
                           </Link>
                           <Show when={plannable() && props.onSchedule}>
-                            <Button
-                              variant="ghost"
-                              icon="calendar-plus"
-                              label={t.scheduleTask({ title: item.title })}
+                            {/* The entry is 28 px high, lower than a v2 button. */}
+                            <button
+                              type="button"
+                              class="sp-tray-plan"
+                              aria-label={t.scheduleTask({ title: item.title })}
+                              title={t.scheduleTask({ title: item.title })}
                               disabled={busy(item.id) || leaving.held().has(item.id)}
                               onClick={() => props.onSchedule?.(item)}
-                            />
+                            >
+                              <i class="ti ti-calendar-plus" aria-hidden="true" />
+                            </button>
                           </Show>
                         </div>
                       </div>

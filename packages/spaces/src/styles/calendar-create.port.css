@@ -30,8 +30,10 @@
 .sp-tray [data-collapsing] { overflow: hidden; }
 .sp-tray-chip { display: flex; height: 28px; min-width: 0; align-items: center; gap: 6px; border-radius: var(--k2-r-round); background: var(--k2-n50); padding: 0 10px; }
 .sp-tray-check { display: flex; flex-shrink: 0; }
-/* the plan button stands inside its 28 px entry, its hover area too */
-:root .sp-tray-chip > .k2-btn { width: 24px; min-width: 24px; height: 24px; min-height: 24px; margin-right: -6px; }
+/* the plan button stands inside its 28 px entry, its hover area too; a finger reaches it over the whole tray */
+.sp-tray-plan { position: relative; display: grid; width: 24px; height: 24px; flex-shrink: 0; place-items: center; margin: 0 -6px 0 0; padding: 0; border: 0; border-radius: var(--k2-r-round); background: transparent; color: var(--k2-text-2); font-size: 16px; line-height: 1; cursor: pointer; }
+.sp-tray-plan:hover:not(:disabled) { background: var(--k2-n200); color: var(--k2-app-text); }
+.sp-tray-plan:disabled { color: var(--k2-subtle); cursor: default; }
 .sp-tray-link { position: relative; display: flex; min-width: 0; align-items: center; gap: 6px; color: var(--k2-text-2); text-decoration: none; border-radius: var(--k2-r-control); }
 .sp-tray-title { flex-shrink: 0; white-space: nowrap; font-weight: 500; }
 .sp-tray-title[data-done] { color: var(--k2-subtle); text-decoration: line-through; }
@@ -45,7 +47,7 @@
 .sp-tray-touch-hint { display: none; }
 .sp-qc-context, .sp-tray-sr { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .sp-tray-link:hover, .sp-tray-more:hover { color: var(--k2-app-text); }
-.sp-tray:focus-visible, .sp-tray-link:focus-visible, .sp-tray-more:focus-visible { outline: 2px solid var(--k2-blue); outline-offset: -2px; }
-@media (pointer: coarse) { .sp-tray-mouse-hint { display: none; } .sp-tray-touch-hint { display: inline; } }
+.sp-tray:focus-visible, .sp-tray-link:focus-visible, .sp-tray-plan:focus-visible, .sp-tray-more:focus-visible { outline: 2px solid var(--k2-blue); outline-offset: -2px; }
+@media (pointer: coarse) { .sp-tray-plan::after { position: absolute; inset: -8px -8px -8px -4px; content: ""; } .sp-tray-mouse-hint { display: none; } .sp-tray-touch-hint { display: inline; } }
 @media (max-width: 639px) { .sp-tray-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); } }
 @media (prefers-reduced-motion: reduce) { .sp-tray-leaving { transition: none; } }
