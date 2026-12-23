@@ -79,7 +79,7 @@ domTest("a checkbox changed by keyboard keeps its state, and an untouched one st
     </For>
   );
   dom.root.innerHTML =
-    '<cloud-chart-drawing data-cloud-chart-server data-cloud-chart-key="note"><input type="checkbox" name="mail" checked><input type="checkbox" name="post"><input type="checkbox" name="phone" checked></cloud-chart-drawing>';
+    '<cloud-chart-drawing data-cloud-chart-server data-cloud-chart-key="note"><form><input type="checkbox" name="mail" checked><input type="checkbox" name="post"><input type="checkbox" name="phone" checked></form></cloud-chart-drawing>';
   dom.root.replaceChildren();
   const dispose = render(
     () => (
