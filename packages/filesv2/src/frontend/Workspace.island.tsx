@@ -33,7 +33,7 @@ import {
   restoreActivity,
 } from "./history-api";
 import { useHistoryMessages } from "./history-messages";
-import { type ActivityFilters, movedEntry, placeDescriber } from "./history-requests";
+import { type ActivityFilters, movedEntry, placeDescriber, storageDescriber } from "./history-requests";
 import MarkdownDocument from "./MarkdownDocument";
 import { MovedNotice } from "./MissingItemView";
 import { useFilesMessages } from "./messages";
@@ -276,6 +276,7 @@ export default function Workspace(props: {
     timeZone: props.timeZone ?? "UTC",
     executionHref: historyExecutionHref,
     describePlace: placeDescriber(snapshot().bases.items, b(), locale()),
+    describeStorage: storageDescriber(snapshot().bases.items, b(), locale()),
     onNavigate: (event) => onNavigate(event),
   }));
   /** Opens where a history entry's item is now, after the server checked identity and rights again. */

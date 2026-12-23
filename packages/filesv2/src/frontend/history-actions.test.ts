@@ -91,6 +91,35 @@ describe("history rows", () => {
     expect(meta.map((part) => ("text" in part ? part.text : ""))).toEqual(["Gestern, 17:20", "Office-Editor", "3-mal gespeichert"]);
   });
 
+  test("an administrator's visit to one storage is one row; another storage, person or a later visit starts a new one", () => {
+    const look = (time: string, path = "vertrieb", userId = "lukas") =>
+      entry({
+        action: "admin.read",
+        actor: { kind: "user", userId, name: userId },
+        time: `2026-10-20T${time}:00.000Z`,
+        before: current(path),
+      });
+    const looks = [
+      look("12:20"),
+      look("12:12"),
+      look("11:20"),
+      look("11:10", "einkauf"),
+      look("11:05"),
+      look("11:04", "vertrieb", "mia"),
+      look("08:00", "vertrieb", "mia"),
+    ];
+    const shape = (rows: ReturnType<typeof historyRows>) => rows.map((row) => [row.kind, row.entries.length]);
+    expect(shape(historyRows(looks, { batches: true, merge: true }))).toEqual([
+      ["looks", 3],
+      ["single", 1],
+      ["single", 1],
+      ["single", 1],
+      ["single", 1],
+    ]);
+    // the administration's own list stays an audit: every look has its row
+    expect(shape(historyRows(looks, { batches: true }))).toEqual(looks.map(() => ["single", 1]));
+  });
+
   test("days follow the person's time zone, not UTC", () => {
     const lateEvening = entry({ action: "folder.create", time: "2026-10-19T22:30:00.000Z", after: current("vertrieb/Neu") });
     const groups = dayGroups(historyRows([lateEvening], { batches: false }), "de", de, env);

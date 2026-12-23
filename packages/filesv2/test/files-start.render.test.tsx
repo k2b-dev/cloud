@@ -300,6 +300,11 @@ describe("Zuletzt, the start of Files", () => {
     expect(html).toContain('<span class="fz-what">heruntergeladen</span>');
     // a change in a storage the person no longer reaches has no row
     expect(recentRows([], [edited], [werkstatt])).toEqual([]);
+    // an upload whose file someone trashed since would lead to "not found": the reader found its place empty
+    const uploaded = current("groups/vertrieb/Angebote/b.pdf", { relativePath: "Angebote/b.pdf", directory: false });
+    if (uploaded.visibility !== "full") throw new Error("Expected full fixture");
+    const lost = entry({ ...edited, action: "file.upload", after: { ...uploaded, source: "snapshot", gone: true } });
+    expect(recentRows([], [edited, lost], [vertrieb]).map((item) => item.entry.path)).toEqual(["Angebote/a.pdf"]);
   });
 
   test("an administrator's own changes, which Activity gives as snapshots naming their storage, have their rows", async () => {
