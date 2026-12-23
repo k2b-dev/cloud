@@ -196,6 +196,7 @@ packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | line | fallback p
 packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | line | fallback p
 packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | state | ih-empty
 packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | state | ih-quiet
+packages/mail/src/frontend/_components/v2/MailAdminSecurityDetail.tsx | line | fallback Text
 packages/oauth/src/frontend/_components/OAuthScreen.tsx | line | fallback Text
 packages/oauth/src/frontend/_components/authorize.port.tsx | state | ov-quiet
 packages/oauth/src/frontend/_components/authorize.port.tsx | state | ov-quiet

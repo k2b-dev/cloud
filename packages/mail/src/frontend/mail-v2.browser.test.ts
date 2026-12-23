@@ -2033,7 +2033,9 @@ describe("Mail on the v2", () => {
       for (const name of ["Zusammenfassung", "Entwürfe"]) expect(await failed.textContent()).toContain(name);
       expect(await failed.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(1);
       expect(await page.locator("article.msg").count()).toBe(3);
-      await page.locator('[data-letter="DemoMsg2"]').getByText("Diese Nachricht hat keinen Inhalt").waitFor();
+      await page
+        .locator(`[data-letter="DemoMsg2"] [data-k2-part="Empty"][data-quiet]`, { hasText: "Diese Nachricht hat keinen Inhalt." })
+        .waitFor();
       const asked = page.waitForRequest("**/DemoMsg1/body-request");
       await page.locator('[data-letter="DemoMsg1"]').getByRole("button", { name: "Erneut versuchen" }).click();
       expect((await asked).postDataJSON()).toEqual({ retry: true });
@@ -2052,10 +2054,17 @@ describe("Mail on the v2", () => {
     });
     try {
       const message = page.locator('[data-letter="DemoMsg1"]');
-      await message.getByText("Mail kann ihn gerade nicht vom Postfach laden.").waitFor();
+      // one quiet line in the place of the text, with its retry in the sentence and no box
+      const unavailable = message.locator(`[data-k2-part="Failed"][data-quiet]`, {
+        hasText: "Mail kann den Inhalt gerade nicht vom Postfach laden.",
+      });
+      await unavailable.waitFor();
+      expect(await message.locator(`[data-k2-part="Notice"]`, { hasText: "Postfach" }).count()).toBe(0);
       expect(asked).toEqual([{}]);
+      const answered = page.waitForResponse("**/DemoMsg1/body-request");
       await message.getByRole("button", { name: "Erneut versuchen" }).click();
-      await page.waitForFunction(() => !document.querySelector('[data-letter="DemoMsg1"] [aria-busy="true"]'));
+      await answered;
+      await unavailable.waitFor();
       expect(asked).toEqual([{}, { retry: true }]);
     } finally {
       await page.close();
