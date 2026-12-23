@@ -1810,7 +1810,8 @@ describe(`Spaces day and week views in ${browserName}`, () => {
   test(`[${calendarDaysGroups.commands}] Go to a day inside a run of empty days shows that day and names it in the URL`, async () => {
     const page = await open(desktop);
     try {
-      expect(await page.locator('[data-calendar-keys="2026-10-17,2026-10-18"]').count()).toBe(1);
+      // The days fold once their rows are measured, which WebKit may finish after the page has opened.
+      await page.locator('[data-calendar-keys="2026-10-17,2026-10-18"]').waitFor();
       await runCommand(page, "calendar.goto");
       const dialog = page.getByRole("dialog", { name: "Gehe zu" });
       await dialog.getByRole("textbox").fill("18.10.");
