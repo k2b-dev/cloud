@@ -272,6 +272,22 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                 }
               />
               <SettingRow
+                label={t().newStorage}
+                hint={t().newStorageHint}
+                control={
+                  <Select
+                    label={t().newStorage}
+                    options={[
+                      { value: "filegate", label: t().filegate },
+                      { value: "s3", label: t().objectStorage },
+                    ]}
+                    value={value().url ? (value().cloud.newStorage ?? "filegate") : "s3"}
+                    disabled={!value().url}
+                    onChange={(next) => setArea("cloud", "newStorage", next === "s3" ? "s3" : "filegate")}
+                  />
+                }
+              />
+              <SettingRow
                 toggle
                 label={t().autoCreate}
                 hint={t().autoCreateHint}

@@ -8,7 +8,7 @@ import { noteLookMessages } from "./messages";
 
 /** The look of the open note changed here (`{ noteId, look }`): the details head follows it without a request. */
 export const NOTE_LOOK_EVENT = "notebooks.note.look";
-/** The phone's sheet asks the note to open a picker (`{ picker }`). */
+/** The phone's "⋯" asks the note to open a picker (`{ picker }`). */
 export const NOTE_LOOK_OPEN_EVENT = "notebooks.note.look.open";
 
 export type LookPicker = "symbol" | "cover";

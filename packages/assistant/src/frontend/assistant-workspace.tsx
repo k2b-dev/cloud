@@ -3764,6 +3764,7 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
                             onCheckAction: (request) => chat.checkAction(request),
                             onEditDraft: (request, values, digest) => chat.editDraft(request, values, digest),
                             onChoice: (request, blockId, ids) => chat.submitChoice(request, blockId, ids),
+                            onForm: (request, blockId, values) => chat.submitForm(request, blockId, values),
                             onShowQuestion: (anchor) => {
                               const conversationId = chat.activeConversationId();
                               if (conversationId) void jumpToQuestion({ conversationId, anchor });

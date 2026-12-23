@@ -1229,6 +1229,8 @@ export const compileCapabilities = (
       if (!definition.review) throw new Error(`${label} policy requires review()`);
       if ("silent" in parsedPolicy.data && (definition.destructive || definition.openWorld))
         throw new Error(`${label} destructive or open-world policy must ask`);
+      if ("silent" in parsedPolicy.data && parsedPolicy.data.chat === "automatic" && definition.idempotency !== "required")
+        throw new Error(`${label} automatic chat policy requires idempotency: "required"`);
       if (
         "ask" in parsedPolicy.data &&
         (parsedPolicy.data.ask === "sends" || parsedPolicy.data.ask === "deletes") &&

@@ -82,7 +82,7 @@ export default ssr<AuthContext>(async (c) => {
         fullWidth
         ui="v2"
         title={data.notebook.name}
-        // on the phone the shell bar names the notebook (and opens its pages), so the head keeps room for the views
+        // on the phone the shell bar names the notebook (and opens its pages)
         headTitle="page"
       >
         <link rel="stylesheet" href={katexStylesHref} />
@@ -110,6 +110,7 @@ export default ssr<AuthContext>(async (c) => {
           authors={data.bookAuthors}
           updatedAt={data.selectedNote?.updatedAt ?? null}
           now={data.now}
+          timeZone={data.dateConfig.timeZone ?? "UTC"}
         />
       </Layout>
     );
@@ -212,6 +213,8 @@ export default ssr<AuthContext>(async (c) => {
                     canWrite,
                     liveDictation,
                     initialAnnotations,
+                    lastChange: { by: selectedRouteState?.noteAuthors?.lastEditedBy ?? null, at: selectedNote.updatedAt },
+                    now: data.now,
                     initialHref: currentHref,
                     initialDetail: {
                       initialActivity: selectedRouteState?.initialActivity ?? null,

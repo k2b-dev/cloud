@@ -27,9 +27,9 @@ to later turns and forks as well as initial discovery. Action approval and domai
 permissions still apply to every permitted operation.
 
 Applications can declare [Action policies, per-call reviews, and receipts](/en/docs/platform/capabilities#describe-each-call-with-policy-and-typed-slots).
-In this release, silent policies keep the rememberable-approval behavior;
-asking policies ask every time. Upgrade Core, Assistant, and Capabilities
-before apps return the new shapes.
+By default a silent policy offers to remember approval for a scope. An app
+can opt a low-risk Action into automatic execution in a signed-in personal
+turn. An asking policy still requires a decision for each call.
 
 ## Define a server tool
 
@@ -564,8 +564,16 @@ AI Core treats capability operation kinds as the approval boundary:
 | Capability kind | AI Core behavior |
 | --- | --- |
 | Query | Execute without interactive approval |
+| Silent Action with `chat: "automatic"` | Run after a successful scoped review in a chat turn started by the signed-in person, unless the review asks for confirmation |
 | Action without `approval` | Require fresh approval for that call; it cannot be granted to a routine |
 | Action with `approval: "rememberable"` | Offer one-time approval or **Yes, and don't ask again in this chat** for the app-owned review scope |
+
+For automatic execution, Core saves the live review before each call. A
+pending or answered approval stays bound to its original decision process
+on resume. A missing scope or an explicit `ask` requires confirmation.
+Code, wakeups, delegated or restricted requests, and CLI turns gain no
+automatic approval from this setting. A message that joins a running turn from
+a client without a signed-in session ends automatic execution for that turn.
 
 Capability manifests describe objective Action properties such as `openWorld`,
 `destructive`, idempotency, and the optional availability of a review. AI Core
@@ -711,28 +719,26 @@ The stream exposes pending actions. The shared controller provides:
 
 ### One approval card
 
-Approvals look the same in every place, so a person always recognises one.
-Cloud's one approval card draws every approval: in the Assistant chat, the side
-panel, the **Approvals** list, Code pages, other apps through the `Approvals`
-component from `@k2b/cloud/approvals/ui`, and on phones. Only its width follows
-the place.
+Cloud owns the decision, reason, and outcome in the Assistant chat, the side
+panel, the **Approvals** list, Code pages, and apps using `Approvals` from
+`@k2b/cloud/approvals/ui`. Apps supply sentence templates and
+[`review.view`](/en/docs/platform/capability-views#approvals).
 
-- Cloud draws one shield, a sentence that says the state once, one quiet line
-  for the reason and expiry, and at most two controls. The app supplies
-  sentence templates and the proposal as
-  [`review.view`](/en/docs/platform/capability-views#approvals). Full proposals,
-  drafts and further details open through **See everything**. Capability sends
-  keep **Send** and **Don't send** directly on the card; the quiet
-  **See everything** link never replaces rejection.
-- The card uses the quiet AI surface, without a nested box, rule or shadow.
-  Code versions and administrator reviews use the same `ApprovalFrame`.
-  Only the main action is filled when it commits or opens the result.
-- Waiting, running, done, declined, expired, failed and unclear share one
-  frame. Its height stays fixed through transitions. On phones, equal-width
-  controls sit below the text; actionless terminal receipts may be compact.
-- Where remembering for this chat is allowed, **See everything** offers the
-  checkbox **Don't ask again in this chat** (`remember: "chat"`). A chat
-  choice ends when the chat is deleted.
+- In chat, a light Gustav background marks an open approval. It includes the
+  proposal and stays while you edit. **Apply** requests a new review of the
+  changes. Sending still needs a separate decision. **Cancel** discards your
+  local edits and returns to the proposal.
+- After the decision, the background clears. A successful send keeps the
+  reviewed inline message above the receipt. **See everything** opens details,
+  including links and content too large to show inline. When the complete
+  proposal loads separately, approval waits until it has loaded.
+- The compact card in other places shows the state, reason, expiry when
+  available, and at most two controls. **See everything** opens the proposal
+  and further decisions. Code versions and administrator reviews use the same
+  `ApprovalFrame`.
+- Where the Action allows it, select **Don't ask again in this chat**
+  (`remember: "chat"`) in the proposal or its details. Deleting the chat ends
+  that choice.
 - On a `@k2b/ui` v2 page the card keeps the same look. Place it as
   `<Band><Canvas><ApprovalFrame … /></Canvas></Band>`; Cloud gives it the
   page's text edge.

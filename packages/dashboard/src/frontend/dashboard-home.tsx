@@ -1,4 +1,5 @@
-import type { WidgetAnswer } from "@k2b/cloud/browser/widgets";
+import { type IssuedForm, issuedFormHost, type ViewFormHost } from "@k2b/cloud/blocks/ui";
+import type { WidgetAnswer, WidgetAnswerResponse } from "@k2b/cloud/browser/widgets";
 import type { DashboardWidgetSize } from "@k2b/cloud/contracts";
 import { mutation } from "@k2b/stdlib/solid";
 import {
@@ -10,6 +11,7 @@ import {
   type BoardSize,
   Button,
   Canvas,
+  Dialog,
   Illustration,
   Inline,
   Pane,
@@ -43,7 +45,7 @@ import { resolveShortcuts, ShortcutDialog } from "./dashboard-shortcuts";
 import { WidgetSettingsDialog } from "./dashboard-widget-settings";
 import { dashboardMessages } from "./messages";
 import { AgendaRows, FigureTile, ShiftRows, ShortcutLine } from "./start-port";
-import { type DashboardTiles, initialTiles, loadDashboardWidgets, pendingEntries } from "./widget-board";
+import { type DashboardTileState, type DashboardTiles, initialTiles, loadDashboardWidgets, pendingEntries } from "./widget-board";
 import { iconName, WidgetBody, type WidgetDrawings } from "./widget-body";
 
 export type DashboardHomeProps = {
@@ -129,27 +131,62 @@ export default function DashboardHome(props: DashboardHomeProps) {
   // ── Loading ───────────────────────────────────────────────────────────
   // The newest request owns the tile; a changed size or settings asks the entry again.
   const generation = new Map<string, number>();
-  const asked = new Map<string, string>();
-  const signature = (entry: DashboardBoardEntry) => entry.size + JSON.stringify(widgetRequestSettings(entry.settings));
+  const asked = new Map<string, DashboardBoardEntry>();
+  /** What an entry's answer is about: its widget and its settings. Another size shows the same thing. */
+  const sameSubject = (a: DashboardBoardEntry, b: DashboardBoardEntry) =>
+    a.key === b.key && JSON.stringify(widgetRequestSettings(a.settings)) === JSON.stringify(widgetRequestSettings(b.settings));
   // what the server render answered counts as asked in its size and settings
-  for (const entry of props.board) if (answered[entry.id]) asked.set(entry.id, signature(entry));
+  for (const entry of props.board) if (answered[entry.id]) asked.set(entry.id, entry);
   const requests = new Set<AbortController>();
+  /**
+   * A widget whose form is in use (focused, changed, sending, asking for approval or with an unclear outcome) keeps its
+   * view: a newer answer waits here, also one that was already on its way, and shows once the form is left.
+   */
+  const formsInUse = new Set<string>();
+  const held = new Map<string, DashboardTileState>();
+  /** The form Cloud issued with a widget's answer, kept for as long as the tile shows that answer. */
+  const issuedForms = new WeakMap<WidgetAnswerResponse, IssuedForm>();
+  const formOf = (state: DashboardTileState | undefined): IssuedForm | undefined => {
+    const widget = state?.status === "ok" ? state.widget : undefined;
+    if (!widget?.view || !widget.formId) return undefined;
+    const form = issuedForms.get(widget) ?? { id: widget.formId };
+    issuedForms.set(widget, form);
+    return form;
+  };
+  /**
+   * A form belongs to what its widget was asked about. Once other settings ask about something else, the old view goes
+   * at once with its form, so an entry never reaches what the widget showed before.
+   */
+  const dropForm = (entry: DashboardBoardEntry): boolean => {
+    const last = asked.get(entry.id);
+    if (!last || sameSubject(last, entry) || !formOf(tiles()[entry.id])) return false;
+    formsInUse.delete(entry.id);
+    held.delete(entry.id);
+    return true;
+  };
+  /** Asks before the entries in these widgets' forms go; an entry whose outcome is unclear is read, not lost. */
+  const mayDropForms = async (ids: readonly string[]) =>
+    !ids.some((id) => formsInUse.has(id) && formOf(tiles()[id])?.sent?.reply?.status !== "unknown") ||
+    (await Dialog.confirm({ title: t().entryDiscardTitle, description: t().entryDiscardText, confirm: t().entryDiscard, danger: true }));
   const load = (entries: readonly DashboardBoardEntry[], options: { quiet?: boolean } = {}) => {
     if (entries.length === 0) return;
     const controller = new AbortController();
     requests.add(controller);
     const owned = new Map<string, number>();
+    const dropped = new Set(entries.filter(dropForm).map((entry) => entry.id));
     for (const entry of entries) {
       const next = (generation.get(entry.id) ?? 0) + 1;
       generation.set(entry.id, next);
       owned.set(entry.id, next);
-      asked.set(entry.id, signature(entry));
+      asked.set(entry.id, entry);
     }
     // A quiet reload keeps the widget's content until the new answer replaces it.
     setTiles((current) => ({
       ...current,
       ...Object.fromEntries(
-        entries.filter((entry) => !options.quiet || current[entry.id]?.status !== "ok").map((entry) => [entry.id, { status: "loading" }]),
+        entries
+          .filter((entry) => dropped.has(entry.id) || !((options.quiet || formsInUse.has(entry.id)) && current[entry.id]?.status === "ok"))
+          .map((entry) => [entry.id, { status: "loading" }]),
       ),
     }));
     void loadDashboardWidgets({
@@ -157,14 +194,73 @@ export default function DashboardHome(props: DashboardHomeProps) {
       signal: controller.signal,
       locale: locale(),
       onTile: (id, state) => {
-        if (generation.get(id) === owned.get(id)) setTiles((current) => ({ ...current, [id]: state }));
+        if (generation.get(id) !== owned.get(id)) return;
+        if (formsInUse.has(id)) held.set(id, state);
+        else setTiles((current) => ({ ...current, [id]: state }));
       },
     }).finally(() => requests.delete(controller));
+  };
+  /** The form of a widget's view, answered by its issued id; its answer replaces the view, newer than any reload. */
+  const formHost = (id: string): ViewFormHost | undefined => {
+    const state = tiles()[id];
+    const form = formOf(state);
+    const widget = state?.status === "ok" ? state.widget : undefined;
+    if (!form || !widget?.view) return undefined;
+    const { formId: _answered, ...shown } = widget;
+    /** The tile moved on, such as to other settings, or left: a late answer of this form is news, never the tile's content. */
+    const gone = () => tiles()[id] !== state || !board().some((entry) => entry.id === id);
+    const askAgain = () => {
+      const entry = board().find((candidate) => candidate.id === id);
+      if (entry) load([entry], { quiet: true });
+    };
+    const host = issuedFormHost(form, {
+      locale,
+      onEditing: (editing) => {
+        if (editing) return void formsInUse.add(id);
+        formsInUse.delete(id);
+        const next = held.get(id);
+        held.delete(id);
+        if (next) setTiles((current) => ({ ...current, [id]: next }));
+      },
+      reload: () => {
+        formsInUse.delete(id);
+        held.delete(id);
+        askAgain();
+      },
+      onDone: (reply, confirmation) => {
+        if (gone()) return void toast(confirmation, { status: "ok" });
+        generation.set(id, (generation.get(id) ?? 0) + 1);
+        held.delete(id);
+        const view = reply.view;
+        if (view)
+          setTiles((current) => ({
+            ...current,
+            [id]: { status: "ok", widget: { ...shown, view, ...(reply.formId ? { formId: reply.formId } : {}) } },
+          }));
+        else {
+          // An answer without a view: the widget asks its app again once the form is left.
+          askAgain();
+        }
+      },
+    });
+    return {
+      ...host,
+      submit: async (values, confirmation) => {
+        // Other settings can give the tile another name while the entry is on its way.
+        const name = titleOf(id);
+        const reply = await host.submit(values, confirmation);
+        if (reply.status === "unknown" && gone()) toast(t().entryUnclear({ name }), { status: "bad" });
+        return reply;
+      },
+    };
   };
   /** Asks every widget on the board that has not answered in its size and settings yet. */
   const loadMissing = () =>
     load(
-      board().filter((entry) => asked.get(entry.id) !== signature(entry)),
+      board().filter((entry) => {
+        const last = asked.get(entry.id);
+        return !last || last.size !== entry.size || !sameSubject(last, entry);
+      }),
       { quiet: true },
     );
   const retry = (id: string) => {
@@ -229,9 +325,12 @@ export default function DashboardHome(props: DashboardHomeProps) {
     },
   });
   const done = () => save.mutate();
-  const resetToDefault = () => {
+  const resetToDefault = async () => {
     if (!editable()) return;
-    setBoard(defaultDashboardBoard(props.catalog));
+    const next = defaultDashboardBoard(props.catalog);
+    const leaving = board().filter((entry) => !next.some((other) => other.id === entry.id && sameSubject(other, entry)));
+    if (!(await mayDropForms(leaving.map((entry) => entry.id))) || !editable()) return;
+    setBoard(next);
     setFollowsDefault(true);
     loadMissing();
     announce(t().wasReset);
@@ -273,12 +372,15 @@ export default function DashboardHome(props: DashboardHomeProps) {
     load([entry]);
     announce(t().added({ name: titleOf(id), position: board().length, total: board().length }));
   };
-  const applySettings = (next: DashboardEntrySettings) => {
+  const applySettings = async (next: DashboardEntrySettings) => {
     const id = settingsOf();
-    setSettingsOf(undefined);
     const current = board().find((entry) => entry.id === id);
     // Apply without a change leaves the board as it was, also a default board the person follows.
-    if (!id || !editable() || !current || sameEntrySettings(next, current.settings)) return;
+    if (!id || !editable() || !current || sameEntrySettings(next, current.settings)) return setSettingsOf(undefined);
+    // The question stands over the settings, so keeping the entry leaves them as they were chosen.
+    if (!sameSubject(current, { ...current, settings: next }) && !(await mayDropForms([id]))) return;
+    setSettingsOf(undefined);
+    if (!editable()) return;
     change(
       board().map((entry) => {
         if (entry.id !== id) return entry;
@@ -319,29 +421,53 @@ export default function DashboardHome(props: DashboardHomeProps) {
       .join(", ");
 
   // ── View ──────────────────────────────────────────────────────────────
-  const tilesOf = () =>
-    board().flatMap((entry) => {
+  /**
+   * One object per tile while it is on the board, whose changing parts follow the board and the tile's answer. The
+   * board draws a tile's content once per object, so a widget's content, such as a form someone is filling in, is not
+   * drawn anew when another tile answers or this one changes its size.
+   */
+  const tileViews = new Map<string, ReturnType<typeof tileView>>();
+  const tileView = (id: string, widget: DashboardCatalogWidget, firstSize: BoardSize) => {
+    const answer = () => {
+      const state = tiles()[id];
+      return state?.status === "ok" ? state.widget : undefined;
+    };
+    return {
+      id,
+      get size(): BoardSize {
+        return board().find((entry) => entry.id === id)?.size ?? firstSize;
+      },
+      get title() {
+        // a Query's answer may name the tile itself; a handler's title never did
+        const current = answer();
+        return current?.view && current.title !== widget.title ? current.title : titleOf(id);
+      },
+      source: widget.appName,
+      get icon() {
+        return iconName(answer()?.icon ?? widget.appIcon) ?? "layout-dashboard";
+      },
+      color: widget.appAccent,
+      get href() {
+        return answer()?.href ?? widget.appHref;
+      },
+      sizes: widget.sizes,
+      onSettings: hasWidgetSettings(widget) ? () => setSettingsOf(id) : undefined,
+      widget,
+    };
+  };
+  const tilesOf = () => {
+    const shown = board().flatMap((entry) => {
       const widget = catalogByKey.get(entry.key);
       if (!widget) return [];
-      const state = tiles()[entry.id];
-      const answer = state?.status === "ok" ? state.widget : undefined;
-      // a Query's answer may name the tile itself; a handler's title never did
-      const named = answer?.view && answer.title !== widget.title ? answer.title : undefined;
-      return [
-        {
-          id: entry.id,
-          size: entry.size satisfies BoardSize,
-          title: named ?? titleOf(entry.id),
-          source: widget.appName,
-          icon: iconName(answer?.icon ?? widget.appIcon) ?? "layout-dashboard",
-          color: widget.appAccent,
-          href: answer?.href ?? widget.appHref,
-          sizes: widget.sizes,
-          onSettings: hasWidgetSettings(widget) ? () => setSettingsOf(entry.id) : undefined,
-          widget,
-        },
-      ];
+      const known = tileViews.get(entry.id);
+      if (known?.widget === widget) return [known];
+      const view = tileView(entry.id, widget, entry.size);
+      tileViews.set(entry.id, view);
+      return [view];
     });
+    for (const id of tileViews.keys()) if (!shown.some((view) => view.id === id)) tileViews.delete(id);
+    return shown;
+  };
 
   return (
     // no card around the start page: its widgets are the cards, on the page's background (maintainer, 29.11.)
@@ -354,7 +480,13 @@ export default function DashboardHome(props: DashboardHomeProps) {
             end={
               // reading, the head holds the greeting alone; "Dashboard anpassen" stands quietly in the foot line
               <Show when={editing()}>
-                <Button variant="ghost" icon="arrow-back-up" label={t().resetToDefaultLabel} disabled={saving()} onClick={resetToDefault}>
+                <Button
+                  variant="ghost"
+                  icon="arrow-back-up"
+                  label={t().resetToDefaultLabel}
+                  disabled={saving()}
+                  onClick={() => void resetToDefault()}
+                >
                   {t().resetToDefault}
                 </Button>
                 <Button variant="ghost" disabled={saving()} onClick={cancel}>
@@ -455,6 +587,7 @@ export default function DashboardHome(props: DashboardHomeProps) {
                 size={tile.size}
                 state={tiles()[tile.id] ?? { status: "loading" }}
                 onRetry={() => retry(tile.id)}
+                form={formHost(tile.id)}
               />
             );
           }}
@@ -467,7 +600,7 @@ export default function DashboardHome(props: DashboardHomeProps) {
         onBoard={new Set(board().map((entry) => entry.key))}
         onAdd={add}
       />
-      <WidgetSettingsDialog open={openSettings()} onClose={() => setSettingsOf(undefined)} onApply={applySettings} />
+      <WidgetSettingsDialog open={openSettings()} onClose={() => setSettingsOf(undefined)} onApply={(next) => void applySettings(next)} />
       <ShortcutDialog
         open={shortcutOpen()}
         apps={props.apps}

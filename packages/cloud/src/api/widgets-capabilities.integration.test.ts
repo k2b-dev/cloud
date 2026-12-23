@@ -86,12 +86,29 @@ suiteFor(
             expect(c.req.header("cookie")).toBeUndefined();
             // This is the Core-to-framework transport of CapabilityExecutionContext.widget.size.
             expect(c.req.header(CAPABILITY_WIDGET_SIZE_HEADER)).toBe("small");
-            expect(await c.req.json()).toMatchObject({ input: { note: "For this tile" } });
+            const { input } = z.object({ input: z.object({ note: z.string() }) }).parse(await c.req.json());
+            if (input.note === "Submitted") return c.json({ data: {}, view: { version: 1, blocks: [{ kind: "Text", text: "Saved" }] } });
+            expect(input.note).toBe("For this tile");
             if (holdX && appId === appX) {
               if (++held === WIDGET_CONCURRENCY) entered.resolve();
               await release.promise;
             }
-            return c.json({ data: {}, view: { version: 1, blocks: [{ kind: "Text", text: "Visible overview" }] } });
+            return c.json({
+              data: {},
+              view: {
+                version: 1,
+                blocks: [
+                  {
+                    kind: "Form",
+                    id: "note",
+                    title: "Overview",
+                    fields: [{ kind: "text", name: "note", label: "Note", required: true }],
+                    submit: "Show",
+                    then: { query: `${appId}.query.overview` },
+                  },
+                ],
+              },
+            });
           },
         );
         const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: provider.fetch });
@@ -159,6 +176,26 @@ suiteFor(
       expect(initial.some((line) => line.type === "widget" && line.id === "hidden")).toBe(false);
       expect(calls).toEqual([appX]);
 
+      const issued = (lines: WidgetStreamLine[]) =>
+        z.object({ widget: z.object({ formId: z.uuid() }) }).parse(lines.find((line) => line.type === "widget" && line.id === "allowed"))
+          .widget.formId;
+      const submit = async (id: string) => {
+        const response = await core.request("/api/capabilities/v1/forms", {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ id, values: { note: "Submitted" } }),
+        });
+        expect(response.status).toBe(200);
+        return response.json();
+      };
+      expect(await submit(issued(initial))).toEqual({ status: "done", view: { version: 1, blocks: [{ kind: "Text", text: "Saved" }] } });
+      // The form proves what the app asked, never that the person still has access.
+      const id = issued(await stream([tile("allowed", appX)]));
+      await sql`DELETE FROM auth.app_access WHERE app_id = ${appX} AND access_id = ${accessId}::uuid`;
+      expect(await submit(id)).toEqual({ status: "failed" });
+      expect(calls).toEqual([appX, appX, appX]);
+      await sql`INSERT INTO auth.app_access (app_id, access_id) VALUES (${appX}, ${accessId}::uuid)`;
+
       // Admit Y at discovery, then revoke its real grant while all eight slots are held by X's endpoint.
       // This exercises the forbidden tile outcome without replacing discovery, access checks or dispatch.
       await sql`INSERT INTO auth.app_access (app_id, access_id) VALUES (${appY}, ${yAccessId}::uuid)`;
@@ -188,7 +225,7 @@ suiteFor(
       );
       expect(revoked.filter((line) => line.type === "widget" && line.status === "ok")).toHaveLength(WIDGET_CONCURRENCY);
       expect(calls.filter((appId) => appId === appY)).toHaveLength(0);
-      expect(calls.filter((appId) => appId === appX)).toHaveLength(1 + WIDGET_CONCURRENCY);
+      expect(calls.filter((appId) => appId === appX)).toHaveLength(3 + WIDGET_CONCURRENCY);
       const denials = await sql`SELECT status, error_code, actor_id FROM capabilities.executions WHERE app_id = ${appY}`;
       expect(denials).toHaveLength(2);
       // The direct capability call and the queued widget are denied by the same service as the same person.

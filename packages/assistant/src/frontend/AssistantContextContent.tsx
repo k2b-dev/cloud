@@ -398,7 +398,7 @@ export const openAssistantContextFiles = (files: readonly AssistantContextFile[]
 /**
  * A chat or project file in the Lightbox. It reads the file only when it is shown: a picture as a data address, video
  * and audio from the download route, PDFs and text through the source. Save to Files and Download follow it, and
- * `open` adds the blue Open pill where the Assistant can open the file in its workspace.
+ * `open` adds the Open button where the Assistant can open the file in its workspace.
  */
 export const assistantFileLightboxItem = (file: AssistantContextFile, options: { name?: string; open?: () => void } = {}): LightboxItem => {
   const href = file.source.downloadHref?.(file.path) ?? undefined;
@@ -427,6 +427,8 @@ export const assistantFileLightboxItem = (file: AssistantContextFile, options: {
     downloadUrl: href,
     onDownload: href ? undefined : () => void downloadAssistantContextFile(file),
     open: options.open ? { onOpen: options.open } : undefined,
+    // the server hands out a chat file only as a download, so a tab would save it instead of playing it
+    newTab: media ? false : undefined,
     actions: [
       {
         label: saveFilesLabel(document.documentElement.lang || "en"),

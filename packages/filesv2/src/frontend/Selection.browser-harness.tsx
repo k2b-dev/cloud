@@ -1,4 +1,5 @@
-import { AppWorkspace, LocaleProvider, setPageTrail } from "@k2b/ui";
+import { LocaleProvider, setPageTrail } from "@k2b/ui";
+import { Workspace } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import type { BaseSummary } from "../contracts";
@@ -33,24 +34,22 @@ render(() => {
   void listing().then(setDirectory);
   return (
     <LocaleProvider locale={document.documentElement.lang || "en"}>
-      <AppWorkspace mobileSurface="flush">
-        <AppWorkspace.Content>
-          {directory() && (
-            <Browser
-              directory={directory()!}
-              bases={[base]}
-              source="/app/filesv2"
-              uploads={uploads}
-              onOpenDirectory={(path) => host.setAttribute("data-opened", path)}
-              onShare={(paths) => host.setAttribute("data-shared", JSON.stringify(paths))}
-              onChanged={async () => {
-                setDirectory(await listing());
-              }}
-              onNavigate={async () => {}}
-            />
-          )}
-        </AppWorkspace.Content>
-      </AppWorkspace>
+      <Workspace>
+        {directory() && (
+          <Browser
+            directory={directory()!}
+            bases={[base]}
+            source="/app/filesv2"
+            uploads={uploads}
+            onOpenDirectory={(path) => host.setAttribute("data-opened", path)}
+            onShare={(paths) => host.setAttribute("data-shared", JSON.stringify(paths))}
+            onChanged={async () => {
+              setDirectory(await listing());
+            }}
+            onNavigate={async () => {}}
+          />
+        )}
+      </Workspace>
     </LocaleProvider>
   );
 }, host);

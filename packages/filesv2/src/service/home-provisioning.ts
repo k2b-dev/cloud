@@ -6,12 +6,15 @@ import { HOME_PROVISIONING_PAGE_SIZE, type homeProvisioning } from "../data/home
 import type { readConfiguration } from "./configuration";
 import { FilesError } from "./errors";
 import { basePath } from "./paths";
+import { S3_ROOT } from "./s3-root";
 
 type Config = Awaited<ReturnType<typeof readConfiguration>>;
 type Dependencies = {
   identities: Pick<typeof accountIdentities, "provisioningUsers" | "provisioningIdentity">;
   store: typeof homeProvisioning;
   readConfiguration: typeof readConfiguration;
+  /** The root of the home this person has, or else the one for new storage. */
+  localRoot: (config: Config, userId: string) => Promise<string>;
   provision: (config: Config, base: NewBinding, actorId: null, actorName: string) => Promise<OperationResult>;
   lock: <T>(run: () => Promise<T>) => Promise<T>;
   now?: () => number;
@@ -38,12 +41,16 @@ export function createHomeProvisioning(deps: Dependencies) {
       const target = config[area];
       if (config.unreadable) return record("not_configured");
       if (area === "freeipa" && !target.autoCreate) return record("auto_create_off");
+      if (!target.enabled) return record("not_configured");
+      const root = area === "cloud" ? await deps.localRoot(config, user.id) : target.root;
       const available = area === "freeipa" ? page.availability.freeipaEnabled : page.availability.localLinuxEnabled;
-      if (!target.enabled || !config.url || !config.token || !available) return record("not_configured");
+      if (root !== S3_ROOT && (!config.url || !config.token || !available)) return record("not_configured");
       if (!target.autoCreate) return record("auto_create_off");
-      if (!user.posix) return record("posix_incomplete");
       let posix = user.posix;
+      // A Filegate directory belongs to a Linux identity; object storage does not.
+      if (root !== S3_ROOT && !posix) return record("posix_incomplete");
       if (area === "freeipa") {
+        if (!user.posix) return record("posix_incomplete");
         const signal = AbortSignal.timeout(5_000);
         const current = await deps.identities.provisioningIdentity({
           kind: "users",
@@ -73,10 +80,10 @@ export function createHomeProvisioning(deps: Dependencies) {
           kind: "users",
           identity_id: user.id,
           identity_name: user.username,
-          root: target.root,
+          root,
           path: basePath(config, { area, kind: "users", name: user.username }),
-          uid_number: area === "freeipa" ? posix.uidNumber : null,
-          gid_number: area === "freeipa" ? posix.primaryGidNumber : null,
+          uid_number: area === "freeipa" ? (posix?.uidNumber ?? null) : null,
+          gid_number: area === "freeipa" ? (posix?.primaryGidNumber ?? null) : null,
         },
         null,
         "automatic-policy",

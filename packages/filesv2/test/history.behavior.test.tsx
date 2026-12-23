@@ -317,7 +317,7 @@ describe("Files history components", () => {
     expect(changes).toEqual([]);
     buttonNamed(dom.root, "Filter zurücksetzen")!.click();
     // Reset leads back to where Activity starts: "Me".
-    expect(changes).toEqual([{ actor: "me" }]);
+    expect(changes).toEqual([{}]);
   });
 
   const searchView = async (

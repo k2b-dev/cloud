@@ -511,9 +511,7 @@ const scrollTimeline = (page: Page, to: "top" | "end") =>
 const focusedSentence = (page: Page) =>
   page.evaluate(() => {
     const active = document.activeElement;
-    return active?.classList.contains("k2b-notice-card__title")
-      ? (active.closest("[data-chat-anchor]")?.getAttribute("data-chat-anchor") ?? "")
-      : null;
+    return active?.matches("[data-chat-question]") ? (active.closest("[data-chat-anchor]")?.getAttribute("data-chat-anchor") ?? "") : null;
   });
 
 const short = (locale: Locale, key: "mail" | "del" | "routine") => question(locale, key, "Wart42", 0).short;
@@ -688,7 +686,7 @@ describe("Waiting for you", () => {
     test(`one question here at ${view.name}: the row keeps its place hidden while its answers are in view`, async () => {
       const { page, errors, unrouted, close } = await open(view, { locale: "de", scenario: "one" });
       try {
-        await page.locator(".k2b-notice-card__actions").first().waitFor();
+        await page.locator("[data-chat-answers]").first().waitFor();
         await strip(page).waitFor({ state: "attached" });
         await settle(page);
         // The chat opens at its end, where the answers are.
@@ -734,7 +732,7 @@ describe("Waiting for you", () => {
         await settled(page);
         // The sentence is in view. The open chat's only question has its answers in view, so it leaves the row (v12 3m);
         // the others name their chat.
-        const sentence = await rect(page, '[data-chat-anchor="tool-routine-1"] .k2b-notice-card__title');
+        const sentence = await rect(page, '[data-chat-anchor="tool-routine-1"] [data-chat-question]');
         expect(sentence.top).toBeGreaterThanOrEqual(0);
         expect(sentence.bottom).toBeLessThanOrEqual((await rect(page, "nav.assistant-waiting")).top);
         // Its question ends the chat, so the chat stays at its end and keeps following.
@@ -768,7 +766,7 @@ describe("Waiting for you", () => {
         await page.reload();
         await until(page, async () => (await focusedSentence(page)) === "tool-mail-1", "earlier sentence focused after reload");
         await settled(page);
-        const earlier = await rect(page, '[data-chat-anchor="tool-mail-1"] .k2b-notice-card__title');
+        const earlier = await rect(page, '[data-chat-anchor="tool-mail-1"] [data-chat-question]');
         expect(earlier.top).toBeGreaterThanOrEqual(0);
         expect(earlier.bottom).toBeLessThanOrEqual((await rect(page, "nav.assistant-waiting")).top);
 

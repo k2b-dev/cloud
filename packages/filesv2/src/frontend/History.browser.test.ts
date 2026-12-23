@@ -170,7 +170,7 @@ async function open(
     if (url.pathname === "/app/filesv2")
       return route.fulfill({
         contentType: "text/html",
-        body: `<!doctype html><html lang="${lang}" class="${theme === "dark" ? "dark" : ""}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/v2.css"><style>html,body,#root {height:100%;margin:0}${inspector ? "#root {container: k2b-app-area / inline-size; width:min(700px, 100%)}" : ""}</style></head><body class="k2b-ui" data-theme="${theme}"><div id="root">${renderHistory(url.pathname + url.search, lang)}</div>${mountInitially ? '<script src="/harness.js"></script>' : ""}</body></html>`,
+        body: `<!doctype html><html lang="${lang}" class="${theme === "dark" ? "dark" : ""}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/v2.css"><style>html,body,#root {height:100%;margin:0}${inspector ? "#root {container: k2b-app-area / inline-size; width:min(700px, 100%)}" : ""}</style></head><body class="k2b-ui" data-theme="${theme}"><div id="root" class="k2-ui">${renderHistory(url.pathname + url.search, lang)}</div>${mountInitially ? '<script src="/harness.js"></script>' : ""}</body></html>`,
       });
     const json = (body: unknown) => route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
     if (url.pathname === "/api/filesv2/activity") {
@@ -260,14 +260,7 @@ async function open(
   );
   await tab.locator(inspector ? ".filesv2-inspector-info" : ".filesv2-history").waitFor({ state: inspector ? "attached" : "visible" });
   if (mountInitially) await tab.waitForFunction(() => document.body.dataset.ready === "true");
-  if (inspector && !(await tab.locator(".filesv2-inspector-info").isVisible())) {
-    // A narrow desktop host parks the shared detail behind its real Details control.
-    if (typeof inspector === "string") {
-      await tabTo(tab, tab.getByRole("button", { name: "Details", exact: true }));
-      await tab.keyboard.press("Enter");
-    } else await tab.locator("[data-app-workspace-detail-toggle]").click();
-    await tab.locator(".filesv2-inspector-info").waitFor();
-  }
+  if (inspector) await tab.locator(".filesv2-inspector-info").waitFor();
   await tab.evaluate(() => document.fonts.ready);
   return {
     context,
@@ -334,7 +327,7 @@ async function metrics(tab: Page) {
       search: rect(".filesv2-history-search"),
       list: rect(".filesv2-history-list"),
       result: rect(".filesv2-history-result"),
-      sidebar: rect(".k2b-app-workspace__sidebar"),
+      sidebar: rect('[data-k2-part="Nav"]'),
     };
   });
 }
@@ -345,7 +338,8 @@ for (const language of [
     search: "Search activity by name or old path",
     clear: "Clear search",
     retry: "Try again",
-    filters: ["Storage", "Who", "What", "When"],
+    filter: "Filter",
+    storage: "Storage",
     moveBack: "Move back",
     history: "History",
     older: "Show 2 older",
@@ -356,7 +350,8 @@ for (const language of [
     search: "Aktivität nach Name oder altem Pfad durchsuchen",
     clear: "Suche leeren",
     retry: "Erneut versuchen",
-    filters: ["Ablage", "Wer", "Was", "Wann"],
+    filter: "Filter",
+    storage: "Ablage",
     moveBack: "Zurückverschieben",
     history: "Verlauf",
     older: "2 ältere anzeigen",
@@ -367,16 +362,18 @@ for (const language of [
     const { context, tab, errors, fail } = await open(1440, "light", "", language.locale);
     try {
       const initialLength = await tab.evaluate(() => history.length);
-      const storage = tab.getByRole("button", { name: language.filters[0], exact: true });
-      await tabTo(tab, storage);
+      const filter = tab.getByRole("button", { name: language.filter });
+      await tabTo(tab, filter);
       await tab.keyboard.press("Enter");
       const option = tab.getByRole("menuitemradio", { name: "Team Vertrieb", exact: true });
       await focused(tab, option);
       await tab.keyboard.press("Space");
       await tab.waitForURL((url) => url.searchParams.get("base") === historyBase.id);
       await tab.keyboard.press("Escape");
-      const selectedStorage = tab.getByRole("button", { name: `${language.filters[0]}: Team Vertrieb`, exact: true });
-      await focused(tab, selectedStorage);
+      await focused(tab, filter);
+      // the chosen storage stands in words below the head
+      const selectedStorage = tab.getByRole("button", { name: `${language.storage}: Team Vertrieb`, exact: true });
+      expect(await selectedStorage.isVisible()).toBe(true);
 
       fail(true);
       const search = tab.getByRole("searchbox", { name: language.search, exact: true });
@@ -426,29 +423,26 @@ for (const language of [
     }
   }, 30_000);
 
-  test(`every history filter returns keyboard focus on Escape in ${language.locale}`, async () => {
+  test(`the one history filter holds every group and returns keyboard focus on Escape in ${language.locale}`, async () => {
     const { context, tab, errors } = await open(1440, "light", "", language.locale);
     try {
       const address = tab.url();
-      for (const label of language.filters) {
-        // "Who" always names its value ("Who: All"), so match the label at the start of the name.
-        const trigger = tab.getByRole("button", { name: new RegExp(`^${label}(:|$)`) });
-        await tabTo(tab, trigger);
-        await tab.keyboard.press("ArrowDown");
-        const menu = tab.getByRole("menu", { name: label, exact: true });
-        const options = menu.getByRole("menuitemradio");
-        await focused(tab, options.first());
-        expect(await trigger.getAttribute("aria-expanded")).toBe("true");
-        if ((await options.count()) > 1) {
-          await tab.keyboard.press("ArrowDown");
-          await focused(tab, options.nth(1));
-        }
-        await tab.keyboard.press("Escape");
-        await menu.waitFor({ state: "hidden" });
-        await focused(tab, trigger);
-        expect(await trigger.getAttribute("aria-expanded")).toBe("false");
-        expect(tab.url()).toBe(address);
-      }
+      const trigger = tab.getByRole("button", { name: language.filter });
+      await tabTo(tab, trigger);
+      await tab.keyboard.press("ArrowDown");
+      const menu = tab.getByRole("menu", { name: language.filter });
+      const options = menu.getByRole("menuitemradio");
+      await focused(tab, options.first());
+      expect(await trigger.getAttribute("aria-expanded")).toBe("true");
+      // storage, what and when, each in its group; the first one is the storage
+      expect(await menu.getByRole("group").count()).toBeGreaterThanOrEqual(3);
+      await tab.keyboard.press("ArrowDown");
+      await focused(tab, options.nth(1));
+      await tab.keyboard.press("Escape");
+      await menu.waitFor({ state: "hidden" });
+      await focused(tab, trigger);
+      expect(await trigger.getAttribute("aria-expanded")).toBe("false");
+      expect(tab.url()).toBe(address);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -487,11 +481,10 @@ for (const language of [
     }
   }, 30_000);
 
-  test(`keyboard opens the parked detail and expands and collapses item history in ${language.locale}`, async () => {
+  test(`the keyboard expands and collapses item history in ${language.locale}`, async () => {
     const { context, tab, errors } = await open(1200, "light", "", language.locale, true, "history");
     try {
       const address = tab.url();
-      await focused(tab, tab.getByRole("heading", { name: historyFile.name, exact: true }));
       const history = tab.getByRole("group", { name: language.history, exact: true });
       const rows = history.getByRole("listitem");
       const older = history.getByRole("button", { name: language.older, exact: true });
@@ -514,15 +507,6 @@ for (const language of [
       expect(await older.getAttribute("aria-expanded")).toBe("false");
       expect(tab.url()).toBe(address);
 
-      await tab.keyboard.press("Escape");
-      const details = tab.getByRole("button", { name: "Details", exact: true });
-      await focused(tab, details);
-      await history.waitFor({ state: "hidden" });
-      expect(tab.url()).toBe(address);
-      await tab.keyboard.press("Enter");
-      await focused(tab, tab.getByRole("heading", { name: historyFile.name, exact: true }));
-      await older.waitFor();
-      expect(await rows.count()).toBe(4);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -618,35 +602,20 @@ test("the docked inspector resizes across its full edge and the preview flows in
     await tab.locator("#root").evaluate((root) => {
       root.style.width = "100%";
     });
-    const inspector = tab.locator("#k2b-workspace-detail-filesv2-inspector");
-    const grip = tab.locator('[data-app-workspace-resize="detail"]');
-    await grip.waitFor({ state: "visible" });
+    const inspector = tab.locator(".k2-pane[data-detail]");
     const width = () => inspector.evaluate((el) => el.getBoundingClientRect().width);
     const original = await width();
-    const box = await grip.boundingBox();
-    if (!box) throw new Error("Missing resize handle");
-    const x = box.x + box.width / 2,
-      y = box.y + box.height / 2;
+    // 418 px with the line beside it
+    expect(original).toBeGreaterThanOrEqual(416);
+    const edge = (await inspector.boundingBox())!;
+    const x = edge.x,
+      y = edge.y + edge.height / 2;
     await tab.mouse.move(x, y);
     await tab.mouse.down();
     await tab.mouse.move(x - 64, y, { steps: 6 });
     await tab.mouse.up();
     await settled(tab);
     expect(await width()).toBeGreaterThan(original + 40);
-    await grip.focus();
-    await tab.keyboard.press("ArrowRight");
-    await settled(tab);
-    expect(await width()).toBeLessThan(original + 64);
-    const panel = await inspector.boundingBox();
-    if (!panel) throw new Error("Missing detail");
-    const workspace = await tab.locator("[data-k2b-app-workspace]").evaluate((element) => ({
-      top: element.getBoundingClientRect().top + element.clientTop,
-      height: element.clientHeight,
-    }));
-    expect(box.y).toBeCloseTo(workspace.top, 0);
-    expect(box.height).toBeCloseTo(workspace.height, 0);
-    expect(box.y).toBeLessThanOrEqual(panel.y);
-    expect(box.y + box.height).toBeGreaterThanOrEqual(panel.y + panel.height);
     const info = tab.locator(".filesv2-inspector-info");
     expect(await info.evaluate((node) => getComputedStyle(node).borderTopWidth)).toBe("0px");
     expect(errors).toEqual([]);
@@ -704,7 +673,7 @@ for (const touch of [false, true])
       expect(await older.getAttribute("aria-expanded")).toBe("false");
       expect(await current.getAttribute("aria-expanded")).toBe("true");
       expect(await history.getByRole("button", { name: "Restore", exact: true }).count()).toBe(0);
-      expect(await history.getByRole("button", { name: "Download", exact: true }).isVisible()).toBe(true);
+      await history.getByRole("button", { name: "Download", exact: true }).waitFor({ state: "visible" });
       await settled(tab);
       expect(await host.evaluate((element) => element.getBoundingClientRect().width)).toBe(900);
       expect(await modified.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThanOrEqual(30);
@@ -796,12 +765,12 @@ for (const width of [1440, 768, 390])
         await tab.locator(".filesv2-history-rows .k2-event").first().waitFor();
         expect((await metrics(tab)).overflow).toBe(0);
         if (width === 1440) {
-          expect(Math.round((await metrics(tab)).search.width)).toBe(340);
+          expect(Math.round((await metrics(tab)).search.width)).toBe(230);
           expect(Math.round((await metrics(tab)).sidebar.width)).toBe(248);
           // Activity uses the full width, like every other page of Files (approved 08.11.).
           expect((await metrics(tab)).list.width).toBeGreaterThan(1040);
         }
-        const search = tab.getByPlaceholder("Name oder alter Pfad suchen");
+        const search = tab.getByRole("searchbox");
         await search.fill("Angebote 2025");
         await search.press("Enter");
         await tab.waitForURL((url) => url.searchParams.get("q") === "Angebote 2025");
@@ -821,7 +790,7 @@ test("a failed search keeps its address and retries in place", async () => {
   const { context, tab, errors, fail, requests } = await open(1440, "light", "", "en");
   try {
     fail(true);
-    const search = tab.getByPlaceholder("Search name or old path");
+    const search = tab.getByRole("searchbox");
     await search.fill("Angebote 2025");
     await search.press("Enter");
     await tab.waitForURL((url) => url.searchParams.get("q") === "Angebote 2025");
@@ -1053,9 +1022,10 @@ test("phone activity keeps the menu beside the search and never leaves a dot at 
   const { context, tab, errors } = await open(390, "light");
   try {
     await tab.locator(".filesv2-history-rows .k2-event").first().waitFor();
-    await tab.locator(".filesv2-history-head__filters .k2b-filter-chip").filter({ hasText: "Ablage" }).click();
+    await tab.getByRole("button", { name: "Filter" }).click();
     await tab.locator(".k2b-filter-chip__option").filter({ hasText: "Team Vertrieb" }).click();
-    await tab.locator('.filesv2-history-head__filters .k2b-filter-chip[data-active="true"]').filter({ hasText: "Ablage" }).waitFor();
+    await tab.keyboard.press("Escape");
+    await tab.locator('.filesv2-history-filters .k2b-filter-chip[data-active="true"]').filter({ hasText: "Ablage" }).waitFor();
     await tab.waitForFunction(
       () =>
         !document
@@ -1068,7 +1038,7 @@ test("phone activity keeps the menu beside the search and never leaves a dot at 
           ),
     );
     // The chips scroll sideways in their own row; the page itself never overflows.
-    const chipsFit = await tab.locator(".filesv2-history-head__filters").evaluate((row) => {
+    const chipsFit = await tab.locator(".filesv2-history-filters").evaluate((row) => {
       const rect = row.getBoundingClientRect();
       const first = row.querySelector(".k2b-filter-chip")!.getBoundingClientRect();
       return rect.right <= 390 && first.left >= 15 && document.documentElement.scrollWidth <= innerWidth;
@@ -1077,27 +1047,16 @@ test("phone activity keeps the menu beside the search and never leaves a dot at 
     const head = await tab.evaluate(() => {
       const rect = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
       const search = rect(".filesv2-history-search");
-      const menu = rect(".filesv2-history-head__actions");
-      const filters = rect(".filesv2-history-head__filters");
+      const scope = rect(".filesv2-history-head__scope");
+      const filters = rect(".filesv2-history-filters");
       return {
-        menuBesideSearch: Math.abs(menu.top + menu.height / 2 - (search.top + search.height / 2)) <= 2 && menu.left >= search.right,
+        // whose activity it is stands first, the search has the whole width under it, the chosen filters come last
+        scopeAbove: scope.bottom <= search.top,
+        searchWide: Math.round(search.left) === 16 && Math.round(search.right) === 374,
         filtersBelow: filters.top >= search.bottom,
       };
     });
-    expect(head).toEqual({ menuBesideSearch: true, filtersBelow: true });
-    const title = tab.locator(".filesv2-workspace--activity > .k2b-app-workspace__head .k2b-page-title");
-    await title.waitFor({ state: "visible" });
-    expect(await title.innerText()).toContain("Aktivität");
-    const titleText = await title.locator(".k2b-page-title__text").evaluate((element) => ({
-      height: element.getBoundingClientRect().height,
-      fontSize: Number.parseFloat(getComputedStyle(element).fontSize),
-      clips: element.scrollHeight > element.clientHeight,
-    }));
-    expect(titleText.clips).toBe(false);
-    expect(titleText.height).toBeGreaterThanOrEqual(titleText.fontSize);
-    expect(await title.evaluate((element) => element.getBoundingClientRect().bottom)).toBeLessThanOrEqual(
-      await tab.locator(".filesv2-history-search").evaluate((element) => element.getBoundingClientRect().top),
-    );
+    expect(head).toEqual({ scopeAbove: true, searchWide: true, filtersBelow: true });
     // On a phone the compact facts sit under the sentence and stay inside the row.
     const facts = await tab.locator(".filesv2-history-rows .k2-row-l2").evaluateAll((all) =>
       all.map((element) => {

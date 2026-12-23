@@ -5110,6 +5110,133 @@ suiteFor(
     await migrateCloudAi();
   });
 
+  test.each(["ordinary", "involves_people", "sends", "deletes", "restricted", "joined", "no-scope", "no-opt-in"] as const)(
+    "personal chat reviews every event before deciding whether to ask (%s)",
+    async (mode) => {
+      const userId = await insertUser();
+      const conversation = await aiConversations.createConversation({ ownerUserId: userId, preloadTools: ["demo.create"] });
+      const { manifest } = compileCapabilities(
+        "demo",
+        defineCapabilities({
+          protocolVersion: 2,
+          actions: {
+            create: {
+              title: "Create event",
+              description: "Create a calendar event",
+              input: z.object({ title: z.string().describe("Title") }).strict(),
+              data: z.unknown(),
+              policy:
+                mode === "sends" || mode === "deletes"
+                  ? { ask: mode }
+                  : mode === "no-opt-in"
+                    ? { silent: "shared" }
+                    : { silent: "shared", chat: "automatic" },
+              idempotency: "required",
+              destructive: mode === "deletes",
+              openWorld: mode === "sends",
+              review: async () => ok(reviewFixture()),
+              run: async () => ok({ data: {} }),
+            },
+          },
+        }),
+      );
+      const registrySpy = spyOn(registry, "listCapabilities").mockResolvedValue([
+        {
+          appId: "demo",
+          appName: "Demo",
+          appDescription: "Test",
+          appIcon: "ti ti-box",
+          endpoint: "http://demo.invalid/api/_internal/capabilities/v1",
+          manifest,
+        },
+      ]);
+      const actor = { kind: "user" as const, user: actorUser(userId) };
+      let running = "";
+      const review = spyOn(capabilityExecution, "reviewAiCapability").mockImplementation(async ({ context }) => {
+        // A message from a client without a signed-in session joins the turn that is already running.
+        if (mode === "joined")
+          await aiConversations.enqueueTurnSteer({
+            conversationId: conversation.id,
+            turnId: running,
+            clientRequestId: "joined",
+            text: "And a sixth one",
+            signedInSession: false,
+            actor,
+          });
+        return {
+          locale: "en",
+          sentence: { action: "Create {item}", running: "Creating {item}", done: "Created {item}", confirm: "Create", decline: "Cancel" },
+          slots: { item: { kind: "object", title: context.callId ?? "Event" } },
+          ...(mode === "no-scope" ? {} : { scope: "space:demo" }),
+          ...(mode === "involves_people" ? { ask: "involves_people" as const } : {}),
+        };
+      });
+      const execute = spyOn(capabilityDispatch, "dispatchCapability").mockImplementation(async () => Response.json({ data: {} }));
+      try {
+        const ids = ["one", "two", "three", "four", "five"];
+        completionQueue = [...ids.map((id) => toolCallCompletion(id, "demo__action__create", { title: id })), textCompletion("Done")];
+        // A remembered rule, for good or for this chat, never answers an Action that asks.
+        if (mode === "sends" || mode === "deletes" || mode === "involves_people")
+          for (const conversationId of [null, conversation.id])
+            await rememberAiToolApproval({ actorUserId: userId }, { toolName: "demo.create", approvalScope: "space:demo", conversationId });
+        const { turn } = await aiConversations.submitChatTurn({
+          conversationId: conversation.id,
+          modelId: MODEL_ID,
+          runConfig: {
+            kind: "chat",
+            input: "Create five events",
+            locale: "en",
+            assistantChat: true,
+            signedInSession: true,
+            ...(mode === "restricted" ? { sourceRestricted: true as const } : {}),
+            turnTrigger: { kind: "person", id: userId },
+            actor,
+            toolSource: { kind: "default", appTools: true },
+            toolApprovalContext: { actorUserId: userId },
+          },
+          userMessage: userMessage("Create five events"),
+        });
+        running = turn.id;
+        const target = { conversationId: conversation.id, turnId: turn.id };
+        const claim = await aiConversations.claimTurn({
+          ...target,
+          leaseOwner: "chat-review",
+          leaseMs: 30_000,
+          from: "queue",
+          maxAttempts: 5,
+          runBudgetMs: 60_000,
+        });
+        if (!claim) throw new Error("Expected claimed turn");
+        await createExecutor("chat-review", undefined, fakeValidateToolTurn).run({
+          ...target,
+          claim,
+          signal: new AbortController().signal,
+        });
+        const direct = mode === "ordinary";
+        expect((await aiConversations.getTurn(target))?.status).toBe(direct ? "completed" : "waiting_for_action");
+        expect(review).toHaveBeenCalledTimes(direct ? 5 : 1);
+        expect(execute.mock.calls.map(([call]) => call.input)).toEqual(direct ? ids.map((title) => ({ title })) : []);
+        if (direct) {
+          const rows = await sql<{ approval_state: string; idempotency_key: string | null }[]>`
+            SELECT approval_state, idempotency_key FROM ai.tool_calls WHERE turn_id=${turn.id} AND request_id IS NOT NULL`;
+          expect(rows.map((row) => row.approval_state)).toEqual(ids.map(() => "not_required"));
+          expect(new Set(rows.map((row) => row.idempotency_key).filter(Boolean)).size).toBe(5);
+        }
+        expect(await aiConversations.listPendingActionRecords(target)).toHaveLength(direct ? 0 : 1);
+        const stored = await aiConversations.listTurnMessages({ conversationId: conversation.id, loopId: turn.id });
+        expect(buildBlocksFromMessages(stored).filter((block) => block.kind === "tool" && block.review)).toHaveLength(direct ? 5 : 1);
+      } finally {
+        execute.mockRestore();
+        review.mockRestore();
+        registrySpy.mockRestore();
+        completionQueue = [];
+        await sql`DELETE FROM ai.conversations WHERE id=${conversation.id}::uuid`;
+        await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+      }
+    },
+    30_000,
+  );
+
   test.each([
     { outcome: "done", code: "ACTION_OUTCOME_UNKNOWN", status: 409, legacy: false, withCheck: true, dispatched: false },
     { outcome: "not_done", code: "IDEMPOTENCY_UNCERTAIN", status: 409, legacy: false, withCheck: true, dispatched: false },

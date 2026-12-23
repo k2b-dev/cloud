@@ -12,6 +12,7 @@ import { sameUploadExecution, sameUploadOptions, type Upload, uploadSessionId, u
 import type { readConfiguration } from "./configuration";
 import { FilesError } from "./errors";
 import type { FilesFilegate, FilesRoot } from "./filegate-facade";
+import { storageServer } from "./s3-root";
 import { sameTrashNode } from "./trash-evidence";
 
 export type Via = "web" | "app" | "api" | "cli" | "office" | "agent" | "link" | "system" | "observed" | `app:${string}`;
@@ -465,7 +466,7 @@ export async function recoverActivity(input: {
     input.signal?.throwIfAborted();
     await input.heartbeat?.();
     input.signal?.throwIfAborted();
-    if (row.upload_id && input.config && !input.config.unreadable && input.config.url === row.server_url) {
+    if (row.upload_id && input.config && !input.config.unreadable && storageServer(input.config, row.root) === row.server_url) {
       try {
         const { upload, activity } = await uploads.history(row.upload_id);
         if (!activity || ["done", "failed", "not_done"].includes(activity.state)) {
@@ -511,7 +512,7 @@ export async function recoverActivity(input: {
       row.path_before &&
       input.config &&
       !input.config.unreadable &&
-      input.config.url === row.server_url
+      storageServer(input.config, row.root) === row.server_url
     ) {
       try {
         const root = input.connect(input.config).root(row.root);
@@ -536,7 +537,7 @@ export async function recoverActivity(input: {
       row.path_after &&
       input.config &&
       !input.config.unreadable &&
-      input.config.url === row.server_url
+      storageServer(input.config, row.root) === row.server_url
     ) {
       try {
         const journal = await trash.get(row.trash_id, row.base_id);
@@ -567,7 +568,7 @@ export async function recoverActivity(input: {
       }
     }
     const observe = async (root: string, path: string): Promise<Record<string, unknown>> => {
-      if (input.config && !input.config.unreadable && input.config.url === row.server_url) {
+      if (input.config && !input.config.unreadable && storageServer(input.config, row.root) === row.server_url) {
         try {
           const node = await input.connect(input.config).root(root).stat(path);
           return { exists: true, directory: node.directory, ...(node.id ? { id: node.id } : {}) };

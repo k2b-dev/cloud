@@ -1,3 +1,4 @@
+import { i18n } from "@k2b/stdlib";
 import type { Hono } from "hono";
 import { hc } from "hono/client";
 import { beginAppAction } from "../browser/app-actions";
@@ -31,9 +32,31 @@ const fetchInMobileApp = async (input: Parameters<typeof fetch>[0], init?: Param
   }
 };
 
-// On the web, the client hands back fetch's own promise, so its answers arrive exactly as without the app session.
-const fetchWithAppSession = (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Promise<Response> =>
-  insideMobileApp() ? fetchInMobileApp(input, init) : fetch(input, init);
+const connectionMessages = i18n.define({
+  baseLocale: "en",
+  messages: {
+    en: { unreachable: "No connection to the server. Check your connection and try again." },
+    de: { unreachable: "Keine Verbindung zum Server. Prüfe deine Verbindung und versuche es erneut." },
+  },
+});
+
+/**
+ * Without a connection, `fetch` rejects with the browser's own English words, such as "Failed to fetch", and views show
+ * an error's message as it is. The same `TypeError` says it in the page's language instead and keeps the browser's
+ * words as its `cause`.
+ */
+const wordLostConnection = (error: unknown): void => {
+  if (!(error instanceof TypeError) || typeof document === "undefined") return;
+  error.cause ??= error.message;
+  error.message = connectionMessages.resolve([document.documentElement.lang || "en"]).t.unreachable;
+};
+
+// The client hands back fetch's own promise, so its answers arrive exactly as without the app session and the words.
+const fetchWithAppSession = (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Promise<Response> => {
+  const sent = insideMobileApp() ? fetchInMobileApp(input, init) : fetch(input, init);
+  Promise.resolve(sent).catch(wordLostConnection);
+  return sent;
+};
 
 /**
  * Creates a typed Hono API client. On a page of the mobile app, it renews an expired app session and repeats the

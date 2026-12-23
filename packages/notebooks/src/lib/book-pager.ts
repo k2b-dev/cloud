@@ -3,11 +3,8 @@ import type { SidebarLevel, SidebarNote } from "./sidebar-tree";
 /** One way on from the open page: the note to read before or after it. */
 export type BookPagerLink = { id: string; title: string };
 
-/**
- * Where the open page stands in the reading order, as Book's end of page and its chapter line show it: the chapter it
- * belongs to (its top-level page, counted from 1) of all chapters, and the page to read before and after it.
- */
-export type BookPager = { chapter: number; chapters: number; previous: BookPagerLink | null; next: BookPagerLink | null };
+/** Where the open page stands in the reading order, as Book's end of page shows it: the page to read before and after it. */
+export type BookPager = { previous: BookPagerLink | null; next: BookPagerLink | null };
 
 const link = (note: { id: string; title: string }): BookPagerLink => ({ id: note.id, title: note.title });
 
@@ -33,16 +30,6 @@ export const bookPager = (
   const place = placeOf(selectedId);
   if (!place) return null;
 
-  // the chapter: the top-level page on the way to the open page
-  let top = place;
-  while (top.level.parentId !== null) {
-    const up = placeOf(top.level.parentId);
-    if (!up) break;
-    top = up;
-  }
-  const chapters = levelOf(null)?.total ?? 0;
-  const chapter = top.level.parentId === null ? top.level.offset + top.index + 1 : 0;
-
   const before =
     place.level.items[place.index - 1] ??
     previousLevels.find((level) => level.parentId === place.level.parentId && level.offset === place.level.offset - 1)?.items[0];
@@ -65,7 +52,7 @@ export const bookPager = (
         ? link(parent.level.items[parent.index]!)
         : null;
 
-  return { chapter, chapters, previous, next: nextOf(place, levelOf, placeOf) };
+  return { previous, next: nextOf(place, levelOf, placeOf) };
 };
 
 // The last descendant of the previous sibling immediately precedes the open page in depth-first order.

@@ -52,6 +52,11 @@ export const favorites = {
   async list(userId: string): Promise<MarkRow[]> {
     return sql<MarkRow[]>`SELECT * FROM filesv2.favorites WHERE user_id=${userId}::uuid ORDER BY name, path LIMIT ${FAVORITE_LIMIT}`;
   },
+  /** The marked folders alone, for the sidebar of every page; which of them it shows is decided once their storages are known. */
+  async folders(userId: string): Promise<Pick<MarkRow, "base_id" | "path" | "name">[]> {
+    return sql<Pick<MarkRow, "base_id" | "path" | "name">[]>`
+      SELECT base_id, path, name FROM filesv2.favorites WHERE user_id=${userId}::uuid AND directory ORDER BY name, path LIMIT ${FAVORITE_LIMIT}`;
+  },
   async has(userId: string, baseId: string, path: string): Promise<boolean> {
     return (
       (

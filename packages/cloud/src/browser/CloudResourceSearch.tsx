@@ -88,6 +88,8 @@ export default function CloudResourceSearch(props: CloudResourceSearchProps) {
     preview,
     blockTree,
     previewView,
+    previewForm,
+    previewNote,
     previewMetadata,
   } = createResourceSearch(props);
   let backRef: HTMLButtonElement | undefined;
@@ -540,7 +542,24 @@ export default function CloudResourceSearch(props: CloudResourceSearchProps) {
               </Match>
               <Match when={previewView() && blockTree()}>
                 {(tree) => (
-                  <Dynamic component={tree()} blocks={previewView()!.blocks} host="preview" locale={locale()} timeZone={localTimeZone()} />
+                  <>
+                    <Show when={previewNote()}>
+                      {(note) => (
+                        <p class="cloud-blocks__form-note" role="status">
+                          <i class="ti ti-circle-check" aria-hidden="true" />
+                          {note()}
+                        </p>
+                      )}
+                    </Show>
+                    <Dynamic
+                      component={tree()}
+                      blocks={previewView()!.blocks}
+                      host="preview"
+                      locale={locale()}
+                      timeZone={localTimeZone()}
+                      form={previewForm()}
+                    />
+                  </>
                 )}
               </Match>
               <Match when={true}>

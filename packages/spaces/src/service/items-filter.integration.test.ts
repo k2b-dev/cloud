@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { dates } from "@k2b/stdlib";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
@@ -123,6 +123,45 @@ suite("Spaces grouped pagination", () => {
       expect(ungrouped).not.toHaveProperty("groupCounts");
       expect(await list({ search: "missing" })).toMatchObject({ items: [], total: 0, groupCounts: {} });
     } finally {
+      await sql`DELETE FROM spaces.spaces WHERE id = ${spaceId}::uuid`;
+    }
+  });
+
+  test("groups an event that began yesterday under today while it runs, as the list does", async () => {
+    const dateConfig = { timeZone: "Europe/Berlin", locale: "en" };
+    const [space] = await sql<{ id: string }[]>`
+      INSERT INTO spaces.spaces (short_id, name) VALUES (${newShortId()}, 'Running events') RETURNING id
+    `;
+    const spaceId = space!.id;
+    try {
+      const [column] = await sql<{ id: string }[]>`
+        INSERT INTO spaces.columns (short_id, space_id, name, rank) VALUES (${newShortId()}, ${spaceId}::uuid, 'Open', 1024) RETURNING id
+      `;
+      for (const [title, startsAt, endsAt] of [
+        ["Night", "2026-12-22T21:00:00Z", "2026-12-23T08:00:00Z"],
+        // over at midnight in Berlin: it never reached the 23rd
+        ["Evening", "2026-12-22T18:00:00Z", "2026-12-22T23:00:00Z"],
+      ] as const)
+        await sql`
+          INSERT INTO spaces.items (short_id, space_id, column_id, title, starts_at, ends_at)
+          VALUES (${newShortId()}, ${spaceId}::uuid, ${column!.id}::uuid, ${title}, ${startsAt}::timestamptz, ${endsAt}::timestamptz)
+        `;
+      const at = async (now: string) => {
+        setSystemTime(new Date(now));
+        const result = await listFiltered({
+          spaceId,
+          dateConfig,
+          filter: ItemFilterSchema.parse({ status: "all", sort: "title", groupBy: "deadline" }),
+        });
+        return { titles: result.items.map((item) => item.title), counts: result.groupCounts };
+      };
+      expect(await at("2026-12-23T02:30:00Z")).toEqual({
+        titles: ["Evening", "Night"],
+        counts: { "past-events": 1, "date:2026-12-23": 1 },
+      });
+      expect((await at("2026-12-24T02:30:00Z")).counts).toEqual({ "past-events": 2 });
+    } finally {
+      setSystemTime();
       await sql`DELETE FROM spaces.spaces WHERE id = ${spaceId}::uuid`;
     }
   });

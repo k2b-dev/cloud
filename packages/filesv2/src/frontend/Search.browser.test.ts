@@ -54,8 +54,8 @@ afterAll(async () => {
 
 const page = (lang: string) =>
   `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-  `<link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
-  `<body class="k2b-ui" data-theme="light" style="margin:0;height:100vh"><div id="root" style="height:100vh;display:flex"></div>` +
+  `<link rel="stylesheet" href="/tabler.css"><style>${css}</style><link rel="stylesheet" href="/v2.css"></head>` +
+  `<body class="k2b-ui" data-theme="light" style="margin:0;height:100vh"><div id="root" class="k2-ui" style="height:100vh"></div>` +
   `<script src="/harness.js"></script></body></html>`;
 
 const open = async (options: BrowserContextOptions, hash: string, lang = "en") => {
@@ -67,6 +67,7 @@ const open = async (options: BrowserContextOptions, hash: string, lang = "en") =
     if (path === "/app/filesv2") return route.fulfill({ contentType: "text/html", body: page(lang) });
     if (path === "/harness.js") return route.fulfill({ contentType: "text/javascript", body: harness });
     if (path === "/tabler.css") return route.fulfill({ contentType: "text/css", body: readFileSync(`${ui}dist/tabler.css`, "utf8") });
+    if (path === "/v2.css") return route.fulfill({ contentType: "text/css", body: readFileSync(`${ui}dist/v2.css`, "utf8") });
     if (path.endsWith(".woff2")) return route.fulfill({ contentType: "font/woff2", body: readFileSync(`${ui}dist${path}`) });
     return route.fulfill({ status: 404, body: "{}" });
   });

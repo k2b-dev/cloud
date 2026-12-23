@@ -4,6 +4,7 @@ import { WorkspaceLayout } from "@k2b/ui/v2";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { selectHtml } from "../../../../../../../tests/fixtures/select-html";
+import { bookLookHtml } from "../../../../service/book";
 import { bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
 import { bookMessages } from "./messages";
 import "../detail/ssr-test-plugin";
@@ -23,6 +24,7 @@ const render = (
     lastEditedBy: { kind: "user", id: "u-lena", displayName: "Lena Hartwig", avatarHash: null },
   },
   navigation?: Parameters<typeof BookPage>[0]["navigation"],
+  openComments = 0,
 ) =>
   renderToString(() =>
     createComponent(LocaleProvider, {
@@ -44,8 +46,10 @@ const render = (
               noteTitle: "Welcome",
               cursor: null,
               now: "2026-10-16T17:30:00.000Z",
+              timeZone: "Europe/Berlin",
               authors,
               updatedAt: "2026-10-16T17:26:00.000Z",
+              openComments,
               navigationHidden: false,
               fullWidth: false,
               tags: [{ tag: "handbook", count: 2 }],
@@ -77,8 +81,16 @@ describe("Book on v2", () => {
       levels: all.levels.slice(0, 1),
       previousLevels: all.levels.slice(1),
     });
-    expect((await selectHtml(html, '.nb-book-pn a[rel="prev"]'))[0]?.attributes.href).toContain("/notes/note03");
-    expect((await selectHtml(html, '.nb-book-pn a[rel="next"]'))[0]?.attributes.href).toContain("/notes/note04");
+    const [previous] = await selectHtml(html, '.nb-book-pn a[rel="prev"]');
+    const [next] = await selectHtml(html, '.nb-book-pn a[rel="next"]');
+    expect([previous?.attributes.href, previous?.text.replace(/\s+/g, " ").trim()]).toEqual([
+      "/app/notebooks/book01/notes/note03?mode=book",
+      "‹ Previous Setup",
+    ]);
+    expect([next?.attributes.href, next?.text.replace(/\s+/g, " ").trim()]).toEqual([
+      "/app/notebooks/book01/notes/note04?mode=book",
+      "Next › Glossary",
+    ]);
   });
   test("only a rendered note becomes a print region", async () => {
     expect(await selectHtml(render(), "article#notebook-book-content[data-print-region]")).toHaveLength(1);
@@ -120,54 +132,69 @@ describe("Book on v2", () => {
     expect(html).toContain("Getting started");
     expect(html).toContain("/app/notebooks/book01/notes/note02?mode=book");
     expect(html).toContain("/app/notebooks/book01/notes?tag=handbook&amp;mode=book");
-    expect(html).not.toMatch(/CodeMirror|NoteEditor|NotebookDetailPanel|EditorToolbar|mode=write|mode=readonly/);
+    expect(html).not.toMatch(/CodeMirror|NoteEditor|NotebookDetailPanel|EditorToolbar|mode=write/);
     expect(html).toContain("data-cloud-workspace-navigation");
   });
-  test("the frame and the article are server markup; only the navigation, the head and the live parts are islands", async () => {
+  test("the frame and the article are server markup; only the navigation, the bar and the live parts are islands", async () => {
     const html = render(true);
     expect(await selectHtml(html, "solid-island #notebook-book-content")).toHaveLength(0);
-    // the page stands in the ported column, between its chapter line and its way on
+    // the page stands in the ported column, its title first and its way on below it
     expect(await selectHtml(html, ".nb-book .nb-book-col > #notebook-book-content")).toHaveLength(1);
     expect(await selectHtml(html, "solid-island [data-k2-workspace]")).toHaveLength(0);
     const islands = (await selectHtml(html, "solid-island")).map((island) => island.attributes["data-file"]);
     expect(islands.filter((file) => file?.startsWith("Book"))).toEqual([
       "BookSidebar.island.tsx",
-      "BookHead.island.tsx",
       "BookController.island.tsx",
-      // the chapter line above the article and the way on below it (cloud-dev/notebooks-v2-mockup v1, screen 6)
-      "BookPager.island.tsx",
       "BookPager.island.tsx",
       "BookMermaid.island.tsx",
       "BookCharts.island.tsx",
+      "BookBar.island.tsx",
     ]);
-    // the notebook is named once, by the sidebar (on the phone by the shell's title row); the head names the note's
-    // people from the server on: a reader's in words beside the face; a writer's (whose row the views take) by the face,
-    // named to assistive technology, and in words where the head is wide (they stand in their own wrapper, which
-    // book.port.css hides below 80rem)
-    for (const [page, writer] of [
-      [render(), false],
-      [html, true],
-    ] as const) {
-      const [head] = await selectHtml(page, ".nb-book-actions");
-      expect(head?.text).not.toContain("Company handbook");
-      expect(head?.text).toContain("last changed by Lena Hartwig · ");
-      if (writer) expect((await selectHtml(page, ".nb-book-actions [data-nb-book-changed]"))[0]?.text).toContain("Lena Hartwig");
-      const faces = await selectHtml(page, '.nb-book-actions [data-k2-part="Avatar"]');
-      expect(faces).toHaveLength(1);
-      if (writer) expect(faces[0]?.attributes["aria-label"]).toBe("Lena Hartwig");
-      // the view menu stands in the server's frame, so nothing moves into the head when the browser takes over
-      expect((await selectHtml(page, '.nb-book-actions button[data-slot="menu-trigger"]')).map((button) => button.text.trim())).toContain(
-        "View",
-      );
-    }
     // the pane keeps one name while the reader moves from note to note
     expect((await selectHtml(html, '[data-k2-part="Pane"]'))[0]?.attributes["aria-label"]).toBe("Company handbook");
   });
-  test("a reader's head never starts empty: the last change also without a known person, the notebook without a note", async () => {
-    const start = async (html: string) => (await selectHtml(html, ".nb-book-actions [data-nb-book-byline]"))[0]?.text.trim();
-    expect(await start(render(false, false, "en", undefined, false, undefined, false, null))).toBe("last changed 4 minutes ago");
-    expect(await start(render(false, false, "de", undefined, false, undefined, false, null))).toBe("zuletzt vor 4 Minuten");
-    expect(await start(render(false, false, "en", null))).toBe("Company handbook");
+  test("Book has no head row: the title is the article's first line and the last change stands under it", async () => {
+    for (const page of [render(), render(true)]) {
+      // only the drawer button's own slot, which holds nothing while the sidebar stands
+      expect(await selectHtml(page, '[data-slot="head"]:not([data-toggle-only])')).toEqual([]);
+      const [title, meta] = await selectHtml(page, "#notebook-book-content > *");
+      expect(title?.attributes.id).toBe("welcome");
+      expect(meta?.attributes.class).toBe("nb-title-meta");
+      expect(meta?.text).toContain("Lena Hartwig · last changed Oct 16, 19:26");
+      expect(await selectHtml(page, "#notebook-book-content > .nb-title-meta .nb-title-face")).toHaveLength(1);
+    }
+    // a page whose first line is no title has the line above its text, below the note's symbol and cover
+    const look = bookLookHtml({ icon: "emoji:🎒", cover: { kind: "image", value: "Att001" } }, "book01");
+    for (const [html, order] of [
+      ["<p>Our <b>handbook</b>.</p><h1>Later</h1>", ["nb-title-meta", undefined, undefined]],
+      [`${look}<p>Our handbook.</p>`, ["nb-look", "nb-title-meta", undefined]],
+      [`${look}<h1>Welcome</h1><p>Our handbook.</p>`, ["nb-look", undefined, "nb-title-meta", undefined]],
+    ] as const)
+      expect(
+        (await selectHtml(render(false, false, "en", html), "#notebook-book-content > *")).map((block) => block.attributes.class),
+      ).toEqual([...order]);
+    // without a known person only the time; without a note no line at all
+    const [anonymous] = await selectHtml(
+      render(false, false, "de", undefined, false, undefined, false, null),
+      "#notebook-book-content > .nb-title-meta",
+    );
+    expect(anonymous?.text.trim()).toBe("zuletzt 16. Okt., 19:26");
+    expect(await selectHtml(render(false, false, "en", null), ".nb-title-meta")).toEqual([]);
+  });
+  test("the bar carries the open comments and opens ⋯ from the first frame; a writer's leads back to the note", async () => {
+    const html = render(true, false, "de", undefined, false, undefined, false, undefined, undefined, 3);
+    const [bar] = await selectHtml(html, '.nb-book .nb-pillrow .nb-pill[data-mode="book"]');
+    expect(bar).toBeDefined();
+    const [back] = await selectHtml(html, ".nb-pill a.nb-back");
+    expect(back?.text.trim()).toBe("Zur Notiz");
+    expect(back?.attributes.href).toBe("/app/notebooks/book01/notes/note02?mode=write");
+    const [comments] = await selectHtml(html, ".nb-pill a.nb-comments");
+    expect(comments?.text.trim()).toBe("3");
+    expect(comments?.attributes["aria-label"]).toBeTruthy();
+    expect(await selectHtml(html, '.nb-pill button[data-slot="menu-trigger"]')).toHaveLength(1);
+    // without open comments the bar has no empty count; the views are no tabs
+    expect(await selectHtml(render(), ".nb-pill .nb-comments")).toEqual([]);
+    expect(await selectHtml(render(true), '[data-k2-part="Tabs"]')).toEqual([]);
   });
   test("the sidebar stands, also when the person hid it in an earlier Book", async () => {
     for (const sidebarCollapsed of [false, true]) {
@@ -184,30 +211,23 @@ describe("Book on v2", () => {
     expect(html).toMatch(/role="treeitem"[^>]*aria-expanded="true"[^>]*data-k2b-nav-tree-id="note01"/);
     expect(html).toContain('<a href="/app/notebooks/book01/notes/note02?mode=book"');
   });
-  test("authors can switch to Edit from the cover only on unlocked notes", async () => {
-    const views = async (html: string) =>
-      (await selectHtml(html, "[data-nb-book-view] a")).map((tab) => [
-        tab.attributes["aria-label"],
-        tab.attributes.href,
-        tab.attributes["aria-current"],
-      ]);
-    expect(await views(render(true))).toEqual([["Edit", "/app/notebooks/book01/notes/note02?mode=write", undefined]]);
-    expect((await views(render(true, true))).map(([label]) => label)).toEqual(["Open workspace"]);
-    // readers stay in Book: no views; the note's title is the article's first heading
-    expect(await views(render())).toEqual([]);
-    expect(render()).not.toMatch(/mode=write|mode=readonly/);
-  });
-  test("authors can leave an empty Book without exposing an edit action to readers", async () => {
-    // the head's workspace link leads into the workspace; the navigation offers no second way
+  test("a writer goes back to where the note is written, from a locked note or without one to the workspace; a reader stays", async () => {
+    const back = async (html: string) => (await selectHtml(html, ".nb-pill a.nb-back")).map((link) => link.attributes.href);
+    expect(await back(render(true))).toEqual(["/app/notebooks/book01/notes/note02?mode=write"]);
+    expect(await back(render(true, true))).toEqual(["/app/notebooks/book01/notes/note02?mode=readonly"]);
+    // an empty Book leads into the notebook; the navigation offers no second way
     const empty = render(true, false, "en", null);
-    expect(empty).toContain("/app/notebooks/book01?mode=readonly");
-    expect(empty).toContain("Open workspace");
+    expect(await back(empty)).toEqual(["/app/notebooks/book01?mode=readonly"]);
     expect(empty).not.toContain("mode=write");
-    expect(render(false, false, "en", null)).not.toContain("mode=readonly");
+    // readers read here: no way to writing, and none back to where they already are
+    for (const reader of [render(), render(false, false, "en", null)]) {
+      expect(await back(reader)).toEqual([]);
+      expect(reader).not.toMatch(/mode=write|mode=readonly/);
+    }
   });
   test("localizes controls and empty states without leaking editor data", () => {
     expect(bookMessages.check()).toEqual([]);
-    expect(render(true, false, "de-CH")).toContain("Bearbeiten");
+    expect(render(true, false, "de-CH")).toContain("Zur Notiz");
     expect(render(false, false, "de", null)).toContain("Wähle eine Seite");
     expect(render(false, false, "de")).not.toContain("yjsSnapshot");
   });

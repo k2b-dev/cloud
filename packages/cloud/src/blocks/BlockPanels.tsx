@@ -8,7 +8,7 @@ import type { Block } from "./schema";
  * Key figures and details as the approved search mockup draws them (cloud-dev/v2-global-search v9): the figures in
  * one framed strip with a hairline between them, the details in a framed panel with its title, a label column and a
  * hairline between the rows. Markup and classes are the mockup's (styles/blocks-panels.port.css) on the v2 tokens and
- * type roles; a result in the conversation, a search preview and a dashboard widget draw them alike.
+ * type roles. In chat the same rows sit directly on the conversation surface.
  */
 
 type Leaf<K extends Block["kind"]> = Extract<Block, { kind: K }>;

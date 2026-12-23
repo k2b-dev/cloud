@@ -139,60 +139,64 @@ test("a page that shows a Space reports its public Space ID in shell data", asyn
   expect(shell.panel.context.scope.id).not.toBe(internalId);
 });
 
-test("an open task reads its due time against the snapshot's time, so the server and the first browser picture agree", async () => {
-  // The snapshot was taken two days before the deadline; the clock of the test run is long past it.
-  const item = {
-    id: "Item01",
-    spaceId: "Space1",
-    columnId: "Col001",
-    title: "Publish release",
-    description: null,
-    location: null,
-    url: null,
-    startsAt: null,
-    endsAt: null,
-    allDay: false,
-    deadline: "2026-10-20T10:00:00.000Z",
-    deadlineAllDay: false,
-    estimatedDurationMinutes: null,
-    activeBlockerCount: 0,
-    priority: null,
-    recurrence: null,
-    recurringEventId: null,
-    recurrenceId: null,
-    rank: "1024",
-    completedAt: null,
-    createdBy: user.id,
-    createdAt: now,
-    updatedAt: now,
-    assignees: [],
-    tags: [],
-    claim: null,
-  };
-  spies.push(
-    spyOn(workspaceState, "loadSpacesWorkspaceState").mockResolvedValue({
-      ...state,
-      query: "item=Item01",
-      snapshotAt: now,
-      selectedItemDetail: {
-        item,
-        comments: { items: [], page: 1, perPage: 50, total: 0, hasNext: false },
-        commentTarget: { itemId: item.id, recurrenceId: null },
-        recurringContext: null,
-        references: [],
-        links: [],
-        attachments: [],
-        checklist: [],
-        blockedBy: [],
-        blocks: [],
-      },
-    }),
-  );
-  const html = await (await request("/app/spaces/Space1?item=Item01")).text();
-  expect(html).toContain("Publish release");
-  expect(html).toContain("in 2 days");
-  expect(html).not.toContain("Overdue");
-});
+// The snapshot was taken two days before the deadline; the clock of the test run is long past it. The count of days
+// holds for the whole day, also when less than a day and a half is left in its evening.
+test.each([now, "2026-10-18T20:00:00.000Z"])(
+  "an open task reads its due time against the snapshot's time %s, so the server and the first browser picture agree",
+  async (snapshotAt) => {
+    const item = {
+      id: "Item01",
+      spaceId: "Space1",
+      columnId: "Col001",
+      title: "Publish release",
+      description: null,
+      location: null,
+      url: null,
+      startsAt: null,
+      endsAt: null,
+      allDay: false,
+      deadline: "2026-10-20T06:00:00.000Z",
+      deadlineAllDay: false,
+      estimatedDurationMinutes: null,
+      activeBlockerCount: 0,
+      priority: null,
+      recurrence: null,
+      recurringEventId: null,
+      recurrenceId: null,
+      rank: "1024",
+      completedAt: null,
+      createdBy: user.id,
+      createdAt: now,
+      updatedAt: now,
+      assignees: [],
+      tags: [],
+      claim: null,
+    };
+    spies.push(
+      spyOn(workspaceState, "loadSpacesWorkspaceState").mockResolvedValue({
+        ...state,
+        query: "item=Item01",
+        snapshotAt,
+        selectedItemDetail: {
+          item,
+          comments: { items: [], page: 1, perPage: 50, total: 0, hasNext: false },
+          commentTarget: { itemId: item.id, recurrenceId: null },
+          recurringContext: null,
+          references: [],
+          links: [],
+          attachments: [],
+          checklist: [],
+          blockedBy: [],
+          blocks: [],
+        },
+      }),
+    );
+    const html = await (await request("/app/spaces/Space1?item=Item01")).text();
+    expect(html).toContain("Publish release");
+    expect(html).toContain("in 2 days");
+    expect(html).not.toContain("Overdue");
+  },
+);
 
 // The open item's head says where it stands among the list's rows ("2 of 3") already in the server's picture, with the
 // arrows that lead nowhere off, so the browser's first picture is the same and nothing appears later (SSR = first render).

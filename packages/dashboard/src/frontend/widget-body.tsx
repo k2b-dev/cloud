@@ -1,4 +1,4 @@
-import { WidgetBlockTree } from "@k2b/cloud/blocks/ui";
+import { type ViewFormHost, WidgetBlockTree } from "@k2b/cloud/blocks/ui";
 import type { WidgetBlock, WidgetFigureBlock, WidgetListItem } from "@k2b/cloud/contracts";
 import {
   Avatar,
@@ -17,7 +17,7 @@ import {
   Ticks,
   useLocale,
 } from "@k2b/ui/v2";
-import { createEffect, createSignal, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { DashboardCatalogWidget } from "../shared";
 import { dashboardMessages } from "./messages";
@@ -199,6 +199,8 @@ export function WidgetBody(props: {
   size: keyof typeof loadingRows;
   state: DashboardTileState;
   onRetry?: () => void;
+  /** The form of the widget's view, when Cloud issued one. */
+  form?: ViewFormHost;
 }) {
   const locale = useLocale();
   const t = () => dashboardMessages.resolve([locale()]).t;
@@ -216,17 +218,25 @@ export function WidgetBody(props: {
       ),
     );
   const answer = () => (props.state.status === "ok" ? props.state.widget : undefined);
-  const view = () => answer()?.view;
+  // Memos: the blocks are drawn anew only for a new view, never when another tile or this tile's size changes, so a
+  // form in the view keeps what the person entered.
+  const view = createMemo(() => answer()?.view);
   /** The state comes first: a view that opens with a Status has the note under it, every other answer above it. */
   const opening = () => (view()?.blocks[0]?.kind === "Status" ? 1 : 0);
-  const lead = () => view()?.blocks.slice(0, opening()) ?? [];
-  const rest = () => view()?.blocks.slice(opening()) ?? [];
+  const lead = createMemo(() => view()?.blocks.slice(0, opening()) ?? []);
+  const rest = createMemo(() => view()?.blocks.slice(opening()) ?? []);
   return (
     <Switch>
       <Match when={answer()}>
         {(widget) => (
           <>
-            <WidgetBlockTree blocks={lead()} locale={locale()} timeZone={props.timeZone} accent={props.widget.appAccent} />
+            <WidgetBlockTree
+              blocks={lead()}
+              locale={locale()}
+              timeZone={props.timeZone}
+              accent={props.widget.appAccent}
+              form={props.form}
+            />
             <Show when={widget().meta}>
               <Text type="meta">{widget().meta}</Text>
             </Show>
@@ -246,7 +256,13 @@ export function WidgetBody(props: {
                 </For>
               }
             >
-              <WidgetBlockTree blocks={rest()} locale={locale()} timeZone={props.timeZone} accent={props.widget.appAccent} />
+              <WidgetBlockTree
+                blocks={rest()}
+                locale={locale()}
+                timeZone={props.timeZone}
+                accent={props.widget.appAccent}
+                form={props.form}
+              />
             </Show>
           </>
         )}
