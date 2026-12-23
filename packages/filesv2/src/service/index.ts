@@ -129,6 +129,7 @@ import { createPdfOperation, FilesPdfError } from "./pdf";
 import { permits, type UnixIdentity } from "./posix";
 import { enqueueFilePreview, filePreviewSource } from "./previews";
 import { rootSummary } from "./root-summary";
+import { S3_ARCHIVE_TICKET, s3ArchiveLease, s3ArchiveTransfer } from "./s3-archive";
 import { resolveS3Nodes, S3_ROOT } from "./s3-root";
 import { highlight, searchPage, trashHits } from "./search";
 import { createSharingService } from "./sharing";
@@ -2125,6 +2126,26 @@ export function createFilesService(
       return { deleted: true };
     },
     async transfer(token: string, request: Request): Promise<Response> {
+      if (token === S3_ARCHIVE_TICKET) {
+        return s3ArchiveTransfer(request, deps.userById, async (actor, claims) => {
+          const base = await authorizedBase(actor, claims.baseId, undefined, true, undefined, request.signal);
+          const { binding, candidate } = base.inspection;
+          if (
+            candidate.storage ||
+            binding?.id !== claims.bindingId ||
+            binding.root !== S3_ROOT ||
+            binding.path !== claims.basePath ||
+            binding.lifecycle !== "active"
+          )
+            throw new FilesError("forbidden", 403);
+          if (claims.shareId)
+            await sharing.authorizeTransfer(
+              claims.shareId,
+              actor,
+              claims.items.map((item) => item.path),
+            );
+        });
+      }
       const { ticket, actor, payload } = await readTransferTicket(token);
       const binding = await deps.bindings.byId(ticket.base_id);
       if (!binding || !(await machineStorage.owner(binding.id))) throw new FilesError("forbidden", 403);
@@ -2737,9 +2758,17 @@ export function createFilesService(
     async bundle(call: UserFilesCall, input: { baseId: string; paths: string[] }): Promise<ArchiveDownload> {
       const actor = call.actor;
       const state = await context(actor);
+      const paths = normalizeSelection(input.paths);
+      const candidate = state.candidates.find((item) => `${item.area}:${item.kind}:${item.identity_id}` === input.baseId);
+      if (candidate?.root === S3_ROOT && !candidate.storage) {
+        const base = await authorizedBase(actor, input.baseId, state);
+        const binding = base.inspection.binding;
+        if (!binding) throw new FilesError("not_found", 404);
+        return s3ArchiveLease(await deps.publicOrigin(), actor, binding, paths);
+      }
       let client = deps.connect(state.config);
       const items: { root: string; path: string; archivePath: string }[] = [];
-      for (const path of normalizeSelection(input.paths)) {
+      for (const path of paths) {
         const current = await authorized(actor, input.baseId, path, undefined, state);
         const execution = executionFor(current);
         if (execution) client = deps.connect(state.config).as(execution);

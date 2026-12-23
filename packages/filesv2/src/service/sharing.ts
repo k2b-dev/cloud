@@ -32,6 +32,7 @@ import { filesAuditActor, filesScope, machineActor, machineOwner, principalMetad
 import { joinPath, relativePath, userPath } from "./paths";
 import type { UnixIdentity } from "./posix";
 import { enqueueFilePreview } from "./previews";
+import { s3ArchiveLease } from "./s3-archive";
 import { hashSharePassword, requireSharePassword, unlockSharePassword } from "./share-password";
 
 type Config = Awaited<ReturnType<typeof readConfiguration>>;
@@ -305,7 +306,7 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
   }
   async function openReservation(upload: Upload, share: ShareRow, current: T): Promise<SessionCreated> {
     validateActiveUpload(upload, share, current);
-    // A missing receipt must never turn into a second upload after Filegate discards its idempotency record.
+    // A missing receipt must never turn into a second upload after the storage backend discards its idempotency record.
     if (!upload.write_options || Date.now() - upload.created_at.getTime() >= 7 * 86_400_000) throw new FilesError("upload_uncertain", 409);
     await deps.validateUploadTarget(current, upload.path);
     const created = await uploadAction(upload.id, () =>
@@ -320,13 +321,16 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
     return created;
   }
   async function reconcile(root: FilesRoot, upload: Upload, config: Config): Promise<Upload> {
-    await uploads.history(upload.id);
+    const { activity } = await uploads.history(upload.id);
     if (upload.state !== "open") return upload;
-    if (!upload.server_url || upload.server_url !== config.url) {
+    // A Filegate root needs its original server address. The S3 root identifies the store on its own.
+    if (root.name !== upload.root || (!root.s3 && !upload.server_url) || upload.server_url !== config.url) {
       await uploads.unresolved(upload.id, "storage_changed");
       return { ...upload, error_code: "storage_changed" };
     }
     try {
+      // Two visitors can upload the same name and size. The session options must carry this reservation's activity.
+      if (root.s3 && (!activity || upload.write_options?.metadata?.activity !== activity.id)) throw new FilesError("upload_changed", 409);
       const share = await shares.get(upload.share_id!);
       if (!share) throw new FilesError("upload_changed", 409);
       const id = uploadSessionId(upload);
@@ -358,7 +362,7 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
     return { row, userId, binding: await deps.bindings.byId(row.base_id) };
   }
   return {
-    async authorizeTransfer(id: string, actor: RequestActor, path: string) {
+    async authorizeTransfer(id: string, actor: RequestActor, path: string | string[]) {
       const row = await shares.get(id);
       if (
         !row ||
@@ -367,7 +371,9 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
       )
         throw new FilesError("not_found", 404);
       await activeRow(row);
-      if (row.kind === "download" ? !contains(row, path) : parentPath(path) !== row.scope) throw new FilesError("forbidden", 403);
+      if (Array.isArray(path)) {
+        if (row.kind !== "download" || !path.every((entry) => contains(row, entry))) throw new FilesError("forbidden", 403);
+      } else if (row.kind === "download" ? !contains(row, path) : parentPath(path) !== row.scope) throw new FilesError("forbidden", 403);
       // Creator and storage resolution above can await remote inspection. Read the
       // share again last, immediately before the guarded effect is admitted.
       const live = await shares.get(id);
@@ -696,13 +702,18 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
     },
     async publicShareArchive(token: string, access?: string, context?: ShareAccessContext): Promise<ArchiveDownload> {
       const { row, actor, binding, current } = await activeShare(token, "download", access);
-      for (const relative of row.items) await deps.authorized(actor, baseId(binding), relative);
-      const client = deps.connect(current.state.config);
-      const execution = deps.executionFor(current);
-      const lease = await (execution ? client.as(execution) : client).archiveLease(
-        row.items.map((relative) => ({ root: row.root, path: joinPath(row.base_path, relative), archivePath: relative })),
-        300,
-      );
+      let lease: ArchiveDownload;
+      if (current.root.s3 && !current.inspection.summary.owner) {
+        lease = await s3ArchiveLease(await deps.publicOrigin(), actor, binding, row.items, row.id);
+      } else {
+        for (const relative of row.items) await deps.authorized(actor, baseId(binding), relative);
+        const client = deps.connect(current.state.config);
+        const execution = deps.executionFor(current);
+        lease = await (execution ? client.as(execution) : client).archiveLease(
+          row.items.map((relative) => ({ root: row.root, path: joinPath(row.base_path, relative), archivePath: relative })),
+          300,
+        );
+      }
       await activeShare(token, "download", access);
       await recordShareAccess(row.id, "download", context);
       await shares.touch(row.id);

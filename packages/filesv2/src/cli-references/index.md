@@ -192,7 +192,12 @@ never prints the lease. It writes to a new file only: existing files and
 symlinks are never overwritten, and a failed, truncated, or interrupted transfer
 leaves no output file. Retry by running the command again. Without `<local>`,
 `get` uses the remote name (`<folder>.zip` for a folder) in the working
-directory.
+directory. For an S3 folder or a `zip` selection, the CLI sends the encrypted
+`manifest` as a form field to the Cloud transfer URL returned by Files.
+The request expires after five minutes. Run the command again if it expires.
+Cloud checks access when the transfer starts and streams the ZIP from S3.
+Select up to 100 paths. Split archives above 10,000 entries or 100 GiB of
+file data, including folder contents.
 
 `cat` prints UTF-8 text up to 50 MiB, the same budget as the `content.read`
 capability. It refuses binary content and larger files before printing
