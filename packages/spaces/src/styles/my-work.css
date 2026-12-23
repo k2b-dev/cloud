@@ -93,7 +93,7 @@
 /* ── rows: one form for tasks and events (time · sign · title · Space · people · urgency · actions) ── */
 .xp-it {
   display: grid;
-  grid-template-columns: 48px 18px minmax(0, 1fr) 140px 88px 68px 36px;
+  grid-template-columns: 68px 18px minmax(0, 1fr) 140px 88px 68px 36px;
   align-items: center;
   column-gap: 10px;
   height: var(--k2-h-row-mark);
@@ -158,11 +158,6 @@
   color: var(--k2-muted);
   white-space: nowrap;
   font-size: 12.5px;
-}
-/* "until 02:00" is wider than the column: it takes two short lines there, and no other row moves */
-.xp-when.xp-until {
-  white-space: normal;
-  line-height: 14px;
 }
 .xp-when.xp-bad {
   color: var(--k2-bad);
@@ -331,7 +326,7 @@
 .xp-now {
   position: relative;
   height: 0;
-  margin: 0 var(--k2-edge) 0 calc(var(--k2-edge) + 58px);
+  margin: 0 var(--k2-edge) 0 calc(var(--k2-edge) + 78px);
   border-top: 1.5px solid var(--k2-app, var(--k2-blue));
   z-index: 2;
 }
@@ -347,7 +342,7 @@
 }
 .xp-now b {
   position: absolute;
-  left: -58px;
+  left: -78px;
   top: -9px;
   font-size: 11.5px;
   line-height: 16px;

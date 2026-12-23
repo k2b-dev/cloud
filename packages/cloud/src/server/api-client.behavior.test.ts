@@ -81,6 +81,21 @@ else {
     expect(current.replaced).toEqual([]);
   });
 
+  test("without a connection, the error says so in the page's language and stays a TypeError", async () => {
+    for (const [path, lang, words] of [
+      ["/app/inventory", "de", "Keine Verbindung zum Server."],
+      ["/pwa/inventory", "en", "No connection to the server."],
+    ] as const) {
+      const { client } = page(path, ["offline"]);
+      document.documentElement.lang = lang;
+      const error = await client.items[":id"].done.$post({ param: { id: "7" }, json: { at: 1 } }).catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(TypeError);
+      expect(String(error)).toContain(words);
+      restore?.();
+      dom?.cleanup();
+    }
+  });
+
   test("on the web, a 401 is the answer", async () => {
     const { calls, client } = page("/app/inventory", [ended()]);
     expect((await client.items[":id"].done.$post({ param: { id: "7" }, json: { at: 1 } })).status).toBe(401);

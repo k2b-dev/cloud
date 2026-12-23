@@ -1444,7 +1444,11 @@ const itemListSql = (params: Omit<ItemListParams, "viewer">) => {
       const timeZone = params.dateConfig?.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
       const todayKey = dates.formatDateKey(dates.today(params.dateConfig), params.dateConfig);
       const event = sql`i.starts_at IS NOT NULL AND i.ends_at IS NOT NULL`;
-      const day = sql`CASE WHEN ${event} THEN (i.starts_at AT TIME ZONE ${timeZone})::date ELSE ${deadlineDaySql(timeZone)} END`;
+      // An event that began earlier and still runs today stands under today, as the list groups it (`scheduleDay`).
+      const firstDay = sql`(i.starts_at AT TIME ZONE ${timeZone})::date`;
+      const lastDay = sql`((i.ends_at - INTERVAL '1 millisecond') AT TIME ZONE ${timeZone})::date`;
+      const eventDay = sql`CASE WHEN ${firstDay} < ${todayKey}::date AND ${lastDay} >= ${todayKey}::date THEN ${todayKey}::date ELSE ${firstDay} END`;
+      const day = sql`CASE WHEN ${event} THEN ${eventDay} ELSE ${deadlineDaySql(timeZone)} END`;
       const past = sql`i.completed_at IS NULL AND ${day} < ${todayKey}::date`;
       groupKey = sql`CASE
         WHEN ${past} THEN CASE WHEN ${event} THEN 'past-events' ELSE 'overdue' END

@@ -274,6 +274,35 @@ test("shows a claim holder even when the task has no assignees", () => {
   expect(html).toContain("Task worker is on it");
 });
 
+test("a running event names its end today, and a past one its day", () => {
+  const night = task({ startsAt: "2026-12-22T21:00:00Z", endsAt: "2026-12-23T08:00:00Z" });
+  const whenOf = (html: string) => /class="sl-when[^"]*"[^>]*>([^<]*)</.exec(html)?.[1];
+  try {
+    setSystemTime(new Date("2026-12-23T02:30:00Z"));
+    const running = renderRow(night, true, "de", null, true);
+    expect(whenOf(running)).toBe("bis 09:00");
+    expect(quietLineOf(running)).toBe("To Do");
+    setSystemTime(new Date("2026-12-24T02:30:00Z"));
+    const past = renderRow(night, true, "de", null, true);
+    expect(whenOf(past)).toMatch(/^Di\.? 22$/);
+    expect(quietLineOf(past)).toBe("22:00–09:00 · To Do");
+  } finally {
+    setSystemTime();
+  }
+});
+
+test("a day of the next year keeps its day in the narrow column, a far one its month and year", () => {
+  setSystemTime(new Date("2026-12-23T10:00:00Z"));
+  try {
+    const whenOf = (deadline: string) =>
+      /class="sl-when[^"]*"[^>]*>([^<]*)</.exec(renderRow(task({ deadline, deadlineAllDay: true }), true, "de"))?.[1];
+    expect(whenOf("2027-01-09")).toBe("9. Jan.");
+    expect(whenOf("2027-10-04")).toBe("Okt. 2027");
+  } finally {
+    setSystemTime();
+  }
+});
+
 test("SSR renders a German all-day deadline as the same calendar day", () => {
   setSystemTime(new Date("2025-10-24T12:00:00Z"));
   try {

@@ -359,9 +359,10 @@ through `getDateHref`, and colored dots stand for the day's events.
 `dayHours={[6, 22]}` gives the day and week views waking hours. A day then
 runs from 06:00 to 06:00 of the next day: the night after 22:00 belongs to
 the day before, so an event from 23:00 to 01:30 stays one band of its
-evening, and a deadline at 00:30 belongs to the evening too. An event that
-crosses only the day start, such as 05:30 to 06:30, shows in both days: in
-the night of the day before and at the top of its own day. Without
+evening, and a deadline at 00:30 belongs to the evening too. An event under
+24 hours that crosses the day start, such as 05:30 to 06:30 or 22:00 to 09:00,
+shows with its time in both days: in the night of the day before and at the
+top of the day it ends on. Without
 `dayHours` the views keep their midnight grid with `startHour`, `endHour`,
 and the visible hours.
 
@@ -418,8 +419,8 @@ and the visible hours.
   a soft red fill once an unchecked one is overdue; pills that
   would cover each other, such as two to-dos due at 17:00, sit side by side,
   the earlier one on the left, and each line stays at its own time. An all-day
-  event, a timed event that runs past the start hour of a later date, and a
-  date-only marker sit in the all-day row; in the week view a long event is one bar per week with a torn
+  event, a timed event of 24 hours or longer, and a date-only marker sit in
+  the all-day row; in the week view a long event is one bar per week with a torn
   edge and, where it has room, "from 20" and "until 27". With `onEventDrop`,
   dragging an entry of the all-day row moves it by whole days and keeps it
   all-day: the week highlights the days it would cover, the day view the

@@ -1,7 +1,7 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import type { CalendarEventTimeChange } from "@k2b/ui";
 import { Button, DateInput, Dialog, Field, Input, TimeInput } from "@k2b/ui/v2";
-import { createSignal } from "solid-js";
+import { createSignal, createUniqueId } from "solid-js";
 import type { CalendarItem, SpaceItem } from "@/contracts";
 import { useSpaceMessages } from "../../messages";
 import { instantFromLocalDateTime } from "../shared/item-form/date";
@@ -37,6 +37,8 @@ export default function ScheduleTask(props: Props) {
   const [time, setTime] = createSignal(suggestedTime(day(), props.items, props.dateConfig));
   const [duration, setDuration] = createSignal("60");
   const [busy, setBusy] = createSignal(false);
+  // The button stands in the dialog's foot, outside the form; as its submit button, Enter in a field plans too.
+  const formId = createUniqueId();
   let form!: HTMLFormElement;
   const plan = async () => {
     if (busy() || !form.reportValidity() || !day() || !time()) return;
@@ -67,7 +69,7 @@ export default function ScheduleTask(props: Props) {
           <Button disabled={busy()} onClick={props.close}>
             {t.cancel}
           </Button>
-          <Button variant="primary" busy={busy()} onClick={() => void plan()}>
+          <Button variant="primary" type="submit" form={formId} busy={busy()}>
             {t.scheduleAction}
           </Button>
         </>
@@ -75,6 +77,7 @@ export default function ScheduleTask(props: Props) {
     >
       <form
         ref={form}
+        id={formId}
         inert={busy()}
         onInput={() => form.querySelector<HTMLInputElement>('input[type="number"]')?.setCustomValidity("")}
         onSubmit={(event) => {
