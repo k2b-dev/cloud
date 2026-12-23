@@ -61,7 +61,6 @@
   border-radius: 1.5px;
   background: color-mix(in srgb, var(--k2b-text-subtle) 38%, transparent);
   content: "";
-  transition: background-color var(--k2b-motion-fast) var(--k2b-ease-out);
 }
 
 .k2b-ui .k2b-chat-chapters__mark[data-minor]::before {
@@ -162,10 +161,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .k2b-ui .k2b-chat-chapters__mark::before {
-    transition: none;
-  }
-
   .k2b-ui .k2b-chat-chapters__mark[aria-busy]::before {
     animation: none;
     opacity: 0.6;

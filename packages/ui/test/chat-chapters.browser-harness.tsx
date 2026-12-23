@@ -4,8 +4,11 @@ import { Chat, type ChatChapter, type ChatTimelineItem } from "../src/chat";
 
 declare global {
   interface Window {
-    /** Set before the bundle runs. `loaded` counts the last chapters whose messages are there from the start. */
-    __scene: { chapters: number; loaded: number };
+    /**
+     * Set before the bundle runs. `loaded` counts the last chapters whose messages are there from the start, `answer`
+     * is the least height of an answer in px.
+     */
+    __scene: { chapters: number; loaded: number; answer: number };
     /** The chapters `onLoad` was asked for. */
     __asked: string[];
     /** Settles the pending load. */
@@ -58,7 +61,7 @@ function Fixture() {
           id: `a${turn}`,
           role: "assistant",
           content: (
-            <div style={{ "min-height": "150px" }}>
+            <div style={{ "min-height": `${window.__scene.answer}px` }}>
               <p>Answer {turn}: the numbers match the offer, only the travel cost is missing.</p>
               {turn === count() - 1 ? <div class="growing" style={{ height: `${lines() * 24}px` }} /> : undefined}
             </div>

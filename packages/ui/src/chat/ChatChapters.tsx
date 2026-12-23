@@ -67,34 +67,65 @@ export function ChatChapters(props: ChatChaptersProps): JSX.Element {
   /** Where a mouse or a pen stands over the marks, from the rail's top edge. */
   let pointer: number | undefined;
   let jump = 0;
+  /** The chapter the last jump led to and where its message came to stand. */
+  let landed: { id: string; top: number } | undefined;
 
-  const ids = createMemo(() => props.chapters.map((chapter) => String(chapter.anchorId)));
+  // `chapters={turns().map(…)}` builds the list again at every read.
+  const chapters = createMemo(() => props.chapters);
+  const ids = createMemo(() => chapters().map((chapter) => String(chapter.anchorId)));
   const places = createMemo(() => new Map(ids().map((id, index) => [id, index])));
   const placeOf = (id: string | undefined) => (id === undefined ? undefined : places().get(id));
   const layout = createMemo(() => chapterRail(ids().length, readingHeight()));
   const tabStop = createMemo(() => placeOf(focused()) ?? placeOf(current()) ?? 0);
   /** Only the marks near the visible part of the rail are drawn, and the one the Tab key reaches. */
-  const drawn = createMemo(() => {
+  const drawn = createMemo<string[]>((before) => {
     const { from, to } = chapterWindow(ids().length, scrollTop(), layout().height);
-    const window = ids().slice(from, to);
+    const near = ids().slice(from, to);
     const stop = ids()[tabStop()];
-    if (stop === undefined || (tabStop() >= from && tabStop() < to)) return window;
-    // In reading order, so the focused mark keeps its element, and with it the focus, when it leaves the window.
-    return tabStop() < from ? [stop, ...window] : [...window, stop];
-  });
+    const marks = stop === undefined || (tabStop() >= from && tabStop() < to) ? near : tabStop() < from ? [stop, ...near] : [...near, stop];
+    if (focused() === undefined) return marks;
+    // An element that moves in the document loses the focus: while it is on a mark, the marks that stay keep their
+    // order and the new ones follow.
+    const added = new Set(marks);
+    return [...before.filter((id) => added.delete(id)), ...added];
+  }, []);
 
   createScrollFade(rail, () => true);
 
   const timeline = () => root()?.closest<HTMLElement>(".k2b-chat-timeline__viewport") ?? undefined;
+  const anchorTop = (viewport: HTMLElement, id: string) => {
+    const anchor = viewport.querySelector(`[data-chat-anchor="${CSS.escape(id)}"]`);
+    return anchor ? anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top : undefined;
+  };
+  /** Jumps to a loaded chapter and holds it as the current one. */
+  const land = (chapter: ChatChapter) => {
+    if (!props.scrollToAnchor(chapter.anchorId)) return false;
+    const id = String(chapter.anchorId);
+    const viewport = timeline();
+    const top = viewport && anchorTop(viewport, id);
+    landed = top === undefined ? undefined : { id, top };
+    setCurrent(id);
+    return true;
+  };
   const readPosition = () => {
     const viewport = timeline();
     if (!viewport) return;
     setReadingHeight(viewport.clientHeight);
+    const top = viewport.getBoundingClientRect().top;
+    // After a jump its chapter stays the current one until the chat moves, also when the next question of a short
+    // answer already stands above the reading line, or the chat ends before the chapter reaches the top.
+    if (landed && places().has(landed.id)) {
+      const now = anchorTop(viewport, landed.id);
+      if (now !== undefined && Math.abs(now - landed.top) <= 1) {
+        setCurrent(landed.id);
+        return;
+      }
+    }
+    landed = undefined;
     if (viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 8) {
       setCurrent(ids().at(-1));
       return;
     }
-    const top = viewport.getBoundingClientRect().top;
     const anchors = [...viewport.querySelectorAll<HTMLElement>("[data-chat-anchor]")].flatMap((node) => {
       const id = node.dataset.chatAnchor ?? "";
       return places().has(id) ? [{ id, top: node.getBoundingClientRect().top - top }] : [];
@@ -162,7 +193,7 @@ export function ChatChapters(props: ChatChaptersProps): JSX.Element {
 
   const chapterOf = (id: string | undefined) => {
     const index = placeOf(id);
-    return index === undefined ? undefined : props.chapters[index];
+    return index === undefined ? undefined : chapters()[index];
   };
   const preview = createMemo(() => chapterOf(shown()));
   // The card stands beside its mark and stays inside the reading area.
@@ -179,9 +210,8 @@ export function ChatChapters(props: ChatChaptersProps): JSX.Element {
     const own = ++jump;
     const id = String(chapter.anchorId);
     setShown(undefined);
-    if (props.scrollToAnchor(chapter.anchorId)) {
+    if (land(chapter)) {
       setLoading(undefined);
-      setCurrent(id);
       return;
     }
     if (!props.onLoad) return;
@@ -191,7 +221,7 @@ export function ChatChapters(props: ChatChaptersProps): JSX.Element {
       // The timeline draws the loaded messages and keeps the reading place first.
       await nextFrame();
       await nextFrame();
-      if (own === jump && props.scrollToAnchor(chapter.anchorId)) setCurrent(id);
+      if (own === jump) land(chapter);
     } finally {
       if (own === jump) setLoading(undefined);
     }
@@ -210,13 +240,15 @@ export function ChatChapters(props: ChatChaptersProps): JSX.Element {
     if (next === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
     event.stopPropagation();
+    // The keyboard names the chapter now, not a mouse that rests on the marks.
+    pointer = undefined;
     setFocused(ids()[next]);
     reveal(next);
     rail()?.querySelector<HTMLElement>(`[data-index="${next}"]`)?.focus({ preventScroll: true });
   };
 
   return (
-    <Show when={props.chapters.length >= MIN_CHAPTERS}>
+    <Show when={ids().length >= MIN_CHAPTERS}>
       <div ref={setRoot} class="k2b-chat-chapters">
         <Show when={layout().height > 0}>
           <nav

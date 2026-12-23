@@ -52,7 +52,11 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const open = async (width: number, chapters: number, options: { loaded?: number; dark?: boolean; height?: number } = {}) => {
+const open = async (
+  width: number,
+  chapters: number,
+  options: { loaded?: number; dark?: boolean; height?: number; answer?: number } = {},
+) => {
   const page = await browser.newPage({ viewport: { width, height: options.height ?? 844 } });
   await page.route(`${assets}**`, (route) =>
     route.fulfill({
@@ -69,7 +73,7 @@ const open = async (width: number, chapters: number, options: { loaded?: number;
     (scene) => {
       window.__scene = scene;
     },
-    { chapters, loaded: options.loaded ?? chapters },
+    { chapters, loaded: options.loaded ?? chapters, answer: options.answer ?? 150 },
   );
   await page.addScriptTag({ content: bundle });
   await page.locator(".k2b-chat-timeline__content [data-chat-anchor]").first().waitFor();
@@ -110,12 +114,27 @@ const shoot = async (page: Page, name: string) => {
   mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: resolve(shots, `${name}.png`) });
 };
-/** One turn of the wheel at a point; the browser scrolls and draws the result before this returns. */
+/** One turn of the wheel over the marks, until they stand where it leads; at their end they stay. */
 const wheel = async (page: Page, x: number, y: number, by: number) => {
   await page.mouse.move(x, y);
+  const target = await page.locator(".k2b-chat-chapters__rail").evaluate((rail, delta) => {
+    return Math.max(0, Math.min(rail.scrollHeight - rail.clientHeight, rail.scrollTop + delta));
+  }, by);
   await page.mouse.wheel(0, by);
+  await page.waitForFunction((top) => Math.abs(document.querySelector(".k2b-chat-chapters__rail")!.scrollTop - top) < 1, target);
   await settled(page);
 };
+/** Where the message of a chapter stands below the top of the reading area. A jump leads to 16 px. */
+const landing = async (page: Page, index: number) => {
+  await settled(page);
+  return page
+    .locator(`[data-chat-anchor="${index}"]`)
+    .evaluate(
+      (node) => node.getBoundingClientRect().top - document.querySelector(".k2b-chat-timeline__viewport")!.getBoundingClientRect().top,
+    );
+};
+/** WebKit scrolls by whole pixels only, so a message may stand up to one pixel beside the 16. */
+const atTheTop = (top: number) => expect(Math.abs(top - 16)).toBeLessThan(1);
 
 for (const width of [1440, 390]) {
   describe(`Chat.Chapters at ${width}`, () => {
@@ -195,6 +214,7 @@ for (const width of [1440, 390]) {
           const index = Math.floor((rail.scrollTop + y - rail.top) / 10);
           expect(await page.locator(".k2b-chat-chapters__title").textContent()).toStartWith(`Question ${index} about`);
         }
+        await settled(page);
         await shoot(page, `${width}-card`);
         const card = (await page.locator(".k2b-chat-chapters__card").boundingBox())!;
         expect(card.x).toBeGreaterThan(rail.right);
@@ -202,6 +222,7 @@ for (const width of [1440, 390]) {
         // The card stays inside the reading area at both ends of the marks.
         for (const y of [rail.top + 1, rail.top + rail.height - 1]) {
           await page.mouse.move(x, y);
+          await settled(page);
           const edge = (await page.locator(".k2b-chat-chapters__card").boundingBox())!;
           expect(edge.y).toBeGreaterThanOrEqual(0);
           expect(edge.y + edge.height).toBeLessThanOrEqual(844);
@@ -209,14 +230,7 @@ for (const width of [1440, 390]) {
         const y = rail.top + 60;
         const index = Math.floor((rail.scrollTop + 60) / 10);
         await page.mouse.click(x, y);
-        await settled(page);
-        const top = await page
-          .locator(`[data-chat-anchor="${index}"]`)
-          .evaluate(
-            (node) =>
-              node.getBoundingClientRect().top - document.querySelector(".k2b-chat-timeline__viewport")!.getBoundingClientRect().top,
-          );
-        expect(top).toBeCloseTo(16, 0);
+        atTheTop(await landing(page, index));
         expect((await read(page)).current).toBe(String(index));
       } finally {
         await page.close();
@@ -265,6 +279,7 @@ test("the keyboard walks all chapters with one stop of the Tab key and jumps wit
     expect(await page.locator(".k2b-chat-chapters__title").textContent()).toStartWith("Question 124 about");
     await page.keyboard.press("Home");
     expect(await focused()).toBe("0");
+    await settled(page);
     expect((await read(page)).rail.scrollTop).toBe(0);
     await page.keyboard.press("PageDown");
     expect(Number(await focused())).toBeGreaterThan(30);
@@ -281,6 +296,19 @@ test("the keyboard walks all chapters with one stop of the Tab key and jumps wit
     await wheel(page, rail.left + 12, rail.top + 50, 5000);
     expect((await read(page)).rail.scrollTop).toBeGreaterThan(400);
     expect(await focused()).toBe(target);
+    // Also upwards, past the focused mark in one turn, and from there the arrow goes on where the focus is.
+    await page.keyboard.press("End");
+    for (let step = 0; step < 10; step += 1) await page.keyboard.press("ArrowUp");
+    expect(await focused()).toBe("115");
+    await wheel(page, rail.left + 12, rail.top + 50, -500);
+    expect(await focused()).toBe("115");
+    await wheel(page, rail.left + 12, rail.top + 50, -5000);
+    expect(await focused()).toBe("115");
+    await page.keyboard.press("ArrowUp");
+    expect(await focused()).toBe("114");
+    // The mouse still rests on the marks; the card names the mark with the focus.
+    await settled(page);
+    expect((await read(page)).card).toStartWith("Question 114 about");
   } finally {
     await page.close();
   }
@@ -304,9 +332,30 @@ test("a chapter outside the loaded history loads first, its mark pulses meanwhil
     await busy.waitFor({ state: "detached" });
     await settled(page);
     expect(await page.evaluate(() => window.__asked)).toEqual(["3", "3"]);
-    const top = await page.locator('[data-chat-anchor="3"]').evaluate((node) => node.getBoundingClientRect().top);
-    expect(top).toBeCloseTo(16, 0);
+    atTheTop(await landing(page, 3));
     expect((await read(page)).current).toBe("3");
+  } finally {
+    await page.close();
+  }
+});
+
+test("a pressed mark stays the current one beside short answers and at the end of the chat, until the chat moves", async () => {
+  const page = await open(1440, 40, { answer: 0 });
+  try {
+    const { rail } = await read(page);
+    // The question after this one already stands above the reading line.
+    await page.mouse.click(rail.left + 12, rail.top + 105);
+    atTheTop(await landing(page, 10));
+    const next = await landing(page, 11);
+    expect(next).toBeLessThan(150);
+    expect((await read(page)).current).toBe("10");
+    await page.mouse.move(700, 400);
+    await page.mouse.wheel(0, 60);
+    await page.waitForFunction(() => document.querySelector<HTMLElement>("[aria-current]")!.dataset.index !== "10");
+    // The chat ends before the last but one chapter reaches the top.
+    await nav(page).getByRole("button", { name: "Message: Question 38 about", exact: false }).click();
+    await settled(page);
+    expect((await read(page)).current).toBe("38");
   } finally {
     await page.close();
   }
@@ -323,8 +372,7 @@ test("a jump holds while the answer is being written", async () => {
     // The answer keeps growing for many frames; the reader stays at the chapter.
     await page.waitForFunction((from) => document.querySelector(".growing")!.clientHeight > from + 480, height);
     await page.evaluate(() => window.__write());
-    await settled(page);
-    expect(await page.locator('[data-chat-anchor="5"]').evaluate((node) => node.getBoundingClientRect().top)).toBeCloseTo(16, 0);
+    atTheTop(await landing(page, 5));
   } finally {
     await page.close();
   }
