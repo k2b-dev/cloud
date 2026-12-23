@@ -3675,9 +3675,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                   </th>
                 )}
               </For>
-              {/* This narrow column has no visible title. Give each action the same header context as the other cells. */}
+              {/* This narrow column has no visible title. Give each action the same header context as the other cells.
+                  A table without column widths has no col elements: its first row sets the widths. */}
               <Show when={actions().length > 0}>
-                <th scope="col" data-row-action="">
+                <th scope="col" data-row-action="" style={sizeOf(actionWidth())}>
                   <span class="k2-hidden-text">{ui().actions}</span>
                 </th>
               </Show>

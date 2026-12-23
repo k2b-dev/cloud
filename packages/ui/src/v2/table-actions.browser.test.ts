@@ -2,14 +2,14 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Locator, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-table-actions.client";
 
 // A table as an app sets one up (test/v2-table-actions.client.tsx). Three faults of one table (22.12.): its column menu,
-// at the end of the filter line under the tabs, opened 36 px high and showed its title only; "open" and "delete" stood in
-// two columns, one always in sight, and each drew a box of its own in the tint of the row; an editable cell lost its tint
-// to its row's.
+// at the end of the filter line in the line of the tabs, opened 36 px high and showed its title only; "open" and
+// "delete" stood in two columns, one always in sight, and each drew a box of its own in the tint of the row; an editable
+// cell lost its tint to its row's.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const testCss =
@@ -100,12 +100,14 @@ test("open and delete stand side by side in one cell and show while the row is i
     const bin = cell.getByRole("button", { name: "Löschen: Scharnier 90°" });
     await page.mouse.move(2, 2);
     expect([await style(open, "opacity"), await style(bin, "opacity")]).toEqual(["0", "0"]);
-    await first.hover({ position: { x: 300, y: 12 } });
+    await hoverInPlace(first, { x: 300, y: 12 });
     await settled(page);
     expect([await style(open, "opacity"), await style(bin, "opacity")]).toEqual(["1", "1"]);
     const [left, right, table] = [await open.boundingBox(), await bin.boundingBox(), await page.locator("table").boundingBox()];
-    // no gap between them, and the bin's symbol of 16 px ends within 2 px of the table's edge of 20 px
+    // 28 px each without a gap, both inside their cell, and the bin's symbol of 16 px ends on the table's edge of 20 px
+    expect([left!.width, right!.width]).toEqual([28, 28]);
     expect(right!.x - (left!.x + left!.width)).toBeCloseTo(0, 0);
+    expect(left!.x).toBeGreaterThanOrEqual((await cell.boundingBox())!.x);
     const end = await bin.locator(".k2-icon").boundingBox();
     expect(Math.abs(table!.x + table!.width - 20 - (end!.x + end!.width))).toBeLessThanOrEqual(2);
     expect([await style(open, "color"), await style(bin, "color")]).toEqual([
@@ -114,7 +116,7 @@ test("open and delete stand side by side in one cell and show while the row is i
     ]);
     // the pointer on one of them draws no box in the tint of the row
     for (const action of [open, bin]) {
-      await action.hover();
+      await hoverInPlace(action);
       await settled(page);
       expect(await style(action, "background-color")).toBe("rgba(0, 0, 0, 0)");
       expect(await style(action, "border-top-color")).toBe("rgba(0, 0, 0, 0)");
@@ -123,10 +125,33 @@ test("open and delete stand side by side in one cell and show while the row is i
     expect(await page.evaluate(() => window.__deeds)).toEqual(["delete:scharnier"]);
     // a row without one of them keeps the other in its place
     const final = row(page, "Griffleiste");
-    await final.hover({ position: { x: 300, y: 12 } });
+    await hoverInPlace(final, { x: 300, y: 12 });
     expect(await final.locator("[data-row-action] :is(a, button)").count()).toBe(1);
     expect((await final.locator("[data-row-action] a").boundingBox())!.x).toBe(left!.x);
+    // a click in a row leaves its focus there, but the symbols go with the pointer
+    await first.getByRole("checkbox").click();
+    await hoverInPlace(final, { x: 300, y: 12 });
+    await settled(page);
+    expect([await style(open, "opacity"), await style(bin, "opacity")]).toEqual(["0", "0"]);
   });
+});
+
+test("beside a row's menu, in a table without column widths, the shortcut takes its own room only", async () => {
+  await withPage(
+    1200,
+    async (page) => {
+      const first = row(page, "Scharnier");
+      const width = async (part: string) => (await first.locator(part).boundingBox())!.width;
+      expect([await width("[data-row-action]"), await width("[data-row-menu]")]).toEqual([36, 44]);
+      // the "…" answers as its neighbour does: no box in the tint of the row
+      const more = first.locator("[data-row-menu] button");
+      await hoverInPlace(more);
+      await settled(page);
+      expect(await style(more, "background-color")).toBe("rgba(0, 0, 0, 0)");
+    },
+    false,
+    "?menu",
+  );
 });
 
 test("the keyboard reaches both, and they show with the focus", async () => {
@@ -148,7 +173,7 @@ test("an editable cell under the pointer takes the blue tint as a whole, over it
   await withPage(1200, async (page) => {
     const cell = row(page, "Scharnier").locator("td[data-edit-column]");
     const pencil = cell.locator(".k2-cell-edit > .k2-icon");
-    await cell.hover();
+    await hoverInPlace(cell);
     await settled(page);
     const tint = await page.evaluate(() => {
       const probe = document.createElement("i");
@@ -163,6 +188,12 @@ test("an editable cell under the pointer takes the blue tint as a whole, over it
     expect(await style(pencil, "color")).toBe(await token(page, "--k2-blue-ink"));
     // the neighbour keeps the row's own tint
     expect(await style(row(page, "Scharnier").locator("td").last(), "background-color")).not.toBe(tint);
+    // a chosen row has the tint itself: the cell still stands out from it
+    await row(page, "Scharnier").getByRole("checkbox").click();
+    await hoverInPlace(cell);
+    await settled(page);
+    expect(await style(row(page, "Scharnier").locator("td").last(), "background-color")).toBe(tint);
+    expect(await style(cell, "background-color")).not.toBe(tint);
   });
 });
 
@@ -182,7 +213,10 @@ test("on a touch screen both stay in reach; the phone's row is the link, so only
       await line.waitFor();
       expect(await line.locator(".k2-row-end a").count()).toBe(0);
       expect(await line.locator(".k2-row-end button").count()).toBe(2);
-      await line.getByRole("button", { name: "Löschen: Scharnier 90°" }).tap();
+      const bin = line.getByRole("button", { name: "Löschen: Scharnier 90°" });
+      // always in sight there, so it stays quiet: red on every row would shout
+      expect(await bin.getAttribute("data-danger")).toBeNull();
+      await bin.tap();
       expect(await page.evaluate(() => window.__deeds)).toEqual(["delete:scharnier"]);
     },
     true,

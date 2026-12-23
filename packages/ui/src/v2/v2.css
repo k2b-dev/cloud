@@ -4795,6 +4795,7 @@
   width: 28px;
 }
 .k2-ui .k2-table .k2-row-actions > .k2-btn[data-icon-only] {
+  width: 28px;
   height: 28px;
   color: var(--k2-subtle);
 }
@@ -4802,10 +4803,10 @@
   background: transparent;
   border-color: transparent;
 }
-.k2-ui .k2-table tr:is(:hover, :focus-within) > td > .k2-row-actions > .k2-btn[data-icon-only]:not(:disabled) {
+.k2-ui .k2-table tr:is(:hover, :has(:focus-visible)) > td > .k2-row-actions > .k2-btn[data-icon-only]:not(:disabled) {
   color: var(--k2-blue-ink);
 }
-.k2-ui .k2-table tr:is(:hover, :focus-within) > td > .k2-row-actions > .k2-btn[data-icon-only][data-danger]:not(:disabled) {
+.k2-ui .k2-table tr:is(:hover, :has(:focus-visible)) > td > .k2-row-actions > .k2-btn[data-icon-only][data-danger]:not(:disabled) {
   color: var(--k2-button-danger);
 }
 .k2-ui .k2-table tr > td > .k2-row-actions > .k2-btn[data-icon-only][aria-pressed]:not(:disabled) {
@@ -4815,13 +4816,19 @@
   background: var(--k2-blue-ring);
 }
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-table tr:not(:hover, :focus-within) > td > .k2-row-actions > .k2-btn:not([aria-pressed="true"]) {
+  /* a click in the row leaves its focus there: only the keyboard's focus keeps the symbols in sight */
+  .k2-ui .k2-table tr:not(:hover, :has(:focus-visible)) > td > .k2-row-actions > .k2-btn:not([aria-pressed="true"]) {
     opacity: 0;
     pointer-events: none;
   }
   /* the one under the pointer stands stronger than its neighbour */
-  .k2-ui .k2-row-actions > .k2-btn:not(:hover, :focus-visible, [aria-pressed]) > .k2-icon {
+  .k2-ui .k2-table:not([data-select-row]) .k2-row-actions > .k2-btn:not(:hover, :focus-visible, [aria-pressed]) > .k2-icon {
     opacity: 0.75;
+  }
+  /* the row's "…" beside them answers the same way, without a box of its own */
+  .k2-ui .k2-table td[data-row-action] + td[data-row-menu] > .k2-btn[data-icon-only]:hover:not(:disabled) {
+    background: transparent;
+    color: var(--k2-text);
   }
 }
 /* the column of the rows' "…" (Table menu): as wide on every row, so nothing moves when one shows; its button stands
@@ -6288,6 +6295,10 @@
 /* the whole cell answers, over the tint of its row */
 .k2-ui .k2-table tbody > tr > td[data-edit-column]:has(> .k2-cell-edit:is(:hover, :focus-visible)) {
   background: var(--k2-blue-tint);
+}
+/* a chosen row has that tint already: the cell goes one step further */
+.k2-ui .k2-table tbody > tr[data-selected] > td[data-edit-column]:has(> .k2-cell-edit:is(:hover, :focus-visible)) {
+  background: color-mix(in srgb, var(--k2-blue) 14%, var(--k2-blue-tint));
 }
 .k2-ui .k2-cell-edit:is(:hover, :focus-visible) > .k2-icon {
   opacity: 1;
@@ -20940,7 +20951,7 @@
   flex: 0 1 auto;
   max-width: 60%;
 }
-.k2-ui .k2-fbar-line .k2-fbar-tail > *,
+.k2-ui .k2-fbar-line .k2-fbar-tail > :not([popover]),
 .k2-ui .k2-fbar-line .k2-order > [data-grouping] {
   display: inline-flex;
   min-width: 0;

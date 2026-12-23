@@ -5,8 +5,9 @@ import { Bar, Button, ColumnMenu, createTableLayout, FilterBar, Input, ListOrder
 import { defineListQuery, field } from "../src/v2/list-query";
 
 // A table as an app sets one up (src/v2/table-actions.browser.test.ts): tabs and filters in one head with the column menu
-// at the end of the filter line (without a search, `?plain`, that line stands in the head's own), cells to edit in place, and two shortcuts per row, open and delete. The second record is
-// final, so it has nothing to delete. What ran lands in `window.__deeds`.
+// at the end of the filter line (without a search, `?plain`, that line stands in the head's own), cells to edit in
+// place, and two shortcuts per row, open and delete. The second record is final, so it has nothing to delete. `?menu` is
+// a small table without column widths, with one shortcut beside the row's "…". What ran lands in `window.__deeds`.
 
 declare global {
   interface Window {
@@ -103,14 +104,26 @@ const Parts = () => {
   );
 };
 
+/** No column says its width, so the browser shares the row among them. */
+const Small = () => (
+  <Table
+    label="Kleine Tabelle"
+    columns={[
+      { title: "Name", cell: (part: { id: string; name: string }) => part.name },
+      { title: "Kennung", cell: (part) => part.id },
+    ]}
+    rows={[
+      { id: "scharnier", name: "Scharnier 90°" },
+      { id: "griff", name: "Griffleiste Eiche" },
+    ]}
+    rowKey={(part) => part.id}
+    rowAction={(part) => ({ icon: "arrow-right", label: `Öffnen: ${part.name}`, href: `#${part.id}` })}
+    menu={(part) => [{ icon: "copy", label: "Kopieren", onClick: () => did(`copy:${part.id}`) }]}
+    phone={(part) => ({ lines: [part.name] })}
+  />
+);
+
 const root = document.getElementById("root");
 if (!root) throw new Error("table-actions: #root is missing");
-render(
-  () => (
-    <LocaleProvider locale="de">
-      <Parts />
-    </LocaleProvider>
-  ),
-  root,
-);
+render(() => <LocaleProvider locale="de">{location.search.includes("menu") ? <Small /> : <Parts />}</LocaleProvider>, root);
 window.__k2Mounted = true;
