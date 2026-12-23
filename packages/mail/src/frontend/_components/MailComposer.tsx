@@ -2968,6 +2968,7 @@ export default function MailComposer(props: {
                   data-mail-save-status={saveStatus()}
                   role="status"
                   aria-live="polite"
+                  title={boxStatus()?.text}
                 >
                   <Show when={boxStatus()}>
                     {(current) => (
@@ -3342,6 +3343,7 @@ export default function MailComposer(props: {
               data-mail-save-status={saveStatus()}
               role="status"
               aria-live="polite"
+              title={boxStatus()?.text}
             >
               <Show when={boxStatus()}>
                 {(current) => (

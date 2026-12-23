@@ -1403,7 +1403,7 @@ describe("MailComposer robustness", () => {
     try {
       await mount({ host: true, draft: shared, box: {}, ready: false });
       const status = () => dom.root.querySelector(".mail-reply-box-status-text")?.textContent;
-      const reason = "Send waits until this shared draft is connected and saved.";
+      const reason = "Send waits until the draft is saved.";
       await waitFor(() => status() === reason);
       expect(sendButton().disabled).toBe(true);
       const blocked = () => dom.root.querySelector('[data-mail-reply-box="mail"] span.sr-only[id$="-blocked"]')?.textContent;

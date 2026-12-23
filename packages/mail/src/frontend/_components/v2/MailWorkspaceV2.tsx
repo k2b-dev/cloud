@@ -591,7 +591,7 @@ export default function MailWorkspaceV2(props: {
                     <Canvas label={c().data.mailbox.name}>
                       <div class="mail-head-actions">
                         <span class="mail-phone-filter">{filterButton()}</span>
-                        <Menu keepFocus={phone()} items={mailboxMenu()} />
+                        <Menu items={mailboxMenu()} />
                       </div>
                     </Canvas>
                   </>
@@ -602,7 +602,7 @@ export default function MailWorkspaceV2(props: {
               <Canvas label={text().search}>
                 <div class="mail-rp list-search with-menu">
                   {searchField()}
-                  <Menu keepFocus={phone()} items={mailboxMenu()} />
+                  <Menu items={mailboxMenu()} />
                 </div>
               </Canvas>
             </Show>
