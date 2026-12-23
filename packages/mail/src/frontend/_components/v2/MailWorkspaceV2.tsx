@@ -123,6 +123,8 @@ export default function MailWorkspaceV2(props: {
   const requestUrl = () => mailRouteUrl(c().requestPath());
   const search = () => c().searchControls;
   const listText = createMemo(() => mailConversationListMessages.resolve([locale()]).t);
+  /** A list of mail, as conversations or as single messages (not Drafts, the Outbox or Events). */
+  const mailList = () => !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode;
 
   // ── Links open in place ────────────────────────────────────────────────────────────────────────────────────────
   // Rows, tabs and sidebar entries are real links (a new tab, a page before hydration); a plain click opens them in
@@ -460,8 +462,6 @@ export default function MailWorkspaceV2(props: {
       done: { today: counts.doneToday, automated: counts.doneByAutomation },
     };
   };
-  /** A list of mail, as conversations or as single messages (not Drafts, the Outbox or Events). */
-  const mailList = () => !c().data.draftsMode && !c().data.scheduledMode && !c().data.eventsMode;
   const conversations = () => c().data.listMode === "conversations" && mailList();
   /** A search or a filter of the list: its head row says its hits instead of the figure (V6). */
   const searching = () => Boolean(c().data.query || c().data.search.expression);

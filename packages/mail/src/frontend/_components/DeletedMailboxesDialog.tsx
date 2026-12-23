@@ -1,6 +1,5 @@
 import { query as queries } from "@k2b/stdlib/solid";
-import { Button, dialogCore, PanelDialog, Placeholder, panelDialogOptions, SettingsCollection, useLocale } from "@k2b/ui";
-import { Notice } from "@k2b/ui/v2";
+import { Button, dialogCore, NoticeCard, PanelDialog, Placeholder, panelDialogOptions, SettingsCollection, useLocale } from "@k2b/ui";
 import { createMemo, For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { DeletedMailbox, DeletedMailboxPage } from "../../contracts";
@@ -82,11 +81,17 @@ function DeletedMailboxesDialog(props: { close: (mailboxId?: string) => void }) 
           </SettingsCollection>
           <Show when={results.error()}>
             {(error) => (
-              <div class="k2-ui">
-                <Notice tone="bad" primary={{ label: text().retry, onClick: () => void results.loadMore() }}>
-                  {error().message}
-                </Notice>
-              </div>
+              <NoticeCard
+                tone="danger"
+                role="alert"
+                actions={
+                  <Button variant="secondary" size="sm" type="button" onClick={() => void results.loadMore()}>
+                    {text().retry}
+                  </Button>
+                }
+              >
+                {error().message}
+              </NoticeCard>
             )}
           </Show>
           <Show when={results.hasMore() && !results.error()}>

@@ -4,6 +4,7 @@ import {
   IconButton,
   InlineGuidance,
   MarkdownEditor,
+  NoticeCard,
   PanelDialog,
   SettingsCollection,
   SettingsGroup,
@@ -11,7 +12,6 @@ import {
   toast,
   useLocale,
 } from "@k2b/ui";
-import { Notice } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import { describeIgnoredMailboxCss } from "../../compose-formatting-messages";
@@ -54,16 +54,23 @@ function VersionChoice(props: { message: string; current: string; load: () => vo
   const locale = useLocale();
   const messages = createMemo(() => mailSettingsMessages.resolve([locale()]).t);
   return (
-    <div class="k2-ui flex min-w-0 flex-col gap-2">
-      <Notice
-        tone="warn"
-        actions={[
-          { label: messages().loadCurrentVersion, onClick: props.load },
-          { label: messages().useOwnVersion, onClick: props.overwrite },
-        ]}
+    <div class="flex min-w-0 flex-col gap-2">
+      <NoticeCard
+        tone="warning"
+        role="alert"
+        actions={
+          <>
+            <Button variant="secondary" size="sm" type="button" onClick={() => props.load()}>
+              {messages().loadCurrentVersion}
+            </Button>
+            <Button variant="secondary" size="sm" type="button" onClick={() => props.overwrite()}>
+              {messages().useOwnVersion}
+            </Button>
+          </>
+        }
       >
         {props.message}
-      </Notice>
+      </NoticeCard>
       <pre
         class="max-h-40 overflow-auto whitespace-pre-wrap break-words text-sm"
         role="group"

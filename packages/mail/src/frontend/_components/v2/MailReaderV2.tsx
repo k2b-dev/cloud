@@ -289,7 +289,7 @@ function MessageV2(props: {
   });
   /** What stands where the text would be: nothing beside attachments, why it is missing, or that it still comes. */
   const withoutText = () => {
-    const ask = (label: string) => [{ label, busy: bodyRequest.loading(), onClick: () => void bodyRequest.mutate(true) }];
+    const ask = (label: string) => [{ label, busy: bodyRequest.loading(), onClick: () => void bodyRequest.mutate(true) }] as const;
     const failure = () =>
       bodyRequest.error()
         ? t().bodyRequestFailed
