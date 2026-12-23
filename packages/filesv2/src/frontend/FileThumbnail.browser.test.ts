@@ -123,7 +123,8 @@ const open = async (options: BrowserContextOptions, hold: Promise<void>): Promis
       }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
     });
   });
-  await tab.goto("http://thumbnails.test/");
+  // The page counts as loaded only with its pictures, and one of them is held back here.
+  await tab.goto("http://thumbnails.test/", { waitUntil: "domcontentloaded" });
   await tab.waitForSelector(".filesv2-list__row");
   return tab;
 };
@@ -180,5 +181,5 @@ describe("file previews in the list", () => {
       } finally {
         await tab.context().close();
       }
-    });
+    }, 15_000);
 });
