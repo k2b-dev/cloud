@@ -9,10 +9,7 @@ import { useLightboxShellMessages } from "./lightbox-messages";
 
 export type { LightboxRenderers } from "../content/lightbox-renderer-loader";
 
-/**
- * One more command for the shown file. A wide viewer shows the first three as icon buttons with the label as their
- * name; every viewer lists all of them in its menu. Give each a short label and a Tabler icon class.
- */
+/** One more command for the shown file, in the viewer's "…" menu. Give it a short label and a Tabler icon class. */
 export type LightboxAction = { label: string; icon: string; onClick: () => void };
 
 /**
@@ -45,7 +42,7 @@ export type LightboxItem = {
   onDownload?: () => void;
   /** Adds an Open command, in the menu on a phone. The caller chooses where it leads. */
   open?: { label?: string; onOpen: () => void };
-  /** More commands for this file. One with an external-link icon takes the place of Open in new tab. */
+  /** More commands for this file, in the menu. One with an external-link icon takes the place of Open in new tab. */
   actions?: readonly LightboxAction[];
   /**
    * Anything else shown large, such as a chart or table the page already holds: drawn on a surface on the stage,

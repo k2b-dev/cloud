@@ -433,8 +433,8 @@ describe("v2 Lightbox", () => {
         expect(await page.locator('.k2-lightbox-thumb[aria-current="true"]').getAttribute("aria-label")).toBe(
           "Garden-north-side.jpg, current",
         );
-        // the item's own commands: signs with a name in a wide head, words only in "…"
-        expect(await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Rename", exact: true }).count()).toBe(phone ? 0 : 1);
+        // the item's own commands stand in "…" at every width, and no command of the head is written out
+        expect(await page.locator(".k2-lightbox-actions").getByRole("button", { name: "Rename", exact: true }).count()).toBe(0);
         expect(await page.locator(".k2-lightbox-actions").innerText()).toBe("");
         expect(await page.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" }).count()).toBe(1);
         expect(await shown(page, ".k2-lightbox-edge")).toBe(2);
@@ -891,11 +891,10 @@ test("the caller can change the index and remove files while the viewer is open"
     expect(await name(page)).toBe("Garden-north-side.jpg");
     await page.getByRole("button", { name: "Previous file" }).click();
     expect(await name(page)).toBe("Facade.png");
-    expect(await page.getByRole("button", { name: "Rename", exact: true }).count()).toBe(0);
     await page.evaluate(() => Reflect.get(window, "keepFirst")());
     expect(await name(page)).toBe("Garden-north-side.jpg");
     expect(await page.locator(".k2-lightbox-strip").count()).toBe(0);
-    await page.getByRole("button", { name: "Rename", exact: true }).click();
+    await choose(page, "More actions", "Rename");
     expect(await page.evaluate(() => Reflect.get(window, "done"))).toEqual(["rename"]);
   } finally {
     await page.context().close();

@@ -87,7 +87,7 @@ Keep each `LightboxItem` object stable while switching files so the viewer can r
 
 Forward the loader's `AbortSignal` to `fetch`. Switching files, closing, and retrying cancel the previous request. A failed load offers **Try again**. If conversion fails, the viewer shows **Preview not possible**. Supply `open`, `downloadUrl`, or `onDownload` so people can still access the original.
 
-Use the item's `actions` for commands such as **Save to Files**. Each action needs a label, a Tabler icon class such as `ti ti-download`, and an `onClick` handler. A wide viewer shows the first three as icon buttons with the label as their tooltip. The menu lists every action with its label at any width. The viewer's `actions` callback returns an extra control such as **Select** in a file chooser.
+Use the item's `actions` for commands such as **Save to Files**. Each action needs a label, a Tabler icon class such as `ti ti-download`, and an `onClick` handler. The **More actions** menu of the viewer lists them at any width. The menu closes when someone chooses an action, so confirm its result with a toast. The viewer's `actions` callback returns an extra control such as **Select** in a file chooser.
 
 With several files a strip at the bottom shows them in order and wraps from the last file to the first. The file name and the counter open the complete file list. A single file has no strip. The page column of a PDF navigates within the current file. The name shows the item's `meta` as its hint, so keep facts there that people do not need at a glance. See the [Lightbox reference](/en/ui/v2/content#lightbox) for PDF sizing, scan limits, spreadsheet settings, and all props.
 

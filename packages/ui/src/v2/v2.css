@@ -14713,7 +14713,7 @@
   gap: 3px;
 }
 /* a command folds into "…" with its button's place */
-.k2-ui :is(.k2-lightbox-own, .k2-lightbox-open, .k2-lightbox-tab, .k2-lightbox-download, .k2-lightbox-fit) {
+.k2-ui :is(.k2-lightbox-open, .k2-lightbox-tab, .k2-lightbox-download, .k2-lightbox-fit) {
   display: contents;
 }
 /* A control of the head, the tools and the strips: 34 px, a sign of 19 px, a quiet ground under the pointer. */
@@ -15596,15 +15596,14 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Between a phone and a wide screen the head keeps its middle free: first the file's own commands, then the new tab and
-   the download stand in "…" alone. */
-@container k2-lightbox (width <= 1200px) {
-  .k2-ui .k2-lightbox-own {
+/* Between a phone and a wide screen the head keeps its middle free: these commands stand in "…" alone. */
+@container k2-lightbox (880px < width <= 1040px) {
+  .k2-ui :is(.k2-lightbox-tab, .k2-lightbox-download) {
     display: none;
   }
 }
-@container k2-lightbox (880px < width <= 1040px) {
-  .k2-ui :is(.k2-lightbox-tab, .k2-lightbox-download) {
+@container k2-lightbox (880px < width <= 990px) {
+  .k2-ui .k2-lightbox-open {
     display: none;
   }
 }

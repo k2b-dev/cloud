@@ -29,11 +29,12 @@ const mount = async (attachments: SpaceItemAttachment[], canWrite: boolean) => {
     },
   };
 };
-/** The names of the commands in the Lightbox's head. */
-const deeds = (dialog: HTMLElement | null | undefined) =>
-  [...(dialog?.querySelectorAll<HTMLElement>(".k2-lightbox-actions :is(a, button)") ?? [])].map(
-    (deed) => deed.getAttribute("aria-label") ?? deed.textContent?.trim() ?? "",
-  );
+/** The entries of the Lightbox's "…" menu, which lists every command of the shown file. */
+const deeds = async (dialog: HTMLElement | null | undefined) => {
+  dialog?.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')?.click();
+  await new Promise((done) => setTimeout(done, 40));
+  return [...(dialog?.ownerDocument.querySelectorAll('[role="menuitem"]') ?? [])].map((deed) => deed.textContent?.trim());
+};
 
 const board = {
   id: "File01",
@@ -69,8 +70,9 @@ describe("Spaces task attachments", () => {
     expect(dialog?.querySelector<HTMLAnchorElement>('a[aria-label="Download"]')?.href).toContain(
       "/attachments/File01/content?download=true",
     );
-    expect(deeds(dialog).some((deed) => deed.startsWith("Save"))).toBe(true);
-    expect(deeds(dialog)).not.toContain("Delete attachment");
+    const commands = await deeds(dialog);
+    expect(commands.some((deed) => deed?.startsWith("Save"))).toBe(true);
+    expect(commands).not.toContain("Delete attachment");
 
     dialog?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click();
     expect(dom.document.querySelector("dialog.k2-lightbox")).toBeNull();
@@ -83,7 +85,7 @@ describe("Spaces task attachments", () => {
     expect(image.querySelector('button[aria-label="Delete broken-dialog.webp"]')).not.toBeNull();
     image.querySelector<HTMLButtonElement>("button.k2-row-open")!.click();
     await settle();
-    expect(deeds(dom.document.querySelector("dialog.k2-lightbox"))).toContain("Delete attachment");
+    expect(await deeds(dom.document.querySelector("dialog.k2-lightbox"))).toContain("Delete attachment");
     done();
   });
 

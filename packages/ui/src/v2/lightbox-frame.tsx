@@ -6,7 +6,6 @@ import {
   createSignal,
   DEV,
   For,
-  Index,
   type JSX,
   Match,
   on,
@@ -22,7 +21,7 @@ import { createDelayedLoading } from "../surfaces/Skeleton";
 import { swipeDirection } from "./behavior/swipe";
 import { Button } from "./button";
 import { Icon } from "./icon";
-import type { LightboxAction, LightboxItem, LightboxProps, LightboxRenderers } from "./lightbox";
+import type { LightboxItem, LightboxProps, LightboxRenderers } from "./lightbox";
 import { useLightboxMessages } from "./lightbox-frame-messages";
 import { LightboxImage } from "./lightbox-image";
 import { printSurface } from "./lightbox-paper";
@@ -85,9 +84,6 @@ const SPREADSHEET = /\.(xlsx?|ods|csv)$/i;
 const BESIDE = ".k2-lightbox-content, .k2-lightbox-picture, .k2-lightbox-picture-stack, .k2-lightbox-pdf, .k2-lightbox-pdf-stack";
 /** From this many files on, each small picture on the strip carries its number: more files than the strip shows. */
 const NUMBERED = 10;
-
-/** At most this many of a file's own commands stand in the head as signs; the tools keep the middle beside them. */
-const OWN_COMMANDS = 3;
 
 /** The text renderer needs the full stylesheet of @k2b/ui, whose tokens stand on its `.k2b-ui` scope. */
 const fullSheet = (inside: Element) => getComputedStyle(inside).getPropertyValue("--k2b-surface").trim() !== "";
@@ -543,14 +539,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     link.click();
   };
   /** The item's own way to a new tab, which takes the place of the viewer's. */
-  const opensTab = (action: LightboxAction) => tabler(action.icon) === "external-link";
-  const ownTab = () => item()?.actions?.find(opensTab);
-  /** The first of the item's other commands; more than these stand in "…" alone. */
-  const shownActions = () => {
-    const actions = item()?.actions ?? [];
-    const tab = actions.findIndex(opensTab);
-    return actions.filter((_, position) => position !== tab).slice(0, OWN_COMMANDS);
-  };
+  const ownTab = () => item()?.actions?.find((action) => tabler(action.icon) === "external-link");
   const newTab = (): { label: string; run?: () => void } | undefined => {
     const own = ownTab();
     if (own) return { label: own.label, run: () => own.onClick() };
@@ -722,14 +711,6 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
           <Show when={paged(kind())}>
             <Button variant="ghost" icon="search" label={t().search} disabled={!pdf()} onClick={() => pdf()?.find()} />
           </Show>
-          {/* a file's own commands: signs where the head has the room, and always in "…" with their words */}
-          <Index each={shownActions()}>
-            {(action) => (
-              <span class="k2-lightbox-own">
-                <Button variant="ghost" icon={tabler(action().icon)} label={action().label} onClick={() => action().onClick()} />
-              </span>
-            )}
-          </Index>
           <Show when={item()?.open}>
             {(open) => (
               <span class="k2-lightbox-open">

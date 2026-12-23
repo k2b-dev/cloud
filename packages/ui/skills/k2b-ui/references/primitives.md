@@ -1852,9 +1852,9 @@ screens. Compact buttons keep 28 px.
   the file name (it opens the file list and carries `meta` as its hint),
   the tools in the middle and the commands as icon buttons at the end.
   On a phone and in a pane the tools stand on a strip of their own below.
-  The first three `item.actions` are icon buttons on a wide viewer; the
-  menu lists all of them with their labels. An action with the icon
-  `ti ti-external-link` replaces Open in new tab.
+  The "…" menu lists `item.actions` with their labels at any width and
+  closes when one is chosen, so confirm its result with a toast. An action
+  with the icon `ti ti-external-link` replaces Open in new tab.
   In a pane with a height, pass `embedded`, `items`
   and `renderers`. Use `initialPages="closed"` for a collapsed PDF page
   list or `initialFit="page"` for the whole page. A pane expands and

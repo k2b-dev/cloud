@@ -280,7 +280,7 @@ import { Lightbox } from "@k2b/ui/v2";
 
 **Loading:** pass the `signal` that each loader receives to your request, so that closing or switching files stops it. A failed load offers **Retry**.
 
-**Actions:** put the commands of a file in its `actions`. A wide viewer shows the first three as icon buttons, and the menu lists all of them with their labels. An action with the icon `ti ti-external-link` replaces **Open in new tab**. The `actions` prop of the component adds your own buttons; use `variant="ghost"` for them.
+**Actions:** put the commands of a file in its `actions`. The **More actions** menu lists them at any width and closes when someone chooses one, so confirm its result with a toast. An action with the icon `ti ti-external-link` replaces **Open in new tab**. The `actions` prop of the component adds your own buttons; use `variant="ghost"` for them.
 
 **Keyboard**
 

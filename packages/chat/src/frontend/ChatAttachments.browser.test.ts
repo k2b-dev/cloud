@@ -146,20 +146,17 @@ describe("Chat attachments", () => {
         const file = row.getByRole("button", { name: /^Raumplan\.pdf\s*,\s*PDF · \d+ B$/ });
         expect(await file.getAttribute("title")).toMatch(/^Raumplan\.pdf · PDF · \d+ B$/);
         expect(await composer.getByText("lager.png").count()).toBe(0);
-        // An image opens in the Lightbox with "Save to Files" beside "Download"; the arrow key steps to the document.
+        // An image opens in the Lightbox with "Save to Files" beside "Download" in "…"; the arrow key steps to the document.
         await image.click();
         const dialog = page.locator("dialog.k2-lightbox[open]");
         await dialog.waitFor();
         expect(await dialog.getAttribute("aria-label")).toBe("lager.png");
-        if (name === "phone") {
-          await dialog.getByRole("button", { name: "More actions" }).click();
-          await page.getByRole("menuitem", { name: /Save/ }).waitFor();
-          await page.getByRole("menuitem", { name: "Download" }).waitFor();
-          await page.keyboard.press("Escape");
-        } else {
-          await dialog.getByRole("button", { name: /Save/ }).waitFor();
-          await dialog.getByRole("link", { name: "Download" }).waitFor();
-        }
+        await dialog.getByRole("button", { name: "More actions" }).click();
+        await page.getByRole("menuitem", { name: /Save/ }).waitFor();
+        await page.getByRole("menuitem", { name: "Download" }).waitFor();
+        await page.keyboard.press("Escape");
+        await page.getByRole("menu").waitFor({ state: "detached" });
+        expect(await dialog.getByRole("link", { name: "Download" }).count()).toBe(name === "phone" ? 0 : 1);
         await page.keyboard.press("ArrowRight");
         await page.waitForFunction(() => document.querySelector("dialog.k2-lightbox")?.getAttribute("aria-label") === "Raumplan.pdf");
         await page.keyboard.press("Escape");

@@ -732,7 +732,7 @@ describe("Approval scenes", () => {
     }
   });
 
-  test("Copy in the Lightbox answers in place, there are no tools, and Escape gives the focus back to Maximize", async () => {
+  test("Copy in the Lightbox answers with a toast, there are no tools, and Escape gives the focus back to Maximize", async () => {
     const page = await open("baustein", 1440);
     try {
       await page.locator(".cloud-capability-view .k2b-dashboard-frame__content table").first().waitFor();
@@ -740,15 +740,12 @@ describe("Approval scenes", () => {
       await opener.click();
       const lightbox = page.locator(".k2-lightbox[open]");
       await lightbox.locator(".k2-lightbox-name", { hasText: "PayPal-Buchungen im November" }).waitFor();
-      // As in the block's head: its sign turns into a check, its width stays.
       await useClipboard(page);
-      const copy = lightbox.locator(".k2-lightbox-actions").getByRole("button", { name: "Kopieren" });
-      await settled(page);
-      const before = await copy.boundingBox();
-      await copy.click();
-      await copy.locator("i.ti-check").waitFor();
-      expect(await copy.boundingBox()).toEqual(before);
-      expect(await lightbox.locator(".k2-lightbox-view [role=status]").first().textContent()).toBe("Kopiert");
+      await lightbox.getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: "Kopieren" }).click();
+      await page.getByText("Kopiert", { exact: true }).first().waitFor();
+      const text = await page.evaluate(() => navigator.clipboard.readText());
+      expect(text.split("\n")[0]).toBe("Datum\tEmpfänger\tVerwendung\tBetrag");
       // A block has no scale, so it has no tools.
       expect(await lightbox.locator(".k2-lightbox-tools").count()).toBe(0);
       await page.keyboard.press("Escape");
