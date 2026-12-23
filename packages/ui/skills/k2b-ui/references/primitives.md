@@ -1596,8 +1596,7 @@ screens. Compact buttons keep 28 px.
 - `Select`: `options` (strings or `{ value, label, disabled }`), `value`,
   `onChange`, `placeholder`, `disabled` (a grey well, the value still
   shown, while it cannot be changed). A single chosen label wraps. Addresses keep their start and domain.
-  Use `variant="subtle"` to show a settled choice as plain text beside its
-  arrow until focus or opening.
+  Use `variant="subtle"` to underline a settled choice until hover, focus or opening.
   The page carries its trigger and
   form input; the list's code loads when someone first reaches for it,
   and their first press or key is carried out then. With `multiple`,

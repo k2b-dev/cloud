@@ -759,7 +759,7 @@ export type SelectOption = {
 };
 
 export type SelectProps = {
-  /** Show a settled choice as plain text beside its arrow, as a subtle Input, until focus or opening. */
+  /** Show a settled choice like a subtle Input until hover, focus or opening. */
   variant?: "subtle";
   /** The options: words, or a value with its words. */
   options: readonly (string | SelectOption)[];
