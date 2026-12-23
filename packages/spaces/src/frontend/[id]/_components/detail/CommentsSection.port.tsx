@@ -3,18 +3,21 @@ import { MarkdownField } from "@k2b/editor/field";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { announce } from "@k2b/ui";
-import { Avatar, Button, confirm, Dialog, Failed, Field, Input, Loading, Menu, Notice, Prose, useToast } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { Avatar, Button, confirm, Failed, Field, Loading, Menu, Notice, Prose, useToast } from "@k2b/ui/v2";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceComment } from "@/contracts";
 import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
+import MarkdownEdit from "./MarkdownEdit.port";
 
 type Props = {
   /** Unsent comments by item and occurrence; they live as long as the page. */
   drafts?: Map<string, string>;
   spaceId: string;
   itemId: string;
+  /** The item's name, for a comment that fails after the person went on to another item. */
+  itemTitle: string;
   recurrenceId: string | null;
   comments: SpaceComment[];
   total: number;
@@ -36,8 +39,13 @@ type Props = {
 export default function CommentsSection(props: Props) {
   const t = useSpaceMessages();
   const toast = useToast();
-  const createCommentMutation = mutations.create({
-    mutation: async (content: string) => {
+  let closed = false;
+  onCleanup(() => {
+    closed = true;
+  });
+  const createCommentMutation = mutations.create<unknown, string, { title: string }>({
+    onBefore: () => ({ title: props.itemTitle }),
+    mutation: async (content) => {
       const res = await apiClient[":id"].items[":itemId"].comments.$post({
         param: { id: props.spaceId, itemId: props.itemId },
         query: props.recurrenceId ? { recurrence_id: props.recurrenceId } : {},
@@ -49,10 +57,13 @@ export default function CommentsSection(props: Props) {
       return res.json();
     },
     // The new comment appears in the list, and a screen reader is told because focus stays in the composer. A failure
-    // stays under the composer, which keeps the draft.
+    // stays under the composer, which keeps the draft; when another item is open by then, a toast names this one.
     onSuccess: () => {
       announce(t.commentAdded);
       props.onUpdate();
+    },
+    onError: (error, context) => {
+      if (closed) toast(t.commentNotSent({ title: context?.title ?? "", message: error.message }), { status: "bad", keep: true });
     },
   });
 
@@ -189,7 +200,21 @@ export default function CommentsSection(props: Props) {
                     </span>
                   </Show>
                 </div>
-                <Prose markdown={comment.content} />
+                <Show when={editing()?.id === comment.id} fallback={<Prose markdown={comment.content} />}>
+                  <MarkdownEdit
+                    label={t.editComment}
+                    value={edited()}
+                    original={comment.content}
+                    rows={3}
+                    required
+                    save={t.saveComment}
+                    busy={updateCommentMutation.loading()}
+                    error={editError()}
+                    onChange={setEdited}
+                    onSave={() => void saveEdit()}
+                    onCancel={() => setEditing(null)}
+                  />
+                </Show>
               </div>
             </div>
           )}
@@ -207,15 +232,8 @@ export default function CommentsSection(props: Props) {
               onChange={setDraft}
               placeholder={t.commentPlaceholder}
               rows={2}
-              actions={(insert) => (
-                <>
-                  <Button
-                    variant="ghost"
-                    icon="at"
-                    label={t.insertAt}
-                    disabled={createCommentMutation.loading()}
-                    onClick={() => insert("@")}
-                  />
+              actions={() => (
+                <span class="it-send">
                   <Button
                     variant="primary"
                     icon="arrow-up"
@@ -224,34 +242,13 @@ export default function CommentsSection(props: Props) {
                     disabled={!draft().trim()}
                     onClick={() => void post()}
                   />
-                </>
+                </span>
               )}
               disabled={createCommentMutation.loading()}
               onSubmit={() => void post()}
             />
           </Field>
         </div>
-      </Show>
-      <Show when={editing()}>
-        <Dialog
-          title={t.editComment}
-          open
-          onOpenChange={(open) => !open && !updateCommentMutation.loading() && setEditing(null)}
-          foot={
-            <>
-              <Button disabled={updateCommentMutation.loading()} onClick={() => setEditing(null)}>
-                {t.cancel}
-              </Button>
-              <Button variant="primary" busy={updateCommentMutation.loading()} disabled={!edited().trim()} onClick={() => void saveEdit()}>
-                {t.saveComment}
-              </Button>
-            </>
-          }
-        >
-          <Field label={t.comment} name="comment-edit" required error={editError()}>
-            <Input multiline disabled={updateCommentMutation.loading()} value={edited()} onInput={setEdited} />
-          </Field>
-        </Dialog>
       </Show>
     </section>
   );

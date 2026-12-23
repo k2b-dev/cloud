@@ -4,9 +4,9 @@ import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { SpaceItemAttachment } from "../src/contracts";
 
-/** The media row of the named attachment. */
+/** The row of the named attachment. */
 const row = (root: HTMLElement, filename: string) =>
-  [...root.querySelectorAll<HTMLElement>(".k2-row")].find((entry) => entry.querySelector(".k2-row-title")?.textContent === filename);
+  [...root.querySelectorAll<HTMLElement>(".it-rrow")].find((entry) => entry.querySelector(".it-rname")?.textContent === filename);
 /** Lets the Lightbox resolve the shown file's address. */
 const settle = () => new Promise((done) => setTimeout(done, 0));
 
@@ -56,7 +56,7 @@ describe("Spaces task attachments", () => {
     expect(image).not.toBeUndefined();
     expect(image!.textContent).toContain("Image · 41");
     expect(image!.querySelectorAll("button")).toHaveLength(1);
-    image!.querySelector<HTMLButtonElement>("button.k2-row-open")!.click();
+    image!.querySelector<HTMLButtonElement>("button.it-rmain")!.click();
     await settle();
 
     const dialog = dom.document.querySelector<HTMLDialogElement>("dialog.k2-lightbox");
@@ -81,13 +81,13 @@ describe("Spaces task attachments", () => {
     const { dom, done } = await mount([board], true);
     const image = row(dom.root, "broken-dialog.webp")!;
     expect(image.querySelector('button[aria-label="Delete broken-dialog.webp"]')).not.toBeNull();
-    image.querySelector<HTMLButtonElement>("button.k2-row-open")!.click();
+    image.querySelector<HTMLButtonElement>("button.it-rmain")!.click();
     await settle();
     expect(deeds(dom.document.querySelector("dialog.k2-lightbox"))).toContain("Delete attachment");
     done();
   });
 
-  test("shows a video's first frame and plays it in the Lightbox, which steps on to the images", async () => {
+  test("lists every file in its order, with a video's first frame, and the Lightbox steps through all of them", async () => {
     const { dom, done } = await mount(
       [
         { ...board, id: "Image1", filename: "Board.webp", createdAt: "2026-10-07T09:59:00.000Z" },
@@ -114,35 +114,27 @@ describe("Spaces task attachments", () => {
     const content = "/api/spaces/Space1/items/Item01/attachments/Reel01/content";
     const reel = row(dom.root, "Reel for approval.mov");
     expect(reel).not.toBeUndefined();
-    const preview = reel!.querySelector<HTMLVideoElement>('[data-k2-part="Mark"] video')!;
-    // The marker names its media only after its lazy loader has mounted.
-    if (!preview.hasAttribute("src")) {
-      await new Promise<void>((resolve) => {
-        const observer = new MutationObserver(() => {
-          observer.disconnect();
-          resolve();
-        });
-        observer.observe(preview, { attributeFilter: ["src"] });
-      });
-    }
-    expect(preview.getAttribute("src")).toBe(`${content}#t=0.001`);
-    expect(reel!.querySelector(".k2-mk-kind")?.textContent).toBe("MOV");
-    // Only images and playable videos are listed, videos first.
-    expect([...dom.root.querySelectorAll(".k2-row-title")].map((title) => title.textContent)).toEqual([
-      "Reel for approval.mov",
+    expect(reel!.querySelector(".it-art video")?.getAttribute("src")).toBe(`${content}#t=0.1`);
+    expect([...dom.root.querySelectorAll(".it-rname")].map((title) => title.textContent)).toEqual([
       "Board.webp",
+      "Reel for approval.mov",
+      "notes.pdf",
     ]);
-    expect(dom.root.textContent).not.toContain("notes.pdf");
+    expect(row(dom.root, "notes.pdf")!.querySelector(".it-art")?.getAttribute("data-kind")).toBe("pdf");
+    expect(row(dom.root, "notes.pdf")!.textContent).toContain("PDF · 12");
 
-    reel!.querySelector<HTMLButtonElement>("button.k2-row-open")!.click();
+    reel!.querySelector<HTMLButtonElement>("button.it-rmain")!.click();
     await settle();
     const dialog = dom.document.querySelector<HTMLDialogElement>("dialog.k2-lightbox");
     expect(dialog?.getAttribute("aria-label")).toBe("Reel for approval.mov");
     // The shared player starts at the first frame, so the address carries its time fragment.
     expect(dialog?.querySelector<HTMLVideoElement>("video.k2-lightbox-video")?.getAttribute("src")).toBe(content);
     expect(dialog?.querySelector<HTMLAnchorElement>('a[aria-label="Download"]')?.getAttribute("href")).toBe(`${content}?download=true`);
-    // the next file is the image
+    // the file after it is the document, the one before it the image
     dialog?.querySelector<HTMLButtonElement>('button[aria-label="Next file"]')?.click();
+    await settle();
+    expect(dialog?.getAttribute("aria-label")).toBe("notes.pdf");
+    for (let step = 0; step < 2; step += 1) dialog?.querySelector<HTMLButtonElement>('button[aria-label="Previous file"]')?.click();
     await settle();
     expect(dialog?.getAttribute("aria-label")).toBe("Board.webp");
     expect(dialog?.querySelector<HTMLImageElement>('img[alt="Board.webp"]')).not.toBeNull();

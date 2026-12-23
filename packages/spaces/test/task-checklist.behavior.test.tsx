@@ -75,6 +75,7 @@ describe("Spaces task checklist", () => {
     const dom = createDomTestHarness();
     dom.root.className = "k2b-ui";
     const { default: TaskChecklistSection } = await import("../src/frontend/[id]/_components/detail/TaskChecklistSection.port");
+    const [adding, setAdding] = createSignal(false);
     const dispose = render(
       () =>
         createComponent(TaskChecklistSection, {
@@ -82,6 +83,10 @@ describe("Spaces task checklist", () => {
           itemId: "Item01",
           entries,
           canWrite: true,
+          get adding() {
+            return adding();
+          },
+          onAdding: setAdding,
           onChanged: () => undefined,
         }),
       dom.root,
@@ -92,56 +97,92 @@ describe("Spaces task checklist", () => {
       HTMLSlotElement: dom.window.HTMLSlotElement,
       matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
     });
-    const check = (label: string) =>
-      Array.from(dom.root.querySelectorAll<HTMLElement>('[data-k2-part="Check"]'))
-        .find((entry) => entry.textContent?.trim() === label)
-        ?.querySelector("input");
+    const box = (label: string) => dom.root.querySelector<HTMLInputElement>(`input[type="checkbox"][aria-label="${label}"]`);
+    const words = () => [...dom.root.querySelectorAll<HTMLTextAreaElement>('textarea[aria-label="Subtask"]')];
     const button = (label: string) =>
       Array.from(dom.document.querySelectorAll<HTMLButtonElement>("button")).find(
         (entry) => entry.textContent?.trim() === label || entry.getAttribute("aria-label") === label,
       );
     const enter = (input: HTMLInputElement | HTMLTextAreaElement) =>
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    const write = (input: HTMLInputElement | HTMLTextAreaElement, value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    };
 
-    // The words stand once: the box carries the subtask's own words on its left (mockup v6), no second label beside it.
-    expect((dom.root.textContent ?? "").split("Review copy").length - 1).toBe(1);
-    check("Review copy")!.click();
+    // The words are read and edited in one place; the box beside them ticks at once.
+    expect(words().map((field) => field.value)).toEqual(["Review copy"]);
+    box("Review copy")!.click();
+    expect(dom.root.querySelector("h3 em")?.textContent).toBe("1 of 1");
     await flush();
     expect(entries[0]?.completed).toBe(true);
 
-    // A subtask is renamed and removed in the panel behind its pencil.
-    button("Subtask label")!.click();
-    await flush();
-    const label =
-      dom.document.querySelector<HTMLInputElement>('input[name="checklist-Step01"], [data-k2-part="Field"] input[value="Review copy"]') ??
-      Array.from(dom.document.querySelectorAll<HTMLInputElement>("input")).find((input) => input.value === "Review copy")!;
-    label.value = "Review final copy";
-    label.dispatchEvent(new Event("input", { bubbles: true }));
-    enter(label);
+    write(words()[0]!, "Review final copy");
+    // A field reports its change when it is left, which Enter does.
+    words()[0]!.dispatchEvent(new Event("change", { bubbles: true }));
     await flush();
     expect(entries[0]?.label).toBe("Review final copy");
+    expect(box("Review final copy")).not.toBeNull();
+    // Empty words are no subtask: the saved ones come back.
+    write(words()[0]!, "  ");
+    words()[0]!.dispatchEvent(new Event("change", { bubbles: true }));
+    await flush();
+    expect(entries[0]?.label).toBe("Review final copy");
+    expect(words()[0]!.value).toBe("Review final copy");
 
     expect(dom.root.querySelector('input[name="checklist-new"]')).toBeNull();
-    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add subtask…"]')!.click();
+    button("Add subtask…")!.click();
     await flush();
-    const add = dom.root.querySelector<HTMLInputElement>('input[placeholder="Add subtask…"]')!;
+    const add = dom.root.querySelector<HTMLInputElement>('input[name="checklist-new"]')!;
     // The words stand once: as the field's hint and name, never also as a label right above the same words.
+    expect(add.placeholder).toBe("Add subtask…");
     expect(add.getAttribute("aria-label")).toBe("Add subtask…");
     expect(dom.root.textContent).not.toContain("Add subtask…");
-    add.value = "Publish";
-    add.dispatchEvent(new Event("input", { bubbles: true }));
+    write(add, "Publish");
     enter(add);
     await flush();
     expect(entries.map((entry) => entry.label)).toEqual(["Review final copy", "Publish"]);
-    expect(dom.root.querySelector('input[name="checklist-new"]')).toBeNull();
     expect(dom.root.querySelector("h3 em")?.textContent).toBe("1 of 2");
-
-    button("Subtask label")!.click();
+    // The row stays open for the next one, and Enter without words closes it.
+    expect(dom.root.querySelector<HTMLInputElement>('input[name="checklist-new"]')).toBe(add);
+    expect(add.value).toBe("");
+    enter(add);
     await flush();
+    expect(dom.root.querySelector('input[name="checklist-new"]')).toBeNull();
+
     button("Delete Review final copy")!.click();
     await flush();
     expect(entries.map((entry) => entry.label)).toEqual(["Publish"]);
 
+    dispose();
+    dom.cleanup();
+  });
+
+  test("shows nothing without subtasks until the first one is added", async () => {
+    const dom = createDomTestHarness();
+    dom.root.className = "k2b-ui";
+    const { default: TaskChecklistSection } = await import("../src/frontend/[id]/_components/detail/TaskChecklistSection.port");
+    const [adding, setAdding] = createSignal(false);
+    const dispose = render(
+      () =>
+        createComponent(TaskChecklistSection, {
+          spaceId: "Space1",
+          itemId: "Item01",
+          entries: [],
+          canWrite: true,
+          get adding() {
+            return adding();
+          },
+          onAdding: setAdding,
+          onChanged: () => undefined,
+        }),
+      dom.root,
+    );
+    expect(dom.root.querySelector("section")).toBeNull();
+    setAdding(true);
+    expect(dom.root.querySelector('section input[name="checklist-new"]')).not.toBeNull();
+    setAdding(false);
+    expect(dom.root.querySelector("section")).toBeNull();
     dispose();
     dom.cleanup();
   });
@@ -160,19 +201,24 @@ describe("Spaces task checklist", () => {
             return liveEntries();
           },
           canWrite: true,
+          adding: true,
+          onAdding: () => undefined,
           onChanged: () => undefined,
         }),
       dom.root,
     );
-    expect(dom.root.querySelector('input[name="checklist-new"]')).toBeNull();
-    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add subtask…"]')!.click();
-    await flush();
     const add = dom.root.querySelector<HTMLInputElement>('input[placeholder="Add subtask…"]')!;
     add.value = "Unfinished draft";
     add.dispatchEvent(new Event("input", { bubbles: true }));
-    setLiveEntries([...entries]);
+    const words = dom.root.querySelector<HTMLTextAreaElement>('textarea[aria-label="Subtask"]')!;
+    words.value = "Half a new name";
+    words.dispatchEvent(new Event("input", { bubbles: true }));
+    setLiveEntries(entries.map((entry) => ({ ...entry, completed: !entry.completed })));
     await flush();
     expect(add.value).toBe("Unfinished draft");
+    expect(add.isConnected).toBe(true);
+    expect(words.value).toBe("Half a new name");
+    expect(words.isConnected).toBe(true);
 
     dispose();
     dom.cleanup();

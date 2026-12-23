@@ -177,6 +177,7 @@ test("an open task reads its due time against the snapshot's time, so the server
       selectedItemDetail: {
         item,
         comments: { items: [], page: 1, perPage: 50, total: 0, hasNext: false },
+        history: { rows: [], nextCursor: null },
         commentTarget: { itemId: item.id, recurrenceId: null },
         recurringContext: null,
         references: [],
@@ -241,6 +242,7 @@ const openOver = (view: "list" | "kanban", open: (typeof three)[number]) =>
     selectedItemDetail: {
       item: open,
       comments: { items: [], page: 1, perPage: 50, total: 0, hasNext: false },
+      history: { rows: [], nextCursor: null },
       commentTarget: { itemId: open.id, recurrenceId: null },
       recurringContext: null,
       references: [],
@@ -261,7 +263,7 @@ for (const view of ["list", "kanban"] as const) {
     expect(head).not.toContain('class="it-pos"');
     expect(head).not.toContain("Previous task");
     expect(head).not.toContain("Next task");
-    expect(html).toContain('aria-label="Depends on"');
+    expect(head).toContain("<dt>Depends on</dt>");
     expect(html).not.toContain('aria-label="Who has access"');
   });
 }

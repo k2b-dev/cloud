@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
+import { historyRow } from "./history-row";
 
 const load = async () => {
   const dom = createDomTestHarness();
@@ -44,7 +45,8 @@ describe.skipIf(isServer)("A card's history", () => {
     cleanup?.();
     globalThis.fetch = realFetch;
   });
-  const mount = () => {
+  const NOW = Date.parse("2026-11-01T12:00:00.000Z");
+  const mount = (first: ReturnType<typeof entry>[], nextCursor: string | null = null) => {
     const dom = createDomTestHarness();
     delegateEvents(["click"], dom.document);
     const { ItemHistorySection, LocaleProvider } = modules!;
@@ -53,7 +55,13 @@ describe.skipIf(isServer)("A card's history", () => {
         createComponent(LocaleProvider, {
           locale: "de",
           get children() {
-            return createComponent(ItemHistorySection, { spaceId: "abc123", itemId: "def456" });
+            return createComponent(ItemHistorySection, {
+              spaceId: "abc123",
+              itemId: "def456",
+              first: { rows: first.map(({ row, actor }) => historyRow(row, { ...actor, id: null, avatarHash: null })), nextCursor },
+              now: NOW,
+              dateConfig: { locale: "de", timeZone: "Europe/Berlin" },
+            });
           },
         }),
       dom.root,
@@ -64,42 +72,31 @@ describe.skipIf(isServer)("A card's history", () => {
     };
     return dom;
   };
+  const older = (dom: ReturnType<typeof createDomTestHarness>) =>
+    Array.from(dom.document.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Ältere anzeigen");
 
-  test("links the change and its run separately and only when the viewer may follow", async () => {
-    const started = Promise.withResolvers<void>();
-    const response = Promise.withResolvers<Response>();
-    globalThis.fetch = Object.assign(
-      () => {
-        started.resolve();
-        return response.promise;
-      },
-      { preconnect: realFetch.preconnect },
-    );
-    const dom = mount();
-    // The history waits behind one press, so the open item shows without loading.
-    Array.from(dom.document.querySelectorAll("button"))
-      .find((button) => button.textContent?.trim() === "Verlauf")!
-      .click();
-    await started.promise;
-    expect(dom.document.querySelectorAll('[data-k2-part="Loading"] [data-timeline]')).toHaveLength(2);
-    response.resolve(
-      json({
-        data: [
-          entry("1", "Aufgabe erstellt · Lieferungen eintragen", {
-            name: "Code von info@",
-            href: "/app/mail/m1/code",
-            runHref: "/app/mail/m1/code?tab=runs&run=r1",
-          }),
-          entry("3", "Aufgabe erstellt · legacyJob", { name: "Code von info@", href: null, runHref: null }),
-          entry("2", "Aufgabe erstellt", { name: "Code (gelöscht)", href: null, runHref: null }),
-        ],
-        nextCursor: null,
+  test("shows its first rows without a press or a request, and links work and run only where the viewer may follow", () => {
+    let requests = 0;
+    globalThis.fetch = (async () => {
+      requests++;
+      return json({ data: [], nextCursor: null });
+    }) as unknown as typeof fetch;
+    const dom = mount([
+      entry("1", "Aufgabe erstellt · Lieferungen eintragen", {
+        name: "Code von info@",
+        href: "/app/mail/m1/code",
+        runHref: "/app/mail/m1/code?tab=runs&run=r1",
       }),
-    );
-    await settle();
+      entry("3", "Aufgabe erstellt · legacyJob", { name: "Code von info@", href: null, runHref: null }),
+      entry("2", "Aufgabe erstellt", { name: "Code (gelöscht)", href: null, runHref: null }),
+    ]);
     const events = dom.document.querySelectorAll('[data-k2-part="Digest.Entry"]');
     expect(events).toHaveLength(3);
+    expect(dom.document.querySelector("button[aria-expanded]")).toBeNull();
+    expect(older(dom)).toBeUndefined();
+    expect(requests).toBe(0);
     expect(events[0]?.querySelector("time")?.getAttribute("datetime")).toBe("2026-11-01T09:41:00.000Z");
+    expect(events[0]?.querySelector("time")?.textContent).toBe("Heute, 10:41");
     expect(events[1]?.querySelector("a")).toBeNull();
     // The row opens the work, the run opens beside it; a work the viewer may not follow opens nothing.
     const links = Array.from(dom.document.querySelectorAll("a")).map((link) => link.getAttribute("href"));
@@ -111,17 +108,8 @@ describe.skipIf(isServer)("A card's history", () => {
     expect(dom.document.body.textContent).not.toContain("machine:name");
   });
 
-  test("a row opens onto the value before, and only where there is one", async () => {
-    globalThis.fetch = (async () =>
-      json({
-        data: [entry("1", "Status auf „In Arbeit“ gesetzt", undefined, ["Bisher Offen"]), entry("2", "Aufgabe erstellt")],
-        nextCursor: null,
-      })) as unknown as typeof fetch;
-    const dom = mount();
-    Array.from(dom.document.querySelectorAll("button"))
-      .find((button) => button.textContent?.trim() === "Verlauf")!
-      .click();
-    await settle();
+  test("a row opens onto the value before, and only where there is one", () => {
+    const dom = mount([entry("1", "Status auf „In Arbeit“ gesetzt", undefined, ["Bisher Offen"]), entry("2", "Aufgabe erstellt")]);
     const [changed, created] = Array.from(dom.document.querySelectorAll('[data-k2-part="Digest.Entry"]'));
     expect(created?.querySelector("button")).toBeNull();
     expect(changed?.textContent).not.toContain("Bisher");
@@ -130,25 +118,27 @@ describe.skipIf(isServer)("A card's history", () => {
     expect(changed?.textContent).toContain("Bisher Offen");
   });
 
-  test("a failed load says so and retries in place", async () => {
-    let calls = 0;
-    globalThis.fetch = (async () => {
-      calls++;
-      return calls === 1 ? json({ message: "down" }, 503) : json({ data: [entry("1", "Aufgabe erstellt")], nextCursor: null });
+  test("older rows load behind one press; a failed load says so, keeps the rows and retries in place", async () => {
+    const asked: string[] = [];
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), "http://localhost/");
+      asked.push(`${url.pathname}?cursor=${url.searchParams.get("cursor")}`);
+      return asked.length === 1 ? json({ message: "down" }, 503) : json({ data: [entry("1", "Aufgabe erstellt")], nextCursor: null });
     }) as unknown as typeof fetch;
-    const dom = mount();
-    expect(calls).toBe(0);
-    // The history waits behind one press, so the open item shows without loading.
-    Array.from(dom.document.querySelectorAll("button"))
-      .find((button) => button.textContent?.trim() === "Verlauf")!
-      .click();
+    const dom = mount([entry("2", "Priorität auf „Hoch“ gesetzt")], "older");
+    older(dom)!.click();
     await settle();
-    expect(dom.document.querySelector('[data-k2-part="Failed"]')?.textContent).toContain("Der Verlauf konnte nicht geladen werden.");
-    dom.document.querySelector<HTMLButtonElement>('[data-k2-part="Failed"] button')!.click();
+    const notice = dom.document.querySelector('[data-k2-part="Notice"]');
+    expect(notice?.textContent).toContain("Der Verlauf konnte nicht geladen werden.");
+    expect(dom.document.body.textContent).toContain("Priorität auf „Hoch“ gesetzt");
+    Array.from(notice!.querySelectorAll("button")).at(-1)!.click();
     await settle();
+    expect(asked).toEqual(Array(2).fill("/api/spaces/abc123/items/def456/activity?cursor=older"));
+    expect(dom.document.querySelectorAll('[data-k2-part="Digest.Entry"]')).toHaveLength(2);
     expect(dom.document.body.textContent).toContain("Aufgabe erstellt");
     expect(dom.document.querySelector("[data-timeline] time")?.parentElement?.textContent).toContain("Ben");
     expect(dom.document.querySelector('[data-timeline] [data-k2-part="Avatar"]')).not.toBeNull();
-    expect(dom.document.querySelector('[data-k2-part="Failed"]')).toBeNull();
+    expect(dom.document.querySelector('[data-k2-part="Notice"]')).toBeNull();
+    expect(older(dom)).toBeUndefined();
   });
 });

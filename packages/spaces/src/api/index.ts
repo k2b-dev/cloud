@@ -56,6 +56,7 @@ import {
   ReorderWormholesSchema,
   ResourceShortIdSchema,
   SetCompletedSchema,
+  SpaceActivityRowSchema,
   SpaceAssignableUserSchema,
   SpaceColumnSchema,
   SpaceCommentSchema,

@@ -474,7 +474,7 @@ describe("Spaces task tray below the day view", () => {
     expect(html).toContain('data-k2-part="Check" data-label-hidden=""');
     expect(html).toContain("Mark complete: Countersign the contract");
     expect(html).not.toContain("Mark complete: Send wireframe feedback");
-    expect(html).toContain("Blocked by 1");
+    expect(html).toContain("1 open dependency");
     expect(html.match(/type="checkbox"/g)).toHaveLength(3);
     // Only a part with more tasks than it shows links to the list with all of them, under the same query.
     expect(html).toContain('aria-label="Show all 7 overdue tasks"');

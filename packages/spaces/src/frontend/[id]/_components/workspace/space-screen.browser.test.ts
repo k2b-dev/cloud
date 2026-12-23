@@ -192,14 +192,12 @@ describe("a Space on v2", () => {
   test("on the phone an open item with three people names the first and +2 on one line", async () => {
     const { context, tab, errors } = await open(phone, "/app/spaces/Space1?view=list&item=Item01", "worst");
     try {
-      const assigned = tab.locator(".it-dfacts").getByRole("button", { name: "Robin Example +2", exact: true });
+      const assigned = fact(tab, "Assigned").getByRole("button");
       await assigned.waitFor();
-      const [due, room] = [await tab.locator(".it-when button").boundingBox(), await tab.locator(".it-when").boundingBox()];
+      expect(await assigned.locator(".it-ft").textContent()).toBe("Robin Example +2");
+      expect((await assigned.boundingBox())!.height).toBeLessThanOrEqual(34);
+      const [due, room] = [await fact(tab, "Due").getByRole("button").boundingBox(), await tab.locator(".it-dfacts").boundingBox()];
       expect(due!.x + due!.width).toBeLessThanOrEqual(room!.x + room!.width + 0.5);
-      expect(await assigned.count()).toBe(1);
-      expect(
-        await assigned.evaluate((button) => getComputedStyle(button).whiteSpace === "nowrap" && button.scrollWidth <= button.clientWidth),
-      ).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -548,9 +546,37 @@ describe("a Space on v2", () => {
         expect(await detail.locator(".it-step, .it-pos, .it-foot").count()).toBe(0);
         expect(await detail.getByText("Who has access").count()).toBe(0);
         expect(await detail.getByText("Properties", { exact: true }).count()).toBe(0);
-        expect(await detail.getByRole("region", { name: "Depends on" }).count()).toBe(1);
         const facts = head.locator(".it-dfacts > div");
-        expect((await facts.locator("dt").allTextContents()).slice(0, 5)).toEqual(["Status", "Assigned", "Due", "Priority", "Estimate"]);
+        expect(await facts.locator("dt").allTextContents()).toEqual([
+          "Status",
+          "Assigned",
+          "Due",
+          "Priority",
+          "Estimate",
+          "Tags",
+          "Claimed",
+          "Depends on",
+        ]);
+        // The box stands in the middle of the title's capitals, 22 px large.
+        const [box, middle] = await head.evaluate((element) => {
+          const line = element.querySelector<HTMLElement>(".it-h1")!;
+          const range = document.createRange();
+          range.setStart(line.firstChild!, 0);
+          range.setEnd(line.firstChild!, 1);
+          const style = getComputedStyle(line);
+          const pen = document.createElement("canvas").getContext("2d")!;
+          pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+          const letter = pen.measureText("H");
+          const glyphs = range.getBoundingClientRect();
+          const baseline = glyphs.top + letter.fontBoundingBoxAscent;
+          const tick = element.querySelector<HTMLElement>(".it-tick input")!.getBoundingClientRect();
+          return [
+            { width: tick.width, height: tick.height, middle: tick.top + tick.height / 2 },
+            baseline - letter.actualBoundingBoxAscent / 2,
+          ] as const;
+        });
+        expect([box.width, box.height]).toEqual([22, 22]);
+        expect(Math.abs(box.middle - middle)).toBeLessThanOrEqual(0.75);
         expect(await facts.nth(2).locator("dd").textContent()).toBe("Today, 16:00 in 7 h");
         const bar = head.locator(".it-barrow");
         await bar.waitFor({ state: view.width >= 1024 ? "visible" : "hidden" });
@@ -562,15 +588,17 @@ describe("a Space on v2", () => {
             return { x: Math.round(rect.x), y: Math.round(rect.y), width: rect.width };
           }),
         );
-        if (view.width === 320) {
-          expect(layout[0]!.y).toBeLessThan(layout[1]!.y);
-        } else {
-          expect(layout[0]!.y).toBe(layout[1]!.y);
-          expect(layout[0]!.x).toBeLessThan(layout[1]!.x);
-          expect(layout[0]!.x).toBe(layout[2]!.x);
-          expect(layout[1]!.x).toBe(layout[3]!.x);
-          expect(layout[0]!.y).toBeLessThan(layout[2]!.y);
-        }
+        // Two facts a line; on a narrow phone one that needs the room has a line of its own.
+        expect(layout[0]!.y).toBe(layout[1]!.y);
+        expect(layout[0]!.x).toBeLessThan(layout[1]!.x);
+        expect(layout[0]!.x).toBe(layout[2]!.x);
+        expect(layout[0]!.y).toBeLessThan(layout[2]!.y);
+        if (view.width >= 1024) expect(layout[1]!.x).toBe(layout[3]!.x);
+        // Every fact's words start on one of two edges.
+        const words = await facts
+          .locator(".it-ft")
+          .evaluateAll((all) => all.map((element) => Math.round(element.getBoundingClientRect().x)));
+        expect(new Set(words.filter((_, index) => layout[index]!.x === layout[0]!.x)).size).toBe(1);
         await shoot(tab, `space-task-${view.width}.png`);
         expect(await detail.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
         expect(await head.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
@@ -651,7 +679,7 @@ describe("a Space on v2", () => {
       const clear = patch();
       await save.click();
       expect((await clear).postDataJSON()).toEqual({ estimatedDurationMinutes: null });
-      await details.getByRole("button", { name: /—/ }).waitFor();
+      await details.getByRole("button", { name: "Add estimate" }).waitFor();
       await details.getByRole("button").click();
       expect(await input.inputValue()).toBe("");
       expect(errors).toEqual([]);
@@ -660,24 +688,24 @@ describe("a Space on v2", () => {
     }
   }, 60000);
 
-  test("a checklist starts with an add button and Escape returns focus without closing the task", async () => {
+  test("without subtasks a checklist is one of the add buttons; it opens in place, and Escape returns the focus to it", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05");
     try {
       const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
       const section = detail.locator('.it-sec[aria-label="Checklist"]');
-      await section.waitFor();
-      expect(await section.locator("h3").evaluate((head) => head.firstChild?.textContent)).toBe("Checklist");
-      const add = section.getByRole("button", { name: "Add subtask…" });
+      const add = detail.locator(".it-adds.it-pad").getByRole("button", { name: "Checklist" });
+      await add.waitFor();
+      expect(await section.count()).toBe(0);
       const input = section.getByRole("textbox", { name: "Add subtask…" });
-      expect(await input.count()).toBe(0);
       await add.click();
       await input.waitFor();
       expect(await input.evaluate((field) => field === document.activeElement)).toBe(true);
       await input.fill("Keep the item open");
       await input.press("Escape");
-      expect(await input.count()).toBe(0);
+      await section.waitFor({ state: "detached" });
+      await settled(tab);
       expect(await add.evaluate((button) => button === document.activeElement)).toBe(true);
-      expect(await detail.locator('[data-k2-part="Section"][aria-label="Checklist"]').count()).toBe(0);
+      expect(await detail.locator(".it-dhead").count()).toBe(1);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -685,17 +713,25 @@ describe("a Space on v2", () => {
   }, 60_000);
 
   for (const view of [wide, phone]) {
-    test(`${view.name}: empty task resources show only the three add actions`, async () => {
+    test(`${view.name}: an empty task offers everything it can take in one row of equal buttons, and nothing else`, async () => {
       const { context, tab, errors } = await open(view, "/app/spaces/Space1?view=list&item=Item05");
       try {
         const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
-        const controls = detail.locator(".it-resource-actions");
+        const controls = detail.locator(".it-adds.it-pad");
         await controls.waitFor();
-        expect(await controls.getByRole("button").allTextContents()).toEqual(["Image or video", "Link", "Cloud resource"]);
-        for (const name of ["Add image or video", "Add link", "Link Cloud resource"]) {
+        expect(await controls.getByRole("button").allTextContents()).toEqual(["Checklist", "File", "Link", "Cloud resource", "Reaction"]);
+        for (const name of ["Add file", "Add link", "Link Cloud resource"]) {
           expect(await controls.getByRole("button", { name, exact: true }).count()).toBe(1);
         }
-        expect(await detail.locator(':is([aria-label="Links"], [aria-label="Attachments"])').count()).toBe(0);
+        const looks = await controls.getByRole("button").evaluateAll((all) =>
+          all.map((button) => {
+            const style = getComputedStyle(button);
+            return `${button.getBoundingClientRect().height} ${style.font} ${style.color} ${style.borderColor} ${style.backgroundColor}`;
+          }),
+        );
+        expect(new Set(looks).size).toBe(1);
+        expect(await detail.getByRole("button", { name: "Add description" }).count()).toBe(1);
+        expect(await detail.locator(':is([aria-label="Links"], [aria-label="Attachments"], [aria-label="Checklist"])').count()).toBe(0);
         expect(await controls.evaluate((root) => root.scrollWidth <= root.clientWidth)).toBe(true);
         await controls.getByRole("button", { name: "Add link" }).click();
         await tab.getByRole("dialog", { name: "Add link" }).waitFor();
@@ -708,7 +744,7 @@ describe("a Space on v2", () => {
     }, 60_000);
   }
 
-  test("a short comment starts with the composer and history and metadata open on demand", async () => {
+  test("the comment field has only its send button, and history and details stand open below it", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05");
     try {
       const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
@@ -716,22 +752,18 @@ describe("a Space on v2", () => {
       await comments.waitFor();
       expect(await comments.locator("h3").count()).toBe(0);
       expect(await comments.getByRole("button", { name: "Post comment" }).isDisabled()).toBe(true);
-      await comments.getByRole("button", { name: "Insert @" }).click();
-      await comments.locator(".cm-content").waitFor();
-      expect(await comments.locator(".cm-content").innerText()).toBe("@");
-      expect(await comments.getByRole("button", { name: "Post comment" }).isEnabled()).toBe(true);
+      expect(await comments.locator(".it-composer").getByRole("button").count()).toBe(1);
       const history = detail.locator('.it-sec[aria-label="History"]');
-      const toggle = history.getByRole("button", { name: "History", exact: true });
-      expect(await toggle.getAttribute("aria-expanded")).toBe("false");
-      await toggle.click();
-      expect(await toggle.getAttribute("aria-expanded")).toBe("true");
-      await toggle.click();
-      expect(await toggle.getAttribute("aria-expanded")).toBe("false");
-      const more = detail.getByRole("button", { name: "More about this task" });
-      expect(await more.getAttribute("aria-expanded")).toBe("false");
-      await more.click();
-      expect(await more.getAttribute("aria-expanded")).toBe("true");
-      expect(await detail.locator('[data-k2-part="Section"]').count()).toBe(0);
+      const more = detail.locator('.it-sec[aria-label="More about this task"]');
+      for (const section of [history, more]) {
+        await section.waitFor();
+        expect(await section.locator(":scope > h3").getByRole("button").count()).toBe(0);
+      }
+      expect(await more.locator("dt").allTextContents()).toEqual(["Created", "Updated", "ID"]);
+      // Every head starts on the edge of the box beside the title.
+      const edges = await detail.locator(".it-sh").evaluateAll((heads) => heads.map((head) => Math.round(head.getBoundingClientRect().x)));
+      const box = await detail.locator(".it-tick input").first().boundingBox();
+      expect(new Set([...edges, Math.round(box!.x)]).size).toBe(1);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -785,7 +817,7 @@ describe("a Space on v2", () => {
       const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
       await detail.locator('.it-sec[aria-label="Comments"]').waitFor();
       expect(await detail.locator("[data-k2-canvas] .it-resources[data-port]").count()).toBe(1);
-      for (const label of ["Checklist", "Comments", "History"]) {
+      for (const label of ["Description", "Comments", "History"]) {
         const section = detail.locator(`.it-sec[aria-label="${label}"]`);
         expect(await section.count()).toBe(1);
         expect([label, await section.getAttribute("data-port")]).toEqual([label, ""]);
@@ -801,7 +833,7 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
-  test("1440: an open event reads as the frame: its facts, its properties, and its history behind the menu", async () => {
+  test("1440: an open event reads as a task does: its facts, then its history and its details, without a menu", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item06");
     try {
       const detail = tab.locator('[data-k2-part="Pane"][data-detail]');
@@ -812,12 +844,8 @@ describe("a Space on v2", () => {
       expect(when).toMatch(/\d{1,2}:\d{2}–\d{1,2}:\d{2}$/);
       expect(when).not.toContain("2026");
       expect(when).not.toContain("·");
-      expect((await facts.nth(1).locator("dd").textContent())?.trim()).toMatch(/2$/);
+      expect(await facts.nth(1).locator(".it-ft").textContent()).toBe("Kim Example +1");
       expect(await facts.locator("dt").allTextContents()).not.toContain("Estimate");
-      expect(await detail.locator('.it-sec[aria-label="History"]').count()).toBe(0);
-      expect(await detail.locator('.it-sec[aria-label="More about this event"]').count()).toBe(0);
-      await detail.getByRole("button", { name: "More item actions" }).first().click();
-      await tab.getByRole("menuitem", { name: "Show details and history" }).click();
       await detail.locator('.it-sec[aria-label="History"]').waitFor();
       await detail.locator('.it-sec[aria-label="More about this event"]').waitFor();
       expect(errors).toEqual([]);

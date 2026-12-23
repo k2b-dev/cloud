@@ -54,6 +54,7 @@ const mount = async (
   const detail = {
     item: { ...item, activeBlockerCount: overrides.activeBlockerCount ?? item.activeBlockerCount, ...overrides.item },
     comments: { items: [], page: 1, perPage: 50, total: 0, hasNext: false },
+    history: { rows: [], nextCursor: null },
     commentTarget: { itemId: item.id, recurrenceId: null },
     recurringContext: null,
     references: [],
@@ -85,10 +86,10 @@ describe("Spaces detail planning rows", () => {
     const dom = createDomTestHarness();
     dom.root.className = "k2b-ui";
     const dispose = await mount(dom, { canWrite: false });
-    const titles = () => Array.from(dom.root.querySelectorAll('section[aria-label="Depends on"] .it-nm'), (title) => title.textContent);
+    const titles = () => Array.from(dom.root.querySelectorAll(".it-tasks .it-nm"), (title) => title.textContent);
 
     expect(titles()).toEqual(["Step 1", "Step 2", "Step 3"]);
-    const toggle = Array.from(dom.root.querySelectorAll<HTMLButtonElement>('section[aria-label="Depends on"] button')).find(
+    const toggle = Array.from(dom.root.querySelectorAll<HTMLButtonElement>(".it-tasks button")).find(
       (button) => button.textContent?.trim() === "2 more",
     )!;
     expect(toggle.textContent?.trim()).toBe("2 more");
@@ -118,7 +119,7 @@ describe("Spaces detail planning rows", () => {
     dom.cleanup();
   });
 
-  test("a task always has an estimate and dependency row, even when a reader sees no tags or priority", async () => {
+  test("an editor sees every fact a task can have, unset ones as a way to add them; a reader sees only what is set", async () => {
     // the properties as the frame's label column (item.port.css)
     const labels = (dom: DomTestHarness) => Array.from(dom.root.querySelectorAll(".it-dfacts dt"), (label) => label.textContent);
     const empty = { priority: null, tags: [], estimatedDurationMinutes: null };
@@ -128,7 +129,10 @@ describe("Spaces detail planning rows", () => {
       item: empty,
       tags: [{ id: "Tag001", spaceId: item.spaceId, name: "Ops", color: "#ef4444" }],
     });
-    expect(labels(editor)).toEqual(expect.arrayContaining(["Tags", "Priority", "Estimate"]));
+    expect(labels(editor)).toEqual(["Status", "Assigned", "Due", "Priority", "Estimate", "Tags", "Depends on"]);
+    const values = () => Array.from(editor.root.querySelectorAll(".it-dfacts > div > dd > button"), (value) => value.textContent?.trim());
+    expect(values()).toEqual(expect.arrayContaining(["Nobody", "No deadline", "No priority", "Add estimate", "Add tags"]));
+    expect(editor.root.querySelector(".it-dfacts")?.textContent).not.toContain("——");
     disposeEditor();
     editor.cleanup();
 
@@ -146,8 +150,8 @@ describe("Spaces detail planning rows", () => {
     const disposeReader = await mount(reader, { canWrite: false, item: empty });
     expect(labels(reader)).not.toContain("Tags");
     expect(labels(reader)).not.toContain("Priority");
-    expect(labels(reader)).toContain("Estimate");
-    expect(reader.root.querySelector('.it-deps[aria-label="Depends on"]')).not.toBeNull();
+    expect(labels(reader)).not.toContain("Estimate");
+    expect(labels(reader)).toContain("Depends on");
     disposeReader();
     reader.cleanup();
   });

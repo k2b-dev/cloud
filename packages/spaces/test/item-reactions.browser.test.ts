@@ -71,14 +71,14 @@ const add = (page: Page, locale = "en") =>
 
 for (const view of [wide, phone]) {
   for (const locale of ["en", "de"])
-    test(`${view.name} ${locale}: Claimed is the last task property and appears above reactions`, async () => {
+    test(`${view.name} ${locale}: who works on a task stands with its properties, above the reactions`, async () => {
       const { context, tab, errors } = await open(view, locale);
       try {
         await chip(tab, "👍").waitFor();
         expect(await tab.locator(".it-dfacts dt").allTextContents()).toEqual(
           locale === "de"
-            ? ["Status", "Zugewiesen", "Fällig", "Priorität", "Schätzung", "Tags", "Übernommen"]
-            : ["Status", "Assigned", "Due", "Priority", "Estimate", "Tags", "Claimed"],
+            ? ["Status", "Zugewiesen", "Fällig", "Priorität", "Schätzung", "Tags", "Übernommen", "Hängt ab von"]
+            : ["Status", "Assigned", "Due", "Priority", "Estimate", "Tags", "Claimed", "Depends on"],
         );
         const claimed = await tab.locator(".it-dfacts dd").last().boundingBox();
         const reactions = await group(tab).boundingBox();

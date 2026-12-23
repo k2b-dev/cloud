@@ -200,7 +200,6 @@ for (const view of [wide, phone]) {
                   : ".sp-cal",
           )
           .first();
-        if (kind === "history") await tab.getByRole("button", { name: "History", exact: true }).click();
         await content.waitFor();
         if (kind === "history") {
           expect(await content.locator("time").evaluate((time) => time.parentElement?.textContent)).toContain("Robin");

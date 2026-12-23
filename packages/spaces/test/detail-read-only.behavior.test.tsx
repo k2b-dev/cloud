@@ -62,6 +62,7 @@ const detailOf = (item: Partial<SpaceItem> = {}, extra: Partial<SpaceItemDetail>
     total: 1,
     hasNext: false,
   },
+  history: { rows: [], nextCursor: null },
   commentTarget: { itemId: task.id, recurrenceId: null },
   recurringContext: null,
   references: [],
@@ -118,17 +119,19 @@ const writes = [
   "Robin Example",
   "Release",
   "High",
-  "1 h 30 min",
+  "Estimate · 1 h 30 min",
   "Add reaction",
-  "Remove blocker Freeze the branch",
+  "Remove dependency on Freeze the branch",
+  "Depends on",
   "Edit description",
-  "Subtask label",
+  "Subtask",
+  "Delete Write the notes",
   "Add subtask…",
   "Add link",
   "Link Cloud resource",
   "Remove link “Release notes”",
-  "Add image or video",
-  // deleting an attachment is in the Lightbox's pill (task-attachments.behavior.test.tsx), not on its tile
+  "Add file",
+  "Delete board.webp",
   "More actions for Robin Example",
   "Add comment",
   "Post comment",
@@ -264,7 +267,7 @@ describe("Spaces detail for readers and occurrences", () => {
     }
   });
 
-  test("event metadata and history open without fetching or rendering Space access", async () => {
+  test("an event shows its history and its details as a task does, without Space access", async () => {
     setSystemTime(new Date(now));
     const dom = fresh();
     const dispose = await mount(dom, {
@@ -272,15 +275,8 @@ describe("Spaces detail for readers and occurrences", () => {
       detail: detailOf({ startsAt: "2026-08-10T10:00:00.000Z", endsAt: "2026-08-10T11:00:00.000Z", deadline: null }),
     });
     try {
-      expect(dom.root.textContent).not.toContain("More about this event");
-      dom.root.querySelector<HTMLButtonElement>('button[aria-label="More item actions"]')?.click();
-      await Bun.sleep(10);
-      const menu = [...dom.document.querySelectorAll('[role="menu"][data-open]')].at(-1);
-      [...(menu?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])]
-        .find((entry) => entry.textContent?.trim() === "Show details and history")
-        ?.click();
-      await Bun.sleep(10);
       expect(dom.root.textContent).toContain("More about this event");
+      expect(dom.root.querySelector('.it-sec[aria-label="History"]')).not.toBeNull();
       expect(dom.root.textContent).not.toContain("Who has access");
     } finally {
       dispose();
@@ -308,16 +304,13 @@ describe("Spaces detail for readers and occurrences", () => {
     dom.cleanup();
   });
 
-  test("the item names when it was created and last changed, quietly under More about, with its ID to copy", async () => {
+  test("the item names when it was created and last changed, under More about, open from the start, with its ID to copy", async () => {
     const { dates } = await import("@k2b/stdlib");
     const dom = fresh();
     const dispose = await mount(dom, { canWrite: false });
     const more = [...dom.root.querySelectorAll<HTMLElement>("section.it-sec")].find((entry) =>
       entry.textContent?.startsWith("More about this task"),
     );
-    expect(more?.querySelector(".k2-fact-pair")).toBeNull();
-    more?.querySelector("button")?.click();
-    await Bun.sleep(0);
     const facts = [...(more?.querySelectorAll(".k2-fact-pair") ?? [])].map((pair) => [
       pair.querySelector("dt")?.textContent,
       pair.querySelector("dd")?.textContent,

@@ -18,7 +18,7 @@ for (const [locale, label, since, earlier] of [
     // The date is resolved in the reader's time zone too.
     ["earlier day", "2026-10-14T21:48:00.000Z", earlier],
   ] as const) {
-    test(`${locale}: Claimed shows the avatar, name and ${when}`, () => {
+    test(`${locale}: Claimed shows its sign, the name and ${when}`, () => {
       setSystemTime(new Date(SPACE_NOW));
       const state = spaceScreenProps("/app/spaces/Space1?view=list&item=Item05").state;
       if (state.kind !== "ok" || !state.selectedItemDetail) throw new Error("Expected detail fixture");
@@ -45,7 +45,7 @@ for (const [locale, label, since, earlier] of [
           : ["Status", "Assigned", "Due", "Priority", "Estimate", "Tags", "Claimed"],
       );
       const claim = properties.slice(properties.indexOf(`<dt>${label}</dt>`));
-      expect(claim).toContain('data-k2-part="Avatar"');
+      expect(claim).toContain("ti-hand-stop");
       expect(claim).toContain("Kim Example");
       expect(claim).toContain(`${since} ${expected}`);
       if (when === "earlier day") expect(claim).not.toContain("23:48");

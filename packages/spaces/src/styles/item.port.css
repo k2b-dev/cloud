@@ -1,23 +1,31 @@
-/* Spaces task and event detail, inside the item's Canvas. Controls keep their shared focus and touch targets. */
+/* Spaces task and event detail, inside the item's Canvas, after the mockup werkstatt v6 (`aufgabe`). Everything starts on
+   one edge: the box of the title, the signs of the facts, the heads and the rows. A control that looks like text keeps
+   6 px inside its hover surface and reaches that far past the edge. Controls keep their shared focus and touch targets. */
 .it-scope {
   container: it / inline-size;
+  --it-inset: 6px;
   color: var(--k2-text);
   font: var(--k2-t-row);
-  padding-block: 12px 24px;
+  padding-block: 12px 28px;
 }
-.it-dhead {
-  padding: 0 var(--k2-edge);
-}
-.it-dhead :where(h2, p, dl, dd) {
+.it-scope :where(h2, h3, p, dl, dd, ul) {
   margin: 0;
+}
+.it-scope :where(ul) {
+  padding: 0;
+  list-style: none;
+}
+.it-dhead,
+.it-pad {
+  padding-inline: var(--k2-edge);
 }
 .it-barrow {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  min-height: 36px;
-  margin-bottom: 10px;
+  min-height: 32px;
+  margin-block: 6px 14px;
 }
 .it-barrow > :first-child {
   min-width: 0;
@@ -31,7 +39,7 @@
 .it-top {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 12px;
 }
 .it-top > div {
   min-width: 0;
@@ -40,6 +48,7 @@
 .it-mark {
   display: grid;
   place-items: center;
+  min-width: 22px;
   height: 24px;
   flex: none;
 }
@@ -64,20 +73,92 @@
 .it-series:hover {
   text-decoration: underline;
 }
+.it-scope :is(.it-nm, .it-series, .it-h1):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  border-radius: var(--k2-r-control);
+}
+
+/* the box to tick: 22 px at the title, 16 px at a subtask; its press area is larger than what is drawn */
+.it-tick {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+.it-tick.it-tick-title {
+  width: 22px;
+  height: 22px;
+}
+.it-tick::before {
+  content: "";
+  position: absolute;
+  inset: -9px;
+}
+.it-tick.it-tick-title::before {
+  inset: -11px;
+}
+.it-tick > :is(input, .it-tick-empty) {
+  appearance: none;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 1.5px solid var(--k2-grip);
+  border-radius: 4px;
+  background: var(--k2-surface);
+  cursor: inherit;
+}
+.it-tick.it-tick-title > input {
+  border-radius: 7px;
+}
+.it-tick > input:checked {
+  border-color: var(--k2-app-text);
+  background: var(--k2-app-text);
+}
+.it-tick > input:focus-visible {
+  outline: 2px solid transparent;
+  border-color: var(--k2-blue);
+  box-shadow: 0 0 0 3px var(--k2-blue-ring);
+}
+.it-tick:has(> input:disabled) {
+  cursor: default;
+}
+.it-tick > input:disabled {
+  opacity: 0.55;
+}
+.it-tick > input + * {
+  position: absolute;
+  font-size: 12px;
+  color: var(--k2-surface);
+  opacity: 0;
+  pointer-events: none;
+}
+.it-tick.it-tick-title > input + * {
+  font-size: 16px;
+}
+.it-tick > input:checked + * {
+  opacity: 1;
+}
+
+/* the facts: a sign in one column, the words after it; two facts a line, and one that needs more room has its own */
 .it-dfacts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2px 16px;
-  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  margin: 10px calc(-1 * var(--it-inset)) 0;
 }
 .it-dfacts > div {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  box-sizing: border-box;
+  flex: 0 0 50%;
+  min-width: fit-content;
+  max-width: 100%;
 }
-.it-dfacts .it-wide {
-  grid-column: 1 / -1;
+.it-dfacts > .it-wide {
+  flex-basis: 100%;
+  min-width: 0;
 }
 .it-dfacts dt {
   position: absolute;
@@ -88,125 +169,361 @@
   white-space: nowrap;
 }
 .it-dfacts dd {
-  min-width: 0;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
-  min-height: 30px;
-  overflow-wrap: anywhere;
-}
-.it-dfacts dd > :last-child {
   min-width: 0;
 }
-/* A long overdue date wraps inside its own column instead of running into the fact beside it. */
-:root .it-dfacts .it-when dd button {
+:root .it-scope .it-dfacts dd > button,
+.it-plain {
+  display: inline-flex;
+  align-items: flex-start;
+  justify-content: flex-start;
   flex: 0 1 auto;
+  gap: 4px;
+  min-width: 0;
   max-width: 100%;
   height: auto;
-  min-height: 30px;
+  min-height: 32px;
+  padding: 5px var(--it-inset);
+  font: var(--k2-t-row);
   white-space: normal;
   text-align: start;
 }
-/* Make room for a long appointment time or location, even in a narrow inspector. */
-.it-dfacts .it-wide dd {
-  flex-wrap: wrap;
+.it-plain {
+  padding-block: 6px;
 }
-.it-dfacts dd [data-name="chevron-down"] {
-  display: none;
-}
-.it-dfacts dd :is(:hover, :focus-visible, [aria-expanded="true"]) > [data-name="chevron-down"] {
-  display: inline-block;
-}
-.it-state {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
+.it-fv {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
   min-width: 0;
 }
-.it-sdot {
-  width: 11px;
-  height: 11px;
-  border-radius: var(--k2-r-round);
-  border: 1.5px solid var(--it-s, var(--k2-n500));
+.it-fi {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 17px;
+  height: 20px;
+  font-size: 17px;
+}
+.it-fi > * {
   flex: none;
 }
+.it-ft {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.it-unset {
+  color: var(--k2-subtle);
+}
+/* the sign that a value opens something shows with the pointer or the focus; its room is there from the start */
+.it-dfacts dd > button > [data-name="chevron-down"] {
+  align-self: center;
+  opacity: 0;
+}
+.it-dfacts dd > button:is(:hover, :focus-visible, [aria-expanded="true"]) > [data-name="chevron-down"] {
+  opacity: 1;
+}
+.it-fv:has(.it-tags) > .it-fi {
+  height: 22px;
+}
+.it-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+/* a finger has no hover to announce anything with, so the room for it goes to the words */
+@media (hover: none), (pointer: coarse) {
+  .it-dfacts dd > button > [data-name="chevron-down"] {
+    display: none;
+  }
+}
+.it-tasks {
+  flex: 0 0 100%;
+  min-width: 0;
+  padding-inline: calc(var(--it-inset) + 27px) var(--it-inset);
+}
+.it-scope .it-tasks > li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 32px;
+}
+.it-tasks .it-nm {
+  font-weight: 400;
+}
+
+/* the sections: one head, one edge, one distance */
 .it-sec {
-  margin: 0 var(--k2-edge);
-  padding: 12px 0;
+  margin: 20px var(--k2-edge) 0;
 }
-.it-sec.it-deps {
-  padding-block: 2px 8px;
+.it-sec.it-desc {
+  margin-top: 18px;
 }
-.it-deps > .it-sh {
-  min-height: 30px;
+.it-scope .it-sh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  color: var(--k2-n950);
+}
+.it-sh em {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.it-sh-act {
+  margin-block: -6px;
+  margin-inline-start: auto;
+  display: inline-flex;
+  font-weight: 400;
+}
+.it-quiet {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+
+/* the description: text to read, with a light surface and the pencil while someone reaches for it */
+.it-desc-read {
+  position: relative;
+  margin: -6px -8px;
+  padding: 6px 8px;
+  border-radius: var(--k2-r-control);
+}
+.it-desc-read.it-can {
+  cursor: text;
+}
+.it-desc-act {
+  position: absolute;
+  inset-block-start: 1px;
+  inset-inline-end: 1px;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-n50);
+  opacity: 0;
+}
+.it-desc-read:is(:focus-within, :has([aria-expanded="true"])) > .it-desc-act {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .it-desc-read:hover {
+    background: var(--k2-n50);
+  }
+  .it-desc-read:hover > .it-desc-act {
+    opacity: 1;
+  }
+}
+/* without a pointer nothing announces itself: the pencil stands beside the text from the start */
+@media (hover: none), (pointer: coarse) {
+  .it-desc-read {
+    padding-inline-end: 44px;
+  }
+  .it-desc-act {
+    background: none;
+    opacity: 1;
+  }
+}
+.it-edit {
+  display: grid;
+  gap: 8px;
+}
+.it-edit-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* the subtasks */
+.it-crow {
+  display: flex;
+  align-items: flex-start;
+  gap: 1px;
+  min-height: 34px;
+}
+.it-crow > .it-tick {
+  margin-top: 9px;
+}
+.it-cfield {
+  flex: 1;
+  min-width: 0;
+}
+:root .it-scope .it-cfield > * {
+  width: 100%;
+  min-height: 34px;
+  padding-inline: 8px;
+}
+.it-cwords {
+  padding: 7px 9px;
+  overflow-wrap: anywhere;
+}
+.it-crow.it-on :is(textarea, .it-cwords) {
+  color: var(--k2-subtle);
+  text-decoration: line-through;
+}
+.it-rowx {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--k2-subtle);
+}
+.it-crow > .it-rowx,
+.it-tasks > li > .it-rowx {
+  margin-block: -2px;
+}
+:root .it-scope .it-rowx > button:not(:hover, :focus-visible) {
+  color: inherit;
+}
+@media (hover: hover) {
+  .it-crow:not(:hover, :focus-within) > .it-rowx {
+    opacity: 0;
+  }
+}
+
+/* files, links and Cloud resources */
+.it-resources {
+  margin-top: 16px;
+}
+.it-rows {
+  display: grid;
+  gap: 2px;
+  margin-inline: calc(var(--k2-edge) - var(--it-inset));
+}
+.it-rows + .it-rows {
+  margin-top: 2px;
+}
+.it-rrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 50px;
+  padding-inline: 8px var(--it-inset);
+  border-radius: var(--k2-r-control);
+}
+.it-rmain {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 7px 0;
+  border: 0;
+  background: none;
+  color: inherit;
   font: var(--k2-t-row);
-  margin: 0;
+  text-align: start;
+  text-decoration: none;
 }
-.it-deps .it-drow {
-  margin-inline-start: 24px;
+:is(button, a).it-rmain {
+  cursor: pointer;
 }
-.it-deps .it-quiet {
-  margin-inline-start: 24px;
-}
-.it-scope :is(.it-nm, .it-series, .it-h1):focus-visible {
+.it-rmain:focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: 2px;
   border-radius: var(--k2-r-control);
 }
-.it-sh {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 8px;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 22px;
-  color: var(--k2-n950);
+@media (hover: hover) {
+  .it-rrow:has(> :is(button, a).it-rmain):hover {
+    background: var(--k2-n50);
+  }
 }
-.it-sh em {
-  font-style: normal;
-  font-weight: 400;
-  font-size: 13px;
-  color: var(--k2-n500);
-}
-.it-sh-act {
-  margin-left: auto;
-  display: inline-flex;
-  font-weight: 400;
-}
-.it-resources {
-  padding-block: 8px;
-}
-.it-resource-actions {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  padding-inline: var(--k2-edge);
-  gap: 4px 12px;
-}
-.it-fl {
+.it-art {
+  position: relative;
   display: grid;
-  grid-template-columns: 116px minmax(0, 1fr);
-  margin: 0;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 36px;
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 18px;
+  color: light-dark(var(--it-c, var(--k2-text)), color-mix(in srgb, var(--it-c, var(--k2-text)) 60%, #ffffff));
+  background: color-mix(in srgb, currentColor 6%, var(--k2-surface));
 }
-.it-fl dt {
-  padding: 6px 0;
-  font-size: 13px;
-  color: var(--k2-n500);
+.it-art > :is(img, video) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
-.it-fl dd {
-  margin: 0;
-  padding: 6px 0;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
+.it-art[data-kind="image"] {
+  --it-c: #059669;
+}
+.it-art[data-kind="pdf"] {
+  --it-c: #c62f35;
+}
+.it-art[data-kind="video"] {
+  --it-c: #9333ea;
+}
+.it-art[data-kind="audio"] {
+  --it-c: #be185d;
+}
+.it-art[data-kind="code"] {
+  --it-c: #0f766e;
+}
+.it-art[data-kind="document"] {
+  --it-c: #2563eb;
+}
+.it-art[data-kind="archive"] {
+  --it-c: #a16207;
+}
+.it-rtext {
+  display: grid;
   min-width: 0;
-  color: var(--k2-text);
+}
+.it-rname {
+  font-weight: 500;
+  color: var(--k2-n950);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.it-rmeta {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* the ways to add something: one row of equal buttons on the edge */
+.it-adds {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  /* all five fit one line of the panel in German; the last one's own space may reach into the edge */
+  margin-inline: -5px -10px;
+}
+.it-adds.it-pad {
+  margin-inline: calc(var(--k2-edge) - 5px) calc(var(--k2-edge) - 10px);
+  padding: 0;
+}
+.it-rows ~ .it-adds {
+  margin-top: 2px;
+}
+:root .it-scope .it-adds > button,
+:root .it-scope .it-adds .it-react-add > button {
+  height: 32px;
+  padding: 0 5px;
+  gap: 7px;
+  font: var(--k2-t-row);
+}
+:root .it-scope .it-adds > button > :first-child,
+:root .it-scope .it-adds .it-react-add > button > :first-child {
+  font-size: 16px;
+  color: var(--k2-subtle);
+}
+.it-adds .it-react-add > button > [data-name="chevron-down"] {
+  display: none;
 }
 .it-reacts {
-  margin: 8px var(--k2-edge);
+  flex: 0 0 100%;
+  padding: 6px 5px 0;
 }
+
+/* people, tasks and states in the invitations and at a link */
 .it-drow {
   display: flex;
   align-items: center;
@@ -222,28 +539,52 @@
   text-overflow: ellipsis;
   min-width: 0;
 }
-.it-nm:hover {
+a.it-nm:hover {
   text-decoration: underline;
 }
 .it-meta {
-  font-size: 12px;
-  color: var(--k2-n500);
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
   white-space: nowrap;
 }
 .it-end {
-  margin-left: auto;
+  margin-inline-start: auto;
   display: flex;
   align-items: center;
   gap: 8px;
   flex: none;
 }
-.it-quiet {
-  margin: 0 0 4px;
-  font-size: 12px;
-  color: var(--k2-n500);
+.it-fl {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
 }
-
-/* a link's state as dot and word (taste.css: `.state`, `.dot`) */
+.it-fl dt {
+  padding: 6px 0;
+  color: var(--k2-subtle);
+}
+.it-fl dd {
+  padding: 6px 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+.it-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  min-width: 0;
+  font: var(--k2-t-meta);
+}
+.it-sdot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-n500);
+  flex: none;
+}
 .it-state.it-ok > .it-sdot {
   background: var(--k2-ok-dot);
 }
@@ -251,15 +592,12 @@
   background: var(--k2-warn-dot);
 }
 
-/* comments (spaces.css: `.cmt`, `.composer`) and the history (`.tli`) */
+/* the discussion and the history */
 .it-cmt {
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr);
   gap: 10px;
   padding: 10px 0;
-}
-.it-sh + .it-cmt {
-  border-top: 0;
 }
 .it-who {
   display: flex;
@@ -271,31 +609,15 @@
   color: var(--k2-n950);
 }
 .it-who small {
-  font-size: 12px;
-  color: var(--k2-n500);
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
 }
-.it-description {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 8px;
-}
-.it-sec.it-fold {
-  padding-block: 0;
+.it-send {
+  margin-inline-start: auto;
 }
 /* A note keeps its own lines. */
 .it-was {
   white-space: pre-line;
-}
-.it-chk.it-on {
-  color: var(--k2-n500);
-}
-.it-add {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-  align-items: center;
-  padding-top: 8px;
 }
 
 /* The phone has the Space's name and the way back in the pane above the item. */
@@ -303,12 +625,11 @@
   .it-barrow {
     display: none;
   }
-}
-@container it (max-width: 355px) {
-  .it-dfacts {
-    grid-template-columns: minmax(0, 1fr);
+  .it-rrow {
+    min-height: 52px;
+    padding-inline-start: var(--it-inset);
   }
-  .it-h1 {
-    font-size: 17px;
+  .it-crow {
+    min-height: 38px;
   }
 }

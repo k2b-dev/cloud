@@ -60,6 +60,7 @@ const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const detail = {
   item,
   comments: { items: [], page: 1, perPage: 50, total: 0, hasNext: false },
+  history: { rows: [], nextCursor: null },
   commentTarget: { itemId: item.id, recurrenceId: null },
   recurringContext: null,
   references: [],
