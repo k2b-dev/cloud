@@ -70,7 +70,7 @@ export const mailMailboxViewMessages = i18n.define({
       preparingDecline: "Preparing decline",
       loadingWritableSpaces: "Loading writable Spaces",
       linkedSpaceNotWritable: "This event is linked to a Space where you do not have write access.",
-      noWritableSpace: "You may not write to any Space yet.",
+      noWritableSpace: "You may not write to any Space yet: ask for write access.",
       searchField: ({ field }: { field: string }) =>
         ({
           "text:any": "Anywhere, including attachments",
@@ -222,7 +222,7 @@ export const mailMailboxViewMessages = i18n.define({
       preparingDecline: "Absage wird vorbereitet",
       loadingWritableSpaces: "Beschreibbare Spaces werden geladen",
       linkedSpaceNotWritable: "Der Termin ist mit einem Space verknüpft, den du nicht bearbeiten darfst.",
-      noWritableSpace: "Du darfst noch in keinem Space schreiben.",
+      noWritableSpace: "Du darfst noch in keinem Space schreiben: Bitte um Schreibzugriff.",
       searchField: ({ field }) =>
         ({
           "text:any": "Überall, einschließlich Anhängen",

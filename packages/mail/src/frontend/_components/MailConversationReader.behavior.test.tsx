@@ -363,7 +363,7 @@ test.skipIf(isServer)("after the deadline the reader says it waits for the mailb
 
     expect(waiting()?.getAttribute("role")).toBe("status");
     expect(waiting()?.textContent).toContain("Waiting for the mailbox: the body follows on its own.");
-    expect(waiting()?.querySelector(".k2-ill")?.getAttribute("data-name")).toBe("calendar");
+    expect(waiting()?.querySelector(".k2-ill")?.getAttribute("data-name")).toBe("offline");
     expect(card().querySelector('.k2b-placeholder[data-state="loading"]')).toBeNull();
     expect(card().querySelector("[data-mail-body-state]")?.className).toContain("min-h-60");
 

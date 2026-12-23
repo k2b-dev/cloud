@@ -110,7 +110,7 @@ export function MailboxDetails(
         <Show when={props.mailbox.description}>{(description) => <Text muted>{description()}</Text>}</Show>
       </Section>
       <Section title={t().addresses} summary={t().addressesDescription}>
-        <Show when={addresses().length > 0} fallback={<Empty illustration={<Illustration name="inbox" />} text={t().noAddresses} />}>
+        <Show when={addresses().length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noAddresses} />}>
           <Canvas label={t().addresses}>
             <ul class="flex flex-col gap-1" data-mailbox-addresses>
               <For each={addresses()}>

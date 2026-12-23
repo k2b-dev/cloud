@@ -89,3 +89,49 @@ if (!isServer)
       dom.cleanup();
     }
   });
+
+if (!isServer)
+  test("without a Space to write to, the invitation says how to get one", async () => {
+    const dom = createDomTestHarness();
+    const { Invitation } = modules!;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = Object.assign(
+      async (url: RequestInfo | URL) =>
+        String(url).endsWith("calendar-destinations")
+          ? Response.json({ items: [], selectedSpaceId: null })
+          : Response.json({
+              invitation: {
+                title: "Review",
+                method: "request",
+                status: "confirmed",
+                startsAt: "2026-09-16T10:00:00Z",
+                endsAt: "2026-09-16T11:00:00Z",
+                organizer: { address: "person@example.test", name: "Person" },
+              },
+              existing: null,
+              response: null,
+            }),
+      { preconnect: originalFetch.preconnect },
+    );
+    const dispose = render(
+      () => (
+        <Invitation
+          mailboxId="Box001"
+          messageId="Msg001"
+          requestUrl="/app/mail/Box001"
+          canWrite
+          dateConfig={{ locale: "en", timeZone: "Europe/Berlin" }}
+        />
+      ),
+      dom.root,
+    );
+    try {
+      const line = () => dom.root.querySelector('.k2b-placeholder[data-variant="inline"][data-state="empty"]');
+      for (let i = 0; i < 100 && !line(); i++) await Bun.sleep(10);
+      expect(line()?.textContent?.trim()).toBe("You may not write to any Space yet: ask for write access.");
+    } finally {
+      dispose();
+      globalThis.fetch = originalFetch;
+      dom.cleanup();
+    }
+  });

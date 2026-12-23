@@ -255,7 +255,10 @@ export default function MailSubscriptions(props: {
             </Notice>
           )}
         </Show>
-        <Show when={items().length} fallback={<Empty illustration={<Illustration name="inbox" />} text={messages().noMailingListsFound} />}>
+        <Show
+          when={items().length}
+          fallback={<Empty illustration={<Illustration name="welcome" />} text={messages().noMailingListsFound} />}
+        >
           <VirtualList
             label={messages().mailingLists}
             items={items()}

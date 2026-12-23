@@ -581,7 +581,7 @@ export default function MailMessageCard(props: {
                       ) : waitingForMailbox() ? (
                         <div role="status" data-mail-body-waiting>
                           <Placeholder
-                            illustration={<Illustration name="calendar" />}
+                            illustration={<Illustration name="offline" />}
                             description={bodyUnavailable() ? messages().bodyUnavailable : messages().bodyWaitsForMailbox}
                             inlineAction={{ label: messages().requestBodyAgain, busy: refreshing(), onClick: () => void refresh() }}
                           />
