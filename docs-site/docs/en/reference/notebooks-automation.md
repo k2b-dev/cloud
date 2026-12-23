@@ -4,7 +4,7 @@ navTitle: Notebooks automation
 section: Reference
 order: 61
 tags: [notebooks, capabilities, events, automation]
-updated: 2026-11-07
+updated: 2026-12-23
 description: React to page discussion posts and create comments or notes within a notebook's grants.
 ---
 
@@ -20,10 +20,12 @@ use their existing separate contract.
 `comment.create` and `note.create` both declare `silent: "shared"`.
 Only `note.create` adds `chat: "automatic"` so that a signed-in person can
 ask Assistant to create a note without a separate confirmation.
+Creation from a template always asks because the template supplies text that
+nobody wrote in the chat. That call cannot run unattended, even with a
+remembered notebook approval.
 Both are closed-world, non-destructive Actions with required idempotency keys.
 Their English and German reviews include the full proposed text and a
-`notebook:<public-id>` scope. Templates retain their content checksum. Current
-write access is checked during review and again during execution; a parent
+`notebook:<public-id>` scope. Current write access is checked during review and again during execution; a parent
 must belong to the selected notebook. Comment creation also retains its
 current user requirement. These policies grant no access and do not extend
 silent execution to moving or deleting content.

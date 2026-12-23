@@ -1553,8 +1553,11 @@ test("note.create starts from a page template only for writers, with the caller 
   const review = await operation.review!(input, userContext);
   expect(review.ok).toBe(true);
   if (review.ok) {
+    const parsed = CapabilityActionCallReviewSchema.parse(review.data);
+    // The template's text is not the person's, so this call asks in every chat, also with a remembered approval.
+    expect(parsed.ask).toBe("app_asks");
     // The facts name the template; the whole filled-in text follows as Markdown, with no technical lines.
-    const [facts, body] = CapabilityActionCallReviewSchema.parse(review.data).view?.blocks ?? [];
+    const [facts, body] = parsed.view?.blocks ?? [];
     expect(facts?.kind).toBe("Detail");
     if (facts?.kind === "Detail") expect(facts.items).toContainEqual({ label: "Template", value: "Meeting notes" });
     expect(body).toMatchObject({ kind: "Text", format: "markdown" });

@@ -47,6 +47,8 @@ export const notebookAutomationReview = (
     markdown?: string;
     scope: string;
     links: CapabilityActionCallReview["links"];
+    /** Why this one call needs the person's decision, also in a chat and with a remembered approval. */
+    ask?: CapabilityActionCallReview["ask"];
   },
 ): CapabilityActionCallReview => {
   const language = locale?.startsWith("de") ? "de" : "en";
@@ -69,5 +71,6 @@ export const notebookAutomationReview = (
     },
     scope: proposal.scope,
     links: proposal.links,
+    ...(proposal.ask ? { ask: proposal.ask } : {}),
   };
 };

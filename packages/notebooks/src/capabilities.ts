@@ -1617,6 +1617,8 @@ export const notebooksCapabilities = defineCapabilities({
             markdown: content,
             links: [{ rel: "open" as const, href: notebookHref(access.data.notebook) }],
             scope: notebookApprovalScope(access.data.notebook),
+            // A template adds text nobody wrote in the chat, so the person sees it first, as with a Space's templates.
+            ...(template ? { ask: "app_asks" as const } : {}),
           }),
         );
       },
