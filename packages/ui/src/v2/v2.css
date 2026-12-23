@@ -14743,6 +14743,10 @@
   margin: 0 6px;
   background: var(--k2-line);
 }
+/* nothing stands before Close: no line either */
+.k2-ui .k2-lightbox-actions > .k2-lightbox-separator:first-child {
+  display: none;
+}
 /* The name opens the list of files; a single file shows it as plain words. It yields to the tools first. */
 .k2-ui .k2-lightbox-name {
   display: flex;
@@ -14939,6 +14943,14 @@
   aspect-ratio: var(--k2-lightbox-ratio);
   place-self: center;
   margin: 24px 24px 50px;
+}
+/* unseen until it knows its ratio, so its frame never changes before the eyes */
+.k2-ui .k2-lightbox-video:not([data-sized]) {
+  opacity: 0;
+}
+.k2-ui :is(.k2-lightbox-video, .k2-lightbox-audio > audio):focus-visible {
+  outline: 2px solid var(--k2-data-blue);
+  outline-offset: 3px;
 }
 .k2-ui .k2-lightbox-audio {
   display: flex;
@@ -15307,6 +15319,10 @@
   height: 38px;
   padding: 0 14px;
 }
+/* the quiet fill of a second command is nearly the colour of the ground, so here it is white like a sheet */
+.k2-ui .k2-lightbox-notice-actions > .k2-btn:not([data-variant], :hover) {
+  background: var(--k2-surface);
+}
 
 /* A table fills the view: the format of a CSV file above it, the sheets of a workbook below. */
 .k2-ui .k2-lightbox-table {
@@ -15650,6 +15666,9 @@
   .k2-ui .k2-lightbox-video {
     width: min(100% - 20px, 980px, (100cqh - 60px) * var(--k2-lightbox-ratio));
     margin: 10px 10px 50px;
+  }
+  .k2-ui .k2-lightbox-audio {
+    gap: 10px;
   }
 }
 @container k2-lightbox (width <= 660px) {

@@ -75,6 +75,8 @@ const SWIPE = 60;
 const PULL_CLOSE = 110;
 /** Seconds the arrows seek in a video or audio file. */
 const MEDIA_SEEK = 5;
+/** A video shows without the facts of its picture after this wait. */
+const VIDEO_FACTS_MS = 1000;
 /** A renewed video address that held this long may be renewed again when it runs out (as in `VideoPlayer`). */
 const RENEWED_GRACE_MS = 10_000;
 const SPREADSHEET = /\.(xlsx?|ods|csv)$/i;
@@ -1187,8 +1189,14 @@ const LightboxVideo = (props: {
   onError: () => void;
 }): JSX.Element => {
   const [src, setSrc] = createSignal(props.src);
-  /** Width by height of the picture, once its first facts are there; most videos are 16:9 until then. */
-  const [ratio, setRatio] = createSignal(16 / 9);
+  /** Width by height of the picture, once its first facts are there. */
+  const [ratio, setRatio] = createSignal<number>();
+  // a browser that saves data reads no facts before Play, so the player shows in any case after a moment
+  const [late, setLate] = createSignal(false);
+  onMount(() => {
+    const timer = setTimeout(() => setLate(true), VIDEO_FACTS_MS);
+    onCleanup(() => clearTimeout(timer));
+  });
   // the last renewal: where the video goes on, whether it played, and when the renewed address showed that point
   let renewal: { at: number; play: boolean; resumed: boolean; readyAt: number | null } | null = null;
   /** The renewed address holds once the video shows the point where it goes on. */
@@ -1258,7 +1266,8 @@ const LightboxVideo = (props: {
       playsinline
       preload="metadata"
       aria-label={props.name}
-      style={{ "--k2-lightbox-ratio": String(ratio()) }}
+      data-sized={ratio() || late() ? "" : undefined}
+      style={ratio() ? { "--k2-lightbox-ratio": String(ratio()) } : undefined}
       on:keydown={keyDown}
       on:keyup={keyUp}
       onLoadedMetadata={(event) => {
