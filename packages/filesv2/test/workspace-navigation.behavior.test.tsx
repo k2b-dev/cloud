@@ -573,7 +573,7 @@ describe("Filesv2 progressive navigation", () => {
     // nothing is open there, and least of all "Recent"
     const nav = dom.root.querySelector('[data-k2-part="Nav"]')!;
     expect(nav.textContent).toContain("Recent");
-    expect(nav.querySelector('[aria-current="page"]')).toBeNull();
+    expect(nav.querySelectorAll('[aria-current="page"]')).toHaveLength(0);
     expect(dom.root.textContent).not.toContain("disabled");
   });
   test("the favorites page loads, opens, removes at once and brings a favorite back when removing fails", async () => {

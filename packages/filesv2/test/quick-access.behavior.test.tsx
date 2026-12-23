@@ -135,9 +135,9 @@ describe("The quick access of the sidebar", () => {
     test.skip("requires DOM runner", () => {});
     return;
   }
-  let cleanup = () => {};
-  afterEach(() => {
-    cleanup();
+  let cleanup = async () => {};
+  afterEach(async () => {
+    await cleanup();
     sent.length = 0;
   });
   const mount = async (paths: readonly string[], quick: readonly QuickPlace[] = paths.map((path) => place(path))) => {
@@ -163,9 +163,11 @@ describe("The quick access of the sidebar", () => {
     const submit = dom.window.HTMLFormElement.prototype.submit;
     dom.window.HTMLFormElement.prototype.submit = () => {};
     const dispose = render(() => createComponent(Workspace, { initial, quick }), dom.root);
-    cleanup = () => {
+    cleanup = async () => {
       ui.dialogCore.close();
       dispose();
+      // details that close hand the focus back in a microtask, which still needs the document
+      for (let tick = 0; tick < 20; tick++) await Promise.resolve();
       dom.window.HTMLFormElement.prototype.submit = submit;
       dom.cleanup();
     };
@@ -190,6 +192,10 @@ describe("The quick access of the sidebar", () => {
       [...dom.root.querySelectorAll<HTMLElement>(".filesv2-list__row")].find(
         (node) => node.querySelector(".filesv2-list__name")?.textContent?.trim() === name,
       )!;
+    const star = () =>
+      [...dom.root.querySelectorAll<HTMLElement>(".filesv2-inspector button")].find((button) =>
+        ["Add to favorites", "Remove from favorites"].includes(button.getAttribute("aria-label") ?? ""),
+      );
     /** Follows the browser's history to an address. */
     const visit = async (address: string) => {
       dom.window.history.replaceState(null, "", address);
@@ -211,7 +217,9 @@ describe("The quick access of the sidebar", () => {
       },
       /** Shows the details of an entry of the storage; a click on a folder would open it. */
       details: (name: string) => visit(`/app/filesv2?${new URLSearchParams({ base: home.id, path: "", file: name })}`),
-      star: (label: string) => dom.root.querySelector<HTMLElement>(`.filesv2-inspector button[aria-label="${label}"]`),
+      /** What the star of the open details would do. */
+      star: () => star()?.getAttribute("aria-label"),
+      pressStar: () => click(star(), "star"),
       /** Runs a command of the open details. */
       command: async (label: string) => {
         const inspector = dom.root.querySelector<HTMLElement>(".filesv2-inspector")!;
@@ -222,22 +230,35 @@ describe("The quick access of the sidebar", () => {
     };
   };
 
-  test("a folder taken out in the sidebar and marked again stands there again, and its star follows both", async () => {
+  test("a folder taken out in the sidebar and marked again stands there again", async () => {
     const files = await mount(["Documents", "Plans"]);
     expect(files.marked()).toEqual(["Documents", "Plans"]);
-    await files.details("Documents");
-    expect(files.star("Remove from favorites")).not.toBeNull();
     await files.remove("Documents");
     expect(files.marked()).toEqual(["Plans"]);
-    // the open details show the same mark
-    expect(files.star("Remove from favorites")).toBeNull();
-    await files.click(files.star("Add to favorites"), "star");
+    await files.details("Documents");
+    expect(files.star()).toBe("Add to favorites");
+    await files.pressStar();
     expect(files.marked()).toEqual(["Documents", "Plans"]);
-    expect(files.star("Remove from favorites")).not.toBeNull();
     expect(sent.map((call) => call.json)).toEqual([
       { path: "Documents", favorite: false },
       { path: "Documents", favorite: true },
     ]);
+  });
+
+  test("the star in open details follows what the sidebar does", async () => {
+    const files = await mount(["Documents"]);
+    await files.details("Documents");
+    expect(files.star()).toBe("Remove from favorites");
+    await files.remove("Documents");
+    expect(files.star()).toBe("Add to favorites");
+    await files.pressStar();
+    expect(files.star()).toBe("Remove from favorites");
+    expect(files.marked()).toEqual(["Documents"]);
+    // a refused removal gives the star back as well
+    server.refused.add("Documents");
+    await files.remove("Documents");
+    expect(files.star()).toBe("Remove from favorites");
+    expect(files.marked()).toEqual(["Documents"]);
   });
 
   test("a folder taken out stays away after a document was open", async () => {
@@ -245,15 +266,15 @@ describe("The quick access of the sidebar", () => {
     await files.remove("Documents");
     await files.visit("/app/filesv2?base=home&path=&file=Minutes.odt&view=edit");
     // the document takes the whole width: the sidebar, and what it knew, are gone
-    expect(files.dom.root.querySelector(".filesv2-editor iframe")).not.toBeNull();
-    expect(files.dom.root.querySelector('[data-k2-part="Nav"]')).toBeNull();
+    expect(files.dom.root.querySelectorAll(".filesv2-editor iframe")).toHaveLength(1);
+    expect(files.dom.root.querySelectorAll('[data-k2-part="Nav"]')).toHaveLength(0);
     await files.visit("/app/filesv2?base=home");
     expect(files.row("Documents")).toBeDefined();
     expect(files.marked()).toEqual(["Plans"]);
   });
 
   test("a folder that is renamed, deleted or moved leaves with the marked folders below it; a copy keeps it", async () => {
-    const files = await mount(["Documents", "Documents/2026", "Documents 2", "Plans", "Plans/Halls"]);
+    const files = await mount(["Documents/2026", "Documents", "Documents 2", "Plans/Halls", "Plans"]);
     expect(files.marked()).toEqual(["2026", "Documents", "Documents 2", "Halls", "Plans"]);
 
     await files.details("Documents");
