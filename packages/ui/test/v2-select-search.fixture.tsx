@@ -1,6 +1,19 @@
 import { createSignal } from "solid-js";
 import { LocaleProvider } from "../src/intl/locale";
-import { Button, Dialog, Field, Input, type LookupLoad, Pane, Section, Select, type SelectOption, Workspace } from "../src/v2";
+import {
+  Avatar,
+  Button,
+  Dialog,
+  Field,
+  Input,
+  type LookupLoad,
+  Pane,
+  Picker,
+  Section,
+  Select,
+  type SelectOption,
+  Workspace,
+} from "../src/v2";
 import type { LookupItem } from "../src/v2/list-query";
 
 // A form that chooses people, one or several, from a hundred (`Select` with `load`), topics from a list the page has
@@ -74,7 +87,7 @@ const priorities: SelectOption[] = [
 ];
 
 /** `long`: the form with sixty topics to look through. */
-export type Scene = "form" | "empty" | "many" | "long";
+export type Scene = "picker" | "form" | "empty" | "many" | "long";
 const sixty: SelectOption[] = Array.from({ length: 60 }, (_, index) => ({ value: `t${index}`, label: `Thema ${index + 1}` }));
 
 const Form = (props: { scene: Scene }) => {
@@ -183,12 +196,38 @@ const PeopleDialog = () => {
   );
 };
 
+const Pick = () => {
+  const [values, setValues] = createSignal(["p01"]);
+  return (
+    <div style={{ position: "fixed", top: "180px", left: "20%" }}>
+      <Picker
+        label="Team"
+        placeholder="Person suchen"
+        noResults="Niemand gefunden"
+        value={values()}
+        known={known("p01")}
+        load={load}
+        onChange={setValues}
+      >
+        <Avatar name="Ada Brandt" decorative />
+        Ada Brandt
+      </Picker>
+    </div>
+  );
+};
+
 export const SelectSearchFixture = (props: { scene: Scene }) => (
   <LocaleProvider locale="de">
     <Workspace>
       <Pane label="Eintrag bearbeiten">
-        <Form scene={props.scene} />
-        <PeopleDialog />
+        {props.scene === "picker" ? (
+          <Pick />
+        ) : (
+          <>
+            <Form scene={props.scene} />
+            <PeopleDialog />
+          </>
+        )}
       </Pane>
     </Workspace>
   </LocaleProvider>

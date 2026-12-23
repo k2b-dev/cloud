@@ -4,7 +4,7 @@
  * bundle.
  */
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { batch, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
 import { type ChoiceItem, useCombobox } from "./behavior/select";
@@ -47,8 +47,8 @@ const plain = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").to
 
 const nothing: LookupLoad = async () => ({ items: [] });
 
-export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry }) => {
-  const { model, carry } = props;
+export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry; picker?: boolean }) => {
+  const { model, carry, picker } = props;
   const { select, field, values } = model;
   const t = useControlMessages();
   const words = useUiMessages();
@@ -56,7 +56,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   const remote = isSearched(select);
   // a list the page has is there to look through; a search shows its best matches
   const limit = () => Math.min(Math.max(select.limit ?? (remote ? 8 : 50), 1), 50);
-  const least = () => (select.load ? Math.max(select.minChars ?? 1, 1) : 0);
+  const least = () => (!picker && select.load ? Math.max(select.minChars ?? 1, 1) : 0);
   const found = useLookupSearch({
     load: () => select.load ?? nothing,
     // one more than the list shows, so it knows whether more match
@@ -101,7 +101,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       const items = found.items();
       return settled(items.map(choiceOf), items.length > limit() || items.length >= 50);
     }
-    if (found.slow()) return { kind: "loading" };
+    if (found.slow() || (picker && fresh)) return { kind: "loading" };
     return fresh ? undefined : before;
   });
   const shown = () => {
@@ -115,11 +115,12 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
 
   const start = () => {
     // a field that searches opens with the first letter: focus, a press and the arrows open nothing
-    if (open() || select.disabled || (remote && !text())) return;
+    if (open() || select.disabled || (!picker && remote && !text())) return;
     fresh = true;
     // as high as the list can get (its rows and its edge, at most 320 px): what a search finds is not known yet
     const lines = remote ? limit() : Math.min(Math.max(matches().length, 1), limit());
-    setSide(sideOf(frame, Math.min(lines * 36 + 12, 320)));
+    if (picker && remote) found.run("");
+    if (!picker) setSide(sideOf(frame, Math.min(lines * 36 + 12, 320)));
     setOpen(true);
     // typing takes the place of the chosen value
     const input = model.input();
@@ -139,8 +140,8 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
 
   const labelOf = (value: string) => untrack(() => model.entry(value).label);
   const taken = (next: readonly string[], reason: string | undefined) => {
-    // the list goes with the choice, so what it changed is said
-    if (remote && many && reason === "item-press") {
+    // Announce a toggle even when the list stays open.
+    if ((remote || picker) && many && reason === "item-press") {
       const added = next.find((value) => !values().includes(value));
       const gone = values().find((value) => !next.includes(value));
       if (added !== undefined) announce(t().valueAdded({ label: labelOf(added) }));
@@ -148,8 +149,12 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     }
     // only a press or Enter on an option takes it, and only Backspace takes a chip; emptied text chooses nothing
     if (reason === "item-press" || reason === "remove-press") model.choose(next);
-    // a search has its answer with the choice: the list closes, and the next letter starts another
-    if (remote && reason === "item-press") end();
+    // A Picker returns to the first page. Other remote searches close with their answer.
+    if (picker && reason === "item-press") {
+      if (text() && remote) found.run("");
+      setDraft(undefined);
+      model.input()?.focus({ preventScroll: true });
+    } else if (remote && reason === "item-press") end();
   };
   /** The quiet line of the list. */
   const note = () => {
@@ -165,7 +170,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   // one is marked instead, or none. The arrows and the pointer still reach it.
   const marked = (value: string | null) =>
     untrack(() => {
-      if (!many || !remote || walking || value === null || !values().includes(value)) return;
+      if (picker || !many || !remote || walking || value === null || !values().includes(value)) return;
       const next = options().find((option) => !option.disabled && !values().includes(option.value));
       combo.highlight(next ? { value: next.value } : null);
     });
@@ -178,15 +183,18 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       filter: false as const,
       status: kind === "loading" ? ("loading" as const) : kind === "failed" ? ("error" as const) : ("idle" as const),
       open: open() && kind !== undefined,
-      onOpenChange: (next: boolean) => (next ? start() : end()),
+      onOpenChange: (next: boolean) => {
+        if (!picker) next ? start() : end();
+      },
       onQueryChange: (next: string, { reason }: { reason: string }) => {
         if (reason === "input-change") {
           setDraft(next);
           if (!remote) return;
+          if (picker && !next.trim()) return found.run("");
           found.search(next);
           if (text()) start();
           else setOpen(false);
-        } else if (reason === "item-press" && many && !remote && draft() !== undefined) {
+        } else if (!picker && reason === "item-press" && many && !remote && draft() !== undefined) {
           // a choice empties the text and the list starts over, with nothing marked: a second Enter changes nothing
           setDraft(undefined);
           combo.highlight(null);
@@ -225,9 +233,23 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     frame = box;
     // chips that take a new line make the field higher: while a person is in it, it stays in view as a whole
     const grown = new ResizeObserver(() => {
-      if (box.contains(document.activeElement)) box.scrollIntoView({ block: "nearest" });
+      if (picker) {
+        const measure = box.querySelector<HTMLElement>(".k2-picker-measure");
+        if (measure) box.style.setProperty("--k2-hint", Math.ceil(measure.getBoundingClientRect().width) + 8 + "px");
+        box.scrollTop = box.scrollHeight;
+      } else if (box.contains(document.activeElement)) box.scrollIntoView({ block: "nearest" });
     });
     grown.observe(box);
+    if (picker) {
+      const measure = box.querySelector(".k2-picker-measure");
+      if (measure) grown.observe(measure);
+      createEffect(() => {
+        values();
+        queueMicrotask(() => {
+          box.scrollTop = box.scrollHeight;
+        });
+      });
+    }
     onCleanup(() => grown.disconnect());
     const keys = (event: KeyboardEvent) => {
       if (event.target !== model.input()) return;
@@ -236,6 +258,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
         event.stopPropagation();
         return;
       }
+      if (picker && event.key === "Escape") return;
       if (!open()) {
         if (event.key !== "Escape" || draft() === undefined || !model.label()) return;
         // a person emptied the text of the chosen name: Escape puts it back, and ends only this
@@ -268,6 +291,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       if (to instanceof Node && (box.contains(to) || list?.contains(to))) return;
       // another window took the focus: this field has it again when the person comes back
       if (!to && !document.hasFocus()) return;
+      if (picker) return;
       if (open() || draft() !== undefined) end();
     };
     box.addEventListener("keydown", keys, true);
@@ -291,13 +315,21 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     input.dispatchEvent(new InputEvent("input", { bubbles: true }));
   });
 
+  // A Picker also opens without a keystroke. Mark the first result of that initial page.
+  if (picker)
+    createEffect(
+      on(options, (rows) => {
+        if (rows.length && !text()) combo.highlight("first");
+      }),
+    );
+
   const noteId = createUniqueId();
   // core says how many match a typed text; what else the list says is heard as well
   createEffect(
     on(
       () => (open() ? view()?.kind : undefined),
       (kind) => {
-        if (kind === "failed") announce(t().optionsFailed);
+        if (kind === "failed") announce(picker ? t().pickerFailed : t().optionsFailed);
         else if (kind === "none" && !text()) announce(select.noResults ?? t().nothingFound);
       },
     ),
@@ -324,16 +356,79 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       </combo.Item>
     );
   };
+  const Field = () => (
+    <SearchField
+      picker={picker}
+      model={model}
+      parts={combo}
+      typed={draft()}
+      described={open() && note() ? noteId : undefined}
+      onPress={start}
+      ref={wire}
+    />
+  );
+  const Choices = () => (
+    <>
+      <combo.List option={Row} />
+      <Show when={view()?.kind === "loading"}>
+        <Show
+          when={!picker}
+          fallback={
+            <div aria-hidden="true">
+              <For each={[96, 112, 88, 104, 120]}>
+                {(width) => (
+                  <div class="k2-mi">
+                    <span class="k2-skel k2-av" />
+                    <span class="k2-skel" style={{ width: width + "px" }} />
+                  </div>
+                )}
+              </For>
+            </div>
+          }
+        >
+          <div class="k2-lookup-skel" data-shown="" aria-hidden="true">
+            <span class="k2-skel" />
+            <span class="k2-skel" />
+            <span class="k2-skel" />
+          </div>
+        </Show>
+      </Show>
+      <Show when={note()}>
+        {(line) => (
+          <p class="k2-select-note" id={noteId} data-more={shown() ? "" : undefined}>
+            {line()}
+          </p>
+        )}
+      </Show>
+      <Show when={view()?.kind === "failed"}>
+        <p class="k2-select-note">
+          {picker ? t().pickerFailed : t().optionsFailed}{" "}
+          <button type="button" class="k2-select-retry" onClick={retry}>
+            {words().retry}
+          </button>
+        </p>
+      </Show>
+    </>
+  );
+  if (picker)
+    return (
+      <>
+        <div class="k2-picker-frame">
+          <Field />
+        </div>
+        <div
+          class="k2-picker-list"
+          ref={(element) => {
+            list = element;
+          }}
+        >
+          <Choices />
+        </div>
+      </>
+    );
   return (
     <>
-      <SearchField
-        model={model}
-        parts={combo}
-        typed={draft()}
-        described={open() && note() ? noteId : undefined}
-        onPress={start}
-        ref={wire}
-      />
+      <Field />
       <combo.Surface
         ref={(element: HTMLElement) => {
           list = element;
@@ -346,29 +441,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
         sideOffset={4}
         collisionPadding={8}
       >
-        <combo.List option={Row} />
-        <Show when={view()?.kind === "loading"}>
-          <div class="k2-lookup-skel" data-shown="" aria-hidden="true">
-            <span class="k2-skel" />
-            <span class="k2-skel" />
-            <span class="k2-skel" />
-          </div>
-        </Show>
-        <Show when={note()}>
-          {(line) => (
-            <p class="k2-select-note" id={noteId} data-more={shown() ? "" : undefined}>
-              {line()}
-            </p>
-          )}
-        </Show>
-        <Show when={view()?.kind === "failed"}>
-          <p class="k2-select-note">
-            {t().optionsFailed}{" "}
-            <button type="button" class="k2-select-retry" onClick={retry}>
-              {words().retry}
-            </button>
-          </p>
-        </Show>
+        <Choices />
       </combo.Surface>
     </>
   );

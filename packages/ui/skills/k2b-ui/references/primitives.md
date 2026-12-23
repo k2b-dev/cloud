@@ -1689,6 +1689,12 @@ For mutation outcomes follow [Changes](data.md#changes).
   found"). One value uses `""` for none and has a clear button unless its
   `Field` is `required`. Never put a `Lookup` into a `Field` or a dialog's
   form: its open list takes the room of ten rows.
+- `Picker` edits several values where they stand on the page. Its children
+  show the current value on the button. Give it a `label`, `placeholder`,
+  `noResults`, an array of IDs as `value` and an `onChange` that updates
+  that array. Each press toggles one entry and keeps the list open. Use
+  `options` for a local list or the same `load`, `known`, `resolve` and
+  `limit` as a searching Select. Opening calls `load` with an empty query.
 - `Combobox`: a free text with suggestions while typing (a maker, a
   brand): `value` (the text), `onChange(text, item?)` (on typing, on a
   chosen suggestion with its item, `""` on "Clear"), `load` (the

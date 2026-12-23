@@ -1,4 +1,4 @@
-import { createMemo, createUniqueId, For, onCleanup, Show } from "solid-js";
+import { createMemo, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
 import type { PartProps, SlotComponent } from "./behavior/adapter";
 import { Button } from "./button";
 import { useControlMessages } from "./control-messages";
@@ -47,6 +47,7 @@ export type FieldParts = { Chips: SlotComponent; Chip: SlotComponent; Input: Slo
 export const SearchField = (props: {
   model: SearchModel;
   parts: FieldParts;
+  picker?: boolean;
   /** The text a person is typing, if any; it takes the place of the chosen value. */
   typed: string | undefined;
   /** More of the text input: its handlers, and its value where no behaviour holds it. */
@@ -80,7 +81,7 @@ export const SearchField = (props: {
   // searches; a chosen name covers them
   const invites = () => {
     if (!select.multiple) return !waits();
-    return values().length === 0 || (searched && !select.disabled);
+    return props.picker || values().length === 0 || (searched && !select.disabled);
   };
   const wire = (box: HTMLElement) => {
     // a press anywhere in the field belongs to its text; a press on a button of it does its own
@@ -95,12 +96,17 @@ export const SearchField = (props: {
     const keep = (event: MouseEvent) => {
       if (event.target !== model.input()) event.preventDefault();
     };
-    box.addEventListener("click", press);
-    box.addEventListener("mousedown", keep);
-    onCleanup(() => {
-      box.removeEventListener("click", press);
-      box.removeEventListener("mousedown", keep);
-    });
+    const listen = () => {
+      const target = props.picker ? (box.closest<HTMLElement>(".k2-picker-frame") ?? box) : box;
+      target.addEventListener("click", press);
+      target.addEventListener("mousedown", keep);
+      onCleanup(() => {
+        target.removeEventListener("click", press);
+        target.removeEventListener("mousedown", keep);
+      });
+    };
+    if (props.picker) onMount(listen);
+    else listen();
     props.ref?.(box);
   };
   const Text = () => (
@@ -153,7 +159,7 @@ export const SearchField = (props: {
     </>
   );
   const Lead = () => (
-    <Show when={searched && !face() && !waits()}>
+    <Show when={!props.picker && searched && !face() && !waits()}>
       <Icon name={props.failed ? "alert-circle" : "search"} />
     </Show>
   );
@@ -193,8 +199,8 @@ export const SearchField = (props: {
     >
       <parts.Chips
         ref={wire}
-        class="k2-input"
-        data-k2-part="Select"
+        class={props.picker ? "k2-picker-field" : "k2-input"}
+        data-k2-part={props.picker ? "Picker.field" : "Select"}
         data-search-select=""
         data-tags=""
         data-searched={searched ? "" : undefined}
@@ -221,7 +227,9 @@ export const SearchField = (props: {
                 aria-label={option().label}
               >
                 <Show when={!model.waiting(value)} fallback={<span class="k2-skel" aria-hidden="true" />}>
-                  <OptionFace option={option()} />
+                  <Show when={!props.picker || !tint() || option().icon}>
+                    <OptionFace option={option()} />
+                  </Show>
                   <span class="k2-chip-text" title={option().label}>
                     {option().label}
                   </span>
@@ -232,7 +240,10 @@ export const SearchField = (props: {
                   tabindex="-1"
                   aria-label={t().removeChoice({ label: option().label })}
                   disabled={select.disabled}
-                  onClick={() => model.remove(value)}
+                  onClick={() => {
+                    model.remove(value);
+                    if (props.picker) model.input()?.focus();
+                  }}
                 >
                   <Icon name="x" />
                 </button>
@@ -246,7 +257,16 @@ export const SearchField = (props: {
           </span>
         </Show>
         <Text />
-        <End />
+        <Show
+          when={!props.picker}
+          fallback={
+            <span class="k2-picker-measure" aria-hidden="true">
+              {select.placeholder}
+            </span>
+          }
+        >
+          <End />
+        </Show>
       </parts.Chips>
     </Show>
   );

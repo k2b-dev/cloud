@@ -107,6 +107,7 @@ import pathExample from "./path";
 import pendingExample from "./pending";
 import periodPanelExample from "./period-panel";
 import periodPickerExample from "./period-picker";
+import pickerExample from "./picker";
 import popoverExample from "./popover";
 import previewExample from "./preview";
 import progressExample from "./progress";
@@ -262,6 +263,7 @@ export const showcases: Readonly<Record<string, AnyShowcase>> = {
   pending: pendingExample,
   "period-panel": periodPanelExample,
   "period-picker": periodPickerExample,
+  picker: pickerExample,
   popover: popoverExample,
   preview: previewExample,
   progress: progressExample,
