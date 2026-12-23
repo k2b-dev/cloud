@@ -49,7 +49,12 @@ export default function Folder(props: { state?: State }) {
           }
         />
         {state() === "failed" ? (
-          <Failed illustration={<Illustration name="error" />} text="Could not load files — {action}." onRetry={() => location.reload()} />
+          <Failed
+            illustration={<Illustration name="error" />}
+            title="Files not loaded"
+            text="{action} to see the files in this folder."
+            onRetry={() => location.reload()}
+          />
         ) : state() === "search" ? (
           <Empty
             fill
@@ -70,11 +75,18 @@ export default function Folder(props: { state?: State }) {
           <Empty
             fill
             illustration={<Illustration name="welcome" />}
-            text="You can {action} here."
-            inlineAction={{ label: "create your first folder", href: "#new" }}
+            title="No folders yet"
+            text="{action} to group files by project."
+            inlineAction={{ label: "Create a folder", href: "#new" }}
           />
         ) : (
-          <Empty fill illustration={<Illustration name="folder" />} text="This folder is empty." />
+          <Empty
+            fill
+            illustration={<Illustration name="folder" />}
+            title="This folder is empty"
+            text="You can {action} from your device."
+            inlineAction={{ label: "choose files", href: "#upload" }}
+          />
         )}
       </Pane>
     </Workspace>

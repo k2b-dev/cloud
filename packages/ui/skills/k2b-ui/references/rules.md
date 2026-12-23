@@ -78,15 +78,20 @@ at the old entry. Follow [the approval process](mockups.md#from-brief-to-approve
 
 **States**
 
-- Centre a shared motif and one short sentence in every empty area.
-  Only no matches and no access add a title above it.
-  Use `Empty` with at most one underlined
-  `inlineAction` in the sentence. Keep the motif in proportion without
-  a frame or tint. Reserve a button for the first start. See [state props](primitives.md#states).
+- Centre a shared motif, a title and one sentence in every empty content
+  area, including a section within a page. The title names the state in
+  two to five words. The sentence says what the area is for or what helps
+  next. Never repeat the title in other words.
+- Leave 4 px between the drawing (about 90 × 90 px) and the title, then
+  6 px to the sentence. Keep the sentence at most 352 px wide. Its action
+  wraps with the text. Use at most one underlined `inlineAction` in `Empty`.
+  Keep the motif in proportion without a frame or tint. Reserve a button
+  for the first start. See [state props](primitives.md#states).
 - Name the situation with `illustration={<Illustration name="…" />}`.
   The first entry defaults to `welcome`. Never draw an icon in a circle.
   With rows but no selection, let `Workspace` show `preview`.
-  Use `Done` with a screen reader label for a finished queue.
+  Just after someone finishes a queue, `Done` may show the `done` motif
+  alone with a screen reader label.
 - With no matches, keep the controls above the results. Remove the empty
   preview and its divider. For `search`, use the title `No matches for “…”`
   and `You can {action} or enter another term.` Underline “clear the search”.
@@ -95,8 +100,8 @@ at the old entry. Follow [the approval process](mockups.md#from-brief-to-approve
   or a single sidebar row gets one quiet line without a motif. Shared
   controls draw it. Never write that line yourself.
 - `Failed` shows `error` by default. Put the underlined retry in the sentence.
-  Use `quiet` only when content stays visible and a nearby action or the
-  next page fails. Preserve layout and offer [recovery](data.md).
+  Beside visible content, use one line (`quiet`) for a failed action or
+  next page. Preserve layout and offer [recovery](data.md).
 
 **Shared parts**
 

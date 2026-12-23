@@ -28,7 +28,14 @@ export default function Receipt() {
       <Pane label="Receipt">
         <Show
           when={!confirmed()}
-          fallback={<Empty fill illustration={<Illustration name="done" />} text="This example did not send or store a signature." />}
+          fallback={
+            <Empty
+              fill
+              illustration={<Illustration name="done" />}
+              title="Receipt confirmed"
+              text="This example did not send or store a signature."
+            />
+          }
         >
           <Section title="Check your items">
             <Facts

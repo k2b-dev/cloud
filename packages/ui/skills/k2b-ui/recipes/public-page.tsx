@@ -255,7 +255,8 @@ export default function VenueProgramme(props: Props) {
             fallback={
               <Failed
                 illustration={<Illustration name="error" />}
-                text="Could not load the programme — {action}."
+                title="Programme not loaded"
+                text="{action} to see this week’s events."
                 onRetry={() => setEntries(readProgramme())}
               />
             }

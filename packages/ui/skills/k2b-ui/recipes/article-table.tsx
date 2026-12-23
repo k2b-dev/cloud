@@ -619,7 +619,9 @@ export default function ArticleTable(props: {
           <Match when={failed()}>
             <Failed
               illustration={<Illustration name="error" />}
-              text="Could not load items — {action}."
+              title="Items not loaded"
+              text="You can {action} with the same filters."
+              retryLabel="try again"
               onRetry={() => (failedStart() ? setFailedStart(false) : void pages.refresh())}
             />
           </Match>

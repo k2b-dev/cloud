@@ -54,14 +54,15 @@ export default function IntakeGuide(props: Props) {
         {props.failed ? (
           <Failed
             illustration={<Illustration name="error" />}
-            text="The guide could not be loaded — {action}."
+            title="Guide not loaded"
+            text="{action} to see the setup steps."
             onRetry={() => location.reload()}
           />
         ) : props.loading ? (
           // as many rows as the text usually has lines, so nothing moves when it comes
           <Loading rows={6} />
         ) : !text() ? (
-          <Empty illustration={<Illustration name="folder" />} text="This guide has no text yet." />
+          <Empty illustration={<Illustration name="folder" />} title="This guide is empty" text="Choose Edit to add the first step." />
         ) : (
           <>
             <Band>

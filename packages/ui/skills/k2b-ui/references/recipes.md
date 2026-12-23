@@ -12,8 +12,8 @@
 | Loading, empty results, no matches or a failed read | `states`, `illustrated-states` |
 
 Pick the closest composition. Consult its section, TSX and picture as needed.
-With no matches, keep the controls. Centre `search` or `filter` and one
-sentence with an underlined action. Remove the empty preview and divider.
+With no matches, keep the controls. Centre `search` or `filter` above a title
+and a sentence with an underlined action. Remove the empty preview and divider.
 Only shared controls draw a quiet line. See [states](primitives.md#states).
 Add only what answers the brief. Follow [mockups](mockups.md#from-brief-to-approved-screen)
 for a new or rebuilt screen.

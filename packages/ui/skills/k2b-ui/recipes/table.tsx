@@ -89,7 +89,8 @@ export default function OpenInvoices(props: Props) {
         {props.failed ? (
           <Failed
             illustration={<Illustration name="error" />}
-            text="The invoices could not be loaded — {action}."
+            title="Invoices not loaded"
+            text="{action} to see which payments are due."
             onRetry={() => location.reload()}
           />
         ) : (
@@ -119,7 +120,12 @@ export default function OpenInvoices(props: Props) {
                       text: "You can {action} to see more results.",
                       inlineAction: { label: "clear the filters", onClick: clearFilters },
                     }
-                  : { fill: true, illustration: <Illustration name="done" />, text: "No open invoices." }
+                  : {
+                      fill: true,
+                      illustration: <Illustration name="done" />,
+                      title: "No open invoices",
+                      text: "New invoices appear here until they’re paid.",
+                    }
             }
             // On the phone each invoice is a row of two lines that opens the invoice; five column widths never fit 390 px.
             phone={(row) => ({

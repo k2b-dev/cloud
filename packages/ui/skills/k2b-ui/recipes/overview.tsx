@@ -208,7 +208,12 @@ export default function BasesOverview(props: Props) {
             </Section>
             <Section title="Recently opened">
               {props.empty ? (
-                <Empty illustration={<Illustration name="welcome" />} text="Nothing has been opened yet." />
+                <Empty
+                  illustration={<Illustration name="welcome" />}
+                  title="Nothing opened yet"
+                  titleLevel={3}
+                  text="Tables and boards you open appear here."
+                />
               ) : (
                 <List label="Recently opened">
                   <Row mark={kind.table} lines={["Orders", "Workshop · 128 entries"]} time="2 min ago" href="#orders" />
@@ -233,7 +238,12 @@ export default function BasesOverview(props: Props) {
           <Pane side label="Activity" width={{ min: 280, default: 340 }}>
             <Section title="Activity" count="today" more={{ label: "All activity", href: "/activity", forward: true }}>
               {props.empty ? (
-                <Empty illustration={<Illustration name="welcome" />} text="There is no activity yet." />
+                <Empty
+                  illustration={<Illustration name="welcome" />}
+                  title="No activity yet"
+                  titleLevel={3}
+                  text="Changes to your bases appear here."
+                />
               ) : (
                 <Digest
                   timeline

@@ -384,7 +384,13 @@ export default function Folder(props: Props) {
               inlineAction={{ label: "clear the search", onClick: () => change(fileQuery.set(state(), "q", "") ?? state()) }}
             />
           ) : !available().length ? (
-            <Empty fill illustration={<Illustration name="folder" />} text="This folder is empty." />
+            <Empty
+              fill
+              illustration={<Illustration name="folder" />}
+              title="This folder is empty"
+              text="You can {action} from your device."
+              inlineAction={{ label: "choose files", href: "?new=upload" }}
+            />
           ) : !items().length ? (
             <Empty
               fill

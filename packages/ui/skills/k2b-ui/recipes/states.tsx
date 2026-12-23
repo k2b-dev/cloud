@@ -161,8 +161,9 @@ export default function IncomingGoods(props: Props) {
         ) : props.failed ? (
           <Failed
             illustration={<Illustration name="error" />}
-            text="Could not load deliveries — {action}."
-            retryLabel="Try again"
+            title="Deliveries not loaded"
+            text="You can {action} to see today’s arrivals."
+            retryLabel="try again"
             onRetry={() => location.reload()}
           />
         ) : rows().length === 0 ? (
@@ -183,7 +184,13 @@ export default function IncomingGoods(props: Props) {
               inlineAction={{ label: "clear the filters", onClick: () => setState(query.clear(state(), "gate")) }}
             />
           ) : (
-            <Empty fill illustration={<Illustration name="welcome" />} text="Nothing has arrived today." />
+            <Empty
+              fill
+              illustration={<Illustration name="welcome" />}
+              title="No deliveries today"
+              text="You can {action} when the first truck arrives."
+              inlineAction={{ label: "record a delivery", href: "#new" }}
+            />
           )
         ) : (
           <List label="Today's deliveries">

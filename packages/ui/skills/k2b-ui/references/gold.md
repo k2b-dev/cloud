@@ -18,7 +18,7 @@ with its brief and [design rules](rules.md#before-building-a-screen).
   Do filters keep their place through selection? Can they see every
   tag and reach each row action by keyboard and touch?
 - Exercise the [states](data.md). Compare loaded and loading geometry.
-  Check the centred motif and sentence. For no matches, check `search`
+  Check the centred motif, title and sentence. For no matches, check `search`
   or `filter`, the underlined action and the controls above. The empty
   preview and divider disappear. Trigger a failure. Check the underlined retry.
   Ensure focus, input and selection survive.

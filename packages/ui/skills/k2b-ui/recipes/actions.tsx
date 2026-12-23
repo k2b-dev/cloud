@@ -174,7 +174,12 @@ export default function OfferActions(props: Props) {
                   inlineAction={{ label: "clear the filters", onClick: () => setStarred(false) }}
                 />
               ) : (
-                <Empty illustration={<Illustration name="welcome" />} text="There are no quotes in this view." />
+                <Empty
+                  illustration={<Illustration name="welcome" />}
+                  title="No quotes in this view"
+                  text="You can {action} from a template."
+                  inlineAction={{ label: "start a quote", ...link({ new: "quote", offer: undefined }) }}
+                />
               )
             }
           >

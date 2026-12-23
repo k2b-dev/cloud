@@ -46,7 +46,7 @@ on changes with the application author.
 - Page unbounded lists. Window long results with stable keys and `VirtualList`, `Table` with `virtual` or `VirtualTableBody`. Pass the infinite query as `paging`. Follow `list-queries.md` for filters, confirmed rows and pending sorts.
 - Bind writes with `mutation.create()` or `mutation.keyed()`. Check responses, forward cancellation and preserve input on failure. Follow `data.md` for recovery and retry. Refresh affected queries after success.
 - Resolve `getLocale(c)` once. Inherit `useLocale` from `@k2b/ui/v2`. Use the application catalog for display strings.
-- Centre a shared motif and one short sentence in every empty area. For no matches use `search` or `filter` with one underlined `inlineAction`. Keep the controls and remove the empty preview and divider. See `rules.md`.
+- Centre a shared motif, title and one sentence in every empty content area, including sections. For no matches use `search` or `filter` with an underlined `inlineAction`. Keep controls. Remove the preview and divider. See `rules.md`.
 - Follow the checks in `seeing.md` and the Cloud tests below.
 
 ## Reference by task

@@ -96,9 +96,11 @@ The working surface of an app: one per screen.
   of the theme).
 - `detail` (`true` or the detail's minimum, default 400) when a detail opens
   beside the columns. With rows but no selection, `Workspace` centres
-  `preview` and “Nothing selected”. For no matches omit the detail pane
+  `preview` and “Nothing selected”. The built-in preview falls short of
+  the [state rules](rules.md#before-building-a-screen) because `detailEmpty`
+  has no `title` prop. For no matches omit the detail pane
   and set `detailEmpty={{ widen: true }}`. The list takes its width and
-  the divider disappears. See [free space](rules.md#before-building-a-screen).
+  the divider disappears.
   `detailEmpty.hero` stands above that sentence: a picture of the place as
   a whole, such as a `Heat` with a line that sums it up. Pass no `text`.
 - Narrow window: where the sidebar at its default does not fit beside every column
@@ -848,7 +850,7 @@ from its mockup (its own markup in a `Canvas`, the root marked
 that column's edge, text and line, as the mockups draw rows in a column; in
 a v2 `List`, `Section`, `Band` or `Group` inside the port it keeps that
 primitive's edge. `Facts`, an inline `Disclosure` and a whole `Section`
-start at the port's edge. `Empty` and `Failed` centre their motif and
+start at the port's edge. `Empty` and `Failed` centre their motif, title and
 sentence in the column. A `Notice` spans the column with its words at least
 12 px inside its tint. A `Digest timeline` needs no `data-port`: in your
 own markup its icons start at that markup's own padding, in a v2 part at
@@ -1037,7 +1039,7 @@ const previousRows = createMemo(() => new Set(q.pages().flatMap(page => page.ite
       when={q.error() && !q.refreshing()}
       fallback={<Table label="Entries" rows={[]} columns={columns} loading={previousRows() ? { rows: previousRows() } : false} empty={empty} />}
     >
-      <Failed illustration={<Illustration name="error" />} text={t().failed} onRetry={() => void q.refresh()} />
+      <Failed title={t().failedTitle} text={t().failed} retryLabel={t().retry} onRetry={() => void q.refresh()} />
     </Show>
   }
 >
@@ -1165,7 +1167,7 @@ or picture, time, and marks to the loading shape, with or without groups.
 With `select`, the box replaces an avatar and sits beside a product picture.
 Extra loading rows repeat the last row's shape. Before the first page
 arrives, the table reserves two text lines and any selection box.
-`Table.empty` accepts `EmptyProps`, including `illustration`, `inlineAction`
+`Table.empty` accepts `EmptyProps`, including `title`, `text`, `illustration`, `inlineAction`
 and `fill`. For no matches use the [search or filter state](#states).
 Keep the search and filter controls above the table.
 
@@ -2729,8 +2731,8 @@ spacing and level-three section headings.
 Follow [screen states](rules.md#before-building-a-screen) and
 [failed loads](data.md#failed-loads). Use `Empty` for a successful read with
 nothing to show. Use `fill` when the state occupies the whole area.
-Only no matches and no access add a short `title` above `text`. Its heading level defaults to 2.
-Use `titleLevel` for a nested heading.
+Pass `title` and `text` to both `Empty` and `Failed` in free space.
+The heading defaults to level 2. Use `titleLevel` for a nested heading.
 
 ```tsx
 <Empty
@@ -2743,8 +2745,8 @@ Use `titleLevel` for a nested heading.
 ```
 
 When filters hide all rows, use `illustration={<Illustration name="filter" />}`
-and `text="You can {action} to see more results."`. Label the action
-“clear the filters”. Clearing the search keeps active filters. Clearing
+with `title="No matching items"` and `text="You can {action} to see more results."`.
+Label the action “clear the filters”. Clearing the search keeps active filters. Clearing
 the filters keeps the order and grouping.
 
 Translate the whole sentence. The last `{action}` marks the underlined
@@ -2772,7 +2774,7 @@ detail motif. Leave quiet lines to the shared controls.
   that could not open: the code large as an outline, alone, centred, no head;
   stand it alone in a `Pane`. `compact` for a narrow column of words (a visitor page): at its start, smaller, the ways out at full width.
 - Use `Done` immediately after the last task. Only screen readers hear
-  its `label`. For a visible completion sentence use
+  its `label`. For a visible completion title and sentence use
   `Empty` with `<Illustration name="done" />`.
 - `Loading` takes `rows`. Follow [later loads](data.md#later-loads) for counts,
   `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark`,
@@ -2805,10 +2807,10 @@ detail motif. Leave quiet lines to the shared controls.
   hidden from assistive technology; `said` on the first bar of one load says
   "loading" once. Rows of `Row` load with `Loading`, a `Table` with its own
   `loading`.
-- `Failed` shows the motif `error` by default. Pass one sentence as `text`: what
-  could not be loaded. Bind `onRetry` to the read; the button says "Try again".
-  Use `retryLabel` for the words at `{action}`. `title` adds a few words above
-  the sentence. Use `fill` where it is all that a page-high `Canvas` holds. Use
+- `Failed` shows the motif `error` by default. Name what failed in `title`,
+  for example `title="Items not loaded"`. Bind `onRetry` to the read.
+  Pair `text="You can {action} with the same filters."` with
+  `retryLabel="try again"`. Use `fill` where it is all that a page-high `Canvas` holds. Use
   `quiet` only for a failed action beside visible content or a failed next page:
   it hides the motif. Use `Failed` only for data that never loaded. Beside
   content that stays, use a `Notice` strip with a retry
@@ -2818,8 +2820,9 @@ detail motif. Leave quiet lines to the shared controls.
   first entry. Use `search` or `filter` for no matches. Choose `folder`, `calendar`,
   `preview` or `upload` for the space. Use `missing`, `lock`, `offline`
   or `error` for missing content, access, connectivity or a failed read.
-  `done` is the general check. Reserve `inbox` for messages. It is 160 × 120 px,
-  and at most 96 × 72 px in a `Canvas` or a tile of a board; `Empty fill` and
+  `done` is the general check. Reserve `inbox` for messages. The SVG around
+  the drawing is 160 × 120 px and at most 96 × 72 px in a `Canvas` or
+  a tile of a board. `Empty fill` and
   `Failed fill` in a page-high drawing keep the full size. See
   `illustrated-states.tsx`.
 

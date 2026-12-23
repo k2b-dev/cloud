@@ -113,13 +113,14 @@ export default function WorkshopOrders(props: Props) {
           {props.failed ? (
             <Failed
               illustration={<Illustration name="error" />}
-              text="Orders could not be loaded — {action}."
+              title="Orders not loaded"
+              text="{action} to see which jobs are open."
               onRetry={() => location.reload()}
             />
           ) : props.loading ? (
             <Loading rows={rows.length} lines={2} lead="icon" time />
           ) : rows.length === 0 ? (
-            <Empty illustration={<Illustration name="done" />} text="No open orders." />
+            <Empty illustration={<Illustration name="done" />} title="No open orders" text="Find completed orders under Done." />
           ) : (
             <List label="Open orders">
               {rows.map((order) => (

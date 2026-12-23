@@ -201,8 +201,8 @@ See [rule 8](rules.md#the-rules) and [line weights](look.md#6-two-line-weights).
 - For icon hints follow [shared tips](primitives.md#overlays-dialog-menu-popover-toast).
 - A muted line or an icon in a circle for no matches breaks the
   [state rules](rules.md#before-building-a-screen). Use `Empty` with
-  `search` or `filter` and one underlined action. Remove the empty preview
-  and divider. Leave quiet lines to shared controls.
+  `search` or `filter`, a title and a sentence with one underlined action.
+  Remove the empty preview and divider. Leave quiet lines to shared controls.
 - For replacement placeholders follow [later loads](data.md#later-loads).
 - An open entry kept only in state: the detail is lost on reload. Put it
   in the address, give `Pane detail` a `back` with `href`, open rows by
