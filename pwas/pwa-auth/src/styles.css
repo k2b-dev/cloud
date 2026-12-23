@@ -97,11 +97,6 @@ body {
   text-align: center;
 }
 
-.auth-mark {
-  display: block;
-  margin: 0 auto 1.5rem;
-}
-
 @media (min-width: 40rem) {
   .auth-app .k2b-mobile-shell__header {
     width: 100%;
