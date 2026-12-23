@@ -1221,7 +1221,7 @@ describe("Files history components", () => {
             [
               accessPeriod("2026-10-18T20:00:00.000Z", { pages: 96, pageNetworks: 1, knownNetworks: 21, downloads: 3 }),
               accessPeriod("2026-10-17T08:00:00.000Z", { downloads: 2 }),
-              accessPeriod("2026-10-15T08:00:00.000Z", { pages: 3 }),
+              accessPeriod("2026-10-15T08:00:00.000Z", { pages: 3, downloads: 1 }),
             ],
             "2026-10-15T08:00:00.000Z",
           );
@@ -1264,6 +1264,7 @@ describe("Files history components", () => {
     expect(text()).toContain("18.10., 22:00 bis 23:00");
     expect(text()).toContain("Link „Druckdaten für Hoffmann“");
     expect(text()).toContain("3 Downloads freigegeben");
+    expect(text()).toContain("1 Download freigegeben");
     expect(text()).toContain("Über den Link wurden 2 Downloads freigegeben");
     expect(text()).toContain("Die Seite des Links wurde 3-mal aufgerufen");
     // Facts keep their place: figures, networks and no timeline of their own.
