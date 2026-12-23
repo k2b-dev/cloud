@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test";
-import { createSignal, Show } from "solid-js";
+import { createSignal, For, type JSX, Show } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../ui/test/dom";
 
@@ -53,6 +53,51 @@ domTest("the server's form stays until its code is there and hands over what the
     expect(dom.document.activeElement).toBe(form.querySelector("input"));
     expect(form.querySelector("button")!.disabled).toBe(false);
     expect(loads).toBe(1);
+  } finally {
+    dispose();
+    await dom.cleanup();
+  }
+});
+
+domTest("a checkbox changed by keyboard keeps its state, and an untouched one stays quiet", async () => {
+  const dom = createDomTestHarness();
+  const { onDemandView } = await import("./on-demand");
+  const code = Promise.withResolvers<{ Checks: () => JSX.Element }>();
+  const part = onDemandView(() => code.promise);
+  const heard: string[] = [];
+  const Checks = () => (
+    <For each={["mail", "post", "phone"]}>
+      {(name) => (
+        <input
+          type="checkbox"
+          name={name}
+          checked={name !== "post"}
+          on:input={() => heard.push(`${name} input`)}
+          on:change={(event) => heard.push(`${name} ${event.currentTarget.checked}`)}
+        />
+      )}
+    </For>
+  );
+  dom.root.innerHTML =
+    '<cloud-chart-drawing data-cloud-chart-server data-cloud-chart-key="note"><input type="checkbox" name="mail" checked><input type="checkbox" name="post"><input type="checkbox" name="phone" checked></cloud-chart-drawing>';
+  dom.root.replaceChildren();
+  const dispose = render(
+    () => (
+      <part.View name="note" pending={() => <p>Waiting</p>}>
+        {(loaded) => <loaded.Checks />}
+      </part.View>
+    ),
+    dom.root,
+  );
+  try {
+    const box = (name: string) => dom.root.querySelector<HTMLInputElement>(`[name="${name}"]`)!;
+    // the space bar toggles a focused checkbox without a pointer
+    box("mail").checked = false;
+    box("post").checked = true;
+    code.resolve({ Checks });
+    await tick();
+    expect(["mail", "post", "phone"].map((name) => box(name).checked)).toEqual([false, true, true]);
+    expect(heard).toEqual(["mail false", "post true"]);
   } finally {
     dispose();
     await dom.cleanup();

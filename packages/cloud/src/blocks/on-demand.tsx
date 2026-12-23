@@ -10,7 +10,21 @@ export const ServerDrawing = (props: { name: string; children: JSX.Element }) =>
   </cloud-chart-drawing>
 );
 
-const fieldsOf = (place: Element) => [...place.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")];
+type Field = HTMLInputElement | HTMLTextAreaElement;
+const fieldsOf = (place: Element) => [...place.querySelectorAll<Field>("input, textarea")];
+
+/** Repeats what the person changed in the server's field in the field that takes its place, with the event its control hears. */
+const repeatChange = (field: Field, next: Field | undefined) => {
+  if (!next) return;
+  if (field.type === "checkbox" && "checked" in field && "checked" in next) {
+    if (field.checked === field.defaultChecked) return;
+    next.checked = field.checked;
+    next.dispatchEvent(new Event("change", { bubbles: true }));
+  } else if (field.value !== field.defaultValue) {
+    next.value = field.value;
+    next.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+};
 
 /**
  * A part of a page whose code the browser loads when the part first appears, so a page without it never carries it.
@@ -47,7 +61,7 @@ export function onDemandView<Module>(load: () => Promise<Module>) {
     onMount(() => void need());
     const drawing = module() ? undefined : chartHandoff()(props.name);
     if (drawing) {
-      // Its text fields stay usable; everything that needs the code waits.
+      // Its fields stay usable from the keyboard; everything that needs the code waits.
       drawing.style.pointerEvents = "none";
       for (const button of drawing.querySelectorAll("button")) button.disabled = true;
     }
@@ -57,12 +71,7 @@ export function onDemandView<Module>(load: () => Promise<Module>) {
       const focused = before.findIndex((field) => field === document.activeElement);
       onMount(() => {
         const fields = fieldsOf(root);
-        before.forEach((field, index) => {
-          const next = fields[index];
-          if (!next || field.value === field.defaultValue) return;
-          next.value = field.value;
-          next.dispatchEvent(new Event("input", { bubbles: true }));
-        });
+        before.forEach((field, index) => repeatChange(field, fields[index]));
         fields[focused]?.focus({ preventScroll: true });
       });
       return (
