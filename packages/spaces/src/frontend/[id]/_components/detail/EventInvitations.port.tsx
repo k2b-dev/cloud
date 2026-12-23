@@ -11,6 +11,7 @@ import {
   Empty,
   Failed,
   Field,
+  Illustration,
   Inline,
   Input,
   Loading,
@@ -238,7 +239,7 @@ function InvitationDialog(props: {
         {(value) => (
           <Show
             when={value().mailboxes.length > 0}
-            fallback={<Empty icon="mail-off" text={`${t.noMailSender}. ${t.noMailSenderDescription}`} />}
+            fallback={<Empty illustration={<Illustration name="inbox" />} text={`${t.noMailSender}. ${t.noMailSenderDescription}`} />}
           >
             <Field label={t.mailbox} name="mailbox" hint={t.deliveryDescription}>
               <Select
@@ -411,6 +412,7 @@ export default function EventInvitations(props: { spaceId: string; itemId: strin
       </Show>
       <Show when={!context() && !contextQuery.loading() && (contextQuery.error() || (props.initial === null && retryRound() === 0))}>
         <Failed
+          quiet
           text={contextQuery.error() ? `${t.invitationStatusUnavailable}: ${contextQuery.error()!.message}` : t.invitationStatusUnavailable}
           onRetry={() => {
             setRetryRound((round) => round + 1);
@@ -437,7 +439,7 @@ export default function EventInvitations(props: { spaceId: string; itemId: strin
               )}
             </For>
             <Show when={value().attendees.length > ATTENDEES_SHOWN}>
-              <p class="it-quiet">{t.moreAttendees({ count: value().attendees.length - ATTENDEES_SHOWN })}</p>
+              <p class="it-rest">{t.moreAttendees({ count: value().attendees.length - ATTENDEES_SHOWN })}</p>
             </Show>
           </>
         )}

@@ -1402,7 +1402,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                       )}
                     </For>
                     <Show when={hiddenBlockers() > 0}>
-                      <li class="it-quiet">{t.hiddenBlockers({ count: hiddenBlockers() })}</li>
+                      <li class="it-rest">{t.hiddenBlockers({ count: hiddenBlockers() })}</li>
                     </Show>
                     <Show when={orderedBlockers().length > 3}>
                       <li>

@@ -156,7 +156,7 @@ export default function CommentsSection(props: Props) {
         </Notice>
       </Show>
       <Show when={!props.loaded && !props.loading && props.loadError}>
-        {(error) => <Failed text={error()} onRetry={() => void props.onRetry()} />}
+        {(error) => <Failed quiet text={error()} onRetry={() => void props.onRetry()} />}
       </Show>
       <Show when={props.loadingMore}>
         <Loading rows={Math.max(1, props.loadingRows)} lines={2} lead="avatar" />

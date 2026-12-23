@@ -265,7 +265,6 @@ packages/notebooks/src/frontend/[id]/_components/book/BookNavigatorBody.tsx | ic
 packages/notebooks/src/frontend/[id]/_components/book/BookReader.tsx | icon | Placeholder icon
 packages/notebooks/src/frontend/[id]/_components/comments/CommentMargin.tsx | state | nb-empty-margin
 packages/notebooks/src/frontend/[id]/_components/comments/comment-controls.tsx | icon | Empty icon
-packages/notebooks/src/frontend/[id]/_components/detail/NoteDetails.tsx | state | nb-quiet
 packages/notebooks/src/frontend/[id]/_components/editor/EmptyNoteTemplates.tsx | state | notebook-empty-templates
 packages/notebooks/src/frontend/[id]/_components/editor/EmptyNoteTemplates.tsx | state | notebook-empty-templates__label
 packages/notebooks/src/frontend/[id]/_components/editor/EmptyNoteTemplates.tsx | state | notebook-empty-templates__list
@@ -294,9 +293,6 @@ packages/pwa/src/frontend/start.page.tsx | icon | Placeholder icon
 packages/pwa/src/frontend/start.page.tsx | icon | Placeholder icon
 packages/spaces/src/frontend/[id]/_components/calendar/PhoneAgenda.port.tsx | state | sp-cal-quiet
 packages/spaces/src/frontend/[id]/_components/calendar/TaskTray.port.tsx | state | sp-tray-empty
-packages/spaces/src/frontend/[id]/_components/detail/EventInvitations.port.tsx | icon | Empty icon
-packages/spaces/src/frontend/[id]/_components/detail/EventInvitations.port.tsx | state | it-quiet
-packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPane.tsx | state | it-quiet
 packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.port.tsx | state | spaces-kanban-column-empty
 packages/spaces/src/frontend/calendar/AgendaList.tsx | line | fallback p
 packages/spaces/src/pwa/SpaceList.tsx | icon | Placeholder icon

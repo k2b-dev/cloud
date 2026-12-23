@@ -284,7 +284,7 @@
   display: inline-flex;
   font-weight: 400;
 }
-.it-quiet {
+.it-rest {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }

@@ -106,7 +106,7 @@ export default function ItemHistorySection(props: Props) {
           <Loading rows={Math.max(1, history.pages().at(-1)?.rows.length ?? 1)} lines={2} lead="timeline" />
         </Show>
         <Show when={history.pages().length === 0 && !history.loading() && history.error()}>
-          <Failed text={t.historyFailed} onRetry={() => void history.refresh()} />
+          <Failed quiet text={t.historyFailed} onRetry={() => void history.refresh()} />
         </Show>
         <Show when={history.pages().length > 0 && history.hasMore()}>
           <Button variant="text" disabled={history.loadingMore() || history.refreshing()} onClick={() => void history.loadMore()}>
