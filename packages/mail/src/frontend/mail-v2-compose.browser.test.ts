@@ -638,6 +638,12 @@ describe("Mail on the v2", () => {
       await page.evaluate((pane) => {
         document.querySelector<HTMLElement>(`${pane} > .k2-scroll`)!.scrollTop = 0;
       }, pane);
+      // as above: the fade back can begin while settled() already looks, so the test waits for its end first
+      await page.waitForFunction((pane) => {
+        const root = document.querySelector(pane);
+        const line = root?.querySelector(".k2-ohead-line");
+        return Boolean(root && !root.hasAttribute("data-head-rolled") && line && getComputedStyle(line).opacity === "0");
+      }, pane);
       await settled(page);
       const place = (into: "half" | "past") =>
         page.evaluate(
