@@ -300,7 +300,8 @@ suite("administrative read history with real Filegate", () => {
             directory: false,
             size: file.before.size,
             modified: file.before.modified,
-            // Every listed file carries its version, so previews can be cached per version.
+            // A deletion for good confirms this entry in this version; previews are cached per version.
+            entryId: file.before.id,
             revision: expect.any(String),
           },
         ]);

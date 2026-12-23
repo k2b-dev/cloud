@@ -112,7 +112,9 @@ bar at the bottom to download, move, copy, share, or trash them. One file downlo
 directly; folders and multiple entries download as a ZIP.
 
 Moves stay inside one storage location. Copies can cross Cloud and FreeIPA
-locations when you may read the source and create in the destination. Drag
+locations when you may read the source and create in the destination. If Files
+reports that two areas keep their files in different storage, download the file
+and upload it at the destination. Drag
 entries onto a folder or **Parent folder** to move them; pausing over a folder
 opens it. A folder selected with its child is processed once.
 
@@ -184,7 +186,7 @@ the upload. Once commit has been sent, a lost response may already mean the
 file was published; Files keeps its upload identity to check the result.
 Leaving the workspace ends waits; moving between folders inside it does not
 stop queued uploads. While files are on their way, closing or leaving the page
-asks first; downloading a file meanwhile does not. A Filegate upload session lasts 24 hours, and terminal
+asks first; downloading a file meanwhile does not. An upload session lasts 24 hours, and terminal
 receipts are retained for seven days.
 
 | Symptom | Safe next step |
@@ -193,6 +195,7 @@ receipts are retained for seven days.
 | Busy file server or too many uploads | Let the displayed wait finish, or retry later |
 | Name or write conflict | Check the destination and choose whether replacement is intended |
 | Not enough space | Ask the administrator to free space, then retry |
+| File larger than this Cloud allows | Ask the administrator to raise the limit, or split the file |
 | Result unconfirmed or upload changed | Retry the same upload to check its receipt; inspect the destination before starting a separate copy |
 
 An unconfirmed result keeps its original upload key. Starting again under a
@@ -253,8 +256,8 @@ folder**. If editing is unavailable, you can still download the document.
 Open file details and choose **Download**. A folder downloads as a ZIP from
 its **…** menu. For several entries, choose them and use the download button of
 the bar at the bottom. Files checks current access and issues a
-short-lived transfer lease. Ordinary transfers go directly through Filegate;
-you need to reach its public address as well as Cloud.
+short-lived transfer lease. Ordinary transfers go directly to the file server or
+object storage; you need to reach its public address as well as Cloud.
 
 Removing access or disabling storage prevents new leases. Ordinary leases
 already issued can remain usable until expiry. Machine-storage transfers
@@ -361,7 +364,7 @@ with a shared batch ID; a folder move records the whole tree once.
 | `done` | Files has evidence of completion |
 | `failed` | A definite refusal made no change |
 | `unclear` | A missing response leaves the outcome unproven |
-| `not_done` | An upload was confirmed aborted or expired without publication |
+| `not_done` | An upload was confirmed aborted or expired without publication, or an administrator replaced a deletion before it began |
 
 A plausible destination is not proof of completion. An uncertain restore or
 transfer does not authorize another move or overwrite. Pending work remains

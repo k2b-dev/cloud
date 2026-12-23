@@ -441,8 +441,8 @@ function filesCommands(locale?: string) {
       }),
       command("get", {
         summary: t({
-          en: "Download a file, or a folder as ZIP, directly from Filegate",
-          de: "Eine Datei oder einen Ordner als ZIP direkt von Filegate herunterladen",
+          en: "Download a file or a folder as a ZIP archive",
+          de: "Eine Datei oder einen Ordner als ZIP herunterladen",
         }),
         description: t({
           en: "Saves to a new local file and never overwrites. Without [local], uses the remote name in the working directory; a local folder receives the remote name.",

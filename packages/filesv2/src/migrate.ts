@@ -29,6 +29,8 @@ export async function migrate(): Promise<void> {
     UNIQUE(area,kind,identity_id)
   )`.simple();
   await sql`ALTER TABLE filesv2.bases ADD COLUMN IF NOT EXISTS lifecycle TEXT NOT NULL DEFAULT 'active'`.simple();
+  // A name keeps its claim across roots and paths; creation, adoption and administration look for it.
+  await createIndexes(sql, "filesv2.bases", [{ name: "filesv2_bases_by_name", definition: "(area, kind, identity_name)" }]);
   // Only Cloud accounts' bases may live in S3; FreeIPA bases stay on Filegate. A start that finds the check takes no lock.
   const [s3Check] = await sql<{ present: boolean }[]>`SELECT EXISTS(SELECT 1 FROM pg_constraint
     WHERE conrelid = 'filesv2.bases'::regclass AND conname = 'bases_s3_cloud_only') AS present`;

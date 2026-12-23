@@ -31,6 +31,7 @@ import type { readConfiguration } from "./configuration";
 import { FilesError } from "./errors";
 import type { FilesFilegate } from "./filegate-facade";
 import { relativePath } from "./paths";
+import { storageServer } from "./s3-root";
 
 export type ActivityReadCall = UserFilesCall & { requestAbort?: AbortSignal };
 type Config = Awaited<ReturnType<typeof readConfiguration>>;
@@ -238,7 +239,7 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
           allowed.has(base.id) &&
           base.lifecycle === "active" &&
           relative !== null &&
-          row.server_url === config.url &&
+          row.server_url === storageServer(config, root) &&
           !config.unreadable
             ? basePublicId
             : null;
@@ -278,7 +279,13 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
           if (!allowed.has(base.id)) foreignBindings.set(base.id, base);
           return { value: row.metadataUnknown ? minimal(displayBaseId) : full("snapshot"), base: publicId(base), relative };
         }
-        if (!allowed.has(base.id) || base.lifecycle !== "active" || relative === null || row.server_url !== config.url || config.unreadable)
+        if (
+          !allowed.has(base.id) ||
+          base.lifecycle !== "active" ||
+          relative === null ||
+          row.server_url !== storageServer(config, root) ||
+          config.unreadable
+        )
           return invisible;
         const snapshot = { value: row.metadataUnknown ? minimal(basePublicId) : full("snapshot"), base: basePublicId, relative };
         const entitled = admin || (row.actor_kind === "user" && row.actor_user_id === userId);
@@ -645,7 +652,7 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
             base.lifecycle !== "active" ||
             base.root !== source.root ||
             before.publicBaseId !== publicId(base) ||
-            source.server_url !== current.config.url ||
+            source.server_url !== storageServer(current.config, source.root) ||
             relativeTo(source.path_before ?? "", base.path) !== before.relativePath ||
             !under(input.oldPath, before.relativePath)
           )
@@ -763,7 +770,7 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
           !base ||
           base.lifecycle !== "active" ||
           base.root !== root ||
-          source.server_url !== current.config.url ||
+          source.server_url !== storageServer(current.config, root) ||
           current.config.unreadable
         )
           return current.finish(result);

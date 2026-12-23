@@ -70,6 +70,21 @@ export const bindings = {
     >`SELECT id,lifecycle,area,kind,identity_id,identity_name,root,path,uid_number::double precision AS uid_number,gid_number::double precision AS gid_number FROM filesv2.bases WHERE id=${id}::uuid`;
     return row ?? null;
   },
+  /** The root of the storage an account or group already has. */
+  async rootOf(area: NewBinding["area"], kind: NewBinding["kind"], identityId: string): Promise<string | null> {
+    const [row] = await sql<{ root: string }[]>`SELECT root FROM filesv2.bases
+      WHERE area=${area} AND kind=${kind} AND identity_id=${identityId}::uuid`;
+    return row?.root ?? null;
+  },
+  /** Whether another account or group holds a claim of this name, on any root, under any path and in any state. */
+  async nameTaken(candidate: Pick<NewBinding, "area" | "kind" | "identity_id" | "identity_name">): Promise<boolean> {
+    const rows = await sql`SELECT 1 FROM filesv2.bases WHERE area=${candidate.area} AND kind=${candidate.kind}
+      AND identity_name=${candidate.identity_name} AND identity_id<>${candidate.identity_id}::uuid LIMIT 1`;
+    return rows.length > 0;
+  },
+  async anyOn(root: string): Promise<boolean> {
+    return (await sql`SELECT 1 FROM filesv2.bases WHERE root=${root} LIMIT 1`).length > 0;
+  },
   /** Several bindings in one statement, for lists that point at many (favorites, recent entries). */
   async byIds(ids: readonly string[]): Promise<Binding[]> {
     if (ids.length === 0) return [];

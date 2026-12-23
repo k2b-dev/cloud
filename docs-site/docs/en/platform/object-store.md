@@ -5,7 +5,7 @@ section: Platform services
 order: 536
 description: Store application documents and public images in the installation's S3 buckets.
 tags: [storage, s3, files, services]
-updated: 2026-12-09
+updated: 2026-12-23
 ---
 
 # Object store
@@ -38,6 +38,12 @@ const image = storage.public.file("products/42/photo-v1.webp");
 await image.write(imageBytes, { type: "image/webp" });
 const permanentImageUrl = await image.url;
 ```
+
+The store is optional for an installation. `await storage.configured()` tells
+whether the operator saved an endpoint and a bucket name for the default bucket.
+Use it to choose between the store and another place for new data. It reads the
+settings and sends no request to the store, so `true` does not mean that the
+store answers. Record your choice with the data: the settings can change later.
 
 ## Own your private and public data
 
@@ -250,9 +256,9 @@ larger objects.
 `write()`, `stream()` and `copy()` accept `{ maxBytes }` to **lower** the budget
 for one call, for example to your own input contract. A value above the
 operator setting does not raise it; if your app needs larger objects, the
-operator raises the setting. Memory use of streamed data does not grow with the
-object: a streamed write holds one part of 8–64 MiB being sent, the next part
-and one source chunk, and a copy holds none.
+operator raises the setting. Each streamed write buffers at most two parts
+of 8–64 MiB and one source chunk. Cloud can send both parts at once and
+completes the upload in source order. Copies stay in the store.
 
 ```ts
 // Stream an upload straight to S3, bounded and cancellable with the request.
@@ -266,8 +272,9 @@ await storage.file("uploads/42.bin").write(request.body, {
 `write()` accepts strings, byte buffers, blobs, requests, responses and
 `ReadableStream`s, with optional `{ type, signal, maxBytes }`. It checks known
 sizes before sending anything; a stream that grows past the budget is cancelled.
-Data that fits one part goes up in one request; larger data becomes an S3
-multipart upload, which never shows a partial object.
+Cloud sends a single PUT if the stream ends before the first part fills.
+Once a part fills, Cloud starts an S3 multipart upload. The object becomes
+visible only after completion.
 
 A write or copy that does not finish throws `ObjectWriteError` (exported from
 `@k2b/cloud`) with a `code` and an `outcome`:
@@ -286,14 +293,14 @@ A write or copy that does not finish throws `ObjectWriteError` (exported from
 `cause` holds the abort reason or the failure. Invalid input, a signal that was
 already aborted before the call, and an abort or a source error while the first
 part is still being read throw unchanged, because nothing was sent yet.
-A failed part stops reading the source at once, and a failed read stops the
-part. A multipart write ends its upload in S3 before it throws and gives the
-source at most five seconds to cancel, so its outcome is `not_written` unless
-S3 did not answer within about 30 seconds. If its completion reached S3 before
-the abort, the write succeeds instead. A write that fits one request cannot be
-recalled once sent: when it fails without an answer from S3, its outcome is
-`unknown`. Write each version under a new key when you need to clean up safely,
-and delete a key only after a confirmed end.
+A failed part stops the source read and any other part in flight.
+A failed read cancels the pending request. Cloud tries to abort the upload
+in S3 and waits up to five seconds for the source to cancel. The outcome
+is `not_written` unless S3 fails to answer within about 30 seconds.
+If S3 completed the upload before the abort, the write succeeds instead.
+A single PUT that fails without an answer from S3 has outcome `unknown`.
+For safe cleanup, write each version under a new key and delete a key only
+after a confirmed end.
 
 `copy()` measures the source once and names that version in every copy request,
 so a source replaced in between fails the copy with `not_written` instead of
@@ -324,7 +331,11 @@ Parts are numbered 1–10,000 and hold at most 64 MiB; every part except the las
 must hold at least 5 MiB, which S3 checks on `complete`. Sending a part number
 again replaces its bytes. `complete` takes the parts in ascending order,
 checks the result against `maxBytes`, which may only lower the installation
-budget, and deletes an object that exceeds it with `storage_write_too_large`. `abort` returns `aborted` or `absent` once
+budget, and deletes an object that exceeds it with `storage_write_too_large`.
+If your record knows the total of the parts, pass it as `size`: a total above
+the budget is then refused before the parts become an object. Nothing has to be
+deleted, the upload stays open, and a second request that completes the same
+upload at the same moment cannot lose its object. `abort` returns `aborted` or `absent` once
 the upload takes no more parts and no `complete`, or `unknown` when S3 did not answer. An object from an earlier
 `complete` stays: `absent` is also the answer after a completion whose reply was lost. Queue the key for deletion
 before `start`, as [Survive a restore](#survive-a-restore) describes, and take it off the queue when your record

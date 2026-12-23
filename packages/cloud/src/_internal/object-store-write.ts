@@ -127,10 +127,8 @@ export const partReader = (source: ReadableStream<Uint8Array>, partBytes: number
 };
 
 /**
- * Write one object from a stream with bounded memory. A source that fits one part is sent with a single PUT;
- * anything larger becomes a multipart upload, which never shows a partial object and which `abortUpload` can end
- * provably. The caller's signal reaches the source read and every store request; a failed part stops the read
- * at once, and a failed read stops the part.
+ * Use a single PUT if the stream ends before filling the first part. Otherwise send up to two parts at a time
+ * and publish them in order. The caller's signal reaches every read and request. A failure stops both.
  */
 export const writeObjectStream = async (
   connection: S3Connection,
@@ -145,16 +143,16 @@ export const writeObjectStream = async (
   }
   const partBytes = options.partBytes ?? partSizeFor(options.maxBytes);
   const parts = partReader(source, partBytes, options.maxBytes);
-  let first: Part;
+  let current: Part;
   try {
-    first = await parts.read(signal);
+    current = await parts.read(signal);
   } catch (error) {
     await parts.cancel(error);
     throw error;
   }
-  if (first.ended) {
+  if (current.ended) {
     parts.release();
-    return writeObjectBytes(connection, path, first.bytes, { type: options.type, signal });
+    return writeObjectBytes(connection, path, current.bytes, { type: options.type, signal });
   }
   let uploadId: string;
   try {
@@ -168,35 +166,38 @@ export const writeObjectStream = async (
   }
   const local = new AbortController();
   const run = AbortSignal.any([signal, local.signal]);
-  const stopOnFailure = <T>(work: Promise<T>) =>
-    work.catch((error: unknown) => {
+  const uploaded: UploadedPart[] = [];
+  const send = async (partNumber: number, bytes: S3Bytes) => {
+    try {
+      uploaded[partNumber - 1] = await uploadPart(connection, path, uploadId, partNumber, bytes, run);
+    } catch (error) {
+      // Interrupt a pending read or the other request and keep the first failure.
       local.abort(error);
-      throw error;
-    });
+    }
+  };
+  let pending: Promise<void> | undefined;
   let completionSent = false;
   try {
-    const uploaded: UploadedPart[] = [];
-    let current = first;
-    for (let partNumber = 1; ; partNumber++) {
-      const [sent, next] = await Promise.allSettled([
-        stopOnFailure(uploadPart(connection, path, uploadId, partNumber, current.bytes, run)),
-        current.ended ? Promise.resolve(undefined) : stopOnFailure(parts.read(run)),
-      ]);
-      // The first failure is the cause; the other side only stopped because of it.
-      if (local.signal.aborted) throw local.signal.reason;
-      if (sent.status === "rejected") throw sent.reason;
-      if (next.status === "rejected") throw next.reason;
-      uploaded.push(sent.value);
-      if (!next.value || next.value.bytes.byteLength === 0) break;
-      current = next.value;
+    for (let partNumber = 1; current.bytes.byteLength > 0; partNumber++) {
+      run.throwIfAborted();
+      // Send the part we just filled before waiting for the previous one. Only read again when a slot is free.
+      const previous = pending;
+      pending = send(partNumber, current.bytes);
+      await previous;
+      run.throwIfAborted();
+      if (current.ended) break;
+      current = await parts.read(run);
     }
-    signal.throwIfAborted();
+    await pending;
+    run.throwIfAborted();
     completionSent = true;
     await completeUpload(connection, path, uploadId, uploaded, signal);
     parts.release();
     return parts.total;
   } catch (error) {
-    // End the upload first; the source gets a bounded wait alongside.
+    // Settle both requests before aborting the multipart upload.
+    local.abort(error);
+    await pending;
     const [end] = await Promise.all([abortUpload(connection, path, uploadId), parts.cancel(error)]);
     // Only completion or abort removes an upload. This attempt did not abort it, so a sent completion won the race.
     if (end === "absent" && completionSent) return parts.total;
