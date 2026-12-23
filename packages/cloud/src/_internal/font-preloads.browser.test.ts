@@ -4,7 +4,7 @@ import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
-import { FONT_FALLBACK_HEAD, FONT_PRELOAD_LINKS } from "./font-preloads";
+import { FONT_FALLBACK_HEAD, FONT_PRELOAD_LINKS, fontPreloadLinks } from "./font-preloads";
 
 // The first-frame check of Cloud's font head (`FONT_FALLBACK_HEAD`) on a page whose Plex faces come from a real HTTP
 // server, late or in time, served as Core serves them: the @k2b/ui preset with `font-display: optional`
@@ -19,7 +19,8 @@ const presetPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"))
 const swapFonts = (await readFile(presetPath, "utf8")).replaceAll("./fonts/", "/public/fonts/");
 const fonts = swapFonts.replace(/font-display:\s*swap/g, "font-display:optional");
 const v2 = await readFile(resolve(import.meta.dir, "../../../ui/src/v2/v2.css"), "utf8");
-const preloaded = [...FONT_PRELOAD_LINKS.matchAll(/href="([^"]+)"/g)].map((match) => match[1]!);
+const hrefs = (links: string) => [...links.matchAll(/href="([^"]+)"/g)].map((match) => match[1]!);
+const preloaded = hrefs(FONT_PRELOAD_LINKS);
 const words = [
   ["400", "Angebot Eichenplatten und Lieferung"],
   ["500", "Werkstatt Nord · Schichtbetrieb"],
@@ -44,10 +45,16 @@ const page = `<!doctype html><html lang="de"><head><meta charset="utf-8">${FONT_
   requestAnimationFrame(record);
 </script></head><body class="k2-ui"><div id="server" style="padding:16px">${block()}</div></body></html>`;
 
+/** A note as the server renders it: a bold word in a line of text. */
+const note = `<p class="k2-text">Stell dich im <strong>Werkstattkanal</strong> kurz vor.</p>`;
+const boldPage = `<!doctype html><html lang="de"><head><meta charset="utf-8">${fontPreloadLinks(note)}${FONT_FALLBACK_HEAD}<link rel="stylesheet" href="/public/fonts.css"><style>${v2}</style></head><body class="k2-ui">${note}</body></html>`;
+
 /** Delay in ms for each font file, by weight; a weight not named comes at once. */
 let delays: Record<string, number> = {};
 /** How the faces are served: `optional` as Core does, or the preset's `swap`. */
 let display: "optional" | "swap" = "optional";
+/** The faces the open page preloads. */
+let expected = preloaded;
 /** The preloaded faces served for the open page: `fonts.css` waits for them when every face is in time. */
 let served = Promise.withResolvers<void>();
 let count = 0;
@@ -60,6 +67,7 @@ beforeAll(async () => {
     port: 0,
     async fetch(request) {
       const path = new URL(request.url).pathname;
+      if (path === "/bold") return new Response(boldPage, { headers: { "Content-Type": "text/html; charset=utf-8" } });
       if (path === "/") return new Response(page, { headers: { "Content-Type": "text/html; charset=utf-8" } });
       if (path === "/public/fonts.css") {
         // in time means in time: the stylesheet, which the first frame waits for, comes after the preloaded faces
@@ -71,7 +79,7 @@ beforeAll(async () => {
         // fixed wait: a real late download, not a held route; WebKit treats only that one as arrived (#4619)
         if (delays[weight]) await Bun.sleep(delays[weight]);
         const body = await Bun.file(resolve(files, basename(path))).arrayBuffer();
-        if (preloaded.includes(path) && ++count === preloaded.length) served.resolve();
+        if (expected.includes(path) && ++count === expected.length) served.resolve();
         return new Response(body, { headers: { "Content-Type": "font/woff2" } });
       }
       return new Response("", { status: 404 });
@@ -187,5 +195,36 @@ test("faces served with swap, 1 s late: the check leaves them alone, and the pag
     expect(shown).toEqual(onest);
   } finally {
     display = "optional";
+  }
+}, 30_000);
+
+// A bold word the server rendered: without its preload Chromium asked for the 700 face after the first frame had begun
+// and drew the word in the fallback for as long as the page stood.
+test("a bold word of the server's text stands in Onest", async () => {
+  delays = {};
+  expected = hrefs(fontPreloadLinks(note));
+  served = Promise.withResolvers<void>();
+  count = 0;
+  const tab = await browser.newPage({ viewport: { width: 1024, height: 400 } });
+  const errors = pageErrors(tab);
+  try {
+    await tab.goto(new URL("/bold", server.url).href);
+    await settled(tab);
+    const { shown, onest } = await tab.evaluate(
+      async (file) => {
+        const word = document.querySelector("strong")!;
+        const shown = word.getBoundingClientRect().width;
+        // the same word in the face itself, under a name of its own that no first frame decides
+        document.fonts.add(await new FontFace("Probe", `url("/public/fonts/${file}")`, { weight: "700" }).load());
+        word.style.fontFamily = "Probe";
+        return { shown, onest: word.getBoundingClientRect().width };
+      },
+      /onest-latin-700-normal-[0-9a-f]+\.woff2/.exec(fonts)![0],
+    );
+    expect(Math.abs(shown - onest)).toBeLessThan(0.1);
+    expect(errors).toEqual([]);
+  } finally {
+    expected = preloaded;
+    await tab.close();
   }
 }, 30_000);
