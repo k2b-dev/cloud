@@ -86,7 +86,11 @@ describe("Spaces task attachments", () => {
     expect(image.querySelector('button[aria-label="Delete broken-dialog.webp"]')).not.toBeNull();
     image.querySelector<HTMLButtonElement>("button.k2-row-open")!.click();
     await settle();
-    expect(await deeds(dom.document.querySelector("dialog.k2-lightbox"))).toContain("Delete attachment");
+    // the one command that destroys stands last, in red
+    expect((await deeds(dom.document.querySelector("dialog.k2-lightbox"))).at(-1)).toBe("Delete attachment");
+    expect([...dom.document.querySelectorAll('[role="menuitem"][data-danger]')].map((deed) => deed.textContent?.trim())).toEqual([
+      "Delete attachment",
+    ]);
     await done();
   });
 
