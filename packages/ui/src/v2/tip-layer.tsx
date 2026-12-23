@@ -66,9 +66,19 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
     setWords(wordsOf(element));
     if (open() && ((other && same && hint(element)) || silent(element))) close();
   };
+  // A control that loses the focus closes its tip only once the next one has it. Closing redraws the page, and in WebKit
+  // nothing has the focus in between: a bar that shows only while it holds the focus would go, and the focus with it.
+  let leaving = false;
   const change = (next: boolean) => {
+    leaving = !next;
+    if (!next) {
+      queueMicrotask(() => {
+        if (leaving) close();
+      });
+      return;
+    }
     const element = at();
-    if (!next || !element || silent(element)) return close();
+    if (!element || silent(element)) return close();
     // sooner than the delay after the same words: the tip came without its delay
     if (!hint(element) || last?.words !== words() || performance.now() - last.at > DELAY - 50) return setOpen(true);
     last.at = performance.now();
