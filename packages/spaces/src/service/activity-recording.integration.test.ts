@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
 import { migrate } from "../migrate";
+import * as activity from "./activity";
 import * as attachments from "./item-attachments";
 import * as items from "./items";
 
@@ -46,7 +47,10 @@ suite("Spaces mutations record presentation facts in their transaction", () => {
   test("updates retain changed fields, dates, target status and principal differences", async () => {
     const id = await task();
     expect((await items.update({ id, actor, data: { deadline: "2026-10-23", description: "Private description" } })).ok).toBeTrue();
-    expect((await recorded(id, "task.updated")).metadata).toMatchObject({ changed: ["description", "deadline"], deadline: "2026-10-23" });
+    expect((await recorded(id, "task.updated")).metadata).toMatchObject({
+      changed: ["description"],
+      changes: { deadline: { from: null, to: "2026-10-23" } },
+    });
     expect(JSON.stringify((await recorded(id, "task.updated")).metadata)).not.toContain("Private description");
     expect((await items.move({ id, actor, columnId: columns[1]! })).ok).toBeTrue();
     expect((await recorded(id, "item.moved")).metadata).toMatchObject({ columnId: columns[1], columnName: "In review" });
@@ -54,6 +58,72 @@ suite("Spaces mutations record presentation facts in their transaction", () => {
     expect((await recorded(id, "item.assignees.updated")).metadata).toMatchObject({ added: [userId], removed: [] });
     expect((await items.setAssignees({ id, actor, userIds: [] })).ok).toBeTrue();
     expect((await recorded(id, "item.assignees.updated")).metadata).toMatchObject({ added: [], removed: [userId] });
+  });
+  const history = async (id: string) =>
+    (await activity.list({ subject: { type: "user", userId }, spaceId, itemId: id, changes: true })).items;
+  test("a change keeps the value before and after, tags included, and a save without a change leaves no entry", async () => {
+    const id = await task();
+    const tag = async (name: string) => {
+      const [row] = await sql<{ id: string }[]>`
+        INSERT INTO spaces.tags (short_id, space_id, name, color) VALUES (${testShortId()}, ${spaceId}::uuid, ${name}, '#3b82f6') RETURNING id
+      `;
+      return { id: row!.id, name };
+    };
+    const [urgent, later] = [await tag("Urgent"), await tag("Later")];
+    const update = async (data: Parameters<typeof items.update>[0]["data"]) =>
+      expect((await items.update({ id, actor, data })).ok).toBeTrue();
+
+    // The open item saves its whole form, whether or not something changed.
+    await update({ title: "Task", description: null, priority: null, tagIds: [], assigneeIds: [], deadline: null });
+    expect(await history(id)).toEqual([]);
+
+    await update({ tagIds: [urgent.id] });
+    expect(await history(id)).toMatchObject([
+      { action: "task.updated", occurrenceCount: 1, metadata: { changed: ["tags"] }, changes: { tags: { from: [], to: [urgent] } } },
+    ]);
+
+    // One hour is one entry: it says what was before the first change and what is after the last.
+    await update({ priority: "low", estimatedDurationMinutes: 30, assigneeIds: [userId] });
+    await update({ priority: "high", tagIds: [later.id] });
+    const [entry, ...others] = await history(id);
+    expect(others).toEqual([]);
+    expect(entry?.changes).toEqual({
+      tags: { from: [], to: [later] },
+      priority: { from: null, to: "high" },
+      estimate: { from: null, to: 30 },
+      assignees: { from: [], to: [userId] },
+    });
+    expect((await activity.assigneeNames([entry!])).get(userId)).toBe("Mara");
+
+    // There and back within the hour is no change.
+    await update({ priority: null, estimatedDurationMinutes: null, assigneeIds: [], tagIds: [] });
+    expect(await history(id)).toEqual([]);
+
+    // The values stay with who asks for an item's history.
+    await update({ columnId: columns[1]!, title: "Renamed" });
+    const [plain] = (await activity.list({ subject: { type: "user", userId }, spaceId, itemId: id })).items;
+    expect(plain).not.toHaveProperty("changes");
+    expect(plain?.metadata).toMatchObject({ changed: ["columnId", "title"], columnId: columns[1], columnName: "In review" });
+    expect((await history(id))[0]?.changes).toMatchObject({
+      title: { from: "Task", to: "Renamed" },
+      status: { from: { id: columns[0], name: "Open" }, to: { id: columns[1], name: "In review" } },
+    });
+  });
+  test("tags, people and completion set on their own record a difference only", async () => {
+    const id = await task();
+    const [tag] = await sql<{ id: string }[]>`
+      INSERT INTO spaces.tags (short_id, space_id, name, color) VALUES (${testShortId()}, ${spaceId}::uuid, 'Alone', '#3b82f6') RETURNING id
+    `;
+    for (let round = 0; round < 2; round++) {
+      expect((await items.setTags({ id, actor, tagIds: [tag!.id] })).ok).toBeTrue();
+      expect((await items.setAssignees({ id, actor, userIds: [userId] })).ok).toBeTrue();
+      expect((await items.setCompleted({ id, actor, completed: true })).ok).toBeTrue();
+    }
+    expect((await history(id)).map(({ action, changes }) => ({ action, changes }))).toEqual([
+      { action: "task.completed", changes: undefined },
+      { action: "item.assignees.updated", changes: { assignees: { from: [], to: [userId] } } },
+      { action: "item.tags.updated", changes: { tags: { from: [], to: [{ id: tag!.id, name: "Alone" }] } } },
+    ]);
   });
   test("work behind a change stays with its row, marks the created item and never merges with manual edits", async () => {
     const origin = { type: "example.job", id: "j1~r1" };
