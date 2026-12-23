@@ -7,6 +7,7 @@ import {
   Chip,
   Dialog,
   Empty,
+  Failed,
   Field,
   Illustration,
   Inline,
@@ -147,7 +148,7 @@ function SearchIndex(props: { conversationId: string }) {
         },
       ]}
     >
-      <Show when={state() === "failed" || unconfirmed()}>
+      <Show when={(state() === "failed" && runs().length > 0) || unconfirmed()}>
         <Notice tone="bad" actions={[{ label: text("Reload status"), busy: reading(), onClick: () => void load() }]}>
           {unconfirmed() ? text("Indexing has not been confirmed.") : text("Index state unavailable.")}
         </Notice>
@@ -160,7 +161,17 @@ function SearchIndex(props: { conversationId: string }) {
           <For each={status()?.keywords ?? []}>{(keyword) => <Chip>{keyword}</Chip>}</For>
         </Inline>
       </Show>
-      <Show when={state() !== "failed" || runs().length > 0}>
+      <Show
+        when={state() !== "failed" || runs().length > 0}
+        fallback={
+          // no run is there to keep, so the failure stands where the runs would
+          <Show when={!unconfirmed()}>
+            <Show when={!reading()} fallback={<Loading rows={3} lines={2} />}>
+              <Failed text={text("Index state unavailable.")} retryLabel={text("Reload status")} onRetry={() => void load()} />
+            </Show>
+          </Show>
+        }
+      >
         {/* A list, not a table: the runs are few, and a table here would load the table's code with the chat. */}
         <Show when={state() !== "loading"} fallback={<Loading rows={3} lines={2} />}>
           <Show

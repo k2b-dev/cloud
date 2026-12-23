@@ -4091,6 +4091,11 @@ describe("Assistant on v2", () => {
       await openChatMenu(page);
       await page.getByRole("menuitem", { name: "Chat bearbeiten …" }).click();
       const dialog = page.getByRole("dialog");
+      // no run is there to keep: the failure stands in their place, one sentence under its motif, and no box
+      const failed = dialog.locator(`[data-k2-part="Failed"]`, { hasText: "Der Indexstatus ist nicht verfügbar." });
+      await failed.waitFor();
+      expect(await failed.locator("svg.k2-ill").getAttribute("data-name")).toBe("error");
+      expect(await dialog.locator(`[data-k2-part="Notice"]`).count()).toBe(0);
       await dialog.getByRole("button", { name: "Status erneut laden" }).click();
       await dialog.getByText("Montage", { exact: true }).waitFor();
       expect(reads).toBe(2);
