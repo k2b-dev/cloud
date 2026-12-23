@@ -52,6 +52,14 @@
     "#chat-work-list": {
       "browser": "./src/ai/chat/work-list-lazy.tsx",
       "default": "./src/ai/chat/work-list-eager.tsx"
+    },
+    "#chat-proposal": {
+      "browser": "./src/ai/chat/proposal-lazy.tsx",
+      "default": "./src/ai/chat/proposal-eager.tsx"
+    },
+    "#view-form": {
+      "browser": "./src/blocks/form-lazy.tsx",
+      "default": "./src/blocks/form-eager.tsx"
     }
   },
   "files": [

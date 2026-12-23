@@ -16,7 +16,9 @@ import {
   untrack,
 } from "solid-js";
 import { CloudChartBlock } from "#chat-charts";
+import { preloadChatProposal } from "#chat-proposal";
 import { AiWorkSteps, preloadAiWorkSteps } from "#chat-work-list";
+import { preloadViewForm } from "#view-form";
 import { AnswerBlocks } from "../../blocks/block-actions";
 import { FeatCodeMark } from "../../code/FeatCodeMark";
 import { markdown } from "../../shared";
@@ -297,7 +299,13 @@ function AiWorkLine(props: { segment: Accessor<AiTurnSegment> }) {
     turnId: () => segment().turnId,
   };
   // The steps' code loads in the background once the line is in the browser, before anyone opens it.
-  onMount(() => void preloadAiWorkSteps());
+  onMount(() => {
+    void preloadAiWorkSteps();
+    // A turn at work may soon ask or answer with a form: their code comes along before they appear.
+    if (!working()) return;
+    void preloadChatProposal();
+    void preloadViewForm();
+  });
   const steps = () => <AiWorkSteps blocks={layout().work} active={working()} work={work} />;
   /** The time beside the sentence, in tabular figures: the work time while it runs, how long it waits, or the total. */
   const timeMs = (): number | null => {

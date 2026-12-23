@@ -107,12 +107,12 @@ describe("The Assistant part on a phone", () => {
       expect(await field(page).inputValue()).toBe("Mach daraus die Karte für A6.");
       expect(
         await page
-          .locator(".cloud-approval-frame .k2b-notice-card__actions button")
+          .locator("[data-chat-approval] [data-chat-answers] button")
           .evaluateAll((buttons) => buttons.map((button) => (button as HTMLButtonElement).disabled)),
       ).toEqual([true, true]);
       await page.getByRole("button", { name: "Alles ansehen", exact: true }).click();
       expect(await page.getByRole("dialog").getByRole("button", { name: "Behalten", exact: true }).isDisabled()).toBe(true);
-      expect(await page.locator(".k2b-notice-card__description").textContent()).toContain("Offline. Antworten geht wieder mit Netz.");
+      expect(await page.locator("[data-chat-approval]").textContent()).toContain("Offline. Antworten geht wieder mit Netz.");
     } finally {
       await page.context().close();
     }

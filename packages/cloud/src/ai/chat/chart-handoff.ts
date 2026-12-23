@@ -10,6 +10,8 @@ declare module "solid-js" {
 
 /** Only drawing SVGs, never toolbar or legend icons. */
 export const drawingSvg = ".k2b-chart__svg > svg";
+/** What the browser keeps of the server's drawing: a chart, a view's form or an open approval (`blocks/on-demand.tsx`). */
+const drawn = `${drawingSvg}, form, [data-chat-approval]`;
 
 /** A stable 64-bit FNV-1a fingerprint keeps chart data out of the handoff attribute. */
 export const drawingKey = (name: string, props: object): string => {
@@ -38,7 +40,7 @@ export function chartHandoff() {
     "cloud-chart-drawing",
     class extends shared.HTMLElement {
       disconnectedCallback() {
-        if (!this.hasAttribute("data-cloud-chart-server") || claimed.has(this) || !this.querySelector(drawingSvg)) return;
+        if (!this.hasAttribute("data-cloud-chart-server") || claimed.has(this) || !this.querySelector(drawn)) return;
         removed.add(this);
         queueMicrotask(() => removed.delete(this));
       }

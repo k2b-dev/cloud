@@ -273,7 +273,7 @@ const scenes: Record<string, () => JSX.Element> = {
     </>
   ),
   // The frame a Code version fills (Gustav v12, version card): data only, no Capability.
-  // Gustav's own chart (v12 06): the same island under Cloud's head as an app's result, with Gustav as its origin.
+  // Gustav's own chart uses the same inline layout as an app result.
   gustav: () => {
     const args = {
       kind: "line",
@@ -308,7 +308,7 @@ const scenes: Record<string, () => JSX.Element> = {
       </>
     );
   },
-  // Gustav's key figures and chart in one answer (v12 06): one flat row under one head, the chart as an island.
+  // Gustav's key figures and chart in one answer.
   konten: () => {
     const tool = (id: string, name: string, args: Record<string, unknown>, result: unknown): AiTurnBlock => ({
       id,

@@ -1,6 +1,7 @@
 import { blockDataAtPath } from "../blocks/path";
 import type { AiCapabilityCatalogEntry } from "./capabilities";
 import { type AiChoiceProvenance, choiceEntries } from "./choice-state";
+import { projectAiForms } from "./forms";
 import { capabilityResultView } from "./result-view";
 import type { AiStoredMessage } from "./types";
 
@@ -26,12 +27,16 @@ export const conversationChoices = (messages: readonly AiStoredMessage[], projec
         : null,
   );
 
+/** Choices and Forms share the input-history read and every live/history projection. */
 export function projectAiChoices(messages: readonly AiStoredMessage[], context: readonly AiStoredMessage[] = messages): AiStoredMessage[] {
   const states = new Map(conversationChoices(context).map((entry) => [entry.stored.id, entry.state]));
-  return messages.map((stored) => {
-    const state = states.get(stored.id);
-    return state ? { ...stored, meta: { ...stored.meta, resultChoice: state } } : stored;
-  });
+  return projectAiForms(
+    messages.map((stored) => {
+      const state = states.get(stored.id);
+      return state ? { ...stored, meta: { ...stored.meta, resultChoice: state } } : stored;
+    }),
+    context,
+  );
 }
 
 /** Called only while the conversation admission lock is held. */

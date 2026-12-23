@@ -4,6 +4,7 @@ import { z } from "zod";
 import { capabilityReviewRememberScope } from "../_internal/capability-reviews";
 import { getApp, getCapability, listCapabilities } from "../_internal/registry";
 import { BlockViewSchema } from "../blocks/schema";
+import { viewForm } from "../blocks/view-form";
 import { capabilityCallFromTool } from "../capabilities/calls";
 import type { CapabilityActionReviewData } from "../contracts/capabilities";
 import { CapabilityActionReviewDataSchema, capabilityActionPolicy, NormalizedCapabilityCallSchema } from "../contracts/capabilities";
@@ -56,6 +57,7 @@ import { createCloudCompaction } from "./compaction";
 import { CLOUD_AI_CODE_AUTHORING_TOOL_NAMES, createAiTurnCodeAndClientTools, createConfiguredDefaultCloudAiTools } from "./default-tools";
 import { editedDraftArguments } from "./draft-edit";
 import { aiFileStore } from "./files-store";
+import { createFormCapabilityConsent } from "./forms";
 import { cardToolResult, chartToolResult, gustavViewHeading } from "./gustav-views";
 import { readAiTurnCallUsage } from "./inference-calls";
 import { AI_LIVE_ARGS_INTERVAL_MS, createLiveArgsReader } from "./live-tool-args";
@@ -401,7 +403,12 @@ const createChatSteering =
 const withResultView = (block: AiTurnBlock): AiTurnBlock => {
   if (block.kind !== "tool" || block.status !== "completed" || block.isError) return block;
   const view = capabilityResultView(block.result, block.name) ?? undefined;
-  return { ...block, view, ...(viewChoice(view ?? null) ? { choice: block.choice ?? { state: "open" } } : {}) };
+  return {
+    ...block,
+    view,
+    ...(viewChoice(view ?? null) ? { choice: block.choice ?? { state: "open" } } : {}),
+    ...(view && viewForm(view.blocks) && block.presentation?.kind === "capability" ? { form: block.form ?? { state: "open" } } : {}),
+  };
 };
 
 const rebuildBlocksFromMessages = (
@@ -641,6 +648,7 @@ const createEventMapper = (
     if (block.status === "completed" && !block.isError) {
       block.view = capabilityResultView(block.result, block.name) ?? undefined;
       if (viewChoice(block.view ?? null)) block.choice = { state: "open" };
+      if (block.view && viewForm(block.view.blocks) && block.presentation?.kind === "capability") block.form = { state: "open" };
     }
     toolBlocks.set(callId, block);
     return { type: "block_set", block };
@@ -1334,25 +1342,6 @@ export class AiTurnExecutor {
       conversationId,
     });
     const rememberableCapabilityApprovals = new Map<string, string>();
-    const onCapabilityReview = async (
-      callId: string,
-      review: CapabilityActionReviewData,
-      approval: "none" | "rememberable" | undefined,
-      entry: AiCapabilityCatalogEntry,
-    ) => {
-      capabilityActionReviews.set(callId, review);
-      const scope = capabilityReviewRememberScope(review, approval);
-      if (scope) rememberableCapabilityApprovals.set(callId, scope);
-      else rememberableCapabilityApprovals.delete(callId);
-      const stored = await recordAiToolReview({
-        conversationId,
-        turnId,
-        callId,
-        review: storedActionReview(review, capabilityActionPolicy(entry.app.manifest, entry.operation.localId)),
-      });
-      storedReviews.set(callId, stored);
-      await pipeline.setToolReview(callId, stored);
-    };
     pipeline.setApprovalTargets(approvalTargets);
     pipeline.setFrontendModes(prepared.frontendModes);
     pipeline.setCanonicalNames(prepared.canonicalNames);
@@ -1409,6 +1398,57 @@ export class AiTurnExecutor {
 
     const { loopMessages, pendingRecords, resolvedRecords, turnSteers } =
       attemptState ?? (await loadChatAttemptState(conversationId, turnId));
+    const personalChat =
+      config.assistantChat &&
+      config.signedInSession &&
+      !config.sourceRestricted &&
+      config.turnTrigger?.kind === "person" &&
+      config.turnTrigger.id === toolActor?.user.id &&
+      !config.codeOrigin &&
+      !config.codeReview &&
+      !config.wakeup &&
+      !toolActor?.delegation;
+    // A resumed question still belongs to the person, even when a newer review would no longer ask.
+    const previousApprovalCalls = new Set(
+      [...pendingRecords, ...resolvedRecords]
+        .filter((record) => record.kind === "custom_approval")
+        .map((record) => customApprovalParentCallId(record.callId) ?? record.callId),
+    );
+    const onCapabilityReview = async (
+      callId: string,
+      review: CapabilityActionReviewData,
+      approval: "none" | "rememberable" | undefined,
+      entry: AiCapabilityCatalogEntry,
+    ) => {
+      capabilityActionReviews.set(callId, review);
+      const scope = capabilityReviewRememberScope(review, approval);
+      if (scope) rememberableCapabilityApprovals.set(callId, scope);
+      else rememberableCapabilityApprovals.delete(callId);
+      const policy = capabilityActionPolicy(entry.app.manifest, entry.operation.localId);
+      const stored = await recordAiToolReview({
+        conversationId,
+        turnId,
+        callId,
+        review: storedActionReview(review, policy),
+      });
+      storedReviews.set(callId, stored);
+      await pipeline.setToolReview(callId, stored);
+      if (
+        personalChat &&
+        !previousApprovalCalls.has(callId) &&
+        // A form that sent values it did not show asks about them, as in search and on the dashboard.
+        !(config.formCall?.callId === callId && config.formCall.fixedInput) &&
+        scope &&
+        policy &&
+        "silent" in policy &&
+        policy.chat === "automatic" &&
+        "sentence" in review
+      ) {
+        // Text can join while the turn runs and restrict it, so the stored turn decides, not the copy this attempt holds.
+        const current = await aiConversations.getTurnRunConfig({ conversationId, turnId });
+        if (current && current.kind !== "compact" && !current.sourceRestricted) return "automatic" as const;
+      }
+    };
     for (const action of resolvedRecords) {
       if (action.resolvedEvent?.type !== "approval_response") continue;
       // A decision on a custom approval belongs to the call that asked for it.
@@ -1425,8 +1465,8 @@ export class AiTurnExecutor {
       pipeline.seedBaseline(rebuildAttemptBaseline({ loopMessages, pendingRecords, resolvedRecords, turnSteers }));
       await pipeline.emitTurnStarted(resolved.profile.id);
       await pipeline.emitBaseline();
-      // The choice message was committed before execution; publish it too so other tabs update its source block.
-      const choiceMessage = loopMessages.find((stored) => stored.message.role === "user" && stored.meta?.choice);
+      // The input was committed before execution; publish it too so other tabs update its source block.
+      const choiceMessage = loopMessages.find((stored) => stored.message.role === "user" && (stored.meta?.choice || stored.meta?.form));
       if (choiceMessage) await pipeline.emitMessage(choiceMessage);
     }
 
@@ -1439,9 +1479,19 @@ export class AiTurnExecutor {
         maxLoadedTools: resolved.profile.maxLoadedTools,
       });
     }
+    if (config.formCall) {
+      await aiConversations.loadTools({ conversationId, names: [config.formCall.name], maxLoadedTools: resolved.profile.maxLoadedTools });
+    }
     const choiceOrigin = createChoiceCapabilityOrigin(
       config.choiceCall,
       loopMessages.some((stored) => stored.message.role === "tool_result" && stored.message.callId === config.choiceCall?.callId),
+    );
+    const formConsent = createFormCapabilityConsent(
+      config.formCall,
+      loopMessages.some((stored) => stored.message.role === "tool_result" && stored.message.callId === config.formCall?.callId) ||
+        [...pendingRecords, ...resolvedRecords].some(
+          (record) => (customApprovalParentCallId(record.callId) ?? record.callId) === config.formCall?.callId,
+        ),
     );
     let discoveryHint = "";
     const tools = toolActor
@@ -1489,6 +1539,7 @@ export class AiTurnExecutor {
               }
             : {}),
           onReview: onCapabilityReview,
+          formConsent,
           place: capabilityAuthority
             ? () =>
                 resolveAiPlaceTools({
@@ -1506,7 +1557,7 @@ export class AiTurnExecutor {
           },
           ...(capabilityAuthority
             ? {
-                execute: async (entry, args, context) => {
+                execute: async (entry, args, context, actionApproval) => {
                   try {
                     // Retired routine mandates never regain authority, including on resumed dispatch.
                     assertInteractiveChatTurn(config);
@@ -1516,11 +1567,7 @@ export class AiTurnExecutor {
                       turnId,
                       origin: choiceOrigin(entry, context.callId),
                       authority: capabilityAuthority!,
-
-                      actionApproval:
-                        entry.kind === "action" && !("approval" in entry.operation && entry.operation.approval === "none")
-                          ? "approved"
-                          : undefined,
+                      actionApproval,
                       locale: promptLocale,
                       entry,
                       args,

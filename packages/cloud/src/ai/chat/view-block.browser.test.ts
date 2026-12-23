@@ -886,6 +886,19 @@ for (const width of [1280, 390])
       await search.fill("hall");
       await page.locator("[data-view-path] .cloud-block-foot", { hasText: "1 match" }).waitFor();
       expect(await page.locator("[data-view-path] tbody tr").count()).toBe(1);
+      const pending = page.waitForEvent("download");
+      await page.locator(".cloud-table-downloads").getByRole("button", { name: "JSON" }).click();
+      const stream = await (await pending).createReadStream();
+      stream.setEncoding("utf8");
+      let data = "";
+      for await (const chunk of stream) data += chunk;
+      expect(JSON.parse(data)).toEqual({
+        columns: ["Room", "Items"],
+        rows: [
+          ["Hall", 42],
+          ["Store", 7],
+        ],
+      });
       if (process.env.VIEW_SHOTS)
         await page.screenshot({ path: `${process.env.VIEW_SHOTS}/n5-tabelle-suche-light-${width}.png`, fullPage: true });
     } finally {
@@ -894,7 +907,7 @@ for (const width of [1280, 390])
   });
 
 for (const theme of ["light", "dark"] as const)
-  test(`a table view stands in an island without a frame of its own; a Markdown table keeps its frame, both share the header band and cell padding (${theme})`, async () => {
+  test(`view and Markdown tables share the answer's text edge and horizontal lines without raised surfaces (${theme})`, async () => {
     const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
     try {
       const page = await context.newPage();
@@ -965,19 +978,20 @@ for (const theme of ["light", "dark"] as const)
         }, kind);
       const view = await look("view");
       const markdown = await look("markdown");
-      // v12 section 9: a table view is an island, white with the island shadow, and the island is its frame, so the
-      // table draws no box inside it. A Markdown table in the answer's text keeps its own frame.
-      const island = await page.evaluate(() => {
-        const frame = document.querySelector("[data-view-path]")!.closest(".k2b-dashboard-frame");
-        return frame ? getComputedStyle(frame).boxShadow : null;
+      const panel = await page.locator(".cloud-capability-view .k2b-dashboard-frame").evaluate((node) => {
+        const style = getComputedStyle(node);
+        return [style.boxShadow, style.borderTopWidth, style.borderRadius, style.padding, style.backgroundColor];
       });
-      expect(island).not.toBeNull();
-      expect(island).not.toBe("none");
-      expect(view.frame.border.startsWith("0px")).toBe(true);
-      expect(["none", "rgba(0, 0, 0, 0) 0px 0px 0px 0px"]).toContain(view.frame.shadow);
-      expect(markdown.frame.border.startsWith("1px")).toBe(true);
-      expect(markdown.frame.shadow).not.toBe("none");
-      expect(view.band.fill).not.toBe("rgba(0, 0, 0, 0)");
+      expect(panel).toEqual(["none", "0px", "0px", "0px", "rgba(0, 0, 0, 0)"]);
+      for (const table of [view, markdown]) {
+        expect(table.frame.border.startsWith("0px")).toBe(true);
+        expect(table.frame.radius).toBe("0px");
+        expect(table.frame.shadow).toBe("none");
+        expect(table.cells[0]!.padding[3]).toBe("0px");
+        expect(table.cells[1]!.padding[1]).toBe("0px");
+        expect(table.cells[0]!.line).not.toBe("none");
+        expect(table.cells[0]!.line).toBe(table.cells[1]!.line);
+      }
       expect(markdown.band).toEqual(view.band);
       expect(markdown.cells).toEqual(view.cells);
     } finally {
@@ -2084,8 +2098,7 @@ for (const width of [1280, 390])
     }
   });
 
-// Gustav's view-file chart stands as an island under his head, and a run of zeros stays on the zero line: his lines are
-// straight unless the file asks for a curve, which could swing below zero between two values.
+// A run of zeros stays on the zero line. Curves that might swing below zero require an explicit request.
 const quiet = {
   view: "chart",
   kind: "line",
@@ -2101,7 +2114,7 @@ const quiet = {
 };
 files["/views/returns-per-day-3c4d5e6f.view.json"] = quiet;
 for (const width of [1440, 390])
-  test(`a view-file chart and table are islands, the chart's zeros stay on the zero line and its values have hollow points (${width})`, async () => {
+  test(`a view-file chart and table sit inline, the chart's zeros stay on the zero line and its values have hollow points (${width})`, async () => {
     const context = await browser.newContext({ viewport: { width, height: 700 }, reducedMotion: "reduce" });
     try {
       const page = await context.newPage();
@@ -2129,13 +2142,16 @@ for (const width of [1440, 390])
       await page.waitForSelector("[data-view-path] table");
       await settled(page);
       expect(await page.locator(".k2b-dashboard-frame > [data-view-path]").count()).toBe(2);
+      expect(
+        await page.locator(".k2b-dashboard-frame").evaluateAll((frames) => frames.map((node) => getComputedStyle(node).boxShadow)),
+      ).toEqual(["none", "none"]);
       const curves = await page.evaluate(() =>
         Array.from(document.querySelectorAll("[data-view-path] .k2b-chart svg path"))
           .map((path) => path.getAttribute("d") ?? "")
           .filter((d) => /[Cc]/.test(d)),
       );
       expect(curves).toEqual([]);
-      // v12, chart in an island: a hollow point on each of the 14 values, the surface inside a ring in the line's colour.
+      // A line chart keeps a hollow point on each of the 14 values, the surface inside a ring in the line's colour.
       const points = await page.evaluate(() =>
         Array.from(document.querySelectorAll<SVGCircleElement>("[data-view-path] .k2b-line-point")).map((point) => {
           const style = getComputedStyle(point);
@@ -2143,7 +2159,7 @@ for (const width of [1440, 390])
         }),
       );
       expect(points).toHaveLength(quiet.series[0]!.data.length);
-      // The island's head: a bold title over a quiet subtitle, the same step for the chart and the table.
+      // The inline heading: a bold title over a quiet subtitle, the same step for the chart and the table.
       const heads = await page.evaluate(() => {
         const muted = getComputedStyle(document.body).getPropertyValue("--k2b-text-muted").trim();
         const probe = document.createElement("span");
@@ -2330,3 +2346,121 @@ for (const width of [1440, 390])
       await context.close();
     }
   });
+
+for (const width of [390, 1440]) {
+  test(`a bound chart and table flow with the answer, zoom by date and export only their own columns (${width})`, async () => {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
+    const code = hold(chartModulePath);
+    try {
+      const page = await context.newPage();
+      const errors = pageErrors(page);
+      await page.goto(`http://127.0.0.1:${server.port}/?lang=en&theme=${width === 1440 ? "dark" : "light"}`);
+      const result: ToolBlock = {
+        ...present("/views/report-aabbccdd.view.json", { view: "blocks" }),
+        view: {
+          version: 1,
+          blocks: [
+            {
+              kind: "Chart",
+              description: {
+                title: "Registrations",
+                subtitle: "Guest list",
+                kind: "line",
+                points: true,
+                series: [
+                  {
+                    label: "Registrations",
+                    data: [
+                      { x: "2027-05-03", y: 3 },
+                      { x: "2027-05-21", y: 29 },
+                      { x: "2027-06-05", y: 48 },
+                    ],
+                  },
+                ],
+              },
+            },
+            {
+              kind: "Table",
+              title: "By team",
+              columns: [
+                { label: "Team", path: ["team"] },
+                { label: "Count", path: ["total"], type: "number" },
+              ],
+              rows: [{ team: "Design", total: 48, hidden: "private" }],
+              footer: { team: "Total", total: 48 },
+            },
+          ],
+        },
+      };
+      await page.evaluate((block) => window.show([block]), result);
+      const chart = page.locator(".cloud-capability-view .k2b-chart-explorer");
+      const recent = chart.getByRole("radio", { name: "15 days" });
+      // The period control comes with the drawing's code; until then the chart holds its room.
+      await chart.locator(".cloud-chart-period").waitFor();
+      await settled(page);
+      expect(await recent.count()).toBe(0);
+      const reserved = await chart.boundingBox();
+      code();
+      await chart.locator("svg .k2b-line-point").first().waitFor();
+      await page.locator(".k2b-dashboard-frame__content tfoot").waitFor();
+      await settled(page);
+      expect(await chart.boundingBox()).toEqual(reserved);
+      expect(
+        await page.locator(".k2b-dashboard-frame").evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const style = getComputedStyle(node);
+            return [style.borderRadius, style.boxShadow, style.padding, node.scrollWidth <= node.clientWidth];
+          }),
+        ),
+      ).toEqual([
+        ["0px", "none", "0px", true],
+        ["0px", "none", "0px", true],
+      ]);
+      expect(await page.locator(".cloud-chart-caption").textContent()).toBe("Guest list");
+      const dates = await chart
+        .locator("svg [data-time-tick]")
+        .evaluateAll((nodes) =>
+          nodes.filter((node) => Number(getComputedStyle(node).opacity) > 0.5).map((node) => node.getBoundingClientRect().toJSON()),
+        );
+      expect(dates.length).toBeGreaterThanOrEqual(2);
+      for (let i = 1; i < dates.length; i++) expect(dates[i].left - dates[i - 1].right).toBeGreaterThanOrEqual(5);
+      expect(await chart.locator("output").textContent()).toContain("+45 since May 3");
+      expect(await chart.locator(".k2b-line-point").count()).toBe(3);
+      await recent.click();
+      await settled(page);
+      expect(await chart.locator("output").textContent()).toContain("+19 since May 21");
+      expect(await chart.locator(".k2b-line-point").count()).toBe(2);
+      await chart.getByRole("button", { name: "Maximize" }).click();
+      const enlarged = page.locator(".k2-lightbox[open] .k2b-chart-explorer");
+      await enlarged.locator(".k2b-line-point").first().waitFor();
+      expect(await enlarged.locator("output").textContent()).toContain("+19 since May 21");
+      expect(await enlarged.locator(".k2b-chart-explorer__title").textContent()).toContain("15 days");
+      expect(await enlarged.locator(".k2b-line-point").count()).toBe(2);
+      await page.keyboard.press("Escape");
+      await chart.getByRole("radio", { name: "All" }).click();
+      await settled(page);
+      expect(await chart.locator(".k2b-line-point").count()).toBe(3);
+      const downloads = page.locator(".cloud-table-downloads");
+      for (const extension of ["csv", "json"]) {
+        const pending = page.waitForEvent("download");
+        await downloads.getByRole("button", { name: extension.toUpperCase() }).click();
+        const download = await pending;
+        // WebKit normalizes spaces in the suggested filename.
+        expect(download.suggestedFilename().replaceAll("_", " ")).toBe(`By team.${extension}`);
+        const stream = await download.createReadStream();
+        stream.setEncoding("utf8");
+        let content = "";
+        for await (const chunk of stream) content += chunk;
+        if (extension === "json")
+          expect(JSON.parse(content)).toEqual({ columns: ["Team", "Count"], rows: [["Design", 48]], footer: ["Total", 48] });
+        else expect(content.trim()).toBe("Team,Count\r\nDesign,48\r\nTotal,48");
+        expect(content).not.toContain("private");
+        expect(content).not.toContain("Guest list");
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      code();
+      await context.close();
+    }
+  }, 30000);
+}

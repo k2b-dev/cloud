@@ -127,6 +127,7 @@ import {
   sealCapabilityStream,
 } from "./capability-streams";
 import { acceptLegacyPresentation, LEGACY_PRESENTATION_REMOVED_IN } from "./legacy-presentation";
+import { createViewFormRoutes } from "./view-forms";
 
 // Approved reader-check budget, shared across targets for each calling application.
 export const APP_QUERY_REQUESTS_PER_MINUTE = 1_501;
@@ -1377,6 +1378,10 @@ export const createCapabilityRoutes = (dependencies: CapabilityRouteDependencies
     .use("/capabilities/v1/*", noTransform())
     .use("/capabilities/v1/*", dependencies.authenticate ?? auth.requireRole("authenticated"))
     .use("/capabilities/v1/*", rejectReservedWorkloadCredential)
+    .route(
+      "/",
+      createViewFormRoutes({ dispatch: dispatchCapability, getCapability: dependencies.getCapability, getApp: dependencies.getApp }),
+    )
     .post(
       "/capabilities/v1/streams/:verb",
       oauthScopeByOperation,
