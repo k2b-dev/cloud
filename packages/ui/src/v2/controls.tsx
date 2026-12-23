@@ -368,7 +368,10 @@ type InputBase = {
   describedBy?: string;
   /** A changed value accepted with Enter or by leaving the control (native change). */
   onCommit?: (value: string) => void;
-  /** A value usually read as it stands. A dashed underline gives way to the ordinary field on hover or focus. */
+  /**
+   * A value usually read as it stands: plain text, with a light surface and a pencil under the pointer (on touch the
+   * pencil always shows) and the ordinary field on focus. Its text never moves.
+   */
   variant?: "subtle";
   /** The text in the field. */
   value?: string;
@@ -613,7 +616,7 @@ export const Input = (incoming: InputProps) => {
     // in the server's markup only: a browser that honours a late attribute itself (WebKit) would take the focus from
     // where the person put it; a field made in the browser focuses itself on mount (below)
     autofocus: isServer ? props.autofocus : undefined,
-    // An empty placeholder lets CSS keep the ordinary border when there is nothing to underline.
+    // An empty placeholder lets CSS keep the ordinary border when there is nothing to read.
     placeholder: props.placeholder ?? (props.variant === "subtle" ? "" : undefined),
     value: props.value ?? "",
     "aria-label": field?.label ? undefined : props.label,
@@ -746,6 +749,11 @@ export const Input = (incoming: InputProps) => {
           {end()}
         </span>
       </Show>
+      <Show when={props.variant === "subtle" && !props.disabled}>
+        <span class="k2-input-pencil" aria-hidden="true">
+          <Icon name="pencil" />
+        </span>
+      </Show>
     </Dynamic>
   );
 };
@@ -770,7 +778,7 @@ export type SelectOption = {
 };
 
 type SelectShared = {
-  /** Show a settled choice like a subtle Input until hover, focus or opening. */
+  /** Show a settled choice as plain text beside its arrow, as a subtle Input, until focus or opening. */
   variant?: "subtle";
   /** A stable id on the visible control, before and after the list behaviour loads. */
   id?: string;
@@ -2379,6 +2387,19 @@ export const DateTimeInput = (incoming: DateTimeInputProps) => {
     setParts({ ...parts(), ...next });
     props.onInput?.(joined());
   };
+  // Each part is named by its own word, as the field's label names the pair: of the field it takes only the error.
+  const part = (): FieldIds | undefined =>
+    field && {
+      control: createUniqueId(),
+      get invalid() {
+        return field.invalid;
+      },
+      required: false,
+      group: () => {},
+      named: () => {},
+    };
+  const day = part();
+  const time = part();
   return (
     <span
       class="k2-dtinput"
@@ -2388,9 +2409,10 @@ export const DateTimeInput = (incoming: DateTimeInputProps) => {
       aria-label={field?.label ? undefined : props.label}
       aria-describedby={field?.described}
     >
-      {/* each part is named by its own word; the field's label names the pair */}
-      <FieldContext.Provider value={undefined}>
+      <FieldContext.Provider value={day}>
         <DateInput value={parts().date} onInput={(date) => set({ date })} timeZone={props.timeZone} label={t().day} />
+      </FieldContext.Provider>
+      <FieldContext.Provider value={time}>
         <TimeInput value={parts().time} onInput={(time) => set({ time })} label={t().time} />
       </FieldContext.Provider>
       <Show when={props.name ?? field?.name}>{(name) => <input type="hidden" name={name()} value={joined()} />}</Show>

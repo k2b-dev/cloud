@@ -41,7 +41,7 @@ or continues a line.
 | `noToolbar` | `boolean` | `false` | Hides the toolbar without disabling shortcuts. |
 | `showStats` | `boolean` | `false` for `subtle`, otherwise `true` | Shows line, word, and character counts. Suppressed entirely while `disabled`. |
 | `variant` | `"default" \| "paper" \| "embedded" \| "subtle"` | `"default"` | Matches the editor surface to its parent. `embedded` removes the outer border, radius, and shadow for an existing workspace surface. |
-| `font` | `"mono" \| "sans"` | `"mono"` | The font of the text, its highlighting, and the placeholder. `mono` suits Markdown source, such as a document; `sans` suits a message composer whose text later shows in the interface font. |
+| `font` | `"mono" \| "sans"` | `"mono"` | The font of the text, its highlighting, and the placeholder. `mono` suits Markdown source, such as a document; `sans` suits a message composer whose text later shows in the interface font. `subtle` ignores it and uses the font around it. |
 | `fill` | `boolean` | `false` | Fills the available parent height instead of using `lines`. |
 
 Native form and accessibility properties include `name`, `id`, `"aria-label"`,
@@ -55,8 +55,14 @@ at its natural height, up to 10 rem. Longer notes scroll inside that space.
 The preview displays image descriptions and link text without fetching images
 or opening links. Focus the field or click a word to start writing.
 
+The note reads as plain text, without a line or a frame. The pointer brings a
+light surface and a pencil; touch always shows the pencil. An empty note
+without a `placeholder` keeps its frame, so it can be found. Writing uses the
+font, size and line height of reading, so each line keeps its words. The
+formatting bar opens above the text and moves it down by the bar's height.
+
 ```tsx
-<MarkdownEditor label="Note" variant="subtle" font="sans" value={note()} onValueChange={setNote} />
+<MarkdownEditor label="Note" variant="subtle" value={note()} onValueChange={setNote} />
 ```
 
 Editing uses the full height, including the formatting bar. Set

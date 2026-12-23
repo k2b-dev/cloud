@@ -104,10 +104,11 @@ const DialogRoot = (incoming: DialogProps) => {
   let body: HTMLElement | undefined;
   let foot: HTMLDivElement | undefined;
   // On the phone's sheet a text field would bring up the keyboard over the sheet at once: there the first control that
-  // is no text field takes the focus, else the first action of the foot.
+  // is no text field takes the focus, else the first action of the foot. A rich text editor is a text field too, though
+  // it is no input.
   const typed = (element: HTMLElement) =>
     element.matches(
-      "textarea, input:not([type]), input:is([type='text'], [type='search'], [type='email'], [type='url'], [type='tel'], [type='password'], [type='number'])",
+      "textarea, input:not([type]), input:is([type='text'], [type='search'], [type='email'], [type='url'], [type='tel'], [type='password'], [type='number']), [role='textbox'], [contenteditable]:not([contenteditable='false'])",
     );
   const first = (part: HTMLElement | undefined) =>
     [...(part?.querySelectorAll<HTMLElement>(focusable) ?? [])].find((element) => !phone() || !typed(element));

@@ -1560,9 +1560,12 @@ screens. Compact buttons keep 28 px.
   that takes no input; the browser leaves it out of a sent form),
   `autofocus` (only for the one field a page is for, never in a dialog).
   `align="end"` puts an amount at the end with tabular figures; `end="€"` adds a quiet unit without changing ordinary inputs.
-  Use `variant="subtle"` for a value people usually keep. A dashed
-  underline marks the editable text until hover or focus. It also works
-  with `multiline`. A single-line subtle input directly in a table cell fits a dense row.
+  Use `variant="subtle"` for a value people usually keep. It reads as
+  plain text, without a line or a frame; the pointer brings a light
+  surface and a pencil, touch always shows the pencil, and focus brings
+  the ordinary frame without moving the text. It also works
+  with `multiline`. A single-line subtle input directly in a table cell fits a dense row
+  and shows the cell's tint without a pencil.
   Keep the ordinary field for values people need to enter.
   Use `onCommit` to read the value on native `change`, for example to parse an amount.
   Without a `Field`, use `id` to connect a separate label and `invalid` with
@@ -1593,7 +1596,8 @@ screens. Compact buttons keep 28 px.
 - `Select`: `options` (strings or `{ value, label, disabled, description?, meta? }`), `value`,
   `onChange`, `placeholder`, `disabled` (a grey well, the value still
   shown, while it cannot be changed). A single chosen label wraps. Addresses keep their start and domain.
-  Use `variant="subtle"` to underline a settled choice until hover, focus or opening.
+  Use `variant="subtle"` to show a settled choice as plain text beside its
+  arrow until focus or opening.
   An option leads with an `icon`, the dot of a `color` or a `face` (an avatar
   or a mark), in the list and in the closed field. It can show a quiet
   `description` under its label and short `meta` at the end, like a menu
