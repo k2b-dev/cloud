@@ -576,7 +576,8 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
   const preview = createSearchPreview(previewRef);
   /**
    * The preview's form, answered as the person: a new view replaces the preview with a short confirmation; an answer
-   * without one keeps the view, and the next visit asks the reader again. The sending code loads with the first answer.
+   * without one keeps the view, and the next visit asks the reader again. An answer that arrives while the person looks
+   * at another hit waits there for them. The sending code loads with the first answer.
    */
   const previewForm = createMemo((): ViewFormHost | undefined => {
     const state = preview();
@@ -584,15 +585,15 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
     if (state.state !== "view" || !state.form || !ref) return undefined;
     const host = issuedFormHost(state.form, {
       locale,
-      onDone: (reply, confirmation) => (reply.view ? preview.replace(ref, reply.view, reply.formId, confirmation) : preview.forget(ref)),
-      reload: () => preview.reload(ref),
+      onDone: (reply, confirmation) => (reply.view ? preview.replace(ref, reply.view, reply.formId, confirmation) : preview.spend(ref)),
+      reload: () => preview.reload(ref, true),
     });
     return {
       ...host,
       draft: keys === "v2" ? state.draft : undefined,
       submit: async (values, confirmation) => {
         const reply = await host.submit(values, confirmation);
-        if (reply.status === "expired" || reply.status === "unknown") preview.forget(ref);
+        if (reply.status === "expired") preview.spend(ref);
         return reply;
       },
     };

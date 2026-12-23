@@ -3,7 +3,15 @@ import { Button, CheckboxCard, ChoiceList, NumberInput, prompts, TextInput } fro
 import { createEffect, createMemo, createSignal, createUniqueId, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
 import type { ViewFormReply } from "../contracts/view-forms";
 import { formWords } from "./form-messages";
-import { FORM_ERROR_KEY, type FormFieldError, type FormValues, formFieldError, type ViewFormApproval, type ViewFormHost } from "./forms";
+import {
+  FORM_ERROR_KEY,
+  type FormFieldError,
+  type FormValues,
+  formFieldError,
+  type ViewFormApproval,
+  type ViewFormHost,
+  type ViewFormSubmission,
+} from "./forms";
 import type { ViewForm, ViewFormField } from "./schema";
 
 type Review = Extract<ViewFormReply, { status: "review" }>;
@@ -15,6 +23,9 @@ type Review = Extract<ViewFormReply, { status: "review" }>;
 type Phase = "editing" | "sending" | "review" | "confirming" | "done" | "expired" | "unknown";
 /** What the foot says after an answer that leaves the form open. */
 type Feedback = "check" | "changed" | "failed";
+
+/** Nothing more happens to the form; an unclear outcome still asks for the person's attention. */
+const final = (status: string) => status === "done" || status === "expired" || status === "unknown";
 
 const initialValue = (field: ViewFormField): FormValues[string] => {
   if (field.kind === "number") return field.value ?? null;
@@ -78,7 +89,9 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
   const initial = initialValues(props.block);
   const pairs = paired(props.block.fields);
   const draft = props.host?.draft;
-  const [values, setValues] = createSignal<FormValues>({ ...(draft?.values ?? initial) });
+  /** A submission from before the place took the form off the page. */
+  const earlier = props.host?.progress?.sent;
+  const [values, setValues] = createSignal<FormValues>({ ...(earlier?.values ?? draft?.values ?? initial) });
   const [errors, setErrors] = createSignal<Record<string, FormFieldError>>({});
   const [checked, setChecked] = createSignal(false);
   const [phase, setPhase] = createSignal<Phase>("editing");
@@ -97,11 +110,15 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
   const locked = () => !open() || phase() !== "editing";
   const dirty = createMemo(() => props.block.fields.some((field) => !sameValue(values()[field.name] ?? null, initial[field.name] ?? null)));
   const busy = () => phase() === "sending" || phase() === "confirming";
-  const settled = () => phase() === "done" || phase() === "expired" || phase() === "unknown";
-  /** The place keeps this view while the form is in use, also while a request runs or a review waits. */
-  const editing = createMemo(() => open() && !settled() && (focused() || dirty() || busy() || phase() === "review"));
-  createEffect(on(editing, (now) => props.host?.onEditing?.(now), { defer: true }));
+  const settled = () => final(phase());
+  /** The place keeps this view while the form is in use, also while a request runs, a review waits or its outcome is unclear. */
+  const editing = createMemo(
+    () => open() && (phase() === "unknown" || (!settled() && (focused() || dirty() || busy() || phase() === "review"))),
+  );
+  createEffect(on(editing, (now, before) => (now || before) && props.host?.onEditing?.(now)));
+  let shown = true;
   onCleanup(() => {
+    shown = false;
     if (editing()) props.host?.onEditing?.(false);
   });
 
@@ -153,22 +170,22 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
     const control = place?.querySelector<HTMLElement>("input:not([type=hidden]), textarea, [tabindex='0'], button");
     (control ?? submitButton)?.focus();
   };
-  const showErrors = (found: Record<string, FormFieldError>) => {
+  const showErrors = (found: Record<string, FormFieldError>, focus = true) => {
     setErrors(found);
     setChecked(true);
     const first = props.block.fields.find((field) => found[field.name]);
     setFeedback(first ? "check" : "changed");
-    queueMicrotask(() => focusField(first?.name));
+    if (focus) queueMicrotask(() => focusField(first?.name));
   };
 
-  const answer = async (reply: ViewFormReply) => {
+  const answer = async (reply: ViewFormReply, focus: boolean) => {
     switch (reply.status) {
       case "invalid": {
         setReview(undefined);
         setPhase("editing");
         const known = Object.fromEntries(Object.entries(reply.errors).filter(([name]) => name !== FORM_ERROR_KEY && name in initial));
         const changed = Object.keys(reply.errors).some((name) => !(name in known));
-        showErrors(known);
+        showErrors(known, focus);
         if (changed && Object.keys(known).length === 0) setFeedback("changed");
         return;
       }
@@ -200,17 +217,36 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
         setPhase("editing");
         setReason(reply.message);
         setFeedback("failed");
-        queueMicrotask(() => submitButton?.focus());
+        if (focus) queueMicrotask(() => submitButton?.focus());
     }
+  };
+  /** Shows a submission until Cloud answers it and then its answer; one from before the form came back takes no focus. */
+  const follow = async (sent: ViewFormSubmission, progress: ViewFormHost["progress"], focus: boolean) => {
+    setPhase(sent.approved ? "confirming" : "sending");
+    const reply = sent.reply ?? (await sent.settled);
+    sent.reply = reply;
+    if (!shown) {
+      // Off the page: the place keeps the answer until the person comes back; what they entered is no draft any more.
+      if (draft && final(reply.status)) draft.values = undefined;
+      return;
+    }
+    // Back to the fields, a review or its outcome stays with the place; an answer that opens the form again is over.
+    if (progress && (reply.status === "invalid" || reply.status === "failed")) progress.sent = undefined;
+    await answer(reply, focus);
   };
   const send = async (confirmation?: string) => {
     const host = props.host;
     if (!host) return;
-    setPhase(confirmation ? "confirming" : "sending");
     setFeedback(undefined);
     setReason(undefined);
-    const reply = await host.submit(values(), confirmation).catch((): ViewFormReply => ({ status: "unknown" }));
-    await answer(reply);
+    const current = values();
+    const sent: ViewFormSubmission = {
+      values: current,
+      approved: confirmation !== undefined,
+      settled: host.submit(current, confirmation).catch((): ViewFormReply => ({ status: "unknown" })),
+    };
+    if (host.progress) host.progress.sent = sent;
+    await follow(sent, host.progress, true);
   };
   const trySubmit = () => {
     if (locked() || !props.host) return;
@@ -224,6 +260,8 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
     trySubmit();
   };
   const decline = () => {
+    const progress = props.host?.progress;
+    if (progress) progress.sent = undefined;
     setReview(undefined);
     setPhase("editing");
     queueMicrotask(() => submitButton?.focus());
@@ -418,6 +456,7 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
     if (hostState() === "superseded") return props.host ? { text: t.formSuperseded, icon: "ti ti-history" } : {};
     switch (phase()) {
       case "sending":
+      case "confirming":
         return { text: t.formSending };
       case "done":
         return { text: summary() ?? t.formSent, tone: "done", icon: "ti ti-circle-check" };
@@ -431,6 +470,8 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
     const text = current === "check" ? t.formCheck : current === "changed" ? t.formChanged : (reason() ?? t.formFailed);
     return { text, tone: "error", icon: "ti ti-alert-triangle" };
   };
+
+  if (earlier) void follow(earlier, props.host?.progress, false);
 
   return (
     <form
@@ -465,13 +506,7 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
                 {foot().text}
               </span>
               <Show when={open() && !settled()}>
-                <Button
-                  ref={submitButton}
-                  type="submit"
-                  variant="secondary"
-                  disabled={phase() !== "editing"}
-                  loading={phase() === "sending"}
-                >
+                <Button ref={submitButton} type="submit" variant="secondary" disabled={phase() !== "editing"} loading={busy()}>
                   {props.block.submit}
                   {/* A Query only leads on to its result; an Action's button carries its own words alone. */}
                   <Show when={"query" in props.block.then}>
@@ -479,7 +514,7 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
                   </Show>
                 </Button>
               </Show>
-              <Show when={open() && phase() === "expired"}>
+              <Show when={open() && (phase() === "expired" || phase() === "unknown")}>
                 <Button variant="secondary" onClick={() => (props.host?.reload ? props.host.reload() : window.location.reload())}>
                   {words().formReload}
                 </Button>

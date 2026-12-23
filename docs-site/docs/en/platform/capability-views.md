@@ -434,7 +434,9 @@ session that received it. The browser sends the issued ID and field values.
 A successful response replaces the preview or tile with the next view.
 A widget pauses live updates while someone edits a field or reviews a change.
 In chat, the conversation holds the original form. The person can ignore it,
-or submit it to add an entry and get the result in a new card.
+or submit it once to add an entry and get the result in a new card. The form
+stays answered when the person has an earlier message answered again, and its
+answer cannot be edited or sent again.
 
 Submitting runs `then` as the person. In chat, in search and on the dashboard,
 the submission is the person's decision only for an Action that asks for nothing:
@@ -461,6 +463,11 @@ When the app refuses a submission with a `4xx` error, the form stays open with
 the error's `message` and the entered values. Core issues it again with a new ID
 and a new idempotency key. After a `5xx`, a cancelled request, or an uncertain
 idempotency error, Cloud says that the outcome is unclear and closes the form.
+That message stays until the person reloads the form.
+
+While the search is open, every hit keeps its own entry: a running request, an
+open review and an unclear outcome are still there when the person comes back
+from another hit. An answer that arrived meanwhile waits there too.
 
 ## Approvals
 

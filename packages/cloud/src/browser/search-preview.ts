@@ -8,11 +8,7 @@ import type { CloudResourceRef } from "../contracts";
  * What the preview column shows for the active hit: its reader's view, or the search facts when there is none. A view
  * with a form carries the form Cloud issued for it; `note` confirms the answer that replaced the previous view.
  */
-export type SearchPreviewState =
-  | { state: "idle" }
-  | { state: "loading" }
-  | ({ state: "view"; note?: string } & Preview)
-  | { state: "facts" };
+export type SearchPreviewState = { state: "idle" } | { state: "loading" } | ({ state: "view" } & Preview) | { state: "facts" };
 
 /** Previews kept while the dialog is open; the oldest gives way, so a long session holds a bounded number of views. */
 export const SEARCH_PREVIEW_CACHE_SIZE = 50;
@@ -20,7 +16,22 @@ export const SEARCH_PREVIEW_CACHE_SIZE = 50;
 /** Arrow keys move fast through hits; only a hit the person rests on asks its reader. */
 export const SEARCH_PREVIEW_DELAY_MS = 150;
 
-type Preview = { view: BoundBlockView; form?: IssuedForm; draft?: { values?: FormValues } };
+type Preview = {
+  view: BoundBlockView;
+  form?: IssuedForm;
+  draft?: { values?: FormValues };
+  /** Confirms the answer that replaced the previous view, until the person moves on from it. */
+  note?: string;
+  /** The form is answered or expired: the view stays until the person moves on from it, then the reader is asked again. */
+  spent?: boolean;
+};
+
+/** The form holds input, a request, an open approval or an unclear outcome: only the person lets its view go. */
+const formInUse = (preview: Preview | null | undefined) => {
+  if (preview?.draft?.values) return true;
+  const sent = preview?.form?.sent;
+  return sent !== undefined && sent.reply?.status !== "done" && sent.reply?.status !== "expired";
+};
 
 const key = (ref: CloudResourceRef) => `${ref.type}\u0000${ref.id}`;
 
@@ -46,11 +57,12 @@ const previewOf = (body: unknown): Preview | null => {
  */
 export function createSearchPreview(ref: Accessor<CloudResourceRef | undefined>): Accessor<SearchPreviewState> & {
   hasDraft: () => boolean;
-  reload: (ref: CloudResourceRef) => void;
+  /** The hit changed: its reader is asked again. A form in use keeps its view, unless the person asks for a new one. */
+  reload: (ref: CloudResourceRef, asked?: boolean) => void;
   /** The view a submitted form answered with replaces the hit's preview, with a short confirmation above it. */
   replace: (ref: CloudResourceRef, view: BoundBlockView, formId: string | undefined, note: string) => void;
-  /** A form was answered without a new view: the next visit asks the reader again, the shown view stays. */
-  forget: (ref: CloudResourceRef) => void;
+  /** The hit's form is answered without a new view, or expired: its view says so once more, then the reader is asked again. */
+  spend: (ref: CloudResourceRef) => void;
 } {
   const cache = new Map<string, Preview | null>();
   const [state, setState] = createSignal<SearchPreviewState>({ state: "idle" });
@@ -70,16 +82,28 @@ export function createSearchPreview(ref: Accessor<CloudResourceRef | undefined>)
     if (cache.size > SEARCH_PREVIEW_CACHE_SIZE) {
       // Prefer evicting an untouched hit. Drafts never outlive this bounded dialog cache.
       for (const [id, entry] of cache) {
-        if (entry?.draft?.values) continue;
+        if (formInUse(entry)) continue;
         cache.delete(id);
         break;
       }
     }
   };
+  let visited: string | undefined;
+  /** The person moved on from a hit: a note is read, and an answered form gives way to a new view. */
+  const leave = (id: string) => {
+    const entry = cache.get(id);
+    if (!entry) return;
+    if (entry.spent) return void cache.delete(id);
+    const { note: _read, ...rest } = entry;
+    cache.set(id, rest);
+  };
   createEffect(() => {
     const current = ref();
     version();
     stop();
+    const next = current && key(current);
+    if (visited !== undefined && visited !== next) leave(visited);
+    visited = next;
     if (!current) return setState({ state: "idle" });
     const cached = cache.get(key(current));
     if (cached !== undefined) return setState(cached ? { state: "view", ...cached } : { state: "facts" });
@@ -105,18 +129,19 @@ export function createSearchPreview(ref: Accessor<CloudResourceRef | undefined>)
   };
   return Object.assign(state, {
     hasDraft: () => [...cache.values()].some((entry) => Boolean(entry?.draft?.values)),
-    reload: (changed: CloudResourceRef) => {
-      if (cache.get(key(changed))?.draft?.values) return;
+    reload: (changed: CloudResourceRef, asked = false) => {
+      if (!asked && formInUse(cache.get(key(changed)))) return;
       cache.delete(key(changed));
       setVersion((value) => value + 1);
     },
     replace: (changed: CloudResourceRef, view: BoundBlockView, formId: string | undefined, note: string) => {
-      const preview = previewWith(view, formId);
+      const preview = { ...previewWith(view, formId), note };
       remember(changed, preview);
-      if (shown(changed)) setState({ state: "view", ...preview, note });
+      if (shown(changed)) setState({ state: "view", ...preview });
     },
-    forget: (changed: CloudResourceRef) => {
-      cache.delete(key(changed));
+    spend: (changed: CloudResourceRef) => {
+      const entry = cache.get(key(changed));
+      if (entry) cache.set(key(changed), { ...entry, spent: true });
     },
   });
 }

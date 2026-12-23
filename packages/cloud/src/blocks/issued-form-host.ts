@@ -1,6 +1,6 @@
 import { importOnDemand } from "../browser/reload";
 import type { ViewFormReply } from "../contracts/view-forms";
-import type { ViewFormApproval, ViewFormHost } from "./forms";
+import type { ViewFormApproval, ViewFormHost, ViewFormSubmission } from "./forms";
 
 type Done = Extract<ViewFormReply, { status: "done" }>;
 
@@ -13,9 +13,10 @@ export const loadFormApproval = async (): Promise<ViewFormApproval | undefined> 
 
 /**
  * A form Cloud issued for a view. The place that shows the view keeps this object with it and may build its host anew at
- * any time: a refused entry spends the ID, and the one issued in its stead takes its place here.
+ * any time: a refused entry spends the ID, and the one issued in its stead takes its place here, as does what became of
+ * the latest submission.
  */
-export type IssuedForm = { id: string };
+export type IssuedForm = { id: string; sent?: ViewFormSubmission };
 
 /**
  * The host of a form Cloud issued for a search preview or a dashboard widget: values go to Cloud's form route as the
@@ -40,6 +41,7 @@ export const issuedFormHost = (
     if (reply.status === "failed" && reply.formId) form.id = reply.formId;
     return reply;
   },
+  progress: form,
   approval: loadFormApproval,
   ...(options.onEditing ? { onEditing: options.onEditing } : {}),
   ...(options.reload ? { reload: options.reload } : {}),

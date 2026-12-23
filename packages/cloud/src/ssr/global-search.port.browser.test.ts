@@ -456,6 +456,105 @@ describe("global search v2 (mockup port)", () => {
     }
   }, 30_000);
 
+  test("a hit keeps what became of its form's entry while the person looks at another hit", async () => {
+    const { page, close } = await open(desktop, "q=rechnung%202026-118");
+    try {
+      const form = {
+        kind: "Form",
+        id: "note",
+        title: "Notiz",
+        fields: [{ kind: "text", name: "note", label: "Meine Notiz" }],
+        submit: "Speichern",
+        then: { action: "mail.message.note" },
+      };
+      let issued = 0;
+      await page.route("**/api/search/preview?*", (route) => {
+        if (new URL(route.request().url()).searchParams.get("id") !== "message1") return route.continue();
+        issued += 1;
+        return route.fulfill({ json: { formId: crypto.randomUUID(), view: { version: 1, blocks: [form] } } });
+      });
+      const endpoint = "**/api/capabilities/v1/forms";
+      const replies: (() => Promise<{ status?: number; json: unknown }>)[] = [];
+      let sent = 0;
+      await page.route(endpoint, async (route) => {
+        const reply = replies[sent]!;
+        sent += 1;
+        await route.fulfill(await reply());
+      });
+      const held = (reply: { status?: number; json: unknown }) => {
+        const gate = Promise.withResolvers<void>();
+        replies.push(() => gate.promise.then(() => reply));
+        return gate.resolve;
+      };
+      const lost = held({ status: 502, json: {} });
+      const saved = held({
+        json: { status: "done", summary: "Notiz gespeichert", view: { version: 1, blocks: [{ kind: "Text", text: "Neue Ansicht" }] } },
+      });
+      await page.reload();
+      await waitForRows(page, 6);
+      const shown = page.locator(".cloud-blocks__form");
+      const field = shown.getByRole("textbox", { name: "Meine Notiz" });
+      const send = shown.getByRole("button", { name: "Speichern" });
+      const visit = async (row: number) => {
+        await rows(page).nth(row).click();
+        if (row !== 0) await shown.waitFor({ state: "detached" });
+      };
+      const submit = async (text: string) => {
+        await field.fill(text);
+        const submitted = page.waitForRequest(endpoint);
+        await send.click();
+        await submitted;
+      };
+
+      // away and back while the request runs: it still runs, and nothing can be sent a second time
+      await submit("Bitte nachfragen");
+      await visit(1);
+      await visit(0);
+      await shown.getByText("Wird gesendet …").waitFor();
+      expect(await send.isDisabled()).toBeTrue();
+      expect(await field.inputValue()).toBe("Bitte nachfragen");
+
+      // the response is lost while another hit is shown: the entry's hit says so, for as long as the person wants
+      await visit(1);
+      const answered = page.waitForResponse(endpoint);
+      lost();
+      await answered;
+      const unclear = shown.getByText("Unklar, ob die Eingabe angekommen ist.");
+      for (const _visit of [1, 2]) {
+        await visit(0);
+        await unclear.waitFor();
+        expect(await field.inputValue()).toBe("Bitte nachfragen");
+        expect(await send.count()).toBe(0);
+        await visit(1);
+      }
+      expect([sent, issued]).toEqual([1, 1]);
+
+      // only the person asks for a new form
+      await visit(0);
+      await shown.getByRole("button", { name: "Neu laden" }).click();
+      await send.waitFor();
+      expect(await field.inputValue()).toBe("");
+      expect(issued).toBe(2);
+
+      // an answer that arrives meanwhile waits with its confirmation, once
+      await submit("Zweite Notiz");
+      await visit(1);
+      const done = page.waitForResponse(endpoint);
+      saved();
+      await done;
+      await visit(0);
+      await port(page).getByText("Neue Ansicht").waitFor();
+      await port(page).getByText("Notiz gespeichert").waitFor();
+      await visit(1);
+      await visit(0);
+      await port(page).getByText("Neue Ansicht").waitFor();
+      expect(await port(page).getByText("Notiz gespeichert").count()).toBe(0);
+      expect([sent, issued]).toEqual([2, 2]);
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
   test("a hit's Actions run as the person; one whose policy asks shows Cloud's approval, which only a click answers", async () => {
     const { page, close } = await open(desktop, "q=rechnung%202026-118");
     try {

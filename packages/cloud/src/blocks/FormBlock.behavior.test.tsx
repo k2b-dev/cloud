@@ -364,6 +364,74 @@ describe("FormBlock", () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
+  test("a form its place took off the page comes back to its request, its approval and its unclear outcome", async () => {
+    const progress: NonNullable<ViewFormHost["progress"]> = {};
+    const answers: ((reply: ViewFormReply) => void)[] = [];
+    const editing: boolean[] = [];
+    const host = (): ViewFormHost => ({
+      progress,
+      approval: async () => (await import("./FormApproval")).default,
+      onEditing: (now) => editing.push(now),
+      submit: () => new Promise((resolve) => answers.push(resolve)),
+    });
+    const first = await mount(host());
+    first.type("title", "Milk");
+    first.submit();
+    await waitFor(() => answers.length === 1, "the submission");
+    cleanup();
+
+    const running = await mount(host());
+    expect(running.control("title").value).toBe("Milk");
+    expect(running.foot()).toBe("Sending…");
+    expect(running.button("Save note")?.disabled).toBe(true);
+    expect(editing.at(-1)).toBe(true);
+    running.submit();
+    expect(answers).toHaveLength(1);
+    cleanup();
+
+    // answered while the form is away: the approval waits for the person
+    answers[0]!(review);
+    await Bun.sleep(0);
+    const asked = await mount(host());
+    await waitFor(() => Boolean(asked.button("Create note")), "the approval");
+    asked.button("Create note")!.click();
+    await waitFor(() => answers.length === 2, "the approved submission");
+    cleanup();
+
+    // the response of the approved Action is lost while the form is away: it is never offered to be sent again
+    answers[1]!({ status: "unknown" });
+    await Bun.sleep(0);
+    const unclear = await mount(host());
+    expect(unclear.foot()).toStartWith("It's unclear whether your entry went through.");
+    expect(unclear.control("title").value).toBe("Milk");
+    expect(unclear.button("Save note")).toBeUndefined();
+    expect(unclear.button("Create note")).toBeUndefined();
+    expect(unclear.button("Reload")).toBeDefined();
+    unclear.submit();
+    expect(answers).toHaveLength(2);
+  });
+
+  test("an entry the app refused while the form was away comes back with the reason, open to correct", async () => {
+    const progress: NonNullable<ViewFormHost["progress"]> = {};
+    const answers: ((reply: ViewFormReply) => void)[] = [];
+    const host = (): ViewFormHost => ({ progress, submit: () => new Promise((resolve) => answers.push(resolve)) });
+    const first = await mount(host());
+    first.type("title", "Milk");
+    first.submit();
+    await waitFor(() => answers.length === 1, "the submission");
+    cleanup();
+    answers[0]!({ status: "failed", message: "This title already exists." });
+    await Bun.sleep(0);
+
+    const refused = await mount(host());
+    expect(refused.foot()).toBe("This title already exists.");
+    expect(refused.control("title").value).toBe("Milk");
+    expect(document.activeElement).toBe(document.body);
+    refused.type("title", "Bread");
+    refused.submit();
+    await waitFor(() => answers.length === 2, "the correction");
+  });
+
   test("a review without the place's approval card sends nothing and keeps the form open", async () => {
     const submit = mock(async (): Promise<ViewFormReply> => review);
     const view = await mount({ submit });
