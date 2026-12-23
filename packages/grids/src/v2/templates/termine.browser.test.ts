@@ -140,7 +140,9 @@ for (const viewport of [wide, phone])
           expect(await records.first().innerText()).toContain(appointmentTexts("de").examplePurpose1);
           expect(await records.nth(1).innerText()).toContain(appointmentTexts("de").examplePurpose2);
           expect(state.sort).toEqual({ field: "beginn", direction: "asc" });
-          if (viewport === wide) await tab.getByRole("columnheader", { name: "Art", exact: true }).waitFor();
+          // every column has room, also the last one after the kind
+          if (viewport === wide)
+            for (const name of [/^Art/, "Person"]) await tab.getByRole("columnheader", { name, exact: true }).waitFor();
         }
         expect(await tab.getByRole("link", { name: view.name }).getAttribute("aria-current")).toBeTruthy();
         await expectClean(tab);

@@ -735,7 +735,11 @@ export default function SpacesOverview(props: Props) {
                     fallback={
                       <Show
                         when={!activity.loading() && !activity.refreshing() && activityError()}
-                        fallback={<Loading rows={Math.max(1, activity.pages().at(-1)?.data.length ?? 1)} lines={2} lead="timeline" />}
+                        fallback={
+                          <div class="xp-feed">
+                            <Loading rows={Math.max(1, activity.pages().at(-1)?.data.length ?? 1)} lines={2} lead="timeline" />
+                          </div>
+                        }
                       >
                         <Failed text={`${t().couldNotLoadActivity}.`} onRetry={reloadActivity} />
                       </Show>
@@ -748,14 +752,18 @@ export default function SpacesOverview(props: Props) {
                         </Notice>
                       )}
                     </Show>
-                    <Digest timeline label={t().activity} activity={activityItems().map(activityEntry)} />
+                    <div class="xp-feed">
+                      <Digest timeline label={t().activity} activity={activityItems().map(activityEntry)} />
+                    </div>
                     <Show when={activityPageFailed()}>
                       <Notice tone="bad" actions={[{ label: t().retry, icon: "refresh", onClick: () => void loadMoreActivity() }]}>
                         {t().couldNotLoadActivity}
                       </Notice>
                     </Show>
                     <Show when={activity.loadingMore()}>
-                      <Loading rows={Math.max(1, activity.pages().at(-1)?.data.length ?? 1)} lines={2} lead="timeline" />
+                      <div class="xp-feed">
+                        <Loading rows={Math.max(1, activity.pages().at(-1)?.data.length ?? 1)} lines={2} lead="timeline" />
+                      </div>
                     </Show>
                   </Show>
                   <Show when={activity.hasMore()}>

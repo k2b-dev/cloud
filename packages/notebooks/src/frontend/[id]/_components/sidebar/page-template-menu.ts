@@ -37,10 +37,7 @@ export const templateMenuSearch = (templates: readonly PageTemplateSummary[], t:
 
 export type NewNoteMenuChoice = { type: "blank" } | { type: "template"; template: PageTemplateSummary } | { type: "manage" };
 
-/**
- * The menu behind the "new note" button: a blank note first, so Enter twice keeps making one, then the templates, then
- * "Manage templates…".
- */
+/** The menu beside the "New note" button, which makes the blank note: the templates, then "Manage templates…". */
 export const newNoteMenuModel = (options: {
   templates: readonly PageTemplateSummary[];
   t: Messages;
@@ -49,7 +46,6 @@ export const newNoteMenuModel = (options: {
   const { t, choose } = options;
   return {
     items: [
-      { label: t.blankNote, icon: "ti ti-file-plus", variant: "accent", action: () => choose({ type: "blank" }) },
       ...templateMenuSections(options.templates, t, (template) => choose({ type: "template", template })),
       { items: [{ label: t.manageTemplates, icon: "ti ti-settings", action: () => choose({ type: "manage" }) }] },
     ],

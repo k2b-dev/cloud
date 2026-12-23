@@ -1,5 +1,7 @@
 import type { AttachmentFigures } from "../../../service/notebook-figures";
 
+export const ATTACHMENTS_PER_PAGE = 200;
+
 const dayOf = (at: Date, timeZone: string) => {
   // en-CA writes the calendar day as YYYY-MM-DD in the given time zone
   const [year, month, day] = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" })
