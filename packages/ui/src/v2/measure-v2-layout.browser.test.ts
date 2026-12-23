@@ -375,7 +375,7 @@ describe("measureV2Layout", () => {
       const layer = "position:fixed;margin:0;padding:0;border:0";
       const page = await open(
         columns(
-          `<div style="overflow-x:clip"><div popover="manual" class="shade" style="${layer};inset:0;width:auto;height:auto;background:rgba(0,0,0,.2)"></div><div popover="manual" role="dialog" style="${layer};inset:100px auto auto 40px;width:300px;background:#fff"><div class="tint" style="margin:0 20px"></div></div></div>`,
+          `<div style="overflow-x:clip"><div popover="manual" class="shade" style="${layer};inset:0;width:auto;height:auto;background:rgba(0,0,0,.2)"></div></div><div popover="manual" role="dialog" style="${layer};inset:100px auto auto 300px;width:300px;background:#fff"><div class="tint" style="margin:0 20px"></div></div>`,
         ),
       );
       try {

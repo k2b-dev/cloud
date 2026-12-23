@@ -455,14 +455,15 @@ function measureInPage(options: InPage): DomResult {
       return { left: r.left + left, right: r.right - right, top: r.top + top, bottom: r.bottom - bottom };
     };
     // What a person sees of an element: the viewport, cut by every ancestor that clips (a scrolled column, the card).
+    const dialogs = "[role=dialog], [role=alertdialog]";
     const clips = new Map<Element, { left: number; right: number; top: number; bottom: number }>();
     const clipOf = (element: Element): { left: number; right: number; top: number; bottom: number } => {
       const known = clips.get(element);
       if (known) return known;
       const parent = element.parentElement;
       let clip = { left: 0, right: window.innerWidth, top: 0, bottom: window.innerHeight };
-      // An open popup is in the browser's top layer, so nothing around it cuts it: a menu in the end of a head's bar.
-      if (parent && !element.matches(":popover-open, :modal")) {
+      // An open menu is in the browser's top layer, so nothing around it cuts it, such as the end of a head's bar.
+      if (parent && !(element.matches(":popover-open") && !element.matches(dialogs))) {
         clip = { ...clipOf(parent) };
         const style = getComputedStyle(parent);
         // Each axis on its own: `overflow: clip visible` cuts sideways only, and a 2 px tab mark below the box stays whole.
@@ -505,7 +506,7 @@ function measureInPage(options: InPage): DomResult {
     // at those of the column below. A dialog keeps its measure: its frame gives its lines their edges.
     const overPage = (element: Element) => {
       const over = element.closest("[popover]");
-      return !!over && !over.contains(root) && !over.matches("[role=dialog], [role=alertdialog]");
+      return !!over && !over.contains(root) && !over.matches(dialogs);
     };
     const add = (
       element: Element,
