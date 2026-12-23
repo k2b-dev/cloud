@@ -231,12 +231,31 @@ export const operations = {
       return op;
     });
   },
+  /**
+   * Point a pending S3 deletion at the entry an administrator confirmed anew. Without a receipt it certainly has not run;
+   * null when it has meanwhile.
+   */
+  async confirmDeletion(id: string, snapshot: Node): Promise<Operation | null> {
+    return sql.begin(async (tx) => {
+      const [op] = await tx<Operation[]>`UPDATE filesv2.operations SET snapshot=${snapshot}::jsonb,updated_at=now()
+        WHERE id=${id}::uuid AND root=${S3_ROOT} AND action='delete' AND state='pending' AND receipt IS NULL RETURNING *`;
+      if (!op) return null;
+      await tx`UPDATE filesv2.activity SET item_id=${snapshot.id ?? null},size=${snapshot.size},revision_before=${snapshot.revision ?? null}
+        WHERE operation_id=${id}::uuid`;
+      return op;
+    });
+  },
   s3Receipt(operation: Operation): S3LifecycleReceipt {
     return {
       path: operation.target ?? operation.source,
       before: async (tx) => {
         const [op] = await tx<Operation[]>`SELECT * FROM filesv2.operations WHERE id=${operation.id}::uuid FOR UPDATE`;
         if (!op || op.state !== "pending" || op.receipt !== null) throw new FilesError("operation_unresolved", 409);
+      },
+      source: (entry) => {
+        const confirmed = operation.snapshot;
+        if (confirmed && (confirmed.id !== entry.id || (!entry.directory && confirmed.revision !== entry.revision_id)))
+          throw new FilesError("source_changed", 409);
       },
       record: async (tx, receipt) => {
         await tx`UPDATE filesv2.operations SET receipt=${receipt}::jsonb,updated_at=now() WHERE id=${operation.id}::uuid`;

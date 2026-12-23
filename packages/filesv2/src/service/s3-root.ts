@@ -69,6 +69,8 @@ export const newLocalRoot = async (config: { cloud: { root: string } }): Promise
 export type S3LifecycleReceipt = {
   path: string;
   before: (tx: typeof sql) => Promise<void>;
+  /** Throws unless the entry, now locked, is the one the operation was confirmed for. */
+  source: (entry: { id: string; directory: boolean; revision_id: string | null }) => void;
   record: (tx: typeof sql, receipt: Node | { deleted: true }) => Promise<void>;
 };
 /** Largest file Files stores: Filegate's default `max_file_size`, which Files promised so far. */
@@ -1205,9 +1207,10 @@ export class S3RootClient {
       // or it for them. Then the source, then the target. This order does not exclude every deadlock between two
       // transfers (see `raced`); Postgres rolls one back, and it answers 409 conflict.
       await this.#lockAncestors(tx, [path, targetPath]);
-      const [source] = await tx<{ id: string; directory: boolean }[]>`
-        SELECT id, directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
+      const [source] = await tx<{ id: string; directory: boolean; revision_id: string | null }[]>`
+        SELECT id, directory, revision_id FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
       if (!source) throw notFound();
+      if (this.lifecycleReceipt?.path === targetPath) this.lifecycleReceipt.source(source);
       if (source.directory && targetPath.startsWith(`${path}/`)) throw fail(400, "invalid_argument", "The target is inside the source.");
       const target = await this.#target(tx, targetPath, path, conflict, source.directory);
       if (target.replaces) {
@@ -1306,9 +1309,10 @@ export class S3RootClient {
       if (this.lifecycleReceipt?.path === path) await this.lifecycleReceipt.before(tx);
       await this.#lockAncestors(tx, [path]);
       // A writer below holds this folder shared until it commits; the delete below then sees its rows.
-      const [entry] = await tx<{ id: string; directory: boolean }[]>`
-        SELECT id, directory FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
+      const [entry] = await tx<{ id: string; directory: boolean; revision_id: string | null }[]>`
+        SELECT id, directory, revision_id FROM filesv2.s3_entries WHERE root = ${this.name} AND path = ${path} FOR UPDATE`;
       if (!entry) throw notFound();
+      if (this.lifecycleReceipt?.path === path) this.lifecycleReceipt.source(entry);
       if (entry.directory && !recursive) {
         const [child] = await tx`SELECT 1 FROM filesv2.s3_entries WHERE root = ${this.name} AND parent = ${path} LIMIT 1`;
         if (child) throw fail(409, "not_empty", "Directory is not empty.");

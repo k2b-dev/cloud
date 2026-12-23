@@ -360,6 +360,32 @@ suite("S3 storage lifecycle through the Files administrator service", () => {
     await assertDone(id);
   });
 
+  test("an interrupted file deletion never takes a later edit; only a new confirmation deletes it", async () => {
+    await provision();
+    const path = `${home()}/plan.txt`;
+    await root.put(path, new Blob(["first draft"]));
+    const remove = () => lifecycle.adminDelete(call(), { ...target, path: "plan.txt", confirmPath: path });
+    await fail("receipt");
+    await expect(remove()).rejects.toThrow();
+    const id = await pending();
+    await fail("receipt", false);
+    // The owner's access follows the storage's own path, so the file stays editable meanwhile.
+    const edited = await root.put(path, new Blob(["second draft"]), { onConflict: "overwrite" });
+    await expect(lifecycle.retry(call(), id)).rejects.toMatchObject({ code: "source_changed" });
+    expect(await lifecycle.maintain()).toMatchObject({ processed: 1 });
+    expect(await (await root.contentRaw(path)).text()).toBe("second draft");
+    // The removal itself checks the locked entry, also when the edit lands after the operation looked.
+    const op = (await operations.get(id))!;
+    await expect(root.withLifecycleReceipt(operations.s3Receipt(op)).remove(path, true)).rejects.toMatchObject({ code: "source_changed" });
+    expect((await root.stat(path)).revision).toBe(edited.revision!);
+    expect(await remove()).toMatchObject({ id, state: "complete" });
+    await assertDone(id);
+    await expect(root.stat(path)).rejects.toMatchObject({ status: 404 });
+    expect(await sql<{ revision_before: string }[]>`SELECT revision_before FROM filesv2.activity WHERE operation_id=${id}::uuid`).toEqual([
+      { revision_before: edited.revision! },
+    ]);
+  });
+
   for (const action of ["archive", "restore", "delete"] as const) {
     test(`receipt failure rolls back ${action}, including deletion scheduling`, async () => {
       await provision();

@@ -59,10 +59,14 @@ async function stat(root: FilesRoot, path: string): Promise<Node | null> {
     throw error;
   }
 }
-/** Compares ids only when both sides have one: Filegate 7 omits them outside stable-id roots. */
+/**
+ * Compares ids only when both sides have one: Filegate 7 omits them outside stable-id roots. An edited file keeps its id,
+ * so a file must also have the revision it had.
+ */
 const unchanged = (before: Node | null, now: Node) =>
   before !== null &&
   before.directory === now.directory &&
+  (before.directory || before.revision === now.revision) &&
   before.uid === now.uid &&
   before.gid === now.gid &&
   before.mode === now.mode &&
@@ -1030,7 +1034,10 @@ export function createDirectoryLifecycle(deps: Dependencies) {
         const pending = await operations.pending(loc.root.name, loc.target);
         if (pending) {
           if (pending.action !== "delete") throw new FilesError("operation_pending", 409);
-          return perform(loc.config, loc.root, pending);
+          // An interrupted deletion does not take what changed since. This confirmation is new, so it covers the entry of now.
+          const now = loc.root.s3 && pending.receipt === null ? await stat(loc.root, loc.target) : null;
+          const renewed = now && !unchanged(pending.snapshot, now) ? await operations.confirmDeletion(pending.id, now) : null;
+          return perform(loc.config, loc.root, renewed ?? pending);
         }
         const node = await stat(loc.root, loc.target);
         if (!node) throw new FilesError("not_found", 404);
