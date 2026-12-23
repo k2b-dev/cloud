@@ -381,7 +381,7 @@ test("clearing an empty list search keeps the active link filter and the focus i
   try {
     await page.getByRole("heading", { name: "No results for “nomatchxyz”", level: 2 }).waitFor();
     expect(await page.locator('[data-k2-part="Empty"] .k2-state-text').textContent()).toBe(
-      "You can clear the search or enter another word.",
+      "You can clear the search or enter another term.",
     );
     await page.getByRole("button", { name: "clear the search", exact: true }).click();
     await page.waitForFunction(() => !new URL(location.href).searchParams.has("q"));

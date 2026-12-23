@@ -16,7 +16,7 @@ export const notebooksAdminMessages = i18n.define({
       searchLabel: "Search notebooks",
       notebookRecords: "Notebook records",
       noHitsTitle: ({ search }: { search: string }) => `No results for “${search}”`,
-      searchOffer: "You can {action} or enter another word.",
+      searchOffer: "You can {action} or enter another term.",
       noNotebooksTitle: "No notebooks yet",
       noNotebooks: "Notebooks appear here as soon as someone creates one.",
       accessCount: ({ count }: { count: number }) =>
