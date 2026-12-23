@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { bookPager } from "../lib/book-pager";
 import { migrate } from "../migrate";
 import { type InsertedFixtureNotebook, insertFixtureNotebook, removeFixtureNotebooks } from "./large-notebook.test-fixture";
 import { firstSidebarNote, loadBookNavigation, loadSidebarLevels } from "./sidebar-tree";
@@ -143,4 +144,13 @@ postgresTest("a refresh shares ordering keys and reads details only for the open
   } finally {
     await meter.close();
   }
+});
+
+postgresTest("Book supplies the last sub-page of the previous chapter without opening it", async () => {
+  const navigation = await loadBookNavigation({ notebookId, homepageId: null, locale: "de", selectedNoteId: ids.k10 });
+  const chapter = navigation.levels[0]!.items.find((row) => row.title === "Kapitel 10")!;
+  expect(navigation.expandedIds).toEqual([]);
+  expect(navigation.levels).toHaveLength(1);
+  expect(navigation.previousLevels[0]?.items).toHaveLength(1);
+  expect(bookPager(navigation.levels, chapter.id, navigation.previousLevels)?.previous?.title).toBe("Überblick");
 });

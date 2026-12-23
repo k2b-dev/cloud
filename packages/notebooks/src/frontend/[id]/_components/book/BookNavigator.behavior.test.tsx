@@ -54,12 +54,16 @@ describe("Book navigation tree", () => {
       <article id="notebook-book-content" tabindex="-1"><h1>${selectedNoteId}</h1></article><div id="controller"></div></div></div>`;
     const requests: Array<{ href: string; resolve: (value: Response) => void }> = [];
     let currentTree = tree;
+    const levelReads: string[] = [];
     const originalFetch = globalThis.fetch;
     globalThis.fetch = Object.assign(
       (input: string | URL | Request) => {
         const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url, "http://localhost");
         // The navigation reads its levels at once; Book page loads wait for the test to answer them.
-        if (url.pathname.endsWith("/tree/levels")) return Promise.resolve(Response.json(answerTreeLevels(currentTree, url)));
+        if (url.pathname.endsWith("/tree/levels")) {
+          levelReads.push(url.searchParams.get("levels") ?? "");
+          return Promise.resolve(Response.json(answerTreeLevels(currentTree, url)));
+        }
         return new Promise<Response>((resolve) => requests.push({ href: url.searchParams.get("href")!, resolve }));
       },
       { preconnect: originalFetch.preconnect },
@@ -90,6 +94,7 @@ describe("Book navigation tree", () => {
     const row = (id: string) => item(id).firstElementChild as HTMLElement;
     return {
       requests,
+      levelReads,
       sidebarLinks: (label: string) =>
         Array.from(dom.root.querySelectorAll<HTMLAnchorElement>("#navigator a")).filter((link) => link.textContent?.trim() === label),
       mobileItems: () => window.__cloudWorkspaceNavigation!.navigation.items(),
@@ -320,6 +325,32 @@ describe("Book navigation tree", () => {
     }
   });
 
+  test("the server's Back link remains in place across refreshes and follows changes in the same request", async () => {
+    const places: BookPagerDetail[] = [];
+    const listen = (event: Event) => places.push((event as CustomEvent<BookPagerDetail>).detail);
+    const arrived = bookNavigationState(tree, "note03");
+    const app = await mount("note03", {
+      navigation: { ...arrived, levels: arrived.levels.slice(0, 1), previousLevels: arrived.levels.slice(1) },
+    });
+    window.addEventListener(BOOK_PAGER_EVENT, listen);
+    try {
+      await flush();
+      expect(app.levelReads).toHaveLength(0);
+      await app.refresh("note03");
+      await flush();
+      expect(places.at(-1)?.pager?.previous?.title).toBe("Setup");
+      await app.refresh("note03", [{ ...tree[0]!, children: [{ id: "note02", title: "New setup", children: [] }] }, tree[1]!]);
+      await flush();
+      expect(places.at(-1)?.pager?.previous?.title).toBe("New setup");
+      expect(places.every((place) => place.pager?.previous?.id === "note02")).toBe(true);
+      expect(app.levelReads).toHaveLength(2);
+      expect(app.expanded("note01")).toBe("false");
+    } finally {
+      window.removeEventListener(BOOK_PAGER_EVENT, listen);
+      app.cleanup();
+    }
+  });
+
   test("a page opened in place gets its way on from the navigation, which loads its sub-pages without unfolding them", async () => {
     const places: BookPagerDetail[] = [];
     const listen = (event: Event) => places.push((event as CustomEvent<BookPagerDetail>).detail);
@@ -330,6 +361,9 @@ describe("Book navigation tree", () => {
     });
     window.addEventListener(BOOK_PAGER_EVENT, listen);
     try {
+      await flush();
+      expect(places.at(-1)?.pager?.previous?.id).toBe("note02");
+      expect(app.expanded("note01")).toBe("false");
       click(app.label("note01"));
       await flush();
       app.requests[0]!.resolve(Response.json(snapshot("note01")));
