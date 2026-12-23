@@ -13,6 +13,7 @@ import {
   type CalendarSelectionControls,
   Calendar as CoreCalendar,
   type CalendarView as CoreCalendarView,
+  calendarReachesBeforeDay,
   type DropdownItem,
   dialogCore,
   PanelDialog,
@@ -206,19 +207,36 @@ type RouteCount = Pick<CalendarProps, "items" | "columns" | "baseUrl" | "view" |
 const omittedOn = (omittedByDay: Record<string, number> | undefined, first: string, last: string) =>
   Object.entries(omittedByDay ?? {}).reduce((sum, [day, count]) => (day >= first && day <= last ? sum + count : sum), 0);
 
+/** The days a day or week view opens on, both `YYYY-MM-DD`. */
+const daysOfRoute = (props: Pick<RouteCount, "view" | "date" | "dateConfig">) => {
+  const day = calendar.formatDateKey(props.date, props.dateConfig);
+  if (props.view === "day") return { first: day, last: day };
+  // The calendar's weeks start on Monday unless the date context says otherwise.
+  const context = { weekStartsOn: 1 as const, ...props.dateConfig };
+  const start = calendar.startOfWeek(props.date, context);
+  return { first: calendar.formatDateKey(start, context), last: calendar.formatDateKey(calendar.addDays(start, 6, context), context) };
+};
+
+/**
+ * Whether an event still takes hours of the first day before it starts, by the rule of the day view's own empty line:
+ * with nothing counted, the toolbar then says from when nothing is planned. `first` is the day in view, else the route's.
+ */
+export const startsBusy = (props: RouteCount, first: string = daysOfRoute(props).first) =>
+  isScrollingCalendarView(props.view) &&
+  calendarReachesBeforeDay(
+    props.items.map((item) => toCalendarEvent(item, props.columns, props.baseUrl, props.view, props.date, props.filter, props.dateConfig)),
+    first,
+    CALENDAR_DAY_HOURS,
+    props.dateConfig,
+  );
+
 /**
  * What the calendar counts before its view reports the days it shows, the same on the server and in the browser: the
  * route's day or week, else the month's own days. The page's status row starts from it.
  */
 export const countOfRoute = (props: RouteCount, events?: readonly CalendarEvent[]) => {
   if (isScrollingCalendarView(props.view)) {
-    const day = calendar.formatDateKey(props.date, props.dateConfig);
-    if (props.view === "day") return countCalendarDays(props.items, day, day, props.dateConfig) + omittedOn(props.omittedByDay, day, day);
-    // The calendar's weeks start on Monday unless the date context says otherwise.
-    const context = { weekStartsOn: 1 as const, ...props.dateConfig };
-    const start = calendar.startOfWeek(props.date, context);
-    const last = calendar.formatDateKey(calendar.addDays(start, 6, context), context);
-    const first = calendar.formatDateKey(start, context);
+    const { first, last } = daysOfRoute(props);
     return countCalendarDays(props.items, first, last, props.dateConfig) + omittedOn(props.omittedByDay, first, last);
   }
   if (props.view !== "month") return props.items.length;
@@ -393,7 +411,10 @@ export default function Calendar(props: CalendarProps) {
     choose: (choice) => chooseFromToolbar(choice),
     complete: (itemId, completed) => completeItem(itemId, completed),
   });
-  createEffect(() => props.onShownCount?.(shownCount()));
+  createEffect(() => {
+    const count = shownCount();
+    props.onShownCount?.(count, count === 0 && startsBusy(props, visibleDays()?.first));
+  });
   // The day and week views keep the URL on the day the reader scrolled to, so an item opens on the URL as it stands.
   const selectEvent = (event: CalendarEvent) => {
     if (event.href) requestSpacesDetailNavigation(event.href, { scroll: "preserve" });

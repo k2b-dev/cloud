@@ -307,6 +307,60 @@ describe("Datensatz", () => {
     }
   }, 90_000);
 
+  test("every label stands on the baseline of its value's first line", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(mia(), view);
+      try {
+        await tab.locator(".gv-fl dd").first().waitFor();
+        await settled(tab);
+        const rows = await tab.locator(".gv-fl").evaluateAll((lists) => {
+          const pen = document.createElement("canvas").getContext("2d");
+          /** The baseline of the first line a person reads in an element: its words, or the text of its field. */
+          const baseline = (element: Element) => {
+            const field = element.querySelector("input, textarea");
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, (node) =>
+              node.textContent?.trim() && !node.parentElement?.closest("[data-k2-part=Avatar], .ti, button")
+                ? NodeFilter.FILTER_ACCEPT
+                : NodeFilter.FILTER_SKIP,
+            );
+            const text = field ? null : walker.nextNode();
+            const owner = field ?? text?.parentElement;
+            if (!pen || !owner) return undefined;
+            const style = getComputedStyle(owner);
+            pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+            const { fontBoundingBoxAscent: up, fontBoundingBoxDescent: down } = pen.measureText("H");
+            let line = owner.getBoundingClientRect();
+            if (text) {
+              const range = document.createRange();
+              range.selectNodeContents(text);
+              line = range.getClientRects()[0] ?? line;
+            } else if (owner.tagName === "TEXTAREA") {
+              const top = line.top + Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.paddingTop);
+              line = new DOMRect(line.left, top, line.width, Number.parseFloat(style.lineHeight));
+            }
+            return line.top + line.height / 2 + (up - down) / 2;
+          };
+          return lists.flatMap((list) =>
+            [...list.querySelectorAll(":scope > dt")].flatMap((label) => {
+              const value = label.nextElementSibling;
+              const [own, its] = [baseline(label), value ? baseline(value) : undefined];
+              // a list of rows has no first line: it stands whole beside its label
+              return own === undefined || its === undefined || value?.matches(".gv-blk")
+                ? []
+                : [{ label: label.textContent, off: Math.round((own - its) * 10) / 10 }];
+            }),
+          );
+        });
+        await shoot(tab, `record-labels-${view.name}`);
+        expect(rows.length).toBeGreaterThan(5);
+        expect(rows.filter(({ off }) => Math.abs(off) > 1.5)).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
   test("a reference with a long name keeps its face and its pencil on the name's first line; the name wraps between them", async () => {
     const own = await werkstattEngine();
     const anna = { id: "account:anna" };

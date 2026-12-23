@@ -1,6 +1,7 @@
 import { dates as calendar, type DateContext } from "@k2b/stdlib";
 import { z } from "zod";
 import { AssignedToFilterSchema, ItemTypeSchema, PrioritySchema } from "@/contracts";
+import { defaultFilter, narrowsItems } from "../filter/types";
 import type { CalendarView } from "./types";
 
 /** What an item's calendar color shows; `tag` is the default. */
@@ -27,6 +28,17 @@ export const defaultCalendarFilter: CalendarFilter = {
   tagIds: [],
   colorBy: "tag",
 };
+
+/** Whether a filter can hide an entry of the calendar; the colors hide none. */
+export const narrowsCalendar = (filter: CalendarFilter): boolean =>
+  narrowsItems({
+    ...defaultFilter,
+    type: filter.type,
+    assignedTo: filter.assignedTo,
+    priority: filter.priorities,
+    columnIds: filter.columnIds,
+    tagIds: filter.tagIds,
+  });
 
 const PARAMS = {
   type: "ctype",
@@ -76,4 +88,14 @@ export const writeCalendarFilter = (url: URL, filter: CalendarFilter): void => {
   if (filter.columnIds.length > 0) url.searchParams.set(PARAMS.columns, filter.columnIds.join(","));
   if (filter.tagIds.length > 0) url.searchParams.set(PARAMS.tags, filter.tagIds.join(","));
   if (filter.colorBy !== defaultCalendarFilter.colorBy) url.searchParams.set(PARAMS.colorBy, filter.colorBy);
+};
+
+/** Whether two filters ask for the same entries; the colors ask for none. */
+export const sameCalendarEntries = (one: CalendarFilter, other: CalendarFilter): boolean => {
+  const written = (filter: CalendarFilter) => {
+    const url = new URL("http://spaces.local");
+    writeCalendarFilter(url, { ...filter, colorBy: defaultCalendarFilter.colorBy });
+    return url.search;
+  };
+  return written(one) === written(other);
 };

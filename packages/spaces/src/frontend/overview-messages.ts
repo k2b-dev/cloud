@@ -124,6 +124,8 @@ export const overviewMessages = i18n.define({
       activityChecklistCompleted: "Completed a subtask of {object}",
       activityChecklistReopened: "Reopened a subtask of {object}",
       activityChecklistDeleted: "Deleted a subtask of {object}",
+      activityAttachmentAdded: "Added a file to {object}",
+      activityAttachmentDeleted: "Removed a file from {object}",
     },
     de: {
       newTask: "Neue Aufgabe",
@@ -244,6 +246,8 @@ export const overviewMessages = i18n.define({
       activityChecklistCompleted: "Unteraufgabe von {object} erledigt",
       activityChecklistReopened: "Unteraufgabe von {object} wieder geöffnet",
       activityChecklistDeleted: "Unteraufgabe von {object} gelöscht",
+      activityAttachmentAdded: "Datei an {object} angehängt",
+      activityAttachmentDeleted: "Datei von {object} entfernt",
     },
   },
 });

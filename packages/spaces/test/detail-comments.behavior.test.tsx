@@ -94,6 +94,7 @@ describe("Spaces live detail comments", () => {
           detail: () => ({
             item,
             comments: page(1, "Original comment"),
+            history: { rows: [], nextCursor: null },
             commentTarget: { itemId: item.id, recurrenceId: null },
             recurringContext: null,
             references: [],

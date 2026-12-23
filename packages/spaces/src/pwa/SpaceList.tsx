@@ -5,10 +5,10 @@ import type { DateContext } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
 import {
   Button,
-  ButtonLink,
   FilterChip,
   FilterToggle,
   IconButton,
+  Illustration,
   Placeholder,
   Skeleton,
   Tag,
@@ -541,13 +541,13 @@ export default function SpaceList(props: Props) {
                   </Button>
                 }
               >
-                <span class="spaces-pwa-space__more-failed" role="alert">
-                  <i class="ti ti-alert-circle" aria-hidden="true" />
-                  {t().loadMoreFailed}
-                </span>
-                <Button variant="ghost" size="sm" onClick={() => void loadPage(group().statusId, group().pages + 1)}>
-                  {t().retry}
-                </Button>
+                {/* the rows before stay in sight: one line, no motif */}
+                <Placeholder
+                  variant="inline"
+                  state="error"
+                  description={t().loadMoreFailed}
+                  inlineAction={{ label: t().retry, onClick: () => void loadPage(group().statusId, group().pages + 1) }}
+                />
               </Show>
             </div>
           </Show>
@@ -562,6 +562,7 @@ export default function SpaceList(props: Props) {
       .filter(groupShown)
       .map((group) => group.statusId),
   );
+  const anyRow = () => (total() > 0 || (props.outgoing?.length ?? 0) > 0) && groupIds().length > 0;
 
   return (
     <div class="spaces-pwa spaces-pwa-space">
@@ -576,16 +577,11 @@ export default function SpaceList(props: Props) {
         fallback={
           <div class="spaces-pwa-space__state">
             <Placeholder
+              variant="panel"
               state="no-access"
-              icon="ti ti-lock"
-              title={name() ? t().noAccess({ space: name() }) : t().spaceUnavailable}
-              description={name() ? t().noAccessHint : t().spaceUnavailableHint}
-              action={
-                <ButtonLink variant="secondary" href={listHref()}>
-                  <i class="ti ti-user-check" aria-hidden="true" />
-                  {t().toMyTasks}
-                </ButtonLink>
-              }
+              illustration={<Illustration name="lock" />}
+              description={`${name() ? t().noAccess({ space: name() }) : t().spaceUnavailable}.`}
+              inlineAction={{ label: t().toMyTasks, href: listHref() }}
             />
           </div>
         }
@@ -636,7 +632,8 @@ export default function SpaceList(props: Props) {
               }}
             />
             <p class="spaces-pwa-space__hits" role="status">
-              {current() && props.filter.search ? t().hits({ count: hits() }) : ""}
+              {/* Without any row the state below says it; the line keeps its place and speaks for assistive technology. */}
+              <span classList={{ "sr-only": !anyRow() }}>{current() && props.filter.search ? t().hits({ count: hits() }) : ""}</span>
             </p>
           </div>
         </Show>
@@ -662,45 +659,36 @@ export default function SpaceList(props: Props) {
             >
               <div class="spaces-pwa-space__state">
                 <Placeholder
+                  variant="panel"
                   state="error"
-                  title={t().spaceLoadFailed({ space: name() })}
-                  description={props.online ? t().filtersStay : t().spaceOffline}
-                  action={
-                    <Button variant="secondary" onClick={() => void space.refresh()}>
-                      <i class="ti ti-reload" aria-hidden="true" />
-                      {t().retry}
-                    </Button>
-                  }
+                  illustration={<Illustration name={props.online ? "error" : "offline"} />}
+                  description={props.online ? `${t().spaceLoadFailed({ space: name() })}.` : t().spaceOffline({ space: name() })}
+                  inlineAction={{ label: t().retry, onClick: () => void space.refresh() }}
                 />
               </div>
             </Show>
           }
         >
           <Show
-            when={(total() > 0 || (props.outgoing?.length ?? 0) > 0) && groupIds().length}
+            when={anyRow()}
             fallback={
               <div class="spaces-pwa-space__state">
                 <Show
                   when={active(props.filter) || props.filter.search}
                   fallback={
                     <Placeholder
-                      icon="ti ti-layout-kanban"
-                      title={t().spaceEmpty({ space: name() })}
-                      description={shown()?.canWrite ? t().spaceEmptyHint : undefined}
+                      variant="panel"
+                      illustration={<Illustration name="welcome" />}
+                      description={`${t().spaceEmpty({ space: name() })}.`}
                     />
                   }
                 >
                   <Placeholder
+                    variant="panel"
                     state="no-results"
-                    title={noMatch()}
-                    action={
-                      <Show when={active(props.filter)}>
-                        <Button variant="secondary" onClick={reset}>
-                          <i class="ti ti-filter-off" aria-hidden="true" />
-                          {t().resetFilters}
-                        </Button>
-                      </Show>
-                    }
+                    illustration={<Illustration name="search" />}
+                    description={`${noMatch()}.`}
+                    inlineAction={active(props.filter) ? { label: t().resetFilters, onClick: reset } : undefined}
                   />
                 </Show>
               </div>

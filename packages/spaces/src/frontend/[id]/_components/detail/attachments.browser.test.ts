@@ -44,7 +44,7 @@ test("a partly failed upload keeps accepted media and retries only the failed fi
     },
   });
   try {
-    const add = tab.getByRole("button", { name: /^(Add image or video|Adding\.\.\.)$/ });
+    const add = tab.getByRole("button", { name: /^(Add file|Adding\.\.\.)$/ });
     await add.focus();
     await tab.evaluate(() => {
       const dataTransfer = new DataTransfer();
@@ -100,7 +100,7 @@ test("an attachment is deleted from the Lightbox's deeds: the row leaves and the
       for (const type of ["dragenter", "dragover", "drop"])
         target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, composed: true, dataTransfer }));
     });
-    const row = tab.locator("[data-k2-part=List][aria-label=Attachments]").getByRole("button", { name: "clip.mp4", exact: true });
+    const row = tab.locator("ul[aria-label=Attachments] .it-rmain").filter({ hasText: "clip.mp4" });
     await row.click();
     await tab.waitForSelector("dialog.k2-lightbox[open]");
     await tab.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" }).click();
@@ -108,7 +108,7 @@ test("an attachment is deleted from the Lightbox's deeds: the row leaves and the
     await tab.getByRole("button", { name: "Delete", exact: true }).click();
     await tab.waitForSelector("dialog.k2-lightbox", { state: "detached" });
     expect(deleted).toEqual(["/api/spaces/Space1/items/Item01/attachments/Clip01"]);
-    expect(await tab.locator("[data-k2-part=List][aria-label=Attachments]").count()).toBe(0);
+    expect(await tab.locator("ul[aria-label=Attachments]").count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {
     await context.close();

@@ -68,6 +68,11 @@
   display: grid;
   grid-template-columns: 116px minmax(0, 1fr);
 }
+/* a label and the first line of its value share one baseline, however tall the value's control is */
+.gv-fl > dt,
+.gv-fl > dd {
+  align-self: first baseline;
+}
 .gv-fl dt {
   color: var(--k2-subtle);
   padding: 7px 4px 7px 0;
@@ -101,8 +106,10 @@
 .gv-fl dd.gv-ferr > .ti {
   flex: none;
 }
+/* a list of rows stands whole beside its label */
 .gv-fl dd.gv-blk {
   display: block;
+  align-self: stretch;
 }
 .gv-fl dd.gv-cv {
   font-variant-numeric: tabular-nums;

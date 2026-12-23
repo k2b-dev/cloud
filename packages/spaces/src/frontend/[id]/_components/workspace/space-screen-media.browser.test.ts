@@ -162,15 +162,14 @@ describe("videos of a task on v2", () => {
           () => (document.querySelector('[data-k2-part="Pane"][data-detail] video') as HTMLVideoElement | null)?.readyState! >= 2,
         );
         const card = detail.getByRole("listitem").filter({ has: tab.getByRole("button", { name: "Reel for approval.webm", exact: true }) });
-        await card.locator('[data-k2-part="Mark"][data-image="shown"] > video').waitFor();
-        expect(await card.locator(".k2-mk-kind").textContent()).toBe("WEBM");
-        expect(await card.textContent()).toMatch(/· \d+(?:\.\d+)? (?:B|KB|MB)/);
+        await card.locator('.it-art[data-kind="video"] > video').waitFor();
+        expect(await card.locator(".it-rmeta").textContent()).toMatch(/^Video · \d+(?:\.\d+)? (?:B|KB|MB)$/);
         await settled(tab);
-        const picture = (await card.locator('[data-k2-part="Mark"]').boundingBox())!;
-        expect(picture.height).toBeGreaterThanOrEqual(32);
-        expect(picture.width).toBe(picture.height);
+        // the picture of a row is 40 by 36 px, as its sign is (approved design of the detail)
+        const picture = (await card.locator(".it-art").boundingBox())!;
+        expect([picture.width, picture.height]).toEqual([40, 36]);
         // a video in the server's markup would start a load the island cuts off: only the browser names it
-        expect(await card.locator("video").getAttribute("src")).toBe("/api/spaces/Space1/items/Item01/attachments/Reel01/content#t=0.001");
+        expect(await card.locator("video").getAttribute("src")).toBe("/api/spaces/Space1/items/Item01/attachments/Reel01/content#t=0.1");
 
         await entry.click();
         await tab.waitForSelector("dialog.k2-lightbox[open] video.k2-lightbox-video");

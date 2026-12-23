@@ -1570,9 +1570,12 @@ screens. Compact buttons keep 28 px.
   that takes no input; the browser leaves it out of a sent form),
   `autofocus` (only for the one field a page is for, never in a dialog).
   `align="end"` puts an amount at the end with tabular figures; `end="€"` adds a quiet unit without changing ordinary inputs.
-  Use `variant="subtle"` for a value people usually keep. A dashed
-  underline marks the editable text until hover or focus. It also works
-  with `multiline`. A single-line subtle input directly in a table cell fits a dense row.
+  Use `variant="subtle"` for a value people usually keep. It reads as
+  plain text, without a line or a frame; the pointer brings a light
+  surface and a pencil, touch always shows the pencil, and focus brings
+  the ordinary frame without moving the text. It also works
+  with `multiline`. A single-line subtle input directly in a table cell fits a dense row
+  and shows the cell's tint without a pencil.
   Keep the ordinary field for values people need to enter.
   Use `onCommit` to read the value on native `change`, for example to parse an amount.
   Without a `Field`, use `id` to connect a separate label and `invalid` with

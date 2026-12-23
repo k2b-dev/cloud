@@ -334,6 +334,19 @@ export const SpaceItemAttachmentSchema = z
   .strict();
 export type SpaceItemAttachment = z.infer<typeof SpaceItemAttachmentSchema>;
 
+/** A worded history row. `origin` names the durable work behind the change, with links only for those who may follow them. */
+export const SpaceActivityRowSchema = z.object({
+  id: z.string(),
+  at: z.string(),
+  icon: z.string(),
+  sentence: z.string(),
+  by: z.string(),
+  summary: z.string(),
+  count: z.number().int(),
+  details: z.array(z.string()).describe("What the summary leaves out: the value before, or every changed field with both values"),
+  origin: z.object({ name: z.string(), href: z.string().nullable(), runHref: z.string().nullable() }).optional(),
+});
+
 /**
  * Video types that play in a task, by extension: their content answers inline, with its own type and by range. A map,
  * so an extension such as `constructor` finds nothing instead of an object's own members.
@@ -795,7 +808,7 @@ export const UpdateItemSchema = z
     recurrenceId: z.string().datetime().nullable().optional().describe("Original occurrence timestamp (ISO) for overrides"),
     assigneeIds: z.array(UuidSchema).max(100).optional().describe("Assigned person or service account UUIDs"),
     claimId: UuidSchema.optional().describe(
-      "Current worker claim ID; required when assigneeIds drops the account holding the claim, which ends it",
+      "Current worker claim ID; required when assigneeIds drops the account holding the claim, or when columnId completes or reopens a claimed task",
     ),
     force: z.boolean().optional().describe("Take over another actor's claim given as its exact claimId; any writer may"),
     tagIds: z.array(ResourceShortIdSchema).max(100).optional().describe("Tag IDs"),

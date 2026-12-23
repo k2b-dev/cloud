@@ -200,12 +200,11 @@ for (const view of [wide, phone]) {
                   : ".sp-cal",
           )
           .first();
-        if (kind === "history") await tab.getByRole("button", { name: "History", exact: true }).click();
         await content.waitFor();
         if (kind === "history") {
-          expect(await content.locator("time").evaluate((time) => time.parentElement?.textContent)).toContain("Robin");
-          expect(await content.innerText()).toContain("Completed task");
-          expect(await content.innerText()).toContain("×2");
+          // a whole sentence, without the number of changes behind it
+          expect(await content.innerText()).toContain("Robin completed the task.");
+          expect(await content.innerText()).not.toContain("×");
         }
         await content.evaluate((element) => {
           element.dataset.retained = "true";

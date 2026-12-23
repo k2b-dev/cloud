@@ -282,7 +282,15 @@ export const createTimeView = (props: TimeViewProps) => {
 
   const entries = createMemo(() => timeEntries(props.events, dateConfig()));
   const days = createMemo(() => buildDays(range().first, range().last, entries(), props.hours, dateConfig()));
-  const emptyModel = (key: string): DayModel<CalendarEvent> => ({ key, bands: [], markers: [], spans: [], night: false, empty: true });
+  const emptyModel = (key: string): DayModel<CalendarEvent> => ({
+    key,
+    bands: [],
+    markers: [],
+    spans: [],
+    night: false,
+    early: false,
+    empty: true,
+  });
   const dayOf = (key: string) => days().get(key) ?? emptyModel(key);
   const sourceOf = createMemo(() => new Map(entries().map((entry) => [entry.item, entry])));
 
@@ -1103,6 +1111,7 @@ export const TimeCheck = (props: { view: TimeView; event: CalendarEvent; tabInde
         role="checkbox"
         aria-checked={checked() ? "true" : "false"}
         aria-label={props.view.messages().calendarDone({ title: props.event.title })}
+        data-k2-tip=""
         tabIndex={props.tabIndex}
         data-checked={checked() ? "true" : undefined}
         data-just-checked={props.view.justChecked().has(props.event.id) ? "true" : undefined}
@@ -1738,6 +1747,14 @@ export const nightHours = (wake: number) => {
   for (let minute = wake + 60; minute < DAY_MINUTES; minute += 60) hours.push(minute);
   return hours;
 };
+
+/**
+ * Whether an entry is drawn where the open night writes the next date, below its midnight line: the date then stays
+ * away instead of showing half its letters, and the night's bar names both dates. A short entry is drawn up to an hour tall.
+ */
+export const midnightCovered = (model: DayModel<CalendarEvent>, midnight: number) =>
+  model.bands.some((band) => band.start < midnight + 60 && Math.max(band.end, band.start + 60) > midnight) ||
+  model.markers.some((marker) => Math.abs(marker.minute - midnight) < 60);
 
 export const isNearNow = (view: TimeView, key: string, minute: number) => key === view.nowKey() && Math.abs(view.nowMinute() - minute) < 14;
 

@@ -8,6 +8,7 @@ import type { CalendarOverdue } from "../workspace/workspace-types";
 import type { CalendarColorBy, CalendarFilter } from "./filter";
 import { PhoneNav } from "./PhoneAgenda.port";
 import { calendarFilterOf, calendarStateOf, type SpaceCalendarState, spaceCalendarQuery } from "./query";
+import { CALENDAR_DAY_HOURS } from "./range";
 import type { CalendarProps, CalendarView } from "./types";
 
 const COLORS = ["tag", "status", "priority", "person"] as const;
@@ -23,6 +24,8 @@ export default function CalendarToolbar(props: {
   tags: SpaceTag[];
   dateConfig?: DateContext;
   count: number;
+  /** Nothing is counted, but an event still takes hours before the first day starts. */
+  busyBefore: boolean;
   weekLabel: string | null;
   overdue?: CalendarOverdue | null;
   overdueHref?: string;
@@ -82,7 +85,13 @@ export default function CalendarToolbar(props: {
               )}
             </Show>
           }
-          results={props.count > 0 ? `${props.count} ${t.calendarEntries({ count: props.count })}` : t.emptyCalendarHint}
+          results={
+            props.count > 0
+              ? `${props.count} ${t.calendarEntries({ count: props.count })}`
+              : props.busyBefore
+                ? t.emptyCalendarFrom({ time: `${String(CALENDAR_DAY_HOURS[0]).padStart(2, "0")}:00` })
+                : t.emptyCalendarHint
+          }
           end={
             <>
               <span class="sp-cal-view">

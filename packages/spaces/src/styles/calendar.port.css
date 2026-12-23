@@ -650,7 +650,8 @@
     min-width: 0;
   }
   .sp-cal-phone {
-    display: block;
+    display: flex;
+    flex-direction: column;
     flex: 1;
     min-height: 0;
     overflow: auto;
@@ -789,13 +790,18 @@
   color: var(--k2-n400);
   font-size: 15px;
 }
-.sp-cal .sp-cal-agenda {
-  height: auto;
+.sp-cal-phone > * {
+  flex: none;
 }
-.sp-cal-quiet {
-  margin: 0;
-  padding: 10px var(--k2-edge) 14px;
+/* the agenda takes at least the room under the days, so a free week's motif stands in its middle */
+.sp-cal .sp-cal-phone > .sp-cal-agenda {
+  display: flex;
+  height: auto;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+/* a run of free days between days with entries */
+.sp-cal-rest {
+  padding: 2px var(--k2-edge) 6px;
   border-top: 1px solid var(--k2-line);
-  color: var(--k2-n500);
-  font-size: 12.5px;
 }

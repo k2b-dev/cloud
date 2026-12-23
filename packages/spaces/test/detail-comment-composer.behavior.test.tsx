@@ -67,6 +67,7 @@ describe("Spaces comment composer", () => {
             return createComponent(CommentsSection, {
               spaceId: "Space1",
               itemId: "Item01",
+              itemTitle: "Count stock",
               recurrenceId: null,
               comments: [],
               total: 0,
