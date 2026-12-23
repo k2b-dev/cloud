@@ -1,10 +1,10 @@
 import type { EditorView } from "@codemirror/view";
 import { query } from "@k2b/stdlib/solid";
-import { useLocale } from "@k2b/ui";
+import { Placeholder, useLocale } from "@k2b/ui";
 import { type Accessor, createEffect, createSignal, For, on, Show } from "solid-js";
 import type { PageTemplateSummary } from "@/lib/page-templates";
 import { notebookWorkspaceMessages } from "../../messages";
-import { QuietRetry, TemplateRow } from "./editor-controls";
+import { TemplateRow } from "./editor-controls";
 import { applyPageTemplateById, loadPageTemplates, pickPageTemplate } from "./page-templates";
 
 /** Rows the offer shows; the rest are one search away. */
@@ -78,35 +78,33 @@ export function EmptyNoteTemplates(props: {
       {(at) => (
         // The offer is not part of the text: a press here must not move the caret to the end of the note.
         <section
-          class="notebook-empty-templates"
+          class="notebook-start-templates"
           style={{ top: `${at().top}px`, left: `${at().left}px`, width: `${at().width}px` }}
           aria-label={t().startWithTemplate}
           onMouseDown={(event) => event.stopPropagation()}
           data-notebook-empty-templates
         >
-          <p class="notebook-empty-templates__label">{t().startWithTemplate}</p>
+          <p class="notebook-start-templates__label">{t().startWithTemplate}</p>
           <Show
             when={templates.data()}
             fallback={
               <Show
                 when={templates.error()}
-                fallback={
-                  <p class="notebook-empty-templates__status" role="status">
-                    <i class="ti ti-loader-2 animate-spin" aria-hidden="true" />
-                    {t().loadingTemplates}
-                  </p>
-                }
+                fallback={<Placeholder state="loading" variant="inline" align="left" title={t().loadingTemplates} />}
               >
-                <p class="notebook-empty-templates__status" role="alert">
-                  <i class="ti ti-alert-circle" aria-hidden="true" />
-                  {t().failedLoadTemplates}
-                  <QuietRetry label={t().retry} onClick={() => void templates.refresh()} />
-                </p>
+                {/* the offer hangs on the text's left edge, so its failed line stands there too */}
+                <Placeholder
+                  state="error"
+                  variant="inline"
+                  align="left"
+                  description={t().failedLoadTemplates}
+                  inlineAction={{ label: t().retry, onClick: () => void templates.refresh() }}
+                />
               </Show>
             }
           >
             {(list) => (
-              <ul class="notebook-empty-templates__list">
+              <ul class="notebook-start-templates__list">
                 <For each={list().slice(0, EMPTY_NOTE_TEMPLATE_ROWS)}>
                   {(template) => (
                     <li>

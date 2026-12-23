@@ -13,7 +13,7 @@ import { sampleNotes } from "./notes-list.fixture";
 // a small window of rows. The test stands in for the server: the page renders the sample for its address.
 const ui = resolve(import.meta.dir, "../../../../../ui");
 const origin = "https://cloud.example.test";
-const shots = process.env.CLOUD_NOTEBOOKS_NOTES_SHOTS;
+const shots = process.env.CLOUD_NOTEBOOKS_NOTES_SHOTS ?? process.env.NOTEBOOKS_V2_SHOTS;
 const PATH = "/app/notebooks/Lager1/notes";
 
 const buildHarness = async (): Promise<string> => {
@@ -266,7 +266,9 @@ describe("the notes list on v2", () => {
         const empty = tab.locator('[data-k2-part="Empty"]');
         const all = tab.locator('[data-k2-part="Tabs"]').getByRole("link", { name: "Alle Notizen" });
         await expectOutlineClean(tab);
-        expect(await empty.textContent()).toContain("Noch keine Favoriten.");
+        expect(await empty.textContent()).toBe("Noch keine Favoriten: Füge Notizen über ihr Menü hinzu.");
+        expect(await empty.locator('[data-k2-part="Illustration"]').getAttribute("data-name")).toBe("folder");
+        await shoot(tab, `favorites-none-${view.width}`);
         await all.press("Enter");
         await tab.waitForURL((url) => !url.searchParams.has("view"));
         expect(new URL(tab.url()).search).toBe("?mode=book");

@@ -290,7 +290,7 @@ export function CommentMargin(props: Props) {
               when={ui.store.projection() && !ui.store.error() && !ui.counts().open && !ui.counts().resolved && !ui.draft()}
               fallback={head()}
             >
-              <div class="nb-empty-margin">
+              <div class="nb-bare-margin">
                 {props.contents?.()}
                 {head()}
               </div>

@@ -67,7 +67,12 @@ export const loadBookRoute = async ({
       locked: false,
       historyIncomplete: false,
       openComments: 0,
-      html: renderToString(() => Placeholder({ icon: "ti ti-book", description: count > 0 ? t.selectNote : t.empty })),
+      // the state BookReader draws for the same place; the icon only names its motif
+      html: renderToString(() =>
+        Placeholder(
+          count > 0 ? { variant: "panel", icon: "ti ti-click", description: t.selectNote } : { variant: "panel", description: t.empty },
+        ),
+      ),
     };
     return { kind: "ok" as const, snapshot };
   }

@@ -102,14 +102,8 @@ export function TemplatesSection(props: { settings: import("@k2b/ui/v2").Setting
           <Placeholder
             state="error"
             variant="panel"
-            title={t().templatesLoadFailed}
-            description={templates.error()?.message}
-            action={
-              <Button type="button" variant="secondary" size="sm" onClick={() => void templates.refresh()}>
-                <i class="ti ti-refresh" aria-hidden="true" />
-                {t().retry}
-              </Button>
-            }
+            description={t().templatesLoadFailed}
+            inlineAction={{ label: t().retry, onClick: () => void templates.refresh() }}
           />
         }
       >

@@ -59,7 +59,12 @@ export default function BookReader(props: BookReaderProps) {
             />
           ) : (
             <article id="notebook-book-content" class="notebook-book-content" tabIndex={-1}>
-              <Placeholder icon="ti ti-book" description={props.initial.hasNotes ? t().selectNote : t().empty} />
+              {/* nothing chosen, or no page yet; the icon only names the motif */}
+              <Placeholder
+                variant="panel"
+                icon={props.initial.hasNotes ? "ti ti-click" : undefined}
+                description={props.initial.hasNotes ? t().selectNote : t().empty}
+              />
             </article>
           )}
           <BookPager notebookId={props.notebookId} initial={props.pager} part="pager" />

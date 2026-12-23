@@ -159,7 +159,7 @@ test("an empty notebook shows its sidebar placeholder as one line directly below
 
   expect(others).toEqual([]);
   expect(placeholder?.attributes["data-variant"]).toBe("inline");
-  expect(placeholder?.attributes["data-align"]).toBe("left");
+  expect(placeholder?.attributes["data-align"]).toBe("center");
   expect(placeholder?.text).toBe("Noch keine Notizen");
   expect(await select(html, '[role="tree"]')).toEqual([]);
 });
@@ -180,7 +180,7 @@ test("an empty book shows its sidebar placeholder as one line below the pages he
 
   expect(others).toEqual([]);
   expect(placeholder?.attributes["data-variant"]).toBe("inline");
-  expect(placeholder?.attributes["data-align"]).toBe("left");
+  expect(placeholder?.attributes["data-align"]).toBe("center");
   expect(placeholder?.text).toBe("Noch keine Seiten");
   // Screen readers get the empty line, not an empty tree next to it.
   expect(await select(html, '[role="tree"]')).toEqual([]);

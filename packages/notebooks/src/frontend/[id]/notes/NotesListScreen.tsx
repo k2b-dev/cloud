@@ -267,7 +267,7 @@ export default function NotesListScreen(
         fallback={
           <Empty
             illustration={<Illustration name={state().search ? "search" : filtered() ? "filter" : "folder"} />}
-            text={state().filters.tag ? `${emptyText()} ${t().tagIndexMayBeStale}` : emptyText()}
+            text={emptyText()}
             inlineAction={
               filtered()
                 ? {

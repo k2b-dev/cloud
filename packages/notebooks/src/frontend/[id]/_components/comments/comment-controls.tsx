@@ -1,4 +1,4 @@
-import { Button, Dialog, Empty, Failed, Field, Input, Loading, Menu, type MenuItem, Tools, useToast } from "@k2b/ui/v2";
+import { Button, Dialog, Empty, Failed, Field, Illustration, Input, Loading, Menu, type MenuItem, Tools, useToast } from "@k2b/ui/v2";
 import { type JSX, Show } from "solid-js";
 
 /**
@@ -71,7 +71,7 @@ export const CommentsLoading = (props: { rows: number }) => <Loading rows={props
 
 /** The list's states in the sheet: a load that failed with its retry, and no comments yet. */
 export const CommentsFailed = (props: { text: string; onRetry: () => void }) => <Failed text={props.text} onRetry={props.onRetry} />;
-export const CommentsEmpty = (props: { text: string }) => <Empty icon="message-circle" text={props.text} />;
+export const CommentsEmpty = (props: { text: string }) => <Empty illustration={<Illustration name="welcome" />} text={props.text} />;
 
 /** The page's v2 toast for the comments' deeds: it stands above the comments' sheet, so its Undo can be pressed there. */
 export const useCommentsToast = () => useToast();

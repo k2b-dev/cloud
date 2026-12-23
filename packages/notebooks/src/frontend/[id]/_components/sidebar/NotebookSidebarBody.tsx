@@ -226,14 +226,7 @@ export default function NotebookSidebarBody(props: {
           >
             <Show
               when={listedNotes().length > 0 || !list.loaded()}
-              fallback={
-                <Placeholder
-                  variant="inline"
-                  align="left"
-                  icon={filter().view === "favorites" ? "ti ti-star" : "ti ti-file-text"}
-                  description={filter().view === "favorites" ? t().noFavorites : t().noNotesHere}
-                />
-              }
+              fallback={<Placeholder variant="inline" description={filter().view === "favorites" ? t().noFavorites : t().noNotesHere} />}
             >
               <NoteRowsContextMenu menu={listMenu}>
                 <AppWorkspace.NavTree ariaLabel={filterLabel()} selectedId={currentNoteId()}>

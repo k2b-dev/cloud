@@ -139,19 +139,6 @@ packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | line | fallback p
 packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | state | ih-empty
 packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | state | ih-quiet
 packages/mail/src/frontend/_components/v2/MailAdminSecurityDetail.tsx | line | fallback Text
-packages/notebooks/src/frontend/[id]/_components/comments/CommentMargin.tsx | state | nb-empty-margin
-packages/notebooks/src/frontend/[id]/_components/comments/comment-controls.tsx | icon | Empty icon
-packages/notebooks/src/frontend/[id]/_components/detail/NoteDetails.tsx | state | nb-quiet
-packages/notebooks/src/frontend/[id]/_components/editor/EmptyNoteTemplates.tsx | state | notebook-empty-templates
-packages/notebooks/src/frontend/[id]/_components/editor/EmptyNoteTemplates.tsx | state | notebook-empty-templates__label
-packages/notebooks/src/frontend/[id]/_components/editor/EmptyNoteTemplates.tsx | state | notebook-empty-templates__list
-packages/notebooks/src/frontend/[id]/_components/editor/EmptyNoteTemplates.tsx | state | notebook-empty-templates__status
-packages/notebooks/src/frontend/[id]/_components/editor/EmptyNoteTemplates.tsx | state | notebook-empty-templates__status
-packages/notebooks/src/frontend/[id]/_components/look/NoteLookPickers.tsx | line | fallback p
-packages/notebooks/src/frontend/_components/AdminNotebooksScreen.tsx | line | fallback div
-packages/notebooks/src/frontend/_components/AdminNotebooksScreen.tsx | line | fallback p
-packages/notebooks/src/frontend/_components/AdminNotebooksScreen.tsx | line | fallback p
-packages/notebooks/src/frontend/lib/notebook-maps.tsx | state | notebook-map__empty
 packages/oauth/src/frontend/_components/OAuthScreen.tsx | line | fallback Text
 packages/oauth/src/frontend/_components/authorize.port.tsx | state | ov-quiet
 packages/oauth/src/frontend/_components/authorize.port.tsx | state | ov-quiet

@@ -92,6 +92,8 @@ export default function AttachmentsScreen(
   const sidebar = props.sidebar;
   const notebookId = () => props.ctx.notebook.id;
   const [items, setItems] = createSignal(props.attachments);
+  /** What the address found, or every attachment of the notebook without a search and a type. */
+  const count = () => (props.search || props.fileType ? props.total - (props.attachments.length - items().length) : figures().count);
   const href = (search: string, page = 1, type: AttachmentFilter | "all" = props.fileType ?? "all") => {
     const url = new URL(props.baseHref, "https://notebooks.invalid");
     if (search) url.searchParams.set("search", search);
@@ -216,17 +218,18 @@ export default function AttachmentsScreen(
         </>
       }
       status={
-        <>
+        // at none the empty place below says it
+        <Show when={count() > 0}>
           {/* one quiet line, no chart (notebooks-v2-mockup): what a search found, or all attachments and their size */}
           <StatusRow
             loading={remove.status() === "pending" || remove.loading()}
             lead={
               props.search || props.fileType
-                ? t().attachmentCount({ count: props.total - (props.attachments.length - items().length) })
-                : `${t().attachmentCount({ count: figures().count })} · ${formatBytes(figures().bytes, locale())}`
+                ? t().attachmentCount({ count: count() })
+                : `${t().attachmentCount({ count: count() })} · ${formatBytes(figures().bytes, locale())}`
             }
           />
-        </>
+        </Show>
       }
     >
       <Show
@@ -234,12 +237,16 @@ export default function AttachmentsScreen(
         fallback={
           props.search || props.fileType ? (
             <Empty
-              illustration={<Illustration name="search" />}
+              illustration={<Illustration name={props.search ? "search" : "filter"} />}
               text={props.search ? t().noMatchingAttachments({ query: props.search }) : words().noMatches}
-              inlineAction={{ label: t().clearSearch, href: href("", 1, "all"), onNavigate: () => showChanges(href("", 1, "all")) }}
+              inlineAction={{
+                label: props.search ? t().clearSearch : words().showAll,
+                href: href("", 1, "all"),
+                onNavigate: () => showChanges(href("", 1, "all")),
+              }}
             />
           ) : (
-            <Empty illustration={<Illustration name="upload" />} text={`${t().noAttachments} ${t().noAttachmentsDescription}`} />
+            <Empty illustration={<Illustration name="upload" />} text={t().noAttachmentsDescription} />
           )
         }
       >

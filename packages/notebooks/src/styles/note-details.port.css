@@ -333,7 +333,7 @@
   font-size: 14px;
   color: var(--k2-n500);
 }
-.nb-details .nb-quiet {
+.nb-details .nb-tags-hint {
   font: var(--k2-t-meta);
   color: var(--k2-n500);
 }
@@ -608,12 +608,12 @@
 }
 
 /* The free margin alongside the document, before the first comment is written. */
-.nb-empty-margin {
+.nb-bare-margin {
   position: sticky;
   top: 4rem;
   padding: 1rem 0.75rem;
 }
-.nb-empty-margin .notebook-comments__head {
+.nb-bare-margin .notebook-comments__head {
   position: static;
   padding: 0;
 }

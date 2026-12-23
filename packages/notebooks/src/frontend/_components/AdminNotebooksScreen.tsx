@@ -11,13 +11,13 @@ import {
   Button,
   Canvas,
   Digest,
+  Empty,
   Failed,
   Icon,
+  Illustration,
   Input,
-  Mark,
   Menu,
   Pane,
-  Row,
   Section,
   Tabs,
   Text,
@@ -275,41 +275,27 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
             screen 5; styles in styles/admin.port.css). @k2b/ui gives the frame, the head, the menu, the buttons, the
             marks and the faces; the markup and its look are the mockup's. */}
         <Pane label={t().notebooks} width={props.detail ? { min: 520, default: 760 } : undefined} scrollKey="admin-notebooks">
-          <Canvas label={t().notebookRecords} height="fill">
-            <div class="nb-admin" style={{ "--nb-c": props.color ?? "var(--k2-app)" }}>
-              <Show
-                when={rows().length > 0}
-                fallback={
-                  <div class="nb-ad-empty">
-                    <Mark
-                      icon={
-                        props.search
-                          ? "filter-off"
-                          : props.view === "noaccess"
-                            ? "shield-check"
-                            : props.view === "quiet"
-                              ? "pencil"
-                              : "notebook"
-                      }
-                      color={props.color}
-                    />
-                    <p>
-                      {props.search
-                        ? t().noMatching({ search: props.search })
-                        : props.view === "noaccess"
-                          ? t().noneWithoutAccess
-                          : props.view === "quiet"
-                            ? t().noneQuiet
-                            : t().noNotebooks}
-                    </p>
-                    <Show when={props.search}>
-                      <Button icon="x" href={pageHref(props.view, "", 1)}>
-                        {t().resetSearch}
-                      </Button>
-                    </Show>
-                  </div>
+          <Show
+            when={rows().length > 0}
+            fallback={
+              <Empty
+                // a view of notebooks to look after that holds none is finished work
+                illustration={<Illustration name={props.search ? "search" : props.view ? "done" : "folder"} />}
+                text={
+                  props.search
+                    ? t().noMatching({ search: props.search })
+                    : props.view === "noaccess"
+                      ? t().noneWithoutAccess
+                      : props.view === "quiet"
+                        ? t().noneQuiet
+                        : t().noNotebooks
                 }
-              >
+                inlineAction={props.search ? { label: t().resetSearch, href: pageHref(props.view, "", 1) } : undefined}
+              />
+            }
+          >
+            <Canvas label={t().notebookRecords} height="fill">
+              <div class="nb-admin" style={{ "--nb-c": props.color ?? "var(--k2-app)" }}>
                 <table class="nb-ad-tbl" aria-rowcount={props.initial.total + 1} aria-label={t().notebookRecords}>
                   <thead>
                     <tr class="nb-ad-th">
@@ -385,9 +371,9 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
                 <Show when={pages.error()}>
                   <Failed text={t().moreFailed} onRetry={() => void pages.loadMore()} />
                 </Show>
-              </Show>
-            </div>
-          </Canvas>
+              </div>
+            </Canvas>
+          </Show>
         </Pane>
         <Show when={props.detail}>
           {(detail) => (
@@ -448,17 +434,18 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
                         <dd>{lastChangeBy(detail())}</dd>
                       </dl>
                     </section>
-                    <section class="nb-ad-sec" aria-labelledby="nb-ad-access">
-                      <h3 id="nb-ad-access">
-                        {t().access}
-                        <em>{count(detail().accessTotal)}</em>
-                        <span class="nb-ad-hact">
-                          <Button icon="shield" onClick={() => editAccess(detail())}>
-                            {t().permissions}
-                          </Button>
-                        </span>
-                      </h3>
-                      <Show when={detail().access.length > 0} fallback={<p class="nb-ad-quiet">{t().noAccessEntries}</p>}>
+                    {/* at nobody the problem above says it and offers the way to give access */}
+                    <Show when={detail().accessTotal > 0}>
+                      <section class="nb-ad-sec" aria-labelledby="nb-ad-access">
+                        <h3 id="nb-ad-access">
+                          {t().access}
+                          <em>{count(detail().accessTotal)}</em>
+                          <span class="nb-ad-hact">
+                            <Button icon="shield" onClick={() => editAccess(detail())}>
+                              {t().permissions}
+                            </Button>
+                          </span>
+                        </h3>
                         <ul class="nb-ad-rows">
                           <For each={detail().access}>
                             {(entry) => (
@@ -476,16 +463,15 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
                             )}
                           </For>
                         </ul>
-                      </Show>
-                    </section>
-                    <section class="nb-ad-sec" aria-labelledby="nb-ad-writers">
-                      <h3 id="nb-ad-writers">
-                        {t().writers}
-                        <Show when={detail().writers.length > 0}>
+                      </section>
+                    </Show>
+                    {/* no writer in 30 days: the changes above say 0 */}
+                    <Show when={detail().writers.length > 0}>
+                      <section class="nb-ad-sec" aria-labelledby="nb-ad-writers">
+                        <h3 id="nb-ad-writers">
+                          {t().writers}
                           <em>{count(detail().writers.length)}</em>
-                        </Show>
-                      </h3>
-                      <Show when={detail().writers.length > 0} fallback={<p class="nb-ad-quiet">{t().noWriters}</p>}>
+                        </h3>
                         <ul class="nb-ad-rows">
                           <For each={detail().writers}>
                             {(writer) => (
@@ -497,13 +483,18 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
                             )}
                           </For>
                         </ul>
-                      </Show>
-                    </section>
+                      </section>
+                    </Show>
                   </div>
                   <Section level={3} title={t().history}>
                     <Show
                       when={detail().history.length > 0}
-                      fallback={<Row lines={[detail().historyVisible ? t().noHistory : t().historyMembersOnly]} />}
+                      fallback={
+                        <Empty
+                          illustration={<Illustration name={detail().historyVisible ? "welcome" : "lock"} />}
+                          text={detail().historyVisible ? t().noHistory : t().historyMembersOnly}
+                        />
+                      }
                     >
                       <Digest
                         timeline
@@ -544,7 +535,7 @@ export default function AdminNotebooksScreen(props: AdminNotebooksScreenProps) {
       fallback={
         <AdminWorkspace nav={props.nav}>
           <Pane label={t().notebooks}>
-            <Failed text={t().accessLost} onRetry={() => void swapPage(location.href)} />
+            <Failed illustration={<Illustration name="lock" />} text={t().accessLost} onRetry={() => void swapPage(location.href)} />
           </Pane>
         </AdminWorkspace>
       }

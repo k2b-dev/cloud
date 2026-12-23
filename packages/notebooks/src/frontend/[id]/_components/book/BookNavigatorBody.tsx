@@ -219,10 +219,7 @@ export function useBookNavigator(props: BookNavigatorProps) {
             </Button>
           </NoticeCard>
         </Show>
-        <Show
-          when={(tree.level(null)?.total ?? 0) > 0}
-          fallback={<Placeholder variant="inline" align="left" icon="ti ti-file-text" description={t().empty} />}
-        >
+        <Show when={(tree.level(null)?.total ?? 0) > 0} fallback={<Placeholder variant="inline" description={t().empty} />}>
           <AppWorkspace.NavTree
             ariaLabel={t().chapters}
             selectedId={currentNoteId()}

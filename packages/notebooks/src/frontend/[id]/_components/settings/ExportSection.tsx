@@ -151,12 +151,30 @@ function SnapshotConfigFields(props: {
   );
 }
 
-function SnapshotLogsSection(props: { entries: LogTableEntry[]; loading: boolean; error: string | null }) {
+function SnapshotLogsSection(props: { entries: LogTableEntry[]; loading: boolean; failed: boolean; onRetry: () => void }) {
   const locale = useLocale();
   const t = () => notebookSettingsMessages.resolve([locale()]).t;
   return (
-    <Show when={!props.error} fallback={<NoticeCard tone="danger">{props.error}</NoticeCard>}>
-      <LogEntriesTable entries={props.entries} emptyMessage={props.loading ? t().loadingSnapshotLogs : t().noSnapshotLogs} />
+    <Show
+      when={!props.failed}
+      fallback={
+        <Placeholder
+          state="error"
+          description={t().snapshotLogsLoadFailed}
+          inlineAction={{ label: t().retry, onClick: () => props.onRetry() }}
+        />
+      }
+    >
+      <Show
+        when={props.entries.length > 0}
+        fallback={
+          <Show when={props.loading} fallback={<Placeholder description={t().noSnapshotLogs} />}>
+            <Placeholder state="loading" title={t().loadingSnapshotLogs} />
+          </Show>
+        }
+      >
+        <LogEntriesTable entries={props.entries} />
+      </Show>
     </Show>
   );
 }
@@ -328,7 +346,6 @@ export function ExportSection(props: { notebook: Notebook; settings: import("@k2
     const localSha = String(local[0]?.metadata?.sha256 ?? "");
     return remote.some((entry) => String(entry.metadata?.sha256 ?? "") === localSha) ? remote : [...local, ...remote];
   };
-  const logError = () => logs.error()?.message ?? null;
 
   return (
     <>
@@ -360,14 +377,8 @@ export function ExportSection(props: { notebook: Notebook; settings: import("@k2
               <Placeholder
                 state="error"
                 variant="panel"
-                title={t().couldNotLoadSnapshotSettings}
-                description={status.error()?.message ?? t().snapshotSettingsCouldNotLoad}
-                action={
-                  <Button type="button" variant="secondary" size="sm" onClick={() => void status.refresh()}>
-                    <i class="ti ti-refresh" aria-hidden="true" />
-                    {t().retry}
-                  </Button>
-                }
+                description={t().snapshotSettingsCouldNotLoad}
+                inlineAction={{ label: t().retry, onClick: () => void status.refresh() }}
               />
             }
           >
@@ -394,7 +405,7 @@ export function ExportSection(props: { notebook: Notebook; settings: import("@k2
       </SettingsGroup>
 
       <SettingsGroup title={t().recentSnapshots} description={t().recentSnapshotsDescription}>
-        <SnapshotLogsSection entries={logEntries()} loading={logs.loading()} error={logError()} />
+        <SnapshotLogsSection entries={logEntries()} loading={logs.loading()} failed={!!logs.error()} onRetry={() => void logs.refresh()} />
         <Show when={reconcileError()}>
           <div class="flex flex-wrap items-center justify-between gap-2">
             <NoticeCard tone="warning" class="flex-1">

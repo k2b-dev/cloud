@@ -1,6 +1,6 @@
 import { chooseFiles } from "@k2b/cloud/browser/files";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { EmojiPicker, useLocale } from "@k2b/ui";
+import { EmojiPicker, Placeholder, useLocale } from "@k2b/ui";
 import { createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
 import { COVER_SWATCHES, emojiIcon, type NoteCover, parseNoteIcon, signIcon } from "../../../../lib/note-appearance";
 import { searchTablerNames } from "../../../../lib/tabler-signs";
@@ -183,9 +183,9 @@ function SignGrid(props: { current: string | null; recent: readonly string[]; on
           </div>
         </div>
         <Show when={all().length === 0}>
-          <p class="nb-pick-fine" role="status">
-            {t().noSigns}
-          </p>
+          <div role="status">
+            <Placeholder state="no-results" variant="inline" description={t().noSigns} />
+          </div>
         </Show>
       </div>
     </div>
@@ -356,7 +356,7 @@ export default function NoteLookPickers(props: LookPickersProps) {
           </ChoiceGrid>
         </Show>
         <Show when={tab() === "images"}>
-          <Show when={props.store.images().length > 0} fallback={<p class="nb-pick-fine">{t().noImages}</p>}>
+          <Show when={props.store.images().length > 0} fallback={<Placeholder variant="inline" description={t().noImages} />}>
             <ChoiceGrid class="nb-thumbs" columns={3} label={t().attachments}>
               <For each={props.store.images()}>
                 {(image) => (

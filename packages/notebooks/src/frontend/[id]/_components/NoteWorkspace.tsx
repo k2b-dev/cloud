@@ -86,7 +86,10 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
           when={props.note}
           fallback={
             <Pane label={props.ctx.notebook.name}>
-              <Empty illustration={<Illustration name="preview" />} text={props.emptyText} />
+              <Empty
+                illustration={<Illustration name={props.ctx.sidebarTree.total === 0 ? "welcome" : "preview"} />}
+                text={props.emptyText}
+              />
             </Pane>
           }
         >
