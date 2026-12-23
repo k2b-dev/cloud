@@ -2408,7 +2408,7 @@ describe("Mail on the v2", () => {
     const none = await open(`${MAIL_V2_PATH}?q=Angebot%202027&inbox=empty`);
     try {
       expect(await none.locator(".msearch").count()).toBe(0);
-      expect(await none.getByText("Nichts gefunden für „Angebot 2027“").count()).toBe(1);
+      expect(await none.getByText("Keine Treffer für „Angebot 2027“").count()).toBe(1);
       // one way back: the underlined word in the empty place's sentence
       expect(await none.getByRole("link", { name: "setz die Suche zurück" }).count()).toBe(1);
       expect(await none.getByRole("link", { name: "Suche zurücksetzen" }).count()).toBe(0);

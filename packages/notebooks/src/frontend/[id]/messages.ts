@@ -288,7 +288,7 @@ export const notebookWorkspaceMessages = i18n.define({
       noAttachmentsDescription: "Drop files into a note or type /file there.",
       attachmentsAppear: "Files placed in notes appear here.",
       attachmentsNotLoadedTitle: "Attachments not loaded",
-      noHitsTitle: ({ query }: { query: string }) => `No matches for “${query}”`,
+      noHitsTitle: ({ query }: { query: string }) => `No results for “${query}”`,
       searchOffer: "You can {action} or enter another word.",
       attachmentCount: ({ count }: { count: number }) => i18n.plural(count, "en", { one: "1 attachment", other: `${count} attachments` }),
       clearSearch: "clear the search",

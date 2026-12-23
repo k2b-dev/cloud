@@ -113,7 +113,7 @@ describe("Mail's empty list", () => {
       // without a folder the list is all mail of the mailbox, not its inbox
       ["all", "?inbox=empty", "done", "Alles erledigt"],
       ["folder", "?folder=Sent1&inbox=empty", "folder", "Dieser Ordner ist leer"],
-      ["search", "?q=Angebot%202027&inbox=empty", "search", "Nichts gefunden für „Angebot 2027“"],
+      ["search", "?q=Angebot%202027&inbox=empty", "search", "Keine Treffer für „Angebot 2027“"],
       ["outbox", "?scheduled=1&empty=1", "calendar", "Keine wartenden Nachrichten"],
       ["failed", "?listError=load_failed&inbox=empty", "error", "Konnte nicht geladen werden"],
     ] as const) {

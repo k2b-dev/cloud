@@ -186,7 +186,7 @@ describe("the notes list", () => {
     expect(await empty("tag=garden")).toEqual(["No note with this tag", reset]);
     expect(await empty("tag=garden&q=plan")).toEqual(["No matching notes", reset]);
     // a search alone names its words and clears only itself
-    expect(await empty("q=plan")).toEqual(["No matches for “plan”", "You can clear the search or enter another word."]);
+    expect(await empty("q=plan")).toEqual(["No results for “plan”", "You can clear the search or enter another word."]);
     // a reader has no first note to write
     expect(await empty("")).toEqual(["No notes yet", "The notes of this notebook appear here."]);
   });

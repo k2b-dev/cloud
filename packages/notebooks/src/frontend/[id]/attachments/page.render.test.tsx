@@ -149,7 +149,7 @@ test("attachments render their current sidebar destination and the v2 empty stat
       const [sentence] = await selectHtml(html, '[data-k2-part="Empty"] .k2-state-text');
       expect([title?.text, sentence?.text]).toEqual(
         search
-          ? ["No matches for “team”", "You can clear the search or enter another word."]
+          ? ["No results for “team”", "You can clear the search or enter another word."]
           : ["No attachments yet", "Drop files into a note or type /file there."],
       );
       // one quiet status line and no chart: all attachments and their size, or what a search found

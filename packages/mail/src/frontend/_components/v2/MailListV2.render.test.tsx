@@ -119,12 +119,12 @@ describe("Mail's empty list", () => {
   test("a search without a match names it and clears the search in its sentence", () => {
     const html = render({ kind: "search", query: "Angebot 2027" }, { path: "/app/mail/box1?q=Angebot+2027" });
     expect(motif(html)).toBe("search");
-    expect(title(html)).toBe("Nichts gefunden für „Angebot 2027“");
+    expect(title(html)).toBe("Keine Treffer für „Angebot 2027“");
     expect(sentence(html)).toBe("Prüf die Schreibweise oder setz die Suche zurück.");
     expect(actions(html)).toEqual(["setz die Suche zurück"]);
     expect(html).toContain('href="/app/mail/box1"');
     const filtered = render({ kind: "search", query: "" }, { locale: "en" });
-    expect(title(filtered)).toBe("Nothing found");
+    expect(title(filtered)).toBe("No results");
     expect(motif(filtered)).toBe("filter");
     expect(sentence(filtered)).toBe("No messages match. You can reset the filters.");
   });

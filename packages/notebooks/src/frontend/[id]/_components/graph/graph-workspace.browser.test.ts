@@ -379,7 +379,7 @@ test("notes without links appear in the network with the way back, and an empty 
 test("clearing an empty list search keeps the active link filter and the focus in the search", async () => {
   const page = await open(handbook + "&list=1&links=linked&q=nomatchxyz");
   try {
-    await page.getByRole("heading", { name: "No matches for “nomatchxyz”", level: 2 }).waitFor();
+    await page.getByRole("heading", { name: "No results for “nomatchxyz”", level: 2 }).waitFor();
     expect(await page.locator('[data-k2-part="Empty"] .k2-state-text').textContent()).toBe(
       "You can clear the search or enter another word.",
     );

@@ -102,8 +102,8 @@ export const mailV2Messages = i18n.define({
                 ? "Messages recognised as spam appear here."
                 : "Messages you move here appear here.",
       emptyView: "Conversations that fit this view appear here.",
-      noResultsFor: ({ query }: { query: string }) => `Nothing found for “${query}”`,
-      noResults: "Nothing found",
+      noResultsFor: ({ query }: { query: string }) => `No results for “${query}”`,
+      noResults: "No results",
       noResultsQuery: "Check the spelling or search with other words.",
       listFailedTitle: "Could not be loaded",
       loadMore: "Load more",
@@ -265,8 +265,8 @@ export const mailV2Messages = i18n.define({
                 ? "Nachrichten, die als Spam erkannt werden, erscheinen hier."
                 : "Nachrichten, die du hierher verschiebst, erscheinen hier.",
       emptyView: "Unterhaltungen, die zu dieser Ansicht passen, erscheinen hier.",
-      noResultsFor: ({ query }: { query: string }) => `Nichts gefunden für „${query}“`,
-      noResults: "Nichts gefunden",
+      noResultsFor: ({ query }: { query: string }) => `Keine Treffer für „${query}“`,
+      noResults: "Keine Treffer",
       noResultsQuery: "Prüf die Schreibweise oder such mit anderen Wörtern.",
       listFailedTitle: "Konnte nicht geladen werden",
       loadMore: "Weitere laden",
