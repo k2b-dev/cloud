@@ -289,8 +289,8 @@ suite("Files S3 versions, copies and moves against Postgres and S3", () => {
         SELECT object_key FROM filesv2.s3_object_deletions WHERE object_key = ANY(${sql.array(keys, "text")}::text[]) AND due_at > now()`;
       expect(queued.map((row) => row.object_key).sort()).toEqual([...keys].sort());
     }
-    // The deletion delay, begin, budget, the folder's lock, budget, the one removal, commit.
-    expect(statements).toEqual([7, 7]);
+    // The deletion delay comes from the settings cache. Begin, budget, the folder's lock, budget, the one removal, commit.
+    expect(statements).toEqual([6, 6]);
   });
 
   test("an overwrite costs the same statements for three or thirty versions, kept or within the cooldown", async () => {
