@@ -43,7 +43,7 @@ afterAll(async () => {
 });
 
 const nav = '[data-k2-part="Nav"]';
-/** What the sidebar shows and where: its box, and each entry's words and place. */
+/** What the sidebar shows and where: its box, and each entry's words and place. The count of the shares belongs to the example data of a page. */
 const sidebar = (page: Page) =>
   page.locator(nav).evaluate((element) => {
     const box = element.getBoundingClientRect();
@@ -52,7 +52,7 @@ const sidebar = (page: Page) =>
       width: Math.round(box.width),
       entries: [...element.querySelectorAll<HTMLAnchorElement>("a.k2-ni, .k2-ni a")].map((link) => {
         const place = link.getBoundingClientRect();
-        return [link.textContent?.trim(), Math.round(place.left), Math.round(place.top)];
+        return [link.textContent?.trim().replace(/\d+$/, ""), Math.round(place.left), Math.round(place.top)];
       }),
     };
   });
@@ -115,7 +115,7 @@ test("every page of Files shows the same sidebar at the same place, and marks wh
     try {
       if (workspaceStates[state]) await mount(page, state);
       seen[state] = await sidebar(page);
-      expect({ state, words: seen[state].entries.map(([label]) => String(label).replace(/\d+$/, "")) }).toEqual({ state, words });
+      expect({ state, words: seen[state].entries.map(([label]) => label) }).toEqual({ state, words });
       expect({ state, tree: await page.locator('[role="tree"]').count() }).toEqual({ state, tree: 0 });
       const current = page.locator(`${nav} [aria-current="page"]`);
       expect({ state, current: await current.allTextContents() }).toEqual({ state, current: [expect.stringContaining(places[state]!)] });
