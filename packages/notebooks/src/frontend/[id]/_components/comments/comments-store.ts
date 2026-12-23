@@ -39,7 +39,20 @@ const failure = async (response: Reply, fallback: string) => {
   return new CommentRequestError(message, response.status, details);
 };
 
+/** One save as the server receives it. Its key names exactly this content: other content needs another key. */
+export type CommentRequest = {
+  quote: string;
+  prefix: string;
+  suffix: string;
+  offsetHint: number;
+  body: string;
+  suggestion: string | null;
+  idempotencyKey: string;
+};
+
 export type CommentDraft = {
+  /** Tells this draft from the next one. */
+  id: string;
   from: number;
   to: number;
   quote: string;
@@ -47,8 +60,8 @@ export type CommentDraft = {
   suffix: string;
   body: string;
   suggestion: string | null;
-  /** Kept across retries so a repeated save never creates the comment twice. */
-  idempotencyKey: string;
+  /** The save that may have arrived although no answer came: a retry sends it again before anything else. */
+  sent: CommentRequest | null;
   saving: boolean;
   failed: boolean;
 };
@@ -129,21 +142,7 @@ export const createCommentsStore = (options: {
     refresh: comments.refresh,
     reload,
     hide,
-    create: (draft: CommentDraft, offsetHint: number) =>
-      call<Annotation>(
-        route().$post({
-          param,
-          json: {
-            quote: draft.quote,
-            prefix: draft.prefix,
-            suffix: draft.suffix,
-            offsetHint,
-            body: draft.body.trim(),
-            suggestion: draft.suggestion,
-            idempotencyKey: draft.idempotencyKey,
-          },
-        }),
-      ),
+    create: (request: CommentRequest) => call<Annotation>(route().$post({ param, json: request })),
     /** Replies after the ones a comment arrives with. */
     replies: (id: string, cursor: string) =>
       call<{ items: Annotation["replies"]; nextCursor: string | null }>(one().replies.$get({ ...annotationParam(id), query: { cursor } })),
