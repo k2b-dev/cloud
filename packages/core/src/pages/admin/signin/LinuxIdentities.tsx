@@ -476,7 +476,7 @@ export function LinuxContent(props: { linux: Linux }) {
               loading={linux.replacing() && rows().length ? { rows: rows().length, lines: 2 } : false}
               empty={{
                 illustration: <Illustration name={linux.state().search ? "search" : scope() === "ready" ? "done" : "welcome"} />,
-                text: scope() === "ready" ? t().emptyReady : t().empty,
+                text: scope() === "ready" && !linux.state().search ? t().emptyReady : t().empty,
                 ...(scope() === "ready"
                   ? {
                       inlineAction: {

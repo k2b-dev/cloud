@@ -139,14 +139,7 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
           >
             <Show
               when={(matches.data() ?? []).length > 0}
-              fallback={
-                <Placeholder
-                  illustration={<Illustration name="done" />}
-                  title={t().noDuplicatesFound}
-                  description={t().noDuplicatesDescription}
-                  variant="panel"
-                />
-              }
+              fallback={<Placeholder illustration={<Illustration name="done" />} title={t().noDuplicatesFound} variant="panel" />}
             >
               <div class="flex flex-col gap-2">
                 <For each={matches.data() ?? []}>

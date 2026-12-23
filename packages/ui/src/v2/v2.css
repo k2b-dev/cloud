@@ -21377,7 +21377,6 @@
   cursor: default;
   opacity: 0.6;
 }
-/* nothing on the board: motif, title, one sentence and the way to add, inside the dashed room of two rows */
 /* nothing on the board: the shared state in the middle of its free ground, over the quiet things in the foot */
 .k2-ui .k2-board:has(> .k2-board-empty) {
   display: flex;

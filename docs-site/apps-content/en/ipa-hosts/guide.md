@@ -61,8 +61,8 @@ causes the run to fail.
 
 ## Change the sync schedule
 
-Select the schedule beside the last sync; it appears with the first synced
-hosts. In **Sync schedule (cron)**, check the displayed time zone. Enter a
+Select the schedule beside the last sync, or **Change schedule** on an empty
+list. In **Sync schedule (cron)**, check the displayed time zone. Enter a
 five-field expression such as `0 * * * *` for the start of every hour and
 choose **Save**. Reopen the schedule to verify it. If the current schedule
 could not load, retry the read before editing.

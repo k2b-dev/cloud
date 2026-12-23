@@ -135,6 +135,7 @@ export const hostMessages = i18n.define({
       emptyTitle: "No hosts from FreeIPA yet",
       emptyText: ({ schedule }: { schedule: string }) => `They arrive on schedule (${schedule}), or you can {action}.`,
       syncFirst: "sync now",
+      changeSchedule: "Change schedule",
       syncFailed: "The sync did not start. Try again.",
       hostgroupShort: "Hostgroup",
       deleteHostLosing: ({ host, groups }: { host: string; groups: string }) =>
@@ -279,6 +280,7 @@ export const hostMessages = i18n.define({
       emptyTitle: "Noch keine Hosts aus FreeIPA",
       emptyText: ({ schedule }) => `Sie kommen nach Zeitplan (${schedule}), oder du kannst {action}.`,
       syncFirst: "jetzt abgleichen",
+      changeSchedule: "Zeitplan ändern",
       syncFailed: "Der Abgleich ist nicht gestartet. Versuche es erneut.",
       hostgroupShort: "Hostgruppe",
       deleteHostLosing: ({ host, groups }) =>

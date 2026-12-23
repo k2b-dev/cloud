@@ -700,7 +700,17 @@ export default function HostsScreen(props: HostsScreenProps) {
       // group or host open there is none: on the phone the record is a page of its own
       primary={emptyMirror() || props.group || props.host ? undefined : { label: t().hostgroupShort, icon: "plus", onClick: newGroup }}
       top={
-        emptyMirror() ? undefined : (
+        emptyMirror() ? (
+          // the first sync is the state's own action; its schedule stays in reach before there is a host
+          <Bar
+            start={<Text type="body">{t().hosts}</Text>}
+            end={
+              <Button icon="clock" onClick={() => void openSchedule()}>
+                {t().changeSchedule}
+              </Button>
+            }
+          />
+        ) : (
           <Canvas label={t().mirror}>
             <Show when={!props.group && !props.host}>
               <h1 class="sr-only">{t().hosts}</h1>
@@ -823,7 +833,8 @@ export default function HostsScreen(props: HostsScreenProps) {
                   <Notice tone="bad">{t().syncFailed}</Notice>
                 </Show>
                 <Show
-                  when={emptyMirror()}
+                  // without a search and a filter nothing was looked for: there are host groups, but no host yet
+                  when={emptyMirror() || (!props.search && !props.filter)}
                   fallback={
                     <Empty
                       illustration={<Illustration name={props.filter ? "filter" : "search"} />}

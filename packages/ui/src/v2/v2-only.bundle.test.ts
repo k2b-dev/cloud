@@ -38,7 +38,7 @@ const allowed: Record<string, number> = {
   "internal/motif-frame.tsx": 413, // 330 B, the frame of one motif
   "internal/state-drawings.ts": 1_727, // 1,381 B with the motif of an unchosen detail, shared with the standalone Balance Flow frame
   "internal/state-action.tsx": 970, // 776 B
-  "internal/state-sentence.tsx": 240, // 192 B
+  "internal/state-sentence.tsx": 290, // 232 B: it keeps the mark after the action beside it, measured 23.12.2026
   "internal/live-region.ts": 1_319, // 1,055 B for the shared, document-local live regions
   "internal/resize-key.ts": 395, // 316 B for separator keys shared with the original workspace
   // Shared scrolling math and translated strings for SettingsDialog. No layout or control from v1.
@@ -485,7 +485,9 @@ for (const bound of [false, true])
 const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n`;
 // Minified with Bun 1.4.4. The shell keeps its original allowance. The frame now includes embedded
 // controls, a bounded file reader, file navigation and printing. The table and PDF engines load separately.
-const lightboxShellBudget = Math.ceil(14_735 * 1.1);
+// Measured 23.12.2026: 16,224 B, as the failed state in the shell keeps the mark after its action beside it and can fill
+// its place.
+const lightboxShellBudget = Math.ceil(14_735 * 1.1) + 20;
 const lightboxFrameBudget = Math.ceil(62_059 * 1.1);
 /** The shared modules a lightbox can use, including the sentence in a failed preview. */
 const frameHelpers = [
