@@ -146,7 +146,7 @@ moves it.
   fixed place and without an error. The filter asks the provider after
   250 ms; typing again stops a request that is still running.
 - **Preview,** from 75 rem: the column right of the list shows the file in
-  focus after the person uses the list. The [small viewer](/en/ui/v2/content/lightbox)
+  focus after the person uses the list. The [small viewer](/en/ui/content/media#lightbox)
   fills the column above the file name and facts. It reads supported files through
   the provider after focus rests for 250 ms. **Add** reuses the bytes while the
   size still matches. Below 75 rem the chooser skips the preview and its read.

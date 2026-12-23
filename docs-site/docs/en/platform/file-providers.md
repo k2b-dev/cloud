@@ -214,7 +214,7 @@ a provider. Keep each file's item stable so the reader can return to the
 same PDF page and zoom level. Pass the loader's abort signal to `fetch`.
 The provider checks access each time it serves the file.
 
-For the [small viewer](/en/ui/v2/content/lightbox), call
+For the [small viewer](/en/ui/content/media#lightbox), call
 `const viewer = createSmallViewer(item)` from `@k2b/cloud/browser/files`.
 Have the accessor return a stable `LightboxItem` for each revision or `undefined` for no
 selection. Render `<viewer.Expand />` in the head and `<viewer.Preview />`
