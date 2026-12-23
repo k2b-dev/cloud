@@ -116,6 +116,7 @@ function DescriptionField(props: Props) {
               { label: t.retry, icon: "refresh", onClick: () => save(true) },
               {
                 label: t.discard,
+                danger: true,
                 onClick: () => {
                   if (!saving.loading()) clear();
                 },
