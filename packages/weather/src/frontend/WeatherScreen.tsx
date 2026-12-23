@@ -9,10 +9,8 @@ import {
   Choice,
   Dialog,
   Empty,
-  Failed,
   Field,
   Icon,
-  Illustration,
   Inline,
   Menu,
   type MenuEntry,
@@ -31,6 +29,7 @@ import { createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { weatherMessages } from "../messages";
 import DayChart from "./_components/DayChart";
+import { NoForecast, NoPlace } from "./_components/PlaceStates";
 import RadarCard from "./_components/RadarCard";
 import { buildDisplayUrl } from "./params";
 import { temperatureColor, temperatureStops, toneColor } from "./weather-scale";
@@ -146,10 +145,10 @@ export default function WeatherScreen(props: WeatherScreenProps) {
             when={props.open}
             fallback={
               // no place yet, or a place that is not saved
-              <Empty
-                illustration={<Illustration name={props.missing ? "missing" : "welcome"} />}
+              <NoPlace
+                missing={props.missing === true}
                 text={props.missing ? t().locationNotFound : t().noLocationsTitle}
-                inlineAction={{ label: t().addLocation, onClick: () => setAdding(true) }}
+                add={{ label: t().addLocation, onClick: () => setAdding(true) }}
               />
             }
           >
@@ -342,11 +341,7 @@ export default function WeatherScreen(props: WeatherScreenProps) {
                 </Canvas>
                 {/* the place's name and menu stay above, so a place without a forecast can still be removed */}
                 <Show when={!props.weather}>
-                  <Failed
-                    illustration={<Illustration name="offline" />}
-                    text={t().weatherUnavailableGermany}
-                    onRetry={() => void refreshCurrentPath()}
-                  />
+                  <NoForecast text={t().weatherUnavailableGermany} onRetry={() => void refreshCurrentPath()} />
                 </Show>
               </>
             )}
