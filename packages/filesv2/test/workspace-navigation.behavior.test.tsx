@@ -802,6 +802,11 @@ describe("Filesv2 progressive navigation", () => {
     reset.click();
     await flush();
     expect(dom.root.textContent).not.toContain("This folder is empty");
+    expect(apiRequests[4]!.kind).toBe("bases");
+    apiRequests[4]!.resolve(Response.json({ items: [base], issues: [], editor: null }));
+    await flush();
+    apiRequests[5]!.resolve(Response.json(directory));
+    await flush();
     expect(dom.window.location.search).not.toContain("type=files");
   });
 });
