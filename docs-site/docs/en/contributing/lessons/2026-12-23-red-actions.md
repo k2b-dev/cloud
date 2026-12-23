@@ -1,6 +1,6 @@
 ### Actions given as data could not turn red
 
-- **What happened:** After every question and menu entry that deletes something had turned red, the buttons that lead there stayed grey in 21 places: "Delete" for selected contacts, "Remove" on a stored key, "Revoke" in a notice. In a narrow bar a red button also became a plain entry of the "…".
+- **What happened:** After every question and menu entry that deletes something had turned red, 20 buttons that lead there stayed grey: "Delete" for selected contacts, "Remove" on a stored key, "Revoke" in a notice. In a narrow bar a red button also became a plain entry of the "…".
 - **Root cause:** `Button` and the menu entry had `danger`, but the shared type `Action` did not, so an app that passed its action as data could not say it. The `confirm-danger` check read questions, primary buttons and menu entries, and said nothing about the gap. The bar's fold copied the label, symbol and state of a button, but not its tone.
 - **Error class:** A shared meaning exists on the component and not on the data that describes the same component, and the check covers only the forms that have it.
 - **Guard:** `Action` has `danger`. The `confirm-danger` check reads every action a v2 component takes, in place, in a constant and in a function, and reports one that takes something away and is not red. `action-danger.browser.test.ts` compares the colour at every place that draws an action, in light and dark, and checks that nothing moves and that the folded entry stays red.

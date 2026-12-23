@@ -1,8 +1,8 @@
-import { createSignal, type JSX } from "solid-js";
+import { createSignal, type JSX, Show } from "solid-js";
 import type { TextInput } from "../inputs/TextInput";
 import { resolveUiMessages } from "../intl/messages";
 import { captureDialogOpen, type DialogCore } from "./dialog-core";
-import { DialogHeader, promptButtonVariant, promptTone } from "./prompt-header";
+import { DialogHeader, promptButtonVariant, promptTone, QuestionHeader } from "./prompt-header";
 import { resolvePromptMessages } from "./prompt-messages";
 import { openPrompt } from "./prompt-sheet";
 import type { ConfirmOptions, DialogOptions } from "./prompts";
@@ -53,13 +53,24 @@ const openConfirm = (
   // A confirmation that asks for a phrase never opens without the field to type it.
   if (confirmationPhrase && !phraseInput) throw new Error("A confirmationPhrase needs its text field");
   let confirmationInput: HTMLInputElement | undefined;
+  // A question that takes something away looks as v2's `Dialog.confirm`: no coloured frame, no icon, one red button,
+  // and in the middle also on a phone. One that asks for a phrase stays a sheet there, above the keyboard.
+  const takesAway = options?.variant === "danger";
+  const Header = (head: { close: () => void }) => (
+    <Show
+      when={takesAway}
+      fallback={<DialogHeader title={options?.title} icon={options?.icon} tone={promptTone(options?.variant)} close={head.close} />}
+    >
+      <QuestionHeader title={options?.title} />
+    </Show>
+  );
 
   return openPrompt<boolean>(
     (close) => {
       if (!confirmationPhrase || !phraseInput) {
         return (
           <div class="k2b-dialog__panel">
-            <DialogHeader title={options?.title} icon={options?.icon} tone={promptTone(options?.variant)} close={() => close(false)} />
+            <Header close={() => close(false)} />
             <div class="k2b-dialog__body">{content}</div>
             <footer class="k2b-dialog__actions">
               <button type="button" class="k2b-button" data-variant="secondary" onClick={() => close(false)}>
@@ -85,7 +96,7 @@ const openConfirm = (
 
       return (
         <form class="k2b-dialog__panel" onSubmit={submit}>
-          <DialogHeader title={options?.title} icon={options?.icon} tone={promptTone(options?.variant)} close={() => close(false)} />
+          <Header close={() => close(false)} />
           <div class="k2b-dialog__body k2b-prompt-form">
             <div class="k2b-prompt-copy">{content}</div>
             <PhraseInput
@@ -119,9 +130,9 @@ const openConfirm = (
         </form>
       );
     },
-    options,
+    takesAway ? { ...options, variant: undefined, question: true } : options,
     resolvePromptMessages().confirmation,
-    true,
+    !takesAway || !!confirmationPhrase,
     confirmationPhrase ? () => confirmationInput ?? null : undefined,
     open,
   );

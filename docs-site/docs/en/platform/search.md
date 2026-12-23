@@ -409,8 +409,9 @@ fills the screen.
   marked. An application that is still searching shows “searching…” in its head
   and two empty rows that hold its place; one that did not answer in time or failed shows
   why and **Try again**, which searches only that application and appends its
-  results. “No results” appears only after every application has answered; in a
-  scope it offers to search outside it.
+  results. “No results” appears only after every application has answered. It
+  stands in the middle of the dialog and offers to clear the search, which keeps
+  the focus in the field; in a scope it offers to search outside it.
 - **Preview.** The selected result's reader
   [view](/en/docs/platform/capability-views#search-previews) fills the
   right column, the same blocks as in the Assistant. The browser asks for it

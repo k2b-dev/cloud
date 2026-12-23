@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle } from "../../test/v2-behavior/harness";
 
 // An `Action` with `danger` (test/v2-action-danger.demo.tsx) is red at every place that draws it as a button: at rest,
@@ -88,13 +88,14 @@ for (const theme of ["light", "dark"] as const)
 
       for (const name of places) {
         const button = action(page, name);
-        await button.hover();
+        await hoverInPlace(button);
         await settled(page);
         const hovered = await button.evaluate((el) => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor]);
         expect([name, hovered[0]]).toEqual([name, red[theme]]);
         // the pointer shows on a tint of the same red, not on nothing
         expect([name, hovered[1]]).not.toEqual([name, "rgba(0, 0, 0, 0)"]);
         await button.focus();
+        await settled(page);
         expect([name, await button.evaluate((el) => getComputedStyle(el).color)]).toEqual([name, red[theme]]);
       }
       await page.mouse.move(0, 0);
@@ -111,7 +112,7 @@ for (const theme of ["light", "dark"] as const)
 test("390: the bar's … lists the folded action as a red entry, also when it turns red while it is folded", async () => {
   await withPage(390, "light", async (page) => {
     const bar = page.locator(".k2-bar[data-selecting]");
-    expect(await action(page, "Delete selected").isVisible()).toBe(false);
+    await action(page, "Delete selected").waitFor({ state: "hidden" });
     const entry = async () => {
       await bar.locator(".k2-bar-fold > .k2-btn").click();
       const found = page.getByRole("menuitem", { name: "Delete selected" });
