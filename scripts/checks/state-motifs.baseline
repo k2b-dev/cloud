@@ -52,25 +52,12 @@ packages/chat/src/frontend/ChatSearch.tsx | state | chat-search__empty
 packages/chat/src/frontend/ChatThreadColumn.tsx | state | chat-threads-page__empty
 packages/chat/src/frontend/ChatThreadsPage.tsx | state | chat-threads-page__empty
 packages/chat/src/frontend/SystemThreadDirectory.tsx | state | chat-threads-page__empty
-packages/cloud/src/access/AccessDialog.tsx | line | fallback p
-packages/cloud/src/access/AccessDialogV2.tsx | icon | Empty icon
-packages/cloud/src/access/AccessDialogV2.tsx | line | fallback Text
-packages/cloud/src/access/ResourceApiKeys.tsx | icon | Placeholder icon
-packages/cloud/src/access/ResourceApiKeysV2.tsx | line | fallback Text
 packages/cloud/src/ai/chat/code-steps.tsx | line | fallback p
 packages/cloud/src/ai/chat/visual-tools.tsx | line | fallback p
 packages/cloud/src/ai/chat/web-tools.tsx | line | fallback p
 packages/cloud/src/ai/model-chooser.tsx | line | fallback div
 packages/cloud/src/blocks/BlockTree.tsx | line | fallback p
 packages/cloud/src/browser/CloudResourceSearch.tsx | line | fallback p
-packages/cloud/src/browser/CloudResourceSearch.tsx | state | is-empty
-packages/cloud/src/browser/FileSaver.tsx | icon | Placeholder icon
-packages/cloud/src/browser/provider-folder.tsx | icon | Placeholder icon
-packages/cloud/src/browser/provider-folder.tsx | icon | Placeholder icon
-packages/cloud/src/browser/provider-folder.tsx | icon | Placeholder icon
-packages/cloud/src/browser/provider-folder.tsx | icon | Placeholder icon
-packages/cloud/src/ssr/PageError.tsx | icon | Placeholder icon
-packages/cloud/src/ssr/RailEditor.tsx | state | rail-editor-empty
 packages/cloud/src/ssr/code-page/CodeChatChooser.tsx | line | fallback p
 packages/cloud/src/ssr/code-page/CodeOverview.tsx | line | fallback div
 packages/cloud/src/ssr/code-page/CodeOverview.tsx | line | fallback p
@@ -85,18 +72,10 @@ packages/cloud/src/ssr/code-page/CodeVersions.tsx | line | fallback p
 packages/cloud/src/ssr/code-page/CodeVersions.tsx | state | cloud-code__quiet-line
 packages/cloud/src/ssr/code-page/CodeVersions.tsx | state | cloud-code__quiet-line
 packages/cloud/src/ssr/code-page/CodeVersions.tsx | state | cloud-code__quiet-line
-packages/cloud/src/ssr/code-page/v2/CodeProjectOverview.tsx | line | fallback p
-packages/cloud/src/ssr/code-page/v2/CodeProjectRights.tsx | line | fallback p
 packages/cloud/src/ssr/code-page/v2/CodeProjectRuns.tsx | line | fallback p
 packages/cloud/src/ssr/code-page/v2/CodeProjectRuns.tsx | line | fallback p
-packages/cloud/src/ssr/code-page/v2/CodeProjectRuns.tsx | line | fallback p
-packages/cloud/src/ssr/code-page/v2/CodeProjectRuns.tsx | state | cp-none
-packages/cloud/src/ssr/code-page/v2/CodeProjectSecrets.tsx | line | fallback p
-packages/cloud/src/ssr/code-page/v2/CodeProjectVersions.tsx | line | fallback p
 packages/cloud/src/ssr/code-page/v2/parts.tsx | state | cp-empty
 packages/cloud/src/ssr/global-search.port.tsx | line | fallback p
-packages/cloud/src/ssr/global-search.port.tsx | state | gs-empty
-packages/cloud/src/ssr/global-search.port.tsx | state | gs-empty
 packages/contacts/src/frontend/_components/ContactAddressEditor.tsx | state | contacts-address-editor__empty-hint
 packages/contacts/src/frontend/_components/ContactDetailPanel.tsx | icon | Placeholder icon
 packages/contacts/src/frontend/_components/ContactDuplicatesDialog.tsx | icon | Placeholder icon
@@ -177,53 +156,14 @@ packages/filesv2/src/frontend/admin-v2/Storages.tsx | state | fa-empty
 packages/filesv2/src/frontend/admin-v2/Templates.tsx | line | fallback div
 packages/filesv2/src/frontend/start/FilesStart.island.tsx | line | fallback p
 packages/filesv2/src/frontend/start/FilesStart.island.tsx | line | fallback p
-packages/gateway-ops/src/observability/_components/OpsChartSection.tsx | icon | Empty icon
 packages/gateway-ops/src/observability/_components/OverviewScreen.tsx | line | fallback li
-packages/gateway-ops/src/observability/_components/OverviewScreen.tsx | line | fallback p
-packages/gateway-ops/src/observability/_components/OverviewScreen.tsx | line | fallback p
-packages/gateway-ops/src/observability/capabilities/_components/CapabilitiesScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/capabilities/_components/CapabilitiesScreen.tsx | icon | empty icon
 packages/gateway-ops/src/observability/gateway/_components/RoutesScreen.tsx | state | gw-ro-none
-packages/gateway-ops/src/observability/logs/_components/LogsScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/metrics/_components/MetricsScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/nats/_components/NatsScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/nats/_components/NatsScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/nats/_components/NatsScreen.tsx | line | fallback Text
-packages/gateway-ops/src/observability/notifications/_components/NotificationsScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/notifications/_components/NotificationsScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/postgres/_components/PostgresScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/postgres/_components/PostgresScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/postgres/_components/PostgresScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/redis/_components/ValkeyScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/runs/_components/RunRecordPane.tsx | line | fallback p
-packages/gateway-ops/src/observability/runs/_components/RunsScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/runs/_components/RunsScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/runs/_components/RunsScreen.tsx | line | fallback p
-packages/gateway-ops/src/observability/sync/_components/SyncScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/sync/_components/SyncScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/sync/_components/SyncScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/sync/_components/SyncScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/telemetry/_components/TelemetryScreen.tsx | icon | Empty icon
-packages/gateway-ops/src/observability/telemetry/_components/TelemetryScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/telemetry/browser/BrowserScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/workflows/_components/WorkflowsScreen.tsx | icon | Empty icon
-packages/gateway-ops/src/observability/workflows/_components/WorkflowsScreen.tsx | icon | Empty icon
-packages/gateway-ops/src/observability/workflows/_components/WorkflowsScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/workflows/_components/WorkflowsScreen.tsx | icon | empty icon
-packages/gateway-ops/src/observability/workflows/_components/WorkflowsScreen.tsx | icon | empty icon
-packages/grids/src/frontend/v2/bases/BaseHomePane.tsx | line | fallback div
-packages/grids/src/frontend/v2/calendar/AgendaList.tsx | line | fallback p
-packages/grids/src/frontend/v2/config/ConfigPending.tsx | icon | Empty icon
-packages/grids/src/frontend/v2/config/RulesScreen.tsx | state | gr-none
 packages/grids/src/frontend/v2/config/SchemaChangeDialog.tsx | state | gv-sc-none
 packages/grids/src/frontend/v2/sql/SqlConsole.port.tsx | line | fallback div
 packages/grids/src/frontend/v2/sql/SqlConsole.port.tsx | line | fallback p
 packages/grids/src/frontend/v2/sql/SqlConsole.port.tsx | state | quiet
 packages/grids/src/frontend/v2/sql/SqlConsole.port.tsx | state | quiet
 packages/grids/src/frontend/v2/sql/SqlConsole.port.tsx | state | sq-empty
-packages/grids/src/frontend/v2/table/TableScreen.tsx | icon | Empty icon
-packages/grids/src/frontend/v2/table/TableScreen.tsx | icon | Empty icon
-packages/grids/src/frontend/v2/tiles/BoardScreen.port.tsx | state | gb-empty
 packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | line | fallback p
 packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | line | fallback p
 packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | line | fallback p
@@ -282,14 +222,6 @@ packages/oauth/src/frontend/_components/OAuthScreen.tsx | line | fallback Text
 packages/oauth/src/frontend/_components/authorize.port.tsx | state | ov-quiet
 packages/oauth/src/frontend/_components/authorize.port.tsx | state | ov-quiet
 packages/proxy-auth/src/frontend/_components/ProxyAuthScreen.tsx | icon | Empty icon
-packages/pulse/src/frontend/admin/BasesView.tsx | icon | empty icon
-packages/pulse/src/frontend/screens/SettingsScreen.tsx | icon | Empty icon
-packages/pulse/src/frontend/screens/SourcesScreen.tsx | icon | Empty icon
-packages/pulse/src/frontend/screens/SourcesScreen.tsx | icon | empty icon
-packages/pulse/src/frontend/screens/SourcesScreen.tsx | icon | empty icon
-packages/pulse/src/frontend/screens/SqlNavigator.tsx | icon | Empty icon
-packages/pulse/src/frontend/screens/SqlNavigator.tsx | icon | Empty icon
-packages/pulse/src/frontend/screens/SqlScreen.tsx | icon | empty icon
 packages/pwa/src/frontend/start.page.tsx | icon | Placeholder icon
 packages/pwa/src/frontend/start.page.tsx | icon | Placeholder icon
 packages/pwa/src/frontend/start.page.tsx | icon | Placeholder icon
@@ -312,19 +244,7 @@ packages/tools/src/frontend/tools/QrCodeGenerator.island.tsx | icon | Empty icon
 packages/tools/src/frontend/tools/WebhookTester.island.tsx | icon | Empty icon
 packages/tools/src/frontend/tools/webhook-tester.port.tsx | state | wht-quiet
 packages/venue/src/frontend/_components/fit-list.tsx | line | fallback p
-packages/venue/src/frontend/_components/venue-workspace/public-page-editor.tsx | icon | Empty icon
 packages/venue/src/frontend/public/[slug]/feedback/guest-feedback.port.tsx | state | vf-quiet
-packages/venue/src/frontend/screens/ShiftDetailPane.tsx | icon | Empty icon
-packages/venue/src/frontend/screens/SignupDialog.tsx | icon | Empty icon
-packages/venue/src/frontend/screens/SignupDialog.tsx | icon | Empty icon
-packages/venue/src/frontend/screens/VenueSettingsScreen.tsx | icon | Empty icon
-packages/venue/src/frontend/screens/VenueSettingsScreen.tsx | icon | Empty icon
-packages/venue/src/frontend/screens/VenueSettingsScreen.tsx | icon | Empty icon
-packages/venue/src/frontend/screens/VenueSettingsScreen.tsx | icon | Empty icon
-packages/weather/src/frontend/WeatherScreen.tsx | line | fallback p
-packages/weather/src/frontend/WeatherScreen.tsx | line | fallback p
-packages/weather/src/frontend/WeatherScreen.tsx | state | wxp-none
-packages/weather/src/frontend/WeatherScreen.tsx | state | wxp-none
 pwas/notes/src/views/Overview.tsx | line | fallback div
 pwas/notes/src/views/Palette.tsx | line | fallback div
 pwas/pwa-auth/src/Clouds.tsx | state | auth-quiet

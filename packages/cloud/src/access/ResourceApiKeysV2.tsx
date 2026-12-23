@@ -1,7 +1,23 @@
 import { dates } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { useLocale } from "@k2b/ui";
-import { Button, Chip, DateInput, Facts, Field, Inline, Input, Menu, Notice, Row, Section, Select, type Settings, Text } from "@k2b/ui/v2";
+import {
+  Button,
+  Chip,
+  DateInput,
+  Empty,
+  Facts,
+  Field,
+  Inline,
+  Input,
+  Menu,
+  Notice,
+  Row,
+  Section,
+  Select,
+  type Settings,
+  Text,
+} from "@k2b/ui/v2";
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
 import { accessMessages } from "./messages";
 import type { ResourceApiKey, ResourceApiKeyPermissionOption, ResourceApiKeysProps } from "./ResourceApiKeys";
@@ -135,7 +151,7 @@ export function ResourceApiKeysV2(props: ResourceApiKeysV2Props) {
         <Notice tone="warn">{t().resolveChanges}</Notice>
       </Show>
       <Show when={!editing()}>
-        <Show when={keys().length > 0} fallback={<Text muted>{t().noApiKeys}</Text>}>
+        <Show when={keys().length > 0} fallback={<Empty quiet text={t().noApiKeys} />}>
           <For each={keys()}>
             {(key) => (
               <>

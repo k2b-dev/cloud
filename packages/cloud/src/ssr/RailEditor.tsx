@@ -6,6 +6,7 @@ import {
   dialogCore,
   IconButton,
   IconInput,
+  Illustration,
   NoticeCard,
   Placeholder,
   SortableList,
@@ -335,10 +336,7 @@ function RailEditorList(props: { saver: RailSaver; apps: RailApp[] }) {
         }}
       </SortableList>
       <Show when={managed().length === 0 && settings().shortcuts.length === 0}>
-        <p class="rail-editor-empty">
-          <i class="ti ti-pin" aria-hidden="true" />
-          <span>{t().empty}</span>
-        </p>
+        <Placeholder illustration={<Illustration name="welcome" />} title={t().empty} />
       </Show>
       <Show
         when={adding()}

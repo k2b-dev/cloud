@@ -326,9 +326,6 @@
   padding: 1.25rem;
   border-inline-start: 1px solid var(--k2b-border);
 }
-.cloud-resource-search__preview.is-empty p {
-  margin: 0;
-}
 .cloud-resource-search__preview-app {
   display: flex;
   align-items: center;

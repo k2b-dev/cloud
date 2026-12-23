@@ -1,5 +1,5 @@
 import { dnd } from "@k2b/stdlib/solid";
-import { Avatar, Icon, Menu, type MenuEntry, useLocale, usePhone } from "@k2b/ui/v2";
+import { Avatar, Empty, Icon, Menu, type MenuEntry, useLocale, usePhone } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { type Board, type BoardCard, type BoardColumn, before } from "../views/board";
 import { viewMessages } from "../views/messages";
@@ -296,7 +296,9 @@ export default function BoardScreen(props: BoardScreenProps) {
                   when={gapAt(column, index()) === 0}
                   fallback={
                     <Show when={column.count === 0}>
-                      <div class="gb-empty">{t().emptyColumn}</div>
+                      <div class="gb-empty">
+                        <Empty quiet text={t().emptyColumn} />
+                      </div>
                     </Show>
                   }
                 >

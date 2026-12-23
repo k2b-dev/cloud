@@ -446,29 +446,6 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
-[data-port="global-search"] .gs-empty {
-  padding: 40px 24px;
-  text-align: center;
-  color: var(--k2-muted);
-}
-[data-port="global-search"] .gs-empty .ti {
-  font-size: 28px;
-  color: var(--k2-n400);
-}
-[data-port="global-search"] .gs-empty h3 {
-  margin: 10px 0 4px;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--k2-text);
-}
-[data-port="global-search"] .gs-empty p {
-  margin: 0 auto 14px;
-  max-width: 300px;
-  font-size: 12.5px;
-}
-[data-port="global-search"] .gs-empty-pv {
-  padding-top: 80px;
-}
 
 /* ── preview: the selected hit's capability view ── */
 [data-port="global-search"] .gs-pv {

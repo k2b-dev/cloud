@@ -1,5 +1,19 @@
 import { protectUnsavedInput, refreshCurrentPath } from "@k2b/ssr/nav";
-import { Button, Canvas, Check, createDraft, Dialog, Field as FieldOf, Input, Menu, Pane, Select, UnsavedBar, useLocale } from "@k2b/ui/v2";
+import {
+  Button,
+  Canvas,
+  Check,
+  createDraft,
+  Dialog,
+  Empty,
+  Field as FieldOf,
+  Input,
+  Menu,
+  Pane,
+  Select,
+  UnsavedBar,
+  useLocale,
+} from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import type { TableRules } from "../../../engine/model";
 import type { TableRetention } from "../../../v2/retention-contracts";
@@ -475,7 +489,7 @@ export default function RulesScreen(props: RulesScreenProps) {
                   </div>
                   <div class="gr-body">
                     <Show when={checks().length === 0 && editing() === undefined}>
-                      <p class="gr-none">{t().noRules}</p>
+                      <Empty quiet text={t().noRules} />
                     </Show>
                     <ul class="gr-list">
                       <For each={checks()}>

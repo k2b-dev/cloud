@@ -1,5 +1,5 @@
 import { dates } from "@k2b/stdlib";
-import { Button, ButtonLink, Format, IconButton, Kbd, ScrollArea } from "@k2b/ui";
+import { Button, ButtonLink, Format, IconButton, Illustration, Kbd, Placeholder, ScrollArea } from "@k2b/ui";
 import { For, Match, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { SEARCH_APP_RESULT_LIMIT } from "../api/search/schemas";
@@ -499,7 +499,7 @@ export default function CloudResourceSearch(props: CloudResourceSearchProps) {
       <Show when={searching() && !(showResults() && previewItem())}>
         <div class="cloud-resource-search__preview is-empty">
           <Show when={showList()}>
-            <p>{t().detailsHint}</p>
+            <Placeholder variant="panel" illustration={<Illustration name="preview" />} title={t().detailsHint} />
           </Show>
         </div>
       </Show>

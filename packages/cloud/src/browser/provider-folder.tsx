@@ -221,12 +221,12 @@ export const createProviderFolder = (props: {
     if (!value) return null;
     const t = props.t();
     const app = location()?.provider.name ?? "";
-    if (value.status === 0) return { icon: "ti ti-wifi-off", title: t.offline, description: t.offlineHint, retry: true };
-    if (value.status === 403) return { icon: "ti ti-lock", title: t.noAccess, description: t.backHint, retry: false };
-    if (value.status === 404) return { icon: "ti ti-folder-off", title: t.notFound, description: t.backHint, retry: false };
+    if (value.status === 0) return { motif: "offline" as const, title: t.offline, description: t.offlineHint, retry: true };
+    if (value.status === 403) return { motif: "lock" as const, title: t.noAccess, description: t.backHint, retry: false };
+    if (value.status === 404) return { motif: "missing" as const, title: t.notFound, description: t.backHint, retry: false };
     if (value.status >= 502 || value.code === "APP_UNAVAILABLE")
-      return { icon: undefined, title: t.unavailable({ app }), description: t.unavailableHint, retry: true };
-    return { icon: undefined, title: t.loadFailed, description: value.message || undefined, retry: true };
+      return { motif: "offline" as const, title: t.unavailable({ app }), description: t.unavailableHint, retry: true };
+    return { motif: "error" as const, title: t.loadFailed, description: value.message || undefined, retry: true };
   });
 
   return {
@@ -332,7 +332,7 @@ export function FolderContents(props: {
             state="error"
             variant="panel"
             class="cloud-file-chooser__state"
-            icon={view().icon}
+            illustration={<Illustration name={view().motif} />}
             title={view().title}
             description={view().description}
             action={
@@ -377,7 +377,7 @@ export function FolderContents(props: {
           <Placeholder
             variant="panel"
             class="cloud-file-chooser__state"
-            icon={folder.searchesTree() ? "ti ti-search-off" : "ti ti-filter-off"}
+            illustration={<Illustration name={folder.searchesTree() ? "search" : "filter"} />}
             title={
               folder.searchesTree() && !folder.incomplete()
                 ? props.t().noMatchesBelow({ query: folder.query() })

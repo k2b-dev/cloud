@@ -4,7 +4,7 @@
    (SearchDialog, Seam with useGrip, Button, Menu); the search itself is `createResourceSearch`. */
 import { dates } from "@k2b/stdlib";
 import { formatShortcut, toast } from "@k2b/ui";
-import { Button, Menu, Seam, usePhone } from "@k2b/ui/v2";
+import { Button, Empty, Illustration, Menu, Seam, usePhone } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { SEARCH_LIST_MIN_PX } from "../_internal/app-workspace-state";
@@ -106,6 +106,18 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
   const s = props.search;
   const tt = () => searchDialogMessages.resolve([s.locale()]).t;
   const t = s.t;
+  /** Where one area found nothing: the way to the same search everywhere. */
+  const beyond = () => {
+    const scope = s.scope();
+    if (!scope) return undefined;
+    return {
+      label: tt().searchBeyond({ scope: s.scopeLabel() ?? scope.label }),
+      onClick: () => {
+        s.setScope(undefined);
+        s.focusInput();
+      },
+    };
+  };
   // the v2 phone: the dialog fills the screen and the preview is a second step
   const phone = usePhone();
   const narrow = media(narrowQuery);
@@ -791,33 +803,18 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
               </div>
             </Show>
             <Show when={s.noMatches()}>
-              <div class="gs-empty" role="status">
-                <i class="ti ti-search-off" aria-hidden="true" />
-                <h3>
-                  {s.commandMode()
-                    ? tt().noActions
-                    : s.unknownTags().length
-                      ? t().unsupportedTags
-                      : tt().noMatchesFor({ query: s.textQuery() })}
-                </h3>
-                <Show when={!s.unknownTags().length && !s.commandMode()}>
-                  <p>{s.scope() ? tt().scopeFoundNothing({ scope: s.scopeLabel() ?? s.scope()!.label }) : tt().tryAnother}</p>
-                </Show>
-                <Show when={s.scope()}>
-                  {(scope) => (
-                    <button
-                      type="button"
-                      class="gs-btn"
-                      onClick={() => {
-                        s.setScope(undefined);
-                        s.focusInput();
-                      }}
-                    >
-                      <i class="ti ti-world-search" aria-hidden="true" />
-                      {tt().searchBeyond({ scope: s.scopeLabel() ?? scope().label })}
-                    </button>
-                  )}
-                </Show>
+              <div role="status">
+                <Empty
+                  illustration={<Illustration name="search" />}
+                  text={
+                    s.commandMode()
+                      ? tt().noActions
+                      : s.unknownTags().length
+                        ? t().unsupportedTags
+                        : tt().noMatchesFor({ query: s.textQuery() })
+                  }
+                  inlineAction={beyond()}
+                />
               </div>
             </Show>
           </Show>
@@ -840,16 +837,18 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
             when={previewIsHit()}
             fallback={
               <div class="gs-pvb">
-                <div class="gs-empty gs-empty-pv">
-                  <i class={`ti ${s.pendingApps().length > 0 ? "ti-loader-2" : "ti-layout-sidebar-right"}`} aria-hidden="true" />
-                  <p>
-                    {s.canSearch() && !s.commandMode()
+                <Empty
+                  // beside the hits that are on their way or missing, the preview has nothing of its own to say
+                  quiet={s.canSearch() && !s.commandMode()}
+                  illustration={<Illustration name="preview" />}
+                  text={
+                    s.canSearch() && !s.commandMode()
                       ? s.pendingApps().length > 0 || s.waiting()
                         ? tt().previewSoon
                         : tt().previewNone
-                      : tt().previewPick}
-                  </p>
-                </div>
+                      : tt().previewPick
+                  }
+                />
               </div>
             }
           >

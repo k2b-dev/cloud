@@ -1,4 +1,4 @@
-import { ButtonLink, Placeholder } from "@k2b/ui";
+import { ButtonLink, Illustration, Placeholder } from "@k2b/ui";
 import type { Context } from "hono";
 import type { PageErrorOptions, PageErrorStatus } from "../_internal/page-responses";
 import { PWA_SCOPE } from "../contracts/pwa";
@@ -53,7 +53,7 @@ export const renderPageError = (c: Context, status: PageErrorStatus, options: Pa
       <PwaLayout c={c} title={title}>
         <Placeholder
           state={status >= 500 ? "error" : "empty"}
-          icon={status === 403 ? "ti ti-lock" : status === 404 ? "ti ti-compass-off" : undefined}
+          illustration={<Illustration name={status === 403 ? "lock" : status === 404 ? "missing" : "error"} />}
           title={title}
           description={description}
           action={

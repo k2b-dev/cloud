@@ -666,7 +666,7 @@ export default function RunsScreen(props: RunsScreenProps) {
                   <h2>{t().timelineTitle}</h2>
                   <em>{t().timelineNote({ shown: number(shown().shown), total: number(shown().total) })}</em>
                 </div>
-                <Show when={shown().rows.length > 0} fallback={<p class="gw-rr-empty">{t().noTimeline}</p>}>
+                <Show when={shown().rows.length > 0} fallback={<Empty quiet text={t().noTimeline} />}>
                   <div class="gw-rn-lanes">
                     <For each={lanes()}>
                       {(lane) => (
@@ -739,7 +739,7 @@ export default function RunsScreen(props: RunsScreenProps) {
                 }}
               />
             ) : (
-              <Empty illustration={<Illustration name="folder" />} text={t().noRuns} />
+              <Empty illustration={<Illustration name="welcome" />} text={t().noRuns} />
             )
           }
         >
@@ -913,7 +913,7 @@ export default function RunsScreen(props: RunsScreenProps) {
                       onNavigate: () => change(base()),
                     },
                   }
-                : { illustration: <Illustration name="done" />, text: t().noMinutes }
+                : { illustration: <Illustration name="welcome" />, text: t().noMinutes }
             }
             phone={(row) => ({
               lines: [row.name, [appLabel(row.appId), row.source].filter(Boolean).join(" · ")],

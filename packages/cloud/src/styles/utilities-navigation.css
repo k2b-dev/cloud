@@ -975,24 +975,6 @@
   color: var(--k2b-action-solid);
 }
 
-.rail-editor-empty {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.625rem;
-  margin: 0.25rem 0;
-  padding: 0.75rem;
-  border-radius: 0.75rem;
-  background: var(--k2b-surface-muted);
-  color: var(--k2b-text-muted);
-  font-size: 0.8125rem;
-  line-height: 1.25rem;
-}
-
-.rail-editor-empty > i {
-  flex: none;
-  font-size: 1.125rem;
-}
-
 .rail-editor-add {
   padding-top: 0.25rem;
 }

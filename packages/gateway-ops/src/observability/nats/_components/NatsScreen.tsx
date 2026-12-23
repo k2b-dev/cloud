@@ -7,6 +7,7 @@ import {
   Bar,
   Button,
   Chip,
+  Empty,
   Facts,
   Failed,
   FilterBar,
@@ -384,7 +385,7 @@ function StreamPane(props: {
         )}
       </Show>
       <Section icon="users" title={t().consumers} count={consumers.items().length}>
-        <Show when={consumers.items().length > 0} fallback={<Text muted>{t().empty}</Text>}>
+        <Show when={consumers.items().length > 0} fallback={<Empty quiet text={t().empty} />}>
           <VirtualList
             label={t().consumers}
             items={consumers.items()}

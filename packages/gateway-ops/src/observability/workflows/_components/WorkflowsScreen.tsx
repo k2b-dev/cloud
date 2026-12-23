@@ -464,10 +464,7 @@ function RunPane(props: { detail: RunDetailView }) {
         </Show>
       </Section>
       <Section icon="list-check" title={t().executionSteps} count={props.detail.steps.length}>
-        <Show
-          when={props.detail.steps.length > 0}
-          fallback={<Empty illustration={<Illustration name="done" />} text={t().noRecordedStep} />}
-        >
+        <Show when={props.detail.steps.length > 0} fallback={<Empty quiet text={t().noRecordedStep} />}>
           <List label={t().executionSteps}>
             <For each={props.detail.steps}>
               {(step) => (

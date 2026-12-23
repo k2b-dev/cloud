@@ -325,28 +325,6 @@
 }
 
 /* ── an empty base: what a table is for, and the one way to make it ── */
-.bh-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: 56px 24px 64px;
-}
-.bh-empty .bh-mark {
-  margin-bottom: 14px;
-}
-.bh-empty h2 {
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 22px;
-  color: var(--k2-text);
-}
-.bh-empty p {
-  margin: 4px 0 16px;
-  max-width: 360px;
-  color: var(--k2-text-2);
-}
-
 /* ── the phone: what waits in its first words, the tables as rows of two lines with their count at the end ── */
 @container bh-home (max-width: 600px) {
   .bh-head {

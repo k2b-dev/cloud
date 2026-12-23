@@ -822,16 +822,16 @@ for (const width of [390, 768, 1440]) {
         const input = search.getByRole("combobox");
         await input.fill("Invoices");
         if (allowed) await search.getByRole("option").filter({ hasText: "Invoices" }).waitFor();
-        else await search.getByText("No results. Try another search term.", { exact: true }).waitFor();
+        else await search.getByText(/^No results for “/).waitFor();
         expect(await search.getByRole("option").count()).toBe(allowed ? 1 : 0);
         await input.fill("Open receipts");
         if (allowed) await search.getByRole("option").filter({ hasText: "Open receipts" }).waitFor();
-        else await search.getByText("No results. Try another search term.", { exact: true }).waitFor();
+        else await search.getByText(/^No results for “/).waitFor();
         expect(await search.getByRole("option").count()).toBe(allowed ? 1 : 0);
         for (const query of ["Geheimarchiv", "Verborgene Belege", "Buchhaltung"]) {
           await input.fill(query);
           if (allowed && query === "Buchhaltung") await search.getByRole("option").filter({ hasText: "Open receipts" }).waitFor();
-          else await search.getByText("No results. Try another search term.", { exact: true }).waitFor();
+          else await search.getByText(/^No results for “/).waitFor();
           expect(await search.getByRole("option").count()).toBe(allowed && query === "Buchhaltung" ? 1 : 0);
           // the dialog says what the person typed ("No results for “…”"); nothing else may name a hidden destination
           const shown = (await search.textContent())?.replace(`“${query}”`, "");

@@ -552,7 +552,7 @@ test("a place has no head, adds from the sidebar, and keeps its menu without a f
     expect(await nav.getByRole("button", { name: "Ort hinzufügen", exact: true }).count()).toBe(1);
     await page.goto(`${server.url.href}?screen=failed`);
     await page.getByRole("heading", { name: "Ulm", level: 1 }).waitFor();
-    await page.getByText("Wetterdaten nicht verfügbar").waitFor();
+    await page.getByText("Für diesen Ort sind derzeit keine Wetterdaten verfügbar.").waitFor();
     await page.getByRole("button", { name: "Weitere Optionen für den Ort" }).click();
     await page.getByRole("menuitem", { name: "Ort entfernen" }).waitFor();
   } finally {

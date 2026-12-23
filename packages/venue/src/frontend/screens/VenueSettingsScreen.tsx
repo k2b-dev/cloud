@@ -898,7 +898,10 @@ function ScheduleArea(props: {
         desc={words().exceptionsHint}
         action={addButton(words().addExceptionShort, addException)}
       >
-        <Show when={upcoming().length > 0} fallback={<Empty illustration={<Illustration name="done" />} text={t().noUpcomingExceptions} />}>
+        <Show
+          when={upcoming().length > 0}
+          fallback={<Empty illustration={<Illustration name="calendar" />} text={t().noUpcomingExceptions} />}
+        >
           <ExceptionsPort label={t().exceptions} rows={exceptionRows(upcoming())} />
         </Show>
       </SectionPort>

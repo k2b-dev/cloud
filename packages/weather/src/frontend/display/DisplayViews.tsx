@@ -1,5 +1,5 @@
 import { weatherUiService } from "@k2b/cloud/services/weather/ui";
-import { useLocale } from "@k2b/ui";
+import { Illustration, useLocale } from "@k2b/ui";
 import type { WeatherDataPayload } from "../../contracts";
 import { weatherMessages } from "../../messages";
 import { DailyForecast, HourlyForecast, RadarCard } from "../_components";
@@ -338,7 +338,7 @@ export function DisplayUnavailable(props: { message: string; refreshSeconds: num
       {...refreshAttributes(props)}
     >
       <div class="max-w-md text-center" role="status">
-        <i class="ti ti-cloud-off mb-3 block text-4xl text-dimmed" aria-hidden="true" />
+        <Illustration name="offline" />
         <h1 class="text-lg font-semibold">{t().weatherUnavailable}</h1>
         <p class="mt-2 text-sm text-dimmed">{props.message}</p>
         {props.retrying && <p class="mt-3 text-xs text-dimmed">{t().updatesResume}</p>}

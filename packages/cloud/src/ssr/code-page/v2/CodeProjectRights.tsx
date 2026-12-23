@@ -1,6 +1,6 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
-import { useToast } from "@k2b/ui/v2";
+import { Empty, Failed, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, Match, Show, Switch } from "solid-js";
 import type { PendingAccessEntry } from "../../../access/access-draft";
 import type { CloudResourceRef } from "../../../contracts/capabilities";
@@ -209,12 +209,9 @@ export function CodeProjectRights(props: {
           </Show>
         </div>
         <div>
-          <Show when={rights()} fallback={<p class="cp-muted">{r().mayUnknown}</p>}>
+          <Show when={rights()} fallback={<Failed quiet text={r().mayUnknown} onRetry={() => void refreshCurrentPath()} />}>
             {(list) => (
-              <Show
-                when={list().length}
-                fallback={<p class="cp-muted">{props.state.code.activeVersionId ? r().mayNone : r().mayInactive}</p>}
-              >
+              <Show when={list().length} fallback={<Empty quiet text={props.state.code.activeVersionId ? r().mayNone : r().mayInactive} />}>
                 <For each={groups()}>{(group) => <Group {...props} {...group} r={r()} />}</For>
               </Show>
             )}

@@ -1,5 +1,5 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
-import { Bar, Canvas, Pane, Text } from "@k2b/ui/v2";
+import { Bar, Canvas, Pane, Empty as State, Text } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import type { CodeVersionReadModel } from "../../../contracts/code-read-model";
 import type { CodePageData, CodePageReady, CodePageVersion } from "../data";
@@ -191,7 +191,7 @@ function Examples(props: { words: CodeVersionReadModel; text: CodeProjectText })
       </h3>
       <Show
         when={examples().items.length > 0}
-        fallback={<p class="cp-muted">{examples().state === "none" ? t().examplesNone : examples().summary}</p>}
+        fallback={<State quiet text={examples().state === "none" ? t().examplesNone : examples().summary} />}
       >
         <p class="cp-muted">{examples().explanation}</p>
         <ul class="cp-exs">

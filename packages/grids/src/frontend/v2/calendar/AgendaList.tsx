@@ -1,3 +1,4 @@
+import { Empty, Illustration } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import { agendaDays, type CalendarEntry, clockOf, dotColor } from "./calendar-model";
 
@@ -37,7 +38,14 @@ export default function AgendaList(props: AgendaListProps) {
           <span class="gc-sr">{props.week.next.label}</span>
         </a>
       </div>
-      <Show when={props.entries.length > 0} fallback={<p class="gc-agenda-empty">{props.words.empty}</p>}>
+      <Show
+        when={props.entries.length > 0}
+        fallback={
+          <div class="gc-agenda-empty">
+            <Empty illustration={<Illustration name="calendar" />} text={props.words.empty} />
+          </div>
+        }
+      >
         <For each={agendaDays(props.entries, props.timeZone)}>
           {(day) => (
             <section aria-label={dayName(day.day)}>

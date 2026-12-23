@@ -181,7 +181,7 @@ for (const device of [phone, laptop]) {
       if (device.touch) await rows.first().click();
       await dialog.locator(".gs-det").waitFor();
       expect(await dialog.locator(".gs-k").textContent()).toContain("File or folder in Team files / Plans");
-      expect(await dialog.locator(".gs-pvb > p").count()).toBe(0);
+      expect(await dialog.locator(".gs-pvb > .k2-state").count()).toBe(0);
       expect(await dialog.locator(".gs-pvb").textContent()).not.toContain("Team files / Plans");
       if (shots) await page.screenshot({ path: resolve(shots, `recent-detail-light-${device.width}.png`) });
     } finally {

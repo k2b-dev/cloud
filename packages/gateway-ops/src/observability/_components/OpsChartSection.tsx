@@ -39,7 +39,7 @@ export function OpsChartSection(props: {
         fallback={
           <Canvas label={props.chart.title} height={props.height ?? 240}>
             <Show when={!props.chart.error} fallback={<Failed text={props.chart.error ?? ""} onRetry={() => void refreshCurrentPath()} />}>
-              <Show when={rows().length > 0} fallback={<Empty illustration={<Illustration name="filter" />} text={props.empty} />}>
+              <Show when={rows().length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={props.empty} />}>
                 <ChartSnapshotView
                   snapshot={props.chart.snapshot}
                   selectedKey={selected()}

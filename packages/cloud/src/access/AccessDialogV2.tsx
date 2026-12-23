@@ -644,9 +644,10 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
               <Show
                 when={results().length > 0}
                 fallback={
-                  <Text muted>
-                    {t().nobodyNamed({ query: query().trim() })} {canFindHandle() ? t().handleHint : t().searchHint}
-                  </Text>
+                  <Empty
+                    quiet
+                    text={`${t().nobodyNamed({ query: query().trim() })} ${canFindHandle() ? t().handleHint : t().searchHint}`}
+                  />
                 }
               >
                 <List label={t().resultsFor({ query: query().trim() })}>

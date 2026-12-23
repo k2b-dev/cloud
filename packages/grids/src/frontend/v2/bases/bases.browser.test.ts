@@ -347,9 +347,9 @@ describe("Grids v2 › bases", () => {
     const { context, tab, errors } = await openV2(wide, EMPTY);
     try {
       const calls = await api(tab, () => ({ json: { id: "geraete", name: "Geräte", schemaVersion: 2 } }));
-      expect(await tab.getByRole("heading", { name: "Noch keine Tabelle" }).count()).toBe(1);
+      expect(await tab.getByText("Noch keine Tabelle.").count()).toBe(1);
       expect(await tab.getByText("0 Tabellen · 4 Mitglieder").count()).toBe(1);
-      await tab.getByRole("button", { name: "Tabelle", exact: true }).click();
+      await tab.getByRole("button", { name: "Tabelle anlegen", exact: true }).click();
       const dialog = tab.getByRole("dialog", { name: "Neue Tabelle" });
       await dialog.getByRole("button", { name: "Anlegen" }).click();
       expect(await dialog.innerText()).toContain("Die Tabelle braucht einen Namen.");
