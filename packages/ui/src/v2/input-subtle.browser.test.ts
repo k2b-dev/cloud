@@ -170,6 +170,7 @@ test("on a touch screen the pencil shows without a pointer, and goes while the f
 test.skipIf(browserName === "webkit")("forced colours show a subtle field by its frame and its focus by an outline", async () => {
   await withPage(async (page) => {
     await page.emulateMedia({ forcedColors: "active" });
+    await settled(page);
     const field = page.locator('[data-k2-part="Input"]').nth(1);
     const outline = () => field.evaluate((frame) => getComputedStyle(frame).outlineStyle);
     expect((await appearance(field)).look.border).not.toBe(clear);
