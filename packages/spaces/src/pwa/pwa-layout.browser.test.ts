@@ -437,12 +437,12 @@ describe("a new task on the phone survives a refusal (#6359, #6360, #6361)", () 
       await tab.locator(".spaces-pwa-composer__chips").getByRole("button", { name: "Assigned" }).click();
       const kim = tab.getByRole("option", { name: /Kim Muster/ });
       await kim.waitFor();
-      await tab.locator('input[aria-label="Find person"], input[placeholder="Find person"]').first().fill("Rob");
-      await tab.getByText("People could not be loaded", { exact: true }).waitFor();
+      await tab.getByRole("combobox", { name: "Find person" }).fill("Rob");
+      await tab.getByRole("option", { name: "People could not be loaded" }).waitFor();
       expect(await kim.count()).toBe(0);
       reachable = true;
-      await tab.getByText("Try again", { exact: true }).click();
-      await tab.getByText("Robin Beispiel", { exact: true }).waitFor();
+      await tab.getByRole("option", { name: "Try again" }).click();
+      await tab.getByRole("option", { name: /Robin Beispiel/ }).waitFor();
       expect(errors).toEqual([]);
     } finally {
       await context.close();
