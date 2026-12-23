@@ -16,7 +16,7 @@
   flex-shrink: 0;
   align-items: center;
   gap: 0.75rem;
-  padding: 1rem var(--filesv2-history-edge) 0.875rem;
+  padding: 0.875rem var(--filesv2-history-edge) 0.75rem;
   border-bottom: 1px solid var(--k2b-border);
 }
 .filesv2-history-head__title {
@@ -31,10 +31,11 @@
   flex: 0 1 230px;
   min-width: 0;
 }
-/* Its line stands on the edge the search field ends on. */
+/* Its words stand on the middle of the row, with the name and the signs: as much room above them as their line takes
+   below. */
 .filesv2-history-head__scope {
   flex: none;
-  align-self: flex-end;
+  padding-top: 10px;
 }
 /* Only while something is chosen: each filter in words, and the way back to all of it. */
 .filesv2-history-filters {
@@ -436,8 +437,8 @@
   margin-top: 0.375rem;
 }
 
-/* Phone: one column, the action below the sentence and always visible. The shell's bar names the page, so the head starts
-   with whose activity it is; the search takes a row of its own below. */
+/* Phone, or an app beside an open side panel: one column, the action below the sentence and always visible; the search
+   takes a row of its own below the head's. */
 @container filesv2-history (max-width: 41.875rem) {
   .filesv2-history-head,
   .filesv2-history-filters,
@@ -445,12 +446,8 @@
     --filesv2-history-edge: 1rem;
   }
   .filesv2-history-head {
-    gap: 0.25rem 0.625rem;
-    padding-block: 0.5rem 0.75rem;
-  }
-  .filesv2-history-head__scope {
-    order: -1;
-    margin-inline-end: auto;
+    gap: 0.875rem 0.625rem;
+    padding-block: 0.375rem 0.75rem;
   }
   .filesv2-history-search {
     order: 4;
@@ -495,7 +492,11 @@
 /* The approved audit table reads at the same scale as the activity sentences. */
 .k2b-ui .k2b-data-table.filesv2-admin-history-data { font-size: 0.84375rem; }
 .k2b-ui .filesv2-admin-history-data .k2b-data-table__head-row > th { font-size: 0.78125rem; }
+/* The shell's bar names the page here, so the head starts with whose activity it is. */
 @media (max-width: 63.9375rem) {
+  .filesv2-history-head {
+    border-bottom: 0;
+  }
   .filesv2-history-head__title {
     display: none;
   }
