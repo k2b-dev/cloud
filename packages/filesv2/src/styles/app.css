@@ -874,11 +874,9 @@
   flex: 1 1 auto;
 }
 .filesv2-grid-wrap .filesv2-thumbnail[data-kind="image"].filesv2-thumbnail--preview img {
-  width: auto;
-  max-width: min(100%, calc(132px * var(--filesv2-art, 1)));
-  height: auto;
-  max-height: calc(108px * var(--filesv2-art, 1));
-  object-fit: contain;
+  width: calc(90px * var(--filesv2-art, 1));
+  height: calc(90px * var(--filesv2-art, 1));
+  object-fit: cover;
   border-radius: 6px;
 }
 .filesv2-grid-wrap .filesv2-thumbnail:is([data-kind="pdf"], [data-kind="office"]).filesv2-thumbnail--preview img {

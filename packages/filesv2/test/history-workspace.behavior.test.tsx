@@ -120,10 +120,10 @@ describe("Files history in the workspace", () => {
     test.skip("requires the DOM runner", () => {});
     return;
   }
-  let cleanup = () => {};
+  let cleanup: () => unknown = () => {};
   beforeEach(() => setSystemTime(new Date(NOW)));
-  afterEach(() => {
-    cleanup();
+  afterEach(async () => {
+    await cleanup();
     apiRequests.length = 0;
     setSystemTime();
   });
@@ -131,8 +131,9 @@ describe("Files history in the workspace", () => {
     const dom = createDomTestHarness();
     dom.window.history.replaceState(null, "", initial.source);
     const dispose = render(() => createComponent(modules!.Workspace, { initial, timeZone: "Europe/Berlin", retentionDays: 365 }), dom.root);
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     return dom;
@@ -419,7 +420,7 @@ describe("Files history in the workspace", () => {
           expect(resolving.signal?.aborted).toBe(false);
           const destination = `/app/filesv2?base=${encodeURIComponent(home.id)}`;
           if (leave === "unmount") {
-            cleanup();
+            await cleanup();
             cleanup = () => {};
           } else {
             if (leave === "back") {
@@ -655,7 +656,7 @@ describe("Files history in the workspace", () => {
     expect(inspector.textContent).toContain("report.pdf");
     const href = button(inspector, "All in Activity")!.getAttribute("href")!;
     expect(new URL(href, "https://files.test").searchParams.get("scope")).toBe("folder");
-    cleanup();
+    await cleanup();
     cleanup = () => {};
     mount(snapshotOf({ source: href }));
     await flush();

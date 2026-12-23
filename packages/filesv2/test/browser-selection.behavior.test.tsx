@@ -47,9 +47,9 @@ const initial: DirectoryResult = {
 const flush = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
-let cleanup = () => {};
-afterEach(() => {
-  cleanup();
+let cleanup: () => unknown = () => {};
+afterEach(async () => {
+  await cleanup();
   requests.length = 0;
   favoriteRequests.length = 0;
   branchRequests.length = 0;
@@ -65,8 +65,9 @@ test("view changes preserve selection; superseded details cannot replace current
     () => <Browser directory={directory()} bases={[initial.base]} source={source()} onNavigate={async () => {}} />,
     dom.root,
   );
-  cleanup = () => {
+  cleanup = async () => {
     dispose();
+    await dom.settlePopupTimers();
     dom.cleanup();
   };
   await flush();
@@ -133,8 +134,9 @@ test("the star stands in the details' head, suppresses duplicate requests and ca
     ),
     dom.root,
   );
-  cleanup = () => {
+  cleanup = async () => {
     dispose();
+    await dom.settlePopupTimers();
     dom.cleanup();
   };
   await flush();
@@ -193,8 +195,9 @@ test("a folder lists its contents, files before images, and keeps rarer commands
     ),
     dom.root,
   );
-  cleanup = () => {
+  cleanup = async () => {
     dispose();
+    await dom.settlePopupTimers();
     dom.cleanup();
   };
   await flush();
@@ -237,6 +240,8 @@ test("a folder lists its contents, files before images, and keeps rarer commands
 
 test("the list distinguishes an active row from checked rows", async () => {
   const dom = createDomTestHarness();
+  // the menu of a row places itself with it
+  Object.defineProperty(globalThis, "DOMRect", { configurable: true, writable: true, value: dom.window.DOMRect });
   const Browser = await browserWithUploads();
   const folder = (path: string) => ({ name: path.split("/").at(-1)!, path, directory: true, size: 0, modified: "2026-01-01T00:00:00Z" });
   const current: DirectoryResult = {
@@ -248,9 +253,11 @@ test("the list distinguishes an active row from checked rows", async () => {
     () => <Browser directory={current} bases={[initial.base]} source="/app/filesv2?base=home&path=Projects" onNavigate={async () => {}} />,
     dom.root,
   );
-  cleanup = () => {
+  cleanup = async () => {
     dispose();
+    await dom.settlePopupTimers();
     dom.cleanup();
+    Reflect.deleteProperty(globalThis, "DOMRect");
   };
   await flush();
   const row = (name: string) =>
@@ -294,8 +301,9 @@ test("outside select mode Shift+Arrow moves the one active row; in select mode i
     () => <Browser directory={{ ...initial, items }} bases={[initial.base]} source="/app/filesv2?base=home" onNavigate={async () => {}} />,
     dom.root,
   );
-  cleanup = () => {
+  cleanup = async () => {
     dispose();
+    await dom.settlePopupTimers();
     dom.cleanup();
   };
   await flush();
@@ -362,8 +370,9 @@ test("inspector commands retain their permissions and busy state beside history"
       dom.root,
     );
   let dispose = show(initial.items[0]!);
-  cleanup = () => {
+  cleanup = async () => {
     dispose();
+    await dom.settlePopupTimers();
     dom.cleanup();
   };
   await flush();
@@ -433,8 +442,9 @@ test.each(["initial", "continuation"])(
       ),
       dom.root,
     );
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     await flush();

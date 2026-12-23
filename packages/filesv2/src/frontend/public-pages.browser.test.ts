@@ -158,6 +158,7 @@ const uploadsUnderWay = () => {
     retry: () => {},
     close: () => {},
     listen: () => () => {},
+    onStored: () => () => {},
     onSettled: () => () => {},
   };
 };

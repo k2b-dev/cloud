@@ -820,10 +820,12 @@ test("files stored in the open folder appear while a later file still uploads", 
   const changes: (string | null | undefined)[] = [];
   const dom = await mountBrowser(undefined, (path) => changes.push(path));
   // The large file never finishes; only the empty ones before it are stored.
-  globalThis.fetch = ((_: RequestInfo | URL, init?: RequestInit) =>
-    new Promise<Response>((_resolve, reject) => {
-      init?.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true });
-    })) as typeof fetch;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+    calls.includes("open Documents/large.bin 6 error")
+      ? new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true });
+        })
+      : emptySession(input, init)) as typeof fetch;
   jest.useFakeTimers();
   pickFiles(dom, [new File([], "a.txt"), new File([], "b.txt"), new File(["abcdef"], "large.bin")]);
   await until(() => calls.filter((call) => call === "commit").length === 2);

@@ -100,9 +100,9 @@ Cloud search restricted to files.
 
 ### Organize a selection
 
-Point at a row and tick its box, or choose **Select** in the menu at the top, to
-choose several entries. Then use the bar at the bottom to download, move, copy,
-share, or trash them. One file downloads
+Choose the tick above the list, or **Select** in the menu at the top, to choose
+several entries. Ctrl+click or ⌘+click on an entry starts it too. Then use the
+bar at the bottom to download, move, copy, share, or trash them. One file downloads
 directly; folders and multiple entries download as a ZIP.
 
 Moves stay inside one storage location. Copies can cross Cloud and FreeIPA

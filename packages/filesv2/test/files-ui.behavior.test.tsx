@@ -90,9 +90,9 @@ describe("Filesv2 interactions", () => {
     test.skip("requires the package DOM runner", () => {});
     return;
   }
-  let cleanup = () => {};
-  afterEach(() => {
-    cleanup();
+  let cleanup: () => unknown = () => {};
+  afterEach(async () => {
+    await cleanup();
     requests.length = 0;
     refreshes = 0;
   });
@@ -112,8 +112,9 @@ describe("Filesv2 interactions", () => {
         }),
       dom.root,
     );
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     const secret = dom.root.querySelector<HTMLInputElement>('input[type="password"]')!;
@@ -187,8 +188,9 @@ describe("Filesv2 interactions", () => {
         }),
       dom.root,
     );
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     const rows = [...dom.root.querySelectorAll<HTMLElement>(".filesv2-list__row")];
@@ -226,7 +228,10 @@ describe("Filesv2 interactions", () => {
     expect(requests).toHaveLength(before + 2);
     dispose();
     expect(requests[before + 1]!.signal.aborted).toBe(true);
-    cleanup = () => dom.cleanup();
+    cleanup = async () => {
+      await dom.settlePopupTimers();
+      dom.cleanup();
+    };
   });
 
   test("a previewed PDF opens in a new tab at its stable address and downloads through a fresh lease", async () => {
@@ -275,12 +280,13 @@ describe("Filesv2 interactions", () => {
         }),
       dom.root,
     );
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
       globalThis.fetch = originalFetch;
       URL.createObjectURL = originalCreate;
       URL.revokeObjectURL = originalRevoke;
       anchor.click = originalClick;
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     // Every lease Cloud issues here is distinct, so a URL identifies the request that produced it.
@@ -349,8 +355,9 @@ describe("Filesv2 interactions", () => {
       return features === "noopener" ? null : tab;
     }) as unknown as typeof dom.window.open;
     const dispose = render(() => createComponent(Browser, { directory, bases: [directory.base], onNavigate: async () => {} }), dom.root);
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     const select = async (name: string) => {
@@ -402,9 +409,10 @@ describe("Filesv2 interactions", () => {
         }),
       dom.root,
     );
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
       globalThis.fetch = originalFetch;
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     const actions = async () => {
@@ -490,9 +498,10 @@ describe("Filesv2 interactions", () => {
       host,
     );
     await flush();
-    cleanup = () => {
+    cleanup = async () => {
       disposeLightbox();
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     const actions = dom.document.querySelectorAll("dialog.k2-lightbox:not([data-inline]) .k2-lightbox-actions :is(a, button)");

@@ -1,5 +1,5 @@
 import { Button, Menu, type MenuEntry } from "@k2b/ui/v2";
-import { For } from "solid-js";
+import { Index } from "solid-js";
 
 /** What an entry's details do beside its name: the star and everything done less often. */
 export function DetailsTools(props: {
@@ -30,12 +30,13 @@ export type Deed = { label: string; icon: string; disabled?: boolean; run: () =>
 /** The deeds under the name, the first one in the app's colour. */
 export function DetailsDeeds(props: { deeds: readonly Deed[] }) {
   return (
-    <For each={props.deeds}>
+    // by place, not by value: a deed that turns busy keeps its button, and the focus on it
+    <Index each={props.deeds}>
       {(deed, index) => (
-        <Button variant={index() === 0 ? "primary" : "secondary"} icon={deed.icon} disabled={deed.disabled} onClick={() => deed.run()}>
-          {deed.label}
+        <Button variant={index === 0 ? "primary" : "secondary"} icon={deed().icon} disabled={deed().disabled} onClick={() => deed().run()}>
+          {deed().label}
         </Button>
       )}
-    </For>
+    </Index>
   );
 }

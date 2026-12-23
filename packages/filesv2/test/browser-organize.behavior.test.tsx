@@ -53,9 +53,9 @@ describe("Filesv2 ordering and drag-and-drop", () => {
     test.skip("requires the package DOM runner", () => {});
     return;
   }
-  let cleanup = () => {};
-  afterEach(() => {
-    cleanup();
+  let cleanup: () => unknown = () => {};
+  afterEach(async () => {
+    await cleanup();
     requests.length = 0;
     browseChanges.length = 0;
   });
@@ -89,8 +89,9 @@ describe("Filesv2 ordering and drag-and-drop", () => {
         }),
       dom.root,
     );
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     await flush();
