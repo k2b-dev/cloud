@@ -430,7 +430,9 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
       expect(await service.provisionUserHome(owner.user.id)).toMatchObject({ state: "not_configured" });
       await enableLinux(true);
       expect(await service.provisionUserHome(owner.user.id)).toMatchObject({ state: "posix_incomplete" });
-      await sql`INSERT INTO auth.user_posix(user_id,managed_by,uid_number,primary_gid_number) VALUES(${owner.user.id},'local',200001,200001)`;
+      await sql`INSERT INTO auth.groups(id,name,provider,gid_number) VALUES(${id(11)},'person1','local',200001)`;
+      await sql`INSERT INTO auth.user_posix(user_id,managed_by,uid_number,primary_gid_number,primary_group_id,home_directory,login_shell)
+        VALUES(${owner.user.id},'local',200001,200001,${id(11)},'/srv/person1','/bin/bash')`;
       requests.length = 0;
       // The transport double holds no writable Filegate; reaching it at the configured root is the decision under test.
       await expect(service.provisionUserHome(owner.user.id)).rejects.toBeDefined();
@@ -510,7 +512,7 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
       config.tokenConfigured = Boolean(url);
       expect((await service.trash(testCall(owner), { baseId: baseId() })).entries).toMatchObject([{ id }]);
       const history = await service.activity(testCall(owner), {});
-      expect(history.items.map((item) => item.action).sort()).toEqual(["file.create", "item.trash"]);
+      expect(history.items.map((item) => item.action).sort()).toEqual(["file.upload", "item.trash", "place.provision"]);
     }
     config.url = "http://other.example.test";
     config.token = "test-token";

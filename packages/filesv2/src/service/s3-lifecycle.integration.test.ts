@@ -268,7 +268,7 @@ suite("S3 storage lifecycle through the Files administrator service", () => {
       path: `${config.cloud.prefix}/groups/plain`,
     };
     await fail("receipt");
-    await expect(lifecycle.provision(call(), { area: "cloud", kind: "groups", identityId: groupId })).rejects.toThrow();
+    await expect(lifecycle.provisionCandidate(config, group, administrator.user.id, administrator.user.uid, call())).rejects.toThrow();
     const id = await pending();
     await fail("receipt", false);
     expect(await lifecycle.retry(call(), id)).toMatchObject({ id, state: "complete" });

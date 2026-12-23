@@ -45,7 +45,9 @@ accounts use the bucket as soon as the new version runs:
 1. **Set the largest file.** **Maximum object size (bytes)** also limits files
    in the bucket. The default of 32 MiB is small for personal files; Filegate
    accepts 10 GiB by default. Files accepts at most 10 GiB in either store. A
-   larger file is refused before the upload starts, and the message says why.
+   larger file is refused before the upload starts, and the message says why. If
+   you lower the limit later, larger files that are already stored can still be
+   downloaded one by one, but not in a ZIP or as a preview.
 2. **Back up both parts together.** File names, folders, versions, and trash are
    in the Files tables in PostgreSQL; the contents are in the bucket. See
    [Back up and restore with the database](#back-up-and-restore-with-the-database).

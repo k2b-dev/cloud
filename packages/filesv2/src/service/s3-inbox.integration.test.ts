@@ -154,7 +154,7 @@ suite("Public S3 inboxes without a Filegate server", () => {
     const { id, token } = await inbox({ maxFileSize: 2 * limit, maxTotalSize: 2 * limit });
     await set("storage.max_object_bytes", limit);
     try {
-      expect(await service.publicShare(token)).toMatchObject({ maxFileSize: limit, maxTotalSize: 2 * limit });
+      expect(await service.publicShare(token, "inbox")).toMatchObject({ maxFileSize: limit, maxTotalSize: 2 * limit });
       const input = { idempotencyKey: "10000000-0000-4000-8000-000000000108", name: "large.bin", size: limit + 1 };
       await expect(service.publicInboxUpload(token, input)).rejects.toMatchObject({ code: "inbox_file_limit" });
       expect(await uploads.getForShare(input.idempotencyKey, id)).toBeNull();
