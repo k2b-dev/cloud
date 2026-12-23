@@ -49,5 +49,7 @@
 .sp-tray-link:hover, .sp-tray-more:hover { color: var(--k2-app-text); }
 .sp-tray:focus-visible, .sp-tray-link:focus-visible, .sp-tray-plan:focus-visible, .sp-tray-more:focus-visible { outline: 2px solid var(--k2-blue); outline-offset: -2px; }
 @media (pointer: coarse) { .sp-tray-plan::after { position: absolute; inset: -8px -8px -8px -4px; content: ""; } .sp-tray-mouse-hint { display: none; } .sp-tray-touch-hint { display: inline; } }
+/* on a phone one long name fills the strip: the day it was due stands before the name, so it shows without a swipe */
+@media (max-width: 639px) { .sp-tray-due { order: -1; } }
 @media (max-width: 639px) { .sp-tray-hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); } }
 @media (prefers-reduced-motion: reduce) { .sp-tray-leaving { transition: none; } }

@@ -2270,13 +2270,14 @@ const OrderButtons = <F extends Fields, S extends string, G extends string>(prop
   const t = useFilterMessages();
   const words = () => orderWords(props.query, props.state, t());
   return (
-    <span class="k2-fbar-order">
-      <Show when={!props.query.sort.fixed}>
+    // A fixed order offers nothing to change: without its button the place would still take 24 px from the row.
+    <Show when={!props.query.sort.fixed}>
+      <span class="k2-fbar-order">
         <Button icon="arrows-sort" onClick={() => props.onOpen("sort")}>
           {words().sort}
         </Button>
-      </Show>
-    </span>
+      </span>
+    </Show>
   );
 };
 

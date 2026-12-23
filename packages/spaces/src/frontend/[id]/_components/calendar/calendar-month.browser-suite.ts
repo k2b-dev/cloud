@@ -1578,6 +1578,29 @@ describe(`Spaces month view in ${browserName}`, () => {
     }
   }, 60_000);
 
+  test("phone: the longest month names stand whole beside Today, the arrows and the row's buttons", async () => {
+    // "October 2026" always fit; the widest names of both languages ended in "…", in the month and in the day view.
+    const cases = [
+      ["en", 9, "month", "September 2026"],
+      ["de", 9, "month", "September 2026"],
+      ["de", 12, "month", "Dezember 2026"],
+      ["en", 9, "day", "September 2026"],
+      ["de", 9, "day", "September 2026"],
+      ["de", 12, "day", "Dezember 2026"],
+    ] as const;
+    const shown: unknown[] = [];
+    for (const [locale, month, view] of cases) {
+      const visit = { ...base, id: "Visit1", title: "Visit", startsAt: at(month, 9, "09:00"), endsAt: at(month, 9, "10:00") };
+      const page = await open(phone, { locale, href: monthHref(`2026-${String(month).padStart(2, "0")}-09`, view), items: [visit] });
+      try {
+        shown.push([locale, month, view, await periodTitle(page)]);
+      } finally {
+        await page.context().close();
+      }
+    }
+    expect(shown).toEqual(cases.map(([locale, month, view, text]) => [locale, month, view, { text, whole: true }]));
+  }, 60_000);
+
   test("every view keeps the filter bar inside its own header; light screenshots of each on a desktop and a phone", async () => {
     for (const [name, view, locale, href] of [
       ["desktop-1440-de", desktop, "de", monthHref()],

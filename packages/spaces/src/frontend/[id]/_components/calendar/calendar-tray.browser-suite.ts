@@ -417,6 +417,31 @@ describe(`Spaces task tray in ${browserName}`, () => {
     60_000,
   );
 
+  test("shows the day a long task was due without a swipe on a phone, and after its name on a desktop", async () => {
+    const name = "Reklamation Hagedorn mit Rücksendung abstimmen";
+    const tray: CalendarTray = {
+      overdue: { items: [trayTask("Long0", name, at(6, "17:00"))], total: 1 },
+      undated: { items: [], total: 0 },
+    };
+    for (const view of [phone, desktop]) {
+      const page = await open(view, { tray });
+      try {
+        const due = await page.locator(`${TRAY} .sp-tray-due`).evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const strip = element.closest(".sp-tray-scroll")!.getBoundingClientRect();
+          const title = element.parentElement!.querySelector(".sp-tray-title")!.getBoundingClientRect();
+          // The strip fades out over its last 1.5rem.
+          return { clear: box.left >= strip.left && box.right <= strip.right - 24, beforeName: box.right <= title.left };
+        });
+        expect({ width: view.width, ...due }).toEqual({ width: view.width, clear: true, beforeName: view === phone });
+        // The order on screen is the phone's alone: a screen reader hears the name first on every width.
+        await page.getByRole("link", { name: new RegExp(`^${name}`) }).waitFor();
+      } finally {
+        await page.context().close();
+      }
+    }
+  }, 60_000);
+
   // One case per screen.
   for (const [name, view] of [
     ["desktop-1440", desktop],
