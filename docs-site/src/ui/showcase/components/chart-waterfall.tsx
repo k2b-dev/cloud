@@ -1,5 +1,5 @@
 import { Chart } from "@k2b/ui";
-import { Canvas, Empty, Failed, Loading, Section } from "@k2b/ui/v2";
+import { Canvas, Empty, Failed, Illustration, Loading, Section } from "@k2b/ui/v2";
 import { showcase } from "../showcase";
 
 const bookings = [
@@ -35,7 +35,7 @@ export default showcase(Chart.Waterfall, {
         ) : p.content === "failed" ? (
           <Failed text="The bookings could not be loaded." onRetry={retry} />
         ) : p.content === "empty" ? (
-          <Empty icon="chart-dots" text="No bookings yet." />
+          <Empty illustration={<Illustration name="filter" />} text="No bookings yet." />
         ) : (
           <Chart.Waterfall
             style={{ height: "100%" }}

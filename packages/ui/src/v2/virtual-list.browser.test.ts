@@ -1052,7 +1052,7 @@ for (const mode of ["list", "table", "tree"] as const)
                   button.contains(document.elementFromPoint(centerX, centerY + offset)) &&
                   button.contains(document.elementFromPoint(centerX + offset, centerY)),
               ),
-              sign: box(state.querySelector(".k2-sign")!),
+              motif: state.querySelector(".k2-ill")!.getBoundingClientRect().height,
               hitTop: button.getBoundingClientRect().top + (Number.parseFloat(hit.top) || 0),
               hitBottom: button.getBoundingClientRect().bottom - (Number.parseFloat(hit.bottom) || 0),
               previous: box(previous),
@@ -1083,9 +1083,7 @@ for (const mode of ["list", "table", "tree"] as const)
           expect(geometry.border).toBe("1px");
           expect(geometry.button.height).toBe(heights.controlSmall);
           expect(geometry.underline).toBe("underline");
-          expect(
-            Math.abs((geometry.sign.top + geometry.sign.bottom) / 2 - (geometry.row.top + geometry.row.bottom - 1) / 2),
-          ).toBeLessThanOrEqual(0.5);
+          expect(geometry.motif).toBe(0);
           if (touch) {
             expect(geometry.touchTarget).toBe(true);
             expect(geometry.hitHeight).toBeGreaterThanOrEqual(44);

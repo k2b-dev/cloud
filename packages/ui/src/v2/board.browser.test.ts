@@ -263,19 +263,19 @@ test("a long press on a tile asks to arrange; a click on its link does not", asy
 });
 
 for (const width of [1440, 390])
-  test(`${width}: the empty board: sign, title, one sentence and the way to add, inside its room with its own padding`, async () => {
+  test(`${width}: the empty board: motif, title, one sentence and the way to add, inside its room with its own padding`, async () => {
     await withPage({ width, empty: true }, async (page) => {
       const room = await page.evaluate(() => {
         const board = document.querySelector(".k2-board")!.getBoundingClientRect();
         const empty = document.querySelector(".k2-board-empty")!;
         const box = empty.getBoundingClientRect();
         const button = empty.querySelector(".k2-btn")!.getBoundingClientRect();
-        const sign = empty.querySelector(".k2-sign")!.getBoundingClientRect();
+        const motif = empty.querySelector(".k2-ill")!.getBoundingClientRect();
         return {
           edge: Math.round(box.left - board.left),
           text: empty.textContent,
-          // the sign and the button keep the padding of the room
-          above: Math.round(sign.top - box.top),
+          // the motif and the button keep the padding of the room
+          above: Math.round(motif.top - box.top),
           below: Math.round(box.bottom - button.bottom),
         };
       });
