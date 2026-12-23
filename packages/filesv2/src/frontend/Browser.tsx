@@ -28,7 +28,7 @@ import {
   useLocale,
 } from "@k2b/ui";
 import type { MenuEntry } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { apiClient } from "../api/client";
 import type { BaseSummary, BasesResult, BrowseOptions, EditorInfo, EntryResult, FileEntry } from "../contracts";
 import { isMarkdown } from "../document-assets";
@@ -211,6 +211,8 @@ export default function Browser(props: {
   const typeFilter = () => view().type;
   // The server orders and filters the complete observation before paging. Never rearrange a page.
   const visibleItems = () => props.directory.items;
+  /** A running or failed search stands where the list was. */
+  const listShown = () => !props.pendingSearch && !(searching() && props.directory.failure);
   const filtered = () => typeFilter() !== "all" && !visibleItems().length;
   const folderState = () => (
     <Show
@@ -1620,8 +1622,8 @@ export default function Browser(props: {
     });
 
   const [searchTags, setSearchTags] = createSignal(false);
-  // The search field opens from the head and stays while its results show.
-  const [finding, setFinding] = createSignal(false);
+  // The search field opens from the head, or with the page of a search, and stays until the head closes it.
+  const [finding, setFinding] = createSignal(untrack(searching));
   const searchOpen = () => finding() || searching();
   const endSearch = () => {
     setSearchText("");
@@ -1741,7 +1743,7 @@ export default function Browser(props: {
       return searching() ? null : b().pageItems({ n: props.directory.items.length, more: !!props.directory.next });
     },
     get search() {
-      return { label: searchOpen() ? b().clearSearch : b().search, open: searchOpen(), onToggle: toggleSearch };
+      return { label: searchOpen() ? b().closeSearch : b().search, open: searchOpen(), onToggle: toggleSearch };
     },
     get view() {
       if (searching()) return null;
@@ -1766,7 +1768,7 @@ export default function Browser(props: {
     get select() {
       return {
         label: selecting() ? b().endSelect : b().select,
-        disabled: !visibleItems().length,
+        disabled: !visibleItems().length || !listShown(),
         onToggle: () => toggleSelecting(!selecting()),
       };
     },
@@ -1955,7 +1957,7 @@ export default function Browser(props: {
                 </section>
               )}
             </Show>
-            <Show when={!props.pendingSearch && !(searching() && props.directory.failure)} fallback={searchStatus()}>
+            <Show when={listShown()} fallback={searchStatus()}>
               <Show
                 when={props.directory.items.length || !searching()}
                 fallback={

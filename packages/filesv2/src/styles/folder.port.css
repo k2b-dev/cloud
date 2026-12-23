@@ -33,11 +33,11 @@
   padding: 0;
   list-style: none;
 }
-/* A folder above gives way before the folder on screen does. */
+/* A folder above gives way before the folder on screen does, and keeps its first letters. */
 .fh-level {
   display: flex;
-  min-width: 0;
-  flex: 0 4 auto;
+  min-width: 2.75rem;
+  flex: 0 1000 auto;
   align-items: center;
   gap: 8px;
 }
@@ -46,9 +46,13 @@
   color: var(--k2-n400);
   font-size: 15px;
 }
+.fh-level--fold {
+  flex: none;
+}
 .fh-level a {
   display: block;
   overflow: hidden;
+  max-width: 12rem;
   margin-inline: -4px;
   padding: 7px 4px;
   border-radius: var(--k2-r-control);

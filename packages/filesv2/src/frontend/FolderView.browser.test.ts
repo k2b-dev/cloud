@@ -63,10 +63,16 @@ for (const [width, height] of [
           const bar = element.querySelector(".fh-bar")!;
           const title = element.querySelector("h1")!;
           const box = title.getBoundingClientRect();
+          const levels = [...element.querySelectorAll(".fh-level")].filter((level) => level.getClientRects().length > 0);
           return {
             overflow: bar.scrollWidth - bar.clientWidth,
             title: [box.left, box.width].map(Math.round),
             whole: title.scrollWidth <= title.clientWidth,
+            // a name, a menu and the sign after them never lie on what follows
+            apart: levels.every((level) => level.scrollWidth <= level.clientWidth),
+            short: levels
+              .flatMap((level) => (level.textContent?.trim() === "Ablage" ? [level.querySelector("a")!] : []))
+              .every((name) => name.scrollWidth <= name.clientWidth),
             deeds: Math.round(element.querySelector(".fh-deeds")!.getBoundingClientRect().left),
           };
         });
@@ -74,7 +80,8 @@ for (const [width, height] of [
       expect(before.overflow).toBeLessThanOrEqual(0);
       // The phone names the folder in the shell's bar.
       if (width >= 1024) {
-        expect(before.whole).toBe(true);
+        expect(before).toMatchObject({ whole: true, apart: true });
+        if (width === 1440) expect(before.short).toBe(true);
         expect(before.title[1]).toBeGreaterThan(20);
         const up = head(page).getByRole("button", { name: /^Zum übergeordneten Ordner/ });
         await hoverInPlace(up);
@@ -92,7 +99,7 @@ for (const [width, height] of [
 test("the head holds what the drafts show: search, the other view, the rest and New; the phone starts with the order", async () => {
   for (const [width, shown] of [
     [1440, ["In diesem Ordner suchen", "Als Kacheln zeigen", "Weitere Aktionen", "Neu"]],
-    [390, ["Name", "In diesem Ordner suchen", "Als Kacheln zeigen", "Weitere Aktionen", "Neu", "Auswählen"]],
+    [390, ["Sortieren nach: Name", "In diesem Ordner suchen", "Als Kacheln zeigen", "Weitere Aktionen", "Neu", "Auswählen"]],
   ] as const) {
     const { page, context, errors } = await open("ordner", width, 900);
     try {

@@ -91,7 +91,7 @@ export function FolderHead(props: FolderHeadProps) {
           <ol>
             <For each={props.levels.slice(0, 1)}>{(item) => level(item, true)}</For>
             <Show when={folded().length}>
-              <li class="fh-level">
+              <li class="fh-level fh-level--fold">
                 <Menu
                   icon="dots"
                   label={b().foldersBetween}

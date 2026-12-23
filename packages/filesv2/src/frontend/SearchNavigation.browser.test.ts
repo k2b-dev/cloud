@@ -119,6 +119,7 @@ const open = async (options: BrowserContextOptions) => {
   const errors = pageErrors(tab);
   const answers = await lists(tab);
   await tab.goto(new URL("/app/filesv2?base=demo", server.url).href);
+  await tab.getByRole("button", { name: "In diesem Ordner suchen" }).filter({ visible: true }).click();
   await tab.locator(FIELD).waitFor();
   return { context, tab, errors, answers };
 };

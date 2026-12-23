@@ -63,6 +63,7 @@ export const browserMessages = i18n.define({
       searchResults: (n: number) => `${n} ${n === 1 ? "result" : "results"} on this page`,
       searchIn: (folder: string) => `Search in ${folder}`,
       clearSearch: "Clear search",
+      closeSearch: "Close search",
       noResultsTitle: "No matching entries",
       noResultsDescription:
         "Names and folder names below this folder are searched, small typos included. Try another word or search from a parent folder.",
@@ -471,6 +472,7 @@ export const browserMessages = i18n.define({
       searchResults: (n: number) => `${n} ${n === 1 ? "Treffer" : "Treffer"} auf dieser Seite`,
       searchIn: (folder: string) => `Suche in ${folder}`,
       clearSearch: "Suche zurücksetzen",
+      closeSearch: "Suche schließen",
       noResultsTitle: "Keine passenden Einträge",
       noResultsDescription:
         "Gesucht wird in Namen und Ordnernamen unterhalb dieses Ordners, auch mit kleinen Tippfehlern. Probiere ein anderes Wort oder suche ab einem übergeordneten Ordner.",
