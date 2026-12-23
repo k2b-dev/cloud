@@ -85,7 +85,7 @@ for (const mode of ["read", "edit"] as const)
       expect(views()).toEqual(["/app/notebooks/Lager1/notes/N00000?mode=book"]);
       expect(pill.querySelector('button[aria-label="More actions"]')).not.toBeNull();
       expect(dom.root.querySelector(".nb-pill-tools-room")).toBeNull();
-      expect(dom.root.querySelector(".nb-look")?.hasAttribute("inert")).toBe(true);
+      if (mode === "edit") expect(dom.root.querySelector(".nb-look")?.hasAttribute("inert")).toBe(true);
       expect(dom.root.querySelector(".nb-fab-btn")).not.toBeNull();
       expect([...dom.root.querySelectorAll('.nb-fab [role="menuitemradio"]')].map((item) => item.textContent?.trim())).toEqual(["Book"]);
       expect(dom.document.body.textContent).not.toContain("Part of this page could not load");

@@ -398,7 +398,9 @@ describe("Notebook page templates", () => {
       const settings = page.getByRole("dialog", { name: "Notebook settings" });
       await settings.getByText("Templates of this notebook").waitFor();
       expect(await settings.getByText("Weekly check-in").count()).toBe(1);
-      expect(await settings.getByRole("button", { name: "Rename Weekly check-in" }).count()).toBe(1);
+      await settings.getByRole("button", { name: "Actions for Weekly check-in" }).click();
+      await page.getByRole("menuitem", { name: "Rename" }).waitFor();
+      await page.keyboard.press("Escape");
       await shoot(page, "06-settings-templates", 1440);
     } finally {
       await page.context().close();

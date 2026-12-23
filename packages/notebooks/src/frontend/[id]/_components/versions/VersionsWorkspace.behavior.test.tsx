@@ -178,6 +178,8 @@ describe("version history restore", () => {
   beforeEach(() => {
     dom = createDomTestHarness();
     delegateEvents(["click"], dom.document);
+    // The page keeps the chosen version in its own address.
+    dom.window.history.replaceState(null, "", buildVersionsUrl("Book01", "Note01"));
     Object.defineProperty(globalThis, "sessionStorage", { configurable: true, value: dom.window.sessionStorage });
     // The harness binds browser globals one by one; v2 toasts walk their text, menus and links read these too.
     for (const name of PAGE_GLOBALS) Object.defineProperty(globalThis, name, { configurable: true, value: Reflect.get(dom.window, name) });
@@ -447,7 +449,6 @@ describe("version history restore", () => {
   });
 
   test("a version opens from its row into the address, and back closes it", async () => {
-    dom.window.history.replaceState(null, "", buildVersionsUrl("Book01", "Note01"));
     mount(false, null);
     expect(dom.root.querySelector("article")).toBeNull();
     expect(dom.root.textContent).toContain("Nothing selected");

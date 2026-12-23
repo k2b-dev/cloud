@@ -341,8 +341,7 @@ describe("Notebook attachment and recovery surface integration", () => {
     app.dom.root.append(anchor);
     expect(pending()).toBe(false);
     anchor.click();
-    await Promise.resolve();
-    expect(pending()).toBe(true);
+    while (!pending()) await Bun.sleep(5);
     // longer than the wait after which a message once covered the note
     await Bun.sleep(200);
     expect(app.dom.root.querySelector('[aria-busy="true"], .ti-loader-2')).toBeNull();

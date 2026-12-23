@@ -94,7 +94,7 @@ const unitSuffixForKey = (key: string): string | null => {
  * `defaults.ts` doesn't crash the modal — the value still flows
  * through the backend validator.
  */
-const SettingRow = (props: { entry: SettingEntry; error?: string; onChange: (value: unknown) => void }) => {
+const SettingRow = (props: { entry: SettingEntry; disabled: boolean; error?: string; onChange: (value: unknown) => void }) => {
   // Input focus handlers read the entry value outside a Solid owner.
   const entry = createMemo(() => props.entry);
   const locale = useLocale();
@@ -129,6 +129,7 @@ const SettingRow = (props: { entry: SettingEntry; error?: string; onChange: (val
       <Switch
         fallback={
           <TextInput
+            disabled={props.disabled}
             id={`setting-${entry().key}`}
             label={label()}
             description={description()}
@@ -141,6 +142,7 @@ const SettingRow = (props: { entry: SettingEntry; error?: string; onChange: (val
       >
         <Match when={isNumber}>
           <NumberInput
+            disabled={props.disabled}
             id={`setting-${entry().key}`}
             label={label()}
             description={description()}
@@ -152,6 +154,7 @@ const SettingRow = (props: { entry: SettingEntry; error?: string; onChange: (val
         </Match>
         <Match when={entry().kind === "string_list"}>
           <TagsInput
+            disabled={props.disabled}
             id={`setting-${entry().key}`}
             label={label()}
             description={description()}
@@ -293,6 +296,7 @@ const SettingsBody = (props: { close: () => void }) => {
                   <For each={entries.data() ?? []}>
                     {(entry) => (
                       <SettingRow
+                        disabled={save.loading() || reconciling()}
                         entry={pending().has(entry.key) ? { ...entry, value: pending().get(entry.key) } : entry}
                         error={saveOutcome()?.failedKey === entry.key ? saveOutcome()?.failed : undefined}
                         onChange={(value) => onChange(entry.key, value)}
