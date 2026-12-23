@@ -1763,7 +1763,7 @@ describe("Assistant on v2", () => {
         // A symbol shows its name under the pointer, and the rows' buttons are told apart by their message.
         const send = queue.getByRole("button", { name: "Jetzt senden" }).first();
         expect(await send.getAttribute("aria-label")).toBe("Jetzt senden");
-        await send.hover();
+        await hoverInPlace(send);
         await page.locator(":popover-open").filter({ hasText: "Jetzt senden" }).waitFor();
         await page.mouse.move(0, 0);
         expect(
@@ -4532,7 +4532,7 @@ describe("Assistant on v2", () => {
         await bar.waitFor();
         await shoot(page, `${view.name}-prefs-unsaved`);
         await pane.getByRole("link", { name: "Chat" }).click();
-        await pane.getByText("Nächste Nachricht vorschlagen").waitFor();
+        await pane.getByRole("switch", { name: "Nächste Nachricht vorschlagen" }).waitFor();
         await bar.waitFor();
         expect(await page.getByRole("dialog").count()).toBe(0);
         await pane.getByRole("link", { name: "Personalisierung" }).click();
