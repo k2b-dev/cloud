@@ -151,6 +151,37 @@ test("an entry's details name it once, offer few deeds and say who can see it", 
   }
 }, 60_000);
 
+test("an empty folder names itself and offers the files in one sentence, without columns above it", async () => {
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    const { page, context, errors } = await open("ordner-leer", width, height);
+    try {
+      const pane = page.locator(".filesv2-browser__collection");
+      const choose = pane.getByRole("button", { name: "wähle sie aus" });
+      await choose.waitFor();
+      expect((await pane.innerText()).replace(/\s+/g, " ").trim()).toBe(
+        "Dieser Ordner ist leer Ziehe Dateien in den Ordner oder wähle sie aus.",
+      );
+      expect(await pane.getByRole("columnheader").count()).toBe(0);
+      expect(await pane.locator(".k2-ill").getAttribute("data-name")).toBe("folder");
+      // The motif stands in the middle of the free place, beside the room kept for a scrollbar.
+      const off = await pane.evaluate((element) => {
+        const middle = (box: DOMRect) => box.left + box.width / 2;
+        return Math.abs(middle(element.getBoundingClientRect()) - middle(element.querySelector(".k2-ill")!.getBoundingClientRect()));
+      });
+      expect(off).toBeLessThanOrEqual(4);
+      const picker = page.waitForEvent("filechooser");
+      await choose.click();
+      expect((await picker).isMultiple()).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }
+}, 60_000);
+
 test("a workbook in a tile starts with its first cells, and only its page is asked for in full size", async () => {
   const { page, context, errors } = await open("ordner", 1440, 900);
   try {

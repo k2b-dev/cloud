@@ -222,7 +222,14 @@ export default function Browser(props: {
   const folderState = () => (
     <Show
       when={filtered()}
-      fallback={<Placeholder illustration={<Illustration name="folder" />} title={b().emptyTitle} description={b().emptyDescription} />}
+      fallback={
+        <Placeholder
+          illustration={<Illustration name="folder" />}
+          title={b().emptyTitle}
+          description={canCreate() ? b().emptyAdd : undefined}
+          inlineAction={canCreate() ? { label: b().emptyChoose, onClick: () => filePicker?.click() } : undefined}
+        />
+      }
     >
       <Placeholder
         illustration={<Illustration name="filter" />}
@@ -1760,7 +1767,8 @@ export default function Browser(props: {
       return target && { ...target, opening: opening() === "up" };
     },
     get count() {
-      return searching() ? null : b().pageItems({ n: props.directory.items.length, more: !!props.directory.next });
+      // An empty folder says so in its middle.
+      return searching() || !props.directory.items.length ? null : b().pageItems({ n: props.directory.items.length, more: !!props.directory.next });
     },
     get search() {
       return { label: searchOpen() ? b().closeSearch : b().search, open: searchOpen(), onToggle: toggleSearch };
@@ -2050,43 +2058,45 @@ export default function Browser(props: {
                       when={view().view === "grid"}
                       fallback={
                         <>
-                          <FileList
-                            baseId={baseId()}
-                            rows={listRows()}
-                            selection={interactiveSelection}
-                            label={t().files}
-                            pathBase={searching() ? folder() : null}
-                            hereLabel={folderLabel(folder())}
-                            dates={props.history?.env}
-                            opening={opening()}
-                            selecting={selecting()}
-                            rowProps={(row) => ({ ...dragProps(row), ...folderDrop(row), ...hoverProps(row) })}
-                            messages={listMessages()}
-                            sort={listSort()}
-                            onSort={(key) => {
-                              const current = search();
-                              if (!current) {
-                                updateView(
-                                  view().sort === key
-                                    ? { direction: view().direction === "asc" ? "desc" : "asc" }
-                                    : { sort: key, direction: "asc" },
-                                );
-                                return;
-                              }
-                              const sorted = effectiveSort(current) === key;
-                              changeSearch({ sort: key, order: sorted && current.order === "asc" ? "desc" : "asc" });
-                            }}
-                            onOpen={open}
-                            onMenu={openRowMenu}
-                            onPick={(row) => {
-                              if (!selecting()) toggleSelecting(true);
-                              selection.toggle(row.path);
-                            }}
-                            onSelecting={visibleItems().length ? () => toggleSelecting(!selecting()) : undefined}
-                            onContextMenu={focusContext}
-                            onRowClick={rowClick}
-                          />
-                          <Show when={!props.directory.items.length}>{folderState()}</Show>
+                          {/* An empty folder has no columns to name: its one sentence stands alone in the free place. */}
+                          <Show when={listRows().length} fallback={folderState()}>
+                            <FileList
+                              baseId={baseId()}
+                              rows={listRows()}
+                              selection={interactiveSelection}
+                              label={t().files}
+                              pathBase={searching() ? folder() : null}
+                              hereLabel={folderLabel(folder())}
+                              dates={props.history?.env}
+                              opening={opening()}
+                              selecting={selecting()}
+                              rowProps={(row) => ({ ...dragProps(row), ...folderDrop(row), ...hoverProps(row) })}
+                              messages={listMessages()}
+                              sort={listSort()}
+                              onSort={(key) => {
+                                const current = search();
+                                if (!current) {
+                                  updateView(
+                                    view().sort === key
+                                      ? { direction: view().direction === "asc" ? "desc" : "asc" }
+                                      : { sort: key, direction: "asc" },
+                                  );
+                                  return;
+                                }
+                                const sorted = effectiveSort(current) === key;
+                                changeSearch({ sort: key, order: sorted && current.order === "asc" ? "desc" : "asc" });
+                              }}
+                              onOpen={open}
+                              onMenu={openRowMenu}
+                              onPick={(row) => {
+                                if (!selecting()) toggleSelecting(true);
+                                selection.toggle(row.path);
+                              }}
+                              onSelecting={visibleItems().length ? () => toggleSelecting(!selecting()) : undefined}
+                              onContextMenu={focusContext}
+                              onRowClick={rowClick}
+                            />
+                          </Show>
                         </>
                       }
                     >
@@ -2182,7 +2192,7 @@ export default function Browser(props: {
                             return row.directory ? b().folder : formatFileViewSize(row.size, locale());
                           }}
                         />
-                        <Show when={!props.directory.items.length}>{folderState()}</Show>
+                        <Show when={!listRows().length}>{folderState()}</Show>
                       </div>
                     </Show>
                     <Show when={props.directory.next}>

@@ -419,7 +419,7 @@ export function createInspector(props: InspectorProps): { tools: () => JSX.Eleme
             </dd>
           </dl>
           <Show when={props.selected.some((entry) => entry.directory)}>
-            <p class="filesv2-details-none">{t().unknownFolders}</p>
+            <p class="filesv2-details-note">{t().unknownFolders}</p>
           </Show>
         </div>
       </Show>
@@ -470,7 +470,10 @@ function FolderContents(props: {
         }
       >
         <Show when={page()} fallback={<Placeholder state="loading" align="left" class="px-0 py-1" description={t().loadingDetails} />}>
-          <Show when={rows().length > 0} fallback={<p class="filesv2-details-none">{t().emptyTitle}</p>}>
+          <Show
+            when={rows().length > 0}
+            fallback={<Placeholder variant="inline" align="left" class="px-0 py-1" description={t().emptyTitle} />}
+          >
             <FileGrid
               rows={rows()}
               getRowId={(entry) => entry.path}
