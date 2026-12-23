@@ -984,7 +984,7 @@ for (const width of [390, 1440]) {
         const detail = page.locator(".fa-det");
         // The table and its phone form are both in the page; the open row is the same one in each.
         const selected = await page
-          .locator('.fa-lst a.k2-row-open[aria-current="true"]')
+          .locator('.fa-lst [aria-current="true"] a.k2-row-open')
           .evaluateAll((items) => items.map((item) => item.getAttribute("href")));
         expect([...new Set(selected)]).toEqual([target]);
         expect(await detail.innerText()).toContain(index === 0 ? "S3" : "Filegate");

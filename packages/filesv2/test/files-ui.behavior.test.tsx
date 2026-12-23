@@ -119,8 +119,8 @@ describe("Filesv2 interactions", () => {
     const secret = dom.root.querySelector<HTMLInputElement>('input[type="password"]')!;
     expect(secret.value).toBe("");
     expect(dom.root.textContent).toContain("Leave empty to keep it");
-    expect(dom.root.textContent).toContain("New personal and local group storage uses Cloud Storage without Linux identities");
-    expect(dom.root.textContent).toContain("Existing Filegate storage and machine storage keep their current connection and access rules");
+    expect(dom.root.textContent).toContain("New storage goes to object storage when it is connected, and to Filegate otherwise");
+    expect(dom.root.textContent).toContain("Existing storage stays where it is");
     const type = (input: HTMLInputElement, value: string) => {
       input.value = value;
       input.dispatchEvent(new Event("input", { bubbles: true }));

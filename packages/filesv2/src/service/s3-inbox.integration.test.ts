@@ -52,7 +52,7 @@ suite("Public S3 inboxes without a Filegate server", () => {
     await sql`CREATE TABLE settings.entries(key text PRIMARY KEY,value text,updated_at timestamptz DEFAULT now(),updated_by uuid)`.simple();
     await sql`CREATE SCHEMA auth`.simple();
     await sql`CREATE TABLE auth.access(id uuid PRIMARY KEY DEFAULT gen_random_uuid())`.simple();
-    await sql`CREATE TABLE auth.users(id uuid PRIMARY KEY,uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz)`.simple();
+    await sql`CREATE TABLE auth.users(id uuid PRIMARY KEY,uid text,provider text,profile text,status text NOT NULL DEFAULT 'active',is_admin boolean,account_expires timestamptz,display_name text,avatar_hash text)`.simple();
     await migrate();
     await sql`INSERT INTO auth.users(id,uid,provider,profile,is_admin) VALUES(${user.id},${user.uid},'local','user',false)`;
     await sql`INSERT INTO filesv2.bases(area,kind,identity_id,identity_name,root,path)
