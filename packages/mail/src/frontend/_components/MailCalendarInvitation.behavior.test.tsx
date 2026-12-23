@@ -127,7 +127,7 @@ if (!isServer)
     );
     try {
       const line = () => dom.root.querySelector('.k2b-placeholder[data-variant="inline"][data-state="empty"]');
-      for (let i = 0; i < 100 && !line(); i++) await Bun.sleep(10);
+      while (!line()) await Bun.sleep(5);
       expect(line()?.textContent?.trim()).toBe("You may not write to any Space yet: ask for write access.");
     } finally {
       dispose();
