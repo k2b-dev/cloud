@@ -29,6 +29,7 @@ async function mount() {
   const dispose = render(() => {
     queue = createUploadQueue<null>({
       reason: (error) => (error instanceof Error ? error.message : "failed"),
+      confirmLeave: () => true,
       upload: (_, item, { signal, onProgress }) =>
         new Promise((resolve, reject) => {
           transfers.push({ name: item.path, signal, progress: onProgress, resolve, reject });

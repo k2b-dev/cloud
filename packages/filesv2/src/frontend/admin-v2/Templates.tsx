@@ -217,11 +217,17 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
     >
       <AdminWorkspace
         nav={props.nav}
+        // the phone's round button; the empty list offers the same deed in its middle
+        primary={items().length || location().q ? { label: t().newTemplate, icon: "plus", onClick: () => startEdit("new") } : undefined}
         head={
           <Bar
             start={
               <Text muted>
-                {t().templateCount({ count: items().length, more: pages().paging.hasMore() })} · {t().templateLimit({ size: limit() })}
+                <Show when={pages().fromStart}>
+                  {t().templateCount({ count: items().length, more: pages().paging.hasMore() })}
+                  {" · "}
+                </Show>
+                {t().templateLimit({ size: limit() })}
               </Text>
             }
             end={

@@ -87,4 +87,45 @@ describe("the shares on v2 with their island", () => {
     expect(dom.root.textContent).not.toContain("ließen sich nicht laden");
     expect(dom.root.textContent).toContain("Front für Kundin");
   });
+
+  test("a link that shares more than five things names all of them on request", async () => {
+    const dom = createDomTestHarness();
+    // happy-dom has no layout; the open link's head watches its own place in the column
+    const observer = Object.getOwnPropertyDescriptor(globalThis, "IntersectionObserver");
+    const still = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+    Object.defineProperty(globalThis, "IntersectionObserver", { configurable: true, writable: true, value: still });
+    const { FilesShares, pages, ui } = modules!;
+    const open = { ...pages.shareItems[1]!, id: "many", items: Array.from({ length: 7 }, (_, index) => `Mappe ${index + 1}`) };
+    const dispose = render(
+      () =>
+        createComponent(ui.LocaleProvider, {
+          locale: "de",
+          get children() {
+            return createComponent(FilesShares, { ...pages.sharesStates.freigaben!(), open });
+          },
+        }),
+      dom.root,
+    );
+    cleanup = async () => {
+      dispose();
+      if (observer) Object.defineProperty(globalThis, "IntersectionObserver", observer);
+      else Reflect.deleteProperty(globalThis, "IntersectionObserver");
+      await dom.settlePopupTimers();
+      dom.cleanup();
+    };
+    await flush();
+    const detail = () => dom.root.querySelector("[data-detail]")!;
+    const all = () =>
+      [...detail().querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Alle 7 anzeigen");
+    expect(detail().textContent).toContain("Mappe 5");
+    expect(detail().textContent).not.toContain("Mappe 6");
+    all()!.click();
+    await flush();
+    expect(detail().textContent).toContain("Mappe 7");
+    expect(all()).toBeUndefined();
+  });
 });

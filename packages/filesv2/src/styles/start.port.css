@@ -52,10 +52,10 @@
   color: var(--k2-subtle);
 }
 
-/* favorites: tiles with the kind's face, the name on two lines at most, the place quiet under it */
+/* favorites: the tiles of a folder (werkstatt-dezember v6), the name on two lines at most, the place quiet under it */
 .fz-tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 12px;
   padding: 4px calc(var(--k2-edge) - 6px) 14px;
 }
@@ -68,8 +68,9 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 6px 6px 8px;
+  padding: 10px 6px 12px;
   border-radius: 10px;
+  text-align: center;
 }
 .fz-tile > .fz-open:hover {
   background: var(--k2-n100);
@@ -79,19 +80,10 @@
   outline-offset: -2px;
 }
 .fz-face {
-  position: relative;
   display: grid;
   place-items: center;
-  height: 112px;
-  margin-bottom: 5px;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--c) 10%, var(--k2-surface));
-  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix, #000));
-}
-.fz-face > i {
-  font-size: 34px;
-  width: auto;
-  height: auto;
+  height: 124px;
+  margin-bottom: 6px;
 }
 /* a picture lies over the sign; one that fails (or is still being drawn) draws nothing, and the sign shows */
 .fz-th {
@@ -111,7 +103,6 @@
   width: auto;
   height: auto;
 }
-.fz-face > img,
 .fz-th > img {
   position: absolute;
   inset: 0;
@@ -120,8 +111,7 @@
   object-fit: cover;
   border-radius: inherit;
 }
-/* a thin edge over the picture, so a white page keeps its outline on the white surface */
-.fz-face::after,
+/* a thin edge over the picture, so a light one keeps its outline on the white surface */
 .fz-th::after {
   content: "";
   position: absolute;
@@ -129,18 +119,6 @@
   border: var(--k2-hairline-subtle);
   border-radius: inherit;
   pointer-events: none;
-}
-.fz-kind {
-  position: absolute;
-  z-index: 1;
-  left: 6px;
-  bottom: 6px;
-  padding: 3px 5px;
-  border-radius: 3px;
-  background: var(--c);
-  color: var(--k2-white, #fff);
-  font: 600 9px/1 var(--k2-font);
-  letter-spacing: 0.02em;
 }
 .fz-tile .fz-name {
   font-weight: 500;
@@ -159,8 +137,8 @@
 }
 .fz-star {
   position: absolute;
-  top: 12px;
-  right: 12px;
+  top: 6px;
+  right: 6px;
   border-radius: var(--k2-r-round);
   background: color-mix(in srgb, var(--k2-surface) 92%, transparent);
   color: var(--k2-pressed);

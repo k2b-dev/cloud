@@ -123,7 +123,8 @@ const open = async (options: BrowserContextOptions, hold: Promise<void>): Promis
       }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
     });
   });
-  await tab.goto("http://thumbnails.test/");
+  // The page counts as loaded only with its pictures, and one of them is held back here.
+  await tab.goto("http://thumbnails.test/", { waitUntil: "domcontentloaded" });
   await tab.waitForSelector(".filesv2-list__row");
   return tab;
 };
@@ -164,22 +165,21 @@ describe("file previews in the list", () => {
         );
         expect(await rows()).toEqual(before.rows);
         expect(await box(tab, workshop)).toEqual(before.tile);
-        // A text shows its first lines; a page shows whole.
-        await tab.waitForFunction(() =>
-          [...document.querySelectorAll(".filesv2-list__row")]
-            .find((row) => row.textContent?.includes("README.md"))
-            ?.querySelector(".filesv2-thumbnail__text")
-            ?.textContent?.includes("Summer party"),
-        );
-        await tab.waitForSelector('.filesv2-list__row:has-text("Report.pdf") .filesv2-thumbnail img[data-ready]');
-        // A failed preview, a dropped connection and a file without a preview keep their type icon quietly.
-        for (const name of ["Broken.jpg", "Offline.jpg", "Archive.zip"])
+        // A row has room for a photo alone. A page or a text would be an empty white square, so its sign stands there;
+        // a failed preview, a dropped connection and a file without a preview keep their sign quietly too.
+        for (const name of ["README.md", "Report.pdf", "Offer.docx", "Broken.jpg", "Offline.jpg", "Archive.zip"])
           await tab.waitForSelector(`.filesv2-list__row:has-text("${name}") .k2b-file-type-icon`);
-        expect(previewRequests.some((request) => request.name === "Archive.zip")).toBe(false);
+        // A tile shows the first page once it is in sight (WebKit loads no lazy picture before that).
+        for (const name of ["Report.pdf", "Offer.docx"]) {
+          await tab.locator(`[data-name="${name}"]`).scrollIntoViewIfNeeded();
+          await tab.waitForSelector(`[data-name="${name}"] img[data-ready]`);
+        }
+        expect(previewRequests.filter((request) => request.name === "Report.pdf")).toEqual([{ name: "Report.pdf", size: "small" }]);
+        for (const name of ["Archive.zip", "README.md"]) expect(previewRequests.some((request) => request.name === name)).toBe(false);
         await settled(tab);
         if (shots) await tab.screenshot({ path: `${shots}/list-light-${label}.png` });
       } finally {
         await tab.context().close();
       }
-    });
+    }, 15_000);
 });

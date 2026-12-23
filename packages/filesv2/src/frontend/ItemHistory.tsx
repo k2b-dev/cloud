@@ -1,10 +1,11 @@
 import { query } from "@k2b/stdlib/solid";
-import { Button, ButtonLink, DetailPanel, Section } from "@k2b/ui";
+import { Button, ButtonLink } from "@k2b/ui";
 import { createMemo, createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
 import type { ActivityPage, ShareAccessPeriod } from "../activity-contracts";
 import type { ShareView } from "../contracts";
 import { isCurrentChange } from "./activity-versions";
 import { useBrowserMessages } from "./browser-messages";
+import { DetailSection } from "./DetailSection";
 import FileVersionRow, { type VersionFile, type VersionLine } from "./FileVersionRow";
 import HistoryUnavailable, { isHistoryUnavailable } from "./HistoryUnavailable";
 import { type HistoryActions, type HistoryEnvironment, type HistoryRowModel, historyRows } from "./history-actions";
@@ -191,6 +192,11 @@ export default function ItemHistory(props: ItemHistoryProps) {
   const shown = () => (expanded() ? lines() : lines().slice(0, RECENT));
   const byKey = createMemo(() => new Map(shown().map((line) => [line.key, line])));
   const older = () => lines().length - RECENT;
+  /** The current content is a version too; without a kept one there is nothing to count. */
+  const versionCount = () => {
+    const kept = versions()?.state() === "ready" ? saved().length : 0;
+    return kept ? h().versionCount.replace("{n}", String(kept + 1)) : null;
+  };
   const loadNext = () => void limiting()?.loadMore();
   const loadOlder = async (trigger: HTMLButtonElement) => {
     const restoreFocus = trigger.ownerDocument.activeElement === trigger;
@@ -217,207 +223,203 @@ export default function ItemHistory(props: ItemHistoryProps) {
     props.onChanged?.();
   };
   return (
-    <DetailPanel.Group label={h().history}>
-      <Section
-        title={h().history}
-        icon="ti ti-history"
-        tone="neutral"
-        count={!props.file && !props.unavailable && complete() && lines().length > 0 ? lines().length : undefined}
-        actions={
-          <Show when={!props.unavailable && (!props.file || !complete() || lines().length > 1) && props.activityHref}>
-            {(href) => (
-              <ButtonLink size="xs" variant="text" class="filesv2-history-link" href={href()}>
-                {props.file ? h().allActivity : h().allInActivity}
-              </ButtonLink>
-            )}
-          </Show>
+    <DetailSection
+      title={h().history}
+      meta={versionCount()}
+      end={
+        <Show when={!props.unavailable && (!props.file || !complete() || lines().length > 1) && props.activityHref}>
+          {(href) => (
+            <ButtonLink size="xs" variant="text" class="filesv2-history-link" href={href()}>
+              {props.file ? h().allActivity : h().allInActivity}
+            </ButtonLink>
+          )}
+        </Show>
+      }
+    >
+      <div
+        class="filesv2-item-history"
+        aria-busy={
+          history.loading() ||
+          (!loaded() && history.refreshing()) ||
+          accessWaiting() ||
+          versions()?.state() === "loading" ||
+          !!versions()?.refreshing()
         }
       >
-        <div
-          class="filesv2-item-history"
-          aria-busy={
-            history.loading() ||
-            (!loaded() && history.refreshing()) ||
-            accessWaiting() ||
-            versions()?.state() === "loading" ||
-            !!versions()?.refreshing()
-          }
-        >
-          <Show when={versions()?.state() === "error"}>
+        <Show when={versions()?.state() === "error"}>
+          <p class="filesv2-item-history__line" role="alert">
+            {h().versionsFailed}
+            <Button size="xs" variant="text" class="filesv2-history-link" onClick={() => void versions()?.refresh()}>
+              {h().retry}
+            </Button>
+          </p>
+        </Show>
+        <Show when={versions()?.state() === "off"}>
+          <p class="filesv2-item-history__line">{t().versionsUnavailable}</p>
+        </Show>
+        <Show when={versions()?.state() === "loading" || versions()?.refreshing()}>
+          <p class="filesv2-item-history__line" role="status">
+            {t().loadingDetails}
+          </p>
+        </Show>
+        <Switch>
+          <Match when={props.unavailable || isHistoryUnavailable(history.error())}>
+            <HistoryUnavailable />
+          </Match>
+          <Match when={!loaded() && history.error()}>
             <p class="filesv2-item-history__line" role="alert">
-              {h().versionsFailed}
-              <Button size="xs" variant="text" class="filesv2-history-link" onClick={() => void versions()?.refresh()}>
+              <i class="ti ti-alert-triangle" aria-hidden="true" />
+              {h().historyFailed}
+              <Button size="xs" variant="text" class="filesv2-history-link" onClick={() => void history.refresh()}>
                 {h().retry}
               </Button>
             </p>
-          </Show>
-          <Show when={versions()?.state() === "off"}>
-            <p class="filesv2-item-history__line">{t().versionsUnavailable}</p>
-          </Show>
-          <Show when={versions()?.state() === "loading" || versions()?.refreshing()}>
-            <p class="filesv2-item-history__line" role="status">
-              {t().loadingDetails}
+          </Match>
+          <Match when={!loaded() && !lines().length}>
+            <p class="sr-only" role="status">
+              {h().historyLoading}
             </p>
-          </Show>
-          <Switch>
-            <Match when={props.unavailable || isHistoryUnavailable(history.error())}>
-              <HistoryUnavailable />
-            </Match>
-            <Match when={!loaded() && history.error()}>
-              <p class="filesv2-item-history__line" role="alert">
-                <i class="ti ti-alert-triangle" aria-hidden="true" />
-                {h().historyFailed}
-                <Button size="xs" variant="text" class="filesv2-history-link" onClick={() => void history.refresh()}>
-                  {h().retry}
-                </Button>
-              </p>
-            </Match>
-            <Match when={!loaded() && !lines().length}>
-              <p class="sr-only" role="status">
-                {h().historyLoading}
-              </p>
-              <div class="k2-ui" aria-hidden="true">
-                <SkeletonRows count={RECENT} />
-              </div>
-            </Match>
-            <Match when={lines().length === 0 && (more() || history.error())}>
-              <p class="filesv2-item-history__line" role={history.error() ? "alert" : undefined}>
-                <Show when={history.error()}>
-                  <i class="ti ti-alert-triangle" aria-hidden="true" />
-                </Show>
-                {history.error() ? h().olderFailed : h().nothingVisibleYet}
-                <Button
-                  size="xs"
-                  variant="text"
-                  class="filesv2-history-link"
-                  loading={loadingOlder()}
-                  loadingLabel={h().loadingOlder}
-                  onClick={() => (history.error() ? void activity().retry() : loadNext())}
-                >
-                  {history.error() ? h().retry : h().showOlderUnknown}
-                </Button>
-              </p>
-            </Match>
-            <Match when={lines().length === 0 && complete()}>
-              <p class="filesv2-item-history__line">{h().noEntries}</p>
-            </Match>
-            <Match when={lines().length === 0 && accessWaiting()}>
-              <p class="sr-only" role="status">
-                {h().accessLoading}
-              </p>
-              <div class="k2-ui" aria-hidden="true">
-                <SkeletonRows count={RECENT} />
-              </div>
-            </Match>
-            <Match when={lines().length === 0 && !accessFailed() && props.links?.state === "partial"}>
-              <p class="filesv2-item-history__line">{h().linksIncomplete}</p>
-            </Match>
-          </Switch>
-          <Show when={lines().length > 0}>
-            <div ref={rows} id={rowsId} class="filesv2-history-rows k2-ui" role="list" tabindex="-1">
-              <For each={Array.from(byKey().keys())}>
-                {(key) => {
-                  const line = () => byKey().get(key);
-                  const row = () => {
-                    const item = line();
-                    return item?.kind === "entry" ? item.row : null;
-                  };
-                  const access = () => {
-                    const item = line();
-                    return item?.kind === "access" ? item : null;
-                  };
-                  const version = () => {
-                    const item = line();
-                    return item?.kind === "version" ? item : null;
-                  };
-                  return (
-                    <Switch>
-                      <Match when={version()}>
-                        {(item) => (
-                          <FileVersionRow
-                            file={props.file!}
-                            line={item()}
-                            env={props.env}
-                            open={opened() === key}
-                            onActivity={() => void history.refresh()}
-                            onToggle={() => setOpened(opened() === key ? null : key)}
-                          />
-                        )}
-                      </Match>
-                      <Match when={row()}>
-                        {(entry) => (
-                          <HistoryRow
-                            row={entry()}
-                            env={props.env}
-                            actions={actions()}
-                            context={props.directory ? "activity" : "item"}
-                            directory={props.directory ? undefined : false}
-                            dated={false}
-                            variant="detail"
-                            onChanged={changed}
-                          />
-                        )}
-                      </Match>
-                      <Match when={access()}>{(item) => <AccessRow share={item().share} period={item().period} env={props.env} />}</Match>
-                    </Switch>
-                  );
-                }}
-              </For>
+            <div class="k2-ui" aria-hidden="true">
+              <SkeletonRows count={RECENT} />
             </div>
-            <div class="filesv2-item-history__more">
-              <Show when={(expanded() || older() <= 0) && (more() || (loaded() && history.error()))}>
-                <Button
-                  size="xs"
-                  variant="text"
-                  class="filesv2-history-link"
-                  loading={loadingOlder()}
-                  loadingLabel={h().loadingOlder}
-                  onClick={(event) => void loadOlder(event.currentTarget)}
-                >
-                  {history.error() ? h().retry : h().showOlderUnknown}
-                </Button>
-              </Show>
-              <Show when={older() > 0}>
-                <Button
-                  size="xs"
-                  variant="text"
-                  class="filesv2-history-link"
-                  ref={disclosure}
-                  aria-expanded={expanded()}
-                  aria-controls={rowsId}
-                  onClick={() => setExpanded(!expanded())}
-                >
-                  {expanded()
-                    ? h().showLess
-                    : older() > 0 && complete()
-                      ? h().showOlder.replace("{count}", String(older()))
-                      : h().showOlderUnknown}
-                </Button>
-              </Show>
-            </div>
-            <Show when={loaded() && history.error()}>
-              <p class="filesv2-item-history__line" role="alert">
+          </Match>
+          <Match when={lines().length === 0 && (more() || history.error())}>
+            <p class="filesv2-item-history__line" role={history.error() ? "alert" : undefined}>
+              <Show when={history.error()}>
                 <i class="ti ti-alert-triangle" aria-hidden="true" />
-                {h().olderFailed}
-              </p>
-            </Show>
-          </Show>
-          <Show when={loaded() && accessWaiting() && lines().length > 0}>
+              </Show>
+              {history.error() ? h().olderFailed : h().nothingVisibleYet}
+              <Button
+                size="xs"
+                variant="text"
+                class="filesv2-history-link"
+                loading={loadingOlder()}
+                loadingLabel={h().loadingOlder}
+                onClick={() => (history.error() ? void activity().retry() : loadNext())}
+              >
+                {history.error() ? h().retry : h().showOlderUnknown}
+              </Button>
+            </p>
+          </Match>
+          <Match when={lines().length === 0 && complete()}>
+            <p class="filesv2-item-history__line">{h().noEntries}</p>
+          </Match>
+          <Match when={lines().length === 0 && accessWaiting()}>
             <p class="sr-only" role="status">
               {h().accessLoading}
             </p>
-          </Show>
-          <Show when={loaded() && accessFailed()}>
+            <div class="k2-ui" aria-hidden="true">
+              <SkeletonRows count={RECENT} />
+            </div>
+          </Match>
+          <Match when={lines().length === 0 && !accessFailed() && props.links?.state === "partial"}>
+            <p class="filesv2-item-history__line">{h().linksIncomplete}</p>
+          </Match>
+        </Switch>
+        <Show when={lines().length > 0}>
+          <div ref={rows} id={rowsId} class="filesv2-history-rows k2-ui" role="list" tabindex="-1">
+            <For each={Array.from(byKey().keys())}>
+              {(key) => {
+                const line = () => byKey().get(key);
+                const row = () => {
+                  const item = line();
+                  return item?.kind === "entry" ? item.row : null;
+                };
+                const access = () => {
+                  const item = line();
+                  return item?.kind === "access" ? item : null;
+                };
+                const version = () => {
+                  const item = line();
+                  return item?.kind === "version" ? item : null;
+                };
+                return (
+                  <Switch>
+                    <Match when={version()}>
+                      {(item) => (
+                        <FileVersionRow
+                          file={props.file!}
+                          line={item()}
+                          env={props.env}
+                          open={opened() === key}
+                          onActivity={() => void history.refresh()}
+                          onToggle={() => setOpened(opened() === key ? null : key)}
+                        />
+                      )}
+                    </Match>
+                    <Match when={row()}>
+                      {(entry) => (
+                        <HistoryRow
+                          row={entry()}
+                          env={props.env}
+                          actions={actions()}
+                          context={props.directory ? "activity" : "item"}
+                          directory={props.directory ? undefined : false}
+                          dated={false}
+                          variant="detail"
+                          onChanged={changed}
+                        />
+                      )}
+                    </Match>
+                    <Match when={access()}>{(item) => <AccessRow share={item().share} period={item().period} env={props.env} />}</Match>
+                  </Switch>
+                );
+              }}
+            </For>
+          </div>
+          <div class="filesv2-item-history__more">
+            <Show when={(expanded() || older() <= 0) && (more() || (loaded() && history.error()))}>
+              <Button
+                size="xs"
+                variant="text"
+                class="filesv2-history-link"
+                loading={loadingOlder()}
+                loadingLabel={h().loadingOlder}
+                onClick={(event) => void loadOlder(event.currentTarget)}
+              >
+                {history.error() ? h().retry : h().showOlderUnknown}
+              </Button>
+            </Show>
+            <Show when={older() > 0}>
+              <Button
+                size="xs"
+                variant="text"
+                class="filesv2-history-link"
+                ref={disclosure}
+                aria-expanded={expanded()}
+                aria-controls={rowsId}
+                onClick={() => setExpanded(!expanded())}
+              >
+                {expanded()
+                  ? h().showLess
+                  : older() > 0 && complete()
+                    ? h().showOlder.replace("{count}", String(older()))
+                    : h().showOlderUnknown}
+              </Button>
+            </Show>
+          </div>
+          <Show when={loaded() && history.error()}>
             <p class="filesv2-item-history__line" role="alert">
               <i class="ti ti-alert-triangle" aria-hidden="true" />
-              {h().accessFailed}
-              <Button size="xs" variant="text" class="filesv2-history-link" onClick={retryAccess}>
-                {h().retry}
-              </Button>
+              {h().olderFailed}
             </p>
           </Show>
-        </div>
-      </Section>
-    </DetailPanel.Group>
+        </Show>
+        <Show when={loaded() && accessWaiting() && lines().length > 0}>
+          <p class="sr-only" role="status">
+            {h().accessLoading}
+          </p>
+        </Show>
+        <Show when={loaded() && accessFailed()}>
+          <p class="filesv2-item-history__line" role="alert">
+            <i class="ti ti-alert-triangle" aria-hidden="true" />
+            {h().accessFailed}
+            <Button size="xs" variant="text" class="filesv2-history-link" onClick={retryAccess}>
+              {h().retry}
+            </Button>
+          </p>
+        </Show>
+      </div>
+    </DetailSection>
   );
 }

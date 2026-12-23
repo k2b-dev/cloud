@@ -1,9 +1,9 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, jest, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { DirectoryResult, EditorLaunch } from "../src/contracts";
-import { browserWithUploads } from "./browser-with-uploads";
+import { browserWithUploads, menuButton } from "./browser-with-uploads";
 
 const requests: Array<{ kind: string; input: unknown; resolve: (response: Response) => void }> = [];
 if (!isServer) {
@@ -59,10 +59,38 @@ describe("Filesv2 office editing", () => {
     test.skip("requires the package DOM runner", () => {});
     return;
   }
-  let cleanup = () => {};
-  afterEach(() => {
-    cleanup();
+  let cleanup: () => unknown = () => {};
+  afterEach(async () => {
+    await cleanup();
     requests.length = 0;
+  });
+
+  test("an office frame that never loads is no longer busy or reachable, and offers a new try and the way back", async () => {
+    const dom = createDomTestHarness();
+    const submit = dom.window.HTMLFormElement.prototype.submit;
+    dom.window.HTMLFormElement.prototype.submit = () => {};
+    const { default: Editor } = await import("../src/frontend/Editor");
+    let backs = 0;
+    jest.useFakeTimers();
+    const dispose = render(() => createComponent(Editor, { launch, onBack: () => backs++ }), dom.root);
+    cleanup = async () => {
+      dispose();
+      jest.useRealTimers();
+      dom.window.HTMLFormElement.prototype.submit = submit;
+      await dom.settlePopupTimers();
+      dom.cleanup();
+    };
+    await flush();
+    expect(dom.root.querySelector("iframe")).not.toBeNull();
+    expect(dom.root.querySelector('.filesv2-editor[aria-busy="true"]')).not.toBeNull();
+    jest.advanceTimersByTime(60_000);
+    await flush();
+    expect(dom.root.querySelector("iframe")).toBeNull();
+    expect(dom.root.querySelector('[aria-busy="true"]')).toBeNull();
+    const actions = [...dom.root.querySelectorAll<HTMLButtonElement>("[role=alert] button")];
+    expect(actions.map((button) => button.textContent?.trim())).toEqual(["Back to folder", "Try again"]);
+    actions[0]!.click();
+    expect(backs).toBe(1);
   });
 
   test("office files open in the editor and the plus menu creates documents only when Collabora is configured", async () => {
@@ -77,13 +105,14 @@ describe("Filesv2 office editing", () => {
       onEdit: (entry: { path: string }) => edited.push(entry.path),
     };
     let dispose = render(() => createComponent(Browser, { ...props, editor: null }), dom.root);
-    cleanup = () => {
+    cleanup = async () => {
       dialogCore.close();
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     await flush();
-    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add"]')!.click();
+    menuButton(dom.root, "New").click();
     await flush();
     expect(dom.document.body.textContent).not.toContain("New text document");
     dispose();
@@ -113,7 +142,7 @@ describe("Filesv2 office editing", () => {
     rows[0]!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     await flush();
     expect(edited).toEqual(["Minutes.odt"]);
-    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add"]')!.click();
+    menuButton(dom.root, "New").click();
     await flush();
     const item = [...dom.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((node) =>
       node.textContent?.includes("New spreadsheet"),
@@ -137,7 +166,7 @@ describe("Filesv2 office editing", () => {
     );
     await flush();
     expect(edited).toEqual(["Minutes.odt", "Budget.ods"]);
-    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add"]')!.click();
+    menuButton(dom.root, "New").click();
     await flush();
     [...dom.document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
       .find((node) => node.textContent?.includes("New spreadsheet"))!
@@ -169,8 +198,9 @@ describe("Filesv2 office editing", () => {
       ),
       dom.root,
     );
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     await flush();
@@ -189,9 +219,10 @@ describe("Filesv2 office editing", () => {
     const { default: Editor } = await import("../src/frontend/Editor");
     const backs: number[] = [];
     const dispose = render(() => createComponent(Editor, { launch, onBack: () => backs.push(1) }), dom.root);
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
       dom.window.HTMLFormElement.prototype.submit = submit;
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     await flush();
@@ -231,9 +262,10 @@ describe("Filesv2 office editing", () => {
     };
     const { default: Editor } = await import("../src/frontend/Editor");
     let dispose = () => {};
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
       dom.window.HTMLFormElement.prototype.submit = submit;
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     // Collabora takes `lang` only from the cool.html query; a posted field leaves it in the browser language.
@@ -271,11 +303,12 @@ describe("Filesv2 office editing", () => {
     });
     const { default: Editor } = await import("../src/frontend/Editor");
     let dispose = () => {};
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
       dom.window.HTMLFormElement.prototype.submit = submit;
       if (previousStorage) Object.defineProperty(globalThis, "localStorage", previousStorage);
       else delete (globalThis as { localStorage?: unknown }).localStorage;
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     // Dialogs mount on the next animation frame.

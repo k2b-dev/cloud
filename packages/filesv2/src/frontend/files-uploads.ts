@@ -86,5 +86,6 @@ export function createFilesUploads(): FilesUploads {
       }
     },
     reason: (error) => uploadFailureReason(error, u()),
+    confirmLeave: () => prompts.confirm(u().leave),
   });
 }

@@ -2,11 +2,19 @@ import type { ActivityEntry, ActivityPage, ActivitySide } from "../../activity-c
 import type { FileEntry, FileVersion } from "../../contracts";
 import { bases, fixtureNow, quick } from "../start/files-start.fixture";
 import type { WorkspaceSnapshot } from "../workspace-state";
+import { frontAccess, shareItems } from "./files-pages.fixture";
 
 // A folder, its details and Activity with invented, dense data (files-leicht v3 and werkstatt-dezember v6).
 
 const werkstatt = bases.find((base) => base.id === "werkstatt")!;
 const kitchen = "Projekte/Küche Lindqvist";
+/** Folder names longer than any window, for the path in the head. */
+const longPath = [
+  `Projekte ${"mit einem sehr langen Namen ".repeat(12).trim()}`,
+  "Ablage",
+  `Unterlagen ${"der Baustelle ".repeat(20).trim()}`,
+  "2026",
+].join("/");
 const people = { felix: "Felix Thal", jonas: "Jonas Kern", mira: "Mira Sommer", sami: "Sami Yilmaz" };
 const item = (
   folder: string,
@@ -56,15 +64,16 @@ export const folders: Record<string, FileEntry[]> = {
   ],
   "Projekte/Bad Oswald": [item("Projekte/Bad Oswald", "Fliesenplan.pdf", "2026-12-01T15:40:00Z", people.sami, 912_384)],
   "Projekte/Treppe Winter": [],
+  [longPath]: [item(longPath, "Angebot 2026-118.pdf", "2026-12-02T07:31:00Z", people.mira, 319_488)],
   Vorlagen: [item("Vorlagen", "Angebot Vorlage.docx", "2026-12-01T13:36:00Z", people.mira, 38_912)],
 };
+/** The two earlier versions of the opened file; the third is the file as it is. */
 export const versions: FileVersion[] = [
-  { id: "v3", created: "2026-12-02T08:42:00Z", size: 4_404_019, pinned: false, comment: null, author: people.felix },
   { id: "v2", created: "2026-12-01T09:12:00Z", size: 4_298_752, pinned: false, comment: "Front heller", author: people.felix },
   { id: "v1", created: "2026-11-28T15:03:00Z", size: 4_190_208, pinned: false, comment: null, author: people.jonas },
 ];
 
-const side = (path: string, directory = false): ActivitySide => ({
+const side = (path: string, directory = false): Extract<ActivitySide, { visibility: "full" }> => ({
   visibility: "full",
   source: "current",
   name: path.split("/").at(-1)!,
@@ -113,6 +122,15 @@ const everyone: ActivityEntry[] = [
   event("11", "file.upload", "2026-12-02T14:58:00Z", { after: side(`${kitchen}/Bestand Küche vorher.jpg`), by: people.jonas }),
   ...mine,
 ];
+const frontPath = `${kitchen}/Ansicht Front Eiche.jpg`;
+const front = side(frontPath);
+/** What happened to the one file whose details the tests open. */
+const ofFront: ActivityEntry[] = [
+  event("21", "file.upload", "2026-12-02T08:42:00Z", { after: { ...front, revision: "r-Ansicht Front Eiche.jpg" }, by: people.felix }),
+  event("22", "share.create", "2026-12-01T09:20:00Z", { after: front }),
+  event("23", "file.upload", "2026-12-01T09:12:00Z", { after: front, by: people.felix }),
+  event("24", "file.create", "2026-11-28T15:03:00Z", { after: front, by: people.jonas }),
+];
 const page = (items: ActivityEntry[]): ActivityPage => ({
   items,
   next: null,
@@ -146,20 +164,29 @@ const workspace = (address: string, patch: Partial<WorkspaceSnapshot>): Workspac
   shareCount: 12,
   quick,
 });
+/** The details of an entry. The note can take tags and has none yet, so its details offer the first one. */
+const detailOf = (base: (typeof bases)[number], entry: FileEntry) => ({
+  base,
+  entry: entry.name === "Notizen Kundentermin.md" ? { ...entry, resourceId: "note" } : entry,
+  favorite: false,
+  ...(entry.name === "Notizen Kundentermin.md" ? { tags: [] } : {}),
+});
 const folder = (path: string, file?: string) => {
   const entry = file ? folders[path]!.find((candidate) => candidate.name === file)! : undefined;
   const query = new URLSearchParams({ base: werkstatt.id, path, ...(entry ? { file: entry.path } : {}) });
   return workspace(query.toString(), {
     directory: { base: werkstatt, path, items: folders[path]!, next: null, loadedPages: 1 },
-    detail: entry ? { base: werkstatt, entry, favorite: false } : null,
+    detail: entry ? detailOf(werkstatt, entry) : null,
   });
 };
 
 export const workspaceStates: Record<string, () => WorkspacePage> = {
   ordner: () => folder(kitchen),
   "ordner-detail": () => folder(kitchen, "Ansicht Front Eiche.jpg"),
+  "ordner-notiz": () => folder(kitchen, "Notizen Kundentermin.md"),
   "ordner-ablage": () => folder(""),
   "ordner-leer": () => folder("Projekte/Treppe Winter"),
+  "ordner-lang": () => folder(longPath),
   aktivitaet: () =>
     workspace("view=activity&who=me", { selectedId: null, marks: [], activity: { filters: { actor: "me" }, page: page(mine) } }),
   "aktivitaet-alle": () => workspace("view=activity", { selectedId: null, activity: { filters: {}, page: page(everyone) } }),
@@ -173,6 +200,10 @@ export const workspaceStates: Record<string, () => WorkspacePage> = {
 export const workspaceApi = (url: URL): unknown | undefined => {
   const path = url.pathname.replace("/api/filesv2", "");
   if (path === "/bases") return { items: bases, issues: [], editor: null };
+  if (path === "/shares")
+    return { items: shareItems.filter((share) => share.items.includes(url.searchParams.get("path") ?? "")), next: null };
+  if (/^\/shares\/[^/]+\/access$/.test(path)) return frontAccess;
+  if (path === "/activity" && url.searchParams.get("path") === frontPath) return page(ofFront);
   if (path === "/activity") return page(url.searchParams.get("actor") === "me" ? mine : everyone);
   if (path === "/recent" || path === "/favorites") return [];
   const base = path.match(/^\/bases\/([^/]+)\/(entries|entry|versions)$/);
@@ -183,7 +214,7 @@ export const workspaceApi = (url: URL): unknown | undefined => {
   if (base[2] === "versions") return versions;
   if (base[2] === "entry") {
     const entry = (folders[target.split("/").slice(0, -1).join("/")] ?? []).find((candidate) => candidate.path === target);
-    return entry ? { base: found, entry, favorite: false } : undefined;
+    return entry ? detailOf(found, entry) : undefined;
   }
   const items = found.id === werkstatt.id ? folders[target] : [];
   return items ? { base: found, path: target, items, next: null } : undefined;

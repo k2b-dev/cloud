@@ -150,9 +150,13 @@ describe("Filesv2 server-rendered feedback", () => {
       name: "Name",
       size: "Size",
       modified: "Modified",
-      details: String,
+      modifiedBy: "Modified by",
+      shared: "Shared by link",
+      today: String,
+      yesterday: String,
+      actions: String,
       select: String,
-      up: "Up",
+      selectSeveral: "Select",
     };
     const render = (props: { rows: FileRow[]; selected: string[]; selecting?: boolean }) =>
       renderToString(() => {
@@ -164,10 +168,10 @@ describe("Filesv2 server-rendered feedback", () => {
               baseId="demo"
               selection={selection}
               label="Files"
-              showModified={false}
               messages={messages}
               onOpen={() => {}}
-              onDetails={() => {}}
+              onMenu={() => {}}
+              onPick={() => {}}
             />
           </LocaleProvider>
         );
@@ -265,7 +269,7 @@ test("the administration history renders the authorized first page as one timeli
   expect(html).not.toContain('data-k2-part="Loading"');
 });
 
-test("folders and files without a preview render the icon for each row, grid and hero size", () => {
+test("folders and files without a preview show the sign of their kind in a row, in a tile and as the large preview", () => {
   for (const [name, directory, type] of [
     ["Projects", true, "folder"],
     ["archive.zip", false, "archive"],
@@ -280,8 +284,8 @@ test("folders and files without a preview render the icon for each row, grid and
         />
       ));
       expect(html).toContain("filesv2-thumbnail");
-      if (directory && mode === "grid") {
-        expect(html).toContain('class="ti ti-folder"');
+      if (mode === "grid") {
+        expect(html).toContain(directory ? "filesv2-thumbnail__folder" : 'class="ti ti-file-zip"');
         expect(html).not.toContain("k2b-file-type-icon");
       } else {
         expect(html).toContain("k2b-icon-tile k2b-file-type-icon");
@@ -293,7 +297,7 @@ test("folders and files without a preview render the icon for each row, grid and
   }
 });
 
-test("a photo or PDF puts its versioned preview address into the first HTML, small in rows and tiles, large as the hero", () => {
+test("a photo puts its versioned preview address into the first HTML everywhere, a PDF in a tile and as the large preview", () => {
   for (const name of ["report.pdf", "photo.png"]) {
     for (const mode of ["row", "grid", "hero"] as const) {
       const html = renderToString(() => (
@@ -304,6 +308,12 @@ test("a photo or PDF puts its versioned preview address into the first HTML, sma
           hero={mode === "hero"}
         />
       ));
+      // A row has no room for a page: a white square says less than the sign of its kind, and asks for nothing.
+      if (name.endsWith(".pdf") && mode === "row") {
+        expect(html).toContain('data-file-type="pdf"');
+        expect(html).not.toContain("<img");
+        continue;
+      }
       const size = mode === "hero" ? "large" : "small";
       expect(html).toContain(`src="/api/filesv2/bases/demo/preview?path=Team%2F${name}&amp;rev=r7&amp;size=${size}"`);
       expect(html).toContain('loading="lazy"');

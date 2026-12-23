@@ -95,6 +95,11 @@ describe("the trash and the shares on v2", () => {
         if (fail) throw new Error("unavailable");
         return { items: pages.shareItems, next: null };
       },
+      ownShare: async (_call: unknown, id: string) => {
+        const found = pages.shareItems.find((item) => item.id === id);
+        if (fail || !found) throw new Error("not found");
+        return found;
+      },
       activeShareCount: async () => 7,
       quickAccess: async () => [],
       shareAccess: async (_call: unknown, input: unknown) => {
@@ -124,6 +129,36 @@ describe("the trash and the shares on v2", () => {
     const failed = await loadShares(call, { ...options, open: "s2" }, service(true));
     expect(failed?.page).toBeNull();
     expect(failed?.open).toBeNull();
+    expect(failed?.openFailed).toBe(true);
+    // a link from a later page of the list opens too, with its reload and its address
+    const first = { ...service(), listShares: async () => ({ items: [pages.shareItems[0]!], next: "cursor" }) };
+    const later = await loadShares(call, { ...options, open: "s2" }, first);
+    expect(later?.open?.title).toBe("Front für Kundin");
+    expect(later?.openFailed).toBe(false);
+    expect(later?.page?.items).toHaveLength(1);
+    // the search says that it only covers what the list holds so far
+    expect(de(FilesShares, later!)).toContain("Geladene Links durchsuchen");
+    // an address that names no link of this person says so instead of showing nothing
+    const gone = await loadShares(call, { ...options, open: "elsewhere" }, first);
+    expect(de(FilesShares, gone!)).toContain("Dieser Link ließ sich nicht laden.");
+  });
+
+  test("a link ends on a calendar day of the person's zone, and an ended one says how in its details", () => {
+    const list = pages.sharesStates.freigaben!();
+    const [link] = list.page!.items.filter((item) => item.id === "s4");
+    const at = (now: string, expiresAt: string) =>
+      de(FilesShares, { ...list, now, page: { items: [{ ...link!, expiresAt }], next: null } });
+    // in the morning of its last day it ends today, with the hour; less than 24 hours before the end of tomorrow it does not
+    expect(at("2026-12-03T07:00:00Z", "2026-12-03T17:00:00Z")).toContain("heute, 18:00");
+    expect(at("2026-12-03T22:30:00Z", "2026-12-04T17:00:00Z")).toContain("morgen");
+    // after midnight in Berlin it is the next day already, while UTC still has the day before
+    expect(at("2026-12-03T23:30:00Z", "2026-12-04T17:00:00Z")).toContain("heute, 18:00");
+    expect(at("2026-12-03T07:00:00Z", "2026-12-05T17:00:00Z")).toContain("in 2 Tagen");
+    const revoked = pages.shareItems.find((item) => item.state === "revoked")!;
+    const detail = de(FilesShares, { ...list, tab: "ended", open: revoked, access: pages.frontAccess });
+    expect(detail).toContain("Status");
+    expect(detail).not.toContain("Gültig bis");
+    expect(detail).not.toContain("ohne Ende");
   });
 
   for (const storage of ["none", "other", "retired", "unavailable"] as const) {
@@ -142,6 +177,7 @@ describe("the trash and the shares on v2", () => {
             return { items, issues: [], editor: null };
           },
           listShares: async () => ({ items: [{ ...link, targets: [{ path, directory: false }] }], next: null }),
+          ownShare: async () => link,
           activeShareCount: async () => 1,
           quickAccess: async () => [],
           shareAccess: async () => pages.frontAccess,

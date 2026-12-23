@@ -1,9 +1,10 @@
 import { type InfiniteQueryResult, query } from "@k2b/stdlib/solid";
-import { Button, DetailPanel, prompts, Section, Skeleton, toast, useLocale } from "@k2b/ui";
+import { Button, prompts, Skeleton, toast, useLocale } from "@k2b/ui";
 import { type Accessor, createMemo, createSignal, For, Match, mapArray, Show, Switch } from "solid-js";
 import type { ShareAccessCounts, ShareAccessPeriod } from "../activity-contracts";
 import type { ShareView } from "../contracts";
 import { useBrowserMessages } from "./browser-messages";
+import { DetailSection } from "./DetailSection";
 import { FilesApiError } from "./file-preview";
 import HistoryUnavailable, { isHistoryUnavailable } from "./HistoryUnavailable";
 import { formatDate, type HistoryEnvironment } from "./history-actions";
@@ -125,24 +126,22 @@ export default function ShareHistory(props: ShareHistoryProps) {
   const h = useHistoryMessages();
   return (
     <Show when={props.shares.length > 0}>
-      <DetailPanel.Group label={h().publicLink}>
-        <Section title={h().publicLink} icon="ti ti-world" tone="neutral" count={props.shares.length}>
-          <div class="filesv2-share-history">
-            <For each={props.shares}>
-              {(item) => (
-                <ShareFacts
-                  share={item.share}
-                  creatorName={item.creatorName}
-                  access={item.access}
-                  env={props.env}
-                  period={props.period}
-                  onRevoke={props.onRevoke}
-                />
-              )}
-            </For>
-          </div>
-        </Section>
-      </DetailPanel.Group>
+      <DetailSection title={h().publicLink}>
+        <div class="filesv2-share-history">
+          <For each={props.shares}>
+            {(item) => (
+              <ShareFacts
+                share={item.share}
+                creatorName={item.creatorName}
+                access={item.access}
+                env={props.env}
+                period={props.period}
+                onRevoke={props.onRevoke}
+              />
+            )}
+          </For>
+        </div>
+      </DetailSection>
     </Show>
   );
 }

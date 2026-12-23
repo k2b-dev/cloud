@@ -2,6 +2,7 @@ import type { Action, WidthPersistence } from "@k2b/ui/v2";
 import { Canvas, navRail, Pane, readWidthCookie, Workspace } from "@k2b/ui/v2";
 import { createContext, type JSX, onMount, Show, untrack, useContext } from "solid-js";
 import { useStartMessages } from "../start/start-messages";
+import { FolderHead, type FolderHeadProps } from "./FolderHead.port";
 import { createAction, FilesNav, type FilesNavProps } from "./files-nav";
 
 /** The room a file's details keep beside the list, open or closed, so the sidebar never moves when they open. */
@@ -49,24 +50,29 @@ export function FilesFrame(props: {
  */
 export function FilesColumns(props: {
   label: string;
+  /** The head of a folder: its path and what the page does. */
+  head?: FolderHeadProps;
   children: JSX.Element;
   /** What is open beside the list; on the phone it is the page, with the way back to the list. */
-  detail?: { label: string; back: Action; content: () => JSX.Element } | null;
+  detail?: { label: string; back: Action; create: () => { tools: () => JSX.Element; content: () => JSX.Element } } | null;
 }) {
   const widths = useContext(WidthsContext);
   return (
     <Pane.Split persist={{ key: FRAME_WIDTHS, widths: widths(), max: DETAIL_MAX }}>
       <Pane label={props.label}>
         <Canvas label={props.label} height="fill">
-          {props.children}
+          <div class="filesv2-column">
+            <Show when={props.head}>{(head) => <FolderHead {...head()} />}</Show>
+            {props.children}
+          </div>
         </Canvas>
       </Pane>
       <Show when={props.detail}>
         {(detail) => {
           // drawn once while something is open: a new way back or name must not mount the details again
-          const content = untrack(() => detail().content);
+          const { tools, content } = untrack(() => detail().create)();
           return (
-            <Pane detail ownHead label={detail().label} width={DETAIL} persistIndex={0} back={detail().back}>
+            <Pane detail ownHead label={detail().label} width={DETAIL} persistIndex={0} back={detail().back} backActions={tools()}>
               <Canvas label={detail().label} height="fill">
                 {content()}
               </Canvas>

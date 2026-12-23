@@ -273,7 +273,9 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
         });
         const invisible = { value: hidden, base: null, relative: null };
         if (!base || base.area !== "cloud" || base.root !== root) return invisible;
-        if (admin) {
+        // An administrator sees every storage's rows. Only one they may open themselves is looked into, so a row there
+        // still leads to its item; the others show what was recorded.
+        if (admin && displayBaseId === null) {
           if (!allowed.has(base.id)) foreignBindings.set(base.id, base);
           return { value: row.metadataUnknown ? minimal(displayBaseId) : full("snapshot"), base: publicId(base), relative };
         }
@@ -286,8 +288,8 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
         )
           return invisible;
         const snapshot = { value: row.metadataUnknown ? minimal(basePublicId) : full("snapshot"), base: basePublicId, relative };
-        const own = row.actor_kind === "user" && row.actor_user_id === userId;
-        if (own && row.metadataUnknown) return snapshot;
+        const entitled = admin || (row.actor_kind === "user" && row.actor_user_id === userId);
+        if (entitled && row.metadataUnknown) return snapshot;
         /*
          * Storage refines current identity only: "current" when the same item is still there and readable now,
          * "snapshot" when a refusal leaves only the Cloud grant, "minimal" when the item is gone or replaced.
@@ -326,8 +328,8 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
             : // No stable identity promise means only the disappearance-level fields, even on a readable live leaf.
               "minimal";
         };
-        if (own) {
-          // The Cloud grant already authorizes the own snapshot. Storage only adds the navigation target; when it
+        if (entitled) {
+          // The Cloud grant already authorizes the own snapshot, and the administrator's role every one. Storage only adds the navigation target; when it
           // cannot confirm the same item now, or fails, the row keeps its full snapshot instead of failing the page.
           const state = await live().catch((error: unknown) => {
             if (budget.signal.aborted) throw error;

@@ -87,6 +87,21 @@ const searchRowsReady = async (tab: Page, selector: string) => {
   await tab.evaluate(() => document.fonts.ready);
 };
 const requested = async (tab: Page) => JSON.parse((await tab.getAttribute("#root", "data-search")) ?? "undefined");
+/** The details of the first hit, from the "…" at the end of its row. */
+const showDetails = async (tab: Page) => {
+  const row = tab.locator(".filesv2-list__row").first();
+  await row.hover();
+  await row.locator(".filesv2-row-menu").click();
+  await tab.getByRole("menuitem", { name: "Details", exact: true }).click();
+};
+/** An entry of the head's "…" menu. */
+const fromHeadMenu = async (tab: Page, name: string) => {
+  await tab
+    .locator(".filesv2-browser__header")
+    .getByRole("button", { name: /^(More actions|Weitere Aktionen)$/ })
+    .click();
+  await tab.getByRole("menuitem", { name, exact: true }).click();
+};
 const box = (tab: Page, selector: string) =>
   tab.$eval(selector, (element) => {
     const { top, height } = element.getBoundingClientRect();
@@ -102,7 +117,9 @@ describe("Files search in a browser", () => {
     test(`${device}: results mark the match in name and folder and count all hits; loading keeps the geometry`, async () => {
       const { tab, errors } = await open(options, "results", lang);
       const loadingLabel = lang === "de" ? "Suche läuft…" : "Searching…";
-      const selectLabel = lang === "de" ? "Auswählen" : "Select";
+      // One line with a pointer, two on the phone.
+      const rowHeight = device === "desktop" ? 44 : 52;
+      const select = tab.getByRole("button", { name: lang === "de" ? "Auswählen" : "Select", exact: true }).filter({ visible: true });
       try {
         await searchRowsReady(tab, ".filesv2-list__row");
         const row = tab.locator(".filesv2-list__row", { hasText: "Rechnung Oktober.pdf" });
@@ -121,12 +138,12 @@ describe("Files search in a browser", () => {
             .getByRole("button")
             .count(),
         ).toBe(3);
-        // The list and grid switch has no meaning for results.
-        expect(await tab.getByRole("radiogroup", { name: lang === "de" ? "Ansicht" : "View" }).isVisible()).toBe(false);
+        // Results are always a list, so nothing offers tiles.
+        expect(await tab.getByRole("button", { name: lang === "de" ? "Als Kacheln zeigen" : "Show as tiles" }).count()).toBe(0);
         expect(await tab.locator(".filesv2-toolbar").getByText(loadingLabel, { exact: true }).isVisible()).toBe(false);
-        expect(await tab.getByRole("button", { name: selectLabel, exact: true }).isVisible()).toBe(true);
+        expect(await select.isEnabled()).toBe(true);
         const heights = await tab.$$eval(".filesv2-list__row", (rows) => rows.map((item) => item.getBoundingClientRect().height));
-        expect(new Set(heights)).toEqual(new Set([40]));
+        expect(new Set(heights)).toEqual(new Set([rowHeight]));
         const mark = await row.locator(".filesv2-list__name mark").evaluate((element) => {
           const style = getComputedStyle(element);
           return { background: style.backgroundColor, padding: style.paddingLeft };
@@ -142,9 +159,11 @@ describe("Files search in a browser", () => {
         // Nothing above the results moves, and the placeholder rows sit where the hits were.
         expect(await box(tab, ".filesv2-toolbar")).toEqual(toolbar);
         expect(await tab.locator(".filesv2-toolbar").getByText(loadingLabel, { exact: true }).isVisible()).toBe(true);
-        expect(await tab.getByRole("button", { name: selectLabel, exact: true }).isVisible()).toBe(false);
+        // Nothing to choose yet: the column heads and their button wait with the list, the phone's strip keeps its place.
+        if (device === "desktop") expect(await select.count()).toBe(0);
+        else expect(await select.isDisabled()).toBe(true);
         const rows = await tab.$$eval(".filesv2-search-loading__row", (items) => items.map((item) => item.getBoundingClientRect()));
-        expect(new Set(rows.map((item) => item.height))).toEqual(new Set([40]));
+        expect(new Set(rows.map((item) => item.height))).toEqual(new Set([rowHeight]));
         expect(rows[0]!.top).toBe(firstHit.top);
         expect(await tab.locator(".filesv2-list__row").count()).toBe(0);
         await show(tab, "results");
@@ -152,7 +171,7 @@ describe("Files search in a browser", () => {
         expect(await box(tab, ".filesv2-toolbar")).toEqual(toolbar);
         expect(await box(tab, ".filesv2-list__row")).toEqual(firstHit);
         expect(await tab.locator(".filesv2-toolbar").getByText(loadingLabel, { exact: true }).isVisible()).toBe(false);
-        expect(await tab.getByRole("button", { name: selectLabel, exact: true }).isVisible()).toBe(true);
+        expect(await select.isEnabled()).toBe(true);
         expect(errors).toEqual([]);
       } finally {
         await tab.context().close();
@@ -389,10 +408,8 @@ for (const [device, options] of [
         }
         return route.fulfill({ json: { base, path: "Rechnungen", entries: [], items: [], next: null } });
       });
-      const search = tab.getByRole("button", { name: "Nach Tag suchen", exact: true });
-      await search.waitFor({ state: "visible" });
       expect(await tab.locator(".filesv2-browser__header").evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-      await tab.locator(".filesv2-list__info").first().click();
+      await showDetails(tab);
       const tags = tab.locator("[data-file-tags]");
       const edit = tags.getByRole("button", { name: "Tags bearbeiten" });
       await edit.waitFor();
@@ -489,7 +506,7 @@ test("shared tags cannot be removed by entering an assigned label a second time"
       }
       return route.fulfill({ json: { suggestions: ["Frühling", "Archiv", "Jahresende"], items: [], next: null } });
     });
-    await tab.locator(".filesv2-list__info").first().click();
+    await showDetails(tab);
     const tags = tab.locator("[data-file-tags]");
     await tags.getByRole("button", { name: "Edit tags" }).click();
     const field = tags.getByRole("combobox");
@@ -525,8 +542,7 @@ test("shared tags are searchable by readers after a failed lookup, without a wri
       if (calls.length === 1) return route.fulfill({ status: 503, json: {} });
       return route.fulfill({ json: { suggestions: tag ? [] : ["Archiv", "Jahresende"], items: [], next: null } });
     });
-    const search = tab.getByRole("button", { name: "Search by tag" });
-    await search.click();
+    await fromHeadMenu(tab, "Search by tag");
     const dialog = tab.getByRole("dialog", { name: "Search by tag" });
     await dialog.getByRole("button", { name: "Retry" }).click();
     await dialog.getByRole("button", { name: "Jahresende" }).waitFor();
@@ -538,7 +554,7 @@ test("shared tags are searchable by readers after a failed lookup, without a wri
     await dialog.getByText("No files or folders tagged “Archiv”.").waitFor();
     await tab.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
-    await tab.locator(".filesv2-list__info").first().click();
+    await showDetails(tab);
     const tags = tab.locator("[data-file-tags]");
     await tags.getByRole("button", { name: "Archiv" }).waitFor();
     expect(await tags.getByRole("button").count()).toBe(1);
@@ -572,7 +588,7 @@ test("shared tags continue a sparse suggestion page on demand and submit one sel
           : { suggestions: [], items: [], next: "continue" },
       });
     });
-    await tab.locator(".filesv2-list__info").first().click();
+    await showDetails(tab);
     const tags = tab.locator("[data-file-tags]");
     await tags.getByRole("button", { name: "Edit tags" }).click();
     const browse = tags.getByRole("button", { name: "Browse tags" });

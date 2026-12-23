@@ -209,7 +209,8 @@ export const filesAdminMessages = i18n.define({
       sharesEmpty: "No public links yet",
       sharesEmptyText:
         "Links come from the storages through Share. Here you see and revoke all of them, also when their makers no longer have access.",
-      uploadsBudget: ({ size }: { size: string }) => `These uploads hold ${size} of upload budget until it is clear whether they arrived.`,
+      uploadsBudget: ({ size }: { size: string | null }) =>
+        `These uploads hold ${size ? `${size} of ` : ""}upload budget until it is clear whether they arrived.`,
       uploadsText:
         "A missing receipt does not mean the upload failed. Check the transfer on the original storage server. The regular reconciliation only frees sessions that are confirmed expired or cancelled.",
       file: "File",
@@ -557,7 +558,8 @@ export const filesAdminMessages = i18n.define({
       sharesEmpty: "Noch keine öffentlichen Links",
       sharesEmptyText:
         "Links entstehen in den Ablagen über „Teilen“. Hier siehst und widerrufst du alle, auch wenn ihre Ersteller keinen Zugriff mehr haben.",
-      uploadsBudget: ({ size }) => `Diese Uploads halten ${size} Upload-Budget fest, bis klar ist, ob sie angekommen sind.`,
+      uploadsBudget: ({ size }) =>
+        `Diese Uploads halten ${size ? `${size} ` : ""}Upload-Budget fest, bis klar ist, ob sie angekommen sind.`,
       uploadsText:
         "Ein fehlender Beleg heißt nicht, dass der Upload fehlgeschlagen ist. Prüfe den Transfer auf dem ursprünglichen Speicherserver. Der regelmäßige Abgleich gibt nur bestätigt abgelaufene oder abgebrochene Sitzungen frei.",
       file: "Datei",

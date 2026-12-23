@@ -160,7 +160,7 @@ test("moving through folders and opening a file keep the sidebar still on every 
     await row("Küche Lindqvist").dblclick();
     await at("Projekte/Küche Lindqvist");
     await row("Ansicht Front Eiche.jpg").click();
-    await page.locator(".k2-pane[data-detail] .filesv2-inspector-column").waitFor();
+    await page.locator("#filesv2-inspector").waitFor();
     await page.locator(nav).getByRole("link", { name: "Bad Oswald" }).click();
     await at("Projekte/Bad Oswald");
     await page.locator(nav).getByRole("link", { name: "Werkstatt" }).click();

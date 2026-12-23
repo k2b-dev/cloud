@@ -115,6 +115,7 @@ export default function PublicInbox(props: { token: string; share: PublicShare; 
   // The same queue as in the workspace: one batch, byte-weighted progress, failed files retried in place.
   const uploads = createUploadQueue<null>({
     reason: (error) => uploadFailureReason(error, u()),
+    confirmLeave: () => window.confirm(u().leave),
     upload: async (_, { file }, { signal, onProgress, onPhase, alive }) => {
       const start = await browserUploadKey(["public", props.token], file);
       let session: UploadSession | undefined;

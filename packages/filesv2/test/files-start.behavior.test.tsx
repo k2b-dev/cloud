@@ -87,6 +87,20 @@ describe("Zuletzt with its island", () => {
     expect(dom.root.querySelector('a[href="/app/filesv2?favorites=all"]')).not.toBeNull();
   });
 
+  test("a second star does not wait for the first", async () => {
+    const waiting: ((response: Response) => void)[] = [];
+    answer = () => new Promise((resolve) => waiting.push(resolve));
+    const dom = mount();
+    const gone = ["Ansicht Front Eiche.jpg", "Angebot 2026-118.pdf"];
+    for (const name of gone) star(dom, name).click();
+    await flush();
+    expect(posted).toHaveLength(2);
+    for (const resolve of waiting) resolve(Response.json({ favorite: false }));
+    await flush();
+    const tiles = [...dom.root.querySelectorAll(".fz-tile .fz-name")].map((name) => name.textContent);
+    for (const name of gone) expect(tiles).not.toContain(name);
+  });
+
   test("a favorite the server keeps comes back", async () => {
     answer = () => Response.json({ code: "unavailable", message: "Storage unavailable" }, { status: 503 });
     const dom = mount();

@@ -591,6 +591,68 @@ test("a long upload's byte-based ETA fits in the summary line without moving con
   }
 });
 
+test("leaving asks while a file is on its way, and a download started meanwhile does not", async () => {
+  // Two real servers: Filegate answers downloads from its own address, a second origin, so the browser treats each one
+  // as a navigation and asks before it.
+  const cloud = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (request) => {
+      const { pathname } = new URL(request.url);
+      const [type, body] = pathname === "/" ? ["text/html", page("light", "en")] : (assets[pathname] ?? [null, null]);
+      return typeof body === "string" ? new Response(body, { headers: { "Content-Type": type } }) : new Response(null, { status: 404 });
+    },
+  });
+  const filegate = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => new Response("bytes", { headers: { "Content-Disposition": 'attachment; filename="Report.pdf"' } }),
+  });
+  const context = await browser.newContext(desktop);
+  const tab = await context.newPage();
+  const asked: string[] = [];
+  tab.on("dialog", (dialog) => {
+    asked.push(dialog.type());
+    void dialog.dismiss();
+  });
+  const leave = () => tab.evaluate(() => location.assign("/?away"));
+  try {
+    await tab.goto(cloud.url.href);
+    await tab.waitForFunction(() => !!window.uploads);
+    // the browser asks only on a page someone has used
+    await tab.mouse.click(5, 5);
+    await run(tab, `window.uploads.add([["Offer.pdf", 100]])`);
+    for (const kind of ["file", "archive"] as const) {
+      const [download] = await Promise.all([
+        tab.waitForEvent("download"),
+        tab.evaluate(([kind, url]) => window.uploads.download(kind, url), [kind, filegate.url.href] as const),
+      ]);
+      expect(download.suggestedFilename()).toBe("Report.pdf");
+    }
+    expect(asked).toEqual([]);
+    // Each start excuses its own question only: the next way out asks.
+    const question = tab.waitForEvent("dialog");
+    await leave();
+    await question;
+    expect(asked).toEqual(["beforeunload"]);
+    expect(tab.url()).toBe(cloud.url.href);
+    // A start the browser asks nothing about excuses no other way out: a link inside the app right after it asks.
+    expect(
+      await tab.evaluate(() => {
+        window.uploads.download("file", "/?same-origin");
+        return window.uploads.excused();
+      }),
+    ).toBe(false);
+    // the file is stored: nothing is lost any more
+    await run(tab, "window.uploads.finish()");
+    await Promise.all([tab.waitForURL("**/?away"), leave()]);
+    expect(asked).toEqual(["beforeunload"]);
+  } finally {
+    await context.close();
+    await Promise.all([cloud.stop(true), filegate.stop(true)]);
+  }
+}, 30_000);
+
 test("a short upload never shows a remaining time", async () => {
   const tab = await open(desktop, "light", "en", true);
   try {

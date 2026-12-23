@@ -110,6 +110,8 @@ beforeAll(async () => {
   css =
     (await build.outputs[0]!.text()) +
     (await Bun.file(resolve(import.meta.dir, "../../../../ui/src/v2/v2.css")).text()) +
+    (await Bun.file(resolve(import.meta.dir, "../../styles/app.css")).text()).replace(/^@(import|source|custom-variant)[^\n]*\n/gm, "") +
+    (await Bun.file(resolve(import.meta.dir, "../../styles/folder.port.css")).text()) +
     (await Bun.file(resolve(import.meta.dir, "../../styles/start.port.css")).text());
   fonts =
     (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "https://files.test/fonts/") +
@@ -214,14 +216,25 @@ const expectations: Record<string, (page: Page) => Promise<void>> = {
     // more favorites than the first row: head and link without a number (the exact one is under "Alle")
     await page.getByText("Alle anzeigen", { exact: true }).filter({ visible: true }).first().waitFor({ state: "visible" });
     await page.getByText("Gestern").filter({ visible: true }).first().waitFor({ state: "visible" });
-    // the photo, the PDF and the spreadsheet of the favorites show their pictures
-    await page.waitForFunction(
-      () =>
-        [...document.querySelectorAll<HTMLImageElement>(".fz-face > img")].filter((image) => image.complete && image.naturalWidth > 0)
-          .length >= 3,
-    );
-    // what was done: in its column on a wide page, in the one line under the name on the phone
+    await mountStart(page, "zuletzt");
+    // favorites look like the tiles of their folder: a photo, a page and the first cells of a workbook as pictures,
+    // Markdown and a drawing as a sheet with the sign of their kind
+    await page.locator(".fz-face img[data-ready]").nth(2).waitFor();
+    const face = (name: string) => page.locator(".fz-tile", { hasText: name }).locator(".fz-face");
+    expect(await face("Preisliste 2027.xlsx").locator(".filesv2-thumbnail__page--table img").count()).toBe(1);
     const phone = (page.viewportSize()?.width ?? 0) < 600;
+    // the phone's first two rows end before the Markdown file
+    const paper = face(phone ? "Aufmaß Küche Lindqvist.dxf" : "Montage-Checkliste.md");
+    const sheet = await paper.locator(".filesv2-thumbnail__sign").boundingBox();
+    expect([sheet?.width, sheet?.height]).toEqual([80, 108]);
+    expect((await paper.locator(phone ? "i.ti-ruler-2" : "i.ti-markdown").boundingBox())!.width).toBeGreaterThanOrEqual(30);
+    // a row has room for a photo alone: a document shows its sign, never an empty white page
+    const pictured = await page
+      .locator(".fz-row")
+      .evaluateAll((rows) => rows.filter((row) => row.querySelector("img")).map((row) => row.querySelector(".fz-name")?.textContent ?? ""));
+    expect(pictured.length).toBeGreaterThan(0);
+    expect(pictured.filter((name) => !/\.jpg$/.test(name))).toEqual([]);
+    // what was done: in its column on a wide page, in the one line under the name on the phone
     if (phone) await page.getByText("geöffnet · 10:02 · Küche Lindqvist").first().waitFor({ state: "visible" });
     else await page.locator(".fz-what", { hasText: "bearbeitet" }).first().waitFor({ state: "visible" });
   },
@@ -274,6 +287,14 @@ for (const state of Object.keys(expectations))
       }
     }, 60_000);
 
+async function mountStart(page: Page, state: string) {
+  await page.addScriptTag({ url: "https://files.test/harness/entry.js", type: "module" });
+  await page.waitForFunction(() => typeof window.mountFilesStart === "function");
+  await page.evaluate((name) => {
+    const workspace = document.querySelector<HTMLElement>("[data-k2-workspace]")!;
+    window.mountFilesStart(workspace.parentElement!, name);
+  }, state);
+}
 const mountShares = async (page: Page, state: string) => {
   await page.addScriptTag({ url: "https://files.test/harness/entry.js", type: "module" });
   await page.waitForFunction(() => typeof window.mountFilesShares === "function");
@@ -296,6 +317,12 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
   },
   "papierkorb-leer": async (page) => {
     await page.getByText("Der Papierkorb dieser Ablage ist leer.", { exact: false }).first().waitFor({ state: "visible" });
+  },
+  "papierkorb-ohne-ort": async (page) => {
+    // the day it was deleted stands once, on the phone too
+    const day = page.getByText("20.11.2026", { exact: true }).filter({ visible: true });
+    await day.first().waitFor({ state: "visible" });
+    expect(await day.count()).toBe(1);
   },
   freigaben: async (page, width) => {
     await page.getByText("Front für Kundin").filter({ visible: true }).first().waitFor({ state: "visible" });

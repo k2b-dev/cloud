@@ -88,7 +88,7 @@ describe("history rows", () => {
       ["single", 1],
     ]);
     const meta = metaParts(rows[0]!, de, "de", env, { context: "item", dated: false });
-    expect(meta.map((part) => ("text" in part ? part.text : ""))).toEqual(["gestern, 17:20", "Office-Editor", "3-mal gespeichert"]);
+    expect(meta.map((part) => ("text" in part ? part.text : ""))).toEqual(["Gestern, 17:20", "Office-Editor", "3-mal gespeichert"]);
   });
 
   test("days follow the person's time zone, not UTC", () => {

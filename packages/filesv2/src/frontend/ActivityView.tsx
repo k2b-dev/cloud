@@ -34,6 +34,7 @@ import { MoreFooter } from "./history-pages";
 import { type ActivityFilters, type ActivityRequest, type ActivityWhen, activityRequest } from "./history-requests";
 import { HistoryRow, HistoryRunRow, OpenedRow, SkeletonRows } from "./history-rows";
 import MissingItemView from "./MissingItemView";
+import { useStartMessages } from "./start/start-messages";
 import { ActivityScope } from "./v2/activity-scope";
 
 /* ------------------------------------------------------------------ activity view */
@@ -152,6 +153,7 @@ export type ActivityViewProps = {
 
 export default function ActivityView(props: ActivityViewProps) {
   const h = useHistoryMessages();
+  const start = useStartMessages();
   const locale = useLocale();
   const source = () => filterKey(props.filters);
   const pages = query.createInfinite({
@@ -191,10 +193,17 @@ export default function ActivityView(props: ActivityViewProps) {
     initial: props.opened?.initial ? { source: "opened", data: props.opened.initial } : undefined,
     load: (_, { abortSignal }) => props.opened!.load(abortSignal),
   });
-  // A failed list of opened files leaves "Me" with the changes; they stay reachable in each file's details.
-  const opened = () => (mine() && !recent.error() ? (recent.data() ?? []) : []);
+  const opened = () => (mine() ? (recent.data() ?? []) : []);
   // Scoped views name one place; opened files then belong to no filter and stay out.
   const narrowed = () => !!(props.filters.baseId || props.filters.action || props.filters.when || props.filters.q);
+  // Without its opened files "Me" shows the changes and says what is missing, also while it reads them again.
+  const [retryingRecent, setRetryingRecent] = createSignal(false);
+  const retryRecent = async () => {
+    setRetryingRecent(true);
+    await recent.refresh();
+    setRetryingRecent(false);
+  };
+  const recentFailed = () => mine() && !narrowed() && loadedOnce() && (!!recent.error() || retryingRecent());
   const groups = createMemo(() =>
     activityDays(rows(), narrowed() ? [] : opened(), { complete: !pages.hasMore(), locale: locale(), t: h(), env: props.env }),
   );
@@ -472,6 +481,14 @@ export default function ActivityView(props: ActivityViewProps) {
           }
         >
           <div class="filesv2-history-list" classList={{ "filesv2-history-list--feed": groups().length > 0 }}>
+            <Show when={recentFailed()}>
+              <InlineGuidance role="alert" tone="danger">
+                {start().recentFailed}{" "}
+                <Button size="sm" variant="text" loading={retryingRecent()} onClick={() => void retryRecent()}>
+                  {h().retry}
+                </Button>
+              </InlineGuidance>
+            </Show>
             <Switch>
               <Match when={props.filters.baseId?.startsWith("freeipa:") || isHistoryUnavailable(pages.error())}>
                 <HistoryUnavailable />
@@ -508,6 +525,8 @@ export default function ActivityView(props: ActivityViewProps) {
                   onMore={() => void (pages.hasMore() ? pages.loadMore() : pages.refresh())}
                 />
               </Match>
+              {/* opened files that are not read yet may still fill the list */}
+              <Match when={groups().length === 0 && mine() && !narrowed() && (recentFailed() || recent.loading())}>{null}</Match>
               <Match when={groups().length === 0 && mine() && !narrowed()}>
                 {/* Nothing of their own yet: the way to everyone else's changes is one click. */}
                 <Placeholder

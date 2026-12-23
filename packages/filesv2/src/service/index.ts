@@ -3629,7 +3629,11 @@ export function createFilesService(
      * can show, and served by Cloud itself. A lease would send the page to another origin, which a browser lets it read
      * only where the operator configured CORS on the storage.
      */
-    async content(call: UserFilesCall, input: { baseId: string; path: string }, signal: AbortSignal): Promise<ViewedContent> {
+    async content(
+      call: UserFilesCall,
+      input: { baseId: string; path: string; intent?: DownloadIntent },
+      signal: AbortSignal,
+    ): Promise<ViewedContent> {
       const actor = call.actor;
       if (!input.path) throw new FilesError("not_file");
       const current = await authorized(actor, input.baseId, input.path, false);
@@ -3637,7 +3641,7 @@ export function createFilesService(
       const { type, limit } = viewedType(current.relative);
       if (current.node.size > limit) throw new FilesError("preview_too_large", 400);
       const content = await viewedContent(await storedBytes(current, signal), type, limit);
-      void rememberRecent(current, "opened");
+      if (input.intent !== "preview") void rememberRecent(current, "opened");
       return content;
     },
     /**

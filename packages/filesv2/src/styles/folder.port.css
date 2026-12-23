@@ -1,0 +1,835 @@
+/* The head of a folder (files-leicht v3): the path on the left, the deeds on the right, no line under it. */
+.filesv2-column {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+.filesv2-column > :last-child:not(.fh) {
+  min-height: 0;
+  flex: 1 1 0;
+}
+.fh {
+  container: files-head / inline-size;
+  flex: none;
+}
+.fh-bar {
+  display: flex;
+  min-height: var(--k2-h-head);
+  align-items: center;
+  gap: 4px;
+  padding-inline: var(--k2-edge);
+}
+.fh-path {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.fh-path ol {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* A folder above gives way before the folder on screen does, and keeps its first letters. */
+.fh-level {
+  display: flex;
+  min-width: 2.75rem;
+  flex: 0 1000 auto;
+  align-items: center;
+  gap: 8px;
+}
+.fh-level > i {
+  flex: none;
+  color: var(--k2-n400);
+  font-size: 15px;
+}
+.fh-level--fold {
+  flex: none;
+}
+.fh-level a {
+  display: block;
+  overflow: hidden;
+  max-width: 12rem;
+  margin-inline: -4px;
+  padding: 7px 4px;
+  border-radius: var(--k2-r-control);
+  color: var(--k2-subtle);
+  font: var(--k2-t-body);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fh-level a:hover {
+  color: var(--k2-text);
+  text-decoration: underline;
+}
+.fh-here {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.fh-here h1 {
+  overflow: hidden;
+  margin: 0;
+  color: var(--k2-text);
+  font: var(--k2-t-body);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The arrow's sign stands on the text edge, its room reaches past it. */
+.fh-up {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  margin-inline: -8px 4px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: none;
+  color: var(--k2-text);
+  cursor: pointer;
+}
+.fh-up > i {
+  font-size: 17px;
+}
+.fh-up:hover {
+  background: var(--k2-n100);
+}
+:is(.fh-up, .fh-level a):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.fh-count {
+  flex: none;
+  margin-inline: 12px 8px;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  white-space: nowrap;
+}
+.fh-deeds {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.fh-add {
+  margin-inline-start: 8px;
+}
+.fh-add-tight,
+.fh-order,
+.fh-select {
+  display: none;
+}
+.fh-select {
+  justify-items: end;
+}
+.fh-select-other {
+  overflow: hidden;
+  height: 0;
+  padding-inline: 9px; /* the button's 8 px and its edge */
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  visibility: hidden;
+  white-space: nowrap;
+}
+@container files-head (max-width: 735px) {
+  .fh-count,
+  .fh-level--first {
+    display: none;
+  }
+}
+@container files-head (max-width: 590px) {
+  .fh-level,
+  .fh-add {
+    display: none;
+  }
+  .fh-add-tight {
+    display: block;
+  }
+}
+/* On the phone the shell's bar names the folder: one strip with the order and the deeds, as wide as the list. */
+@media (max-width: 1023.98px) {
+  .fh-bar {
+    min-height: 44px;
+    padding-inline: calc(var(--k2-edge) - 8px);
+    border-bottom: var(--k2-hairline);
+  }
+  .fh-path,
+  .fh-count,
+  .fh-add {
+    display: none;
+  }
+  .fh-add-tight {
+    display: block;
+  }
+  .fh-select {
+    display: grid;
+  }
+  .fh-order {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .fh-up {
+    margin-inline: 0;
+  }
+  .fh-deeds {
+    gap: 0;
+  }
+}
+
+/* What stands between the head and the list: the search and its filters, a filter on the folder, what went wrong. */
+.filesv2-under-head {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 var(--k2-edge) 12px;
+}
+.filesv2-under-head:empty {
+  display: none;
+}
+@media (max-width: 1023.98px) {
+  .filesv2-under-head {
+    padding-block: 12px;
+  }
+}
+
+/* One version in the history of a file (werkstatt-dezember v6, versionen): 38 px a line, dot, number, time, arrow. */
+.vl {
+  position: relative;
+  padding-inline-start: 26px;
+}
+.vl::before {
+  position: absolute;
+  top: 19px;
+  bottom: -19px;
+  left: 8px;
+  width: 1px;
+  background: var(--k2-n200);
+  content: "";
+}
+.vl:last-child::before {
+  display: none;
+}
+.vl-line {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: 38px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 5px 0 0;
+  border: 0;
+  background: none;
+  color: var(--k2-text);
+  font: var(--k2-t-row);
+  text-align: start;
+  cursor: pointer;
+}
+/* The dot keeps the line off itself on whatever the row lies on. */
+.vl-line::before {
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: -21px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--k2-n500);
+  box-shadow: 0 0 0 4px var(--k2-surface);
+  content: "";
+  translate: 0 -50%;
+}
+.vl[data-current] > .vl-line::before {
+  background: var(--k2-blue);
+}
+.vl-line > b {
+  flex: none;
+  font-weight: 600;
+}
+.vl-now {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  color: var(--k2-ok);
+  font: var(--k2-t-meta);
+}
+.vl-now::before {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--k2-ok-dot);
+  content: "";
+}
+.vl-line > time {
+  margin-inline-start: auto;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.vl-line > i {
+  flex: none;
+  margin-inline-start: 4px;
+  color: var(--k2-n500);
+  font-size: 14px;
+}
+.vl-line[aria-expanded="true"] > i {
+  rotate: 180deg;
+}
+.vl-line:focus-visible {
+  border-radius: var(--k2-r-control);
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -1px;
+}
+@media (hover: hover) {
+  .vl-line:hover > b {
+    text-decoration: underline 1px;
+    text-underline-offset: 3px;
+  }
+  .vl-line:hover > i {
+    color: var(--k2-text);
+  }
+}
+.vl-detail {
+  padding-block: 5px 13px;
+  color: var(--k2-subtle);
+  font: var(--k2-t-row);
+}
+@media (any-pointer: coarse) {
+  .vl::before {
+    top: 22px;
+    bottom: -22px;
+  }
+  .vl-line {
+    min-height: 44px;
+  }
+}
+
+/* The list (files-leicht v3): one table surface with a quiet line between rows. The columns keep their widths, so the
+   words of every row start on the same edges; a narrow list gives up its columns from the outside in. */
+.filesv2-list {
+  display: flex;
+  flex-direction: column;
+  color: var(--k2-text);
+  font: var(--k2-t-row);
+}
+.filesv2-list__head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  height: var(--k2-h-columns);
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding-inline: var(--k2-edge);
+  border-bottom: var(--k2-hairline);
+  background: var(--k2-surface);
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  font-weight: 500;
+}
+.filesv2-list__row {
+  display: flex;
+  min-height: var(--k2-h-row-mark);
+  align-items: center;
+  gap: 12px;
+  padding-inline: var(--k2-edge);
+  border-bottom: var(--k2-hairline-subtle);
+  cursor: pointer;
+}
+/* The browser holds the list at a row, never at something inside one: a fresh listing draws the inside anew, and WebKit
+   then moved the list by a whole row. */
+.filesv2-list__row > * {
+  overflow-anchor: none;
+}
+.filesv2-list__row:hover {
+  background: var(--k2-n50);
+}
+.filesv2-list__row[aria-selected="true"] {
+  background: var(--k2b-row-selected);
+}
+/* The entry whose details are open carries the app's ink on its name. */
+.filesv2-list__row--active .filesv2-list__name {
+  color: var(--ui-app-accent-text);
+}
+.filesv2-list__row:focus-visible {
+  outline: 2px solid var(--k2b-focus-ring);
+  outline-offset: -2px;
+}
+.filesv2-list__cell {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+}
+/* The sign and the name belong together: 10 px between them, 12 px to the next column. */
+.filesv2-list__cell--icon {
+  position: relative;
+  flex: 0 0 32px;
+  height: 32px;
+  justify-content: center;
+  margin-inline-end: -2px;
+}
+/* A box to tick stands in the middle of the place the sign had; its hidden name takes room after it. */
+.filesv2-list__cell--icon[data-pick="box"] > * {
+  margin-inline: 8px auto;
+}
+.filesv2-list__cell--name {
+  flex: 1 1 0;
+  gap: 8px;
+}
+.filesv2-list__cell--author {
+  display: none;
+  flex: 0 0 148px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filesv2-list__cell--modified {
+  flex: 0 0 137px;
+  white-space: nowrap;
+}
+.filesv2-list__cell--size {
+  flex: 0 0 76px;
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.filesv2-list__row :is(.filesv2-list__cell--author, .filesv2-list__cell--modified, .filesv2-list__cell--size) {
+  color: var(--k2-subtle);
+}
+.filesv2-list__cell--author:not([role="columnheader"]) {
+  line-height: 20px;
+}
+.filesv2-list__cell--menu {
+  flex: 0 0 36px;
+  justify-content: flex-end;
+  margin-inline-end: -8px;
+}
+@container files-browser (min-width: 1070px) {
+  .filesv2-list__cell--author {
+    display: block;
+  }
+}
+@container files-browser (max-width: 735px) {
+  .filesv2-list__cell--size {
+    display: none;
+  }
+}
+@container files-browser (max-width: 460px) {
+  .filesv2-list__cell--modified {
+    display: none;
+  }
+}
+/* The "…" of a row or a tile, and the button at the end of the column heads. */
+.filesv2-row-menu {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: none;
+  color: var(--k2-muted);
+  cursor: pointer;
+  font-size: 16px;
+}
+.filesv2-row-menu:hover {
+  background: var(--k2-n100);
+  color: var(--k2-text);
+}
+.filesv2-row-menu[aria-pressed="true"] {
+  background: var(--k2-app-tint, var(--k2-blue-tint));
+  color: var(--k2-app-text, var(--k2-blue-ink));
+}
+.filesv2-row-menu:focus-visible {
+  outline: 2px solid var(--k2b-focus-ring);
+  outline-offset: -2px;
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 1024px) {
+  .filesv2-list__row:not(:hover, :focus-within) .filesv2-row-menu {
+    opacity: 0;
+  }
+}
+/* With a pointer the sign turns into an empty box: pressing it chooses the row. A finger presses the row itself. */
+.filesv2-list__pick {
+  position: absolute;
+  inset: 0;
+  display: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.filesv2-list__pick::before {
+  position: absolute;
+  inset: 7px;
+  box-sizing: border-box;
+  border: 1px solid var(--k2-n400);
+  border-radius: 5px;
+  background: var(--k2-surface);
+  content: "";
+}
+@media (hover: hover) and (pointer: fine) {
+  .filesv2-list__pick {
+    display: block;
+    opacity: 0;
+  }
+  .filesv2-list__cell--icon:hover > .filesv2-list__pick {
+    opacity: 1;
+  }
+  .filesv2-list__cell--icon[data-pick="sign"]:hover > :not(.filesv2-list__pick) {
+    visibility: hidden;
+  }
+}
+.filesv2-list__title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+.filesv2-list__name {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filesv2-list__shared {
+  flex: none;
+  color: var(--k2-subtle);
+  font-size: 14px;
+}
+/* The folder of a search hit stands quietly beside its name and gives way well before it. */
+.filesv2-list__detail {
+  min-width: 0;
+  flex: 0 8 auto;
+  overflow: hidden;
+  color: var(--k2-subtle);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filesv2-list__sub {
+  display: none;
+  overflow: hidden;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* On the phone a row has two lines and no column heads: the order waits in the strip above. */
+@media (max-width: 1023.98px) {
+  .filesv2-list__head,
+  .filesv2-list__row > :is(.filesv2-list__cell--author, .filesv2-list__cell--modified, .filesv2-list__cell--size) {
+    display: none;
+  }
+  .filesv2-list__row {
+    min-height: var(--k2-h-row2);
+    gap: 10px;
+  }
+  .filesv2-list__cell--icon {
+    margin-inline-end: 0;
+  }
+  .filesv2-list__cell--name {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+  .filesv2-list__sub {
+    display: block;
+  }
+  .filesv2-list__detail {
+    font: var(--k2-t-meta);
+  }
+  .filesv2-list[data-search] .filesv2-list__sub {
+    display: none;
+  }
+}
+/* A new file in the making: its name, and below it the progress or the
+   reason it failed, in the row's usual height; its commands at the end. */
+.filesv2-list__row--operation {
+  cursor: default;
+}
+.filesv2-list__row--operation .filesv2-list__cell--name {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0;
+}
+.filesv2-list__row--operation .filesv2-list__name {
+  max-width: 100%;
+  line-height: 1.25rem;
+}
+.filesv2-list__operation-text {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--k2b-text-muted);
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filesv2-list__row--operation[data-state="failed"] .filesv2-list__operation-text,
+.filesv2-list__row--operation[data-state="failed"] .filesv2-thumbnail {
+  color: var(--k2b-danger-text);
+}
+.filesv2-list__cell--operation {
+  flex: 0 0 auto;
+  gap: 0.75rem;
+  justify-content: flex-end;
+}
+/* The same in a tile: the progress or the reason below the name, its commands below that. */
+.filesv2-grid-operation {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.125rem;
+}
+.filesv2-grid-operation__text {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.filesv2-grid-operation[data-state="failed"] .filesv2-grid-operation__text,
+.filesv2-thumbnail--virtual[data-state="failed"] {
+  color: var(--k2b-danger-text);
+}
+.filesv2-grid-operation__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+/* A file made a moment ago says so in place of its date, with the success check. */
+.filesv2-list__fresh {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--k2b-success-text);
+}
+.filesv2-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+}
+/* Search filters stay on one line; a value that no longer fits scrolls the strip instead of moving the rows below. */
+.filesv2-search-filters {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.filesv2-search-filters > * {
+  flex-shrink: 0;
+}
+/* The count and "Searching…" share one place, so the row keeps its width while a search runs. */
+.filesv2-search-count {
+  display: grid;
+  min-height: 1.5rem;
+  align-items: center;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+}
+.filesv2-search-count > * {
+  grid-area: 1 / 1;
+  justify-self: end;
+}
+/* A running search shows rows of the list's geometry: its head, then rows with the sign and the name. */
+.filesv2-search-loading {
+  display: flex;
+  flex-direction: column;
+  padding-top: var(--k2-h-columns);
+}
+.filesv2-search-loading__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: var(--k2-h-row-mark);
+  padding-inline: var(--k2-edge);
+}
+@media (max-width: 1023.98px) {
+  .filesv2-search-loading {
+    padding-top: 0;
+  }
+  .filesv2-search-loading__row {
+    height: var(--k2-h-row2);
+  }
+}
+.filesv2-search-loading__icon {
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+  border-radius: var(--k2b-radius-control);
+}
+.filesv2-search-loading__text {
+  width: min(22rem, 60%);
+  height: 0.75rem;
+  border-radius: 999px;
+}
+.filesv2-search-loading__row:nth-child(3n) .filesv2-search-loading__text {
+  width: min(15rem, 45%);
+}
+.filesv2-search-loading__row:nth-child(3n + 1) .filesv2-search-loading__text {
+  width: min(28rem, 70%);
+}
+
+/* Tiles (werkstatt-dezember v6): no frame around a tile, its picture stands free on the page, name and size centred
+   under it. Pages, photos, signs and folders each keep their own shape. */
+.filesv2-grid-check {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 1;
+}
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--filesv2-tile, 150px), 40%), 1fr));
+  gap: 16px 12px;
+  padding: 12px var(--k2-edge);
+}
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid[data-size="sm"] {
+  --filesv2-tile: 112px;
+  --filesv2-art: 0.7;
+}
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid[data-size="lg"] {
+  --filesv2-tile: 210px;
+  --filesv2-art: 1.4;
+}
+@media (min-width: 1450px) {
+  .k2b-ui .filesv2-grid-wrap .k2b-file-grid {
+    gap: 18px 24px;
+  }
+}
+@media (max-width: 1023.98px) {
+  .k2b-ui .filesv2-grid-wrap .k2b-file-grid {
+    gap: 10px 6px;
+    padding: 10px 12px;
+  }
+}
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid__item {
+  align-items: stretch;
+  gap: 4px;
+  padding: 10px 6px 12px;
+  border-radius: var(--k2-r-control);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid__item:hover {
+  background: var(--k2-n50);
+}
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid__item[aria-selected="true"] {
+  background: var(--k2b-row-selected);
+  outline: 1px solid var(--k2-app, var(--k2-blue));
+}
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid__item:focus-visible {
+  outline: 2px solid var(--k2b-focus-ring);
+  outline-offset: -2px;
+}
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid .k2b-file-grid__preview {
+  height: calc(124px * var(--filesv2-art, 1));
+  margin-bottom: 6px;
+  overflow: visible;
+}
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid__name {
+  color: var(--k2-text);
+  font: var(--k2-t-row);
+  font-weight: 500;
+}
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid__meta {
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  overflow-wrap: anywhere;
+}
+/* The "…" sits in the tile's corner, never in its caption. */
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid__actions {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  margin: 0;
+}
+.filesv2-grid-wrap .filesv2-row-menu {
+  border: 1px solid var(--k2-line);
+  background: var(--k2-surface);
+}
+.filesv2-grid-wrap .filesv2-thumbnail {
+  width: 100%;
+  height: 100%;
+  flex: 1 1 auto;
+}
+.filesv2-grid-wrap .filesv2-thumbnail[data-kind="image"].filesv2-thumbnail--preview img {
+  width: calc(90px * var(--filesv2-art, 1));
+  height: calc(90px * var(--filesv2-art, 1));
+  object-fit: cover;
+  border-radius: 6px;
+}
+.filesv2-grid-wrap .filesv2-thumbnail:is([data-kind="pdf"], [data-kind="office"]).filesv2-thumbnail--preview img {
+  width: calc(80px * var(--filesv2-art, 1));
+  height: calc(108px * var(--filesv2-art, 1));
+  object-fit: cover;
+  object-position: top;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--k2-line);
+}
+.filesv2-grid-wrap .filesv2-thumbnail__page {
+  box-sizing: border-box;
+  width: calc(80px * var(--filesv2-art, 1));
+  height: calc(108px * var(--filesv2-art, 1));
+  border: 1px solid var(--k2-line);
+  border-radius: 4px;
+  box-shadow: none;
+}
+/* The sheet of a table cuts the first cells out of the printed page. Until the page is drawn there is no sheet. */
+.filesv2-grid-wrap .filesv2-thumbnail__page--table {
+  padding: 0;
+  background: #fff;
+}
+.filesv2-grid-wrap .filesv2-thumbnail:not([data-state="ready"]) .filesv2-thumbnail__page--table {
+  border-color: transparent;
+  background: none;
+}
+.filesv2-grid-wrap .filesv2-thumbnail.filesv2-thumbnail--preview .filesv2-thumbnail__page--table img {
+  display: block;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* A file without a picture is a quiet sheet with the sign of its kind. */
+.filesv2-grid-wrap .filesv2-thumbnail__sign {
+  display: grid;
+  width: calc(80px * var(--filesv2-art, 1));
+  height: calc(108px * var(--filesv2-art, 1));
+  place-items: center;
+  border-radius: 5px;
+  background: var(--k2-canvas);
+  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix, #000));
+  font-size: calc(38px * var(--filesv2-art, 1));
+}
+.filesv2-grid-wrap .filesv2-thumbnail__folder {
+  width: calc(78px * var(--filesv2-art, 1));
+  height: calc(78px * var(--filesv2-art, 1));
+  fill: var(--k2-app-tint, var(--k2-blue-tint));
+  stroke: var(--k2-app-text, var(--k2-blue-ink));
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
