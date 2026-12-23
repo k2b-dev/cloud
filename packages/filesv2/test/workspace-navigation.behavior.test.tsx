@@ -471,7 +471,8 @@ describe("Filesv2 progressive navigation", () => {
     await flush();
     apiRequests[4]!.resolve(Response.json({ ...directory, path: "Documents", items: [] }));
     await flush();
-    expect(dom.window.location.search).toBe("?base=home&path=Documents");
+    // a folder opened from the list keeps the list's order and filter
+    expect(dom.window.location.search).toStartWith("?base=home&path=Documents&sort=name");
     expect(dom.root.querySelector(".k2b-app-workspace__main")!.textContent).toContain("This folder is empty");
     expect(apiRequests.map((request) => request.kind)).toEqual(["bases", "bases", "entries", "bases", "entries"]);
   });
