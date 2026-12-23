@@ -226,6 +226,7 @@ export default function ProfileScreen(props: ProfileScreenProps) {
                         {
                           label: request.withdrawing() ? t().withdrawing : t().withdrawRequest,
                           icon: "x",
+                          danger: true,
                           disabled: request.withdrawing(),
                           onClick: request.withdraw,
                         },

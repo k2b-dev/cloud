@@ -87,7 +87,7 @@ A button without words needs a `label`. It is the button's name and its tip. If 
 
 **The same action in every row.** Create one mutation per row with `mutation.keyed((id) => …)` in the component that holds the list. Rows then run side by side, and a row that is drawn again keeps its running call. Bind several buttons to one mutation only if one call at a time is right, such as a reorder: the pressed button turns busy and the others take no press.
 
-**Dangerous actions.** Use `danger` for what deletes, removes or revokes something, also when a trash can bring it back, and ask first with [`Dialog.confirm`](/en/ui/v2/dialogs-and-overlays/dialog-confirm). Group several of them in a [`DangerZone`](/en/ui/v2/forms-and-input/danger-zone).
+**Dangerous actions.** Use `danger` for what deletes, removes or revokes something, also when a trash can bring it back, and ask first with [`Dialog.confirm`](/en/ui/v2/dialogs-and-overlays/dialog-confirm). An action as data takes `danger` too, such as the `action` of a `Row`, the `actions` of a `Section` or a `Notice`, and the deeds of a selection in a `StatusRow`: it is red at every place that draws it, and stays red as an entry when a bar folds it into its “…”. Group several of them in a [`DangerZone`](/en/ui/v2/forms-and-input/danger-zone), which is red by itself.
 
 **A button in place of a value.** Mark a `ghost` button that stands where a value would, such as “Add file” in a record's facts, with `flush`. Its words then line up with the values around it. `Menu` and `Popover` have the same prop. Do not use it in a head or a bar.
 

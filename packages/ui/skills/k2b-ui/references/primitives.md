@@ -3,7 +3,7 @@
 Every part marks its root with `data-k2-part="<Name>"`; that name is what
 `describeV2` prints. No part takes `class`, `style`, `size`, `gap`,
 `padding` or `density`. Shared types: `Action = { label, icon?, href?,
-onNavigate?, onClick?, meta?, forward?, disabled?, reason?, busy?, items? }` (`items`: further choices, such as
+onNavigate?, onClick?, meta?, forward?, disabled?, reason?, busy?, danger?, items? }` (`items`: further choices, such as
 "Later" with its times: the action is then a menu button, and a submenu where a bar folds it into
 its "…"; `reason`, with `disabled`: why it cannot be taken now, as `Button reason`; an action with `items` shows no
 reason, it is only dimmed), `Width = { min, default }` (px), `Status =
@@ -22,6 +22,15 @@ unavailable while its button is busy; the folded entry shows no spinner.
 use their existing returned-Promise progress, rather than `Action.busy`.
 `Failed.onRetry` is a compact fallback outside Action: replace it with
 Loading for the retry, or use a kept Notice beside existing content.
+
+`Action danger` is for what deletes, removes, revokes or discards something,
+also when a trash can bring it back: red as `Button danger` wherever the
+action becomes a button (`Row action`, `Section.actions`, `Field action`,
+Notice `actions` and `deeds`, StatusRow `selection`, Empty), and a red entry
+in the "…" of a bar that folded it. The box stays the same, so an action may turn red
+later (`danger: !done`). Ask with `Dialog.confirm` first. An action with
+`items` stays plain: each entry says it for itself. A `DangerZone` is red by its
+place. The `confirm-danger` check finds an action without it.
 
 **Links that open in place.** Every `href` stays a real `<a href>`: it works
 before the page is live and opens in a new tab with a modifier key. Beside
@@ -2471,7 +2480,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   button red, for every deed that takes something away: it deletes, removes,
   revokes or disconnects, also when a trash can bring it back, or discards what
   the person entered. A question that only leaves, pauses, resets a view or
-  publishes stays blue. The `confirm-danger` check finds a question without it.
+  publishes stays blue. The `confirm-danger` check finds a question without it,
+  and a menu entry or an `Action` that leads there.
   An alert dialog without a close button,
   never a sheet; focus starts on the other button, Escape answers no, a
   press outside does nothing. Call it from a menu entry with `void`, so the

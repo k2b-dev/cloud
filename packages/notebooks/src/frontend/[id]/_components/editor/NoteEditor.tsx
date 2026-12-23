@@ -1759,7 +1759,7 @@ function EditorInstance(
                       },
                     ]
                   : []),
-                ...(device().recovery ? [{ label: t().deviceDiscard, onClick: () => void discardDeviceInput() }] : []),
+                ...(device().recovery ? [{ label: t().deviceDiscard, danger: true, onClick: () => void discardDeviceInput() }] : []),
               ]}
             />
           </div>

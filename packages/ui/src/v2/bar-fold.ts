@@ -72,6 +72,8 @@ const entryOf = (control: HTMLElement): MenuItem => {
     icon: lead ?? undefined,
     disabled: control.matches(':disabled, [aria-disabled="true"], [aria-busy="true"]') || undefined,
     checked: pressed === null || href !== null ? undefined : pressed === "true",
+    // a red button is a red entry
+    danger: control.hasAttribute("data-danger") || undefined,
   };
   // an action with further choices is a submenu with them
   const items = submenus.get(control)?.();
@@ -147,11 +149,12 @@ const fold = (bars: Iterable<Watched>) => {
     const entries = listed.map(entryOf);
     const shown = JSON.stringify([
       host ? 1 : 0,
-      entries.map(({ label, icon, disabled, checked, href, page }, at) => [
+      entries.map(({ label, icon, disabled, checked, danger, href, page }, at) => [
         label,
         icon,
         disabled,
         checked,
+        danger,
         href,
         page,
         listed[at]!.querySelector(".k2-kbd")?.textContent,
@@ -267,6 +270,7 @@ const states = [
   "aria-hidden",
   "alt",
   "aria-busy",
+  "data-danger",
   "href",
   "data-filled",
   "data-overlay",

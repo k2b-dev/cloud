@@ -532,7 +532,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
         <Notice
           tone="warn"
           title={t().unverifiedTitle}
-          actions={[{ label: t().revokeAction, icon: "trash", onClick: () => void remove(client) }]}
+          actions={[{ label: t().revokeAction, icon: "trash", danger: true, onClick: () => void remove(client) }]}
         >
           {t().dynamicNote}
         </Notice>

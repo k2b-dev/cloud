@@ -479,6 +479,7 @@ export const ActionButton = (props: {
           disabled={props.action.disabled}
           reason={props.action.reason}
           busy={props.action.busy}
+          danger={props.action.danger}
           floats={props.floats}
         >
           {props.action.label}
@@ -497,6 +498,7 @@ export const ActionButton = (props: {
           disabled={props.action.disabled}
           reason={props.action.reason}
           busy={props.action.busy}
+          danger={props.action.danger}
         />
       )}
     </Show>

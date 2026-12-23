@@ -266,6 +266,7 @@ export function AppOverview(props: Ctx & { app: AppPageData }) {
                 {
                   label: t.removeTerm,
                   icon: "trash",
+                  danger: true,
                   disabled: removing(),
                   onClick: () => void remove(),
                 },

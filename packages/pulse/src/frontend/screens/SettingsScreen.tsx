@@ -202,6 +202,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
                     action={{
                       label: words().clear,
                       icon: "eraser",
+                      danger: true,
                       disabled: !props.canAdmin || loading() || Boolean(base().store.writeBlockReason),
                       onClick: () => void controller.clearData(base()),
                     }}
@@ -212,6 +213,7 @@ export default function SettingsScreen(props: SettingsScreenProps) {
                     action={{
                       label: words().delete,
                       icon: "trash",
+                      danger: true,
                       disabled: !props.canAdmin || loading(),
                       onClick: () => void controller.deleteBase(base()),
                     }}
