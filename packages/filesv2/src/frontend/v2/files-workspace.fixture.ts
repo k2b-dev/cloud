@@ -2,6 +2,7 @@ import type { ActivityEntry, ActivityPage, ActivitySide } from "../../activity-c
 import type { FileEntry, FileVersion } from "../../contracts";
 import { bases, fixtureNow, quick } from "../start/files-start.fixture";
 import type { WorkspaceSnapshot } from "../workspace-state";
+import { frontAccess, shareItems } from "./files-pages.fixture";
 
 // A folder, its details and Activity with invented, dense data (files-leicht v3 and werkstatt-dezember v6).
 
@@ -121,6 +122,15 @@ const everyone: ActivityEntry[] = [
   event("11", "file.upload", "2026-12-02T14:58:00Z", { after: side(`${kitchen}/Bestand Küche vorher.jpg`), by: people.jonas }),
   ...mine,
 ];
+const frontPath = `${kitchen}/Ansicht Front Eiche.jpg`;
+const front = side(frontPath);
+/** What happened to the one file whose details the tests open. */
+const ofFront: ActivityEntry[] = [
+  event("21", "file.upload", "2026-12-02T08:42:00Z", { after: front, by: people.felix }),
+  event("22", "share.create", "2026-12-01T09:20:00Z", { after: front }),
+  event("23", "file.upload", "2026-12-01T09:12:00Z", { after: front, by: people.felix }),
+  event("24", "file.create", "2026-11-28T15:03:00Z", { after: front, by: people.jonas }),
+];
 const page = (items: ActivityEntry[]): ActivityPage => ({
   items,
   next: null,
@@ -182,6 +192,10 @@ export const workspaceStates: Record<string, () => WorkspacePage> = {
 export const workspaceApi = (url: URL): unknown | undefined => {
   const path = url.pathname.replace("/api/filesv2", "");
   if (path === "/bases") return { items: bases, issues: [], editor: null };
+  if (path === "/shares")
+    return { items: shareItems.filter((share) => share.items.includes(url.searchParams.get("path") ?? "")), next: null };
+  if (/^\/shares\/[^/]+\/access$/.test(path)) return frontAccess;
+  if (path === "/activity" && url.searchParams.get("path") === frontPath) return page(ofFront);
   if (path === "/activity") return page(url.searchParams.get("actor") === "me" ? mine : everyone);
   if (path === "/recent" || path === "/favorites") return [];
   const base = path.match(/^\/bases\/([^/]+)\/(entries|entry|versions)$/);

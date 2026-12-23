@@ -363,7 +363,7 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.25rem;
-  margin: 0.375rem 0 0.25rem;
+  margin: 0.625rem 0 0.375rem;
 }
 /* Numbers sit on one line at the top of each column; a label that wraps grows downwards only. */
 .filesv2-share-facts__stats div {
@@ -390,7 +390,7 @@
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 0.25rem;
-  margin: 0.375rem 0 0.25rem;
+  margin: 0.625rem 0 0.375rem;
 }
 .filesv2-share-facts__skeleton .k2b-skeleton {
   height: 46px;
