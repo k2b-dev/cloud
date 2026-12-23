@@ -20,9 +20,12 @@ export const messageDraft = (card: ActionCard) => {
 export function MessageDraft(props: {
   letter: NonNullable<ReturnType<typeof messageDraft>>;
   title?: string;
+  times?: NonNullable<ActionCard["slotValues"]>["times"];
   draft?: Proposal["draft"];
   pending?: boolean;
 }) {
+  /** A line that holds a time of the question says it in the same words. */
+  const words = (value: string) => props.times?.find((time) => time.start === value)?.text ?? value;
   return (
     <>
       <dl class="chat-proposal__context">
@@ -31,7 +34,7 @@ export function MessageDraft(props: {
             <Show when={row.value.length}>
               <dt>{row.label}</dt>
               <dd>
-                <Show when={Array.isArray(row.value) ? row.value : undefined} fallback={String(row.value)}>
+                <Show when={Array.isArray(row.value) ? row.value : undefined} fallback={words(String(row.value))}>
                   {(people) => (
                     <For each={people()}>
                       {(person) => (
@@ -90,7 +93,7 @@ export function ReviewedMessage(props: { card: ActionCard }) {
               <i class={subject(props.card)?.icon ?? props.card.app.icon} aria-hidden="true" />
               <h3>{title() ?? props.card.short}</h3>
             </div>
-            <MessageDraft letter={letter()} title={title()} />
+            <MessageDraft letter={letter()} title={title()} times={props.card.slotValues?.times} />
           </div>
         </div>
       )}

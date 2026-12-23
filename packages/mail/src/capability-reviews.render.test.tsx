@@ -95,9 +95,16 @@ describe("Mail reviews through the public Cloud card renderer", () => {
           expect(details).toContain(address);
         for (const label of [locale === "de" ? "Von" : "From", locale === "de" ? "An" : "To", "Cc", "Bcc"])
           expect(detailText).toContain(label);
-        expect(text).toMatch(locale === "de" ? /Mail Update an (?:LB )?Lea Berg/ : /Send the email Update to (?:LB )?Lea Berg/);
-        expect(text).toContain("Update");
-        expect(text).toContain("Lea Berg");
+        // The letter is the question: its subject as the heading, then who gets it. A planned time also stands in words.
+        if (scheduled) {
+          expect(text).toMatch(
+            locale === "de"
+              ? /^ Update Mail „Update“ an Lea Berg .* senden\? An Lea Berg/
+              : /^ Update Send the email “Update” to Lea Berg .*\? To Lea Berg/,
+          );
+          expect(text).toMatch(locale === "de" ? /Sendezeit 20\. Okt\. 2026/ : /Send at Oct 20, 2026/);
+          expect(text).not.toContain("2026-10-20T");
+        } else expect(text).toMatch(locale === "de" ? /^ Update An Lea Berg/ : /^ Update To Lea Berg/);
         expect(details).toContain("k2b-reference");
         expect(detailText).toContain("plan.pdf");
         expect(detailText).toContain("calendar.ics");

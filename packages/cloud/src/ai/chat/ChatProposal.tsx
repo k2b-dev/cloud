@@ -14,6 +14,9 @@ export function ChatProposal(props: Proposal) {
   const draft = createMemo(() => messageDraft(props.card));
   const blocks = createMemo(() => (props.card.contentRef ? [] : (props.card.view?.slice(draft() ? 1 : 0) ?? [])));
   const title = () => (editing() ? t().editingDraft : item()?.title || props.card.questionText);
+  /** The question in words, below a heading that only names the item, unless the letter already says it all. */
+  const question = () =>
+    item() && (!draft() || props.card.slotValues?.times.length || !draft()?.context?.length) ? props.card.questionText : undefined;
   const danger = () => props.card.confirm.variant === "danger";
   const sending = () => props.card.reason.code === "sends";
   const locked = () => controls.waiting || Boolean(controls.pending);
@@ -39,7 +42,7 @@ export function ChatProposal(props: Proposal) {
       >
         <div class="chat-proposal__head">
           <i class={item()?.icon ?? props.card.app.icon} aria-hidden="true" />
-          <h3>{title()}</h3>
+          <h3 data-chat-question={question() ? undefined : ""}>{title()}</h3>
           <Show when={!editing()}>
             <Show when={controls.edit}>
               {(edit) => (
@@ -59,11 +62,23 @@ export function ChatProposal(props: Proposal) {
             <Show when={!draft()}>{details()}</Show>
           </Show>
         </div>
-        <Show when={item() && (!draft() || props.card.slotValues?.times.length || !draft()?.context?.length)}>
-          <p class="chat-proposal__question">{props.card.questionText}</p>
+        <Show when={question()}>
+          {(words) => (
+            <p class="chat-proposal__question" data-chat-question="">
+              {words()}
+            </p>
+          )}
         </Show>
         <Show when={draft()}>
-          {(letter) => <MessageDraft letter={letter()} title={item()?.title} draft={props.draft} pending={Boolean(controls.pending)} />}
+          {(letter) => (
+            <MessageDraft
+              letter={letter()}
+              title={item()?.title}
+              times={props.card.slotValues?.times}
+              draft={props.draft}
+              pending={Boolean(controls.pending)}
+            />
+          )}
         </Show>
         <Show when={blocks().length}>
           <BlockTree blocks={blocks()} host="review" locale={props.card.locale} timeZone={props.card.timeZone} draft={props.draft} />
@@ -104,7 +119,7 @@ export function ChatProposal(props: Proposal) {
               </button>
             </Show>
           </div>
-          <div class="chat-proposal__answers">
+          <div class="chat-proposal__answers" data-chat-answers="">
             <Button
               variant="ghost"
               wrap
