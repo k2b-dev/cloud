@@ -105,7 +105,8 @@ describe("the note's details, direction B, at the first render", () => {
       inspect({ canWrite, mode: canWrite ? "edit" : "read" }, (document) => {
         expect(indexNames(document)).toEqual(["Verlinkt von", "Verweist auf", "Anhänge"]);
         const labels = [...document.querySelectorAll("h3")].map((item) => text(item));
-        expect(labels.slice(-3)).toEqual(["Eigenschaften", "Versionsverlauf", "Aktivität"]);
+        expect(labels.slice(-2)).toEqual(["Eigenschaften", "Aktivität"]);
+        expect(labels).not.toContain("Versionsverlauf");
         expect(text(document.body)).not.toMatch(/Kommentare|Zugriff|Mehr zu dieser Notiz/);
       });
   });
@@ -140,6 +141,21 @@ describe("the note's details, direction B, at the first render", () => {
       expect(text(contents?.querySelector(".nb-more"))).toBe("3 weitere Überschriften");
       expect(text(contents)).not.toContain("Zu tief");
     });
+  });
+  test("one heading below the title is an outline, as in the margin", () => {
+    inspect(
+      {
+        tocItems: [
+          { id: "title", level: 1, text: "Wareneingang" },
+          { id: "arrival", level: 2, text: "Anlieferung" },
+        ],
+        taskProgress: { done: 0, total: 0 },
+      },
+      (document) => {
+        const rows = [...(titled(document, "Inhalt")?.querySelectorAll(".nb-tn") ?? [])];
+        expect(rows.map((row) => text(row.querySelector(".nb-nm")))).toEqual(["Anlieferung"]);
+      },
+    );
   });
   test("a note without an outline shows its tasks alone; one without either shows neither", () => {
     inspect({ tocItems: [{ id: "title", level: 1, text: "Wareneingang" }] }, (document) => {

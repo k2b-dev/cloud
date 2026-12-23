@@ -794,43 +794,6 @@ test("readers and writers see the same flat details without access or general co
   }
 }, 60000);
 
-test("version history opens independently of properties and links to the selected snapshot", async () => {
-  const { page } = await open(1440);
-  try {
-    const history = page.locator(section("Versionsverlauf"));
-    const properties = page.locator(section("Eigenschaften"));
-    expect(await properties.locator("button[data-fold]").getAttribute("aria-expanded")).toBe("false");
-    let reads = 0;
-    await page.route("**/notes/*/versions?*", async (route) => {
-      reads++;
-      await route.fulfill({
-        json: {
-          data: [
-            { id: "old", createdAt: "2026-10-14T11:00:00Z", contributors: [{ displayName: "Ada Renz" }, { displayName: "Max Wolf" }] },
-            { id: "older", createdAt: "2026-10-13T11:00:00Z", contributors: [] },
-          ],
-          pagination: { total: 2 },
-        },
-      });
-    });
-    await history.locator("button[data-fold]").click();
-    const rows = history.locator('[data-k2-part="Digest.Entry"][data-timeline]');
-    await rows.nth(1).waitFor();
-    const first = rows.first();
-    const link = first.getByRole("link", { name: "Version gespeichert" });
-    expect(await link.getAttribute("href")).toEndWith("?mode=versions&version=old");
-    expect(await first.locator(".k2-event-time").textContent()).toContain("Ada Renz, Max Wolf · ");
-    expect(await first.locator(".k2-event-time").getAttribute("id")).toBe(await link.getAttribute("aria-describedby"));
-    expect(await first.getAttribute("data-connected")).not.toBeNull();
-    expect(await rows.nth(1).getAttribute("data-connected")).toBeNull();
-    expect(await rows.nth(1).locator("time").getAttribute("datetime")).toBe("2026-10-13T11:00:00Z");
-    expect(await properties.locator("button[data-fold]").getAttribute("aria-expanded")).toBe("false");
-    expect(reads).toBe(1);
-  } finally {
-    await page.close();
-  }
-}, 60_000);
-
 test("server activity is visible without a hydration request, including an explicit server failure", async () => {
   for (const activity of ["loaded", "error"]) {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

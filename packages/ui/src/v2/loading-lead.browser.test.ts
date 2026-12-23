@@ -42,7 +42,9 @@ for (const width of [1440, 390])
         createComponent(Loading, { rows: 2, lines: 2, lead }),
         createComponent(Loading, { groups: [1, { rows: 2, head: "section" }], lines: 2, lead }),
       ]);
-      await page.setContent(`<!doctype html><html lang="en"><style>${css}</style><body class="k2-ui">${markup}</body></html>`);
+      await page.setContent(
+        `<!doctype html><html lang="en"><style>${css}</style><body class="k2-ui"><div class="k2-scroll">${markup}</div></body></html>`,
+      );
       await settled(page);
       const [event, ...loading] = await page.locator(".k2-event").evaluateAll((events) =>
         events.map((event) => {
@@ -72,8 +74,10 @@ for (const width of [1440, 390])
       if (!event) throw new Error("Missing reference event");
       const { geometry } = event;
       expect(geometry.height).toBe(53);
-      expect(geometry.marker).toEqual([12, 8.5, 17, 17]);
-      expect(geometry.title[0]).toBe(38);
+      // the marker stands on the text edge of the pane, the words 9 px after it
+      const edge = width === 390 ? 16 : 20;
+      expect(geometry.marker).toEqual([edge, 8.5, 17, 17]);
+      expect(geometry.title[0]).toBe(edge + 26);
       // Three at the tail, two on a first page, then two groups of one and two. The rail stops at each boundary.
       const rails = [true, true, false, true, false, false, true, false];
       expect(loading).toEqual(rails.map((connected) => ({ geometry, connected, hidden: true, bars: true })));

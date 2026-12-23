@@ -782,7 +782,7 @@ test.each([1440, 390, 320])(
               return rect.left < box.left - 0.5 || rect.right > box.right + 0.5;
             })
             .map((element) => element.className || element.tagName);
-          // Facts and the lead use the dialog edge. The history has its own compact inset.
+          // Facts, the lead and the history's icons stand on the dialog's one edge.
           const words = [
             body.querySelector(".k2-fact-value[data-mono]")!,
             body.querySelector(".k2-facts dt")!,
@@ -803,11 +803,11 @@ test.each([1440, 390, 320])(
       expect(shown.outside).toEqual([]);
       expect(shown.sideways).toBe(0);
       expect(shown.page).toBeLessThanOrEqual(0);
-      expect(shown.starts).toEqual([edge, edge, 12]);
+      expect(shown.starts).toEqual([edge, edge, edge]);
       // the path is whole: it wraps onto more lines rather than being cut, and never reaches past the edge
       expect(shown.pathLines).toBeGreaterThan(1);
       expect(shown.pathEnd).toBeGreaterThanOrEqual(edge);
-      expect(shown.signEnd).toBe(12);
+      expect(shown.signEnd).toBe(edge);
       // the confirmation asks for the same whole path and keeps the edge
       await dialog
         .getByRole("button", { name: /^Version vom/ })

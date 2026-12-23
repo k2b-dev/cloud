@@ -10,7 +10,7 @@ import { notebooksService } from "@/service";
 import { ssr } from "../../../config";
 import { NOTES_PER_PAGE } from "../../../lib/notes-list";
 import { requestedPresentationMode } from "../../../lib/presentation-url";
-import { parseSidebarFilter } from "../../../lib/sidebar-filter";
+import { parseSidebarFilter, withSidebarFilter } from "../../../lib/sidebar-filter";
 import { workspacePermissions } from "../../../permissions";
 import { notebooksPageMessages } from "../../messages";
 import RememberNotebook from "../_components/RememberNotebook.island";
@@ -58,7 +58,7 @@ export default ssr<AuthContext>(async (c) => {
   const query = notesQuery(locale, tags);
   const address = parseNotesAddress(query, url.searchParams);
   const mode = requestedPresentationMode(url.searchParams);
-  const sidebarFilter = parseSidebarFilter(url.searchParams);
+  const sidebarFilter = parseSidebarFilter(url.searchParams, true);
   const dateConfig = getDateConfig(c);
   const now = new Date();
   const [list, sidebar] = await Promise.all([
@@ -79,7 +79,8 @@ export default ssr<AuthContext>(async (c) => {
   ]);
   const pages = Math.max(1, Math.ceil(list.total / NOTES_PER_PAGE));
   // A deletion or an old link can leave the requested page past the end; open the last page instead.
-  if (address.page > pages) return c.redirect(notesHref(notebook.shortId, query, address.state, pages, mode));
+  if (address.page > pages)
+    return c.redirect(withSidebarFilter(notesHref(notebook.shortId, query, address.state, pages, mode), sidebarFilter));
 
   const ignored =
     address.issues.length > 0

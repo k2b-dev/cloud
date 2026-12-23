@@ -299,9 +299,9 @@
   text-overflow: ellipsis;
 }
 
-/* Grids · Zuletzt geändert. Digest supplies the inset for the events. */
+/* Grids · Zuletzt geändert: the head and the events' icons stand on the box's one edge. */
 .bh-feed {
-  padding-block: 16px;
+  padding: 16px 12px;
   min-width: 0;
 }
 .bh-feed header {
@@ -310,7 +310,6 @@
   justify-content: space-between;
   gap: 6px 12px;
   flex-wrap: wrap;
-  padding-inline: 12px;
   margin-bottom: 10px;
   font: var(--k2-t-meta);
   color: var(--k2-muted);

@@ -230,7 +230,7 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
         />
       }
     >
-      <Show when={all().length > 0} fallback={<Empty motif="welcome" title={t().runsEmptyTitle} text={t().runsEmptyManual} />}>
+      <Show when={all().length > 0} fallback={<Empty motif="calendar" title={t().runsEmptyTitle} text={t().runsEmptyManual} />}>
         <div class="cp-runs">
           <Show when={props.state.runDays}>{(days) => <CodeRunChart days={days()} text={props.text} />}</Show>
           <div class="cp-split">

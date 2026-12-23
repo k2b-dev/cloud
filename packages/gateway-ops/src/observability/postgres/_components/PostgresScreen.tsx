@@ -245,7 +245,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
             label={t().extensions}
             rows={props.extensions.rows}
             rowKey={(row) => row.name}
-            empty={{ illustration: <Illustration name="welcome" />, text: t().noMatchingExtensions }}
+            empty={{ illustration: <Illustration name="search" />, text: t().noMatchingExtensions }}
             phone={(row) => ({ lines: [row.name, row.comment] })}
             columns={[
               { title: t().extension, width: { min: 140, default: 180 }, cell: (row) => row.name },

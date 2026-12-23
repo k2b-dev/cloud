@@ -4,6 +4,7 @@ import type { Attachment } from "../_components/editor/attachments-client";
 import { listingContext } from "../_components/sidebar/listing-context";
 import ListingWorkspace from "../ListingWorkspace.island";
 import { NOTES_NOW, notesContext, sampleNotes } from "../notes/notes-list.fixture";
+import { ATTACHMENTS_PER_PAGE as PER_PAGE } from "./attachment-figures";
 
 /**
  * The attachments page for a browser test, rendered as the server would for its address: `?search=` filters the
@@ -62,7 +63,6 @@ const intl: Attachment[] = [
   file("Att804", "🚚📦.png", "image/png", 20_480, 60),
 ];
 // 1,200 files: the server sends one page of 200, newest first
-const PER_PAGE = 200;
 const huge = Array.from({ length: 1200 }, (_, index) => {
   const base = ATTACHMENTS[index % ATTACHMENTS.length]!;
   return {
@@ -72,7 +72,18 @@ const huge = Array.from({ length: 1200 }, (_, index) => {
   };
 });
 const sample = document.documentElement.dataset.sample;
-const all = sample === "empty" ? [] : sample === "worst" ? worst : sample === "intl" ? intl : sample === "huge" ? huge : ATTACHMENTS;
+const all =
+  sample === "empty"
+    ? []
+    : sample === "worst"
+      ? worst
+      : sample === "intl"
+        ? intl
+        : sample === "huge"
+          ? huge
+          : sample === "last"
+            ? huge.slice(0, PER_PAGE + 1)
+            : ATTACHMENTS;
 const search = new URLSearchParams(location.search).get("search") ?? "";
 // uploads per day in the 30 days up to now, from the sample's own dates (the server counts them the same way)
 const DAY = 86_400_000;
@@ -97,7 +108,8 @@ const found = all
             : /\.(xlsx|csv)$/.test(file.filename))) &&
       (file.filename.toLowerCase().includes(search.toLowerCase()) || file.source?.title.toLowerCase().includes(search.toLowerCase())),
   );
-const shown = found.slice(0, PER_PAGE);
+const page = Number(new URLSearchParams(location.search).get("page") ?? 1);
+const shown = found.slice((page - 1) * PER_PAGE, page * PER_PAGE);
 
 render(
   () => (
@@ -116,8 +128,7 @@ render(
           },
           fileType: fileType,
           search: search,
-          page: 1,
-          pages: Math.max(1, Math.ceil(found.length / PER_PAGE)),
+          page,
           baseHref: "/app/notebooks/Lager1/attachments",
           graphBack: `${location.pathname}${location.search}`,
           now: NOTES_NOW,

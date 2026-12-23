@@ -134,6 +134,10 @@ if (process.env.NOTEBOOKS_VERSION_RESTORE_CHILD !== "1") {
       const versionText = "# Restored title\n\n#version-only\n\n@meta\n:::data\nstatus: restored\n:::";
       const note = await createNote(initialText);
       const versionId = await addVersion(note.id, versionText);
+      const content = await app.request(`${versionPath(note.shortId, versionId)}/content`, { headers });
+      expect(content.status).toBe(200);
+      const [saved] = await sql<{ created_at: Date }[]>`SELECT created_at FROM notebooks.note_versions WHERE id = ${versionId}::uuid`;
+      expect(await content.json()).toMatchObject({ createdAt: saved!.created_at.toISOString(), contentMd: versionText });
       const anchored = await notebooksService.note.getAnchoredYjsState({ noteId: note.id });
       if (!anchored?.yjsState || !anchored.streamCursor) throw new Error("Missing anchored state");
       Y.applyUpdate(doc, anchored.yjsState);

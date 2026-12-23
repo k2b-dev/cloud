@@ -251,6 +251,60 @@ const ChatDemo = () => {
   );
 };
 
+const chapterTopics = ["the order for Monday", "the open invoices", "the trade fair stand", "the delivery to Oslo"];
+const chapterQuestions = Array.from({ length: 60 }, (_, index) => `Question ${index + 1}: what is left for ${chapterTopics[index % 4]}?`);
+
+/** A long chat with its chapter marks: scroll the wheel over the marks, or press one. */
+const ChatChaptersDemo = () => {
+  let scrollToAnchor: ((anchorId: string | number) => boolean) | undefined;
+  return (
+    <DemoCard
+      id="chat-chapters"
+      chip={{ kind: "component", name: "Chat.Chapters", from: "@k2b/ui" }}
+      description="One mark per question at the start edge of a long chat: at most half as high as the chat, in its middle, and with a scroll of its own. Point at a mark to read its question, press it to jump there."
+      code={`let scrollToAnchor: ((anchorId: string | number) => boolean) | undefined;
+
+<Chat.Timeline
+  items={items()}
+  scrollToAnchorRef={(scroll) => {
+    scrollToAnchor = scroll;
+  }}
+  navigation={
+    <Chat.Chapters
+      chapters={questions().map((question) => ({ anchorId: question.id, title: question.text, text: question.answer }))}
+      scrollToAnchor={(anchorId) => scrollToAnchor?.(anchorId) ?? false}
+      onLoad={(anchorId) => loadHistoryThrough(anchorId)}
+    />
+  }
+/>`}
+    >
+      <Chat class="ui-chat-demo">
+        <Chat.Timeline
+          conversationKey="fibel-chapters"
+          items={chapterQuestions.flatMap((question, index): ChatTimelineItem[] => [
+            { kind: "message", id: `question-${index}`, role: "user", anchorId: index, content: <p>{question}</p> },
+            {
+              kind: "message",
+              id: `answer-${index}`,
+              role: "assistant",
+              content: <p>Two steps are open. Both have an owner and a date.</p>,
+            },
+          ])}
+          scrollToAnchorRef={(scroll) => {
+            scrollToAnchor = scroll;
+          }}
+          navigation={
+            <Chat.Chapters
+              chapters={chapterQuestions.map((title, anchorId) => ({ anchorId, title, text: "Two steps are open." }))}
+              scrollToAnchor={(anchorId) => scrollToAnchor?.(anchorId) ?? false}
+            />
+          }
+        />
+      </Chat>
+    </DemoCard>
+  );
+};
+
 const ConversationComposerDemo = () => {
   const [draft, setDraft] = createSignal("");
   const [sent, setSent] = createSignal<string[]>([]);
@@ -1163,6 +1217,7 @@ const demos: DemoSection = {
       <ReferenceChipsDemo />
       <WorkingPlanDemo />
       <ChatDemo />
+      <ChatChaptersDemo />
       <ConversationComposerDemo />
     </DemoGrid>
   ),
