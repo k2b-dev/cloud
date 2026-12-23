@@ -232,4 +232,32 @@ suite("Mail looks up known mails with a fixed number of statements", () => {
     expect(matches[0]?.links?.find((link) => link.rel === "download")).toBeDefined();
     expect(matches[0]?.actions?.map(({ action }) => action)).toEqual(["message.reply", "message.forward", "message.archive"]);
   });
+
+  test("a reply comes from the address the mail went to, and a copy in All mail leaves Archive on offer", async () => {
+    const shortId = shortIds[1]!;
+    const [sales] = await sql<{ short_id: string }[]>`
+      INSERT INTO mail.sender_identities (short_id, mailbox_id, label, from_address, status, is_default)
+      VALUES (${newShortId()}, ${mailboxId}::uuid, 'Sales', 'Sales@example.test', 'verified', false) RETURNING short_id`;
+    const [team] = await sql<{ short_id: string }[]>`
+      SELECT short_id FROM mail.sender_identities WHERE mailbox_id = ${mailboxId}::uuid AND is_default`;
+    await sql`INSERT INTO mail.message_addresses (message_id, role, position, email, normalized_email)
+      SELECT id, address.role, 0, address.email, lower(address.email) FROM mail.message_contents,
+        (VALUES ('from', 'team@example.test'), ('to', 'Sales@example.test')) AS address(role, email)
+      WHERE short_id = ${shortId}`;
+    const [all] = await sql<{ id: string }[]>`
+      INSERT INTO mail.folders (short_id, remote_resource_id, stable_key, name, role, sync_status)
+      SELECT ${newShortId()}, id, 'lookup-all', 'All mail', 'all', 'current' FROM mail.remote_resources
+      WHERE mailbox_id = ${mailboxId}::uuid RETURNING id`;
+    const [ref] = await sql<{ id: string }[]>`
+      INSERT INTO mail.remote_message_refs (folder_id, message_id, uid_validity, uid)
+      SELECT ${all!.id}::uuid, id, 1, 1 FROM mail.message_contents WHERE short_id = ${shortId} RETURNING id`;
+    await sql`INSERT INTO mail.message_placements (remote_message_ref_id, folder_id, message_id, flags, keywords)
+      SELECT id, folder_id, message_id, ARRAY[]::text[], ARRAY[]::text[] FROM mail.remote_message_refs WHERE id = ${ref!.id}::uuid`;
+    const [hit] = unwrap(await lookup(owner, [shortId])).data;
+    expect(hit?.actions?.map(({ action }) => action)).toEqual(["message.reply", "message.forward", "message.archive"]);
+    expect(hit?.actions?.[0]?.input).toEqual({ senderIdentityId: sales!.short_id });
+    // A mail to neither address is answered by the mailbox's default.
+    const [other] = unwrap(await lookup(owner, [shortIds[2]!])).data;
+    expect(other?.actions?.[0]?.input).toEqual({ senderIdentityId: team!.short_id });
+  });
 });

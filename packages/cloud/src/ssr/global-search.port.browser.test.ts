@@ -431,14 +431,26 @@ describe("global search v2 (mockup port)", () => {
           { rel: "edit", href },
         ],
       });
-      await page.route(
-        "**/api/capabilities/v1/actions/mail/message.archive",
-        (route) => route.fulfill({ json: result("/app/mail/../other/compose/bad") }),
-        { times: 1 },
+      const archiveApi = "**/api/capabilities/v1/actions/mail/message.archive";
+      const pressArchive = async (answer: { status?: number; json: unknown }, toast: string) => {
+        await page.route(archiveApi, (route) => route.fulfill(answer), { times: 1 });
+        const request = page.waitForRequest(archiveApi);
+        await page.locator('[data-k2-part="ActionBar"]').getByRole("button", { name: "Archivieren" }).click();
+        await page.locator("[data-k2b-toast]", { hasText: toast }).first().waitFor();
+        return (await request).headers()["idempotency-key"];
+      };
+      const first = await pressArchive(
+        { json: { ...result("/app/mail/../other/compose/bad"), summary: "„Rechnung“ wird ins Archiv verschoben." } },
+        "wird ins Archiv verschoben",
       );
-      await page.locator('[data-k2-part="ActionBar"]').getByRole("button", { name: "Archivieren" }).click();
-      await page.locator("[data-k2b-toast]", { hasText: "Ausgeführt" }).first().waitFor();
+      expect(first).toBeTruthy();
       expect(await opened(page)).toEqual([]);
+      // Pressed again it is the same request, so nothing happens twice; only a refusal lets the next press ask anew.
+      expect(await pressArchive({ status: 503, json: { code: "APP_UNAVAILABLE", message: "Kurz nicht da" } }, "Kurz nicht da")).toBe(
+        first!,
+      );
+      expect(await pressArchive({ status: 409, json: { code: "CONFLICT", message: "Anderer Ordner" } }, "Anderer Ordner")).toBe(first!);
+      expect(await pressArchive({ json: { data: {}, summary: "Neu versucht" } }, "Neu versucht")).not.toBe(first!);
       const late = Promise.withResolvers<void>();
       const started = Promise.withResolvers<void>();
       await page.route(

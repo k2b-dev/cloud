@@ -62,7 +62,7 @@ import {
   sendReceipt,
 } from "./capability-reviews";
 import { MailComposeCommandInputSchema, MailDraftCalendarInputSchema } from "./commands";
-import { defaultReplyQuoteSource } from "./compose-quotation";
+import { defaultReplyQuoteSource, forwardMessageBody } from "./compose-quotation";
 import {
   type DraftEditableContent,
   MAX_DRAFT_ATTACHMENT_BYTES,
@@ -1005,13 +1005,16 @@ const searchLog = logger("mail:search");
 const MAIL_SEARCH_DEADLINE_MS = 6_000;
 const MAILBOX_SEARCH_BUDGET_MS = 3_000;
 const MAILBOX_SEARCH_CONCURRENCY = 4;
+/** What the hits offer to do comes after them: when it takes longer, they come without it. */
+const MAIL_ACTIONS_DEADLINE_MS = 1_000;
 
 const searchMailboxes = async <T extends { id: string }, R>(
   mailboxList: readonly T[],
   signal: AbortSignal,
   run: (mailbox: T, timeoutMs: number) => Promise<Result<R>>,
+  deadlineMs = MAIL_SEARCH_DEADLINE_MS,
 ): Promise<Array<{ mailbox: T; page: Result<R> }>> => {
-  const deadline = Date.now() + MAIL_SEARCH_DEADLINE_MS;
+  const deadline = Date.now() + deadlineMs;
   const pages: Array<Result<R> | undefined> = [];
   let next = 0;
   const worker = async () => {
@@ -1031,7 +1034,7 @@ const searchMailboxes = async <T extends { id: string }, R>(
   await Promise.race([
     Promise.all(Array.from({ length: Math.min(MAILBOX_SEARCH_CONCURRENCY, mailboxList.length) }, worker)),
     new Promise<void>((resolve) => {
-      timer = setTimeout(resolve, MAIL_SEARCH_DEADLINE_MS);
+      timer = setTimeout(resolve, deadlineMs);
     }),
   ]);
   clearTimeout(timer);
@@ -1127,31 +1130,40 @@ const hitViews = async (
       hits.flatMap(({ message }) => (message.attachmentMatch ? [message.attachmentMatch.attachmentId] : [])),
     ),
   ]);
+  // A hit is worth more than what it offers: without these facts it comes without its Actions.
   const states = await listMessageActionStates(
     requestContext(context),
     hits.map(({ message }) => message.attachmentMatch?.messageId ?? message.id),
-  );
+  ).catch((error: unknown) => {
+    searchLog.error("Mail search left out its Actions", { error: error instanceof Error ? error.message : String(error) });
+    return [];
+  });
   const stateByMessage = new Map(states.map((state) => [state.messageId, state]));
   // Resolve each mailbox's archive once; a page of messages must never add one lookup per message.
   const archives = new Map(
-    await Promise.all(
-      [
-        ...new Set(
-          states.filter((state) => state.canArchive && state.sourceFolderId && state.conversationId).map((state) => state.mailboxId),
-        ),
-      ].map(async (mailboxId) => {
-        const archive = await folderService.resolveRoleFolder(mailboxId, "archive");
-        if (!archive.ok) return [mailboxId, null] as const;
-        const execution = await resolveMailExecution({
-          context: requestContext(context),
-          mailboxId,
-          operation: "actorMutation",
-          conversationScoped: true,
-          folderRequirements: [{ folderId: archive.data.id, rights: ["insert"] }],
-        });
-        return [mailboxId, execution.ok ? archive.data.id : null] as const;
-      }),
-    ),
+    (
+      await searchMailboxes(
+        [
+          ...new Set(
+            states.filter((state) => state.canArchive && state.sourceFolderId && state.conversationId).map((state) => state.mailboxId),
+          ),
+        ].map((id) => ({ id })),
+        context.signal,
+        async ({ id }) => {
+          const archive = await folderService.resolveRoleFolder(id, "archive");
+          if (!archive.ok) return archive;
+          const execution = await resolveMailExecution({
+            context: requestContext(context),
+            mailboxId: id,
+            operation: "actorMutation",
+            conversationScoped: true,
+            folderRequirements: [{ folderId: archive.data.id, rights: ["insert"] }],
+          });
+          return execution.ok ? ok(archive.data.id) : execution;
+        },
+        MAIL_ACTIONS_DEADLINE_MS,
+      )
+    ).map(({ mailbox, page }) => [mailbox.id, page.ok ? page.data : null]),
   );
   return hits.map(({ mailbox, message }) => {
     const attachmentMatch = message.attachmentMatch;
@@ -3440,6 +3452,9 @@ const attachmentFileStream = {
   },
 };
 
+/** A conflict in the words of the person at the search result, not of the service. */
+const localizedConflict = (message: string) => Object.assign(err.conflict(message), { localized: true as const });
+
 const requireMessageActionState = async (context: CapabilityExecutionContext): Promise<Result<MessageActionState>> => {
   if (context.target?.type !== "mail.message") return fail(err.badInput("A mail.message target is required"));
   const resolved = await publicResources.resolveMessagesWithMailbox([context.target.id]);
@@ -3460,6 +3475,17 @@ const prepareMessageDraft = async (
   if (!state.ok) return state;
   const sender = await resolveMailboxResource("senderIdentities", state.data.mailboxId, input.senderIdentityId);
   if (!sender.ok) return sender;
+  const source =
+    intent === "forward"
+      ? await messages.getMessage({
+          context: requestContext(context),
+          mailboxId: state.data.mailboxId,
+          messageId: state.data.messageId,
+        })
+      : null;
+  if (source && !source.ok) return source;
+  const locale = context.locale ?? "en";
+  const timeZone = normalizeTimeZone(String((await settingsGet<string>("app.timezone")) || "").trim(), "UTC");
   const origin = {
     kind: "compose" as const,
     input: {
@@ -3471,11 +3497,9 @@ const prepareMessageDraft = async (
       cc: [],
       bcc: [],
       subject: "",
-      body: "",
-      quoteSource: {
-        locale: context.locale ?? "en",
-        timeZone: normalizeTimeZone(String((await settingsGet<string>("app.timezone")) || "").trim(), "UTC"),
-      },
+      // As Mail's own reply box: a forward carries the original as text the person can shorten, a reply quotes it.
+      body: source ? forwardMessageBody(source.data, { locale, timeZone }, locale) : "",
+      quoteSource: source ? null : { locale, timeZone },
       includeSourceAttachments: intent === "forward",
     },
   };
@@ -3524,17 +3548,21 @@ const messageDraftAction = (intent: "reply" | "forward") => ({
       context: requestContext(context),
       mailboxId: state.mailboxId,
       input: { idempotencyKey: stableUuid(key.data), origin, draft: seed.content },
-      // The reply slot is locked by materialization. A concurrent writer never loses their draft.
-      rejectOccupiedContent: true,
     });
     if (!result.ok) return result;
+    // The conversation's one open draft stays as it is. The same reply again, such as after a lost answer, opens it.
+    const found = result.data.creationOutcome === "existing" || result.data.creationOutcome === "suggestion_skipped";
+    if (found && (result.data.intent !== intent || result.data.sourceMessageId !== state.messageId))
+      return fail(localizedConflict(mailCapabilityMessages(context.locale).searchDraftExists));
     const ids = await draftPublicIds([result.data]);
     const draftId = requirePublicId(ids.drafts, result.data.id);
     const href = draftHref(state.mailboxShortId, draftId);
     return ok({
       data: mapDraftMutation(result.data, ids),
       summary: capabilitySummary(
-        mailCapabilityMessages(context.locale).createdDraft({ subject: reviewSubject(result.data.subject, context) }),
+        mailCapabilityMessages(context.locale)[found ? "existingReplyDraft" : "createdDraft"]({
+          subject: reviewSubject(result.data.subject, context),
+        }),
       ),
       receipt: mailReceipt(`message.${intent}`, context.locale, {
         message: reviewObject(state.subject || mailCapabilityMessages(context.locale).noSubject, context.target, "ti ti-mail"),
@@ -3549,11 +3577,11 @@ const prepareMessageArchive = async (input: z.output<typeof c.MessageArchiveInpu
   const state = await requireMessageActionState(context);
   if (!state.ok) return state;
   if (!state.data.sourceFolderInternalId || state.data.sourceFolderId !== input.sourceFolderId)
-    return fail(err.conflict(mailCapabilityMessages(context.locale).searchArchiveChanged));
+    return fail(localizedConflict(mailCapabilityMessages(context.locale).searchArchiveChanged));
   const archive = await folderService.resolveRoleFolder(state.data.mailboxId, "archive");
   if (!archive.ok) return archive;
   if (archive.data.id === state.data.sourceFolderInternalId)
-    return fail(err.conflict(mailCapabilityMessages(context.locale).searchArchiveChanged));
+    return fail(localizedConflict(mailCapabilityMessages(context.locale).searchArchiveChanged));
   const execution = await resolveMailExecution({
     context: requestContext(context),
     mailboxId: state.data.mailboxId,

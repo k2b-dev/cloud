@@ -273,15 +273,23 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
       { defer: true },
     ),
   );
-  const invoke = async (item: SearchItem, action: ResultAction) =>
-    invokeCapability({
+  // Pressing an Action again is the same request until the search answers anew: after a lost answer, or while the app
+  // still works on it, nothing happens twice. A refusal is final, so the next press asks again.
+  const requests = new WeakMap<ResultAction, string>();
+  const invoke = async (item: SearchItem, action: ResultAction) => {
+    const idempotencyKey = requests.get(action) ?? crypto.randomUUID();
+    requests.set(action, idempotencyKey);
+    const result = await invokeCapability({
       appId: item.appId,
       capabilityId: action.action,
       kind: "action",
       input: action.input,
       target: item.ref,
-      idempotencyKey: crypto.randomUUID(),
+      idempotencyKey,
     });
+    if (!result.ok && result.error.status >= 400 && result.error.status < 500) requests.delete(action);
+    return result;
+  };
   // An Action can hand the person a new resource to edit. It is not the selected result.
   let mounted = true;
   onCleanup(() => {
@@ -320,7 +328,8 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
       const result = await invoke(item, action);
       if (!result.ok) return void toast.error(result.error.message, { title: tt().notRunTitle });
       if (openEditor(item, result.data)) return;
-      toast.success(action.label, { title: tt().doneTitle });
+      // The app's own words say what happened, such as a move that is only on its way.
+      toast.success(result.data.summary ?? action.label, { title: tt().doneTitle });
       s.preview.reload(item.ref);
       if (!phone()) s.focusInput();
     } finally {

@@ -22,5 +22,5 @@ the search preview open.
 
 If an Action is missing, check current write access, the verified sender,
 whether a reply draft already exists, and the archive folder and provider
-rights. Multiple active source folders make Archive unavailable. A 409 after
+rights. Several active source folders besides All Mail make Archive unavailable. A 409 after
 selecting Archive means the placement changed; search again before retrying.

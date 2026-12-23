@@ -184,7 +184,7 @@ describe("Capability v2 provider conformance", () => {
       "mail.mailing-list.unsubscribe",
       // The messageDrafts role: a retry returns the same draft.
       "mail.message-draft.create",
-      // From a search result: a repeated press moves nothing twice and opens the same draft.
+      // From a search result: pressing again repeats the same request, and Reply opens the draft it already created.
       "mail.message.archive",
       "mail.message.forward",
       "mail.message.reply",

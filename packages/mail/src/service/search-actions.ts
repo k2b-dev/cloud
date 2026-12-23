@@ -50,13 +50,21 @@ export const listMessageActionStates = async (
       WHERE link.message_id = message.id HAVING count(*) = 1
     ) membership ON true
     LEFT JOIN mail.conversations conversation ON conversation.id = membership.id
+    -- As the composer: the address the mail went to answers it, then the one that sent it, then the default.
     LEFT JOIN LATERAL (
       SELECT identity.short_id FROM mail.sender_identities identity
+      LEFT JOIN LATERAL (
+        SELECT min(CASE WHEN address.role = 'from' THEN 1 ELSE 0 END) AS rank FROM mail.message_addresses address
+        WHERE address.message_id = message.id AND address.role IN ('to', 'cc', 'from')
+          AND address.normalized_email IN (lower(identity.from_address), lower(identity.reply_to))
+      ) used ON true
       WHERE identity.mailbox_id = message.mailbox_id AND identity.status = 'verified'
-      ORDER BY identity.is_default DESC, lower(identity.label), identity.id LIMIT 1
+      ORDER BY used.rank NULLS LAST, identity.is_default DESC, lower(identity.label), identity.id LIMIT 1
     ) sender ON true
+    -- "All mail" holds every message beside its folder, so it never makes the folder ambiguous.
     LEFT JOIN LATERAL (
       SELECT min(placement.folder_id::text)::uuid AS id FROM mail.message_placements placement
+      JOIN mail.folders folder ON folder.id = placement.folder_id AND folder.role <> 'all'
       WHERE placement.message_id = message.id AND placement.deleted_at IS NULL
       HAVING count(DISTINCT placement.folder_id) = 1
     ) placement ON true

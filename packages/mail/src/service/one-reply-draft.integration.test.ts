@@ -88,14 +88,26 @@ suite("one reply draft per conversation", () => {
       const created = unwrap(await action.run({ senderIdentityId: identityShortId }, context));
       const repeated = unwrap(await action.run({ senderIdentityId: identityShortId }, context));
       expect(repeated.data.id).toBe(created.data.id);
+      // A press after a lost answer carries another key and still opens the same draft.
+      const again = unwrap(await action.run({ senderIdentityId: identityShortId }, { ...context, idempotencyKey: crypto.randomUUID() }));
+      expect(again.data.id).toBe(created.data.id);
       expect(created.links).toEqual([
         { rel: "open", href: `/app/mail/${mailboxShortId}/compose/${created.data.id}` },
         { rel: "edit", href: `/app/mail/${mailboxShortId}/compose/${created.data.id}` },
       ]);
-      const [draft] = await sql<{ intent: string; state: string; source_message_id: string; body_markdown: string }[]>`
-      SELECT intent, state, source_message_id, body_markdown FROM mail.drafts WHERE short_id = ${created.data.id}
+      const [draft] = await sql<
+        { intent: string; state: string; source_message_id: string; quote_source: boolean; subject: string; body_markdown: string }[]
+      >`
+      SELECT intent, state, source_message_id, quote_source, subject, body_markdown FROM mail.drafts WHERE short_id = ${created.data.id}
     `;
-      expect(draft).toMatchObject({ intent, state: "draft", source_message_id: source.sourceMessageId, body_markdown: "" });
+      // A reply quotes the original, which its card shows; a forward carries it as text. Never both, never unseen.
+      expect(draft).toMatchObject({ intent, state: "draft", source_message_id: source.sourceMessageId, quote_source: intent === "reply" });
+      if (intent === "reply") expect(draft!.body_markdown).toBe("");
+      else {
+        expect(draft!.subject).toBe("Fwd: Question");
+        for (const part of ["Forwarded message", "customer@example.test", "team@example.test", "Source"])
+          expect(draft!.body_markdown).toContain(part);
+      }
       const [count] = await sql<{ drafts: number; sends: number }[]>`
       SELECT (SELECT count(*)::int FROM mail.drafts WHERE conversation_id = ${source.conversationId}::uuid) AS drafts,
         (SELECT count(*)::int FROM mail.outbox_submissions submission JOIN mail.drafts draft ON draft.id = submission.draft_id
@@ -116,7 +128,10 @@ suite("one reply draft per conversation", () => {
         target: { type: "mail.message", id: source.sourceShortId },
       },
     );
-    expect(result).toMatchObject({ ok: false, error: { code: "DRAFT_REPLY_BOX_OCCUPIED", status: 409 } });
+    expect(result).toMatchObject({
+      ok: false,
+      error: { status: 409, message: "This conversation already has an open draft. Open the conversation to continue it." },
+    });
     expect(await sql`SELECT * FROM mail.drafts WHERE id = ${original.id}::uuid`).toEqual(before);
   });
 
