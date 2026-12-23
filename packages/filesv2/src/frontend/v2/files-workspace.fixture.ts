@@ -73,7 +73,7 @@ export const versions: FileVersion[] = [
   { id: "v1", created: "2026-11-28T15:03:00Z", size: 4_190_208, pinned: false, comment: null, author: people.jonas },
 ];
 
-const side = (path: string, directory = false): ActivitySide => ({
+const side = (path: string, directory = false): Extract<ActivitySide, { visibility: "full" }> => ({
   visibility: "full",
   source: "current",
   name: path.split("/").at(-1)!,

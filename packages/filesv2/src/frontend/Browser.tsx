@@ -223,12 +223,14 @@ export default function Browser(props: {
     <Show
       when={filtered()}
       fallback={
-        <Placeholder
-          illustration={<Illustration name="folder" />}
-          title={b().emptyTitle}
-          description={canCreate() ? b().emptyAdd : undefined}
-          inlineAction={canCreate() ? { label: b().emptyChoose, onClick: () => filePicker?.click() } : undefined}
-        />
+        <Show when={canCreate()} fallback={<Placeholder illustration={<Illustration name="folder" />} title={b().emptyTitle} />}>
+          <Placeholder
+            illustration={<Illustration name="folder" />}
+            title={b().emptyTitle}
+            description={b().emptyAdd}
+            inlineAction={{ label: b().emptyChoose, onClick: () => filePicker?.click() }}
+          />
+        </Show>
       }
     >
       <Placeholder
@@ -1768,7 +1770,9 @@ export default function Browser(props: {
     },
     get count() {
       // An empty folder says so in its middle.
-      return searching() || !props.directory.items.length ? null : b().pageItems({ n: props.directory.items.length, more: !!props.directory.next });
+      return searching() || !props.directory.items.length
+        ? null
+        : b().pageItems({ n: props.directory.items.length, more: !!props.directory.next });
     },
     get search() {
       return { label: searchOpen() ? b().closeSearch : b().search, open: searchOpen(), onToggle: toggleSearch };

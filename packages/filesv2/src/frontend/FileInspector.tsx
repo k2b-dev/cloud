@@ -234,7 +234,8 @@ export function createInspector(props: InspectorProps): { tools: () => JSX.Eleme
     const steps = [baseLabel(props.base, t(), locale()), ...item.path.split("/").slice(0, -1)];
     return steps.map((step, index) => (
       <>
-        <span class="filesv2-inspector-info__step">{index < steps.length - 1 ? `${step} /` : step}</span>{" "}
+        {index > 0 && " "}
+        <span class="filesv2-inspector-info__step">{index < steps.length - 1 ? `${step} /` : step}</span>
       </>
     ));
   };
