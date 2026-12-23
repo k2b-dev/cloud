@@ -1,3 +1,4 @@
+import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { startOfDay } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
@@ -53,7 +54,8 @@ export default function FilesStart(props: FilesStartProps) {
   // ── favorites: the star is the one deed; a removed tile leaves at once and comes back when the server refuses ──
   const [removed, setRemoved] = createSignal<ReadonlySet<string>>(new Set());
   const favoriteKey = (item: MarkedEntry) => `${item.base.id}\u0000${item.entry.path}`;
-  const unfavorite = mutation.create<unknown, MarkedEntry>({
+  // each star has its own call, so a second one does not wait for the first
+  const unfavorite = mutation.keyed<string, unknown, MarkedEntry>((_key) => ({
     mutation: async (item, { abortSignal }) => {
       const response = await apiClient.bases[":baseId"].favorite.$post(
         { param: { baseId: item.base.id }, json: { path: item.entry.path, favorite: false } },
@@ -63,20 +65,20 @@ export default function FilesStart(props: FilesStartProps) {
       return response.json();
     },
     onSuccess: () => toast(t().favoriteRemoved),
-  });
+  }));
   const removeFavorite = async (item: MarkedEntry) => {
     const key = favoriteKey(item);
     setRemoved((current) => new Set([...current, key]));
-    const outcome = await unfavorite.mutate(item);
+    const outcome = await unfavorite(key).mutate(item);
     if (outcome !== "success") {
       setRemoved((current) => new Set([...current].filter((value) => value !== key)));
       toast(t().favoriteFailed);
     }
   };
-  const favorites = () => props.favorites.filter((item) => !removed().has(favoriteKey(item)));
+  const favorites = () => (props.favorites ?? []).filter((item) => !removed().has(favoriteKey(item)));
   const shownFavorites = () => (props.allFavorites ? favorites() : favorites().slice(0, FAVORITES_ROW));
   // the server sent one more than the row holds when more exist; removing one keeps the way to all of them
-  const moreFavorites = !props.allFavorites && props.favorites.length > FAVORITES_ROW;
+  const moreFavorites = !props.allFavorites && (props.favorites?.length ?? 0) > FAVORITES_ROW;
 
   // ── recent: by day, newest first ──
   const recentDays = () => {
@@ -101,16 +103,26 @@ export default function FilesStart(props: FilesStartProps) {
             <For each={props.issues}>
               {(issue) => <Notice tone="warn">{issue.area === "freeipa" ? t().freeipaUnavailable : t().cloudUnavailable}</Notice>}
             </For>
-            <Favorites
-              t={t()}
-              items={shownFavorites()}
-              more={moreFavorites}
-              count={props.favoriteCount === null ? null : props.favoriteCount - removed().size}
-              all={props.allFavorites}
-              label={label}
-              onRemove={removeFavorite}
-            />
-            <Show when={props.recent} fallback={<p class="fz-note">{t().recentFailed}</p>}>
+            {/* one read brings both lists: when it fails, neither of them looks empty */}
+            <Show
+              when={props.favorites}
+              fallback={
+                <Notice tone="bad" actions={[{ label: t().retry, onClick: () => void refreshCurrentPath() }]}>
+                  {t().marksFailed}
+                </Notice>
+              }
+            >
+              <Favorites
+                t={t()}
+                items={shownFavorites()}
+                more={moreFavorites}
+                count={props.favoriteCount === null ? null : props.favoriteCount - removed().size}
+                all={props.allFavorites}
+                label={label}
+                onRemove={removeFavorite}
+              />
+            </Show>
+            <Show when={props.recent}>
               <Show when={recentDays().length > 0} fallback={<p class="fz-note">{t().noRecent}</p>}>
                 <For each={recentDays()}>
                   {(group) => (

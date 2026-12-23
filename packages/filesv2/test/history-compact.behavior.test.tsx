@@ -54,6 +54,8 @@ describe("compact activity rows", () => {
     options: {
       filters?: ActivityFilters;
       opened?: MarkedEntry[];
+      /** Reads the opened files in the browser: the server had none to send. */
+      loadOpened?: () => Promise<MarkedEntry[]>;
       onFiltersChange?: (filters: ActivityFilters) => void;
       people?: { id: string; label: string }[];
     } = {},
@@ -73,7 +75,13 @@ describe("compact activity rows", () => {
           load={async () => page(items)}
           loadChain={async () => chain({})}
           retentionDays={365}
-          opened={options.opened ? { initial: options.opened, load: async () => options.opened! } : undefined}
+          opened={
+            options.loadOpened
+              ? { initial: null, load: options.loadOpened }
+              : options.opened
+                ? { initial: options.opened, load: async () => options.opened! }
+                : undefined
+          }
         />
       </LocaleProvider>
     );
@@ -234,6 +242,24 @@ describe("compact activity rows", () => {
     option("Ich").click();
     await flush();
     expect(changes.at(-1)).toEqual({ actor: "me" });
+  });
+
+  test('opened files that could not be read are named in "Me", never taken for no activity, and load again', async () => {
+    let reads = 0;
+    await view([], {
+      filters: { actor: "me" },
+      loadOpened: async () => {
+        if (++reads === 1) throw new Error("unavailable");
+        return [openedFile("Grafik/Logo.svg", at(20))];
+      },
+    });
+    expect(dom.root.textContent).toContain("Die zuletzt geöffneten Dateien ließen sich nicht laden.");
+    expect(dom.root.textContent).not.toContain("Noch keine Aktivität von dir");
+    [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Erneut versuchen"))!.click();
+    await flush();
+    expect(reads).toBe(2);
+    expect(dom.root.textContent).not.toContain("ließen sich nicht laden");
+    expect(events().map((row) => row.textContent)).toEqual([expect.stringContaining("Logo.svg geöffnet")]);
   });
 
   test('an empty "Me" leads to everyone\'s changes in one click', async () => {

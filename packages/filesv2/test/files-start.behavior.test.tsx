@@ -5,7 +5,7 @@ import { createDomTestHarness } from "../../ui/test/dom";
 
 // The star of a favorite tile with the island running: the tile leaves at once, and the way to every favorite stays.
 const posted: unknown[] = [];
-let answer: () => Response = () => Response.json({ favorite: false });
+let answer: () => Response | Promise<Response> = () => Response.json({ favorite: false });
 if (!isServer)
   mock.module("../src/api/client", () => ({
     apiClient: {
@@ -85,6 +85,20 @@ describe("Zuletzt with its island", () => {
     // the sixth favorite moves up, and "Alle anzeigen" stays: more may exist than the server sent
     expect(dom.root.querySelectorAll(".fz-tile")).toHaveLength(5);
     expect(dom.root.querySelector('a[href="/app/filesv2?favorites=all"]')).not.toBeNull();
+  });
+
+  test("a second star does not wait for the first", async () => {
+    const waiting: ((response: Response) => void)[] = [];
+    answer = () => new Promise((resolve) => waiting.push(resolve));
+    const dom = mount();
+    const gone = ["Ansicht Front Eiche.jpg", "Angebot 2026-118.pdf"];
+    for (const name of gone) star(dom, name).click();
+    await flush();
+    expect(posted).toHaveLength(2);
+    for (const resolve of waiting) resolve(Response.json({ favorite: false }));
+    await flush();
+    const tiles = [...dom.root.querySelectorAll(".fz-tile .fz-name")].map((name) => name.textContent);
+    for (const name of gone) expect(tiles).not.toContain(name);
   });
 
   test("a favorite the server keeps comes back", async () => {

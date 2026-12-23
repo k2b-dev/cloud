@@ -95,7 +95,7 @@ export async function loadStart(
   return {
     bases: bases.items,
     issues: bases.issues,
-    favorites: marks?.favorites ?? [],
+    favorites: marks ? marks.favorites : null,
     favoriteCount: marks ? marks.favoriteCount : null,
     allFavorites: options.allFavorites,
     recent: marks ? recentRows(marks.recent, own, bases.items) : null,
