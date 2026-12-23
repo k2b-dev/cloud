@@ -5,8 +5,8 @@ import {
   Chip,
   Digest,
   Empty,
+  HeadSearch,
   Illustration,
-  Input,
   List,
   Nav,
   Pane,
@@ -18,6 +18,7 @@ import {
   Tiles,
   Workspace,
 } from "@k2b/ui/v2";
+import { createSignal } from "solid-js";
 
 // The data colour and symbol of each base, the same in the sidebar and on the card.
 const base = {
@@ -49,18 +50,19 @@ const people = {
 type Props = { empty?: boolean };
 
 export default function BasesOverview(props: Props) {
+  const [search, setSearch] = createSignal("");
   return (
     <Workspace
       sidebar={
         <Nav
-          primary={{ label: "New base", icon: "plus" }}
+          primary={{ label: "New base", icon: "plus", href: "?new=base" }}
           title="Grids"
           icon="table"
           groups={[
             {
               items: [
                 { label: "Overview", icon: "layout-grid", current: true },
-                { label: "Apps", icon: "apps", count: 4 },
+                { label: "Apps", icon: "apps" },
               ],
             },
             {
@@ -96,13 +98,19 @@ export default function BasesOverview(props: Props) {
             />
           }
           end={
-            <>
-              <Input type="search" icon="search" label="Bases and tables" placeholder="Bases and tables" />
-            </>
+            <HeadSearch
+              label="Bases and tables"
+              value={search()}
+              onInput={setSearch}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.isComposing && search().trim())
+                  location.assign("/search?" + new URLSearchParams({ q: search().trim() }));
+              }}
+            />
           }
         />
       }
-      primary={{ label: "New base", icon: "plus" }}
+      primary={{ label: "New base", icon: "plus", href: "?new=base" }}
     >
       <Pane
         label="Overview"
@@ -119,11 +127,7 @@ export default function BasesOverview(props: Props) {
       >
         <Pane.Split>
           <Pane label="Bases">
-            <Section
-              title="Last used"
-              count={props.empty ? undefined : "5 of 6"}
-              // All bases already has its one link in the head's tabs.
-            >
+            <Section title="Last used">
               <Tiles
                 variant="card"
                 label="Bases"
@@ -135,7 +139,7 @@ export default function BasesOverview(props: Props) {
                         {
                           ...base.workshop,
                           title: "Workshop",
-                          meta: "Orders, spare parts and appointments",
+                          meta: "Orders, parts, appointments",
                           href: "#workshop",
                           stats: [
                             { icon: "table", label: "6 tables" },
@@ -143,10 +147,6 @@ export default function BasesOverview(props: Props) {
                           ],
                           people: [people.felix, people.jonas, people.mira, people.tom, people.sami],
                           foot: "Felix · 2 min ago",
-                          trend: {
-                            values: [12, 22, 16, 28, 20, 34, 41],
-                            label: "Workshop: up from 12 to 41 changes in 7 days",
-                          },
                         },
                         {
                           ...base.customers,
@@ -159,7 +159,6 @@ export default function BasesOverview(props: Props) {
                           ],
                           people: [people.ada, people.jana, people.mira, people.felix],
                           foot: "Ada · 14 min ago",
-                          trend: { values: [30, 41, 33, 45, 38, 9, 36], label: "Customers & orders: 9 to 45 changes a day, 36 today" },
                         },
                         {
                           ...base.stock,
@@ -172,7 +171,6 @@ export default function BasesOverview(props: Props) {
                           ],
                           people: [people.sami, people.felix],
                           foot: "Sami · 1 h ago",
-                          trend: { values: [14, 12, 18, 16, 10, 4, 20], label: "North warehouse: 20 changes today, the most this week" },
                         },
                         {
                           ...base.staff,
@@ -185,7 +183,6 @@ export default function BasesOverview(props: Props) {
                           ],
                           people: [people.lena, people.mira],
                           foot: "Lena · yesterday",
-                          trend: { values: [8, 10, 6, 12, 8, 2, 14], label: "Staff: 14 changes today, the most this week" },
                         },
                         {
                           ...base.money,
@@ -198,30 +195,23 @@ export default function BasesOverview(props: Props) {
                           ],
                           people: [people.ada, people.mira, people.tom],
                           foot: "Ada · Mon",
-                          trend: { values: [4, 6, 4, 16, 5, 2, 9], label: "Finance 2027: 2 to 16 changes a day, 9 today" },
                         },
                       ]
                 }
                 create={{
                   title: "New base",
                   meta: "Start blank or from a template",
-                  href: "#new",
-                  choices: [{ label: "CRM" }, { label: "Warehouse" }, { label: "Staff" }, { label: "Blank" }],
+                  href: "?new=base",
+                  choices: ["CRM", "Warehouse", "Staff", "Blank"].map((label) => ({ label, href: `?new=base&template=${label}` })),
                 }}
               />
             </Section>
-            <Section title="Recently opened" count={props.empty ? undefined : 4}>
+            <Section title="Recently opened">
               {props.empty ? (
-                <Empty illustration={<Illustration name="welcome" />} text="Nothing opened yet. A new base comes with its first tables." />
+                <Empty illustration={<Illustration name="welcome" />} text="Nothing has been opened yet." />
               ) : (
                 <List label="Recently opened">
-                  <Row
-                    mark={kind.table}
-                    lines={["Orders", "Workshop · 128 entries"]}
-                    time="2 min ago"
-                    marks={<Chip status="ok">+12 today</Chip>}
-                    href="#orders"
-                  />
+                  <Row mark={kind.table} lines={["Orders", "Workshop · 128 entries"]} time="2 min ago" href="#orders" />
                   <Row
                     mark={kind.board}
                     lines={["Quotes · Pipeline", "Customers & orders · 54 entries"]}
@@ -243,11 +233,11 @@ export default function BasesOverview(props: Props) {
           <Pane side label="Activity" width={{ min: 280, default: 340 }}>
             <Section title="Activity" count="today" more={{ label: "All activity", href: "/activity", forward: true }}>
               {props.empty ? (
-                <Empty illustration={<Illustration name="welcome" />} text="See who changed what." />
+                <Empty illustration={<Illustration name="welcome" />} text="There is no activity yet." />
               ) : (
                 <Digest
-                  label="Activity"
                   timeline
+                  label="Activity"
                   activity={[
                     {
                       id: "orders",
@@ -260,11 +250,6 @@ export default function BasesOverview(props: Props) {
                       ),
                       place: "Workshop",
                       time: "09:42",
-                      detail: () => (
-                        <>
-                          Changed by <Text href="/people/felix">Felix Thal</Text>
-                        </>
-                      ),
                     },
                     {
                       id: "intake",
@@ -294,11 +279,6 @@ export default function BasesOverview(props: Props) {
                       ),
                       place: "Customers & orders",
                       time: "09:28",
-                      detail: () => (
-                        <>
-                          Edited by <Text href="/people/ada">Ada Renz</Text>
-                        </>
-                      ),
                     },
                     {
                       id: "reorder",
@@ -328,11 +308,6 @@ export default function BasesOverview(props: Props) {
                       ),
                       place: "Staff",
                       time: "yesterday, 16:40",
-                      detail: () => (
-                        <>
-                          Approved by <Text href="/people/lena">Lena Hartwig</Text>
-                        </>
-                      ),
                     },
                   ]}
                 />

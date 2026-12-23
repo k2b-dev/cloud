@@ -1,11 +1,5 @@
-// Recipe: a settings page of an administration. The state comes first as key numbers, each with colour, symbol and
-// word; then the settings by topic: a table where one setting has a value per kind, and `Setting` rows with the name
-// and hint on the left and the value beside them, so the page reads at a glance. A side column shows the methods and
-// who changed what. The page saves as a whole: a changed setting says what it was.
+// Recipe: one settings draft, grouped by topic. The side pane shows methods and recent changes.
 import {
-  Bar,
-  Button,
-  Cells,
   Check,
   Chip,
   createDraft,
@@ -14,7 +8,6 @@ import {
   Input,
   Nav,
   Pane,
-  Path,
   Row,
   Section,
   Setting,
@@ -41,7 +34,7 @@ const kinds = [
     icon: "key",
     color: "#0284c7",
     shown: true,
-    label: "“With a Cloud account”",
+    label: "“With Cloud”",
     accounts: 41,
     expires: "never",
   },
@@ -51,7 +44,7 @@ const kinds = [
     icon: "building-fortress",
     color: "#7c3aed",
     shown: false,
-    label: "“With a company account”",
+    label: "“With company”",
     accounts: 128,
     expires: "after 365 days",
   },
@@ -91,12 +84,12 @@ export default function SigninSettings(props: Props) {
             {
               items: [
                 { label: "Overview", icon: "gauge" },
-                { label: "Apps", icon: "apps", count: 14 },
+                { label: "Apps", icon: "apps" },
                 {
                   label: "Sign-in & security",
                   items: [
                     { label: "Sign-in", icon: "login-2", current: true },
-                    { label: "Registration", icon: "user-plus", count: 2 },
+                    { label: "Registration", icon: "user-plus" },
                     { label: "Security", icon: "shield-lock", dot: "warn" },
                     { label: "Directory", icon: "building-fortress", dot: "ok" },
                     { label: "Linux", icon: "terminal-2" },
@@ -109,50 +102,19 @@ export default function SigninSettings(props: Props) {
               ],
             },
           ]}
-          foot={[{ label: "Cloud 0.92.1 · up to date", icon: "circle-check" }]}
-        />
-      }
-      head={
-        <Bar
-          start={<Path label="Location" items={[{ label: "Sign-in & security" }, { label: "Sign-in" }]} />}
-          end={
-            <Button variant="ghost" icon="book" href="#guide">
-              Guide
-            </Button>
-          }
         />
       }
     >
       <Pane label="Sign-in">
-        <Cells>
-          <Cells.Cell
-            icon="login-2"
-            label="Sign-ins today"
-            href="/sign-ins?day=2026-11-27"
-            value="412"
-            meta="6% more than last Wednesday"
-            trend={{ values: [14, 10, 24, 58, 70, 52, 44, 55, 40], label: "Sign-ins per hour today" }}
-          />
-          <Cells.Cell icon="devices" label="Active sessions" value="184" meta="12 on shared computers" href="/sessions?active=true" />
-          <Cells.Cell
-            icon="building-fortress"
-            color="#7c3aed"
-            label="Directory"
-            value={<Chip status="ok">Connected</Chip>}
-            meta="ipa.example.internal · 18 ms · checked 09:40"
-            href="/directory"
-          />
-          <Cells.Cell
-            icon="alert-triangle"
-            label="Failed, 24 h"
-            href="/sign-ins?status=failed"
-            value={<Chip status="warn">7</Chip>}
-            meta="1 account locked · 5 × wrong password"
-          />
-        </Cells>
         <Pane.Split>
           <Pane label="Settings">
-            <Section title="Account types" count="3 · 192 accounts" actions={[{ label: "View accounts" }]}>
+            <Section
+              title="Account types"
+              actions={[
+                { label: "View accounts", href: "/accounts" },
+                { label: "Guide", icon: "book", href: "/guide" },
+              ]}
+            >
               <Table
                 label="Account types"
                 rows={kinds}
@@ -266,8 +228,8 @@ export default function SigninSettings(props: Props) {
             </Section>
             <Section title="Recently changed" more={{ label: "Log", href: "/audit", forward: true }}>
               <Digest
-                label="Recently changed"
                 timeline
+                label="Recently changed"
                 activity={[
                   {
                     id: "guests",
@@ -279,11 +241,6 @@ export default function SigninSettings(props: Props) {
                       </>
                     ),
                     time: "yesterday, 16:20",
-                    detail: () => (
-                      <>
-                        Changed by <Text href="/people/ada">Ada Renz</Text>
-                      </>
-                    ),
                   },
                   {
                     id: "directory",
@@ -295,11 +252,6 @@ export default function SigninSettings(props: Props) {
                       </>
                     ),
                     time: "Mon, 10:05",
-                    detail: () => (
-                      <>
-                        Changed by <Text href="/people/mira">Mira Solberg</Text>
-                      </>
-                    ),
                   },
                   {
                     id: "apps",
@@ -311,11 +263,6 @@ export default function SigninSettings(props: Props) {
                       </>
                     ),
                     time: "18 Nov, 14:47",
-                    detail: () => (
-                      <>
-                        Changed by <Text href="/people/tom">Tom Oswald</Text>
-                      </>
-                    ),
                   },
                 ]}
               />

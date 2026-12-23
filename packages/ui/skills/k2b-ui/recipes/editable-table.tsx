@@ -1,12 +1,10 @@
 // Recipe: a workshop edits one field at a time. Table owns the draft. The local save stands in for a service
 // that checks access, validates one change against a revision and returns the confirmed order.
 import {
-  Bar,
   Button,
   ColumnMenu,
   createTableLayout,
   Dot,
-  Empty,
   FilterBar,
   Illustration,
   Inline,
@@ -106,7 +104,7 @@ const query = defineListQuery({
 const stage = (row: Order) => stages.find((item) => item.value === row.status)!.label;
 const badge = (row: Order) => (
   <Text>
-    <Dot status={row.status === "draft" ? "app" : row.status === "review" ? "warn" : "new"} /> {stage(row)}
+    <Dot status={row.status === "draft" ? "app" : row.status === "review" ? "warn" : "neutral"} /> {stage(row)}
   </Text>
 );
 const net = (row: Order) => Math.round((row.gross * 100) / 119);
@@ -163,7 +161,14 @@ export default function EditableTable(props: { scene?: Scene }) {
   const [state, setState] = createSignal<ListQueryStateOf<typeof query>>(
     query.parse(props.scene === "grouped" ? "group=status" : "").state,
   );
-  const sorting = tableOrder({ query, state, onChange: setState });
+  const sorting = tableOrder({
+    query,
+    state,
+    href: (next) => `?${query.serialize(next)}`,
+    onChange: (next: ListQueryStateOf<typeof query>) => {
+      setState(next);
+    },
+  });
   const rows = createMemo(() => {
     const { filters, search, group, sort } = state();
     const needle = search?.trim().toLowerCase();
@@ -341,7 +346,7 @@ export default function EditableTable(props: { scene?: Scene }) {
   });
   const space = () => layout.space() ?? Infinity;
   const sortWithoutHeader = () =>
-    space() < 768 ||
+    space() >= 768 &&
     layout.columns().some((column) => column.sort?.direction && !layout.visible(column) && !layout.value().hidden?.includes(column.id));
   const count = () => (rows().length === book().length ? `${rows().length} orders` : `${rows().length} of ${book().length}`);
   let input: HTMLInputElement | HTMLTextAreaElement | undefined;
@@ -350,25 +355,15 @@ export default function EditableTable(props: { scene?: Scene }) {
     if (next) setState(next);
     else if (input) input.value = state().search ?? "";
   };
+  // The words in the empty state leave with it, so the search takes the focus.
+  const clearSearch = () => {
+    search("");
+    input?.focus();
+  };
   return (
     <Workspace>
       <Pane
         label="Orders"
-        head={
-          <Bar
-            start={<Text type="lead">Orders</Text>}
-            end={
-              <>
-                <Show when={sortWithoutHeader()}>
-                  <ListOrder query={query} state={state()} history="manual" onChange={setState} sort="icon" grouping={false} />
-                </Show>
-                <Show when={space() >= 660 && space() < 768}>
-                  <ColumnMenu layout={layout} />
-                </Show>
-              </>
-            }
-          />
-        }
         status={
           <FilterBar
             statements="below"
@@ -387,15 +382,7 @@ export default function EditableTable(props: { scene?: Scene }) {
                 onInput={search}
                 end={
                   <Show when={state().search}>
-                    <Button
-                      variant="ghost"
-                      label="Clear search"
-                      icon="x"
-                      onClick={() => {
-                        search("");
-                        input?.focus();
-                      }}
-                    />
+                    <Button variant="ghost" label="Clear search" icon="x" onClick={clearSearch} />
                   </Show>
                 }
               />
@@ -408,39 +395,44 @@ export default function EditableTable(props: { scene?: Scene }) {
                   {count()}
                 </Text>
                 <ListOrder query={query} state={state()} history="manual" onChange={setState} sort={false} />
+                <Show when={sortWithoutHeader()}>
+                  <ListOrder query={query} state={state()} history="manual" onChange={setState} sort="icon" grouping={false} />
+                </Show>
+                <Show when={space() >= 660 && space() < 768}>
+                  <ColumnMenu layout={layout} />
+                </Show>
               </Inline>
             }
             end={<ColumnMenu layout={layout} />}
           />
         }
       >
-        <Show
-          when={rows().length}
-          fallback={
-            <Empty
-              illustration={<Illustration name="search" />}
-              title="No matching orders"
-              text="Change your search or {action}."
-              inlineAction={{
-                label: "reset search and filters",
-                onClick: () => {
-                  setState(({ group, sort }) => ({ filters: {}, sort, group }));
-                  input?.focus();
-                },
-              }}
-            />
+        <Table
+          label="Orders"
+          rows={rows()}
+          empty={
+            state().search
+              ? {
+                  fill: true,
+                  illustration: <Illustration name="search" />,
+                  title: `No matches for “${state().search}”`,
+                  text: "You can {action} or enter another term.",
+                  inlineAction: { label: "clear the search", onClick: clearSearch },
+                }
+              : {
+                  fill: true,
+                  illustration: <Illustration name="filter" />,
+                  title: "No orders match these filters",
+                  text: "You can {action} to see more results.",
+                  inlineAction: { label: "clear the filters", onClick: () => setState({ ...state(), filters: query.reset().filters }) },
+                }
           }
-        >
-          <Table
-            label="Orders"
-            rows={rows()}
-            rowKey={(row) => row.id}
-            readOnlyReason={readOnly}
-            columns={layout}
-            group={groups()}
-            phone={(row) => ({ lines: [row.title, row.customer], time: euro(row.gross), marks: stage(row) })}
-          />
-        </Show>
+          rowKey={(row) => row.id}
+          readOnlyReason={readOnly}
+          columns={layout}
+          group={groups()}
+          phone={(row) => ({ lines: [row.title, row.customer], time: euro(row.gross), marks: stage(row) })}
+        />
       </Pane>
     </Workspace>
   );

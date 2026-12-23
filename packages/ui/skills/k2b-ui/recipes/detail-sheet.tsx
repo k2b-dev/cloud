@@ -4,14 +4,16 @@
 // close the sheet (a swipe down, a tap on the dimmed note, Escape, the × marked `closes`) takes that way back.
 import { Bar, Button, List, Nav, Pane, Row, Section, Text, Workspace } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
+import { createAddress } from "./address";
 
 const headings = ["Steps at dock 2", "Report damage", "Put away", "Suppliers with time slots", "Public holiday exceptions", "Questions"];
 
-type Props = { details?: boolean };
+type Props = { address?: string };
 
 export default function NoteScreen(props: Props) {
   // the details the address names; the way back is the note's address without them
-  const details = () => props.details !== false;
+  const { params, link } = createAddress(props.address, "details=1");
+  const back = () => link({ details: undefined });
   return (
     <Workspace
       // the details open beside the note: the sidebar keeps room for them
@@ -30,7 +32,7 @@ export default function NoteScreen(props: Props) {
               Warehouse & logistics
             </Text>
           }
-          end={<Button icon="info-circle" label="Details" href="/warehouse/goods-in?details" />}
+          end={<Button icon="info-circle" label="Details" {...link({ details: "1" })} />}
         />
       }
     >
@@ -40,14 +42,14 @@ export default function NoteScreen(props: Props) {
             <Text>Goods in is the first stop in the warehouse. Every delivery is received at dock 2, checked and put away.</Text>
           </Section>
         </Pane>
-        <Show when={details()}>
+        <Show when={params().has("details")}>
           <Pane
             detail
             // on the phone a sheet over the note instead of a page of its own
             phone="sheet"
             label="Note details"
             width={{ min: 300, default: 360 }}
-            back={{ label: "Note", href: "/warehouse/goods-in" }}
+            back={{ label: "Note", ...back() }}
             head={
               <Bar
                 start={
@@ -56,11 +58,11 @@ export default function NoteScreen(props: Props) {
                   </Text>
                 }
                 // the sheet's close: on the phone it stays, as the way back gives way to it
-                end={<Button icon="x" label="Close details" closes href="/warehouse/goods-in" />}
+                end={<Button icon="x" label="Close details" closes {...back()} />}
               />
             }
           >
-            <Section title="Contents" count={headings.length}>
+            <Section title="Contents">
               <List>
                 <For each={headings}>{(heading) => <Row lines={[heading]} icon="hash" />}</For>
               </List>

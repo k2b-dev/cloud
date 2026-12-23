@@ -21,7 +21,7 @@ import {
 import { defineListQuery, field, type PeriodPreset, type PeriodValue, resolvePeriod, stepPeriod } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal } from "solid-js";
 
-// The server and browser both see 20 December in Berlin. Only the rolling seven days need a custom resolver.
+// Server and browser share a fixed clock. Only the rolling seven days need a custom resolver.
 const clock = { now: new Date("2026-12-19T23:30:00Z"), timeZone: "Europe/Berlin", max: "today" };
 const presets = [
   { value: "today", label: "Today" },
@@ -81,7 +81,14 @@ const query = defineListQuery({
 export default function Invoices(props: { address?: string; column?: boolean }) {
   const [state, setState] = createSignal(query.parse(props.address ?? "invoice-date=2026-11-11..2026-12-11").state);
   const value = () => state().filters["invoice-date"];
-  const order = tableOrder({ query, state, onChange: setState });
+  const order = tableOrder({
+    query,
+    state,
+    href: (next) => `?${query.serialize(next)}`,
+    onChange: (next: ReturnType<typeof state>) => {
+      setState(next);
+    },
+  });
   const filters = tableFilters({ query, state, onChange: setState });
   const rows = createMemo(() => {
     const needle = state().search?.trim().toLowerCase();
@@ -91,7 +98,7 @@ export default function Invoices(props: { address?: string; column?: boolean }) 
   const count = () => `${rows().length} of ${invoices.length}`;
   let search: HTMLInputElement | HTMLTextAreaElement | undefined;
   return (
-    <Workspace head={<Bar start={<Text type="lead">Invoices</Text>} end={<Text weight="medium">{total(rows())}</Text>} />}>
+    <Workspace>
       <Pane
         label="Invoices"
         status={
@@ -137,13 +144,32 @@ export default function Invoices(props: { address?: string; column?: boolean }) 
         <Table
           label="Invoices"
           rows={rows()}
+          empty={
+            state().search
+              ? {
+                  fill: true,
+                  illustration: <Illustration name="search" />,
+                  title: `No matches for “${state().search}”`,
+                  text: "You can {action} or enter another term.",
+                  inlineAction: {
+                    label: "clear the search",
+                    onClick: () => {
+                      setState(query.set(state(), "q", "") ?? state());
+                      // The words leave with the empty state, so the search takes the focus.
+                      search?.focus();
+                    },
+                  },
+                }
+              : {
+                  fill: true,
+                  illustration: <Illustration name="filter" />,
+                  title: "No invoices match these filters",
+                  text: "You can {action} to see more results.",
+                  inlineAction: { label: "clear the filters", onClick: () => setState(query.clear(state(), "invoice-date")) },
+                }
+          }
           rowKey={(row) => row.id}
           filters={props.column ? filters : undefined}
-          empty={{
-            illustration: <Illustration name="calendar" />,
-            text: "No matching invoices. {action}",
-            inlineAction: { label: "Show all", onClick: () => setState(query.reset()) },
-          }}
           phone={(row) => ({
             lines: [row.customer, `${row.id} · ${issued(row.date)} · ${row.paid ? "Paid" : "Open"}`],
             time: amount(row.cents),
@@ -161,11 +187,11 @@ export default function Invoices(props: { address?: string; column?: boolean }) 
             { title: "Customer", cell: (row) => row.customer, rest: true },
             { title: "Amount", cell: (row) => amount(row.cents), align: "end", width: { fixed: 130 } },
             {
-              title: "Updated",
+              title: "Status",
               width: { fixed: 120 },
               cell: (row) => (
                 <Text>
-                  <Dot status={row.paid ? "ok" : "warn"} /> {row.paid ? "Paid" : "Open"}
+                  <Dot status="neutral" /> {row.paid ? "Paid" : "Open"}
                 </Text>
               ),
             },
@@ -191,7 +217,7 @@ const report = () => {
   };
   const rows = createMemo(() => within(value()));
   return (
-    <Workspace head={<Bar start={<Text type="lead">Revenue</Text>} />}>
+    <Workspace>
       <Pane label="Revenue">
         <Bar
           start={

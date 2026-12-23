@@ -13,7 +13,7 @@ const amount = (row: (typeof rows)[number]) => `€${row.amount.toLocaleString("
 
 export default function QuotePositions(props: { loading?: boolean }) {
   return (
-    <Workspace head={<Bar start={<Text type="body">Quote A-1042</Text>} />}>
+    <Workspace head={<Bar start={<Text type="lead">Quote A-1042</Text>} />}>
       <Pane label="Quote A-1042">
         <Section title="Line items">
           <Table

@@ -1,6 +1,7 @@
-// Recipe: use the same illustration and sentence in a pane or a section with room to spare.
-// The translator places the one action in the sentence. Keep controls in a menu to a single line.
-import { Bar, Button, Empty, Facts, Failed, Illustration, Nav, Pane, Text, Workspace } from "@k2b/ui/v2";
+// Recipe: choose the motif by situation. The translator places the action in the sentence.
+import { Bar, Empty, Facts, Failed, HeadSearch, Illustration, Nav, Pane, Text, Workspace } from "@k2b/ui/v2";
+
+import { createSignal } from "solid-js";
 
 type State = "empty" | "failed" | "search" | "locked" | "welcome";
 
@@ -12,7 +13,8 @@ const folders = [
 ];
 
 export default function Folder(props: { state?: State }) {
-  const state = () => props.state ?? "empty";
+  const [query, setQuery] = createSignal(props.state === "search" ? "Plans" : "");
+  const state = () => (query().trim() ? "search" : props.state === "search" ? "empty" : (props.state ?? "empty"));
   return (
     <Workspace
       primary={{ label: "Upload", icon: "upload", href: "#upload" }}
@@ -25,15 +27,13 @@ export default function Folder(props: { state?: State }) {
         />
       }
       head={
-        <Bar
-          start={<Text weight="strong">{state() === "welcome" ? "My files" : "New building, Hall 3"}</Text>}
-          end={
-            <>
-              <Button variant="ghost" icon="search" label="Search" />
-              <Button variant="ghost" icon="dots" label="More actions" />
-            </>
-          }
-        />
+        props.state !== "welcome" &&
+        props.state !== "locked" && (
+          <Bar
+            start={<Text weight="strong">New building, Hall 3</Text>}
+            end={<HeadSearch label="Search files" value={query()} onInput={setQuery} />}
+          />
+        )
       }
     >
       <Pane label="New building, Hall 3">
@@ -41,7 +41,7 @@ export default function Folder(props: { state?: State }) {
           inline
           items={
             state() === "locked"
-              ? [{ label: "Created by", value: "Mara Schulz" }]
+              ? [{ label: "Created by", value: "Folder owner" }]
               : [
                   { label: "Shared with", value: "Construction team" },
                   { label: "People", value: "3" },
@@ -49,41 +49,32 @@ export default function Folder(props: { state?: State }) {
           }
         />
         {state() === "failed" ? (
-          <Failed
-            illustration={<Illustration name="error" />}
-            title="Could not be loaded"
-            text="The connection was lost. {action}?"
-            retryLabel="Try again"
-            onRetry={() => location.reload()}
-          />
+          <Failed illustration={<Illustration name="error" />} text="Could not load files — {action}." onRetry={() => location.reload()} />
         ) : state() === "search" ? (
           <Empty
+            fill
             illustration={<Illustration name="search" />}
-            title="Nothing found for “Quote 2027”"
-            text="Check the spelling or {action}."
-            inlineAction={{ label: "search all folders", href: "#all" }}
+            title={`No matches for “${query().trim()}”`}
+            text="You can {action} or enter another term."
+            inlineAction={{ label: "clear the search", onClick: () => setQuery("") }}
           />
         ) : state() === "locked" ? (
           <Empty
+            fill
             illustration={<Illustration name="lock" />}
-            title="No access to this folder"
-            text="You can {action}."
-            inlineAction={{ label: "ask Mara Schulz for access", href: "#enquiries" }}
+            title="No access"
+            text="You can {action} to open this folder."
+            inlineAction={{ label: "request access", href: "#enquiries" }}
           />
         ) : state() === "welcome" ? (
           <Empty
+            fill
             illustration={<Illustration name="welcome" />}
-            title="Welcome to Files"
             text="You can {action} here."
             inlineAction={{ label: "create your first folder", href: "#new" }}
           />
         ) : (
-          <Empty
-            illustration={<Illustration name="folder" />}
-            title="This folder is empty"
-            text="Drag files here or {action}."
-            inlineAction={{ label: "choose them", href: "#upload" }}
-          />
+          <Empty fill illustration={<Illustration name="folder" />} text="This folder is empty." />
         )}
       </Pane>
     </Workspace>

@@ -1,48 +1,36 @@
 # Recipes
 
-A recipe is a whole screen in one file under `recipes/`, with sample data at
-the top and one default export. Copy the file, keep its structure, replace
-the data. Recipes are the way without a mockup: a small change, a
-draft, and a good base for a mockup. A screen that
-has an approved mockup is ported from it instead ([mockups](mockups.md)). Recipes are port-phase code. They compile with the version of `@k2b/ui`
-that they ship in (`port/check.mjs` names the earliest one). The
-pictures in `images/` are drawn from these files (light, 1440 and 390 px). In
-the Cloud repository, `packages/ui/scripts/v2-preview.ts <screen.tsx> --png <dir>`
-draws them; the published package does not ship that script. A browser test
-checks the layout, outline and content of every recipe; it does not compare
-the pictures.
+## Choose a pattern
 
-Read the recipe file next to its picture: each part in the code is one
-thing you can point at in the image.
-
-Most recipes also export `states`: the same screen empty, loading, failed
-or in another state that fits it (a form while it saves). Fibel's examples
-switch between them, and the browser test checks each one. A state stands
-where the data would stand; the head and the status row never move. A
-state that shows an open menu, panel, dialog or toast is `{ render, press }`:
-the screen, and the names of the buttons and menu entries a person presses,
-in order, to open it.
-
-## The recipes and the look
-
-Every screen must meet [the look](look.md), recipes included. The recipes
-and pictures of this version show the structure of each screen (which
-primitive stands where, the states, the phone), not yet its identity: by
-the wireframe check in look.md, each of them is still a wireframe. Copy
-the structure, then add what look.md asks. Where a part is missing, write
-the gap at its place and name it in your report. Never copy a recipe's
-bare look as the result.
-
-| Recipe | What it still lacks (rule in look.md) |
+| Task | Start with |
 | --- | --- |
-| `frame`, `list-detail`, `mail`, `actions` | hero (1), marks and one data picture per row (3), tinted head of the open entry (5), two-column detail on a large screen (12) |
-| `table`, `filtered-table`, `states` | hero with its trend (1), marks and a data column (3), the screen filled with real data, a context column on a large screen (12) |
-| `record`, `record-groups`, `record-scroll` | tinted object head with sign and key facts (5), people beside what they did (3) |
-| `form`, `form-detail`, `form-head-action`, `settings` | the object's tinted head (5); settings as `Setting` rows (10) |
-| `dialogs`, `dialog-form`, `content` | marks and people in rows (3), a large screen that uses its room (12) |
+| Navigation, list and open detail | `frame`, `list-detail`, `detail-sheet` |
+| A record, related work or history | `record`, `record-groups`, `record-scroll` |
+| Search, paging or inline edits | `filtered-table`, `article-table`, `receipt-table`, `editable-table` |
+| A form, confirmation or settings | `form`, `dialogs`, `settings-page` |
+| Reading, messages or previews | `content`, `conversations`, `files` |
+| Loading, empty results, no matches or a failed read | `states`, `illustrated-states` |
 
-Each rebuilt recipe carries its screen brief (look.md, "Write the screen
-brief") at the top of its section here.
+Pick the closest composition. Consult its section, TSX and picture as needed.
+With no matches, keep the controls. Centre `search` or `filter` and one
+sentence with an underlined action. Remove the empty preview and divider.
+Only shared controls draw a quiet line. See [states](primitives.md#states).
+Add only what answers the brief. Follow [mockups](mockups.md#from-brief-to-approved-screen)
+for a new or rebuilt screen.
+
+## Using the examples
+
+Use the recipes and tools shipped with the installed version of `@k2b/ui`.
+Each TSX file in `recipes/` exports a screen with sample data. Optional `states`
+show other conditions. Examples that import `./address` share `recipes/address.ts`.
+It uses `@k2b/ssr/nav` for local data. Pass the request query as `address`.
+A `{ render, press }` state lists the controls that
+open an overlay. Wire sample actions to real operations. Follow
+[data](data.md) for recovery.
+
+The pictures in `images/` show the default export in light mode. From the
+Cloud repository run `bun packages/ui/scripts/v2-preview.ts <screen.tsx> --png <dir>`
+to draw them at 1440 and 390 px.
 
 ## calendar.tsx — appointments
 
@@ -50,26 +38,25 @@ brief") at the top of its section here.
 ![Calendar at 390 px](../images/calendar-390.png)
 
 A `Pane` with a controlled `Calendar`. The app places a delivery filter in
-`toolbar` and shows the chosen day or appointment in the head. December 17
+`toolbar` and shows the chosen day or appointment in the head. One day
 has more appointments than fit in a day. Narrow the pane for the agenda,
-or move to January for an empty month.
+or move to the next month for an empty month.
 
 ## frame.tsx: the frame of an app
 
 ![frame at 1440 px](../images/frame-1440.png)
 ![frame at 390 px](../images/frame-390.png)
 
-`Workspace` with `detail` and `detailEmpty`; a `Nav` with two groups
+`Workspace` with `detail` and the default empty detail. A `Nav` with two groups
 (a group `action`, a `dot`, a folding "More", a `foot`) and creating as
 its `primary` ("New order", the "+" beside the app's name, mirrored as
 `Workspace primary` for the phone); a head `Bar` with `Tabs` (a menu tab
-"More"); a list `Pane` with `width`, `scrollKey` and a
-`StatusRow`; the open entry as `Pane detail` with `back`, a head `Bar`
+"More"); a list `Pane` with `width` and `scrollKey`. Mark delays on their rows.
+The open entry uses `Pane detail` with `back`, a head `Bar`
 and a status `Bar` with `Inline` chips.
 
-- What is open comes from the address. Without an open entry the detail is
-  not rendered, and `detailEmpty` holds its
-  place, so nothing moves when it opens.
+- The address selects the record. With no selection, omit the detail pane.
+  The workspace reserves its place and shows the shared state.
 - In a narrow window the sidebar becomes a drawer behind a button in the head; on
   the phone the open entry is the page and `back` is its one way back.
 - States: `closed`, `empty`, `loading`, `failed`.
@@ -81,11 +68,11 @@ and a status `Bar` with `Inline` chips.
 
 `Nav` with a plain group ("Recent", "Favourites") and a group with `tree`
 (folders; "Website" is `current`, so the way to it is open; "Archive" and
-"Texts" are `branch` and load on the first open; "Customers" has `more`); a
-head `Bar` with the `Path`; uploading is the `Nav primary`; a `Pane` with a
-`StatusRow` and a `Table` with `tree` (folders and files as rows in
-levels; the open file is `current`, so its folder starts open).
+"Texts" are `branch` and load on the first open; "Customers" has `more`).
+Put Upload in `Nav primary`. Show the contents in a `Pane` with a
+`Table` with `tree`. Mark the open file `current` so its folder starts open.
 
+- For drag operations follow [the board interaction](primitives.md#board).
 - Give the loaded nodes down to the open place; the rest loads through
   `load` and `loadMore` when a person opens it. Never load the whole tree.
 - On the phone the sidebar is a drawer with the same tree, and the table
@@ -121,7 +108,7 @@ with `Facts` and the picker's one deed ("Apply").
 
 `Nav` with the app's name and `primary` ("New chat", an icon button at the
 end of the name's row), `search` under it,
-a plain group with the filters ("Unread" with its count, "For you",
+a plain group with the filters ("Unread", "For you",
 "Browse channels"), its `list` (the conversations as a `List` of
 two-line `Row`s; the open one is `current`) with `phone: "page"`, and
 "Archive" at the foot; the open conversation is the `Pane detail` beside
@@ -136,7 +123,7 @@ at their reading measure. The open conversation carries identity in its
 head; outgoing bubbles use the app tint, notes their own note tone.
 
 The thread is a bounded `Canvas height="fill"` drawing: `Avatar` and `Text`
-in incoming/outgoing bubbles, quiet event rows ("Mira took over"), a
+in incoming/outgoing bubbles, quiet event rows ("Support took over"), a
 day divider, and a `Notice tone="note"` in chronological place, explicitly
 labelled internal with who and when. A composer slot stays below the
 scrolling history; the demo uses a full-width `Input multiline rows={1}`
@@ -148,6 +135,7 @@ action bar adds height. Sending is the open thread's deed.
   a chat (the `Composer` of `@k2b/editor` is the frame of a letter).
   This recipe draws those shapes only inside `Canvas`; it does not invent
   library props. It renders a bounded history, not an unbounded feed.
+- Follow [detail actions](#list-detailtsx-a-list-beside-the-open-entry) for mentions and reactions.
 - The history's reverse scroll container starts at the bottom in server
   markup too, while the DOM stays oldest first. A `ResizeObserver` keeps
   it pinned as entries arrive or resize, unless the reader scrolled up;
@@ -173,8 +161,9 @@ action bar adds height. Sending is the open thread's deed.
 Use `Workspace touch` to keep the controls large throughout a task.
 Use `Row.select.mode` set to `"row"` to make the row select. Its checkbox
 and the detail button in `end` are separate keyboard targets. The list
-stays mounted while the dialog shows one person. Changing the search
-changes the scope of `createCollectionSelection`.
+stays mounted beside a `Pane detail`. The address selects the person. Changing the search
+changes the scope of `createCollectionSelection`. A name with no matches
+shows the `search` motif and “clear the search”.
 
 ## touch-signature.tsx for signing a receipt
 
@@ -194,11 +183,19 @@ or visibility, and loss of connection.
 ![list with detail at 390 px](../images/list-detail-390.png)
 
 `Workspace` with `Nav` (creating, "New source", as its `primary`), a head `Bar` with `Tabs`;
-`Pane.Split` with the list (`StatusRow`, `List` of two-line `Row`s, the open
+`Pane.Split` with the list (`List` of two-line `Row`s, the open
 one `current`) and a `Pane detail` (head `Bar` with the name and actions,
-`Notice tone="bad"` with a way out, `Section`s with `Facts` and `Row`s).
+`Notice tone="bad"` with a way out, `Section`s with `Facts` and `Digest`).
 
-- On the phone the detail pane leaves. Open an entry as its own route there.
+- In `closed`, the workspace shows `preview`. In `search`, no sources
+  match. `detailEmpty.widen` gives the results the full width.
+- On phones the selected detail becomes the page. See [detail navigation](rules.md#before-building-a-screen).
+- Offer Add description at the top where missing text will appear.
+  Align optional add actions for checklist, media, links, resources and
+  reactions. Keep history and related details open by default. Fold only
+  optional event detail when the event remains clear.
+- Offer mentions only with working completion and insertion. Keep reactions
+  with the related actions. Omit controls that do nothing.
 - An error of the open entry is a `Notice` at the top of the detail, not a
   red text somewhere.
 
@@ -238,16 +235,34 @@ phone's window.
   (people and groups chosen from a search in the field, `Select multiple
   load={…}`), `maker` (free text with suggestions, `Combobox`).
 
+### Owner field
+
+Use a searchable `Select` inside a form. Supply the selected codes,
+their known labels and a loader that respects the signal and limit.
+
+```tsx
+<Field name="owners" label="Responsible">
+  <Select
+    multiple
+    placeholder="Search people and groups"
+    noResults="Nobody found"
+    value={owners()}
+    onChange={setOwners}
+    known={people}
+    load={loadPeople}
+  />
+</Field>
+```
+
 ## form-detail.tsx: a form beside a list
 
 ![form beside a list at 1440 px](../images/form-detail-1440.png)
 ![form beside a list at 390 px](../images/form-detail-390.png)
 
-Creating is the `Nav primary` "New appointment" (no head: it only named the
-place); the open form is a `Pane detail` beside the list, so the list stays in view while it is
-filled in, with `Select`, `DateInput`, `Input`, `Choice` inside a `Field`, a
-multiline `Input`, and `Check`s, one of them `disabled` with the reason
-in its words. Its `foot` saves with the page's one primary, "Create appointment".
+The `Nav primary` opens the appointment draft in a `Pane detail`.
+Use `Select load` for the customer and technician. Use a fixed list for
+duration. Put the date and time together. Explain a disabled reminder
+in its label. Save from the pane's `foot`.
 
 - One primary per page: the `Nav primary` "+" is a quiet symbol, and while
   the list is the page on the phone it floats as `Workspace primary`. The
@@ -386,10 +401,11 @@ domains in a `TagsInput`, a logo in an `ImageInput`, an icon in an
 ![record at 390 px](../images/record-390.png)
 
 `RecordHead` in the head `Bar`; `Tabs` as the head of the record's `Pane`.
+Create a service request or invoice from `Nav primary`.
 Across both columns: a pinned `Notice tone="note"` and `Cells` with the key
 statements. Below them a `Pane.Split`: the main column with
 `Section "Upcoming"` (`Row yours`, row actions) and a `Section` with a
-`Digest` and a `more` link; a `Pane side` with a `Canvas` (map) and
+`Digest timeline activity`; a `Pane side` with a `Canvas` (map) and
 `Section` + `Facts`.
 
 - What needs a person comes first; history comes after.
@@ -421,11 +437,10 @@ with the head's deeds at its end. The contract's fact also stands under
 ![record groups at 1440 px](../images/record-groups-1440.png)
 ![record groups at 390 px](../images/record-groups-390.png)
 
-A `Band tone="note"` with the one statement of the tab; one `Section` for
-the area with a `summary`; one `Group` per delivery with
-`meta`, a `state` chip and actions. Inside a group: a strong sentence, its
-way as `Steps`, a `Table` with two-line cells and `Progress`, `Facts inline`
-with a print button. A finished group is `folded`.
+Use one `Section` for the area and one `Group` per service request.
+Put the state and actions in the group head. Show progress once in `Steps`.
+The billing table uses two lines per cell and `Progress`. Put related
+documents and Print in `Facts inline`. Fold completed requests.
 
 - Never a `Group` inside a `Group`, never a line inside one.
 - "You are next" is `Chip yours`, not a red badge.
@@ -439,7 +454,7 @@ with a print button. A finished group is `folded`.
 ![mail at 390 px](../images/mail-390.png)
 
 Three-line `Row`s (sender, subject, preview) with `unread`, `meta` count,
-`time` and `marks`; `StatusRow` with select-all. The reader: head `Bar`
+`time` and `marks`. Put subject search in `FilterBar` below the tabs. The reader: head `Bar`
 with the subject as `Text type="lead"` and actions; a `Bar` with `Inline`
 chips; `Notice tone="ai"` for the summary; one `Band` per message with a
 sender `Row` (avatar, icon buttons in `end`), `Prose`, `Tiles`.
@@ -448,45 +463,42 @@ sender `Row` (avatar, icon buttons in `end`), `Prose`, `Tiles`.
   `title` and `meta` (who, when).
 - The reply: `Composer` from `@k2b/editor/composer` (styles in
   `@k2b/editor/composer.css`) is its frame: `head` to whom, the text as
-  `children`, `tools` and `actions` in the foot. Mail writes it as a band
+  `children`, `tools` and `actions` in the foot. Use a band
   across the reader (`variant="band"`, in a `Canvas sticky`): no frame, the
   text larger, the composer grows with its text and its foot stays at the
   bottom of the view. Without `@k2b/editor`, a
   `Band` with a `Field` and `<Input multiline />`, followed by a `Bar` whose
   `end` holds "Send" as a default button ("New message" is the `Nav
   primary`).
-- State `closed`: no message is open. `detailEmpty` has a `hero`: a `Heat`
-  of the mails per day whose `summary` sums up the year ("… emails in the
-  last 12 months · average … per day"). The hero is made once in the
-  component and handed over, never written inside the `detailEmpty` object.
+- In `closed` the workspace shows `preview`. In `search` the empty reader
+  and divider disappear. Clear the search to restore the threads.
 
 ## overview.tsx: an overview of things with a face
 
 ![overview at 1440 px](../images/overview-1440.png)
 ![overview at 390 px](../images/overview-390.png)
 
-The Grids overview links to pending requests in a `StatusRow`. The warning
+The overview links to pending requests in a `StatusRow`. The warning
 chip goes in `marks` so it can move below the link on a phone. Each base
 uses the same colour and symbol in `Nav` and in `Tiles variant="card"`.
 
-- Cards show `stats`, `people`, a `foot`, and a `trend`. The `create` card
+- Cards show `stats`, `people` and a `foot`. The `create` card
   offers templates as `choices` and stays visible in the `empty` state.
 - The `List` uses one two-line `Row` per recent entry. Each type of entry
   has its own `mark` and keeps its colour across the app.
-- A `Digest timeline` in the side pane highlights the object and puts the
-  actor, time, and place below it. A form or workflow uses `icon: "code"`
-  and `actor: null`. Open a change to see its details and related links.
+- Use [`Digest timeline activity`](primitives.md#digest) for history.
+  Keep the history open. Put extra facts in event details. Escape closes them.
 
 ## home.tsx: the home of one place
 
 ![home at 1440 px](../images/home-1440.png)
 ![home at 390 px](../images/home-390.png)
 
-The homepage of a base starts with `Cells` and a `trend` on the first
-figure. Each `Section` groups related entries. Each `Row` has a `mark`,
-figures on the second line, and a state chip in `marks`. A `Digest timeline`
-shows the latest changes.
+Group related resources in a `Section`. Each `Row` has a `mark`,
+figures on the second line and a state chip in `marks`.
+A `Digest timeline activity` shows the latest changes.
 
+- For drag operations follow [Board](primitives.md#board).
 - A state that needs a person (a failed workflow, new form entries) stands
   in its row and as a `dot` on its sidebar entry.
 - States: `quiet` (a day without anything that needs a person).
@@ -496,20 +508,21 @@ shows the latest changes.
 ![files at 1440 px](../images/files-1440.png)
 ![files at 390 px](../images/files-390.png)
 
-Two full-width rows above list and detail: a head `Bar` with `Path`, a
-sharing `Chip` and the search as its symbol; creating is the `Nav primary`
-"+" with its ways ("Upload", "New folder"); the recipe passes only
-"Upload" as `Workspace primary`, where a screen passes both
-([rules](rules.md#the-main-actions));
-then the `FilterBar` with `results` and `end` (`ListOrder`, a `Menu` for
-list or grid). The list is a `Table` with `select`, `group` (folders,
+The active navigation entry names the folder. The `Nav primary` offers
+Upload and New folder on both screen sizes. `FilterBar` puts
+`ListOrder` in `end` and shared layout choices in `display`.
+The list is a `Table` with `select`, `group` (folders,
 files), a `mark` column with thumbnails and types, an `avatar` column; the
 open file is a `Pane detail` with `Preview`, a bar of deeds, `Facts` and
-sections for sharing and versions. `Nav` shows storages with `color` and
-the storage's `quota`.
+a versions section. Show sharing in the file facts. `Nav` shows drives with `color` and a storage `quota`.
 
-- While files are selected, `StatusRow selection` takes the bar's place at
-  the same height.
+- Use `folder` for an empty folder. With no matches, `search` or `filter`
+  replaces the whole split or grid. Keep the controls above it.
+- Put Open and Delete together in [`rowAction`](primitives.md#table).
+  Read the file key from the address. Back and Close keep the list filters.
+- Follow [preview geometry](primitives.md#preview) for the viewer.
+- `SelectionBar` keeps filters in place. Put Delete in its danger menu.
+  When `UnsavedBar` already occupies that position, use a status row.
 - States: `grid` (`Tiles variant="media"`), `selecting` (three photos).
 
 ## settings-page.tsx: a settings page
@@ -517,33 +530,33 @@ the storage's `quota`.
 ![settings-page at 1440 px](../images/settings-page-1440.png)
 ![settings-page at 390 px](../images/settings-page-390.png)
 
-The page starts with key figures in `Cells`. A `Table` shows a switch for
-each account type. Its `phone` rows use the same switches. Other settings
+The page starts with its settings. Add `Cells` only for a figure someone acts on.
+A `Table` shows a switch for each account type. Its `phone` rows use the same switches. Other settings
 use `Setting` rows in a `Section` per topic. A `Pane side` lists the sign-in
-methods and shows who changed what in a `Digest timeline`.
-One draft tracks the whole form. The [`UnsavedBar`](rules.md#the-main-actions)
+methods and shows who changed what in a `Digest timeline activity`.
+One draft tracks the whole form. The [`UnsavedBar`](rules.md#before-building-a-screen)
 shows the number of changes and lets you discard or save them. The example
 confirms a save locally. In an application, return the values the server saved.
 
 - In the `saved` state, the bar stays hidden until you change a value.
 
-## table.tsx: a table with a status row
+## table.tsx: a searchable table
 
 ![table at 1440 px](../images/table-1440.png)
 ![table at 390 px](../images/table-390.png)
 
-`StatusRow` with the lead ("14 open"), facts computed from the rows (sum,
-overdue) and a filter button at the end; `Table` with widths, a state column
+Use `FilterBar search` with `statements="below"` for invoice search.
+The `Table` uses widths, a state column
 as a quiet dot and its word (`Chip status quiet`: grey for open, red only for
 overdue), an amount column `align: "end"`, the reminder only on the rows it
 applies to, `drop` on the columns that matter
 least, and `phone(row)` so the phone shows two-line rows instead of a cut
 table. `open(row)` gives each row the address of its invoice (on the phone
-too); `empty` says "No open invoices." in place of the table, and
-`loading` would hold its place while the rows load.
+too). `Table.empty` shows `done` for no open invoices. The `search`
+example shows a term with no matches. Clear it in the sentence.
+`loading` holds the place of the rows.
 
-- The lead says the one thing; the rest are facts, which leave on the phone.
-- A deed per row is a `Button variant="text"` in its own last column.
+- Row deeds are symbols in the one trailing cell (`rowAction`).
 
 ## table-expand.tsx: a table whose row unfolds
 
@@ -596,6 +609,7 @@ the headers, the filter sheet and the grouping menu.
   to keep the grouping button beside the filter on phones.
 - The pending example puts `Pending` above the table in the pane's
   scrolling content. An empty array leaves just the table.
+- The address opens the order in a `Pane detail`. Close and Back keep the list mounted.
 
 ## article-table.tsx
 
@@ -607,14 +621,14 @@ Use the same query, group keys, selection and paging source in `Table` and
 are eligible. The first 18 returns belong to a group of 19. Select all
 results and clear one checkbox to see the exception survive a view change.
 Use `rowAction` and the media tile's `action` for the same preview; `rowAction` takes a list for two shortcuts, such as open and delete.
-The picture opens the article. Its checkbox only changes the selection.
+The picture opens the article in a `Pane detail`. Its checkbox only changes the selection.
+Keep the quick preview in a `Dialog` with `foot={null}`. Link the item title to the record.
 
 In `sortError`, press a column heading and retry the failed sort.
 The query holds the previous pages during the request. Show them only
 while the search, filters, group, permissions and underlying data still match.
 
-Keep the title and `Tabs` together in `Bar.start` so the tabs can use a
-second line in narrow panes. Put the list and tile buttons in a named
+Put `Tabs` in `Bar.start` without a location title. Put the list and tile buttons in a named
 `Tools` group in `Bar.end`. At widths from 660 to 767 px, the column
 headings still fit but the filter bar has folded. Move `ColumnMenu` into
 the head for those widths.
@@ -639,6 +653,7 @@ the current group. The failed page can be retried without losing rows.
 In `sortError`, the due date groups and totals stay visible through the
 first failed sort. The address changes when the retry succeeds.
 The count and grouping button share an `Inline` in `FilterBar quick`.
+A receipt opens in a `Pane detail`. Back keeps the group and scroll position.
 
 ## editable-table.tsx
 
@@ -668,19 +683,16 @@ uses `pressed` to show whether the summary is open.
 ![actions at 1440 px](../images/actions-1440.png)
 ![actions at 390 px](../images/actions-390.png)
 
-The head `Bar` holds `Tabs`, a `Popover tip` on the refresh button, a
-`Menu` "Filter" with ticked entries (a `Popover` in the head leaves on the phone),
-and a `Menu` with a choice section and toggles. Creating is the `Nav
-primary` "New quote" with its choices (`items`, a submenu for the
-templates). Do not copy that chooser: a blank offer and one from a template
-are kinds of one draft ([rules](rules.md#the-main-actions)). Each `Row` stands in a
+The head `Bar` holds `Tabs`, a named refresh button and a `Menu` with
+choices and toggles. New quote opens a shared draft.
+Choose the template in the first field of the draft. Each `Row` stands in a
 `Menu.Context` and has a `Button pressed` star and a "…" `Menu` with the
 same entries in its `end`. The offer the address names opens in a
 `Pane detail` with its own deeds; `Button busy` while it sends, and a
 `Notice` with a `disabled` action that says why.
 
 - One list of entries feeds the row's "…" and its right-click.
-- Deleting answers with a toast and "Undo".
+- Ask for confirmation before deleting. Offer Undo in a toast.
 
 ## dialogs.tsx: a dialog, a question, a toast
 
@@ -693,6 +705,7 @@ Members of a space in `Section`s. "Invite" opens a `Dialog` with
 `Dialog.confirm`, then a toast offers "Undo"; "Send again"
 answers with a toast with `status` `ok` or `bad`.
 
+- Check [dialog width and margins](primitives.md#overlays-dialog-menu-popover-toast).
 - A menu entry that opens `Dialog.confirm` returns nothing (`void`), so
   the menu closes while the question asks.
 - The open state of the dialog lives in the screen (`open`,
@@ -726,7 +739,7 @@ link will allow, beside "Cancel" and the one primary.
 ![start at 1440 px](../images/start-1440.png)
 ![start at 390 px](../images/start-390.png)
 
-A person opens Notebooks or Grids for the first time. No sidebar and no
+A person opens a workspace for the first time. No sidebar and no
 switcher: a `Pane center` with one `Text type="lead"` line ("Create your
 first notebook") and `Tiles variant="card" perRow={4}`. Each card
 shows a `preview` of what it makes across its top (`{ page }` for the
@@ -752,17 +765,18 @@ there is nothing to show), its `Mark` in the app's colour, its name and
 ![states at 1440 px](../images/states-1440.png)
 ![states at 390 px](../images/states-390.png)
 
-A list with a `StatusRow` and its states in the place of the rows:
-`Empty` for nothing yet and another `Empty` for nothing behind a filter,
-`Failed` with "Try again". A `Notice tone="bad"` names the deed for a
-problem a person must fix; a connection that retries on its own says so in
-the `StatusRow` facts.
+The active tab shows the result count. Keep `FilterBar` above the list.
+Use `welcome` before the first delivery. With no matches, `Empty` shows
+`search` or `filter`. Its `inlineAction` clears the search or filters.
+`Failed` shows `error` with an underlined retry. `Done` announces the
+last check to screen readers. A `Notice` names a problem to fix.
+`StatusRow` announces automatic reconnection.
 
 SSR supplies the initial rows; this recipe has no loading scene. For marked
 later loads and their exact shapes, use `mockup/starter.html` and
 [the loading rules](look.md#loading-without-real-content).
 
-- The head and the status row never move between the states.
+- Keep the head and filters in place while the result changes.
 
 ## loading-parts.tsx: an own drawing that loads in its own shape
 
@@ -785,12 +799,11 @@ words, in that place's font. The first bar has `said`.
 ![illustrated-states at 1440 px](../images/illustrated-states-1440.png)
 ![illustrated-states at 390 px](../images/illustrated-states-390.png)
 
-A folder uses the same `Empty` in a pane or a section. Choose a shared
-`Illustration`, give a short title, and put the link in the sentence
-with `text="Drop files here or {action}."` and `inlineAction`. A failed
-load uses `Failed` and `retryLabel`. Keep the graphic at its natural
-size in the surrounding free space. [States](primitives.md#states)
-lists the available drawings.
+Follow [the state rules](rules.md#before-building-a-screen).
+The folder demonstrates `Empty` and `Illustration`. In `no results`, the
+`search` motif sits above the quoted term. “clear the search” restores
+the folder. `Failed` shows `error` and an underlined retry in its sentence.
+See [available motifs](primitives.md#states).
 
 ## content.tsx: a page to read
 
@@ -801,11 +814,15 @@ A head `Bar` with the title as `Text type="lead"`, a ghost "Share" and
 the one primary "Edit" (mirrored as `Workspace primary`); a `Band`
 with the text as `Prose markdown` (rendered safely: no raw HTML, no images,
 only web and mail links); a `Section` with a key in `Facts` (`mono`,
-`copy`); the files as `Tiles` in a `Section` with a count; a plan of its own
+`copy`); the files as `Tiles` in a `Section`; a plan of its own
 in a `Canvas` with `height`, directly in its `Section`. `states` exports
-empty (`Empty` with "Write text"), loading (`Loading` rows) and failed
+empty (`Empty`), loading (`Loading` rows) and failed
 (`Failed`), each in place of the text below the head.
 
+- Keep chapter and history markers compact and vertically centred. Limit
+  the rail to half the available height. Let it scroll and fade the edge
+  when more entries follow.
+- Follow [preview geometry](primitives.md#preview) for files and the viewer.
 - Writing the text happens behind "Edit": the Markdown editor of
   `@k2b/editor` (`createEditor`, `Editor`, `Toolbar`; styles in
   `@k2b/editor/styles.css`) in a `Canvas`, where its toolbar follows v2. Its
@@ -834,12 +851,9 @@ empty (`Empty` with "Write text"), loading (`Loading` rows) and failed
 A page that people open without signing in, without the Cloud shell (a
 venue's programme, a public form, a share). In Cloud it stands in
 `MinimalLayout ui="v2"`. A head `Bar` with the brand as `RecordHead` (its
-initials on its colour) and the one task as the primary with `keep` and short
-words, so on a phone the brand and the task share one row and nothing floats
-over a row; the status row names what asks to act as toned chips ("1 nearly
-full", "1 fully booked"), and only on a quiet day the day's count, never the
-figures a group head or a column repeats. The programme is one
-`Table` grouped by day: the event with when, where and its type (the title
+initials on its colour) and the one task as the primary with short words.
+The exception stands on its row. The status row does not count it again.
+The programme is one `Table` grouped by day: the event with when, where and its type (the title
 keeps the room at 1024), its host as `Avatar` (every event has one, so every
 phone row leads with a mark and the text edge never jumps), the seats taken
 as `Progress` (a value with a limit gets a meter), and the seats: a `Chip`
@@ -848,9 +862,7 @@ quiet words for the rest. A page to read has no grips: its columns and its
 side column keep a width `{ fixed }`. On the phone each event is a row of two
 lines with its seats. A `Pane side` holds the visit and only what the table
 does not say: free places today as one meter, the way in as `Facts`, and
-access as a `Section` of its own (good news is no notice). The status row
-names its reference ("Until Sunday"), so its chips count the rows the list
-shows. Seats read one way everywhere: free seats in words beside the meter of
+access as a `Section` of its own (good news is no notice). Seats read one way everywhere: free seats in words beside the meter of
 what is taken. The host shows as a face and a name. Each date is said once.
 `states` exports kiosk (the same page on a wall screen: no task, what runs now
 marked "running" on its row, "refreshes every minute" in the head), empty

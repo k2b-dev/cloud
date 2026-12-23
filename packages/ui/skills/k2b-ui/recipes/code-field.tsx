@@ -4,7 +4,6 @@
 // A failed query marks its line and the word, and the Field says why (see `states` at the end).
 import {
   Band,
-  Bar,
   Button,
   CodeField,
   type CodeFieldCaret,
@@ -13,7 +12,6 @@ import {
   Field,
   Pane,
   StatusRow,
-  Text,
   Workspace,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show } from "solid-js";
@@ -101,7 +99,7 @@ export default function QueryConsole(props: Props) {
     setOpen(undefined);
   };
   return (
-    <Workspace head={<Bar start={<Text type="lead">Query</Text>} />}>
+    <Workspace>
       <Pane
         label="Query"
         // the query is a form: its one deed ends the pane, fixed in reach on the phone, never over the text

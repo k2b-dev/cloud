@@ -26,10 +26,10 @@ export default function DeliveryRecord(props: { paged?: boolean; way?: boolean }
             {
               label: "Service",
               items: [
-                { label: "Service requests", icon: "package", current: true, count: 10 },
-                { label: "Bill", icon: "calculator", count: 6 },
-                { label: "Locations", icon: "list-details", count: 10 },
-                { label: "Devices", icon: "tag" },
+                { label: "Service requests", icon: "package", current: true },
+                { label: "Bill", icon: "calculator" },
+                { label: "Locations", icon: "list-details" },
+                { label: "Devices", href: "/devices", icon: "tag" },
               ],
             },
           ]}
@@ -40,14 +40,14 @@ export default function DeliveryRecord(props: { paged?: boolean; way?: boolean }
         detail
         headScrolls
         label="Service request SR-2611-00038"
-        back={{ label: "Service requests", href: "#service-requests" }}
+        back={{ label: "Service requests", href: "/service-requests" }}
         head={
           <RecordHead
             mark={{ icon: "package", color: "#0e7490" }}
             name="Service request SR-2611-00038"
             meta="Erika Brandl · IT team"
             facts={[
-              { label: "Updated", value: "In progress" },
+              { label: "Status", value: "In progress" },
               { label: "Expected", value: "approx. €612.40" },
               { label: "Locations", value: "1 of 2 done" },
               // the contract also stands under "Details": on the phone the head leaves it out
@@ -77,9 +77,9 @@ export default function DeliveryRecord(props: { paged?: boolean; way?: boolean }
                 ? {
                     index: 3,
                     total: 17,
-                    list: { href: "#service-requests" },
-                    prev: { href: "#SR-2611-00037" },
-                    next: { href: "#SR-2611-00039" },
+                    list: { href: "/service-requests" },
+                    prev: { href: "/service-requests/SR-2611-00037" },
+                    next: { href: "/service-requests/SR-2611-00039" },
                   }
                 : undefined
             }
@@ -87,7 +87,7 @@ export default function DeliveryRecord(props: { paged?: boolean; way?: boolean }
             actions={
               <>
                 <Button icon="printer">Service plan</Button>
-                <Menu label="More actions" items={[{ label: "Cancel", icon: "x" }]} />
+                <Menu label="More actions" items={[{ label: "Cancel", icon: "x", href: "?cancel=request" }]} />
               </>
             }
             tabs={
@@ -95,9 +95,9 @@ export default function DeliveryRecord(props: { paged?: boolean; way?: boolean }
                 label="Sections"
                 items={[
                   { label: "Overview", icon: "layout-grid", current: true },
-                  { label: "Devices", icon: "tag", count: 25 },
-                  { label: "Billing", icon: "receipt", count: 1 },
-                  { label: "Questions", icon: "arrow-back-up", count: 5 },
+                  { label: "Devices", href: "?view=devices", icon: "tag", count: 25 },
+                  { label: "Billing", href: "?view=billing", icon: "receipt", count: 1 },
+                  { label: "Questions", href: "?view=questions", icon: "arrow-back-up", count: 5 },
                 ]}
               />
             }
@@ -105,7 +105,7 @@ export default function DeliveryRecord(props: { paged?: boolean; way?: boolean }
         }
       >
         {stacks.map((stack) => (
-          <Section title={stack.title} count={stack.lists.length} actions={[{ label: "Service plan", icon: "printer" }]}>
+          <Section title={stack.title} actions={[{ label: "Service plan", icon: "printer" }]}>
             {stack.lists.map((name) => (
               <Row mark={{ icon: "list", color: lists.done }} lines={[name, stack.state]} href={`#${name}`} />
             ))}

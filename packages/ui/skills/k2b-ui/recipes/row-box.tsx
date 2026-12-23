@@ -170,9 +170,9 @@ export default function OfferPositions(props: Props) {
           groups={[
             {
               items: [
-                { label: "Quotes", icon: "file-invoice", current: true, count: 4 },
-                { label: "Orders", icon: "clipboard-list", count: 34 },
-                { label: "Customers", icon: "users", count: 412 },
+                { label: "Quotes", icon: "file-invoice", current: true },
+                { label: "Orders", icon: "clipboard-list" },
+                { label: "Customers", icon: "users" },
               ],
             },
           ]}
@@ -193,7 +193,7 @@ export default function OfferPositions(props: Props) {
     >
       <Pane.Split>
         <Pane label="Quote">
-          <Section title="Line items" count={rows().length}>
+          <Section title="Line items">
             <Positions rows={initial()} onRows={setRows} />
           </Section>
         </Pane>
@@ -236,7 +236,7 @@ const sampleColumns: RowBoxColumn<Sample>[] = [
 }));
 function StateSheet() {
   return (
-    <Workspace head={<Bar start={<Text type="body">Line items, all states</Text>} />}>
+    <Workspace head={<Bar start={<Text type="lead">Line items, all states</Text>} />}>
       <Pane label="States">
         <Section
           title="States in every corner"

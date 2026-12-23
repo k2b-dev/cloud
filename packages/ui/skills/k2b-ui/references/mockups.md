@@ -1,22 +1,33 @@
 # From mockup to screen
 
-Our mockup becomes the product. For a new or rebuilt screen the approved
-mockup is the specification: it is ported 1:1, primitives carry the
-behaviour, and what repeats across apps is lifted into the library later.
-This page says how to build a mockup that ports, how to port it, when the
-screen is done, and how a repeated part reaches `@k2b/ui/v2`.
+## From brief to approved screen
 
-## 1. Write the brief
+For a new or rebuilt screen, get approval for an interactive HTML mockup
+before implementation. A small change such as a field or column follows the
+existing screen. A draft can start from the nearest [recipe](recipes.md).
 
-One screen brief per screen, before the mockup: who uses it for what, the
-three most important things ranked, the hero, the eye path, and what the
-screen shows at 390, 1024, 1440 and 1920 px. The template is in
-[the look](look.md#1-write-the-screen-brief).
+1. Write a [brief](look.md#1-write-the-screen-brief). Name the task,
+   established workflows, main action, ranked information and what can
+   move or disappear at each width.
+2. Start from `mockup/starter.html`. Load the target package's styles and
+   fonts. Use the real application frame. Show realistic data, long words,
+   empty collections, no matches, loading, failures and relevant interaction
+   states. Make the main paths work, including recovery and dismissal.
+3. Mark parts and measurement roles as described below. Capture each frame
+   with `mockup/shoot.mjs` at 390, 1024, 1440 and 1920 px. Use light mode
+   for comparison. Check dark mode separately.
+4. Apply the [review checklist](gold.md#review-checklist). Resolve conflicts
+   with [design rules](rules.md#before-building-a-screen) before approval.
+   If a change becomes necessary, update the mockup and get fresh approval.
+5. Port composition, hierarchy, spacing, states and responsive behaviour
+   1:1. Reuse shared parts for controls, navigation, overlays, focus and
+   accessibility. Keep custom drawing inside `Canvas`. Follow the port
+   instructions below and finish with [verification](seeing.md#before-handoff).
 
 ## 2. Build a mockup that ports
 
-A mockup ports mechanically when it already speaks the library's language.
-
+- For viewers check [preview geometry](primitives.md#preview). For wrapped
+  titles check [record alignment](look.md#5-the-open-object-has-a-tinted-head).
 - **Plain HTML and CSS.** One file per screen, or one page with numbered
   frames. No framework, no build step; a state that needs a click (an open
   menu, a dialog) is a frame of its own. A small inline script may set a
@@ -39,26 +50,17 @@ A mockup ports mechanically when it already speaks the library's language.
   `--k2-r-round`, `--k2-t-figure`, `--k2-line-subtle`,
   `--k2-hairline-subtle`, `--k2-h-row-mark` and `--k2-font-mono`. Check a
   name in the package's `dist/v2.css` before you use it.
-- **The system's numbers.** Five type steps (12/16, 13/20, 14/20, 18/24,
-  30/34 once per screen), weights 400, 500 and 600, 1 px lines in two
-  weights. A number without a token stays a number: list it with its reason
-  in a comment at the top of the mockup's CSS.
-- **One baseline, two styles per row.** At most two of font, size and
-  weight; colour carries quiet and state inside them, and an accent is
-  colour OR weight, never both. Codes use the row font with proportional
-  figures; units stay the same size, only quiet. Reserve `--k2-font-mono`
-  for sign-by-sign reading/copying in a `Facts` value. Centre icons on the
-  text. Table names get free width first, then lose a secondary column,
-  then wrap between words: two lines are the aim, a longer name wraps and
-  is never cut (look rule 4). Mark rows `data-v2="Row"`; `shoot.mjs` warns on baseline drift
+- Use the [six type roles](look.md#8-six-type-roles) and theme tokens.
+  Document each value without a token and its reason in the mockup CSS.
+  Follow [row typography and wrapping](look.md#4-rows-keep-one-height).
+  Mark rows `data-v2="Row"`. `shoot.mjs` warns on baseline drift
   over 0.5 px per physical line or more than two type styles (family, size, weight)
   across the row.
 - **Row and head marks.** These dotted roles are mockup marks, not component
-  exports. Titles (`data-v2="Row.Title"`) wrap between words and are never
-  cut; two lines are the aim. Mark a multi-line row's amount
-  `"Row.Amount"` and its action `"Row.Action"`: they keep separate columns,
-  beside each other on desktop and phone. Mark the complete record name
-  `"RecordHead.Name"`; it wraps without clipping at every width.
+  exports. Mark ordinary wrapping titles `data-v2="Row.Title"`. Follow
+  the component's truncation rules for fixed slots and preserve full names
+  for assistive technology. Mark amounts `Row.Amount`, actions `Row.Action`
+  and the complete record name `RecordHead.Name`.
   `shoot.mjs` warns on a title's locale-segmented word split across lines
   although it fits on one, a clipped record name, or stacked/overlapping amount and
   action boxes. Text split across nested inline elements and language-specific
@@ -90,26 +92,19 @@ A mockup ports mechanically when it already speaks the library's language.
   heads `data-v2="ListGroup"`, its rows `data-v2="Row"`, which the rhythm
   check of `shoot.mjs` reads): the port swaps
   exactly those and keeps the rest as markup.
-- **Text-edge rhythm.** Marked list group heads keep a fixed 43 px box (the normal
-  one-line `ListGroup` size), with only quiet text-link actions, no button
-  or hint inside. `shoot.mjs` measures visible first/last text lines:
-  before a head ≥ 1.5 × the median gap between adjacent rows in a group,
-  after it ≤ 0.75 ×; heads in one list differ by at most 1 px. The same
-  rule covers padded rows and centred 44 px table rows (look rule 6).
-  Detail sub-heads use 16/4 spacing; the hero has its
-  primitive's padding (`Band` 12/12, `Figures` 16/16), section heads the
-  main/context primitive values (look rule 9).
+- **Text edges.** Follow [group geometry](look.md#6-two-line-weights),
+  including the shorter first `ListGroup`. The shooter checks visible
+  text gaps and compares heights of equivalent heads within 1 px.
 - **Marks for large-app checks.** Mark the frame `data-v2="Workspace"`,
   content columns `data-v2="Pane"` (also `"Pane detail"`), and the phone
   head `data-v2="Bar head"`. Menu, short location and `data-v2="Tabs"`
   share that one 44 px row, as in the starter; do not stack a second bar.
   Mark navigation `data-v2="Nav"`, each entry (including a fold's toggle
   and children) `data-v2="Nav.Item"`; an optional `"Nav.Label"` wraps its
-  name, `"Nav.Count"` its count. A short domain hint may be a quiet 12/16
-  second line marked `"Nav.Hint"` (port: `NavItem hint`); no paragraph or
-  group description/worded action.
-  `shoot.mjs` warns on repeated names in
-  one nav, including hidden entries and ignoring counts and icons.
+  name. A short hint uses `Nav.Hint`. Supply navigation through `Nav`
+  items. `Nav.Item`, `Nav.Count` and `Nav.Hint` are measurement roles.
+  The shooter warns on visible `Nav.Count` and repeated names, even
+  when a duplicate is hidden.
   Mark an amount chip `data-v2="Chip amount=in"` or `"Chip amount=out"`:
   inside a `tr` or `data-v2="Row"` in a `table` / `data-v2="Table"` it
   warns; table amounts default to plain tabular numbers. An app with an
@@ -188,23 +183,17 @@ A mockup ports mechanically when it already speaks the library's language.
   `"Table.Column"` on each header cell (x and width), `"Mark"`, `"Avatar"`
   or `"Loading.Lead"` on each lead slot (count, x, width and height), and
   `"Band"`, `"Section"`, `"ListGroup"` or `"RecordHead"` on reserved
-  bands/sections (count, y and height). `Table.Column` and `Loading.Lead`
-  are mockup roles, not component exports. Mark both loaded and placeholder
-  counterparts; keep pane order stable. Responsive `display:none` boxes
+  bands and sections (count, y and height). `Table.Column` marks a cell
+  defined through `columns`. `Loading.Lead` is a real member. Mark both
+  loaded and placeholder counterparts. Responsive `display:none` boxes
   are skipped; held `visibility:hidden` boxes still reserve measurable
   space. The starter marks its held geometry beneath blank shapes.
   Differences above 1 px or missing counterparts produce non-fatal
   `console.warn` diagnostics with the first differences, like the existing
   anchor check. Include both states in one run; missing marks can hide drift.
   Use `Loading` (with the rows' slots), `Table loading={{ rows, lines }}`, `Facts loading`
-  and `Cells.Cell loading` where their shape fits. Query `initial` seeds SSR;
-  `refreshing()` retains data but does not distinguish quiet refetch from
-  replacement. The screen owns that decision. `loadingMore()` means append
-  placeholders after `pages()`. An empty first page belongs in `initial.pages`
-  (not zero pages). Query snapshots retain values for replacement geometry;
-  table lead shapes, whole-pane blanking and unknown result sizes are gaps
-  to name, not invented props. See
-  [loading limits](look.md#loading-without-real-content).
+  and `Cells.Cell loading` where their shape fits. See [data](data.md)
+  for query states and [loading limits](look.md#loading-without-real-content).
 - **Load-more and empty-reload proof.** For `default,loading-more` (or
   `detail,loading-more-detail`, either order), mark the result region with a
   unique `data-v2-anchor` in both scenes and `data-v2-load="more"` while
@@ -244,22 +233,23 @@ A mockup ports mechanically when it already speaks the library's language.
 
 Start from the kit beside the skill, not from an empty file:
 
-- `mockup/starter.html`: the frame of an app (sidebar, list with its
-  statement, detail with a tinted head) at the system's numbers, with every
-  state behind a `#hash` (`#empty`, `#loading`, `#failed`, `#worst`,
+- `mockup/starter.html`: the frame of an app (sidebar, list with
+  search, detail with a tinted head) at the system's numbers, with every
+  state behind a `#hash` (`#empty`, `#nomatch`, `#filtered`, `#loading`, `#failed`, `#worst`,
   and `#detail` for the open detail on the phone, combined as
-  `#worst-detail` for its worst case). It loads the
-  styles and fonts from a CDN at a pinned version, so it works in any
-  project; point the links at `node_modules/@k2b/ui/dist/` instead when the
-  package is installed.
+  `#worst-detail` for its worst case). Check the `search` motif in
+  `#nomatch` and `filter` in `#filtered`. The underlined action restores
+  the rows and preview. The starter links to its package's `dist`.
+  For a copy, put the three stylesheets and their font assets in the
+  mockup directory. Keep their relative paths. Update the three links
+  to point inside that directory before running `shoot.mjs`.
 - `mockup/shoot.mjs`: `node shoot.mjs screen.html shots --states
-  01-list=default,02-empty=empty,03-loading=loading,04-failed=failed,05-worst=worst`
+  01-list=default,02-empty=empty,03-loading=loading,04-failed=failed,05-worst=worst,06-search=nomatch,07-filter=filtered`
   takes every state at 390, 1024, 1440 and 1920 px after
   `document.fonts.ready`, named by the frame's number, and stops with exit 1
-  when the text faces or the symbols did not load. It needs Playwright, pinned so every
-  agent sees the same rendering:
-  `npm i -D playwright@1.65.1 && npx playwright install chromium`. A state for one width only takes `--widths`:
-  `--states 06-detail=detail --widths 390`. Chromium stays the default;
+  when fonts or icons fail to load. Use the project's pinned Playwright
+  version and matching browser binaries for both sides. For one width use
+  `--states 07-detail=detail --widths 390`. Chromium stays the default;
   test infrastructure can select `--browser chromium|webkit` and use
   `--endpoint <ws-url>` to connect to a running Playwright server. The script
   serves the mockup's directory read-only over loopback HTTP for the run, so
@@ -269,17 +259,15 @@ Start from the kit beside the skill, not from an empty file:
 after `document.fonts.ready` and on resize. If they would be cut with
 the code column in place, it hides that lesser column whole; it restores
 the column when the names fit again. Measure before fitting names and
-before taking screenshots. Table names and list titles wrap between words
-and are never cut: two lines are the aim, a longer name wraps on. Only a
-word wider than the whole line wraps inside. In a port,
+before taking screenshots. Let ordinary names wrap between words.
+Follow [row rules](look.md#4-rows-keep-one-height) for fixed slots. In a port,
 mark the lesser `Table` column `drop` for its phone behaviour; when data
 needs the room at other widths, the owning screen chooses which columns
 to pass. `drop` itself is a phone rule, not a content measurement.
 
 **Carry the app colour into the port.** The mockup's root stands for the
-host's v2 scope; it sets the app colour and readable ink there, where the
-package derives `--k2-app-text` and `--k2-app-tint`. The current package's
-`--k2-app-tint-mix` is 7 % on the surface in light and 18 % in dark.
+host's v2 scope. It sets the app colour and readable ink there, where the
+package derives `--k2-app-text` and `--k2-app-tint`. See [app colours](look.md#2-the-apps-colour-says-whose-thing-it-is).
 In Cloud, declare `appearance.accent` in `defineApp` and use
 `Layout ui="v2"`: the layout resolves the app's appearance, supplies its
 readable ink for each theme, and Cloud's stylesheet maps them to the v2
@@ -290,30 +278,18 @@ For a page whose colour comes from data, use
 derive its tones. `Row` has no owner-colour prop. Outside Cloud, the
 host template owns the v2 scope and its colour, never the port stylesheet.
 
-Before you show it, clear [the 12/10 bar](gold.md) and run its self-review.
 
 ## 3. Port it
 
 Run `node node_modules/@k2b/ui/skills/k2b-ui/port/check.mjs` in the app's
 folder first (in the Cloud repository, from the application's package:
-`node ../ui/skills/k2b-ui/port/check.mjs`). It says "Ready to port", or it
-names the earliest version that the port and the recipes need and the
-names that it did not find. It compares the version and searches the
-declaration files for names; it proves no export and compiles no recipe.
-Until then the mockup is the work.
+`node ../ui/skills/k2b-ui/port/check.mjs`). The check rejects a package older than the one that ships the skill.
+It checks for declarations. Verify props and visual parity separately.
+Check the installed public declarations and typecheck the port.
 
-The approved version is the specification. Take its structure, density and
-values as they are; reinterpret nothing and improve nothing on the way. A
-change you think is better goes back into the mockup and through review.
-
-- **Frame from primitives:** `Workspace`, `Nav`, `Pane`, the head `Bar` or
-  `Tabs`, `Pane status`. One rule wins over a mockup: a head that only says
-  where you are (a path, a search) is left out; the active sidebar entry
-  shows the place. Follow the [rules for main actions](rules.md#the-main-actions).
-  Use `Nav primary` to create an entry. Put the open record's main action
-  in its header as a tinted primary button. On the phone, pass the current
-  action to `Workspace primary` so it floats above the content.
-- **The body is a `Canvas`** with the mockup's markup as JSX, in
+- Build the approved frame with `Workspace`, `Nav`, `Pane`, `Bar` and `Tabs`.
+  See [frame and actions](rules.md#before-building-a-screen).
+- **Custom drawing belongs in `Canvas`.** Put the mockup markup in
   `<screen>.port.tsx` (or the screen's file), and its CSS in
   `<screen>.port.css`. The CSS starts with a comment that names the mockup
   and its version and lists the values without a token. Everything stands
@@ -323,22 +299,21 @@ change you think is better goes back into the mockup and through review.
 - **A mark that names an exported part becomes that part:** `Button`,
   `Menu`, `Popover`, `Dialog`, the fields, `Avatar`, `Mark`, `Icon`,
   `Chip`. Keyboard, focus and screen-reader behaviour come from them,
-  never from the port. A mark with a dotted role (`Row.Title`,
-  `Table.Column`, `Thread.Composer`) is a measurement mark for
-  `shoot.mjs`: it names no part and stays markup.
-- **The root of each component that a port file exports carries
-  `data-port`**, and the screen places it inside a `Canvas`.
+  never from the port. Check dotted names against public members.
+  Render `<Loading.Lead />` and `<Loading.Text />` directly. Map
+  measurement roles such as `Row.Title`, `Row.Amount`, `Row.Action`,
+  `RecordHead.Name` and `Table.Column` to props or port markup.
+  `Thread`, `Thread.Entry` and `Thread.Composer` are mockup roles.
+  Report missing shared interactions.
+- Mark plain DOM roots exported from port files with `data-port`.
+  Place the outer port inside `Canvas`. Nested ports can share it.
 - **The server renders the first view** with its data: no loading indicator
   on first render, no layout shift, the same page after a reload or back.
   Run axe at 1440 and 390 px: no violations.
 
 ## 4. Done is a side-by-side
 
-One image per screen and width (390, 1024, 1440): the approved mockup left,
-the built screen right, same width, light, inside the real frame. There is
-no visible difference; anything left is named and explained in the pull
-request. Without an approved mockup, a new or rebuilt screen does not go
-ready.
+Follow [Before handoff](seeing.md#before-handoff). Compare all four widths.
 
 ## 5. Lift what repeats
 
@@ -354,13 +329,3 @@ screenshots before and after that are equal to the pixel or explained.
   off-system number does not become a default; the difference is named.
 - A primitive is not changed for one port. Name what is missing with a
   `// k2b-ui gap:` comment instead.
-
-## Without a mockup
-
-- A small change to an existing screen (a field, a column, a state) needs
-  no mockup of its own: build it in the screen's own way, as markup in its
-  look in a port, from primitives elsewhere.
-- A new screen without an approved mockup gets one first. Until then,
-  anything built is a draft: start it from the closest
-  [recipe](recipes.md) and [the look](look.md). A draft can show an idea or
-  serve as the base for the mockup; it does not go ready.

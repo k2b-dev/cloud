@@ -1,9 +1,24 @@
 // Recipe: a category picker. A `List` the keyboard walks holds the categories in levels: one stop of the Tab key, the
 // arrows move the choice, → and ← open and close a level. The chosen category shows beside it, with the picker's one
-// deed. The open levels and the choice are the app's: here signals, in an app the address, so reload and back show them.
+// deed. The open levels and the choice are the app's: both live in the address, so reload and back show them.
 // The column's status row names the keys at its end; a touch screen does not show them.
-import { Bar, Button, createCollectionSelection, Facts, List, menuKeys, Pane, Row, Section, StatusRow, Text, Workspace } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import {
+  Bar,
+  Button,
+  createCollectionSelection,
+  Facts,
+  List,
+  menuKeys,
+  type OnNavigate,
+  Pane,
+  Row,
+  Section,
+  StatusRow,
+  Text,
+  Workspace,
+} from "@k2b/ui/v2";
+import { createEffect, For, on, Show } from "solid-js";
+import { createAddress } from "./address";
 
 type Category = { value: string; name: string; level: 1 | 2 | 3; parent?: string; articles: number; branch?: boolean };
 
@@ -27,11 +42,12 @@ const categories: readonly Category[] = [
 const byValue = new Map(categories.map((category) => [category.value, category]));
 const count = (value: number) => `${value.toLocaleString("en-GB")} items`;
 
-type Props = { chosen?: string; open?: readonly string[] };
+type Props = { address?: string };
 
 export default function CategoryPicker(props: Props) {
-  // the open levels and the chosen category; an app keeps both in the address (`?category=oak`)
-  const [open, setOpen] = createSignal<ReadonlySet<string>>(new Set(props.open ?? ["wood", "hardwood"]));
+  const { params, link, update } = createAddress(props.address, "category=oak&levels=wood,hardwood");
+  const open = () => new Set(params().get("levels")?.split(",") ?? []);
+  const back = () => link({ category: undefined });
   // a row shows while every level above it is open
   const shows = (category: Category): boolean => {
     const parent = category.parent === undefined ? undefined : byValue.get(category.parent);
@@ -40,15 +56,18 @@ export default function CategoryPicker(props: Props) {
   const shown = () => categories.filter(shows).map((category) => category.value);
   const chosen = createCollectionSelection({
     ids: shown,
-    initial: props.chosen === undefined ? ["oak"] : props.chosen ? [props.chosen] : [],
+    initial: params().getAll("category"),
     multiple: false,
+    onChange: ([category]) => {
+      if (category !== (params().get("category") ?? undefined)) update({ category });
+    },
   });
+  createEffect(on(params, (next) => chosen.replace(next.getAll("category"))));
   const current = () => byValue.get([...chosen.selected()][0] ?? "");
   return (
     <Workspace
       // the chosen category opens beside the list; its place shows "Nothing selected" while none is chosen
       detail
-      head={<Bar start={<Text type="body">Choose category</Text>} />}
     >
       <Pane.Split>
         <Pane
@@ -68,14 +87,12 @@ export default function CategoryPicker(props: Props) {
           <List
             label="Categories"
             selection={chosen}
-            onExpandedChange={(value, now) =>
-              setOpen((all) => {
-                const next = new Set(all);
-                if (now) next.add(value);
-                else next.delete(value);
-                return next;
-              })
-            }
+            onExpandedChange={(value, now) => {
+              const next = open();
+              if (now) next.add(value);
+              else next.delete(value);
+              update({ levels: [...next].join(",") });
+            }}
           >
             <For each={categories}>
               {(category) => (
@@ -92,7 +109,7 @@ export default function CategoryPicker(props: Props) {
             </For>
           </List>
         </Pane>
-        <Show when={current()}>{(category) => <CategoryDetail category={category()} />}</Show>
+        <Show when={current()}>{(category) => <CategoryDetail category={category()} back={back()} />}</Show>
       </Pane.Split>
     </Workspace>
   );
@@ -105,12 +122,25 @@ const path = (category: Category): string => {
 };
 
 /** The chosen category beside the list, with the one deed of the picker. */
-function CategoryDetail(props: { category: Category }) {
+function CategoryDetail(props: { category: Category; back: { href: string; onNavigate: OnNavigate } }) {
   return (
     <Pane
       detail
+      back={{ label: "Categories", ...props.back }}
       label={props.category.name}
-      head={<Bar start={<Text type="lead">{props.category.name}</Text>} end={<Button variant="primary">Apply</Button>} />}
+      head={
+        <Bar
+          start={<Text type="lead">{props.category.name}</Text>}
+          end={
+            <>
+              <Button variant="primary" href={`?apply=${props.category.value}`}>
+                Apply
+              </Button>
+              <Button icon="x" label="Close" variant="ghost" closes {...props.back} />
+            </>
+          }
+        />
+      }
     >
       <Section title="Details">
         <Facts
@@ -126,6 +156,6 @@ function CategoryDetail(props: { category: Category }) {
 
 // The states Fibel's Example offers beside the default; the recipe test renders each one as well.
 export const states = {
-  none: () => <CategoryPicker chosen="" open={[]} />,
-  deep: () => <CategoryPicker chosen="spruce" open={["wood", "softwood"]} />,
+  none: () => <CategoryPicker address="" />,
+  deep: () => <CategoryPicker address="category=spruce&levels=wood,softwood" />,
 };

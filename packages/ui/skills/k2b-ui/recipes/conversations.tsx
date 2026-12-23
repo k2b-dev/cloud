@@ -173,8 +173,8 @@ function Screen(props: { open?: string; search?: string }) {
           groups={[
             {
               items: [
-                { label: "Unread", icon: "mail", count: 6, href: "/chat?filter=unread" },
-                { label: "For you", icon: "at", count: 1, href: "/chat/for-you" },
+                { label: "Unread", icon: "mail", href: "/chat?filter=unread" },
+                { label: "For you", icon: "at", href: "/chat/for-you" },
                 { label: "Browse channels", icon: "speakerphone", href: "/chat/channels" },
               ],
             },

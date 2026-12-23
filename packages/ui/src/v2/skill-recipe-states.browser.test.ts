@@ -76,12 +76,12 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
         expect(await warning.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
         expect((await warning.boundingBox())!.y).toBeGreaterThanOrEqual(await link.evaluate((node) => node.getBoundingClientRect().bottom));
       }
-      const change = page.getByRole("button", { name: "3 entries in Orders changed" });
+      const change = page.getByRole("button", { name: "Lindqvist kitchen, survey created" });
       await change.tap();
-      const actor = page.getByRole("link", { name: "Felix Thal", exact: true });
-      expect(await actor.getAttribute("href")).toBe("/people/felix");
+      const form = page.getByRole("link", { name: "Take in order", exact: true });
+      expect(await form.getAttribute("href")).toBe("/forms/intake");
       await page.keyboard.press("Escape");
-      await actor.waitFor({ state: "hidden" });
+      await form.waitFor({ state: "hidden" });
       expect(await change.getAttribute("aria-expanded")).toBe("false");
       expect(errors).toEqual([]);
     } finally {

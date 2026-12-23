@@ -8,11 +8,16 @@ changes data; this page owns only what the screen shows.
 | State | Part |
 | --- | --- |
 | a list that loads in pages | the infinite query as `paging` on `VirtualList` or `Table` |
-| a change: save, delete, run | `<Button mutation={m} action={() => m.mutate(vars)}>` |
-| a form | `<Button type="submit" mutation={m}>`; `onSubmit` calls `m.mutate()` |
+| a change: save, delete, run | `<Button mutation={m} action={() => m.mutate(vars)}>Save</Button>` |
+| a form | `<Button type="submit" mutation={m}>Save</Button>`; `onSubmit` calls `m.mutate()` |
 | a change that shows at once | `optimistic.create`, its `onError` offering `failure.retry()` |
 
-An infinite query without a first page takes `initial: { source, pages: [] }`.
+After a successful server read pass `initial: { source, pages: [firstPage] }`,
+even for an empty page. `pages: []` supplies no first page and can start a
+browser load. Follow [screen rules](rules.md#before-building-a-screen)
+for state presentation. Preserve geometry through loading, empty, failed,
+saving and retry states. Keep input and selection. Leave a visible recovery
+path on failure. Check uncertain outcomes before repeating an operation.
 
 ## Later loads
 
@@ -22,7 +27,9 @@ An infinite query without a first page takes `initial: { source, pages: [] }`.
   opening:
   `Table loading={{ rows, lines }}`, `Facts loading`, or `Loading` in the
   row shape, with `rows` the count on screen now. Nothing moves when the
-  data comes.
+  data comes. Preserve row heights, column widths and reserved bands.
+  Three rows is a fallback only for an unknown shape. See [pending
+  sorts](list-queries.md#search-above-a-list-or-table) for the exception.
 - A refresh that only confirms what is on screen keeps the content mounted:
   after the person's own save, on a timer, or after a live invalidation.
   Focus and open menus stay.
@@ -38,13 +45,12 @@ An infinite query without a first page takes `initial: { source, pages: [] }`.
   That includes another filter, search, range or page that failed: rows
   of the old one are not its result and must not stand under it.
 - A next page that failed under `paging`: `VirtualList` and `Table` draw
-  `Failed` with its retry after the last row themselves. Do not add a
+  `Failed quiet` with its underlined retry after the last row. Do not add a
   second report.
 - Gap: an infinite query has one `error()` for a failed next page and a
   failed refresh. While another page exists, the list draws its `Failed`
-  row for a failed refresh too: the one case where `Failed` stands beside
-  kept rows. That retry calls `loadMore()`. A next page that then arrives
-  extends the old result and clears `error()`, but the refresh has not
+  row for a failed refresh too. That retry calls `loadMore()`.
+  The next page extends the old result and clears `error()`, but the refresh has not
   run again and `stale()` stays true. `stale()` is also true for an
   invalidation that waits, and `error()` for a failed next page alone.
   For an infinite query the screen therefore shows the `Notice` strip,
@@ -72,11 +78,9 @@ An infinite query without a first page takes `initial: { source, pages: [] }`.
 
   A next page that failed without such a refresh stays with the paging
   control alone.
-- Content of the same source that stays after a failed refresh or
-  confirming read, and a failed "load more" that the application draws
-  itself: the compact `Notice` strip with a retry, above the content, or
-  after the last row for "load more". The application never puts `Failed`
-  beside kept rows or fields.
+- Reserve `Failed quiet` for a failed action beside visible content or a
+  failed next page. If a refresh or confirming read fails, keep the content
+  from that source. Put a compact `Notice` with a retry above it.
 - The strip stays until a read works, also while its retry runs, and
   its height does not change. Nothing on the page moves. Its retry is
   not disabled while it runs (a disabled focused button loses focus,
@@ -100,12 +104,12 @@ An infinite query without a first page takes `initial: { source, pages: [] }`.
 ## Changes
 
 - The bound `Button` is busy while the call runs and takes no second press.
-  Each failure shows one toast with a retry that repeats the failed call
-  with its variables.
+  It reports an unreported failure once. Retry repeats stored variables
+  only when a stored retry exists and a bound control remains usable.
   - `failed="Not saved"` sets the sentence, and
     `failed={(error) => error.message}` shows the server's words.
-  - `failed={false}` keeps a fixable error at its place (a field error, a
-    `Notice`).
+  - With `failed={false}` the app owns the report. Show a field error or
+    a `Notice` with a recovery path.
   - Do not toast again in `onError`.
   - Put what follows a success in `onSuccess`: code behind
     `await mutate()` does not run after a retry.
@@ -148,8 +152,7 @@ An infinite query without a first page takes `initial: { source, pages: [] }`.
   ```
 
   The bar is the one report: bind no `Button` to that mutation.
-- A mutation that ends by leaving the page (`location.assign`, a reload)
-  stays loading until the page is gone. After starting the navigation,
-  return a promise that never settles, so the form stays locked.
+- Await asynchronous page swaps and refreshes. Use the host API for
+  document navigation. Keep a recoverable state if the page stays open.
 - Ask before the work (`confirm`, a dialog) and only then call `mutate()`,
   so nothing is busy while the question is open.

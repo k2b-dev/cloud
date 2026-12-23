@@ -2,17 +2,18 @@
 // blocks saving. The form state lives in the app; the primitives only show it. This form has a page of its own; a
 // form over the page is a `Dialog`. Its buttons are the pane's `foot`: a bar at its end on a wide screen, fixed at the
 // bottom of the phone's window, so "Save" stays in reach from every field.
-import { Band, Bar, Button, Check, Choice, Combobox, Field, Input, Notice, Pane, Select, Text, Workspace } from "@k2b/ui/v2";
+import { Band, Button, Check, Choice, Combobox, Field, Input, Notice, Pane, Select, Workspace } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
+import { createSignal } from "solid-js";
 
 type Values = { name: string; kind: string; interval: string; url: string };
 type Errors = Partial<Record<keyof Values, string>>;
 
-const source: Values = { name: "Northgate Paints", kind: "Polling", interval: "30", url: "https://nordhaus.example/hook" };
+const source: Values = { name: "Stock updates", kind: "Polling", interval: "30", url: "" };
 // What the server answered on the last save: one error at its field, one conflict for the whole form.
-const answer: Errors = { url: "This address does not respond (HTTP 404).", interval: "At least 60 seconds." };
+const answer: Errors = { url: "Enter the source address.", interval: "At least 60 seconds." };
 
-type Props = { values?: Values; errors?: Errors; conflict?: boolean; saving?: boolean; people?: boolean; maker?: boolean };
+type Props = { values?: Values; errors?: Errors; conflict?: boolean; saving?: boolean; maker?: boolean; people?: boolean };
 
 // The usual spellings of makers, as a marketplace knows them; a maker it does not know is typed as it is.
 const MAKERS: readonly LookupItem[] = [
@@ -24,24 +25,20 @@ const MAKERS: readonly LookupItem[] = [
 // Who looks after the source, picked from the directory: each with a face, a group with its mark, and one who cannot
 // be chosen, with the reason (`unavailable`).
 const PEOPLE: readonly LookupItem[] = [
-  { value: "u-ada", label: "Ada Renz", meta: "ada.renz@example.org", face: { avatar: { name: "Ada Renz" } } },
+  { value: "lead", label: "Shift lead", face: { avatar: { name: "Shift lead" } } },
   { value: "g-ops", label: "Operations", meta: "Group · 6 people", face: { mark: { icon: "users-group", color: "#22c55e" } } },
-  { value: "u-jon", label: "Jonas Weber", meta: "jonas.weber@example.org", face: { avatar: { name: "Jonas Weber" } } },
-  {
-    value: "u-lea",
-    label: "Lea Schmitt",
-    meta: "lea.schmitt@example.org",
-    face: { avatar: { name: "Lea Schmitt" } },
-    unavailable: "away until 12 Dec",
-  },
+  { value: "planner", label: "Planner", face: { avatar: { name: "Planner" } } },
+  { value: "buyer", label: "Buyer", unavailable: "Away" },
 ];
 
 export default function SourceForm(props: Props) {
+  const [maker, setMaker] = createSignal("");
+  const [owners, setOwners] = createSignal(["lead", "g-ops"]);
   const values = props.values ?? source;
   const errors = props.errors ?? answer;
   const conflict = props.conflict ?? true;
   return (
-    <Workspace head={<Bar start={<Text type="body">New source</Text>} />}>
+    <Workspace>
       <Pane
         label="New source"
         footFixed
@@ -57,7 +54,7 @@ export default function SourceForm(props: Props) {
       >
         {conflict && (
           <Notice tone="warn" title="Changed in the meantime" actions={[{ label: "Reload", icon: "refresh" }]}>
-            Ada Renz changed this source at 09:41. Reload before you save.
+            Someone else changed this source. Reload before you save.
           </Notice>
         )}
         <Band>
@@ -76,17 +73,6 @@ export default function SourceForm(props: Props) {
             <Input type="url" value={values.url} />
           </Field>
         </Band>
-        {props.maker && (
-          <Band>
-            <Field name="maker" label="Manufacturer" hint="As printed on the label. The list suggests the usual spelling.">
-              <Combobox
-                value="Brandt Timber"
-                onChange={() => {}}
-                load={async (query) => ({ items: MAKERS.filter((item) => item.label.toLowerCase().includes(query.toLowerCase())) })}
-              />
-            </Field>
-          </Band>
-        )}
         {props.people && (
           <Band>
             <Field name="owners" label="Responsible" hint="They are told when the source fails.">
@@ -94,10 +80,21 @@ export default function SourceForm(props: Props) {
                 multiple
                 placeholder="Search people and groups"
                 noResults="Nobody found"
-                value={["u-ada", "g-ops"]}
-                onChange={() => {}}
+                value={owners()}
+                onChange={setOwners}
                 known={PEOPLE}
                 load={async (query) => ({ items: PEOPLE.filter((item) => item.label.toLowerCase().includes(query.toLowerCase())) })}
+              />
+            </Field>
+          </Band>
+        )}
+        {props.maker && (
+          <Band>
+            <Field name="maker" label="Manufacturer" hint="As printed on the label. The list suggests the usual spelling.">
+              <Combobox
+                value={maker()}
+                onChange={setMaker}
+                load={async (query) => ({ items: MAKERS.filter((item) => item.label.toLowerCase().includes(query.toLowerCase())) })}
               />
             </Field>
           </Band>

@@ -3,7 +3,7 @@
   Mockup starter for @k2b/ui v2 (works outside any repository: it needs only v2.css, onest.css and tabler.css of
   the package, no component).
   Copy this file, keep its frame and its numbers, replace the content with your screen.
-  - Pin the @k2b/ui version your app uses in the three <link>s (or point them at node_modules/@k2b/ui/dist/).
+  - When copying, keep the three stylesheets and their font files together from the same package.
   - SSR fills the initial table/list/record; no first-paint loading screen. #loading and #loading-detail represent
     an explicit later reload, marked data-v2-load="later"; quiet refetches keep content visible instead.
   - States: open the file with #empty, #loading, #failed, #worst or #detail (the open detail on the phone);
@@ -11,13 +11,13 @@
     `shoot.mjs` loads each state fresh and takes every width. Each state is one fixture in the script at the end,
     and every number on the screen is derived from it. #worst holds huge counts, a missing field, an address
     without a place to break, a very long title and a long page.
+    #nomatch shows a search with no matches. #filtered shows a filter that hides every row.
+    The underlined action clears the search or the filters and restores the list.
     #menu opens the standalone navigation sheet, also combined as #worst-menu.
   - Numbers follow references/look.md. Values without a v2 token stay numbers and are listed here: detail facts
     label 116 px, context column 400 px from 1680 px, object sign 40 px with radius 6 px.
     Button mixes its ink into the surface at 8% for the fill and 23% for the edge. The solid hover colour is #074fce.
-    ListGroup's normal one-line box is 43 px (16 + 20 + 6 + 1). The mockup gives it 44 px for
-    text-edge rhythm. The primitive has no fixed-height prop (its `action` is a quiet text action) and its first head is 38 px: port gap.
-    The hero is a Band (12/12); the detail sub-head 16/4 is a mockup rule.
+    ListGroup uses 43 px and 38 px for the first head.
     Section heads follow the primitives: main 14/600, 52 px minimum; context 13/600, 28 px minimum.
     Navigation sheet: the v2 overlay's 48 px top clearance and 44 px touch entries; native dialog keeps it flat
     and owns focus/escape in this mockup. In the port the standalone Workspace supplies the menu and its sheet.
@@ -28,9 +28,9 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Mockup · Requests</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.71.0/dist/onest.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.71.0/dist/tabler.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@k2b/ui@0.71.0/dist/v2.css" />
+  <link rel="stylesheet" href="../../../dist/onest.css" />
+  <link rel="stylesheet" href="../../../dist/tabler.css" />
+  <link rel="stylesheet" href="../../../dist/v2.css" />
   <style>
     /* Mockup host scope: Cloud's Layout supplies the app colour and each theme's readable ink on its v2 scope.
        In a port use appearance.accent + Layout ui="v2" (or Workspace accent for data colour), never set --k2- tokens
@@ -39,9 +39,6 @@
       --app: #0f766e;
       --k2-app: var(--app);
       --k2-app-ink: color-mix(in srgb, var(--app) 82%, var(--k2-ink-mix));
-      /* the soft tone (32 %) for earlier bars and OK ticks; no token yet */
-      --app-soft: color-mix(in srgb, var(--app) 32%, var(--k2-surface));
-      --figure: var(--k2-t-figure, 600 30px/34px var(--k2-font));
       --mono: var(--k2-font-mono, "Geist Mono", ui-monospace, monospace);
       --line-soft: var(--k2-line-subtle, var(--k2-n100));
       margin: 0;
@@ -69,11 +66,8 @@
     .brand .mk { background: var(--app); color: #fff; }
     .nav-label { padding: 14px 10px 6px; font: var(--k2-t-meta); color: var(--k2-subtle); }
     .nav a { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: var(--k2-r-control); color: var(--k2-text-2); }
-    .nav a b { margin-left: auto; font-weight: 400; color: var(--k2-subtle); font-variant-numeric: tabular-nums; }
     .nav a[aria-current] { background: var(--k2-app-tint); color: var(--k2-app-text); font-weight: 500; }
-    .nav a[aria-current] b { color: var(--k2-app-text); }
     .nav a:has(.nav-hint) { height: auto; min-height: 48px; padding-block: 4px; }
-    .nav a:has(.nav-hint) b { flex: none; }
     .nav-copy { min-width: 0; }
     .nav-hint { display: block; font: var(--k2-t-meta); color: var(--k2-subtle); }
 
@@ -82,33 +76,25 @@
       background: color-mix(in srgb, var(--c, var(--k2-n400)) 13%, var(--k2-surface));
       color: color-mix(in srgb, var(--c, var(--k2-n400)) 88%, var(--k2-ink-mix)); }
 
-    /* ── list pane: the statement that answers the screen's question, then rows ── */
+    /* List pane */
     .list { border-right: 1px solid var(--k2-line); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-    .sum { display: flex; align-items: center; gap: 14px; padding: 12px var(--k2-edge); }
-    .hero { font: var(--figure); color: var(--k2-app-text); letter-spacing: -0.015em; }
-    .sum b { display: block; font: var(--k2-t-body); font-weight: 600; }
-    .spark { margin-left: auto; display: grid; justify-items: end; gap: 2px; }
-    .spark span { display: flex; align-items: flex-end; gap: 2px; height: 32px; }
-    .spark i { width: 3px; border-radius: 1px; background: var(--app-soft); }
-    .spark i:last-child { background: var(--k2-app-text); }
-    .spark small { font: var(--k2-t-meta); color: var(--k2-subtle); white-space: nowrap; }
-    .sum > div { flex: 1; min-width: 0; }
-    /* the exceptions: one line each, "● N word · who", under the statement */
-    /* the exceptions belong to the statement: a quiet line above them (look.md rule 1), none below; the toolbar's
-       clear line closes the whole head block */
-    .exc { margin: 0 var(--k2-edge); padding: 8px 0 10px; border-top: 1px solid var(--line-soft); display: grid; gap: 4px; font: var(--k2-t-row); }
-    .exc .st { font: var(--k2-t-row); font-weight: 500; }
-    .exc span:last-child { color: var(--k2-subtle); }
     /* an icon button: 32 px, quiet, the deed in its label for assistive technology */
     .ibtn { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--k2-r-control); background: none; color: var(--k2-text-2); cursor: pointer; }
     .ibtn:hover { background: var(--k2-n100); }
     .brand .acts { margin-left: auto; display: flex; gap: 2px; }
     .drawer { display: none; margin-left: -8px; }
     .addr { overflow-wrap: anywhere; }
-    .sum small { font: var(--k2-t-meta); color: var(--k2-subtle); }
-    /* the list's head is one block (statement, exceptions, toolbar): no line inside it, one clear line under it */
-    .tools { flex: none; display: flex; align-items: center; gap: 8px; height: var(--k2-h-bar, 40px); padding: 0 var(--k2-edge); border-bottom: 1px solid var(--k2-line); font: var(--k2-t-meta); color: var(--k2-subtle); }
-    .tools .end { margin-left: auto; color: var(--k2-text-2); }
+    /* Search shares the text edge. The first group follows without a divider. */
+    .tools { flex: none; display: flex; align-items: center; gap: 8px; padding: var(--k2-edge) var(--k2-edge) 12px; font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .tools input { min-width: 0; max-width: 420px; height: 36px; flex: 1; background: var(--k2-surface); color: var(--k2-text); padding: 8px; border: 1px solid var(--k2-line); border-radius: 9px; font: var(--k2-t-body); font-size: 14px; }
+    .tools .end { flex: none; }
+    .tools [aria-pressed="true"] { color: var(--k2-blue); }
+    #condition { margin: 0 var(--k2-edge) 8px; }
+    @media (max-width: 1023px) {
+      .tools { padding-block: 12px 8px; }
+      .tools input, .tools .end { height: var(--k2-h-control); }
+      .tools .end { width: var(--k2-h-control); }
+    }
     .rows { overflow: auto; }
     /* a row: its sign, then two lines that each keep their own end, so line 2 never squeezes the name */
     .row { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 0 8px; align-content: center; min-height: var(--k2-h-row2, 52px); padding: 8px var(--k2-edge); border-top: 1px solid var(--line-soft); }
@@ -116,10 +102,9 @@
     .row .l > :first-child { flex: 1; min-width: 0; }
     .row:first-child { border-top: 0; }
     .row .l + .l { font: var(--k2-t-meta); }
-    /* Fixed normal ListGroup box, title placed for text gaps ≥ 1.5× before / ≤ 0.75× after the head.
-       The first row under a head has no line; the first head keeps the same height and text position. */
-    .ghead { display: flex; align-items: baseline; gap: 8px; height: 44px; flex: none; padding: 23px var(--k2-edge) 0; border-top: 1px solid var(--k2-line); font: var(--k2-t-row); font-weight: 600; white-space: nowrap; }
-    .ghead:first-child { border-top: 0; padding-top: 24px; }
+    /* The first group head has no leading divider. */
+    .ghead { display: flex; align-items: baseline; gap: 8px; height: 43px; flex: none; padding: 22px var(--k2-edge) 0; border-top: 1px solid var(--k2-line); font: var(--k2-t-row); font-weight: 600; white-space: nowrap; }
+    .ghead:first-child { height: 38px; border-top: 0; padding-top: 17px; }
     .ghead a { margin-left: auto; font: var(--k2-t-meta); color: var(--k2-text-2); }
     .ghead a:hover { text-decoration: underline; }
     .ghead a:focus-visible { outline: 2px solid var(--k2-blue); outline-offset: 2px; }
@@ -166,7 +151,7 @@
 
     /* ── detail pane: tinted head with three facts, then sections split by one line ── */
     .detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; }
-    /* RecordHead's block: 20/18 px, 40 px sign, 14 px gap; facts start on the name's edge. */
+    /* RecordHead's block: 20/18 px, 40 px sign, 14 px gap; facts start on the mark's edge. */
     .ohead { background: var(--k2-app-tint); border-bottom: 1px solid var(--k2-line); padding: 20px var(--k2-edge) 18px; }
     .ohead .mk.big { width: 40px; height: 40px; }
     .ohead .mk.big .ti { font-size: 20px; }
@@ -175,7 +160,7 @@
     .ohead h1 { font: var(--k2-t-lead); min-width: 0; overflow-wrap: anywhere; }
     .ohead .acts { margin-left: auto; display: flex; align-items: center; gap: 6px; flex: none; }
     .ohead .meta { font: var(--k2-t-meta); color: var(--k2-subtle); overflow-wrap: anywhere; }
-    .facts { display: flex; flex-wrap: wrap; gap: 12px 36px; margin: 16px 0 0 54px; }
+    .facts { display: flex; flex-wrap: wrap; gap: 12px 36px; margin: 16px 0 0; }
     .facts dt { font: var(--k2-t-meta); color: var(--k2-subtle); }
     .facts dd { margin-top: 3px; font-weight: 500; }
     .btn { display: inline-flex; align-items: center; gap: 8px; height: var(--k2-h-control); padding: 0 12px; border-radius: var(--k2-r-control); border: 1px solid var(--k2-secondary, var(--k2-n100)); background: var(--k2-secondary, var(--k2-n100)); font: var(--k2-t-row); font-weight: 500; color: var(--k2-text); }
@@ -196,15 +181,23 @@
     .sec { padding: 0 var(--k2-edge) 8px; border-top: 1px solid var(--k2-line); }
     .sec:first-of-type { border-top: 0; }
     /* Section: --k2-h-status (52 px) head with 8 px top inset; 8 px below the content. */
-    .sec h2 { display: flex; align-items: center; gap: 8px; min-height: var(--k2-h-status); padding-top: 8px; font: var(--k2-t-body); font-weight: 600; }
-    .sec h2 em { font-style: normal; font-weight: 400; font: var(--k2-t-meta); color: var(--k2-subtle); }
+    .sec h2 { display: flex; align-items: baseline; gap: 8px; min-height: var(--k2-h-status); padding-top: 8px; font: var(--k2-t-body); font-weight: 600; }
     .sec h3 { margin: 16px 0 4px; font: var(--k2-t-row); font-weight: 600; }
-    .log li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; gap: 12px; padding: 8px 0; }
+    .log { container-type: inline-size; }
+    .log li { position: relative; display: grid; grid-template-columns: 17px minmax(0, 1fr) auto; gap: 0 12px; min-height: 42px; align-items: center; }
+    .log li:not(:last-child)::before { content: ""; position: absolute; left: 8px; top: 50%; height: 100%; width: 1px; background: var(--k2-line); }
+    @media (any-pointer: coarse) { .log li { min-height: 44px; } }
+    @container (min-width: 700px) {
+      .log p { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    }
+    @container (width < 700px) {
+      .log li { grid-template-columns: 17px minmax(0, 1fr); padding: 8px 0; }
+      .log time { grid-column: 2; }
+    }
     .log p { color: var(--k2-text-2); }
     .log b { color: var(--k2-text); font-weight: 500; }
-    .log .q { color: var(--k2-subtle); }
     .log time { font: var(--k2-t-meta); color: var(--k2-subtle); font-variant-numeric: tabular-nums; }
-    .av { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font: 600 10px/1 var(--k2-font);
+    .av { position: relative; display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; font: 600 10px/1 var(--k2-font);
       background: color-mix(in srgb, var(--c) 14%, var(--k2-surface)); color: color-mix(in srgb, var(--c) 84%, var(--k2-ink-mix)); }
     .kv { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 6px 16px; }
     .kv dt { color: var(--k2-subtle); }
@@ -234,7 +227,7 @@
     }
 
     /* Standalone phone menu + sheet, and the head create action beside the drawer's button at 1024–1279 px, as Workspace draws them.
-       One phone head: menu, short location, views and search share --k2-h-tabs (44 px), never a second bar. */
+       One phone head: menu, short location and views share --k2-h-tabs (44 px), never a second bar. */
     .head-create { display: none; flex: none; }
     .nav-sheet { position: fixed; inset: auto 0 0; width: 100%; max-width: none; max-height: calc(100dvh - 48px); margin: 0; padding: 12px 8px calc(12px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--k2-line); border-radius: var(--k2-r-overlay) var(--k2-r-overlay) 0 0; background: var(--k2-surface); color: var(--k2-text); }
     .nav-sheet .nav a { min-height: 44px; height: auto; padding-block: 6px; }
@@ -247,7 +240,6 @@
     .phonebar .views { display: flex; align-self: stretch; min-width: 0; flex: 1; margin-left: 4px; overflow: auto; scrollbar-width: none; }
     .phonebar .views a { display: flex; align-items: center; flex: none; padding: 0 8px; border-bottom: 2px solid transparent; font: var(--k2-t-row); }
     .phonebar .views a[aria-current] { border-bottom-color: var(--k2-app-text); color: var(--k2-app-text); font-weight: 500; }
-    .phonebar .end { margin-left: auto; display: flex; flex: none; gap: 4px; color: var(--k2-text-2); }
     .detail-only, .fab { display: none; }
     body[data-state~="detail"] .phonebar .list-only { display: none; }
     body[data-state~="detail"] .phonebar .detail-only { display: inline-grid; }
@@ -255,44 +247,36 @@
     .fab { position: fixed; right: 16px; bottom: 16px; height: 48px; padding: 0 16px; border-radius: var(--k2-r-round); box-shadow: var(--k2-float); }
 
     /* ── states: #hash parts are tokens; each stands where the data would stand, nothing else moves ── */
-    .state { display: none; padding: 56px var(--k2-edge) 64px; text-align: center; color: var(--k2-text-2); }
-    .state .ti { font-size: 24px; color: var(--k2-n400); }
-    .state p { margin-top: 8px; }
+    .state { display: none; flex: 1; min-height: min-content; flex-direction: column; align-items: center; justify-content: center; padding: var(--k2-edge); text-align: center; color: var(--k2-text-2); }
+    .state h2 { margin-top: 4px; font: var(--k2-t-lead); color: var(--k2-text); overflow-wrap: anywhere; }
+    .state p { margin-top: 8px; max-width: 352px; font: var(--k2-t-body); text-wrap: balance; }
+    .state.result:not([hidden]) { display: flex; }
+    body[data-no-rows] .list { grid-column: 1 / -1; border-right: 0; overflow: auto; }
+    body[data-no-rows] .detail { display: none; }
+    @media (min-width: 1280px) { body[data-no-rows] .list { grid-column-start: 2; } }
     /* A later explicit reload holds the real layout, hidden and inert, under blank measured shapes. Never first paint. */
     .list, .detail { position: relative; }
     [data-loading-held] { visibility: hidden !important; }
     .loading-shape { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
     .loading-shape span { position: absolute; background: var(--k2-n100); border-radius: 4px; }
-    body:is([data-state~="empty"], [data-state~="failed"]) .sum :is(small, .spark) { display: none; }
     body[data-state~="empty"] .rows, body[data-state~="failed"] .rows { display: none; }
-    body[data-state~="empty"] .state.empty, body[data-state~="failed"] .state.failed { display: block; }
-    /* with no list there is no open entry: the detail says what comes instead of showing an old one */
-    body:is([data-state~="empty"], [data-state~="failed"]) .detail > :not(.state, .next) { display: none; }
-    body[data-state~="empty"] .detail > .empty-detail, body[data-state~="failed"] .detail > .state.failed-detail { display: block; }
-    /* with nothing open the detail says what comes next, at a reading width, never an empty pane */
-    .next { display: none; max-width: 640px; }
-    .next li { display: grid; grid-template-columns: 48px 24px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
-    .next li:first-child { border-top: 0; }
-    .next time { font-variant-numeric: tabular-nums; color: var(--k2-text-2); }
-    .next b { min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; }
+    body[data-state~="empty"] .state.empty, body[data-state~="failed"] .state.failed { display: flex; }
+    .detail[data-blank] > :not(.unselected) { display: none !important; }
+    .detail[data-blank] > .unselected { display: flex; }
     /* the fitting's answer to a word wider than its line wins over the row's and the table's own wrapping */
     [data-one-word], [data-one-word] a { white-space: normal !important; overflow-wrap: anywhere !important; }
-    .next li > span:last-child { font: var(--k2-t-meta); color: var(--k2-subtle); }
     /* Empty/failed data changes the frame's contents; loading keeps default geometry under blank placeholders. */
-    body:is([data-state~="empty"], [data-state~="failed"]) .exc { display: none; }
-    body[data-state~="failed"] .spark { visibility: hidden; }
-    body[data-state~="loading"] .nav b { visibility: hidden; }
-    body[data-state~="loading"] .tools :is(#count, .end) { visibility: hidden; }
+    body[data-state~="loading"] .tools :is(#count, input, .end) { visibility: hidden; }
 
     /* ── widths: 1024 drops the sidebar to a drawer, 390 shows one pane at a time ── */
     /* the sidebar becomes a drawer: its trigger stands at the start of the list's first row */
     @media (max-width: 1279px) { .app { grid-template-columns: 360px minmax(0, 1fr); } .side { display: none; } .drawer, .head-create { display: inline-grid; } }
     @media (max-width: 1023px) {
       .row { min-height: 56px; }
-      .sum { flex-wrap: wrap; }
-      .spark { flex-basis: 100%; margin-left: 0; justify-items: start; }
       .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
       .phonebar { display: flex; }
+      #count { display: none; }
+      #phone-count { margin-inline-start: 4px; font: var(--k2-t-meta); }
       .drawer { display: none; }
       .head-create { display: none; }
       .detail { display: none; }
@@ -301,23 +285,14 @@
       .ohead { padding-block: 14px; }
       .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin: 14px 0 0; }
       .ohead .acts .primary, .ohead .acts .close { display: none; }
-      .phonebar .end .detail-only { display: none; }
       body[data-state~="detail"] .fab.detail-only, body:not([data-state~="detail"]) .fab.list-only { display: inline-flex; }
-      body:is([data-state~="empty"], [data-state~="failed"]):not([data-state~="detail"]) .fab.list-only { display: none; }
       .list { padding-bottom: 72px; }
       .detail { padding-bottom: 72px; }
-      /* on the phone what comes next stands under the empty list */
-      body[data-state~="empty"] .app { grid-template-rows: auto auto minmax(0, 1fr); }
-      body[data-state~="empty"] .detail { display: flex; border-top: 1px solid var(--k2-line); }
-      .state { padding: 32px 16px 40px; }
-      body[data-state~="empty"] .list { padding-bottom: 0; }
-      .next li { grid-template-columns: 48px 24px minmax(0, 1fr); }
-      .next li > span:last-child { display: none; }
     }
     /* from 1680 px the list keeps its width; the detail grows a second column: what it is left, who and what
        happened right */
     .ctx { border-top: 1px solid var(--k2-line); }
-    .ctx .sec { padding-block: 12px 4px; }
+    .ctx .sec { padding-block: 12px 4px; border-top: 0; }
     .ctx .sec h2 { min-height: var(--k2-h-control-small, 28px); padding-top: 0; font: var(--k2-t-row); font-weight: 600; }
     @media (min-width: 1680px) {
       .dcols { display: grid; grid-template-columns: minmax(0, 1fr) 400px; flex: 1; }
@@ -329,30 +304,73 @@
 </head>
 <body class="k2-ui">
   <div class="app" data-v2="Workspace standalone">
-    <div class="phonebar" data-v2="Bar head"><button class="ibtn" aria-label="Menu" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-menu-2"></i></button><button class="ibtn detail-only" aria-label="Back to Open"><i class="ti ti-arrow-left"></i></button><span class="location list-only">Requests</span><nav class="views list-only" aria-label="Views" data-v2="Tabs"><a href="#" aria-current="page">Open</a><a href="#empty">Done</a></nav><span class="detail-only">Open</span><span class="end"><button class="ibtn list-only" aria-label="Search"><i class="ti ti-search"></i></button><button class="ibtn detail-only" aria-label="More actions"><i class="ti ti-dots"></i></button></span></div>
+    <div class="phonebar" data-v2="Bar head"><button class="ibtn" aria-label="Menu" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-menu-2"></i></button><a class="ibtn detail-only" href="#default"><i class="ti ti-arrow-left" aria-hidden="true"></i><span class="sr">Back to Open</span></a><span class="location list-only">Requests</span><nav class="views list-only" aria-label="Views" data-v2="Tabs"><a href="#default" aria-current="page">Open<span id="phone-count"></span></a><a href="#empty">Done</a></nav><span class="detail-only">Open</span></div>
     <dialog class="nav-sheet" id="nav-sheet" aria-label="Navigation" data-v2="Sheet navigation"><button class="ibtn" aria-label="Close navigation" autofocus><i class="ti ti-x"></i></button><nav aria-label="Requests" data-v2="Nav"></nav></dialog>
-    <!-- Nav: the app's name with its two primaries beside it (search, create); places with their counts -->
+    <!-- Navigation holds destinations. The list owns the count. -->
     <nav class="side" aria-label="Requests" data-v2="Nav drawer">
-      <div class="brand"><span class="mk"><i class="ti ti-inbox"></i></span>Requests<span class="acts"><button class="ibtn" aria-label="Search requests" data-v2="Button"><i class="ti ti-search"></i></button><button class="ibtn" aria-label="New request" data-v2="Button primary"><i class="ti ti-plus"></i></button></span></div>
+      <div class="brand"><span class="mk"><i class="ti ti-inbox"></i></span>Requests<span class="acts"><button class="ibtn" aria-label="New request" data-v2="Button primary"><i class="ti ti-plus"></i></button></span></div>
       <div class="nav" id="places"></div>
       <div class="nav-label">Teams</div>
       <div class="nav" id="teams"></div>
     </nav>
 
     <section class="list" aria-label="Open requests" data-v2="Pane">
-      <div class="sum" data-v2="Band">
-        <!-- Its rows stand below: this overview number stays plain, without a same-page chevron. -->
-        <span class="hero" id="hero"></span>
-        <div><b id="hero-what"></b><small id="hero-meta"></small></div>
-        <span class="spark" role="img" aria-label="New requests per day, 14 days"><span id="spark"></span><small>new · 14 days</small></span>
+      <!-- Add one leading figure only when the brief names the decision it answers. -->
+      <div class="tools" data-v2="Bar head"><button class="ibtn drawer" aria-label="Open sidebar" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-layout-sidebar"></i></button><button class="ibtn head-create" aria-label="New request" data-v2="Nav.Primary"><i class="ti ti-plus"></i></button><span id="count"></span><input id="search" type="search" aria-label="Search requests" placeholder="Search requests" /><button class="ibtn end" id="funnel" aria-label="Filter by assigned to me" aria-pressed="false"><i class="ti ti-filter" aria-hidden="true"></i></button></div>
+      <div id="condition" hidden><button class="btn" id="clear" aria-label="Remove assigned to me filter">Assigned to me ×</button></div>
+      <div class="state result" id="no-matches" data-v2="Empty" role="status" hidden>
+        <svg class="k2-ill" data-v2="Illustration" data-name="search" viewBox="0 0 160 120" width="160" height="120" aria-hidden="true">
+          <rect class="k2-ill-front" x="34" y="15" width="75" height="82" rx="8" />
+          <rect class="k2-ill-back" x="44" y="28" width="11" height="11" rx="3.5" />
+          <rect class="k2-ill-back" x="44" y="48" width="11" height="11" rx="3.5" />
+          <rect class="k2-ill-back" x="44" y="68" width="11" height="11" rx="3.5" />
+          <path class="k2-ill-text" d="M64 34h32M64 54h21M64 74h10" />
+          <circle class="k2-ill-paper" cx="99" cy="73" r="18" />
+          <path class="k2-ill-text" d="M93 73h12" />
+          <circle class="k2-ill-accent" cx="99" cy="73" r="18" />
+          <path class="k2-ill-accent" d="M112 86l14 14" />
+        </svg>
+        <h2 id="search-title"></h2>
+        <p>You can <button type="button" class="k2-state-inline" id="clear-search">clear the search</button> or enter another term.</p>
       </div>
-      <div class="exc" id="exceptions" data-v2="Band"></div>
-      <div class="tools" data-v2="Bar head"><button class="ibtn drawer" aria-label="Open sidebar" aria-controls="nav-sheet" aria-haspopup="dialog" data-v2="Nav.Toggle"><i class="ti ti-layout-sidebar"></i></button><button class="ibtn head-create" aria-label="New request" data-v2="Nav.Primary"><i class="ti ti-plus"></i></button><span id="count"></span><span class="end">+ Filter</span></div>
+      <div class="state result" id="filtered" data-v2="Empty" role="status" hidden>
+        <svg class="k2-ill" data-v2="Illustration" data-name="filter" viewBox="0 0 160 120" width="160" height="120" aria-hidden="true">
+          <rect class="k2-ill-back" x="34" y="16" width="80" height="77" rx="8" />
+          <rect class="k2-ill-paper" x="46" y="27" width="80" height="77" rx="8" />
+          <path class="k2-ill-text" d="M58 45h56M58 66h56M58 87h56" />
+          <rect class="k2-ill-front" x="66" y="39" width="12" height="12" rx="4" />
+          <rect class="k2-ill-front" x="79" y="81" width="12" height="12" rx="4" />
+          <rect class="k2-ill-spark" x="91" y="59" width="14" height="14" rx="5" />
+        </svg>
+        <h2>No requests match these filters</h2>
+        <p>You can <button type="button" class="k2-state-inline" id="clear-filters">clear the filters</button> to see more results.</p>
+      </div>
       <ul class="rows" id="rows" data-v2-anchor="rows"></ul>
       <a class="btn primary fab list-only" href="#" data-v2="Button">
         <i class="ti ti-plus"></i>New request</a>
-      <div class="state empty" data-v2="Empty"><i class="ti ti-mood-smile"></i><p>No open requests.</p><p><a class="btn" href="#">New request</a></p></div>
-      <div class="state failed" data-v2="Failed"><i class="ti ti-alert-triangle"></i><p>Requests could not be loaded.</p><p><a class="btn" href="#">Try again</a></p></div>
+      <div class="state empty" data-v2="Empty">
+        <svg class="k2-ill" data-v2="Illustration" data-name="done" viewBox="0 0 160 120" width="160" height="120" aria-hidden="true">
+          <circle class="k2-ill-front" cx="78" cy="63" r="39" />
+          <path class="k2-ill-spark" d="M54 63C50 59 54 54 59 57Q66 62 71 69Q87 44 114 31C117 29 120 32 116 35Q93 52 75 81C73 84 70 84 68 81L54 63Z" />
+          <path transform="translate(43 27) scale(1.2)" class="k2-ill-spark" d="M0-10Q1-1 10 0Q1 1 0 10Q-1 1-10 0Q-1-1 0-10Z" />
+          <path transform="translate(119 87) scale(0.9)" class="k2-ill-dot" d="M0-10Q1-1 10 0Q1 1 0 10Q-1 1-10 0Q-1-1 0-10Z" />
+          <circle class="k2-ill-dot" cx="58" cy="16" r="2.5" />
+        </svg>
+        <p>No open requests.</p>
+      </div>
+      <div class="state failed" data-v2="Failed" role="alert">
+        <svg class="k2-ill" data-v2="Illustration" data-name="error" viewBox="0 0 160 120" width="160" height="120" aria-hidden="true">
+          <rect class="k2-ill-tint" x="35" y="16" width="90" height="88" rx="8" />
+          <path class="k2-ill-back" d="M35 24a8 8 0 0 1 8-8h74a8 8 0 0 1 8 8v10H35Z" />
+          <circle class="k2-ill-dot" cx="45" cy="25" r="2" />
+          <circle class="k2-ill-dot" cx="53" cy="25" r="2" />
+          <circle class="k2-ill-dot" cx="61" cy="25" r="2" />
+          <path class="k2-ill-edge" d="M35 34h90" />
+          <rect class="k2-ill-edge" x="35" y="16" width="90" height="88" rx="8" />
+          <path class="k2-ill-accent" d="M97 70a17 17 0 1 1-7-13.75M81 58l10-1-2-10" />
+        </svg>
+        <p>Could not load requests — <a class="k2-state-inline" href="#default">try again</a>.</p>
+      </div>
     </section>
 
     <article class="detail" aria-label="Open request" data-v2="Pane detail">
@@ -360,7 +378,7 @@
         <div class="ohead-top">
           <span class="mk big" id="open-mark"><i class="ti"></i></span>
           <div class="ohead-name"><h1 id="open-title" data-v2="RecordHead.Name"></h1><p class="meta" id="open-meta"></p></div>
-          <span class="acts"><a class="btn primary" href="#" data-v2="Button primary floats">Reply</a><button class="ibtn" aria-label="More actions" data-v2="Menu"><i class="ti ti-dots"></i></button><a class="ibtn close" href="#" data-v2="Button closes"><i class="ti ti-x" aria-hidden="true"></i><span class="sr">Close request</span></a></span>
+          <span class="acts"><a class="btn primary" href="#" data-v2="Button primary floats">Reply</a><a class="ibtn close" href="#closed" data-v2="Button closes"><i class="ti ti-x" aria-hidden="true"></i><span class="sr">Close request</span></a></span>
         </div>
         <dl class="facts">
           <div><dt>State</dt><dd id="open-state"></dd></div>
@@ -383,16 +401,16 @@
             <table class="positions" data-v2="Table" aria-label="Material">
               <thead><tr><th data-v2="Table.Column">Part</th><th data-v2="Table.Column">Quantity</th><th class="code-column" data-v2="Table.Column">Storage location</th><th aria-label="Actions" data-v2="Table.Column"></th></tr></thead>
               <tbody>
-                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/seal">Seal</a></td><td><span class="num">12</span> <span class="unit">pcs</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/b-05-1">B-05-1</a></td><td><button class="ibtn" aria-label="Actions for Seal"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
-                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/filter">Filter</a></td><td><span class="num">2</span> <span class="unit">pcs</span> <span class="st bad">1 missing</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/ep-2023">EP-2023</a></td><td><button class="ibtn" aria-label="Actions for Filter"><i class="ti ti-dots" aria-hidden="true"></i></button></td></tr>
+                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/seal">Seal</a></td><td><span class="num">12</span> <span class="unit">pcs</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/b-05-1">B-05-1</a></td><td><a class="ibtn" href="/materials/seal/order"><i class="ti ti-shopping-cart" aria-hidden="true"></i><span class="sr">Order seal</span></a></td></tr>
+                <tr data-v2="Row"><td><i class="ti ti-tool" aria-hidden="true"></i> <a class="part" data-v2="Text href" href="/materials/filter">Filter</a></td><td><span class="num">2</span> <span class="unit">pcs</span> <span class="st bad">1 missing</span></td><td class="code code-column"><a data-v2="Text href" href="/storage/ep-2023">EP-2023</a></td><td><a class="ibtn" href="/materials/filter/order"><i class="ti ti-shopping-cart" aria-hidden="true"></i><span class="sr">Order filter</span></a></td></tr>
               </tbody>
             </table>
           </section>
         </div>
         <aside class="ctx" aria-label="History">
-          <section class="sec" data-v2="Section"><h2>History <em>3</em></h2>
-            <ol class="log">
-              <li><span class="av" style="--c:#be185d" data-v2="Avatar">KU</span><p><b><a data-v2="Text href" href="/people/customer">Customer</a></b> reports the failure by email<br /><span class="q">“Since Wednesday, the system shuts down between 02:00 and 04:30, error code E-0417.”</span></p><time>Wed 07:10</time></li>
+          <section class="sec" data-v2="Section"><h2>History</h2>
+            <ol class="log" data-v2="Digest timeline activity">
+              <li><span class="av" style="--c:#be185d" data-v2="Avatar">CU</span><p><b>Customer</b> reports a fault by email</p><time>Wed 07:10</time></li>
               <li><span class="av" style="--c:#0f766e" data-v2="Avatar">SE</span><p><b>Service</b> takes over and requests the maintenance log</p><time>Wed 09:30</time></li>
               <li><span class="av" style="--c:#2563eb" data-v2="Avatar">TE</span><p><b><a data-v2="Text href" href="/people/technician">Engineering</a></b> schedules an on-site appointment: <b><a data-v2="Text href" href="/appointments/monday">Mon 08:00</a></b></p><time>Fri 14:05</time></li>
             </ol>
@@ -400,51 +418,57 @@
         </aside>
       </div>
       <a class="btn primary fab detail-only" href="#" data-v2="Button"><i class="ti ti-send"></i>Reply</a>
-      <div class="state failed-detail"><i class="ti ti-clock-pause"></i><p>The open request appears here once the list has loaded.</p></div>
-      <section class="sec next empty-detail" aria-label="Up next"><h2>Up next <em>tomorrow, Tue 02/12</em></h2>
-        <ol>
-          <li><time>08:00</time><span class="mk" style="--c:#2563eb"><i class="ti ti-tool"></i></span><b><a data-v2="Text href" href="/appointments/maintenance">Warehouse 3 heating maintenance</a></b><span><a data-v2="Text href" href="/people/technician">Engineering</a> · on site</span></li>
-          <li><time>10:30</time><span class="mk" style="--c:#7c3aed"><i class="ti ti-truck"></i></span><b><a data-v2="Text href" href="/appointments/collection">Used pallet collection</a></b><span><a data-v2="Text href" href="/customers/yard">Northvale Depot</a> · Ramp 2</span></li>
-          <li><time>14:00</time><span class="mk" style="--c:#c2410c"><i class="ti ti-receipt"></i></span><b><a data-v2="Text href" href="/credits/week-47">Week 47 credit note due</a></b><span><a data-v2="Text href" href="/customers/packaging">Oswald Packaging</a></span></li>
-        </ol>
-      </section>
+      <div class="state unselected" data-v2="Empty">
+        <svg class="k2-ill" data-v2="Illustration" data-name="preview" viewBox="0 0 160 120" width="160" height="120" aria-hidden="true">
+          <rect class="k2-ill-paper" x="33" y="17" width="94" height="86" rx="8" />
+          <path class="k2-ill-edge" d="M74 17v86" />
+          <rect class="k2-ill-tint" x="39" y="48" width="29" height="20" rx="4" />
+          <path class="k2-ill-text" d="M45 37h16M45 80h16M45 58h12" />
+          <rect class="k2-ill-front" x="85" y="40" width="31" height="40" rx="5" stroke-dasharray="3 5" />
+          <path class="k2-ill-spark" d="M55 59q-1-3 2-2l22 10q3 1 0 3l-9 2-3 9q-1 3-3 0Z" />
+        </svg>
+        <p>No request selected.</p>
+      </div>
     </article>
   </div>
   <script>
     // One fixture per state; every number on the screen is derived from it, so no state shows a number that
-    // contradicts another (an empty list has no hero of 6 and no sidebar count of 38). Real lists are paged: `total`
+    // contradicts another. Real lists are paged. The total
     // and the counts come from the server, `rows` is the page that is drawn.
     const teams = { Engineering: { color: "#2563eb", icon: "tool" }, Billing: { color: "#c2410c", icon: "receipt" }, Logistics: { color: "#7c3aed", icon: "truck" } };
     const r = (title, customer, team, when, ageDays, extra = {}) => ({ title, customer, team, when, ageDays, ...extra });
     const base = [
-      r("Warehouse 3 heating fails at night", "North House Logistics", "Engineering", "09:42", 4, { today: true, mine: true, contact: "h.brandt@nordhaus.example" }),
-      r("Invoice 2026-1184 booked twice", "Meadowvale Works", "Billing", "09:15", 5, { today: true }),
-      r("Ramp 2 gate motor squeaks", "Lindqvist Metalworks", "Engineering", "yesterday", 1, { today: true, contractEnds: "end of December" }),
-      r("Credit note for week 47 delivery", "Oswald Packaging", "Billing", "Mon", 2, { mine: true }),
-      r("Reschedule used pallet collection", "Northvale Depot", "Logistics", "Mon", 2, { waiting: true }),
-      r("Packing station 4 scanner reads no codes", "Brandt Woodworks", "Engineering", "Sun", 3, { today: true, mine: true }),
-      r("Invoice 2026-1121 early payment discount missing", "Weiss Paintworks", "Billing", "Fri", 3, { today: true }),
-      r("Thursday delivery time slot", "Oswald Packaging", "Logistics", "Fri", 0, { today: true, waiting: true }),
+      r("Warehouse 3 heating fails at night", "Distribution centre", "Engineering", "09:42", 4, { today: true, mine: true, contact: "service@example.org" }),
+      r("Invoice R-1184 booked twice", "Assembly plant", "Billing", "09:15", 5, { today: true }),
+      r("Ramp 2 gate motor squeaks", "Metal shop", "Engineering", "yesterday", 1, { today: true, contractEnds: "end of the month" }),
+      r("Credit note for week 47 delivery", "Packaging department", "Billing", "Mon", 2, { mine: true }),
+      r("Reschedule used pallet collection", "Depot", "Logistics", "Mon", 2, { waiting: true }),
+      r("Packing station 4 scanner reads no codes", "Wood shop", "Engineering", "Sun", 3, { today: true, mine: true }),
+      r("Invoice R-1121 early payment discount missing", "Paint shop", "Billing", "Fri", 3, { today: true }),
+      r("Thursday delivery time slot", "Packaging department", "Logistics", "Fri", 0, { today: true, waiting: true }),
       r("Catch up on forklift 7 maintenance", "Warehouse & Engineering", "Engineering", "Thu", 1),
     ];
     const counted = (rows) => ({
       rows,
       total: rows.length,
-      mine: rows.filter((x) => x.mine).length,
-      waiting: rows.filter((x) => x.waiting).length,
-      today: rows.filter((x) => x.today).length,
-      teams: Object.fromEntries(Object.keys(teams).map((t) => [t, rows.filter((x) => x.team === t).length])),
     });
     // the worst case: huge totals, a long title, a missing customer, an address without a place to break, a long page
     const worst = () => {
       const first = [
-        r("Heating system in remote warehouse 3 (North hall, ramps 2–4) has failed every night between 02:00 and 04:30 since Wednesday", "North House Logistics and Warehouse Operations Ltd", "Engineering", "09:42", 412, { today: true, mine: true, contact: "purchasing.north-warehouse.invoice-review@north-house-logistics-and-warehouse-operations.example" }),
+        r("Heating system in remote warehouse 3 (North hall, ramps 2–4) has failed every night between 02:00 and 04:30 since Wednesday", "Regional distribution and warehouse operations", "Engineering", "09:42", 412, { today: true, mine: true, contact: "purchasing.north-warehouse.invoice-review@regional-distribution-and-warehouse-operations.example" }),
         r("Invoice without customer", null, "Billing", "09:15", 2, { today: true }),
       ];
       const page = [...first, ...Array.from({ length: 48 }, (_, i) => r(`Request ${i + 3} from the archive`, "Customer " + (i + 3), Object.keys(teams)[i % 3], "Oct", 40 + i))];
-      return { rows: page, total: 12480, mine: 1931, waiting: 3407, today: 8764, teams: { Engineering: 6120, Billing: 4310, Logistics: 2050 } };
+      return { rows: page, total: 12480 };
     };
-    const fixtures = { default: counted(base), loading: counted(base), empty: counted([]), failed: null, worst: worst() };
+    const fixtures = {
+      default: counted(base),
+      filtered: counted(base.map(row => ({ ...row, mine: false }))),
+      loading: counted(base),
+      empty: counted([]),
+      failed: null,
+      worst: worst(),
+    };
 
     const n = (value) => new Intl.NumberFormat("en-GB").format(value);
     const el = (tag, props = {}, ...kids) => {
@@ -461,8 +485,8 @@
     };
     const stateOf = (x) =>
       x.ageDays > 3 ? { word: `${n(x.ageDays)} days old`, tone: "bad" } : x.waiting ? { word: "waiting for customer", tone: "" } : x.today ? { word: "reply today", tone: "warn" } : { word: "in progress", tone: "" };
-    const navItem = (icon, label, count, current, hint) =>
-      el("a", { href: "#", dataset: { v2: "Nav.Item" }, ...(current ? { ariaCurrent: "page" } : {}) }, icon, el("span", { className: "nav-copy" }, el("span", { dataset: { v2: "Nav.Label" } }, label), hint ? el("span", { className: "nav-hint", dataset: { v2: "Nav.Hint" } }, hint) : null), !count ? null : el("b", { dataset: { v2: "Nav.Count" } }, n(count)));
+    const navItem = (icon, label, current, hint) =>
+      el("a", { href: "#", dataset: { v2: "Nav.Item" }, ...(current ? { ariaCurrent: "page" } : {}) }, icon, el("span", { className: "nav-copy" }, el("span", { dataset: { v2: "Nav.Label" } }, label), hint ? el("span", { className: "nav-hint", dataset: { v2: "Nav.Hint" } }, hint) : null));
 
     const states = (location.hash.slice(1) || "default").split("-");
     document.body.dataset.state = states.join(" ");
@@ -475,14 +499,13 @@
     const ready = data !== null;
     const $ = (id) => document.getElementById(id);
 
-    // sidebar: places and teams count what the fixture holds; a failed load shows no counts rather than old ones
     $("places").append(
-      navItem(el("i", { className: "ti ti-inbox" }), "Open", ready ? data.total : undefined, true),
-      navItem(el("i", { className: "ti ti-user" }), "Assigned to me", ready ? data.mine : undefined, false, "Requests I answer"),
-      navItem(el("i", { className: "ti ti-clock" }), "Waiting for customer", ready ? data.waiting : undefined),
+      navItem(el("i", { className: "ti ti-inbox" }), "Open", true),
+      navItem(el("i", { className: "ti ti-user" }), "Assigned to me", false, "Requests I answer"),
+      navItem(el("i", { className: "ti ti-clock" }), "Waiting for customer"),
       navItem(el("i", { className: "ti ti-check" }), "Done"),
     );
-    for (const t of Object.keys(teams)) $("teams").append(navItem(mark(t), t, ready ? data.teams[t] : undefined));
+    for (const t of Object.keys(teams)) $("teams").append(navItem(mark(t), t));
     // Same navigation in the standalone sheet; native dialog owns focus, Escape and focus return.
     const sheet = $("nav-sheet");
     for (const child of document.querySelector(".side").children) {
@@ -493,20 +516,6 @@
     for (const toggle of document.querySelectorAll('[data-v2="Nav.Toggle"]')) toggle.addEventListener("click", () => sheet.showModal());
     sheet.querySelector("button").addEventListener("click", () => sheet.close());
 
-    // the statement: the one number that answers the screen's question, and the exceptions under it
-    $("hero").textContent = !ready ? "–" : n(data.today);
-    $("hero-what").textContent = !ready ? "unknown" : data.total === 0 ? "open" : "need a reply today";
-    $("hero-meta").textContent = !ready || data.total === 0 ? "" : `of ${n(data.total)} open`;
-    [3, 5, 4, 6, 2, 1, 5, 4, 6, 7, 3, 2, 6, 9].forEach((v) => $("spark").append(el("i", { style: `height:${v * 10}%` })));
-    if (ready && data.total > 0) {
-      const late = data.rows.filter((x) => x.ageDays > 3);
-      const ending = data.rows.filter((x) => x.contractEnds);
-      const who = (rows) => [...new Set(rows.slice(0, 2).map((x) => x.customer ?? "no customer"))].join(", ") + (rows.length > 2 ? ` +${n(rows.length - 2)}` : "");
-      if (late.length) $("exceptions").append(el("p", {}, el("span", { className: "st bad" }, `${n(late.length)} older than 3 days`), el("span", {}, ` · ${who(late)}`)));
-      if (ending.length) $("exceptions").append(el("p", {}, el("span", { className: "st warn" }, `${n(ending.length)} contract expiring`), el("span", {}, ` · ${ending[0].customer}, ${ending[0].contractEnds}`)));
-    }
-    $("count").textContent = !ready ? "not loaded" : `${n(data.total)} open · oldest first`;
-
     // rows in groups, each group under its head with its count: the rhythm of the list (see the CSS above); a row's
     // two lines each keep their own end, so the second line never squeezes the name; a missing field says so
     const groups = [
@@ -514,28 +523,79 @@
       ["In progress", (x) => !x.today && !x.waiting],
       ["Waiting for customer", (x) => x.waiting],
     ];
-    if (ready)
+    const showCount = (value) => {
+      $("count").textContent = n(value) + " open";
+      $("phone-count").textContent = n(value);
+    };
+    const showResults = (count) => {
+      document.body.toggleAttribute("data-no-rows", count === 0);
+      $("rows").hidden = count === 0;
+      if (!count) document.body.dataset.state = states.filter(word => word !== "detail").join(" ");
+    };
+    const updateList = () => {
+      const mine = $("funnel").getAttribute("aria-pressed") === "true";
+      const term = $("search").value.trim();
+      const query = term.toLowerCase();
+      const matches = data.rows.filter(row => (!mine || row.mine) &&
+        [row.title, row.customer, row.team].join(" ").toLowerCase().includes(query));
+      $("condition").hidden = !mine;
+      showCount(mine || query ? matches.length : data.total);
+      $("rows").replaceChildren();
+      showResults(matches.length);
+      $("no-matches").hidden = matches.length > 0 || !term;
+      $("search-title").textContent = `No matches for “${term}”`;
+      $("filtered").hidden = matches.length > 0 || !!term || !mine;
+      document.querySelector(".detail").toggleAttribute("data-blank", states.includes("closed") || !matches.includes(data.rows[0]));
       for (const [title, holds] of groups) {
-        const rows = data.rows.filter(holds);
+        const rows = matches.filter(holds);
         if (!rows.length) continue;
         $("rows").append(el("li", { className: "ghead", dataset: { v2: "ListGroup" } }, title, el("em", {}, n(rows.length))));
-        rows.forEach((x) => {
-        const s = stateOf(x);
-        $("rows").append(
-          el("li", { className: "row", dataset: { v2: "Row" }, ...(x === data.rows[0] ? { ariaCurrent: "true" } : {}) },
-            mark(x.team),
-            el("span", { className: "l" }, el("span", { dataset: { v2: "Row.Title" } }, el("a", { className: "t", href: `/requests/${data.rows.indexOf(x) + 1}`, dataset: { v2: "Row.Link" } }, x.title)), el("span", { className: "when" }, x.when)),
-            el("span", { className: "l" }, el("span", { className: "m" }, `${x.customer ?? "no customer"} · ${x.team}`), el("span", { className: `st ${s.tone}` }, s.word))),
-        );
-        });
+        for (const x of rows) {
+          const s = stateOf(x);
+          $("rows").append(
+            el("li", { className: "row", dataset: { v2: "Row" }, ...(!states.includes("closed") && x === data.rows[0] ? { ariaCurrent: "true" } : {}) },
+              mark(x.team),
+              el("span", { className: "l" }, el("span", { dataset: { v2: "Row.Title" } }, el("a", { className: "t", href: x === data.rows[0] ? "#detail" : `/requests/${data.rows.indexOf(x) + 1}`, dataset: { v2: "Row.Link" } }, x.title)), el("span", { className: "when" }, x.when)),
+              el("span", { className: "l" }, el("span", { className: "m" }, `${x.customer ?? "no customer"} · ${x.team}`), el("span", { className: `st ${s.tone}` }, s.word))),
+          );
+        }
       }
-
+    };
+    if (ready && data.rows.length) {
+      if (states.includes("filtered")) $("funnel").setAttribute("aria-pressed", "true");
+      if (states.includes("nomatch")) $("search").value = "No such request";
+      updateList();
+      $("search").addEventListener("input", () => { updateList(); fit(); });
+      $("funnel").addEventListener("click", () => {
+        $("funnel").setAttribute("aria-pressed", String($("condition").hidden));
+        updateList();
+        fit();
+      });
+      $("clear-search").addEventListener("click", () => {
+        $("search").value = "";
+        updateList();
+        fit();
+        $("search").focus();
+      });
+      const clearFilters = () => {
+        $("funnel").setAttribute("aria-pressed", "false");
+        updateList();
+        fit();
+        $("funnel").focus();
+      };
+      $("clear").addEventListener("click", clearFilters);
+      $("clear-filters").addEventListener("click", clearFilters);
+    } else {
+      showResults(0);
+      $("search").disabled = $("funnel").disabled = true;
+      if (ready) showCount(0);
+    }
     // the open entry is the first row; its head says what the row says
     const open = ready ? data.rows[0] : undefined;
     if (open) {
       $("open-mark").replaceWith(mark(open.team, true));
       $("open-title").textContent = open.title;
-      $("open-meta").append("A-2026-0412 · ", open.customer ? el("a", { href: "/customers/current", dataset: { v2: "Text href" } }, open.customer) : "no customer", ` · for ${n(open.ageDays)} days`);
+      $("open-meta").append("A-R-0412 · ", open.customer ? el("a", { href: "/customers/current", dataset: { v2: "Text href" } }, open.customer) : "no customer", ` · for ${n(open.ageDays)} days`);
       const s = stateOf(open);
       $("open-state").append(el("span", { className: `st ${s.tone}` }, open.ageDays > 3 ? `open for ${n(open.ageDays)} days` : s.word));
       $("open-owner").append(open.mine ? el("a", { href: "/people/me", dataset: { v2: "Text href" } }, "Service (you)") : "nobody");
@@ -568,15 +628,15 @@
       delete node.dataset.oneWord;
       if (node.scrollWidth > node.clientWidth) node.dataset.oneWord = "";
     });
-    // Keep secondary names at a word boundary, with their full value available.
-    const fitNames = () => document.querySelectorAll(".row .m, .next b").forEach((node) => {
+    // In the port use the shared tipText helper on clipped secondary names.
+    const fitNames = () => document.querySelectorAll(".row .m").forEach((node) => {
       if (!node.checkVisibility()) return;
       node.dataset.full ??= node.textContent;
       const full = node.dataset.full;
       // Fit the words without replacing a reference link inside the measured box.
       const wordsNode = node.querySelector("a") ?? node;
       wordsNode.textContent = full;
-      node.title = full;
+      node.dataset.k2Tip = full;
       delete node.dataset.oneWord;
       const words = full.split(/\s+/);
       while (words.length > 1 && node.scrollWidth > node.clientWidth) {
@@ -589,7 +649,7 @@
       }
     });
     // Measure the held layout after fonts load, then draw anonymous shapes without exposing its real content.
-    // Bands, group spacing and all downstream anchors retain the exact default layout. A port uses Loading and
+    // Group spacing and all downstream anchors retain the exact default layout. A port uses Loading and
     // reserves late bands; whole-pane blanking is a composition gap, not a prop of Loading/Table/Facts.
     const loadingShape = () => {
       if (!states.includes("loading")) return;
@@ -628,7 +688,7 @@
         }
         pane.append(skeleton);
       }
-      if (!document.getElementById("loading-status")) document.body.append(el("span", { id: "loading-status", className: "sr", role: "status" }, "Wird geladen…"));
+      if (!document.getElementById("loading-status")) document.body.append(el("span", { id: "loading-status", className: "sr", role: "status" }, "Loading…"));
     };
     const fit = () => {
       for (const held of document.querySelectorAll("[data-loading-held]")) held.removeAttribute("data-loading-held");

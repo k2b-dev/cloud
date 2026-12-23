@@ -1,8 +1,5 @@
-// Recipe: a record tab with groups. A Band in a tone carries the one statement of the tab; one Section for the area;
-// one Group per thing that belongs together (here a delivery). A finished one is folded to its head. Inside a group: a
-// sentence, its way, a table, facts; no lines, no nesting.
+// Recipe: one group per service request. Fold completed requests.
 import {
-  Band,
   Bar,
   Button,
   Chip,
@@ -62,37 +59,23 @@ export default function CustomerDeliveries(props: Props) {
           <Tabs
             label="Sections"
             items={[
-              { label: "Overview", icon: "layout-grid", href: "#" },
-              { label: "Service requests", icon: "package", count: ready ? 3 : undefined, current: true },
+              { label: "Overview", icon: "layout-grid", href: "?view=overview" },
+              { label: "Service requests", icon: "package", count: ready ? (props.ways ? 4 : 3) : undefined, current: true },
             ]}
           />
         }
       >
-        {/* One statement that stands out in the column: a band in a tone, not a message with a title and deeds. */}
-        {ready && (
-          <Band tone="note">
-            <Text type="body" weight="strong">
-              The next bill is due on 15 Dec.
-            </Text>
-            <Text>Estimated €180.00 for 10 devices.</Text>
-          </Band>
-        )}
-        <Section
-          title="Service requests"
-          count={ready ? 3 : undefined}
-          actions={[{ label: "Date", icon: "package-export" }]}
-          summary={ready ? "18 devices in use, 10 set up." : undefined}
-        >
+        <Section title="Service requests" actions={[{ label: "Date", icon: "package-export" }]}>
           {props.failed ? (
-            <Failed text="The service requests could not be loaded. The record stays open." onRetry={() => location.reload()} />
+            <Failed
+              illustration={<Illustration name="error" />}
+              text="The service requests could not be loaded — {action}."
+              onRetry={() => location.reload()}
+            />
           ) : props.loading ? (
             <Loading rows={3} lines={2} />
           ) : props.empty ? (
-            <Empty
-              illustration={<Illustration name="welcome" />}
-              text="No service requests yet."
-              action={{ label: "Add service request", icon: "plus" }}
-            />
+            <Empty illustration={<Illustration name="welcome" />} text="No service requests yet." />
           ) : (
             <>
               <Group
@@ -103,9 +86,6 @@ export default function CustomerDeliveries(props: Props) {
                 state={<Chip yours>Your turn</Chip>}
                 actions={[{ label: "Open" }]}
               >
-                <Text type="body" weight="strong">
-                  10 devices are set up.
-                </Text>
                 <Steps
                   label="Service request progress"
                   items={[
@@ -162,7 +142,7 @@ export default function CustomerDeliveries(props: Props) {
                       // the settlement is a document of its own: its number opens it
                       { label: "Billed", meta: "BI-2611-00004", href: "/settlements/bi-2611-00004", state: "done" },
                       { label: "Paid", meta: "312.00 of €412.00", state: "partial" },
-                      { label: "Updated", state: "next" },
+                      { label: "Completed", state: "next" },
                     ]}
                   />
                 )}

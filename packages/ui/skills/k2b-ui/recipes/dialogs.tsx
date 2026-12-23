@@ -3,7 +3,6 @@
 // a toast and "Undo"; sending an invitation again answers with a toast that says whether it worked. While the
 // invitation is sent the dialog is busy: nothing closes it until the answer, and a failure is said in its foot.
 import {
-  Bar,
   Button,
   Choice,
   Dialog,
@@ -81,21 +80,9 @@ export default function SpaceMembers(props: { sendMs?: number }) {
     }, props.sendMs ?? 800);
   };
   return (
-    <Workspace
-      primary={{ label: "Invite", icon: "user-plus", onClick: () => setInviting(true) }}
-      head={
-        <Bar
-          start={<Text type="body">Members · North Workshop</Text>}
-          end={
-            <Button variant="primary" floats icon="user-plus" onClick={() => setInviting(true)}>
-              Invite
-            </Button>
-          }
-        />
-      }
-    >
+    <Workspace primary={{ label: "Invite", icon: "user-plus", onClick: () => setInviting(true) }}>
       <Pane label="Members">
-        <Section title="Members" count={list().length}>
+        <Section title="Members" count={list().length} actions={[{ label: "Invite", icon: "user-plus", onClick: () => setInviting(true) }]}>
           <List label="Members">
             <For each={list()}>
               {(member) => (
@@ -108,7 +95,7 @@ export default function SpaceMembers(props: { sendMs?: number }) {
             </For>
           </List>
         </Section>
-        <Section title="Pending invitations" count={invitations.length}>
+        <Section title="Pending invitations">
           <List label="Pending invitations">
             <For each={invitations}>
               {(invitation) => (
@@ -118,7 +105,7 @@ export default function SpaceMembers(props: { sendMs?: number }) {
                     invitation.reachable ? <Text href={`mailto:${invitation.email}`}>{invitation.email}</Text> : invitation.email,
                     invitation.sent,
                   ]}
-                  action={{ label: "Send again", icon: "send", onClick: () => resend(invitation) }}
+                  end={<Button variant="ghost" label={`Send again ${invitation.email}`} icon="send" onClick={() => resend(invitation)} />}
                 />
               )}
             </For>

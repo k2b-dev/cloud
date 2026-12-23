@@ -67,13 +67,20 @@ export default function Example(props: ExampleProps) {
     if (stage) resize.observe(stage);
     // Links and forms belong to a fictional app. Keep mouse and keyboard activation inside the guide.
     const preventNavigation = (event: Event) => {
-      if (event.type === "submit" || (event.target instanceof Element && event.target.closest("a[href]"))) event.preventDefault();
+      const link = event.target instanceof Element && event.target.closest("a[href]");
+      // A heading that sorts reorders its own table: the recipe takes that click at the document, before keepSort.
+      if (event.type === "submit" || (link && !link.closest("thead"))) event.preventDefault();
     };
+    const keepSort = (event: Event) => {
+      if (event.target instanceof Element && stage?.contains(event.target) && event.target.closest("thead a[href]")) event.preventDefault();
+    };
+    document.addEventListener("click", keepSort);
     stage?.addEventListener("click", preventNavigation);
     stage?.addEventListener("submit", preventNavigation);
     const theme = new MutationObserver(syncTheme);
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme"] });
     onCleanup(() => {
+      document.removeEventListener("click", keepSort);
       stage?.removeEventListener("click", preventNavigation);
       stage?.removeEventListener("submit", preventNavigation);
       resize.disconnect();
