@@ -606,7 +606,7 @@ Use the same query, group keys, selection and paging source in `Table` and
 `Tiles`. The server counts the entire group and confirms which results
 are eligible. The first 18 returns belong to a group of 19. Select all
 results and clear one checkbox to see the exception survive a view change.
-Use `rowAction` and the media tile's `action` for the same preview.
+Use `rowAction` and the media tile's `action` for the same preview; `rowAction` takes a list for two shortcuts, such as open and delete.
 The picture opens the article. Its checkbox only changes the selection.
 
 In `sortError`, press a column heading and retry the failed sort.
