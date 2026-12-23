@@ -206,7 +206,7 @@ export default function FilesTrash(props: FilesTrashProps) {
 
   return (
     <Workspace
-      sidebar={<FilesNav bases={props.bases} shareCount={props.shareCount} current="trash" />}
+      sidebar={<FilesNav bases={props.bases} shareCount={props.shareCount} quick={props.quick} current="trash" />}
       primary={createAction(props.bases, s().create)}
     >
       <Pane label={t().title(label(props.base))} head={head()}>

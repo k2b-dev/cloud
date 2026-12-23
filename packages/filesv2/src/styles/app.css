@@ -480,9 +480,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.filesv2-list__row--virtual .filesv2-list__name {
-  flex: none;
-}
 /* A search hit's folder gives way well before its name. */
 .filesv2-list[data-search] .filesv2-list__name {
   min-width: 0;
@@ -689,44 +686,16 @@
   white-space: nowrap;
 }
 
-/* Files' widths before anyone resizes. The saved layout is the workspace's inline style and wins over them. */
-.k2b-app-workspace.filesv2-workspace {
-  --k2b-workspace-sidebar-width: 248px;
-  --k2b-workspace-detail-filesv2-inspector-width: 400px;
+/* The details fill their column and scroll inside it. */
+.filesv2-inspector-column {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
 }
-
-/* Sidebar tree: the label carries a marker; the row's own icon slot turns into a spinner so nothing shifts. */
-.filesv2-nav-label {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-}
-.filesv2-nav-spinner {
-  display: none;
-}
-.k2b-app-workspace__nav-tree-row:has(.filesv2-nav-spinner) > .k2b-app-workspace__sidebar-item-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.k2b-app-workspace__nav-tree-row:has(.filesv2-nav-spinner) > .k2b-app-workspace__sidebar-item-icon i {
-  display: none;
-}
-.k2b-app-workspace__nav-tree-row:has(.filesv2-nav-spinner) > .k2b-app-workspace__sidebar-item-icon::after {
-  content: "";
-  display: block;
-  box-sizing: border-box;
-  width: 0.875rem;
-  height: 0.875rem;
-  border: 2px solid currentColor;
-  border-right-color: transparent;
-  border-radius: 9999px;
-  animation: filesv2-spin 0.8s linear infinite;
-}
-@keyframes filesv2-spin {
-  to {
-    transform: rotate(360deg);
-  }
+.filesv2-inspector-column > .k2b-detail-panel {
+  flex: 1;
+  min-height: 0;
 }
 
 /* Selection mode: a checkbox column in lists, a floating checkbox on tiles. */
@@ -734,9 +703,6 @@
   flex: 0 0 2rem;
   justify-content: center;
   padding: 0;
-}
-.filesv2-list__row--virtual {
-  color: var(--k2b-text-secondary);
 }
 .filesv2-grid-check {
   position: absolute;
@@ -785,7 +751,7 @@
   font-size: 2rem;
 }
 .filesv2-grid-wrap .filesv2-thumbnail > .ti-folder {
-  color: var(--k2b-app-workspace-active);
+  color: var(--ui-app-accent-text);
   font-size: 4rem;
 }
 .filesv2-thumbnail--virtual {

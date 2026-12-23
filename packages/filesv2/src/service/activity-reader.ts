@@ -376,7 +376,10 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
     );
     for (const row of items) row.actor.name = row.actor.userId ? (byId.get(row.actor.userId) ?? null) : null;
   }
-  function filter(row: Projection, input: z.output<typeof ActivityInput>): boolean {
+  function filter(row: Projection, input: z.output<typeof ActivityInput>, own: boolean): boolean {
+    // An administrator's own looks into other people's storages belong to the audit, not to what they did today. They
+    // stay in everyone's activity and where someone asks for them by name.
+    if (own && row.entry.action === "admin.read" && input.action !== "admin.read") return false;
     if (
       (input.from && compareActivityTime(row.effectiveTime, input.from) < 0) ||
       (input.to && compareActivityTime(row.effectiveTime, input.to) > 0)
@@ -562,7 +565,7 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
           consumed++;
           position = positionOf(row);
           const projected = await current.project(row);
-          if (!projected || !filter(projected, filters)) continue;
+          if (!projected || !filter(projected, filters, input.actor === "me")) continue;
           current.select(projected);
           items.push(projected.entry);
           matches++;

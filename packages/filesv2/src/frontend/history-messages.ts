@@ -15,7 +15,8 @@ export const historyCatalog = i18n.define({
       newFeature: "New",
       activityActions: "Activity actions",
       refreshActivity: "Refresh activity",
-      searchPlaceholder: "Search name or old path",
+      searchPlaceholder: "Search",
+      filter: "Filter",
       searchLabel: "Search activity by name or old path",
       clearSearch: "Clear search",
       filterBase: "Storage",
@@ -142,6 +143,7 @@ export const historyCatalog = i18n.define({
       runTrashed: "moved to the trash",
       runRestored: "restored",
       runChanged: "changed",
+      runOpened: "opened",
       /**
        * Activity lines in note style, the item first: the actor stands in its own column, or is the reader under "Me".
        * Actions without a note form keep their full sentence.
@@ -366,7 +368,8 @@ export const historyCatalog = i18n.define({
       newFeature: "Neu",
       activityActions: "Aktionen zum Verlauf",
       refreshActivity: "Verlauf aktualisieren",
-      searchPlaceholder: "Name oder alter Pfad suchen",
+      searchPlaceholder: "Suchen",
+      filter: "Filter",
       searchLabel: "Aktivität nach Name oder altem Pfad durchsuchen",
       clearSearch: "Suche leeren",
       filterBase: "Ablage",
@@ -489,6 +492,7 @@ export const historyCatalog = i18n.define({
       runTrashed: "in den Papierkorb verschoben",
       runRestored: "wiederhergestellt",
       runChanged: "geändert",
+      runOpened: "geöffnet",
       memberRenameMove: "{new} umbenannt und verschoben nach {to}, vorher {old}",
       memberRename: "{new} umbenannt, vorher {old}",
       memberRenameShort: "{new}, vorher {old}",

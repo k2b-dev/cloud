@@ -237,10 +237,8 @@ export function formatDate(iso: string, locale: string, env: HistoryEnvironment,
   const otherYear = parts(iso, env.timeZone).year !== parts(env.now, env.timeZone).year;
   return new Intl.DateTimeFormat(locale, {
     timeZone: env.timeZone,
-    day: "2-digit",
-    month: "2-digit",
+    ...(weekday ? { weekday: "long", day: "numeric", month: "long" } : { day: "2-digit", month: "2-digit" }),
     ...(otherYear ? { year: "numeric" } : {}),
-    ...(weekday ? { weekday: "long" } : {}),
   }).format(new Date(iso));
 }
 /** "today, 08:52", "yesterday, 17:20" or "15.10., 11:03". */
@@ -250,7 +248,7 @@ export function formatWhen(iso: string, locale: string, t: HistoryMessages, env:
     ago === 0 ? t.today.toLocaleLowerCase(locale) : ago === 1 ? t.yesterday.toLocaleLowerCase(locale) : formatDate(iso, locale, env);
   return `${day}, ${formatTime(iso, locale, env)}`;
 }
-/** Day heading: "Today" with "Tuesday, 20.10." beside it, or the dated weekday alone. */
+/** Day heading: "Today" with "Tuesday, 20 October" beside it, or the dated weekday alone. */
 export function dayHeading(iso: string, locale: string, t: HistoryMessages, env: HistoryEnvironment) {
   const ago = daysAgo(iso, env);
   const date = formatDate(iso, locale, env, true);
@@ -395,6 +393,7 @@ const RUN_VERBS: Partial<Record<HistoryAction, HistoryMessageKey>> = {
   "item.copy": "runCopied",
   "item.trash": "runTrashed",
   "item.restore": "runRestored",
+  "admin.read": "runOpened",
 };
 /** "Valentin Kolb renamed and moved 12 files": the actor, at most two kinds of change, and the visible count. */
 /** The one folder every change of a run moved its item to, or null; only then may its lines leave the place out. */

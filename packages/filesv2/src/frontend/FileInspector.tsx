@@ -49,7 +49,7 @@ export default function FileInspector(props: {
   initial?: EntryResult | null;
   busy?: boolean;
   onClose: () => void;
-  onMarksChanged?: () => void;
+  onMarksChanged?: (entry: FileEntry, favorite: boolean) => void;
   onNavigate: (event: LinkNavigateEvent) => Promise<void>;
   onOpen: (entry: FileEntry) => void;
   /** Opens the large preview. */
@@ -92,7 +92,7 @@ export default function FileInspector(props: {
       const response = await apiClient.bases[":baseId"].favorite.$post({ param: { baseId }, json: { path: entry.path, favorite: value } });
       if (!response.ok) await apiFailure(response, f().unavailable);
       const result = await response.json();
-      props.onMarksChanged?.();
+      props.onMarksChanged?.(entry, result.favorite ?? value);
       if (!alive || identity(entry.path) !== key || paths()[0] !== entry.path) return;
       setFavoriteOverride({ key: source(), favorite: result.favorite ?? value });
       toast.success(value ? t().favoriteAdded : t().favoriteRemoved);

@@ -1,26 +1,26 @@
 import { layout } from "@k2b/cloud/ssr/layout-runtime";
-import { AppWorkspace, installAppWorkspaceController, LocaleProvider } from "@k2b/ui";
+import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
+import { type WorkspacePage, workspaceStates } from "./v2/files-workspace.fixture";
 import Workspace from "./Workspace.island";
-import type { WorkspaceSnapshot } from "./workspace-state";
 
-const host = document.getElementById("root");
-const data = document.getElementById("snapshot");
-const saved = document.getElementById("saved-layout");
-if (!host || !data || !saved) throw new Error("Missing sidebar fixture");
-const initial: WorkspaceSnapshot = JSON.parse(data.textContent!);
-const state = JSON.parse(saved.textContent!);
-layout.update({ breadcrumbs: [{ title: "Dateien", href: "/app/filesv2" }, { title: "Projektatelier" }] });
-// As in Cloud: the layout restores the app's saved workspace cookie, and the shell owns one document controller.
-document.body.setAttribute("data-k2b-app-workspace-controller", "global");
-render(
-  () => (
-    <LocaleProvider locale="de">
-      <AppWorkspace.LayoutStateProvider state={state}>
-        <Workspace initial={initial} />
-      </AppWorkspace.LayoutStateProvider>
-    </LocaleProvider>
-  ),
-  host,
-);
-installAppWorkspaceController({ readState: () => state });
+// The workspace with its island running, mounted in place of the server's picture inside the real shell.
+declare global {
+  interface Window {
+    mountFilesWorkspace: (element: HTMLElement, state: string) => void;
+  }
+}
+window.mountFilesWorkspace = (element, state) => {
+  const page: WorkspacePage = workspaceStates[state]!();
+  history.replaceState(null, "", page.initial.source);
+  layout.update({ breadcrumbs: [{ title: "Dateien", href: "/app/filesv2" }] });
+  element.replaceChildren();
+  render(
+    () => (
+      <LocaleProvider locale="de">
+        <Workspace {...page} />
+      </LocaleProvider>
+    ),
+    element,
+  );
+};

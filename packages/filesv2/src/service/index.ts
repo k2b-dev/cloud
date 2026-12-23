@@ -46,6 +46,7 @@ import type {
   InventoryState,
   MaintenanceResult,
   MarkedEntry,
+  QuickPlace,
   SearchHit,
   SearchQuery,
   SearchResult,
@@ -3307,6 +3308,21 @@ export function createFilesService(
       const actor = call.actor;
       const { self } = await context(actor);
       return markedEntries(actor, await favorites.list(self.user.id), options.limit);
+    },
+    /**
+     * The folders the person marked, for the sidebar of every page: their own pointers in the storages they belong to
+     * now, read from the database alone. Opening one checks its access, and one that is gone says where it went.
+     */
+    async quickAccess(call: UserFilesCall): Promise<QuickPlace[]> {
+      const state = await context(call.actor);
+      const rows = await favorites.folders(state.self.user.id);
+      if (!rows.length) return [];
+      const bindings = new Map((await deps.bindings.byIds([...new Set(rows.map((row) => row.base_id))])).map((item) => [item.id, item]));
+      return rows.flatMap((row) => {
+        const binding = bindings.get(row.base_id);
+        const item = binding?.lifecycle === "active" && state.candidates.find((candidate) => sameBinding(binding, candidate));
+        return item ? [{ baseId: `${item.area}:${item.kind}:${item.identity_id}`, path: row.path, name: row.name }] : [];
+      });
     },
     async setFavorite(call: UserFilesCall, input: { baseId: string; path: string; favorite: boolean }): Promise<{ favorite: boolean }> {
       const actor = call.actor;

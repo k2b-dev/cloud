@@ -50,6 +50,7 @@ const render = (props: Partial<Parameters<typeof FilesStart>[0]> = {}) =>
           allFavorites: false,
           recent: [],
           shareCount: null,
+          quick: [],
           now: "2026-12-02T15:00:00.000Z",
           timeZone: "Europe/Berlin",
           ...props,
@@ -86,6 +87,7 @@ const service = (
       asked.push(parsed);
       return patch.own ?? page([]);
     },
+    quickAccess: async () => [{ baseId: "b", path: "Projekte/Halle", name: "Halle" }],
     activeShareCount: async () => {
       if (patch.failShares) throw new Error("unavailable");
       return 12;

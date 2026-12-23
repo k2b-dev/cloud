@@ -313,7 +313,7 @@ export default function FilesShares(props: FilesSharesProps) {
 
   return (
     <Workspace
-      sidebar={<FilesNav bases={props.bases ?? []} shareCount={props.shareCount} current="shares" />}
+      sidebar={<FilesNav bases={props.bases ?? []} shareCount={props.shareCount} quick={props.quick} current="shares" />}
       primary={createAction(props.bases ?? [], s().create)}
       // the open link stands beside the list; without one the list has the whole width
       detail={props.open ? 400 : undefined}

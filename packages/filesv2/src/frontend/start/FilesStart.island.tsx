@@ -92,7 +92,14 @@ export default function FilesStart(props: FilesStartProps) {
 
   return (
     <Workspace
-      sidebar={<FilesNav bases={props.bases} shareCount={props.shareCount} current="recent" />}
+      sidebar={
+        <FilesNav
+          bases={props.bases}
+          shareCount={props.shareCount}
+          quick={props.quick}
+          current={props.allFavorites ? "favorites" : "recent"}
+        />
+      }
       primary={createAction(props.bases, t().create)}
     >
       <Pane label={t().recent}>

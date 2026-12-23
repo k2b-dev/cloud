@@ -542,6 +542,22 @@ test('"me" is the request identity: own changes only, never a client-chosen pers
   expect([...first.items, ...second.items].map((row) => row.id).sort()).toEqual([candidate(1).id, candidate(2).id]);
 });
 
+test("an administrator's own looks into storages stay out of their own activity, and in everyone's", async () => {
+  const f = historyFixture([
+    candidate(1, { actor_user_id: actorId }),
+    candidate(2, { actor_user_id: actorId, action: "admin.read" }),
+    candidate(3, { actor_user_id: actorId, action: "admin.read" }),
+  ]);
+  f.setAdmin(true);
+  const actions = async (input: Parameters<typeof f.reader.activity>[1]) =>
+    (await f.reader.activity(call, input)).items.map((row) => row.action).sort();
+  const change = candidate(1).action;
+  expect(await actions({ actor: "me" })).toEqual([change]);
+  expect(await actions({})).toEqual(["admin.read", "admin.read", change].sort());
+  // whoever asks for them by name still finds them
+  expect(await actions({ actor: "me", action: "admin.read" })).toEqual(["admin.read", "admin.read"]);
+});
+
 test("unknown snapshot metadata stays minimal for own, admin and currently authorized viewers", async () => {
   for (const viewer of ["own", "admin", "reader"] as const) {
     const row = candidate(1, {

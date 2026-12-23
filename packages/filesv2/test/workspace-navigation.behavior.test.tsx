@@ -132,24 +132,8 @@ describe("Filesv2 progressive navigation", () => {
         expect(headings).toHaveLength(1);
         expect(headings[0]!.textContent).toBe(current.split("/").at(-1) || "Personal");
       };
-      const assertSidebarStates = async (current: string) => {
-        const root = dom.root.querySelector<HTMLElement>("[data-k2b-app-workspace]")!;
-        const handle = root.querySelector<HTMLButtonElement>('[data-app-workspace-resize="sidebar"]')!;
-        const key = (key: string) =>
-          handle.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
-        key("Home");
-        key("ArrowRight");
-        await flush();
-        expect(root.dataset.sidebarCollapsed).not.toBe("true");
-        assertTitle(current);
-        key("Home");
-        key("ArrowLeft");
-        await flush();
-        expect(root.dataset.sidebarCollapsed).toBe("true");
-        assertTitle(current);
-      };
       await flush();
-      await assertSidebarStates(path);
+      assertTitle(path);
       const destination = path ? path.split("/").slice(0, -1).join("/") : "A";
       dom.window.history.replaceState(null, "", `/app/filesv2?base=home${destination ? `&path=${encodeURIComponent(destination)}` : ""}`);
       dom.window.dispatchEvent(new dom.window.PopStateEvent("popstate"));
@@ -161,7 +145,7 @@ describe("Filesv2 progressive navigation", () => {
         }
       }
       await flush();
-      await assertSidebarStates(destination);
+      assertTitle(destination);
     });
   }
 
@@ -340,7 +324,7 @@ describe("Filesv2 progressive navigation", () => {
     await flush();
     apiRequests.length = 0;
     // "Zuletzt" (with the favorites) leads to the start page, also for a single storage; no favorites page any more
-    const recent = dom.root.querySelector<HTMLAnchorElement>('.k2b-app-workspace__sidebar-body a[href="/app/filesv2"]')!;
+    const recent = dom.root.querySelector<HTMLAnchorElement>('[data-k2-part="Nav"] a[href="/app/filesv2"]')!;
     expect(recent.textContent).toContain("Recent");
     expect(dom.root.querySelector('a[href="/app/filesv2?view=favorites"]')).toBeNull();
     // the workspace reads nothing for it: the page of its own loads instead
@@ -430,38 +414,37 @@ describe("Filesv2 progressive navigation", () => {
     };
     await flush();
     expect(apiRequests).toHaveLength(0);
+    const nav = dom.root.querySelector<HTMLElement>('[data-k2-part="Nav"]')!;
     const link = (text: string) =>
       [...dom.root.querySelectorAll<HTMLAnchorElement>("a")].find(
         (entry) => entry.textContent?.includes(text) || entry.getAttribute("aria-label")?.includes(text),
       )!;
-    // A personal storage is identified by its localized label, also for assistive technology.
-    const home = link("Personal");
-    expect(home.getAttribute("href")).toBe("/app/filesv2?base=home");
-    expect(home.closest("[role=treeitem]")?.querySelector(".k2b-app-workspace__sidebar-item-meta")).toBeNull();
-    expect(home.closest("[title]")?.getAttribute("title")).toBe("Personal (Cloud)");
-    expect(link("Alice")).toBeUndefined();
-    const heading = dom.root.querySelector(".k2-nav-title")!;
+    // The sidebar of every Files page: the places across all storage, the storages, and no tree of folders.
+    expect(nav.querySelector('[role="tree"]')).toBeNull();
+    const heading = nav.querySelector(".k2-nav-title")!;
     expect(heading.textContent).toContain("Files");
-    expect(heading.querySelector("a")?.getAttribute("href")).toBe("/app/filesv2?base=home");
-    const footer = dom.root.querySelector(".k2b-app-workspace__sidebar-footer")!;
-    expect(footer.querySelector("a")?.getAttribute("href")).toBe("/app/filesv2?view=trash");
-    const places = dom.root.querySelector(".k2b-app-workspace__sidebar-section")!;
-    expect(
-      [...places.querySelectorAll<HTMLElement>(".k2b-app-workspace__sidebar-item-label")].map((item) => item.textContent?.trim()),
-    ).toEqual(["Recent", "Activity", "Shares"]);
-    // Activity took Recent's place and always opens "Me" across all storage, even from inside one.
-    expect(link("Activity").getAttribute("href")).toBe("/app/filesv2?view=activity&who=me");
-    expect(link("Recent").getAttribute("href")).toBe("/app/filesv2");
     const search = heading.querySelector<HTMLButtonElement>("button")!;
     expect(search.getAttribute("aria-label")).toBe("Search files");
     search.click();
     expect(searches).toEqual([{ query: "", scope: { appId: "filesv2", tag: "file", label: "Files", icon: "ti ti-folders" } }]);
+    // A personal storage is identified by its localized label, also for assistive technology.
+    const places = [...nav.querySelectorAll<HTMLAnchorElement>("a[href]")].map((entry) => [
+      entry.textContent?.trim(),
+      entry.getAttribute("href"),
+    ]);
+    expect(places).toEqual([
+      ["Recent", "/app/filesv2"],
+      ["Favorites", "/app/filesv2?favorites=all"],
+      ["Shares", "/app/filesv2?view=shares"],
+      // one's own activity across all storage, even from inside one
+      ["Activity", "/app/filesv2?view=activity&who=me"],
+      ["Personal", "/app/filesv2?base=home"],
+      ["Missing group", "/app/filesv2?base=missing"],
+      ["Trash", "/app/filesv2?base=home&view=trash"],
+    ]);
+    expect(nav.querySelector('[aria-current="page"]')?.textContent).toContain("Personal");
+    expect(link("Alice")).toBeUndefined();
     const missingLink = link("Missing group");
-    expect(missingLink.getAttribute("href")).toBe("/app/filesv2?base=missing");
-    expect(missingLink.closest("[title]")?.getAttribute("title")).toBe("Missing group (Cloud)");
-    expect(
-      missingLink.closest(".k2b-app-workspace__sidebar-item, [role=treeitem]")?.querySelector(".k2b-app-workspace__sidebar-item-meta"),
-    ).toBeNull();
     missingLink.click();
     await flush();
     expect(dom.window.location.search).toBe("?base=home");
@@ -491,11 +474,12 @@ describe("Filesv2 progressive navigation", () => {
     expect(dom.root.querySelector(".k2b-app-workspace__main")!.textContent).toContain("This folder is empty");
     expect(apiRequests.map((request) => request.kind)).toEqual(["bases", "bases", "entries", "bases", "entries"]);
   });
-  test("the sidebar tree holds only storage and folders; each storage root's listing leads to the trash page of its storage", async () => {
+  test("a marked folder is the open place of the sidebar, and leaves it when its star goes, or stays when the server refuses", async () => {
     const dom = createDomTestHarness();
-    dom.window.history.replaceState(null, "", initial.source);
+    const source = "/app/filesv2?base=home&path=Documents";
+    dom.window.history.replaceState(null, "", source);
     const { Workspace } = modules!;
-    const home = {
+    const base = {
       id: "home",
       area: "cloud" as const,
       kind: "users" as const,
@@ -505,18 +489,17 @@ describe("Filesv2 progressive navigation", () => {
       indexEnabled: false,
       versioningEnabled: false,
     };
-    const group = { ...home, id: "accounting", kind: "groups" as const, name: "Accounting" };
-    const bases = { items: [home, group], issues: [], editor: null };
-    const directory = {
-      base: home,
-      path: "",
-      items: [{ name: "Documents", path: "Documents", directory: true, size: 0, modified: "2026-09-17T00:00:00Z" }],
-      next: null,
-    };
+    const bases = { items: [base], issues: [], editor: null };
+    const quick = [
+      { baseId: "home", path: "Documents", name: "Documents" },
+      // a storage the account no longer has takes its folders along
+      { baseId: "gone", path: "Old", name: "Old" },
+    ];
     const dispose = render(
       () =>
         createComponent(Workspace, {
-          initial: { ...initial, bases, selectedId: home.id, directory },
+          initial: { ...initial, source, bases, selectedId: base.id, directory: { base, path: "Documents", items: [], next: null } },
+          quick,
         }),
       dom.root,
     );
@@ -525,44 +508,27 @@ describe("Filesv2 progressive navigation", () => {
       dom.cleanup();
     };
     await flush();
-    const tree = () => dom.root.querySelector<HTMLElement>('[role="tree"]')!;
-    const selectedNode = () => tree().querySelector('[role="treeitem"][aria-selected="true"]')?.getAttribute("data-k2b-nav-tree-id");
-    const expectNoTrashInTree = () => {
-      expect(tree().textContent).not.toContain("Trash");
-      expect(tree().querySelector(".ti-trash")).toBeNull();
-      expect(tree().querySelector('a[href*="view=trash"]')).toBeNull();
+    const nav = () => dom.root.querySelector<HTMLElement>('[data-k2-part="Nav"]')!;
+    const marked = () => nav().querySelector<HTMLAnchorElement>('a[href="/app/filesv2?base=home&path=Documents"]');
+    expect(marked()?.getAttribute("aria-current")).toBe("page");
+    expect(nav().querySelectorAll('[aria-current="page"]')).toHaveLength(1);
+    expect(nav().textContent).not.toContain("Old");
+    const remove = async () => {
+      marked()!.closest(".k2-ni, li, div")!.querySelector<HTMLButtonElement>("button[aria-haspopup]")!.click();
+      await flush();
+      [...dom.document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
+        .find((item) => item.textContent?.includes("Remove from quick access"))!
+        .click();
+      await flush();
     };
-    // the trash is a page of its own on UI v2: the row loads it, the old workspace never draws it in place
-    const assign = spyOn(dom.window.location, "assign").mockImplementation(() => {});
-    const openTrash = async (baseId: string) => {
-      const entry = dom.root.querySelector<HTMLElement>(".filesv2-list__row--trash")!;
-      expect(entry.textContent).toBe("Trash");
-      const asked = apiRequests.length;
-      entry.click();
-      await flush();
-      expect(assign).toHaveBeenLastCalledWith(new URL(`/app/filesv2?base=${baseId}&view=trash`, dom.window.location.origin).href);
-      expect(apiRequests.slice(asked).map((request) => request.kind)).not.toContain("trash");
-      expectNoTrashInTree();
-    };
-    try {
-      expect(tree().textContent).toContain("Documents");
-      expectNoTrashInTree();
-      await openTrash(home.id);
-
-      tree().querySelector<HTMLAnchorElement>('a[href="/app/filesv2?base=accounting"]')!.click();
-      await flush();
-      apiRequests.at(-1)!.resolve(Response.json(bases));
-      await flush();
-      expect(apiRequests.at(-1)!.kind).toBe("entries");
-      apiRequests.at(-1)!.resolve(Response.json({ base: group, path: "", items: [], next: null }));
-      await flush();
-      expect(dom.window.location.search).toBe("?base=accounting");
-      expect(selectedNode()).toBe(JSON.stringify([group.id, null, ""]));
-      await openTrash(group.id);
-      expect(apiRequests.map((request) => request.kind)).toEqual(["bases", "entries"]);
-    } finally {
-      assign.mockRestore();
-    }
+    await remove();
+    expect(apiRequests.map((request) => request.input)).toEqual([
+      { param: { baseId: "home" }, json: { path: "Documents", favorite: false } },
+    ]);
+    expect(marked()).toBeNull();
+    apiRequests[0]!.resolve(Response.json({ code: "unavailable", message: "Storage unavailable" }, { status: 503 }));
+    await flush();
+    expect(marked()?.getAttribute("aria-current")).toBe("page");
   });
   test("failures of enabled areas show a notice next to working storage; no issues and no storage stay quiet", async () => {
     const dom = createDomTestHarness();
@@ -681,7 +647,7 @@ describe("Filesv2 progressive navigation", () => {
     expect(apiRequests.map((request) => request.kind)).not.toContain("shares");
   });
 
-  test("unchanged root polling refreshes an expanded sidebar's children without fetching collapsed descendants", async () => {
+  test("a poll reads the open listing alone", async () => {
     const dom = createDomTestHarness();
     Object.defineProperty(dom.document, "visibilityState", { configurable: true, value: "visible" });
     const interval = globalThis.setInterval;
@@ -711,54 +677,14 @@ describe("Filesv2 progressive navigation", () => {
       dom.cleanup();
     };
     await flush();
-    dom.root.querySelector<HTMLAnchorElement>('a[href="/app/filesv2?base=home&path=Docs"]')!.click();
-    await flush();
-    apiRequests[0]!.resolve(Response.json(bases));
-    await flush();
-    apiRequests[1]!.resolve(
-      Response.json({ ...directory, path: "Docs", items: [{ ...folder, name: "Old nested folder", path: "Docs/Old" }] }),
-    );
-    await flush();
-    // The creation shortcut in the heading has the same href. Navigate via the storage tree.
-    dom.root.querySelector<HTMLAnchorElement>('[role="tree"] a[href="/app/filesv2?base=home"]')!.click();
-    await flush();
-    expect(apiRequests[2]?.kind).toBe("bases");
-    apiRequests[2]!.resolve(Response.json(bases));
-    await flush();
-    apiRequests[3]!.resolve(Response.json(directory));
-    await flush();
-    const docs = [...dom.root.querySelectorAll<HTMLElement>("[data-k2b-nav-tree-id]")].find(
-      (node) => node.getAttribute("data-k2b-nav-tree-id") === JSON.stringify(["home", null, "Docs"]),
-    )!;
-    docs.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-    await flush();
-    expect(docs.getAttribute("aria-expanded")).toBe("true");
-    const before = apiRequests.length;
     poll!();
     await flush();
-    apiRequests[before]!.resolve(Response.json(directory));
+    expect(apiRequests.map((request) => [request.kind, request.input])).toEqual([
+      ["entries", expect.objectContaining({ param: { baseId: "home" }, query: expect.objectContaining({ path: "", facts: "1" }) })],
+    ]);
+    apiRequests[0]!.resolve(Response.json(directory));
     await flush();
-    expect(apiRequests[before + 1]!.input).toEqual({
-      param: { baseId: "home" },
-      query: { path: "Docs", after: undefined, type: "directories" },
-    });
-    apiRequests[before + 1]!.resolve(
-      Response.json({ ...directory, path: "Docs", items: [{ ...folder, name: "External nested folder", path: "Docs/External" }] }),
-    );
-    await flush();
-    expect(dom.root.querySelector('[role="tree"]')!.textContent).toContain("External nested folder");
-    expect(dom.root.querySelector('[role="tree"]')!.textContent).not.toContain("Old nested folder");
-    expect(apiRequests).toHaveLength(before + 2);
-    const root = [...dom.root.querySelectorAll<HTMLElement>("[data-k2b-nav-tree-id]")].find(
-      (node) => node.getAttribute("data-k2b-nav-tree-id") === JSON.stringify(["home", null, ""]),
-    )!;
-    root.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
-    await flush();
-    poll!();
-    await flush();
-    apiRequests[before + 2]!.resolve(Response.json(directory));
-    await flush();
-    expect(apiRequests).toHaveLength(before + 3);
+    expect(apiRequests).toHaveLength(1);
   });
 
   test("the way up moves between folders in place, so uploads and the editor guard keep working", async () => {
@@ -848,7 +774,7 @@ describe("Filesv2 progressive navigation", () => {
     await flush();
     expect(apiRequests[1]!.input).toEqual({
       param: { baseId: "home" },
-      query: { path: "", after: "expired", sort: "size", order: "desc", type: "files", groupFolders: "false" },
+      query: { path: "", after: "expired", facts: "1", sort: "size", order: "desc", type: "files", groupFolders: "false" },
     });
     apiRequests[1]!.resolve(Response.json({ code: "cursor_invalid", message: "Listing changed" }, { status: 409 }));
     await flush();
@@ -857,17 +783,13 @@ describe("Filesv2 progressive navigation", () => {
     await flush();
     expect(apiRequests[3]!.input).toEqual({
       param: { baseId: "home" },
-      query: { path: "", after: undefined, sort: "size", order: "desc", type: "files", groupFolders: "false" },
+      query: { path: "", after: undefined, facts: "1", sort: "size", order: "desc", type: "files", groupFolders: "false" },
     });
     apiRequests[3]!.resolve(Response.json(directory));
     await flush();
     expect(dom.window.location.search).not.toContain("after=");
     expect(dom.window.location.search).toContain("groupFolders=false");
     expect(dom.root.textContent).toContain("This folder changed. Showing the first page again.");
-    // A separate directory-only read supplies the sidebar; it cannot reuse the file-filtered page.
-    expect(apiRequests[4]!.input).toEqual({ param: { baseId: "home" }, query: { path: "", after: undefined, type: "directories" } });
-    apiRequests[4]!.resolve(Response.json(directory));
-    await flush();
-    expect(apiRequests).toHaveLength(5);
+    expect(apiRequests).toHaveLength(4);
   });
 });

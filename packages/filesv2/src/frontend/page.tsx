@@ -35,6 +35,7 @@ import { snapshotTitle } from "./trail";
 import FilesTrash from "./trash/FilesTrash.island";
 import { loadTrash } from "./trash/trash-page";
 import { activityUrl, filesUrl, parseActivityFilters, showsOverview, showsStart, startRedirect, v2View } from "./urls";
+import { loadPlaces } from "./v2/places-loader";
 import Workspace from "./Workspace.island";
 import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 
@@ -45,7 +46,7 @@ import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 async function searchPage(c: Context, call: ReturnType<typeof requestCall>, base: BaseSummary, query: SearchQuery): Promise<DirectoryView> {
   setRequestTimeout(c, SEARCH_REQUEST_SECONDS);
   try {
-    return await filesService.search(call, { baseId: base.id, ...query, signal: c.req.raw.signal });
+    return await filesService.search(call, { baseId: base.id, ...query, facts: "1", signal: c.req.raw.signal });
   } catch (error) {
     if (!(error instanceof FilesError || error instanceof FilegateError) || error.code === "cursor_invalid") throw error;
     const code = error instanceof FilesError ? error.code : filegateErrorCode(error);
@@ -175,6 +176,7 @@ export default ssr<AuthContext>(async (c) => {
     (config) => config.activityRetentionDays,
     () => 365,
   );
+  const places = loadPlaces(requestCall(c));
   try {
     initial.bases = await filesService.bases(requestCall(c));
     const overview = showsOverview(source.searchParams, initial.bases.items.length);
@@ -221,7 +223,7 @@ export default ssr<AuthContext>(async (c) => {
         (after) =>
           searchQuery?.success
             ? searchPage(c, requestCall(c), selected, { ...searchQuery.data, after })
-            : filesService.list(requestCall(c), { baseId: selected.id, ...query.data, ...browse, after }),
+            : filesService.list(requestCall(c), { baseId: selected.id, ...query.data, ...browse, facts: "1", after }),
         AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(REQUEST_IDLE_TIMEOUT_SECONDS * 1000)]),
       ).catch(async (error: unknown) => {
         const missing =
@@ -269,9 +271,17 @@ export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const title = snapshotTitle(initial, t.files, browserMessages.resolve([locale]).t, locale);
   const scope = filesPageScope(initial) ?? undefined;
+  const { shareCount, quick } = await places;
   return () => (
-    <Layout context={{ scope }} c={c} title={title} fullWidth fullPage>
-      <Workspace initial={initial} preferences={preferences} timeZone={timeZone} retentionDays={retentionDays} />
+    <Layout context={{ scope }} c={c} title={title} fullWidth fullPage ui="v2" headTitle="page">
+      <Workspace
+        initial={initial}
+        preferences={preferences}
+        timeZone={timeZone}
+        retentionDays={retentionDays}
+        shareCount={shareCount}
+        quick={quick}
+      />
     </Layout>
   );
 });

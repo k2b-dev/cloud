@@ -1,4 +1,4 @@
-import type { BaseSummary, FileEntry, MarkedEntry } from "../../contracts";
+import type { BaseSummary, MarkedEntry, QuickPlace } from "../../contracts";
 import type { FilesStartProps, StartRow } from "./start-model";
 
 // "Zuletzt" with invented, dense data (cloud-dev/files-v2-mockup v4, image 14): the states the browser test draws.
@@ -52,23 +52,12 @@ export const recent: StartRow[] = [
   row("file.upload", mark("home", "Belege November.zip", "2026-11-30T07:05:00Z")),
 ];
 
-/** The folders the sidebar's tree loads when a storage opens, by `baseId` and path. */
-export const folders: Record<string, FileEntry[]> = {
-  "werkstatt\u0000": ["Projekte", "Vorlagen", "Lager"].map((name) => ({
-    name,
-    path: name,
-    directory: true,
-    size: 0,
-    modified: fixtureNow,
-  })),
-  "werkstatt\u0000Projekte": ["Küche Lindqvist", "Bad Oswald", "Treppe Winter"].map((name) => ({
-    name,
-    path: `Projekte/${name}`,
-    directory: true,
-    size: 0,
-    modified: fixtureNow,
-  })),
-};
+/** The folders the person marked, the sidebar's quick access (files-leicht v3). */
+export const quick: QuickPlace[] = [
+  { baseId: "werkstatt", path: "Projekte/Bad Oswald", name: "Bad Oswald" },
+  { baseId: "werkstatt", path: "Projekte/Küche Lindqvist", name: "Küche Lindqvist" },
+  { baseId: "werkstatt", path: "Vorlagen", name: "Vorlagen" },
+];
 
 const props = (patch: Partial<FilesStartProps>): FilesStartProps => ({
   bases,
@@ -79,6 +68,7 @@ const props = (patch: Partial<FilesStartProps>): FilesStartProps => ({
   allFavorites: false,
   recent,
   shareCount: 12,
+  quick,
   now: fixtureNow,
   timeZone: "Europe/Berlin",
   ...patch,
@@ -86,7 +76,7 @@ const props = (patch: Partial<FilesStartProps>): FilesStartProps => ({
 
 export const startStates: Record<string, () => FilesStartProps> = {
   zuletzt: () => props({}),
-  leer: () => props({ favorites: [], favoriteCount: 0, recent: [], shareCount: 0 }),
+  leer: () => props({ favorites: [], favoriteCount: 0, recent: [], shareCount: 0, quick: [] }),
   // every favorite (`?favorites=all`): nine, so one stands alone in its row on the phone and is shown all the same
   alle: () =>
     props({

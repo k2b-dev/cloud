@@ -2786,6 +2786,10 @@ suite("Files service and durable bindings", () => {
     expect(
       (await service.favorites(testCall(actor))).map((item) => `${item.base.name}:${item.entry.path}:${item.entry.directory}`),
     ).toEqual(["alice:Docs:true"]);
+    // the sidebar lists the marked folders alone, from the database: no look into the storage
+    await service.setFavorite(testCall(actor), { baseId, path: "Docs/notes.txt", favorite: true });
+    expect(await service.quickAccess(testCall(actor))).toEqual([{ baseId, path: "Docs", name: "Docs" }]);
+    await service.setFavorite(testCall(actor), { baseId, path: "Docs/notes.txt", favorite: false });
     await service.rename(testCall(actor), { baseId, path: "Docs/plan.odt", name: "plan2.odt" });
     expect(await service.recent(testCall(actor))).toEqual([]);
     expect((await service.setFavorite(testCall(actor), { baseId, path: "Docs", favorite: false })).favorite).toBe(false);
@@ -2793,9 +2797,11 @@ suite("Files service and durable bindings", () => {
     config.collabora = { url: "http://localhost:9980", internalUrl: "http://collabora:9980", wopiOrigin: "", documentFormat: "odf" };
     // Favorites of a base the user lost are hidden, not shown as reachable entries.
     await service.setFavorite(testCall(actor), { baseId, path: "Docs/notes.txt", favorite: true });
+    await service.setFavorite(testCall(actor), { baseId, path: "Docs", favorite: true });
     await sql`UPDATE filesv2.bases SET lifecycle='archived' WHERE root='freeipa' AND path='users/alice'`;
     directory("freeipa", "users/alice", 999, 999, "0700");
     expect(await service.favorites(testCall(actor))).toEqual([]);
+    expect(await service.quickAccess(testCall(actor))).toEqual([]);
   });
   test("the start page reads each storage once, however many favorites and recent entries point at it", async () => {
     const actor = await user("alice", "ipa");
