@@ -1771,6 +1771,12 @@ for (const viewport of [desktop, phone]) {
         href: hrefOf(TODAY, view),
         ready: viewport.touch && view !== "day" ? ".sp-cal-phone .sp-cal-pd[href]" : undefined,
       });
+      if (view === "month" && viewport.touch) {
+        const names = await page.locator(".sp-cal-pd").evaluateAll((links) => links.map((link) => link.getAttribute("aria-label")));
+        expect(names.length).toBeGreaterThan(28);
+        expect(new Set(names).size).toBe(names.length);
+        expect(names.every((name) => name?.includes("2026"))).toBe(true);
+      }
       await page.addScriptTag({ content: axeSource });
       const violations = await page.evaluate(async () => {
         const result = await window.axe!.run(document, {

@@ -10,6 +10,7 @@ const OverviewWorkItemSchema = z.object({
   title: z.string(),
   priority: z.enum(["low", "medium", "high", "urgent"]).nullable(),
   startsAt: z.string().nullable(),
+  allDay: z.boolean().optional(),
   endsAt: z.string().nullable(),
   deadline: DeadlineInputSchema.nullable(),
   deadlineAllDay: DeadlineAllDaySchema,

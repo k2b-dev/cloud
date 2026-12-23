@@ -33,6 +33,7 @@ import {
   Popover,
   Prose,
   Text,
+  TimeInput,
   useToast,
 } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
@@ -65,6 +66,7 @@ import {
 } from "../shared/claim/claim";
 import { setItemCompleted } from "../shared/completion";
 import { openEditItemDialog } from "../shared/editItem";
+import { dateOnlyRange, datePart, instantFromLocalDateTime } from "../shared/item-form/date";
 import ItemReactions from "../shared/reactions/ItemReactions.port";
 import { createReactionToasts } from "../shared/reactions/reaction-toasts";
 import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
@@ -185,9 +187,7 @@ export default function ItemDetailPane(props: Props) {
           width={{ min: 360, default: 480 }}
           label={props.route.error() ? t.couldNotLoadDetails : t.loadingDetails}
           back={{ label: props.spaceName, href: props.route.baseHref(), onNavigate: () => props.route.close() }}
-          head={
-            <Bar start={<Text type="lead">{props.route.error() ? t.couldNotLoadDetails : t.loadingDetails}</Text>} end={closeButton()} />
-          }
+          head={<Bar end={closeButton()} />}
         >
           <Show when={props.route.error()} fallback={<Loading rows={6} lines={1} />}>
             {(error) => (
@@ -649,8 +649,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           icon: "ti ti-calendar",
           action: () => {
             if (item().id !== itemId || !canEditItem()) return;
-            setDeadlineDay("");
-            setDeadlineTime("");
+            beginDue();
             setDueDialog(true);
           },
         }),
@@ -836,39 +835,44 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       .join(", ");
   const [deadlineDay, setDeadlineDay] = createSignal("");
   const [deadlineTime, setDeadlineTime] = createSignal("");
-  /** The due date's day and optional time, as the fact's panel and the "Change due date" dialog edit them. */
+  const [dueOpen, setDueOpen] = createSignal(false);
+  let dueForm: HTMLFormElement | undefined;
+  const beginDue = () => {
+    const value = deadlineEdit.value();
+    setDeadlineDay(value ? datePart(value, props.dateConfig) : "");
+    setDeadlineTime(value && !isDateOnlyDeadline(value) ? dates.formatTime(value, props.dateConfig) : "");
+  };
   const dueFields = () => (
-    <>
-      <Field label={t.date} name="due-day">
-        <DateInput value={deadlineDay() || (deadlineEdit.value() ?? "").slice(0, 10)} onInput={(value) => setDeadlineDay(value)} />
-      </Field>
-      <Field label={t.time} name="due-time" optional={t.optional}>
-        <Input
-          value={
-            deadlineTime() ||
-            (deadlineEdit.value() && !isDateOnlyDeadline(deadlineEdit.value()!)
-              ? dates.formatTime(deadlineEdit.value()!, props.dateConfig)
-              : "")
-          }
-          placeholder="09:00"
-          onInput={setDeadlineTime}
-        />
-      </Field>
-    </>
+    <form
+      ref={dueForm}
+      onSubmit={(event) => {
+        event.preventDefault();
+        saveDue();
+      }}
+    >
+      <Field.Row>
+        <Field label={t.date} name="due-day" required>
+          <DateInput value={deadlineDay()} timeZone={props.dateConfig?.timeZone} onInput={setDeadlineDay} />
+        </Field>
+        <Field label={t.time} name="due-time" optional={t.optional}>
+          <TimeInput value={deadlineTime()} placeholder="09:00" onInput={setDeadlineTime} />
+        </Field>
+      </Field.Row>
+    </form>
   );
-  /** Saves the day and time of the fields; false when there is nothing valid to save. */
   const saveDue = () => {
-    const day = deadlineDay() || (deadlineEdit.value() ?? "").slice(0, 10);
-    if (!day) return false;
-    const time = deadlineTime().trim();
-    if (time && !/^\d{1,2}:\d{2}$/.test(time)) {
-      toast(t.invalidTime, { status: "bad" });
-      return false;
+    if (!dueForm?.reportValidity() || !deadlineDay()) return;
+    const value = deadlineEdit.value();
+    // Keep seconds and the original side of a repeated hour when the wall time did not change.
+    if (
+      !value ||
+      datePart(value, props.dateConfig) !== deadlineDay() ||
+      (isDateOnlyDeadline(value) ? "" : dates.formatTime(value, props.dateConfig)) !== deadlineTime()
+    ) {
+      void deadlineEdit.update(deadlineTime() ? instantFromLocalDateTime(deadlineDay(), deadlineTime(), props.dateConfig) : deadlineDay());
     }
-    void deadlineEdit.update(
-      time ? dates.zonedDateTimeToInstant(`${day}T${time}`, props.dateConfig?.timeZone ?? "UTC", { disambiguation: "earlier" }) : day,
-    );
-    return true;
+    setDueOpen(false);
+    setDueDialog(false);
   };
   /** The "Change due date" command's dialog, as main asked for the due date from the command palette. */
   const [dueDialog, setDueDialog] = createSignal(false);
@@ -904,7 +908,12 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         timeZone: props.dateConfig?.timeZone,
       }).format(new Date(iso));
     const sameDay = dates.formatDateKey(new Date(start), props.dateConfig) === dates.formatDateKey(new Date(end), props.dateConfig);
-    if (item().allDay) return sameDay ? day(start) : `${day(start)} – ${day(end)}`;
+    if (recurring()?.allDay ?? item().allDay) {
+      const range = dateOnlyRange(start, end, props.dateConfig);
+      return range.start === range.end
+        ? day(start)
+        : `${day(start)} – ${day(dates.parseCalendarDate(range.end!, props.dateConfig).toISOString())}`;
+    }
     return sameDay
       ? `${day(start)}, ${dates.formatTime(start, props.dateConfig)}–${dates.formatTime(end, props.dateConfig)}`
       : `${day(start)}, ${dates.formatTime(start, props.dateConfig)} – ${day(end)}, ${dates.formatTime(end, props.dateConfig)}`;
@@ -1203,22 +1212,33 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                   ))}
                 </dd>
               </div>
-              <div classList={{ "it-wide": isEvent() }}>
+              <div class="it-when" classList={{ "it-wide": isEvent() }}>
                 <dt>{isEvent() ? t.when : t.due}</dt>
                 <dd>
                   <Icon name="calendar-event" tone="subtle" />
                   {isEvent()
                     ? eventWhen()
                     : editable(dueText(deadlineEdit.value()), () => (
-                        // k2b-ui gap: no date-time picker in a fact; the day and an optional time are edited in a panel.
                         <Popover
                           variant="text"
                           title={t.due}
+                          open={dueOpen()}
+                          onOpenChange={(open) => {
+                            if (open) beginDue();
+                            setDueOpen(open);
+                          }}
                           content={dueFields()}
                           foot={
                             <>
-                              <Button onClick={() => void deadlineEdit.update(null)}>{t.clear}</Button>
-                              <Button variant="primary" onClick={() => void saveDue()}>
+                              <Button
+                                onClick={() => {
+                                  void deadlineEdit.update(null);
+                                  setDueOpen(false);
+                                }}
+                              >
+                                {t.clear}
+                              </Button>
+                              <Button variant="primary" onClick={saveDue}>
                                 {t.save}
                               </Button>
                             </>
@@ -1417,6 +1437,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           {/* What it is comes first, then who said and did what: comments, then the history. */}
           <Show when={props.canWrite || comments.page().total > 0}>
             <CommentsSection
+              drafts={props.route.commentDrafts}
               spaceId={spaceId}
               itemId={props.detail.commentTarget.itemId}
               recurrenceId={props.detail.commentTarget.recurrenceId}
@@ -1472,7 +1493,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               >
                 {t.clear}
               </Button>
-              <Button variant="primary" onClick={() => saveDue() && setDueDialog(false)}>
+              <Button variant="primary" onClick={saveDue}>
                 {t.save}
               </Button>
             </>
