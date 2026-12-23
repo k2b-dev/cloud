@@ -230,6 +230,12 @@ for (const width of [1440, 390])
             } else await edit(page, field).press("Enter");
           };
           const apply = async () => {
+            if (!phone) {
+              // the editor's frame is the box already: its check answers the pointer with the symbol alone
+              await confirm(page).hover();
+              await settled(page);
+              expect(await confirm(page).evaluate((button) => getComputedStyle(button).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
+            }
             await confirm(page).click();
             await overlay(page).waitFor({ state: "detached" });
           };
