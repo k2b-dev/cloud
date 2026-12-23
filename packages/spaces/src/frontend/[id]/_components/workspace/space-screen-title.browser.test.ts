@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Page } from "playwright";
-import { launchHookMs, settled } from "../../../../../../ui/test/browser";
+import { hoverInPlace, launchHookMs, settled } from "../../../../../../ui/test/browser";
 import { createScreenBrowser, phone, type View, wide } from "../../../../../test/v2-screen-browser";
 import { spaceOpener } from "./space-screen.browser-open";
 import { spaceScreenProps } from "./space-screen.fixture";
@@ -21,6 +21,9 @@ const heading = (tab: Page) => tab.locator(`${PANE} .it-dhead h2`);
 const title = (tab: Page) => heading(tab).getByRole("textbox", { name: "Title", exact: true });
 const said = (tab: Page) => tab.locator(`${PANE} .it-dhead [data-k2-part="Notice"]`);
 
+/** The one done status of the Space. */
+const DONE = "Col004";
+
 /** The open item on a stand-in server that keeps its title, and refuses the next write with what `refuse` holds. */
 const openItem = async (view: View, id: string, extra = "") => {
   const address = `/app/spaces/Space1?view=list&item=${id}${extra}`;
@@ -35,7 +38,10 @@ const openItem = async (view: View, id: string, extra = "") => {
       writes.push(body);
       const refusal = refuse.shift();
       if (refusal) return refusal;
-      detail.item = { ...detail.item, title: body.title };
+      detail.item = { ...detail.item, ...(body.title === undefined ? {} : { title: body.title }) };
+      // The server completes an item with a done status and reopens it with an open one.
+      if (body.columnId)
+        detail.item = { ...detail.item, columnId: body.columnId, completedAt: body.columnId === DONE ? "2026-10-15T07:00:00.000Z" : null };
       return detail.item;
     },
   });
@@ -67,7 +73,7 @@ for (const view of [wide, phone])
         const read = await places(tab);
         await shoot(tab, `space-title-${kind}-read-${view.width}.png`);
         if (!view.touch) {
-          await title(tab).hover();
+          await hoverInPlace(title(tab));
           await settled(tab);
           expect(await places(tab)).toEqual(read);
           expect(await title(tab).evaluate((element) => getComputedStyle(element).cursor)).toBe("text");
@@ -104,6 +110,40 @@ for (const view of [wide, phone])
         await context.close();
       }
     }, 60_000);
+
+for (const view of [wide, phone])
+  test(`${view.name}: a done status ticks the task, an open one frees it, and nothing moves`, async () => {
+    const { context, tab, errors, writes } = await openItem(view, "Item11");
+    const status = tab.locator(`${PANE} .it-dfacts button`).first();
+    const box = tab.locator(`${PANE} .it-dhead`).getByRole("checkbox");
+    const choose = async (name: string) => {
+      await status.click();
+      await tab.getByRole("menuitemradio", { name }).click();
+      await status.getByText(name, { exact: true }).waitFor();
+      await tab.getByRole("menuitemradio").first().waitFor({ state: "detached" });
+      await tab.mouse.move(0, 0);
+      await settled(tab);
+    };
+    try {
+      await tab.mouse.move(0, 0);
+      await settled(tab);
+      const read = await places(tab);
+      expect(await box.isChecked()).toBe(false);
+      await choose("Done");
+      expect(await box.isChecked()).toBe(true);
+      expect(await box.getAttribute("aria-label")).toBe("Reopen");
+      // The status says it; no second line below the title repeats it and pushes the facts down.
+      expect(await places(tab)).toEqual(read);
+      await shoot(tab, `space-status-done-${view.width}.png`);
+      await choose("Review");
+      expect(await box.isChecked()).toBe(false);
+      expect(await places(tab)).toEqual(read);
+      expect(writes).toEqual([{ columnId: DONE }, { columnId: "Col003" }]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 
 test("leaving the title saves it, and an empty one is not saved and says so", async () => {
   const { context, tab, errors, writes } = await openItem(wide, "Item05");

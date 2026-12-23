@@ -515,7 +515,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       toast(t.itemDeleted, { status: "ok" });
       // A retry can succeed after the person opened another item; only the deleted item's detail closes.
       if (context?.intent.itemId === item().id) open(baseHref());
-      else reconcileAfterWrite();
+      // Closing the detail reads nothing, so the view beside it hears of the change here, not only from a live update.
+      reconcileAfterWrite();
     },
     onError: (err, context) => retryToast(err.message, () => context && deleteMutation.mutate(context.intent)),
   });
@@ -532,6 +533,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     onSuccess: (result) => {
       showWormholeTransferToast(result, toast, locale());
       open(baseHref());
+      reconcileAfterWrite();
     },
     onError: (error) => {
       if (error.name !== "AbortError") failed(error);
@@ -939,9 +941,10 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       ? `${day(start)}, ${dates.formatTime(start, props.dateConfig)}–${dates.formatTime(end, props.dateConfig)}`
       : `${day(start)}, ${dates.formatTime(start, props.dateConfig)} – ${day(end)}, ${dates.formatTime(end, props.dateConfig)}`;
   };
+  /** What the facts do not say: a completed item stands in a done status, so the line below the title never repeats it. */
   const quietLine = () =>
     [
-      isCompleted() ? t.completed : completionBlocked() ? t.openDependencies({ count: activeBlockerCount() }) : undefined,
+      completionBlocked() ? t.openDependencies({ count: activeBlockerCount() }) : undefined,
       recurring() ? t.thisOccurrence : undefined,
       props.canWrite ? undefined : t.readOnly,
     ]

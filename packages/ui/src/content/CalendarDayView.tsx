@@ -45,6 +45,7 @@ import {
   isNearNow,
   longDay,
   markerAbove,
+  midnightCovered,
   nightHours,
   readDayGeometry,
   shortDay,
@@ -1042,7 +1043,7 @@ const DaySection = (props: {
                 >
                   {view.clock(minute)}
                 </span>
-                <Show when={view.clock(minute) === "00:00"}>
+                <Show when={view.clock(minute) === "00:00" && !midnightCovered(model(), minute)}>
                   <span class="k2b-calendar-days__midnight" style={{ top: termsCss(dayYTerms(wake(), true, minute)) }} aria-hidden="true">
                     {shortDay(view, addDayKeys(props.dayKey, 1), true)}
                   </span>

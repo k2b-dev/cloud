@@ -1,3 +1,4 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { Notice, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, createUniqueId, on, onCleanup, onMount, Show, untrack } from "solid-js";
@@ -127,7 +128,7 @@ export default function ItemTitle(props: {
     store(next);
   };
   const press = (event: KeyboardEvent) => {
-    if (event.isComposing || !field || !heading) return;
+    if (isComposingKey(event) || !field || !heading) return;
     if (event.target === heading) {
       if (event.key !== "Enter") return;
       event.preventDefault();

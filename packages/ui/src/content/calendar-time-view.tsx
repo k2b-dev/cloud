@@ -1748,6 +1748,14 @@ export const nightHours = (wake: number) => {
   return hours;
 };
 
+/**
+ * Whether an entry is drawn where the open night writes the next date, below its midnight line: the date then stays
+ * away instead of showing half its letters, and the night's bar names both dates. A short entry is drawn up to an hour tall.
+ */
+export const midnightCovered = (model: DayModel<CalendarEvent>, midnight: number) =>
+  model.bands.some((band) => band.start < midnight + 60 && Math.max(band.end, band.start + 60) > midnight) ||
+  model.markers.some((marker) => Math.abs(marker.minute - midnight) < 60);
+
 export const isNearNow = (view: TimeView, key: string, minute: number) => key === view.nowKey() && Math.abs(view.nowMinute() - minute) < 14;
 
 /** Whether a marker sits right above a band's start, so its pill goes above the line. */

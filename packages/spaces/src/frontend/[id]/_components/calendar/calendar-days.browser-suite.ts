@@ -765,6 +765,45 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     }
   }, 40_000);
 
+  test(`[${calendarDaysGroups.dayLayout}] an entry over midnight never cuts the date the open night writes there`, async () => {
+    for (const [name, view] of [
+      ["desktop-1440", desktop],
+      ["phone-390", phone],
+    ] as const) {
+      const page = await open(view, {
+        items: [
+          event("Kurz09", "Nachtlieferung", "10-09", "23:30", "10-10", "00:30", lager),
+          event("Frei10", "Spätschicht", "10-10", "22:00", "10-10", "22:45", lager),
+          event("Knap11", "Übergabe", "10-11", "23:45", "10-12", "00:00", lager),
+        ],
+      });
+      try {
+        const night = (key: string) => page.locator(`.k2b-calendar-days__day[data-calendar-keys="2026-10-${key}"]`);
+        await night("11").locator(band("Knap11")).waitFor();
+        // A night with room says when the next date starts; an entry in its place has the bar name both dates.
+        expect(await night("10").locator(".k2b-calendar-days__midnight").allTextContents()).toEqual(["So 11. Okt"]);
+        expect(await night("09").locator(".k2b-calendar-night__bar").textContent()).toContain("Nacht · Fr 9. → Sa 10.");
+        await settled(page);
+        const cut = await page.evaluate(() => {
+          const boxes = [...document.querySelectorAll(".k2b-calendar-band")].map((element) => element.getBoundingClientRect());
+          return [...document.querySelectorAll(".k2b-calendar-days__midnight")]
+            .filter((label) => {
+              const date = label.getBoundingClientRect();
+              return boxes.some(
+                (entry) => entry.top < date.bottom && entry.bottom > date.top && entry.left < date.right && entry.right > date.left,
+              );
+            })
+            .map((label) => label.textContent);
+        });
+        expect({ name, cut }).toEqual({ name, cut: [] });
+        await night("09").locator(band("Kurz09")).scrollIntoViewIfNeeded();
+        await page.screenshot({ path: join(shots, `day-midnight-${name}.png`) });
+      } finally {
+        await page.context().close();
+      }
+    }
+  }, 40_000);
+
   test(`[${calendarDaysGroups.dayCreation}] the head's Space menu offers both kinds of templates, and the quick create takes a template`, async () => {
     const page = await open(desktop, { href: `${hrefOf(TODAY)}&tpl=1` });
     try {
