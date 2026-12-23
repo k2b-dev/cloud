@@ -1064,7 +1064,10 @@ export const mostAtOnce = async (page: Page, selector: string, change: () => Pro
 // "Fetch API cannot load <url> due to access control checks." even for a same-origin request whose promise is
 // handled. Playwright's WebKit reports that log as a pageerror and splits it at the URL's colon
 // (https://github.com/microsoft/playwright/issues/43120).
-const refusedLoad = /^(?:Fetch API|XMLHttpRequest) cannot load (\S+) due to access control checks\.$/;
+const refusedLoad = /^(?:Fetch API|XMLHttpRequest|EventSource) cannot load (\S+) due to access control checks\.$/;
+// The development server of @k2b/ssr opens its reload stream when a tab takes over the reload lock: at any moment, also
+// after a click that already left the page. It belongs to that server and to no page under test.
+const reloadStreamPath = "/_ssr/_reload";
 
 const originOf = (url: string): string | undefined => {
   try {
@@ -1077,8 +1080,9 @@ const originOf = (url: string): string | undefined => {
 /**
  * Collects the page's errors as `name: message` lines, for `expect(errors).toEqual([])`.
  * Ignores exactly one report: in WebKit, the refused load of a URL with the page's own origin while a goto, reload,
- * goBack, or goForward that the test started is running. A real CORS failure names another origin; it is reported,
- * as are unhandled rejections, refusals during navigations the page starts itself, and every other error.
+ * goBack, or goForward that the test started is running; the development server's reload stream also at other times. A
+ * real CORS failure names another origin; it is reported, as are unhandled rejections, refusals during navigations the
+ * page starts itself, and every other error.
  * The page must come from `launchBrowser()`, whose navigation calls this tracks. One list per page: a harness that
  * opens the page registers it at once (`openDemo`), and a later call returns that same list.
  */
@@ -1105,6 +1109,7 @@ export const pageErrors = (page: Page): string[] => {
     }
     const origin = originOf(url);
     if (origin !== undefined && [...navigations].some((navigation) => originOf(navigation.from) === origin)) return;
+    if (origin !== undefined && origin === originOf(page.url()) && new URL(url).pathname === reloadStreamPath) return;
     errors.push(joined);
   });
   return errors;
