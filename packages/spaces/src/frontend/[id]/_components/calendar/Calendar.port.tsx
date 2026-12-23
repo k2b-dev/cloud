@@ -903,7 +903,10 @@ export default function Calendar(props: CalendarProps) {
             description: t.newTaskShortcutDescription,
             shortcut: "shift+n",
             icon: "ti ti-square-check",
-            run: () => (props.view === "year" ? void createTaskInDialog() : controller()?.quickCreate("task" satisfies QuickCreateKind)),
+            run: () =>
+              props.view === "year" || gridHidden()
+                ? void createTaskInDialog()
+                : controller()?.quickCreate("task" satisfies QuickCreateKind),
           },
         ]
       : [],

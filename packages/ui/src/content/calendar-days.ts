@@ -5,9 +5,8 @@ import { layoutCalendarIntervals } from "./calendar-event-layout";
  * The time model of the day and week views with `dayHours`: a day runs from its start hour to the same hour of the next
  * day, so the night after the waking hours belongs to the day before it. Every place in a day is a count of minutes on
  * the wall clock after that start, which keeps a day 24 hours long on the clock across a change to or from summer
- * time. Timed events over calendar dates go to the all-day row, unless they end by the next day's start hour.
- * An event that crosses only the day start stays bands in both days. The functions here are pure and work on
- * `YYYY-MM-DD` day keys in the calendar's time zone.
+ * time. A timed event of a whole day or more goes to the all-day row; a shorter one that crosses the start of a day is
+ * a band in both days. The functions here are pure and work on `YYYY-MM-DD` day keys in the calendar's time zone.
  */
 
 /** Waking hours: `start` begins the day, `end` begins its night, which lasts until `start` of the next day. */

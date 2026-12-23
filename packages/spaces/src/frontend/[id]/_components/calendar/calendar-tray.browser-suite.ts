@@ -900,7 +900,9 @@ test("Enter in the duration plans the task, and a second try takes the first one
     await error.waitFor();
     // the dialog and what was typed stay for the next try
     expect(await minutes.inputValue()).toBe("45");
-    await minutes.press("Enter");
+    // and so does the focus: Enter tries again
+    await dialog.locator('input[type="number"]:focus').waitFor();
+    await page.keyboard.press("Enter");
     await dialog.waitFor({ state: "detached" });
     await page
       .getByText(/eingeplant/)
