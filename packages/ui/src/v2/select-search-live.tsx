@@ -12,8 +12,8 @@ import { useControlMessages } from "./control-messages";
 import type { SelectOption } from "./controls";
 import { type LookupLoad, useLookupSearch } from "./lookup-search";
 import { Icon } from "./marks";
-import { choiceOf, type SearchCarry, SearchField, type SearchModel } from "./select-search";
-import { describedBy, hasFace, OptionBody, optionOf } from "./select-values";
+import { type SearchCarry, SearchField, type SearchModel } from "./select-search-field";
+import { choiceOf, describedBy, hasFace, OptionBody, optionOf } from "./select-values";
 
 /** What the open list shows. */
 type View =

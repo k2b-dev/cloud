@@ -225,6 +225,7 @@ const foreignVariables = new Set([
   "--k2-edit-height",
   "--k2-pending-rows", // Pending sets both on the grid from its items, including after a list change.
   "--k2-pending-count",
+  "--k2-typed", // how many characters a person has typed beside the chips (select-search-field.tsx)
 ]);
 
 // The one exception: the shared scrollbar is drawn for every scroller in the scope, foreign markup included, between

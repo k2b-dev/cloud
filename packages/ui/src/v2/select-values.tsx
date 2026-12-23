@@ -1,6 +1,7 @@
 import { For, type JSX, Show } from "solid-js";
 import type { SelectOption, SelectProps } from "./controls";
 import { Ends } from "./ends";
+import type { LookupItem } from "./list-query";
 import type { MarkProps } from "./marks";
 import { Avatar, custom, Icon, Mark } from "./marks";
 import type { Person } from "./types";
@@ -11,6 +12,15 @@ import type { Person } from "./types";
 /** An option as a value with its words. */
 export const optionOf = (option: string | SelectOption): SelectOption =>
   typeof option === "string" ? { value: option, label: option } : option;
+
+/** A loaded match as an option; what cannot be chosen says why in place of its supporting words. */
+export const choiceOf = (item: LookupItem): SelectOption => ({
+  value: item.value,
+  label: item.label,
+  face: item.face,
+  meta: item.unavailable ?? item.meta,
+  disabled: item.unavailable !== undefined,
+});
 
 /** The chosen words of a select, in the order of its options, joined by commas. */
 export const selectedWords = (props: SelectProps, chosen: readonly string[]): string | undefined => {
