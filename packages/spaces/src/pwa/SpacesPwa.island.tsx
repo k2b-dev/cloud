@@ -10,11 +10,11 @@ import {
   Dropdown,
   type DropdownItem,
   IconButton,
+  Illustration,
   Placeholder,
   toast,
   useLocale,
 } from "@k2b/ui";
-import { Illustration } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { SpaceItemAssignee, SpaceItemTemplate } from "@/contracts";

@@ -1,7 +1,6 @@
 import { CloudAvatar } from "@k2b/cloud/account/ui";
 import type { DateContext } from "@k2b/stdlib";
-import { Button, ButtonLink, Checkbox, IconButton, MarkdownView, Placeholder, Skeleton, toast, useLocale } from "@k2b/ui";
-import { Illustration } from "@k2b/ui/v2";
+import { Button, ButtonLink, Checkbox, IconButton, Illustration, MarkdownView, Placeholder, Skeleton, toast, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceItemAssignee } from "@/contracts";

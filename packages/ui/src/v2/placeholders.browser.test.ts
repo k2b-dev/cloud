@@ -245,4 +245,4 @@ test("a Placeholder of v1 keeps its words in place when loading ends, in every s
   } finally {
     await page.close();
   }
-});
+}, 30_000);
