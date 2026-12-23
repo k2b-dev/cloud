@@ -1,4 +1,5 @@
 // Recipe: group resources by task. Mark exceptions on their rows.
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { Bar, Chip, Digest, HeadSearch, Nav, Pane, Row, Section, Tabs, Text, Workspace } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 
@@ -83,7 +84,7 @@ export default function PlaceHome(props: Props) {
               value={search()}
               onInput={setSearch}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.isComposing && search().trim())
+                if (event.key === "Enter" && !isComposingKey(event) && search().trim())
                   location.assign("/search?" + new URLSearchParams({ q: search().trim() }));
               }}
             />

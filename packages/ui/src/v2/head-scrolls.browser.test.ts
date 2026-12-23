@@ -682,7 +682,7 @@ for (const width of [1440, 390])
             .map((fact) => fact.querySelector("dt")!.textContent),
         pane,
       );
-      expect(facts).toEqual(width < 1024 ? ["Updated", "Expected", "Locations"] : ["Updated", "Expected", "Locations", "Contract"]);
+      expect(facts).toEqual(width < 1024 ? ["Status", "Expected", "Locations"] : ["Status", "Expected", "Locations", "Contract"]);
     });
   });
 

@@ -406,6 +406,7 @@ export default function FilteredOrders(props: Props) {
           >
             <Table
               label="Orders"
+              scrollKey="orders-rows"
               rows={props.loading ? [] : rows()}
               rowKey={number}
               group={groups()}

@@ -1,5 +1,6 @@
 // Recipe: an overview of things that each have a face (the bases of Grids, the projects of a team). Each thing leads
 // with its mark in the sidebar, on its card and in its rows; people stand beside what they did.
+import { isComposingKey } from "@k2b/stdlib/browser";
 import {
   Bar,
   Chip,
@@ -103,7 +104,7 @@ export default function BasesOverview(props: Props) {
               value={search()}
               onInput={setSearch}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && !event.isComposing && search().trim())
+                if (event.key === "Enter" && !isComposingKey(event) && search().trim())
                   location.assign("/search?" + new URLSearchParams({ q: search().trim() }));
               }}
             />

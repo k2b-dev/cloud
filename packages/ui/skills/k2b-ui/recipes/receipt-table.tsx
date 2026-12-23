@@ -17,6 +17,7 @@ import {
   ListOrder,
   Notice,
   Pane,
+  type RowsHandle,
   Table,
   type TableLayoutValue,
   Text,
@@ -227,6 +228,13 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
   const compact = () => space() < 768;
   const [hash, setHash] = createSignal("");
   const detail = createMemo(() => ledger.find((row) => address(row) === hash()));
+  // On the phone the hidden list can lose focus before the detail remembers its opener.
+  let table: RowsHandle | undefined;
+  createEffect(
+    on(detail, (current, previous) => {
+      if (previous && !current && (!document.activeElement || document.activeElement === document.body)) table?.reveal(previous.id);
+    }),
+  );
   onMount(() => {
     // Measure the pane for the filter line. It stays in place even when no receipts match.
     const pane = document.querySelector(`[data-scroll-preserve="${scrollKey}"]`);
@@ -366,6 +374,7 @@ export default function ReceiptTable(props: { scene?: Scene; initial?: State; la
             )}
           </Show>
           <Table
+            ref={table}
             label="All receipts"
             rows={rows()}
             empty={
