@@ -448,6 +448,7 @@ Use it to hide something most people do not need, such as the answer to a questi
 
 - **Closed content is not on the page.** The search of the browser does not find it, and what people typed is lost when it closes. Keep field values in a signal outside.
 - **Open state:** with `onOpenChange`, your app decides through `open`. Without it, `open` is only the state at the start.
+- **A section that folds:** `inline` draws the title as the head of a section, with the arrow beside it. In a detail column the arrow shows on hover and on keyboard focus; a touch screen always shows it.
 
 <Props of="Disclosure" />
 

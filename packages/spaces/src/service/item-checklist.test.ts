@@ -54,6 +54,14 @@ suite("Spaces task checklist", () => {
         actor,
       });
       expect(updated.ok && updated.data).toMatchObject({ label: "Write release notes", completed: true });
+      // Saving the same entry again is no change.
+      const again = await checklist.update({
+        itemId: task!.id,
+        id: internal!.id,
+        data: { label: "Write release notes", completed: true },
+        actor,
+      });
+      expect(again.ok).toBe(true);
       expect((await checklist.remove({ itemId: task!.id, id: internal!.id, actor })).ok).toBe(true);
       expect((await checklist.list({ itemId: task!.id })).map((entry) => entry.label)).toEqual(["Publish", "Read issue"]);
 
@@ -61,10 +69,17 @@ suite("Spaces task checklist", () => {
       expect(eventEntry.ok).toBe(false);
       if (!eventEntry.ok) expect(eventEntry.status).toBe(404);
 
-      const [activity] = await sql<{ count: number }[]>`
-        SELECT COUNT(*)::int AS count FROM spaces.activity_events WHERE item_id = ${task!.id} AND action LIKE 'checklist.%'
+      const activity = await sql<{ action: string; entry: string; from: string | null }[]>`
+        SELECT action, metadata->>'entry' AS entry, metadata #>> '{changes,entry,from}' AS from
+        FROM spaces.activity_events WHERE item_id = ${task!.id} AND action LIKE 'checklist.%' ORDER BY id
       `;
-      expect(activity?.count).toBe(5);
+      expect(activity.map((row) => ({ ...row }))).toEqual([
+        { action: "checklist.created", entry: "Write notes", from: null },
+        { action: "checklist.created", entry: "Publish", from: null },
+        { action: "checklist.created", entry: "Read issue", from: null },
+        { action: "checklist.completed", entry: "Write release notes", from: "Write notes" },
+        { action: "checklist.deleted", entry: "Write release notes", from: null },
+      ]);
     } finally {
       await sql`DELETE FROM spaces.spaces WHERE id = ${space!.id}::uuid`;
     }
