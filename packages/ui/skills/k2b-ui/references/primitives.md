@@ -848,9 +848,12 @@ from its mockup (its own markup in a `Canvas`, the root marked
 `data-port`), a `Row` placed directly in the port's own column starts at
 that column's edge, text and line, as the mockups draw rows in a column; in
 a v2 `List`, `Section`, `Band` or `Group` inside the port it keeps that
-primitive's edge. `Facts`, `Empty`, `Failed` and a whole `Section` (its
-head and what it holds) start at the port's edge the same way; a `Notice`
-is a band across the column with its words on its own edge. Do not pull them out with a negative margin; a port whose rows reach
+primitive's edge. `Facts`, `Empty`, `Failed`, an inline `Disclosure` and a
+whole `Section` (its head and what it holds) start at the port's edge the
+same way; a `Notice` is a band across the column with its words at least
+12 px inside its tint. A `Digest timeline` needs no `data-port`: in your
+own markup its icons start at that markup's own padding, in a v2 part at
+that part's text edge. Do not pull them out with a negative margin; a port whose rows reach
 the pane's edges gives them a padded column. A dialog keeps its own edge.
 
 A row with an amount, a state and a deed in a narrow column (an invoice in

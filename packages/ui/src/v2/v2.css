@@ -3601,11 +3601,11 @@
 .k2-ui [data-port] :not(.k2-list, .k2-sec, .k2-sec-body, .k2-band, .k2-group, .k2-group-body, .k2-disc-body, .k2-digest) > .k2-row {
   --k2-edge: 0px;
 }
-/* The same for the Facts, the Empty or Failed, the Section, the Digest with its Loading and the inline Disclosure a
-   port places in its column, also as children of its root: a Section brings its head and all it holds to that edge. A
-   Notice keeps its edge: it is a band whose tint reaches past its words. */
+/* The same for the Facts, the Empty or Failed, the Section and the inline Disclosure a port places in its column, also
+   as children of its root: a Section brings its head and all it holds to that edge. A timeline finds the edge by itself
+   (`.k2-event[data-timeline]`). A Notice keeps an edge: it is a band whose tint reaches past its words. */
 .k2-ui :is([data-port], [data-port] :not(.k2-list, .k2-sec, .k2-sec-body, .k2-band, .k2-group, .k2-group-body, .k2-disc-body, .k2-digest, .k2-dialog *, .k2-pop *))
-  > :is(.k2-facts, .k2-facts-line, .k2-facts-media, .k2-state, .k2-sec, .k2-codeline, .k2-digest, .k2-loading:has(.k2-event), .k2-disc[data-inline]) {
+  > :is(.k2-facts, .k2-facts-line, .k2-facts-media, .k2-state, .k2-sec, .k2-codeline, .k2-disc[data-inline]) {
   --k2-edge: 0px;
 }
 /* The body of a section in a detail panel (`DetailPanel`, `Section`) is such a column too: the panel gives the edge, so
@@ -12212,7 +12212,9 @@
   gap: 0 8px;
   align-items: center;
   min-height: var(--k2-h-row2);
-  padding: 8px var(--k2-edge);
+  /* where the column gives the edge (`--k2-edge: 0`), the tint reaches to that column's edge and its words stay in it */
+  --k2-notice-edge: max(12px, var(--k2-edge));
+  padding: 8px var(--k2-notice-edge);
   min-width: 0;
 }
 /* notices one under the other touch, also where what holds them sets its parts apart (a Dialog's body and its form,
@@ -12272,7 +12274,7 @@
    their edge, of one size (a small framed first, quiet text after it on its baseline), wrapping two to a line on a
    phone, side by side; the band then has as much room above and below as at its side, and room before what follows. */
 .k2-ui .k2-notice[data-deeds] {
-  padding-block: var(--k2-edge);
+  padding-block: var(--k2-notice-edge);
   margin-bottom: 16px;
 }
 .k2-ui .k2-notice[data-deeds] > .k2-icon {
@@ -12736,11 +12738,21 @@
 }
 
 /* A timeline has the same first line at every width, including in a two-line virtual slot.
-   The rail runs from the centre of one marker to the next, behind their solid backings. */
+   The rail runs from the centre of one marker to the next, behind their solid backings.
+   Its icons stand on the text edge of what holds it, under the head's words: a v2 part gives the edge (a pane, a Section,
+   a dialog's body, a virtual list), an app's own markup has the edge as its own padding. */
 .k2-ui .k2-event[data-timeline] {
+  --k2-event-edge: 0px;
   --k2-event-mark: 17px;
   --k2-event-gap: 9px;
   --k2-event-pad: 7px;
+}
+.k2-ui
+  :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-group-body, .k2-board-body, .k2-pane, .k2-canvas, .k2-disc-body, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body)
+  > :is(.k2-digest, .k2-loading)
+  > .k2-event[data-timeline],
+.k2-ui .k2-virtual .k2-event[data-virtual-event] {
+  --k2-event-edge: var(--k2-edge);
 }
 /* The first page has no VirtualList yet. Reserve its two-line slot even for the last placeholder. */
 .k2-ui .k2-loading .k2-event[data-timeline] {
@@ -12756,6 +12768,10 @@
   align-content: start;
   align-items: start;
   gap: 1px var(--k2-event-gap);
+}
+/* the tint of the open event reaches past its icon and its words, also where the column gives the edge */
+.k2-ui .k2-event[data-timeline] > .k2-row[data-activity][data-selected] {
+  --k2-inset: 8px;
 }
 .k2-ui .k2-event[data-timeline] > .k2-row > .k2-row-lead {
   align-self: start;
@@ -14436,7 +14452,7 @@
 .k2-ui
   .k2-dialog:not([data-stage])
   > [data-slot="foot"]
-  > .k2-bar:has(> .k2-bar-end[data-empty]):not(:has(> :is(.k2-dialog-aside, .k2-dialog-status:not([data-empty])))) {
+  > .k2-bar:has(> .k2-bar-end[data-empty]):not(:has(> .k2-dialog-aside, > .k2-dialog-status:not([data-empty]))) {
   padding-block: 0 calc(var(--k2-edge) / 2);
 }
 /* the close button in the head is small and stands with its icon on the edge */
@@ -15872,6 +15888,9 @@
   gap: 8px;
   min-width: 0;
 }
+.k2-ui .k2-pop-body > * {
+  flex: none;
+}
 /* A small form in a panel ends in its buttons (`Popover foot`), as a dialog does: as much room at their right and under
    them as at the panel's left, and no line. A long content scrolls above them; its 3 px keep the ring of a focused
    field whole at the edge of that scroll area. */
@@ -15886,9 +15905,6 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: none;
-}
-.k2-ui .k2-pop-body:has(+ .k2-pop-foot) > * {
-  flex: none;
 }
 .k2-ui .k2-pop-foot {
   display: flex;

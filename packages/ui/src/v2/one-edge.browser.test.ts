@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type { Kind } from "../../test/v2-one-edge.client";
 import { measureV2Layout } from "./testing";
@@ -67,12 +67,12 @@ const room = (page: Page, surface: string, title: string) =>
         right: round(outer.right - Math.max(...buttons.map((button) => button.right))),
         bottom: round(outer.bottom - Math.max(...buttons.map((button) => button.bottom))),
         // a line anywhere between the content and the buttons
-        lines: [...box.querySelectorAll<HTMLElement>('[data-slot="foot"], [data-slot="foot"] > *, .k2-pop-foot, .k2-pop-foot > .k2-bar')].filter(
-          (part) => {
-            const style = getComputedStyle(part);
-            return Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.borderBottomWidth) > 0;
-          },
-        ).length,
+        lines: [
+          ...box.querySelectorAll<HTMLElement>('[data-slot="foot"], [data-slot="foot"] > *, .k2-pop-foot, .k2-pop-foot > .k2-bar'),
+        ].filter((part) => {
+          const style = getComputedStyle(part);
+          return Number.parseFloat(style.borderTopWidth) + Number.parseFloat(style.borderBottomWidth) > 0;
+        }).length,
       };
     },
     [surface, title],
@@ -83,7 +83,7 @@ for (const width of [1440, 390]) {
   for (const kind of ["question", "form", "wide", "status", "wrapped", "stage"] satisfies Kind[])
     test(`at ${width} the foot of a ${kind} dialog leaves the same room right, below and at the left`, async () => {
       await withPage(width, async (page) => {
-        await page.evaluate((kind) => window.__k2Edge!(kind), kind);
+        await page.evaluate((kind) => window.__k2OneEdge!(kind), kind);
         await page.locator(".k2-dialog").waitFor();
         await settled(page);
         expect(await room(page, ".k2-dialog", ".k2-dialog-title")).toEqual({
@@ -99,7 +99,7 @@ for (const width of [1440, 390]) {
   test(`at ${width} a docked UnsavedBar keeps the foot's height, and a dialog without buttons ends one edge under its content`, async () => {
     await withPage(width, async (page) => {
       const show = async (kind: Kind) => {
-        await page.evaluate((kind) => window.__k2Edge!(kind), kind);
+        await page.evaluate((kind) => window.__k2OneEdge!(kind), kind);
         await page.locator(".k2-dialog").waitFor();
         await settled(page);
       };
@@ -124,7 +124,10 @@ for (const width of [1440, 390]) {
       await settled(page);
       expect(await room(page, ".k2-pop", ".k2-pop-title")).toEqual({ left: 16, right: 16, bottom: 16, lines: 0 });
       // on the phone they are a sheet's buttons
-      const height = await page.locator(".k2-pop-foot .k2-btn").first().evaluate((button) => button.getBoundingClientRect().height);
+      const height = await page
+        .locator(".k2-pop-foot .k2-btn")
+        .first()
+        .evaluate((button) => button.getBoundingClientRect().height);
       expect(height).toBe(width < 1024 ? 48 : 36);
       expect((await measureV2Layout(page, { root: ".k2-pop" })).problems).toEqual([]);
     });
@@ -166,8 +169,9 @@ test("a detail column has one left edge: heads, words, facts and the icons of ev
         return Math.round(range.getBoundingClientRect().left);
       };
       const lefts = (root: Element, selector: string) => [...root.querySelectorAll(selector)].map(left);
-      const side = document.querySelector('.k2-pane[data-side]')!;
+      const side = document.querySelector(".k2-pane[data-side]")!;
       const own = side.querySelector('[data-probe="port"]')!;
+      const bare = side.querySelector('[data-probe="bare"]')!;
       const panel = side.querySelector('[data-probe="panel"]')!;
       const paneLeft = side.getBoundingClientRect().left;
       const relative = (values: number[]) => values.map((value) => value - Math.round(paneLeft));
@@ -178,6 +182,16 @@ test("a detail column has one left edge: heads, words, facts and the icons of ev
           ...lefts(side, ".k2-scroll > .k2-sec .k2-row-lead"),
         ]),
         own: relative([...lefts(own, "h3"), ...lefts(own, ".k2-row-lead"), ...lefts(own, ".k2-disc-title"), ...lefts(own, "dt")]),
+        bare: relative([...lefts(bare, "h3"), ...lefts(bare, ".k2-row-lead")]),
+        // how far the tint of the open event reaches past its icon, and a notice's tint past its sign
+        tint: Math.round(
+          left(bare.querySelector("[data-selected] > .k2-row-lead")!) -
+            bare.querySelector(".k2-row[data-selected]")!.getBoundingClientRect().left,
+        ),
+        notice: Math.round(
+          panel.querySelector(".k2-notice > .k2-icon")!.getBoundingClientRect().left -
+            panel.querySelector(".k2-notice")!.getBoundingClientRect().left,
+        ),
         panel: [...panel.querySelectorAll(".k2-row-lead")].map((lead) =>
           Math.round(lead.getBoundingClientRect().left - panel.getBoundingClientRect().left),
         ),
@@ -189,7 +203,11 @@ test("a detail column has one left edge: heads, words, facts and the icons of ev
     // the port's own padding of 24 px is its edge: a head, two lists of events, the placeholders, the fold and its fact
     expect(found.own.length).toBe(9);
     expect(new Set(found.own)).toEqual(new Set([24]));
+    // own markup without `data-port`: a head, two events and two placeholders on its padding
+    expect(found.bare).toEqual([24, 24, 24, 24, 24]);
+    expect(found.tint).toBe(8);
     expect(found.panel).toEqual([0, 0, 0, 0]);
+    expect(found.notice).toBe(12);
     expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
   });
 });
@@ -207,7 +225,7 @@ test("the chevron of a fold in a detail column shows on hover and on keyboard fo
     await settled(page);
     const rest = await look();
     expect(rest.opacity).toBe("0");
-    await head.hover();
+    await hoverInPlace(head);
     await settled(page);
     expect(await look()).toEqual({ ...rest, opacity: "1" });
     await page.mouse.move(4, 4);

@@ -28,7 +28,7 @@ import {
 declare global {
   interface Window {
     __k2Mounted?: boolean;
-    __k2Edge?: (kind: Kind | null) => void;
+    __k2OneEdge?: (kind: Kind | null) => void;
   }
 }
 
@@ -54,7 +54,7 @@ const Column = () => (
 const App = () => {
   const [kind, setKind] = createSignal<Kind | null>(null);
   const close = () => setKind(null);
-  window.__k2Edge = (next) => {
+  window.__k2OneEdge = (next) => {
     if (next === "question")
       return void Dialog.confirm({
         title: "Eintrag löschen?",
@@ -65,7 +65,11 @@ const App = () => {
     setKind(next);
   };
   const status = () =>
-    kind() === "status" ? "3 ausgewählt" : kind() === "wrapped" ? "Die Änderung wurde nicht gespeichert, weil die Verbindung fehlt." : undefined;
+    kind() === "status"
+      ? "3 ausgewählt"
+      : kind() === "wrapped"
+        ? "Die Änderung wurde nicht gespeichert, weil die Verbindung fehlt."
+        : undefined;
   return (
     <Workspace>
       <Pane.Split>
@@ -151,6 +155,14 @@ const App = () => {
                 <Facts items={[{ label: "Nummer", value: "128" }]} />
                 <Digest timeline label="Mehr Verlauf" activity={events()} />
               </Disclosure>
+            </div>
+          </Canvas>
+          <Canvas label="Eigenes Markup">
+            {/* an app's own column that is no port (no `data-port`): its padding is the edge too */}
+            <div class="own" data-probe="bare">
+              <h3>Verlauf</h3>
+              <Digest timeline label="Offener Eintrag" activity={events().map((entry, index) => ({ ...entry, selected: index === 1 }))} />
+              <Loading rows={2} lines={2} lead="timeline" />
             </div>
           </Canvas>
           {/* the section body of a v1 DetailPanel, whose panel gives the edge; its v2 parts carry their own scope */}

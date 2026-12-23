@@ -505,8 +505,8 @@
 .sq-hist {
   font-size: 13px;
 }
-/* the runs stand on the text edge of the saved queries and the line under them */
-.sq-hist > .k2-digest {
+/* the runs stand on the text edge of the saved queries and the line under them, in the column and in the phone's sheet */
+.sq-runs {
   padding-inline: 18px;
 }
 .sq-hist .h {

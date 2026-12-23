@@ -981,13 +981,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                   }}
                   content={
                     <Field label={t.estimate} name="estimate" optional="min" error={!estimateValid() ? t.validEstimate : undefined}>
-                      <Input
-                        type="number"
-                        min={1}
-                        max={MAX_ESTIMATED_DURATION_MINUTES}
-                        value={estimateText()}
-                        onInput={setEstimateText}
-                      />
+                      <Input type="number" min={1} max={MAX_ESTIMATED_DURATION_MINUTES} value={estimateText()} onInput={setEstimateText} />
                     </Field>
                   }
                   foot={
@@ -1449,7 +1443,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           </Show>
 
           <Show when={!isEvent() || eventRecord()}>
-            <section class="it-sec it-fold" aria-label={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
+            <section class="it-sec it-fold" data-port="" aria-label={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
               <Disclosure inline title={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
                 <Facts
                   items={[
