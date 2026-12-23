@@ -177,7 +177,7 @@ describe("Book controller", () => {
     const onSnapshot = (event: Event) => sent.push((event as CustomEvent<BookMetadata>).detail);
     const place = (id: string | null, next: string): BookPagerDetail => ({
       selectedNoteId: id,
-      pager: { chapter: 1, chapters: 3, previous: null, next: { id: next, title: next } },
+      pager: { previous: null, next: { id: next, title: next } },
     });
     // the navigation answers with the place it reads from its levels
     let navigation = place("note01", "note02");

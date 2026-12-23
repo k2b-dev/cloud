@@ -106,6 +106,11 @@ People with View access always use Book. Managers can choose **Write** or
 **Book** as the default under **Settings → Notebook → View & behavior**.
 A view in the URL takes precedence.
 
+The bar at the bottom of the page switches between them. While you write,
+**Edit** is pressed. Press it again, or choose the book next to it, to read
+the page in Book. There, **Back to note** returns you to writing. The line
+under the title shows who changed the note last and when.
+
 A locked page or a link to a comment can open the editor with the text
 protected. You can read the page and its comments there.
 
@@ -120,8 +125,9 @@ reverse, including the last subpage of the chapter before.
 If the editor cannot load, the note stays readable. Choose **Retry** above the
 text to load the editor again.
 
-Use the page's **⋯** menu to switch between **Formatted** and **Markdown**
-in the editor. On wide screens, **Full width** gives text more room in the
+Use **⋯** in the bar to switch between **Formatted** and **Markdown** in the
+editor, add the note to your favorites, copy its link or text, print, export
+or delete it. On wide screens, **Full width** gives text more room in the
 editor and Book. The setting applies to all notebooks in this browser.
 
 On wide screens, **Contents** in the margin takes you to a heading.
@@ -130,9 +136,13 @@ in **Details**. Hover over a heading or use **Tab** to reveal its arrow.
 On a touchscreen the arrow stays visible. Collapsing a section affects only
 your view.
 
+On a phone, the bar shows **Edit**, the book, details and **⋯**, which also
+holds the note's symbol, cover and comments. Tap the text to get the writing
+tools above the keyboard, and **Done** to close them.
+
 ### Write and format text
 
-In the floating toolbar, **Text** shows the current style. Open it for
+In the bar, **Text** shows the current style. Open it for
 headings, formatting, indentation, block actions, **Undo** and **Redo**.
 Use **Insert (+)** for links, files, lists, tables, code blocks, quotes and
 callouts. Select text first to use it as the label of a link. To preview
@@ -169,9 +179,9 @@ undo preserves other people's concurrent text.
 
 ## Use the note side panel
 
-The header shows the last editor, the edit time and any locked or offline
-state. **Here now** shows who is present. Select a writer's avatar to jump
-to their cursor.
+Choose **Details** in the bar to open the panel. Its header shows the last
+editor, the edit time and any locked or offline state. **Here now** shows who
+is present. Select a writer's avatar to jump to their cursor.
 
 Open **⋯** in the panel for **Edit with AI**, **Copy content**, **Download
 as Markdown**, **Export as PDF**, **Version history**, **Show in graph**
@@ -330,10 +340,11 @@ Drop or paste a file into the editor. You can also use **Insert (+) → Attach
 file or image** to choose a file from this device or from a connected app
 such as Files. Attachments belong to the notebook.
 
-Choose **⋯ → Download as Markdown** or **Export as PDF**. PDF uses the live editor
-content and offers Document, Report, Compact, and Custom A4 styles. It does not
-save a generated copy. Links within this note jump inside the PDF; links to
-other Cloud content still require sign-in and notebook access.
+In the bar, choose **⋯ → Export**, then **Download as Markdown** or **Export as
+PDF**. The panel's **⋯** offers the same. PDF uses the live editor content and
+offers Document, Report, Compact, and Custom A4 styles. It does not save a
+generated copy. Links within this note jump inside the PDF; links to other
+Cloud content still require sign-in and notebook access.
 
 After export, review the dialog's list of omitted content. Each omission also
 appears in the PDF, for example **Image not included: …**. Attached JPEG, PNG,

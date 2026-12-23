@@ -77,8 +77,10 @@ import {
   JUMP_TO_PARTICIPANT_EVENT,
   NAMED_BLOCK_SCROLL_EVENT,
   NAMED_BLOCKS_UPDATE_EVENT,
+  NOTE_ACTION_EVENT,
   NOTE_SOFT_NAVIGATED_EVENT,
   NOTE_TITLE_CHANGED_EVENT,
+  type NoteActionEventDetail,
   PRESENCE_EVENT,
   PRESENCE_LOCATIONS_EVENT,
   PRESENCE_RETRY_EVENT,
@@ -638,6 +640,13 @@ export default function NoteDetails(props: NoteDetailsProps) {
       if (detail && typeof detail.connected === "boolean") setSync(detail);
     };
     const onToggle = () => toggleOpen();
+    // the bar's "⋯" does what this panel's menu does, during the same tap
+    const onNoteAction = (event: Event) => {
+      const action = (event as CustomEvent<NoteActionEventDetail>).detail?.action;
+      if (action === "copy") copyContent();
+      else if (action === "markdown") downloadContent();
+      else if (action === "pdf") downloadPdf();
+    };
     const onRichChange = (event: Event) => {
       const detail = (event as CustomEvent<{ isRich: boolean }>).detail;
       if (typeof detail?.isRich === "boolean") setIsRich(detail.isRich);
@@ -722,6 +731,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
     window.addEventListener(PRESENCE_LOCATIONS_EVENT, onLocations);
     window.addEventListener(SYNC_STATE_EVENT, onSyncState);
     window.addEventListener(DETAIL_PANEL_TOGGLE_EVENT, onToggle);
+    window.addEventListener(NOTE_ACTION_EVENT, onNoteAction);
     window.addEventListener(RICH_MODE_CHANGED_EVENT, onRichChange);
     window.addEventListener(NOTE_SOFT_NAVIGATED_EVENT, onSoftNavigated);
     window.addEventListener(NOTE_TITLE_CHANGED_EVENT, onTitleChanged);
@@ -741,6 +751,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
       window.removeEventListener(PRESENCE_LOCATIONS_EVENT, onLocations);
       window.removeEventListener(SYNC_STATE_EVENT, onSyncState);
       window.removeEventListener(DETAIL_PANEL_TOGGLE_EVENT, onToggle);
+      window.removeEventListener(NOTE_ACTION_EVENT, onNoteAction);
       window.removeEventListener(RICH_MODE_CHANGED_EVENT, onRichChange);
       window.removeEventListener(NOTE_SOFT_NAVIGATED_EVENT, onSoftNavigated);
       window.removeEventListener(NOTE_TITLE_CHANGED_EVENT, onTitleChanged);
@@ -800,11 +811,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
     }
     return byHeading;
   });
-  const copyNoteLink = () =>
-    void clipboard.copy(new URL(buildNoteUrl(props.notebookId, noteId()), window.location.origin).href).then(
-      () => void toast(t().noteLinkCopied, { status: "ok" }),
-      () => void toast(t().noteLinkCopyFailed, { status: "bad" }),
-    );
 
   const words = () => countWords(contentMd());
   const cloudId = useCloudIdCopy();
@@ -1232,7 +1238,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
                     {t().retry}
                   </Button>
                 </Show>
-                <button type="button" class="nb-lnk nb-plink" onClick={copyNoteLink}>
+                <button type="button" class="nb-lnk nb-plink" onClick={() => copyNoteLink(props.notebookId, noteId(), locale())}>
                   <i class="ti ti-link" aria-hidden="true" />
                   {t().copyNoteLink}
                 </button>

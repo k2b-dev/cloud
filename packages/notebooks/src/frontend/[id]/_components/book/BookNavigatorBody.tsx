@@ -228,7 +228,7 @@ export function useBookNavigator(props: BookNavigatorProps) {
     if (!id || tree.error() || !tree.findNote(id)?.hasChildren || tree.level(id) || tree.isPending(id)) return;
     void tree.preload(id).catch(() => undefined);
   });
-  // Book's chapter line and its Back / Next cards follow the levels this navigation holds (BookPager).
+  // Book's Back / Next cards follow the levels this navigation holds (BookPager).
   createEffect(sendPlace);
   // The graph starts from the open note and keeps Book, so its links lead into Book; Close returns to the page it opened from.
   const graphHref = () =>

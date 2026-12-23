@@ -3,6 +3,7 @@ import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../ui/test/dom";
 import { NOTES_NOW, notesContext, sampleNotes } from "../notes/notes-list.fixture";
+import type { NoteEditorProps } from "./editor/NoteEditor";
 
 const domTest = isServer ? test.skip : test;
 for (const mode of ["read", "edit"] as const)
@@ -79,15 +80,16 @@ for (const mode of ["read", "edit"] as const)
       expect(notice?.textContent).toContain(error);
       expect(notice?.nextElementSibling?.textContent).toBe(text);
       expect(notice?.querySelector("i,svg")).toBeNull();
-      // Without the editor nothing offers to write: neither the page's pill, nor the asleep tools, nor the phone's sheet.
+      // Without the editor nothing offers to write: neither the bar's Bearbeiten nor the asleep tools.
       const pill = dom.root.querySelector(".nb-pill-page")!;
-      const views = () => [...pill.querySelectorAll<HTMLAnchorElement>(".nb-seg a")].map((link) => link.getAttribute("href"));
-      expect(views()).toEqual(["/app/notebooks/Lager1/notes/N00000?mode=book"]);
+      expect(dom.root.querySelectorAll(".nb-pill")).toHaveLength(1);
+      expect(dom.root.querySelector(".nb-edit")).toBeNull();
+      const book = pill.querySelector<HTMLAnchorElement>("a.nb-book-link")!;
+      expect(book.getAttribute("href")).toBe("/app/notebooks/Lager1/notes/N00000?mode=book");
+      expect(book.textContent?.trim()).toBe("Book");
       expect(pill.querySelector('button[aria-label="More actions"]')).not.toBeNull();
       expect(dom.root.querySelector(".nb-pill-tools-room")).toBeNull();
       if (mode === "edit") expect(dom.root.querySelector(".nb-look")?.hasAttribute("inert")).toBe(true);
-      expect(dom.root.querySelector(".nb-fab-btn")).not.toBeNull();
-      expect([...dom.root.querySelectorAll('.nb-fab [role="menuitemradio"]')].map((item) => item.textContent?.trim())).toEqual(["Book"]);
       expect(dom.document.body.textContent).not.toContain("Part of this page could not load");
       const retry = notice!.querySelector("button")!;
       expect(retry.textContent).toBe("Retry");
@@ -101,15 +103,13 @@ for (const mode of ["read", "edit"] as const)
       expect(retry.isConnected).toBe(true);
       expect(retry.getAttribute("aria-busy")).not.toBe("true");
       // the retry that works puts the editor in the preview's place and gives the page its writing view back
-      load.mockResolvedValue(() => "The editor");
+      load.mockResolvedValue((props: NoteEditorProps) => ["The editor", props.pagePill?.({ open: 0, onOpen: () => {} })]);
       retry.click();
       while (retry.isConnected) await Promise.resolve();
       expect(dom.root.querySelector(".notebook-document-surface")?.textContent).toContain("The editor");
-      expect(views()).toEqual(
-        mode === "edit"
-          ? ["/app/notebooks/Lager1/notes/N00000?mode=book"]
-          : ["/app/notebooks/Lager1/notes/N00000?mode=write", "/app/notebooks/Lager1/notes/N00000?mode=book"],
-      );
+      // (the note that is only shown keeps the server's bar; the editor draws the page half in its own)
+      const edit = dom.root.querySelector(mode === "edit" ? ".nb-pill-page .nb-edit" : ".nb-pillrow .nb-edit");
+      expect(edit?.getAttribute("aria-pressed")).toBe(mode === "edit" ? "true" : "false");
     } finally {
       dispose?.();
       load.mockRestore();

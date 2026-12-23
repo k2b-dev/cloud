@@ -44,6 +44,14 @@ export const EDITOR_COPY_EVENT = "notebooks.editor.copy";
 export const EDITOR_DOWNLOAD_EVENT = "notebooks.editor.download";
 export const EDITOR_PDF_EVENT = "notebooks.editor.pdf";
 
+/**
+ * The bar's "⋯" → panel: copy the note's text or export it. The panel holds the note's current text and asks
+ * the editor where one runs, so the bar and the panel's own menu do the same. It answers while the tap still runs,
+ * because a phone's clipboard and a download take the request only then.
+ */
+export const NOTE_ACTION_EVENT = "notebooks.note.action";
+export type NoteActionEventDetail = { action: "copy" | "markdown" | "pdf" };
+
 export type EditorPdfEventDetail = {
   open: (markdown: string) => void;
 };

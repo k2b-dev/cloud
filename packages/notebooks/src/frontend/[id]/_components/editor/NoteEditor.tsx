@@ -28,7 +28,7 @@ import {
 } from "@k2b/ssr/nav";
 import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
-import { type DropdownItem, prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
+import { prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
 import { TextEditor } from "@k2b/ui/text-editor";
 import { type Accessor, createEffect, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import { yCollab, ySyncAnnotation } from "y-codemirror.next";
@@ -104,6 +104,7 @@ import { MarginContents } from "../detail/MarginContents";
 import { extractTaskProgress } from "../detail/tasks";
 import type { extractTocFromMarkdown } from "../detail/toc";
 import { followFullWidth } from "../full-width";
+import type { NoteComments } from "../NotePageControls";
 import { writeSettings } from "../settings/NotebookSettingsStore";
 import {
   NAVIGATION_FOCUS_EVENT,
@@ -111,6 +112,7 @@ import {
   NAVIGATION_VISIBILITY_WILL_CHANGE_EVENT,
 } from "../sidebar/navigation-visibility";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
+import { type LastChange, titleMetaHtml } from "../title-meta";
 import { openAttachmentPicker } from "./AttachmentPicker";
 import type { Attachment, AttachmentRef } from "./attachments-client";
 import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOversizeImage, uploadAndInsert } from "./attachments-client";
@@ -141,6 +143,7 @@ import {
   type TableStructureProvider,
   type UnknownTableAction,
 } from "./table-structure";
+import { titleLineExtension } from "./title-line";
 
 const TOC_DEBOUNCE_MS = 300;
 /** Marks the editor's own catch-up with the live document, which is no edit of the person's. */
@@ -169,9 +172,14 @@ type EditorInstanceProps = {
   canWrite: boolean;
   /** Live dictation is set up and allowed for this person; the toolbar then shows Dictate. */
   liveDictation?: boolean;
+  /** The page half of the tool bar; the workspace draws it (NotePageControls). */
+  pagePill?: (comments: NoteComments) => JSX.Element;
   /** The note's symbol and cover above its title (look/NoteLook.tsx); the workspace draws it, as it draws the preview's. */
   lookHead?: () => JSX.Element;
-  pageSheet?: (comments: { open: number; onOpen: () => void }, writing: () => DropdownItem[]) => JSX.Element;
+  /** Who changed the note last and when: the quiet line under its title (title-meta.ts). */
+  lastChange?: LastChange | null;
+  /** The server's time, the base of the line's "vor 4 Min", as in the preview. */
+  now?: string;
   /** The note's comments from the server response; a note opened in the page loads its own. */
   initialAnnotations?: AnnotationProjection | null;
 };
@@ -281,6 +289,9 @@ export default function NoteEditor(props: NoteEditorProps) {
         historyIncomplete: note.historyIncomplete,
         initialContent: note.contentMd,
         initialAnnotations: null,
+        // a note opened in place counts its last change from the browser's time
+        lastChange: { by: detail.noteAuthors.lastEditedBy, at: detail.updatedAt },
+        now: new Date().toISOString(),
       },
       eventDetail: detail,
     };
@@ -848,6 +859,9 @@ function EditorInstance(
   });
 
   addExtension(editor.noteScroller);
+  // the title's type and the quiet line under it in the formatted text, as the preview and Book draw them
+  const titleLine = titleLineExtension(titleMetaHtml(props.lastChange, { now: props.now ?? new Date().toISOString(), locale: locale() }));
+  addExtension(() => (richMode() ? titleLine : []));
 
   // Markdown shows formula results beside the raw table cells; the formatted grid renders them in the cells.
   addExtension(() => (richMode() ? [] : [lineNumbers(), notebookSourceFormulasExtension({ locale })]));
@@ -1749,17 +1763,12 @@ function EditorInstance(
                 }}
                 comments={{ open: comments.openCount(), onOpen: comments.ui.requestList, start: comments.startFromSelection }}
                 dictation={props.liveDictation ? liveDictationSource : undefined}
-                sheet={(writing) =>
-                  props.pageSheet?.(
-                    {
-                      get open() {
-                        return comments.openCount();
-                      },
-                      onOpen: comments.ui.requestList,
-                    },
-                    writing,
-                  )
-                }
+                page={props.pagePill?.({
+                  get open() {
+                    return comments.openCount();
+                  },
+                  onOpen: comments.ui.requestList,
+                })}
               />
             </Show>
           }

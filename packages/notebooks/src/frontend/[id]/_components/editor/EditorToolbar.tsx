@@ -2,10 +2,10 @@ import { Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { asUndoStep, type EditorAction, type EditorHandle, Toolbar, type ToolbarCustom } from "@k2b/editor";
 import { indentListItems, outdentListItems, setListKind } from "@k2b/editor/markdown";
-import { type DictationSource, type DropdownChoice, type DropdownItem, useLocale } from "@k2b/ui";
+import { type DictationSource, useLocale } from "@k2b/ui";
 import { type InlineFormat, TableSizePicker, type TextEditorControls } from "@k2b/ui/text-editor";
 import type { MenuEntry } from "@k2b/ui/v2";
-import { children, createEffect, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { editBlock } from "../../../lib/editor/writing";
 import { isApple, shortcutLabel } from "../../../lib/shortcut-label";
 import { notebookWorkspaceMessages } from "../../messages";
@@ -47,11 +47,8 @@ type Props = {
   comments?: { open: number; onOpen: () => void; start?: (view: EditorView) => boolean };
   /** Live dictation into the note; without a source there is no microphone. */
   dictation?: DictationSource;
-  /**
-   * The phone's round button beside the pill, which opens the rest as a sheet; it is handed the writing tools that
-   * sheet offers ("Schreiben"), made here, where the note's formats and actions are.
-   */
-  sheet?: (writing: () => DropdownItem[]) => JSX.Element;
+  /** The page half of the bar (Bearbeiten, Buch, people here, Details, ⋯), after the writing tools. */
+  page?: JSX.Element;
 };
 
 /**
@@ -360,53 +357,6 @@ export default function EditorToolbar(props: Props) {
     id: "insert",
     render: () => <InsertMenu label={t().moreInsert} items={insertActions()} />,
   };
-  // The writing tools of the phone's sheet (cloud-dev/notebooks-editor-pill v1, `.sheet2` "Schreiben"): the pill's frequent
-  // ones as one row of symbols, each pressed as in the pill; each is one undo step and puts the caret back in the note.
-  const writing = (): DropdownItem[] => {
-    const tool = { class: "nb-sheet-tool" };
-    const pressed = (label: string, icon: string, checked: () => boolean, run: EditorAction): DropdownChoice => ({
-      ...tool,
-      choice: "checkbox",
-      label,
-      icon: `ti ${icon}`,
-      checked,
-      action: () => void props.editor.run(run),
-    });
-    return [
-      {
-        sectionLabel: t().writingTools,
-        layout: "row",
-        items: [
-          pressed(t().heading2, "ti-typography", () => props.format.heading === 2, {
-            ...action("heading2", "ti-typography", t().heading2, (view) => toggleHeadingLevel(view, 2)),
-            ...outsideCell,
-          }),
-          pressed(t().bold, "ti-bold", () => !!props.format.bold, bold()),
-          pressed(t().italic, "ti-italic", () => !!props.format.italic, italic()),
-          { ...tool, label: t().link, icon: "ti ti-link", action: () => void props.editor.run(link()) },
-          pressed(
-            t().checklist,
-            "ti-list-check",
-            () => props.format.list === "task",
-            list("task", "ti-checkbox", t().checklist, "Mod-Shift-9"),
-          ),
-          {
-            ...tool,
-            label: t().table,
-            icon: "ti ti-table",
-            disabled: inCell(),
-            action: () =>
-              void props.editor.run(
-                action("insert-table", "", "", (view) => {
-                  if (!view.state.readOnly) return insertTable(view, { rows: 3, cols: 3 }, locale());
-                }),
-              ),
-          },
-        ],
-      },
-    ];
-  };
-  const sheet = children(() => props.sheet?.(writing));
   // The mounted size picker also serves the slash command. Its menu entry is the visible trigger.
   const tools = () => [
     styleMenu,
@@ -423,14 +373,17 @@ export default function EditorToolbar(props: Props) {
     insertMenu,
   ];
   return (
+    // One bar over the bottom of the note (cloud-dev/notebooks-lesen v3, C; note.port.css): the writing tools, then the
+    // page half the workspace hands in (Bearbeiten, Buch, people here, Details, ⋯). On the phone the bar shows the page
+    // half; while the note has focus, the writing tools stand above the keyboard instead, with "Fertig".
     <div class="notebooks-editor-toolbar nb-pillrow">
-      {/* The round button comes first: while it has focus, the pill stays hidden on a phone (note.port.css). */}
-      {sheet()}
       <Toolbar
         editor={props.editor}
         label={t().formatting}
         class={`k2b-pill nb-pill k2-floatbar k2-floatbar-plain${props.dictation ? " nb-with-dictation" : ""}`}
         toolsClass="notebooks-editor-toolbar__tools nb-pill-tools no-scrollbar min-w-0 overflow-x-auto"
+        // the writing half (the tools and dictation) in one wrapper the phone hides while the page half shows
+        mainClass="nb-pill-write"
         liftAboveKeyboard
         groups={[
           {
@@ -460,6 +413,8 @@ export default function EditorToolbar(props: Props) {
             <button type="button" class="nb-done" onClick={() => view()?.contentDOM.blur()}>
               {t().doneWriting}
             </button>
+            <span class="nb-sep" aria-hidden="true" />
+            {props.page}
           </>
         }
       />

@@ -371,7 +371,7 @@ describe("Book navigation tree", () => {
       // Guide is the first chapter of two; its way on is its first sub-page, though its branch stays folded
       expect(places.at(-1)).toEqual({
         selectedNoteId: "note01",
-        pager: { chapter: 1, chapters: 2, previous: null, next: { id: "note02", title: "Setup" } },
+        pager: { previous: null, next: { id: "note02", title: "Setup" } },
       });
       expect(app.expanded("note01")).toBe("false");
     } finally {

@@ -1,90 +1,65 @@
-/* Keep the reading actions over the cover, with the text at the same measure below it. */
-.nb-book-host {
+/* Book's reading surface: the way on at the page's end is the `.pn` of cloud-dev/notebooks-v2-mockup v1, screen 6
+   ("Buch"); its column, title and bar are the note's since cloud-dev/notebooks-lesen v3, variant C (note.port.css), and
+   its type follows the rich editor, one blank line between blocks. Scope: `.nb-book` (BookReader.tsx, BookPager.tsx). */
+
+/* Book's column is the editor's, so the title and the text stand at the same place while the note is written and here:
+   the scroller's 1 rem beside the text, the text at most the note's measure wide, with room for the comments' dots and
+   the margin beside it as the editor keeps it (app.css, `.notebook-comments-host .cm-content`), 40 px above the title
+   (20 px on the phone, note-look.port.css) and below the page the bar's room. */
+.nb-book {
+  container: notebook-surface / inline-size;
+  /* the scroller, and the bar over its bottom edge */
+  flex-direction: column;
+}
+.nb-book .notebook-book-main {
   position: relative;
-  container: book-pane / inline-size;
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-.nb-book-host .nb-book-actions {
-  width: max-content;
-  max-width: calc(100% - 24px);
-}
-[data-nb-book-byline],
-[data-nb-book-changed] {
-  display: inline-flex;
-  gap: 8px;
-  min-width: 0;
-  max-width: min(28rem, calc(100cqi - 264px));
-  align-items: center;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.nb-book-host .notebook-book-main {
   container-type: inline-size;
 }
-.nb-book-host .nb-look[data-book] .nb-cover-wrap {
-  width: 100cqi;
-  margin-inline: calc(50% - 50cqi);
-}
-.nb-book-host .nb-book-col:not(:has(.nb-look[data-cover])) {
-  padding-top: 64px;
-}
-.nb-book-host .nb-book-col:has(.nb-look[data-cover]) {
-  padding-top: 0;
-}
-.nb-book-col:has(.nb-look[data-cover]) .nb-book-crumb {
-  position: absolute;
-  top: 14px;
-  left: 16px;
-  z-index: 1;
-  max-width: 40%;
-  background: var(--k2-surface);
-  padding: 4px 8px;
-  border-radius: var(--k2-r-control);
-}
-@container k2b-app-area (max-width: 60rem) {
-  .nb-book-col:has(.nb-look[data-cover]) .nb-book-crumb {
-    position: static;
-    max-width: none;
-    padding-top: 60px;
-  }
-}
-@media print {
-  .nb-book-actions {
-    display: none;
-  }
-}
-/* Keep the chapter navigation and pager of the Book mockup. The reading column and
-   text scale follow the rich editor, including one blank line between blocks. */
 .nb-book .nb-book-col {
   width: 100%;
-  max-width: calc(var(--notebook-measure) + 32px);
+  padding: 40px 1rem 88px;
+}
+.nb-book .nb-book-col > * {
+  max-width: min(100%, var(--notebook-measure));
   margin-inline: auto;
-  padding: 20px 16px 32px;
 }
-/* Full width lets the page take the pane, as before the port. */
-.nb-book[data-full-width] .nb-book-col {
-  max-width: none;
+@container notebook-surface (min-width: 48rem) {
+  .nb-book .nb-book-col > * {
+    max-width: min(100% - 5rem, var(--notebook-measure));
+  }
 }
-/* The column holds the measure and the air; the article inside it holds only the page. */
+@container notebook-surface (min-width: 69.5rem) {
+  .nb-book:not([data-full-width]) .nb-book-col > * {
+    max-width: var(--notebook-measure);
+    margin-inline: max(1.5rem, (100cqi - 66.5rem) / 2) auto;
+  }
+}
+@container notebook-surface (min-width: 90rem) {
+  .nb-book:not([data-full-width]) .nb-book-col > * {
+    margin-inline: auto;
+  }
+}
+/* The article inside the column holds only the page. */
 .nb-book .nb-book-col > .notebook-book-content {
-  max-width: none;
-  margin: 0;
   padding: 0;
   font-size: 16px;
   line-height: 1.6;
 }
-.nb-book .nb-book-crumb {
-  margin: 0 0 8px;
-  font-size: 12.5px;
-  line-height: 1.45;
-  color: var(--k2-n500);
-}
 /* Keep the gap at the body line height even between two differently sized headings. */
 .nb-book .notebook-book-content > :is(h1, h2, h3, h4, h5, h6, p, pre, blockquote, ul, ol, .md-table-wrap) {
   margin-block: 0 1.6rem;
+}
+/* The title, as the editor draws the note's first line (note.port.css), and the quiet line under it. */
+.nb-book .notebook-book-content > h1:is(:first-child, .nb-look + h1) {
+  font-size: 32px;
+  line-height: 40px;
+  letter-spacing: -0.01em;
+}
+.nb-book .notebook-book-content > h1:is(:first-child, .nb-look + h1):has(+ .nb-title-meta) {
+  margin-bottom: 0;
+}
+.nb-book .notebook-book-content > .nb-title-meta {
+  margin: 8px 0 22px;
 }
 .nb-book .notebook-book-content > :is(h1,h2,h3,h4,h5,h6) {
   white-space: pre-wrap;
@@ -268,35 +243,20 @@
   text-align: right;
 }
 
-/* A writer's head: who changed the page last, in words, only where the head has room for them beside the views. */
-@container k2b-app-area (max-width: 79.99rem) {
-  [data-nb-book-changed] {
-    display: none;
+/* the phone: the title 20 px below the top in 26/32 */
+@container k2b-app-area (max-width: 600px) {
+  .nb-book .nb-book-col {
+    padding-top: 20px;
   }
-}
-
-/* The head's face and a writer's comments are parts of the head's row, as wide as what they hold. On the phone the
-   comments stand in "…" (the mockup's row: the views, the face, the view menu, "…"). */
-[data-nb-book-face],
-[data-nb-book-comments] {
-  display: inline-flex;
-  flex: none;
-}
-[data-nb-book-comments="menu"] {
-  display: none;
-}
-@container k2b-app-area (max-width: 47.99rem) {
-  [data-nb-book-comments="row"] {
-    display: none;
-  }
-  [data-nb-book-comments="menu"] {
-    display: inline-flex;
+  .nb-book .notebook-book-content > h1:is(:first-child, .nb-look + h1) {
+    font-size: 26px;
+    line-height: 32px;
   }
 }
 
 @media print {
-  .nb-book .nb-book-crumb,
-  .nb-book .nb-book-pn {
+  .nb-book .nb-book-pn,
+  .nb-book .nb-pillrow {
     display: none;
   }
   .nb-book .nb-book-col {
@@ -305,14 +265,20 @@
   }
 }
 
-/* Match the editor's reading measure and margin on wide pages. The cover still spans the whole pane. */
-.nb-book .notebook-book-main {
-  position: relative;
+/* A cover spans the whole pane, whatever the column beside it does. */
+.nb-book .nb-look[data-book] .nb-cover-wrap {
+  width: 100cqi;
+  margin-inline: calc(50% - 50cqi);
 }
+.nb-book .nb-book-col:has(.nb-look[data-cover]) {
+  padding-top: 0;
+}
+
+/* The page's contents in the margin, where the note has them while it is written. */
 .nb-book .nb-margin-contents {
   display: none;
 }
-@container book-pane (min-width: 69.5rem) {
+@container notebook-surface (min-width: 69.5rem) {
   .nb-book:not([data-full-width]) .nb-margin-contents {
     display: block;
     position: absolute;
@@ -323,19 +289,13 @@
   .nb-book:not([data-full-width]) .notebook-book-main:has(.nb-look[data-cover]) .nb-margin-contents {
     top: calc(200px + 4rem);
   }
-  .nb-book:not([data-full-width]) .nb-book-col {
-    margin-inline: calc(50% - 34.25rem) auto;
-  }
   .nb-book:not([data-full-width]) .nb-look[data-book] .nb-cover-wrap {
-    margin-inline: calc(50% - 50cqi + 11.25rem) auto;
+    margin-inline: calc(-1rem - max(1.5rem, (100cqi - 66.5rem) / 2)) 0;
   }
 }
-@container book-pane (min-width: 90rem) {
+@container notebook-surface (min-width: 90rem) {
   .nb-book:not([data-full-width]) .nb-margin-contents {
     left: calc(50% + 24.5rem);
-  }
-  .nb-book:not([data-full-width]) .nb-book-col {
-    margin-inline: auto;
   }
   .nb-book:not([data-full-width]) .nb-look[data-book] .nb-cover-wrap {
     margin-inline: calc(50% - 50cqi);

@@ -13,10 +13,11 @@ import type { NoteEditorProps } from "./editor/NoteEditor";
 import NotePreview from "./editor/NotePreview";
 import NoteLookHead from "./look/NoteLook";
 import { createNoteLook, type LookImage } from "./look/note-look";
-import NotePillRow, { NotePagePill, type NotePageProps, NotePageSheet } from "./NotePageControls";
+import NotePillRow, { NotePagePill, type NotePageProps } from "./NotePageControls";
 import NotebookSidebarBody from "./sidebar/NotebookSidebarBody";
 import { useNotebookSidebar } from "./sidebar/notebook-sidebar-state";
 import type { NotebookContext } from "./sidebar/types";
+import { titleMetaHtml } from "./title-meta";
 
 export type NoteWorkspaceProps = {
   ctx: NotebookContext;
@@ -41,7 +42,7 @@ export type NoteView = {
   details: NoteDetailsProps | null;
 };
 
-/** Page actions stay mounted over the cover as the editor replaces the server preview. */
+/** The note's page: its look and text, and one bar over the bottom with the writing tools and the page's own half. */
 export default function NoteWorkspace(props: NoteWorkspaceProps) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
@@ -97,6 +98,13 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
     initialDetailsOpen: view.details?.initiallyOpen ?? false,
     fullWidth: props.ctx.fullWidth,
     initialRich: view.editor.initialRichMode !== "source",
+    favorite: () => sidebar.favorites.isFavorite({ id: note() }),
+    toggleFavorite: () => void sidebar.favorites.toggleFavorite({ id: note() }),
+    // the tree holds the open note's row; its question names the subnotes that go with it
+    deleteNote: () => {
+      const node = sidebar.canDeleteNotes() ? sidebar.tree.findNote(note()) : undefined;
+      return node && (() => void sidebar.actions.handleDelete(node));
+    },
   });
 
   return (
@@ -149,11 +157,6 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                       data-comments=""
                       data-detail-open={detailsOpen() ? "" : undefined}
                     >
-                      <NotePagePill
-                        {...page(view())}
-                        favorite={sidebar.favorites.isFavorite({ id: note() })}
-                        toggleFavorite={() => void sidebar.favorites.toggleFavorite({ id: note() })}
-                      />
                       <Show when={!isServer && Editor()}>
                         {(Loaded) => {
                           const Loaded_ = Loaded();
@@ -161,9 +164,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                             <Loaded_
                               {...view().editor}
                               lookHead={lookHead}
-                              pageSheet={(comments, writing) => (
-                                <NotePageSheet {...page(view())} look={look.look} comments={comments} writing={writing} />
-                              )}
+                              pagePill={(comments) => <NotePagePill {...page(view())} look={look.look} comments={comments} />}
                             />
                           );
                         }}
@@ -177,6 +178,10 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                         head={lookHead()}
                         onRetry={failed() ? () => void loadEditor() : undefined}
                         retrying={loading()}
+                        titleMeta={titleMetaHtml(view().editor.lastChange, {
+                          now: view().editor.now ?? new Date().toISOString(),
+                          locale: locale(),
+                        })}
                       />
                       <Show when={props.mode === "read" || !Editor()}>
                         <NotePillRow {...page(view())} look={look.look} />
