@@ -481,12 +481,12 @@ describe("iPad showcase", () => {
         const response = await app.fetch(new Request(`${origin}/en/ui/pwa/examples?flow=${old}`));
         expect(await response.text()).toContain(`/assets/pwa/flows.html#${current}`);
       }
-      await page.goto(origin + "/en/ui/pwa/examples?flow=empfang");
+      await page.goto(origin + "/en/ui/pwa/examples?flow=empfang", { waitUntil: "networkidle" });
       const frame = page.frameLocator(".ui-pwa iframe");
       await frame.locator("#pageTitle").waitFor();
       expect(await page.locator(".ui-pwa iframe").getAttribute("data-scene")).toBe("reception");
       expect(new URL(page.url()).search).toBe("?flow=reception");
-      await page.goto(origin + "/assets/pwa/flows.html#einlass");
+      await page.goto(origin + "/assets/pwa/flows.html#einlass", { waitUntil: "networkidle" });
       await page.getByRole("heading", { name: "Admission", level: 1 }).waitFor();
       await page.goto(origin + "/assets/pwa/showcase.html#bauplan");
       await page.getByRole("heading", { name: "Implementation notes", level: 1 }).waitFor();
@@ -771,11 +771,13 @@ describe("iPad showcase", () => {
         await frame.locator("#demo-" + entry.id + " #pageTitle").waitFor();
         expect(await frame.locator("#pageTitle").innerText()).toBe(entry.title);
       }
-      await page.goto(origin + "/en/ui/pwa?component=detail-person-1");
+      // A sample shows its title before the parts it loads on demand arrive. Leaving then cancels their import, which WebKit
+      // reports as an unhandled rejection.
+      await page.goto(origin + "/en/ui/pwa?component=detail-person-1", { waitUntil: "networkidle" });
       await frame.getByRole("heading", { level: 1, name: "Detail" }).waitFor();
       expect(await page.locator(".ui-pwa iframe").getAttribute("data-scene")).toBe("detail-person-1");
       for (const [name] of pwa.flows) {
-        await page.goto(`${origin}/en/ui/pwa/examples?flow=${name}`);
+        await page.goto(`${origin}/en/ui/pwa/examples?flow=${name}`, { waitUntil: "networkidle" });
         await frame.locator("#pageTitle").waitFor();
         expect(await page.locator('.ui-pwa-flows [aria-current="page"]').getAttribute("data-flow")).toBe(name);
         expect(await page.locator(".ui-pwa iframe").getAttribute("data-scene")).toBe(name === "order" ? "cafe" : name);
