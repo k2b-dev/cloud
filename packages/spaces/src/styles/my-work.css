@@ -159,6 +159,11 @@
   white-space: nowrap;
   font-size: 12.5px;
 }
+/* "until 02:00" is wider than the column: it takes two short lines there, and no other row moves */
+.xp-when.xp-until {
+  white-space: normal;
+  line-height: 14px;
+}
 .xp-when.xp-bad {
   color: var(--k2-bad);
   font-weight: 500;

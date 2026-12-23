@@ -30,6 +30,8 @@
 .sp-tray [data-collapsing] { overflow: hidden; }
 .sp-tray-chip { display: flex; height: 28px; min-width: 0; align-items: center; gap: 6px; border-radius: var(--k2-r-round); background: var(--k2-n50); padding: 0 10px; }
 .sp-tray-check { display: flex; flex-shrink: 0; }
+/* the plan button stands inside its 28 px entry, its hover area too */
+:root .sp-tray-chip > .k2-btn { width: 24px; min-width: 24px; height: 24px; min-height: 24px; margin-right: -6px; }
 .sp-tray-link { position: relative; display: flex; min-width: 0; align-items: center; gap: 6px; color: var(--k2-text-2); text-decoration: none; border-radius: var(--k2-r-control); }
 .sp-tray-title { flex-shrink: 0; white-space: nowrap; font-weight: 500; }
 .sp-tray-title[data-done] { color: var(--k2-subtle); text-decoration: line-through; }

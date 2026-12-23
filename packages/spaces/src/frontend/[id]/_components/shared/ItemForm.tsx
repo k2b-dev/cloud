@@ -25,7 +25,7 @@ import {
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
-import { ESTIMATE_STEP_MINUTES, type SpaceItemAssignee } from "@/contracts";
+import type { SpaceItemAssignee } from "@/contracts";
 import { isDateOnlyDeadline } from "@/presentation/deadline";
 import {
   defaultTemplateDate,
@@ -732,7 +732,7 @@ export default function ItemForm(props: ItemFormProps) {
           >
             <Input
               type="number"
-              min={ESTIMATE_STEP_MINUTES}
+              min={1}
               value={estimatedDurationMinutes() === null ? "" : String(estimatedDurationMinutes())}
               onInput={(value) => {
                 const parsed = Number.parseInt(value, 10);

@@ -582,7 +582,13 @@ export default function SpacesOverview(props: Props) {
                                       </li>
                                     </Show>
                                     <li class="xp-it" classList={{ "xp-past": entry.past, "xp-done": isDone(entry.item) }}>
-                                      <span class="xp-when" classList={{ "xp-bad": group.key === "overdue" }}>
+                                      <span
+                                        class="xp-when"
+                                        classList={{
+                                          "xp-bad": group.key === "overdue",
+                                          "xp-until": group.key === "today" && !!continues(entry),
+                                        }}
+                                      >
                                         {when(entry, group.key)}
                                       </span>
                                       <Show
