@@ -141,6 +141,8 @@ const files: Record<string, Classification> = {
   capabilityUpload: mutation(),
   download: base(),
   downloadById: base(),
+  // Reads a file for its viewer or editor, like `inlinePdf` a PDF.
+  content: base(),
   inlinePdf: base(),
   saveConfiguration: read,
   resetConfiguration: read,

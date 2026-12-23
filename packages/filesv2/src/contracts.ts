@@ -197,7 +197,7 @@ export type OfficeEditorLaunch = {
   tokenTtl: number;
   canWrite: boolean;
 };
-export type MarkdownLaunch = { kind: "markdown"; managed: boolean; base: BaseSummary; entry: FileEntry; canWrite: boolean; url: string };
+export type MarkdownLaunch = { kind: "markdown"; managed: boolean; base: BaseSummary; entry: FileEntry; canWrite: boolean };
 export type EditorLaunch = OfficeEditorLaunch | MarkdownLaunch;
 export const VersionRefSchema = z.object({ path: PathSchema, id: z.string().min(1).max(128) });
 export const VersionRestoreSchema = VersionRefSchema.extend({ expectedRevision: z.string().min(1).max(4096).optional() });
@@ -371,10 +371,12 @@ export const FolderQuerySchema = BrowseQuerySchema.extend({
 });
 export const DownloadInputSchema = z.object({ path: z.string().min(1).max(4096) });
 /**
- * A single-file lease. `intent` says why it is asked for: `open` to show the file (a preview, the browser's viewer,
- * reading it), `download` to save it. The person's recent entries remember which; it changes nothing else.
+ * A single-file lease. `intent` says why it is asked for: `open` to show the file (the Lightbox, the browser's viewer,
+ * reading it), `download` to save it, `preview` for the small preview beside a list. The person's recent entries
+ * remember an open or a download and never a preview; it changes nothing else.
  */
-export const DownloadLeaseInputSchema = DownloadInputSchema.extend({ intent: z.enum(["open", "download"]).default("open") });
+export const DownloadLeaseInputSchema = DownloadInputSchema.extend({ intent: z.enum(["open", "download", "preview"]).default("open") });
+export type DownloadIntent = z.infer<typeof DownloadLeaseInputSchema>["intent"];
 export const SEARCH_SORTS = ["relevance", "name", "modified", "size"] as const;
 export type SearchSort = (typeof SEARCH_SORTS)[number];
 /** Filegate rejects queries with more than eight words. */

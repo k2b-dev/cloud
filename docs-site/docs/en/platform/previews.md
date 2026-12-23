@@ -95,11 +95,11 @@ use their first frame. PDFs use the isolated PDF renderer; image decoding uses
 the isolated image worker. See [PDF and templates](/en/docs/platform/pdf-and-templates)
 for its pixel and memory limits.
 
-Text includes `txt`, `md`, `markdown`, `csv`, `json`, `log`, `js`, `jsx`, `ts`,
-`tsx`, `css`, `html`, `xml`, `yaml`, `yml`, `toml`, `py`, `sh`, `sql`, `rs`,
-`go`, `java`, `c`, `h`, and `cpp`. Excerpts are UTF-8 plain text. A truncated
-excerpt ends at its last newline when present; a single long line keeps its
-valid prefix. Invalid UTF-8 returns `unsupported`. HTML is shown as text.
+Text includes `txt`, `md`, `markdown`, `csv`, `tsv`, `json`, `log`, `ini`,
+`conf`, `env`, `js`, `jsx`, `mjs`, `ts`, `tsx`, `css`, `html`, `xml`, `yaml`,
+`yml`, `toml`, `py`, `rb`, `php`, `sh`, `sql`, `rs`, `go`, `java`, `c`, `h`,
+and `cpp`. Excerpts are UTF-8 plain text. A truncated excerpt ends at its last
+newline when present; a single long line keeps its valid prefix. Invalid UTF-8 returns `unsupported`. HTML is shown as text.
 Text has no `small` or `large` variant; only Office has a `pdf` variant.
 
 ## Configure storage and Office conversion

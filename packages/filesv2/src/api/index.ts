@@ -73,6 +73,7 @@ import { activityApi } from "./activity";
 import { createActivityActionsApi } from "./activity-actions";
 import { createActivityExportApi } from "./activity-export";
 import { apiError, describeError } from "./api-error";
+import { contentApi } from "./content";
 import { inlinePdfApi } from "./inline-pdf";
 import { machineStorageApi } from "./machine-storage";
 import { errorMessage } from "./messages";
@@ -86,6 +87,7 @@ const log = logger("filesv2:api");
 const api = new Hono<AuthContext>()
   .use("/admin/shares", middleware.noTransform())
   .use("/admin/shares/*", middleware.noTransform())
+  .use("/bases/:baseId/content", middleware.noTransform())
   .use("/bases/:baseId/editor", middleware.noTransform())
   .use("/bases/:baseId/editor/*", middleware.noTransform())
   .use("/bases/:baseId/shares", middleware.noTransform())
@@ -114,6 +116,7 @@ const api = new Hono<AuthContext>()
   .route("/", activityApi)
   .route("/admin/machine-storage", machineStorageApi)
   .route("/templates", templateApi)
+  .route("/", contentApi)
   .route("/", inlinePdfApi)
   .route("/", previewApi)
   .route("/", pdfApi)

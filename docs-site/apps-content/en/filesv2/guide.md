@@ -54,10 +54,15 @@ The storage root ends with a link to **Trash**.
 per storage location in a cookie. A saved Tree preference opens the list. Use the sidebar
 to expand folders and explore their contents without leaving the current folder.
 
-Open a file to see its preview and history. Editable documents open in their editor. Open the details panel to read a PDF.
+Open a file to see its preview and history. Editable documents open in their editor.
+
+The details of a file start with a small preview: the picture, the first page,
+the first frame of a video, or the beginning of a text or table. Click it to
+open the file large. Texts, Markdown, JSON and CSV files open up to 2 MiB,
+PDFs up to 50 MiB and `.xlsx` workbooks up to 64 MiB; download larger files.
 
 A readable `README.md` describes the current folder above List and Grid.
-**Show all** opens its full preview. The file remains in the listing. Detection ignores case, prefers `README.md` then
+**Open large preview** in its corner opens it large. The file remains in the listing. Detection ignores case, prefers `README.md` then
 `readme.md`, and stops at 10,000 immediate entries; an incomplete scan shows
 no folder description.
 

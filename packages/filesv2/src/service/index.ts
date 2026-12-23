@@ -32,6 +32,7 @@ import type {
   BasesResult,
   ConfigurationInput,
   DirectoryResult,
+  DownloadIntent,
   DownloadLease,
   EditorLaunch,
   EntriesResult,
@@ -79,6 +80,7 @@ import { entryPictureKind } from "../entry-picture";
 import type { MachineOwner } from "../machine-contracts";
 import { isPdfName, pdfBody } from "../pdf-body";
 import { FOLDER_TYPE, parseStableEntryRefId, stableEntryRefId } from "../resource-ref";
+import { type ViewedContent, viewedContent, viewedType } from "../viewed-content";
 import { currentActivityId, fileAction, type Intent, purgeActivity, recoverActivity, type UserFilesCall, uploadAction } from "./activity";
 import { createActivityActions } from "./activity-actions";
 import { createActivityExportService } from "./activity-export";
@@ -1372,6 +1374,11 @@ export function createFilesService(
     if (remember) void rememberRecent(current, remember);
     const lease = await current.root.directDownload(current.target, { expiresIn: 60, fileName: current.relative.split("/").at(-1)! });
     return { url: lease.url, method: "GET", expires: lease.expires };
+  }
+  /** The stored bytes as Cloud reads them: straight from S3 or machine storage, elsewhere through a short lease with the person's own rights. */
+  async function storedBytes(current: Awaited<ReturnType<typeof authorized>>, signal: AbortSignal): Promise<Response> {
+    if (current.inspection.candidate.storage || current.root.s3) return current.root.contentRaw(current.target, signal);
+    return deps.connect(current.state.config).downloadRaw(await current.root.directDownload(current.target, { expiresIn: 60 }), signal);
   }
   const rememberRecent = (current: Awaited<ReturnType<typeof authorized>>, kind: RecentKind) =>
     recent
@@ -2970,7 +2977,6 @@ export function createFilesService(
         if (current.node.directory) throw new FilesError("not_file");
         if (current.node.size > MARKDOWN_LIMIT) throw new FilesError("preview_too_large", 400);
         const actions = await entryActions(current, current.node, current.target);
-        const lease = await current.root.directDownload(current.target, { expiresIn: 60 });
         return {
           kind: "markdown",
           managed: current.info.managed,
@@ -2980,7 +2986,6 @@ export function createFilesService(
             resourceId: await entryRef(input.baseId, fileEntry(current.inspection.summary, current.relative, current.node)),
           },
           canWrite: input.canWrite && actions.write,
-          url: lease.url,
         };
       }
 
@@ -3500,9 +3505,7 @@ export function createFilesService(
       const actor = call.actor;
       const current = await located(actor, input.id, false);
       if (markdownRevision(current.node) !== input.revision) throw new FilesError("write_conflict", 409);
-      if (current.inspection.candidate.storage || current.root.s3) return current.root.contentRaw(current.target, signal);
-      const lease = await current.root.directDownload(current.target, { expiresIn: 60 });
-      return deps.connect(current.state.config).downloadRaw(lease, signal);
+      return storedBytes(current, signal);
     },
     async capabilityUploadStatus(call: UserFilesCall, input: { baseId: string; id: string }) {
       const actor = call.actor;
@@ -3576,11 +3579,31 @@ export function createFilesService(
         throw error;
       });
     },
-    /** A lease to read one file; `intent` `download` (saving it) is the only way a recent entry reads as downloaded. */
-    async download(call: UserFilesCall, input: { baseId: string; path: string; intent?: "open" | "download" }): Promise<DownloadLease> {
+    /**
+     * A lease to read one file; `intent` `download` (saving it) is the only way a recent entry reads as downloaded, and
+     * a `preview` beside the list leaves the recent entries as they are.
+     */
+    async download(call: UserFilesCall, input: { baseId: string; path: string; intent?: DownloadIntent }): Promise<DownloadLease> {
       const actor = call.actor;
       if (!input.path) throw new FilesError("not_file");
-      return downloadLease(await authorized(actor, input.baseId, input.path, false), input.intent === "download" ? "downloaded" : "opened");
+      const remember = input.intent === "download" ? "downloaded" : input.intent !== "preview" && "opened";
+      return downloadLease(await authorized(actor, input.baseId, input.path, false), remember);
+    },
+    /**
+     * The bytes a viewer or editor on a Files page reads: the same read right as a download, bounded by what the viewer
+     * can show, and served by Cloud itself. A lease would send the page to another origin, which a browser lets it read
+     * only where the operator configured CORS on the storage.
+     */
+    async content(call: UserFilesCall, input: { baseId: string; path: string }, signal: AbortSignal): Promise<ViewedContent> {
+      const actor = call.actor;
+      if (!input.path) throw new FilesError("not_file");
+      const current = await authorized(actor, input.baseId, input.path, false);
+      if (current.node.directory) throw new FilesError("not_file");
+      const { type, limit } = viewedType(current.relative);
+      if (current.node.size > limit) throw new FilesError("preview_too_large", 400);
+      const content = await viewedContent(await storedBytes(current, signal), type, limit);
+      void rememberRecent(current, "opened");
+      return content;
     },
     /**
      * Leases stay path-based: the file ID was checked against the authorized path just before. `remember: false` keeps
@@ -3601,12 +3624,7 @@ export function createFilesService(
       const current = await authorized(actor, input.baseId, input.path, false);
       const name = current.relative.split("/").at(-1)!;
       if (!isPdfName(name)) throw new FilesError("not_pdf");
-      const response =
-        current.inspection.candidate.storage || current.root.s3
-          ? await current.root.contentRaw(current.target, signal)
-          : await deps
-              .connect(current.state.config)
-              .downloadRaw(await current.root.directDownload(current.target, { expiresIn: 60 }), signal);
+      const response = await storedBytes(current, signal);
       return { name, length: response.headers.get("content-length"), body: await pdfBody(response) };
     },
     async saveConfiguration(call: UserFilesCall, input: ConfigurationInput) {

@@ -3165,6 +3165,34 @@ suite("Files service and durable bindings", () => {
     // A renamed file is refused by its content, after the ordinary download check.
     await expect(read(team, "renamed.pdf")).rejects.toMatchObject({ code: "not_pdf", status: 400 });
   });
+  test("content needs the download right, stays within what a viewer shows and is never served as a page", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/Docs");
+    directory("freeipa", "users/alice/Notes.md", 1001, 2001, "0600", false);
+    contents.set("freeipa:users/alice/Notes.md", "# Owner only");
+    directory("freeipa", "users/alice/page.html", 1001, 2001, "0600", false);
+    contents.set("freeipa:users/alice/page.html", "<script>alert(1)</script>");
+    directory("freeipa", "users/alice/private.txt", 999, 999, "0600", false);
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    const read = (path: string, base = baseId) => service.content(testCall(actor), { baseId: base, path }, new AbortController().signal);
+
+    const notes = await read("Notes.md");
+    expect(notes.type).toBe("text/markdown; charset=utf-8");
+    expect(await new Response(notes.body).text()).toBe("# Owner only");
+    // Markup is only ever text here.
+    expect((await read("page.html")).type).toBe("text/plain; charset=utf-8");
+
+    const before = leases;
+    await expect(read("private.txt")).rejects.toMatchObject({ code: "not_found", status: 404 });
+    await expect(read("Notes.md", `freeipa:users:${crypto.randomUUID()}`)).rejects.toMatchObject({ status: 404 });
+    await expect(read("trash/Notes.md")).rejects.toMatchObject({ code: "reserved_path" });
+    await expect(read("Docs")).rejects.toMatchObject({ code: "not_file" });
+    await expect(read("")).rejects.toMatchObject({ code: "not_file" });
+    nodes.get("freeipa:users/alice/Notes.md")!.size = 2 * 1024 * 1024 + 1;
+    await expect(read("Notes.md")).rejects.toMatchObject({ code: "preview_too_large", status: 400 });
+    expect(leases).toBe(before);
+  });
   test("detail and thumbnails enforce current leaf rights, traversal and trash before any lease", async () => {
     const actor = await user("alice", "ipa");
     directory("freeipa", "users/alice");
