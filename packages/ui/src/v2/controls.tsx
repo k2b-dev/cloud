@@ -36,13 +36,16 @@ import { useControlMessages } from "./control-messages";
 import { useDateMessages } from "./date-messages";
 import { DatePicker } from "./date-picker";
 import { Ends } from "./ends";
+import type { LookupFace, LookupItem } from "./list-query";
+import type { LookupLoad, LookupResolve } from "./lookup-search";
 import { Avatar, Chip, custom, Icon, Mark, type MarkProps } from "./marks";
 import { PageLayer } from "./page-layer";
 import { type DataColor, dataColorOf } from "./palette";
 import { useDataColorNames } from "./palette-names";
 import { useRevealMessages } from "./reveal-messages";
 import { safeProps } from "./safe-props";
-import { SelectEntries, selectedWords, selectValues } from "./select-values";
+import { SelectSearch } from "./select-search";
+import { ChosenFace, formInputStyle, SelectEntries, selectedWords, selectValues, whenIdle } from "./select-values";
 import { useSettingMessages } from "./setting-messages";
 import { ChoiceMark, TileOption } from "./tile-button";
 import { textEdge } from "./tokens";
@@ -61,10 +64,12 @@ export type FieldIds = {
   /** A control of several choices (Check, Choice) makes the field a named group instead of a labelled control. */
   group: () => void;
   /**
-   * A control whose id the behaviour layer owns (Select) is named by the label line through `aria-labelledby`, so the
+   * A control with its own id (Select, DateInput) is named by the label line through `aria-labelledby`, so the
    * label line points at no id with `for`; a press on the label line calls `focus`, as a label does for its control.
    */
   named: (focus: () => void) => void;
+  /** A native control with an authored id keeps the label association before hydration too. */
+  labelFor?: (id: () => string) => void;
 };
 /** The field around a control (internal to v2): a `Field`, or a cell of a `RowBox` that names its control the same way. */
 export const FieldContext = createContext<FieldIds>();
@@ -202,6 +207,7 @@ const FieldFrame = (frame: {
   // order is the same on the server and in the browser.
   let grouped = false;
   let named: (() => void) | undefined;
+  let nativeId: (() => string) | undefined;
   const content = (
     <FieldContext.Provider
       value={{
@@ -226,6 +232,9 @@ const FieldFrame = (frame: {
         },
         named: (focus) => {
           named = focus;
+        },
+        labelFor: (id) => {
+          nativeId = id;
         },
       }}
     >
@@ -336,7 +345,7 @@ const FieldFrame = (frame: {
       data-was={props.was ? "" : undefined}
     >
       <Show when={hasLabel()}>
-        <label class="k2-field-label" id={label} for={control} title={labelText()}>
+        <label class="k2-field-label" id={label} for={nativeId?.() ?? control} title={labelText()}>
           {labelLine()}
         </label>
       </Show>
@@ -746,17 +755,25 @@ export type SelectOption = {
   value: string;
   /** The words shown for it. */
   label: string;
+  /** A Tabler icon before the words, in the list and in the closed field, such as `arrow-up` for a high priority. */
+  icon?: string;
+  /** The data colour of the option: of its icon, or of a dot where it has none, such as the colour of a tag. */
+  color?: string;
+  /** A face before the words in place of an icon: a person's avatar or a thing's mark. */
+  face?: LookupFace;
+  /** One quiet line under the label in the open list; the selected field still shows only the label. */
+  description?: string;
+  /** Short supporting words at the end of the option, as in a MenuItem. */
+  meta?: string;
   /** The option cannot be chosen now. */
   disabled?: boolean;
 };
 
-export type SelectProps = {
+type SelectShared = {
   /** Show a settled choice like a subtle Input until hover, focus or opening. */
   variant?: "subtle";
-  /** The options: words, or a value with its words. */
-  options: readonly (string | SelectOption)[];
-  /** The words while nothing is chosen, such as "Choose a customer". */
-  placeholder?: string;
+  /** A stable id on the visible control, before and after the list behaviour loads. */
+  id?: string;
   /** The name the value is sent under in a form; the field's name by default. */
   name?: string;
   /** A name for the selection when it stands without a Field. */
@@ -767,27 +784,85 @@ export type SelectProps = {
    * option that cannot be chosen takes `disabled` in its `SelectOption`.
    */
   disabled?: boolean;
+};
+
+export type SelectProps = SelectShared & {
+  /** The options: words, or a value with its words. */
+  options: readonly (string | SelectOption)[];
+  /** The words while nothing is chosen, such as "Choose a customer". */
+  placeholder?: string;
+  search?: false;
 } & (
-  | {
-      multiple?: false;
-      /** The chosen value. With `onChange` the caller holds it; without, the selection keeps the choice itself. */
-      value?: string;
-      /** Called with the value a person chose. */
-      onChange?: (value: string) => void;
-    }
-  | {
-      /**
-       * Several options may be chosen, for a set too long for a `Choice`: the field stays one line and shows the chosen
-       * words in the order of the options, joined by commas, cut at its end; the list stays open while a person picks
-       * and has a check at each chosen option. A form gets one entry per chosen value.
-       */
-      multiple: true;
-      /** The chosen values. With `onChange` the caller holds them; without, the selection keeps them itself. */
-      value?: readonly string[];
-      /** Called with all chosen values after each change. */
-      onChange?: (values: string[]) => void;
-    }
-);
+    | {
+        multiple?: false;
+        /** The chosen value. With `onChange` the caller holds it; without, the selection keeps the choice itself. */
+        value?: string;
+        /** Called with the value a person chose. */
+        onChange?: (value: string) => void;
+      }
+    | {
+        /**
+         * Several options may be chosen, for a set too long for a `Choice`: the field stays one line and shows the chosen
+         * words in the order of the options, joined by commas, cut at its end; the list stays open while a person picks
+         * and has a check at each chosen option. A form gets one entry per chosen value.
+         */
+        multiple: true;
+        /** The chosen values. With `onChange` the caller holds them; without, the selection keeps them itself. */
+        value?: readonly string[];
+        /** Called with all chosen values after each change. */
+        onChange?: (values: string[]) => void;
+      }
+  );
+
+/** A `Select` whose field is a search: over `options` that are already there, or over what `load` brings. */
+export type SelectSearchProps = SelectShared & {
+  /** The words in the empty field say what is searched, such as "Search people". */
+  placeholder: string;
+  /** How many matches the list shows at once: 8 by default, at most 50. A line says so when there are more. */
+  limit?: number;
+  /** The one line when nothing matches, such as "Nobody found". */
+  noResults?: string;
+} & (
+    | {
+        /** The field searches the labels and the supporting words of `options`. */
+        search: true;
+        /** The options: words, or a value with its words. */
+        options: readonly (string | SelectOption)[];
+        load?: undefined;
+      }
+    | {
+        search?: true;
+        options?: undefined;
+        /**
+         * Loads the matches for the typed text, the best first. Filter and limit on the server and pass `signal` to the
+         * request. An empty text brings the first values. `limit` is one more than the list shows, so it knows of more.
+         */
+        load: LookupLoad;
+        /** The names of the chosen values, which the page already knows, so its first picture shows them. */
+        known?: readonly LookupItem[];
+        /** Finds the names of chosen values the page does not know. */
+        resolve?: LookupResolve;
+        /** Characters a search needs before it loads; 0 by default, so opening the field shows the first values. */
+        minChars?: number;
+      }
+  ) &
+  (
+    | {
+        multiple?: false;
+        /** The chosen value, or `""` for none. With `onChange` the caller holds it. */
+        value?: string;
+        /** Called with the value a person chose, and with `""` when they cleared it. */
+        onChange?: (value: string) => void;
+      }
+    | {
+        /** Several values may be chosen: each is a chip in the field, and the list stays open. */
+        multiple: true;
+        /** The chosen values, in the order of their chips. With `onChange` the caller holds them. */
+        value?: readonly string[];
+        /** Called with all chosen values after each change. */
+        onChange?: (values: string[]) => void;
+      }
+  );
 
 /** The behaviour of every Select, loaded once: when the page is idle, or when someone opens one first. */
 let selectLive: Promise<typeof import("./select-live")> | undefined;
@@ -797,7 +872,6 @@ const loadSelectLive = () =>
     selectLive = undefined;
     throw error;
   }));
-const whenIdle = (run: () => void) => (typeof requestIdleCallback === "function" ? requestIdleCallback(run) : setTimeout(run, 200));
 
 /**
  * The field wraps a single chosen label beside the chevron. Addresses keep their start and domain.
@@ -810,8 +884,16 @@ const whenIdle = (run: () => void) => (typeof requestIdleCallback === "function"
  * when the page is idle and takes their place when someone opens the select. Until it is there one opening (a press,
  * Enter, Space or an arrow) waits for it, quietly busy, and Escape or leaving the trigger lets it go; other keys do
  * nothing yet. If it cannot load, the field says so and the next press asks again.
+ *
+ * With `search` or `load` the field itself is the search (`select-search.tsx`): people type into it, the matches stand
+ * under it, and with `multiple` each chosen value is a chip in it.
  */
-export const Select = (incoming: SelectProps) => {
+export const Select = (incoming: SelectProps | SelectSearchProps) => {
+  if (incoming.search || "load" in incoming) return <SelectSearch select={safeProps(incoming)} field={useField()} />;
+  return <SelectButton {...incoming} />;
+};
+
+const SelectButton = (incoming: SelectProps) => {
   // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
   const props = safeProps(incoming);
   const field = useField();
@@ -879,6 +961,7 @@ export const Select = (incoming: SelectProps) => {
               trigger = element;
             }}
             type="button"
+            id={props.id}
             class="k2-input"
             data-k2-part="Select"
             data-variant={props.variant}
@@ -915,6 +998,7 @@ export const Select = (incoming: SelectProps) => {
               }
             }}
           >
+            <ChosenFace select={props} chosen={selectValues(props)} />
             <span class="k2-input-value" data-placeholder={placeholder()}>
               <span data-slot="select-value" data-placeholder={placeholder()}>
                 <Show when={label()} fallback={props.placeholder ?? ""}>
@@ -953,19 +1037,7 @@ export const Select = (incoming: SelectProps) => {
             aria-hidden="true"
             tabIndex={-1}
             onFocus={() => trigger?.focus()}
-            style={{
-              position: "absolute",
-              width: "1px",
-              height: "1px",
-              margin: "-1px",
-              padding: "0",
-              border: "0",
-              overflow: "hidden",
-              "clip-path": "inset(50%)",
-              "white-space": "nowrap",
-              opacity: "0",
-              "pointer-events": "none",
-            }}
+            style={formInputStyle}
           />
         </>
       }
@@ -1975,6 +2047,8 @@ const areaPercents = (attrs: Record<string, unknown>) => {
 };
 
 export type DateInputProps = {
+  /** The id of the visible text input, for links and validation targets. */
+  id?: string;
   /** The date as a date key ("2026-12-15") or as the locale writes it ("15/12/2026" in en-GB); the field shows the second. */
   value?: string;
   /**
@@ -2032,6 +2106,8 @@ export const DateInput = (incoming: DateInputProps) => {
   const [unreadable, setUnreadable] = createSignal(false);
   const [open, setOpen] = createSignal(false);
   let input: HTMLInputElement | undefined;
+  // Keep native label activation for both authored and generated ids, even without browser code.
+  field?.labelFor?.(() => props.id ?? field.control);
   const take = (key: string) => {
     setUnreadable(false);
     setOwn(key);
@@ -2068,13 +2144,14 @@ export const DateInput = (incoming: DateInputProps) => {
       <Show when={weekday()}>{(day) => <span id={weekdayId}>{day()},</span>}</Show>
       <input
         ref={input}
-        id={field?.control}
+        id={props.id ?? field?.control}
         type="text"
         inputmode="numeric"
         autocomplete="off"
         value={text()}
         placeholder={props.placeholder}
         aria-label={field?.label ? undefined : props.label}
+        aria-labelledby={field?.label}
         aria-invalid={invalid() ? "true" : undefined}
         aria-describedby={weekday() ? [field?.described, weekdayId].filter(Boolean).join(" ") : field?.described}
         title={unreadable() ? t().unreadable : undefined}
@@ -2544,6 +2621,8 @@ export type ChoiceOption =
     };
 
 export type ChoiceProps = {
+  /** The id of the visible choice group; individual options keep their native radio or checkbox controls. */
+  id?: string;
   /** The name the choice is sent under in a form. */
   name: string;
   /** The few options, all visible: words, or a value with its words (and a `person` whose face leads them). */
@@ -2649,6 +2728,7 @@ const ChoiceGroup = (props: ChoiceProps) => {
     // biome-ignore lint/a11y/useAriaPropsSupportedByRole: the role is group or radiogroup, and both are named
     <div
       ref={group}
+      id={props.id}
       class="k2-choices"
       data-k2-part="Choice"
       role={props.multiple ? "group" : "radiogroup"}

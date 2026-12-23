@@ -1,7 +1,7 @@
 import type { PersonRecord } from "@k2b/cloud/contracts";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, Check, Choice, DateInput, Dialog, Field, Input, Lookup, type LookupLoad, Notice, Text } from "@k2b/ui/v2";
+import { Button, Check, Choice, DateInput, Dialog, Field, Input, type LookupLoad, Notice, Select, Text } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import type { PeopleMessages } from "./messages";
 
@@ -161,7 +161,7 @@ export function NewPersonDialog(props: {
           <Input type="email" value={email()} onInput={setEmail} />
         </Field>
         <Field name="groups" label={t().groups} optional={t().optional}>
-          <Lookup label={t().groups} value={groups()} onChange={setGroups} load={props.loadGroups} />
+          <Select multiple placeholder={t().findGroup} value={groups()} onChange={setGroups} load={props.loadGroups} />
         </Field>
         <Field name="lastDay" label={t().ends} optional={t().optional} hint={kind() === "guest" ? t().guestEndHint : t().endHint}>
           <DateInput value={lastDay()} onInput={setLastDay} timeZone={props.timeZone} placeholder={t().noEnd} />

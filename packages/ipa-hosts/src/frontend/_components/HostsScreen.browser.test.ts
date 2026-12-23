@@ -294,18 +294,22 @@ describe("Hosts on v2", () => {
     try {
       await tab.getByRole("button", { name: "Zu Hostgruppe hinzufügen" }).first().click();
       const dialog = tab.getByRole("dialog");
-      await dialog.getByRole("searchbox").fill("a");
-      await dialog.getByRole("option", { name: /drucker/ }).click();
-      await dialog.getByRole("option", { name: /kameras/ }).click();
+      await dialog.getByRole("combobox").fill("a");
+      await tab.getByRole("option", { name: /drucker/ }).click();
+      // a choice empties the search, and this one needs a letter
+      await dialog.getByRole("combobox").fill("ka");
+      await tab.getByRole("option", { name: /kameras/ }).click();
+      await tab.keyboard.press("Escape");
       await dialog.getByRole("button", { name: "Hinzufügen" }).click();
       await dialog.getByText("Nicht zu kameras hinzugefügt").waitFor();
       await shoot(tab, "dialog-gruppen-teilweise-1440");
       // the search no longer offers the group the host was added to
       const search = tab.waitForRequest((request) => request.url().includes("/hostgroups/search"));
-      await dialog.getByRole("searchbox").fill("ka");
+      await dialog.getByRole("combobox").fill("ka");
       expect(new URL((await search).url()).searchParams.get("exclude")?.split(",")).toContain("drucker");
       await settled(tab);
-      expect(await dialog.getByRole("option", { name: /drucker/ }).count()).toBe(0);
+      expect(await tab.getByRole("option", { name: /drucker/ }).count()).toBe(0);
+      await tab.keyboard.press("Escape");
       expect(calls).toEqual([
         "POST /api/ipa-hosts/db1.werkstatt.example/hostgroups drucker",
         "POST /api/ipa-hosts/db1.werkstatt.example/hostgroups kameras",
@@ -330,8 +334,9 @@ describe("Hosts on v2", () => {
     try {
       await tab.getByRole("button", { name: "Zu Hostgruppe hinzufügen" }).first().click();
       const dialog = tab.getByRole("dialog");
-      await dialog.getByRole("searchbox").fill("ka");
-      await dialog.getByRole("option", { name: /kameras/ }).click();
+      await dialog.getByRole("combobox").fill("ka");
+      await tab.getByRole("option", { name: /kameras/ }).click();
+      await tab.keyboard.press("Escape");
       await dialog.getByRole("button", { name: "Hinzufügen" }).click();
       await dialog.getByText("FreeIPA hat den Host zu kameras hinzugefügt, Cloud zeigt es noch nicht.").waitFor();
       expect(await dialog.innerText()).not.toContain("Nicht zu kameras hinzugefügt");
