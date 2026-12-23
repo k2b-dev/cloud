@@ -1,6 +1,7 @@
 import { Chip, Spark, type State } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import { formatDescriptionChange, formatDescriptionNumber } from "../descriptions/format";
+import { filledRows } from "./description";
 import { blockWords } from "./messages";
 import type { Block } from "./schema";
 
@@ -139,7 +140,7 @@ export function DetailPanel(props: { block: Leaf<"Detail">; locale: string; host
     <section class="cb-panels cb-pn" data-host={props.host} aria-label={props.block.title}>
       <h4 class="ph">{props.block.title}</h4>
       <dl class="cb-det">
-        <For each={props.block.items}>
+        <For each={filledRows(props.block.items)}>
           {(row) => {
             const state = () => (row.type === "status" && typeof row.value === "string" ? row.states?.[row.value] : undefined);
             const changed = () => row.before !== undefined && row.before !== null;

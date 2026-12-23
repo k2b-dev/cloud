@@ -68,6 +68,60 @@ for (const [locale, size, price, share, weight] of [
     ]);
   });
 
+const drawn = (blocks: Block[], host: "review" | "preview" | "result") =>
+  renderToString(() =>
+    createComponent(LocaleProvider, {
+      locale: "en",
+      get children() {
+        return createComponent(BlockTree, { blocks, host, locale: "en", timeZone: "Europe/Berlin" });
+      },
+    }),
+  );
+
+for (const host of ["review", "preview", "result"] as const)
+  test(`a detail row without a value is left out in the ${host}, a cleared one stays`, () => {
+    const draft: Block = {
+      kind: "Detail",
+      title: "Draft",
+      items: [
+        { label: "Subject", value: "Loan" },
+        { label: "Cc", value: "" },
+        { label: "Bcc", value: " " },
+        { label: "Files", value: null },
+        { label: "Copies", value: 0 },
+        { label: "Urgent", value: false },
+        { label: "Deadline", before: "Friday", value: null },
+      ],
+    };
+    const html = drawn([draft], host);
+    for (const label of ["Subject", "Copies", "Urgent", "Deadline", "Friday"]) expect(html).toContain(label);
+    for (const label of ["Cc", "Bcc", "Files"]) expect(html).not.toContain(label);
+    // Details of which no row has a value leave no title and no gap behind.
+    const empty: Block = { kind: "Detail", title: "Address", items: [{ label: "City", value: "" }] };
+    const beside = drawn([draft, empty], host);
+    expect(beside).not.toContain("Address");
+    expect(beside.match(/cloud-blocks__cell/g)).toHaveLength(1);
+    expect(blocksText([draft, empty])).toBe("Draft\nSubject: Loan\nCopies: 0\nUrgent: false\nDeadline: Friday → —");
+  });
+
+test("a message to approve names no recipients or files it does not have", () => {
+  const message: Block = {
+    kind: "Draft",
+    context: [
+      { label: "To", value: [{ address: "a@example.org" }] },
+      { label: "Cc", value: [] },
+      { label: "Attachments", value: "" },
+    ],
+    fields: [{ name: "subject", label: "Subject", type: "text", value: "Loan" }],
+  };
+  const html = drawn([message], "review");
+  expect(html).toContain("a@example.org");
+  expect(html).not.toContain("Cc");
+  expect(html).not.toContain("Attachments");
+  expect(blocksText([message]).split("\n")[0]).toBe("To: a@example.org");
+  expect(blocksText([message])).not.toContain("Attachments");
+});
+
 test("a changed size in an approval shows its earlier value in the same format", () => {
   const change: Block = {
     kind: "Detail",

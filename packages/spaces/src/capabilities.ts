@@ -505,8 +505,8 @@ const reviewItemCreate = async (
               },
             ]
           : []),
-        ...("location" in input && input.location !== undefined ? [{ label: t.location, value: input.location ?? t.clearLocation }] : []),
-        ...("url" in input && input.url !== undefined ? [{ label: t.link, value: input.url ?? t.clearLink }] : []),
+        ...("location" in input && input.location !== undefined ? [{ label: t.location, value: input.location || t.clearLocation }] : []),
+        ...("url" in input && input.url !== undefined ? [{ label: t.link, value: input.url || t.clearLink }] : []),
         ...("allDay" in input && input.allDay !== undefined ? [{ label: t.allDay, value: input.allDay ? t.yes : t.no }] : []),
         ...("recurrence" in input && input.recurrence ? [{ label: t.recurrence, value: JSON.stringify(input.recurrence) }] : []),
         ...(input.references
@@ -3443,8 +3443,8 @@ export const spacesCapabilities = defineCapabilities({
                     : { label: t.description, value: input.description, display: "block" as const },
                 ]
               : []),
-            ...(input.location !== undefined ? [{ label: t.location, value: input.location ?? t.clearLocation }] : []),
-            ...(input.url !== undefined ? [{ label: t.link, value: input.url ?? t.clearLink }] : []),
+            ...(input.location !== undefined ? [{ label: t.location, value: input.location || t.clearLocation }] : []),
+            ...(input.url !== undefined ? [{ label: t.link, value: input.url || t.clearLink }] : []),
             ...(input.startsAt !== undefined
               ? [
                   {

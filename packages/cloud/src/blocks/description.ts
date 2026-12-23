@@ -17,6 +17,12 @@ export const blockChartHeight = (item: Chart): number => {
   return kind === "sparkline" ? 128 : kind === "stat" ? 160 : kind === "barGauge" ? 192 : BLOCK_PANEL_HEIGHTS.md;
 };
 
+const says = (value: unknown): boolean =>
+  Array.isArray(value) ? value.length > 0 : value !== null && value !== undefined && String(value).trim() !== "";
+/** The labelled rows that say something. One without a value is left out, unless an earlier value shows what is cleared. */
+export const filledRows = <Row extends { value?: unknown; before?: unknown }>(rows: readonly Row[]): Row[] =>
+  rows.filter((row) => says(row.value) || says(row.before));
+
 /** Checked block data as JSON: optional fields that are absent leave no key behind. */
 export const blockJson = (value: unknown): DescriptionJson => {
   if (value === null || typeof value === "string" || typeof value === "boolean" || typeof value === "number") return value;
