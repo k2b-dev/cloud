@@ -662,8 +662,14 @@ describe("a Space on v2", () => {
     try {
       const details = tab.locator(".it-dfacts > div").filter({ has: tab.locator("dt").filter({ hasText: "Estimate" }) });
       await details.getByRole("button").click();
-      const input = tab.getByRole("spinbutton", { name: /Estimate/ });
+      const input = tab.getByRole("spinbutton", { name: "Minutes" });
       const save = tab.getByRole("button", { name: "Save", exact: true });
+      // The field keeps the panel's edge, as its title and its button do.
+      const sides = await input.evaluate((field) => {
+        const [box, panel] = [field.parentElement!, field.closest('[role="dialog"]')!].map((node) => node.getBoundingClientRect());
+        return [box!.left - panel!.left, panel!.right - box!.right];
+      });
+      for (const side of sides) expect(side).toBeGreaterThanOrEqual(12);
       await input.fill("-1");
       expect(await save.isDisabled()).toBe(true);
       await input.fill("25");
@@ -740,6 +746,89 @@ describe("a Space on v2", () => {
         await tab.getByRole("dialog", { name: "Add link" }).waitFor();
         await tab.keyboard.press("Escape");
         await tab.getByRole("dialog", { name: "Add link" }).waitFor({ state: "detached" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
+
+  for (const view of [wide, phone]) {
+    test(`${view.name}: everything in a task starts on one edge, and what shares a line shares its middle`, async () => {
+      const address = "/app/spaces/Space1?view=list&item=Item05";
+      const detail = spaceScreenProps(address).state.selectedItemDetail!;
+      const at = detail.item.createdAt;
+      const person = spaceScreenProps("/app/spaces/Space1?view=list&item=Item01").state.selectedItemDetail!.item.assignees[0]!;
+      const full = {
+        ...detail,
+        item: { ...detail.item, assignees: [person], priority: "high" },
+        checklist: [
+          { id: "Chk001", label: "Shelf B, top row", completed: true, createdAt: at, updatedAt: at },
+          { id: "Chk002", label: "Shelf B, bottom row", completed: false, createdAt: at, updatedAt: at },
+        ],
+        attachments: [
+          { id: "Att001", filename: "Shelf plan.pdf", mimeType: "application/pdf", sizeBytes: 2_048, kind: "file", createdAt: at },
+        ],
+      };
+      const { context, tab, errors } = await open(view, "/app/spaces/Space1?view=list", "usual", {
+        api: (url) => (url.pathname === "/api/spaces/Space1/items/Item05/detail" ? full : undefined),
+      });
+      try {
+        await tab.getByRole("link", { name: "Count stock on shelf B" }).click();
+        const pane = tab.locator('[data-k2-part="Pane"][data-detail]');
+        await pane.locator(".it-crow").nth(1).waitFor();
+        await settled(tab);
+        const seen = await pane.evaluate((root) => {
+          const x = (selector: string) => [...root.querySelectorAll(selector)].map((node) => node.getBoundingClientRect().x);
+          const middle = (node: Element) => {
+            const box = node.getBoundingClientRect();
+            return box.y + box.height / 2;
+          };
+          const facts = [...root.querySelectorAll(".it-dfacts > div")];
+          const edge = x(".it-tick-title")[0]!;
+          // The two columns of facts: where each starts, seen from the first one's box.
+          const columns = [...new Set(facts.map((fact) => Math.round(fact.getBoundingClientRect().x)))];
+          return {
+            boxes: [...x(".it-crow > .it-tick"), ...x(".it-art"), ...x(".it-sh")].map((left) => Math.round((left - edge) * 2) / 2),
+            // 2 px of air on the left belong to a sign, none to a face.
+            signs: facts
+              .filter((fact) => Math.round(fact.getBoundingClientRect().x) === columns[0])
+              .map((fact) => Math.round((fact.querySelector(".it-fi > [data-name]")!.getBoundingClientRect().x + 2 - edge) * 2) / 2),
+            adds: Math.round((x(".it-adds.it-pad > button > :first-child")[0]! + 2 - edge) * 2) / 2,
+            words: columns.map((column) => [
+              ...new Set(
+                facts
+                  .filter((fact) => Math.round(fact.getBoundingClientRect().x) === column)
+                  .map((fact) => Math.round(fact.querySelector(".it-ft")!.getBoundingClientRect().x - fact.getBoundingClientRect().x)),
+              ),
+            ]),
+            face: Math.round(
+              root.querySelector('.it-fi [data-k2-part="Avatar"]')!.getBoundingClientRect().x -
+                (root.querySelector('.it-fi [data-name="flag"]')!.getBoundingClientRect().x + 2),
+            ),
+            rows: [...root.querySelectorAll(".it-crow")].map((row) => {
+              const [box, words, button] = [".it-tick", "textarea", ".it-rowx > button"].map((part) => middle(row.querySelector(part)!));
+              return [Math.abs(box! - words!) <= 0.5, Math.abs(box! - button!) <= 0.5];
+            }),
+          };
+        });
+        expect(new Set(seen.boxes)).toEqual(new Set([0]));
+        expect(new Set(seen.signs)).toEqual(new Set([0]));
+        expect(seen.adds).toBe(0);
+        // The words after a sign and after a face, in both columns.
+        expect(new Set(seen.words.flat()).size).toBe(1);
+        if (view.width >= 1024) expect(seen.face).toBe(0);
+        expect(seen.rows).toEqual([
+          [true, true],
+          [true, true],
+        ]);
+        const apart = await pane.locator('.it-sec[aria-label="More about this task"]').evaluate((section) => {
+          const words = document.createRange();
+          words.selectNodeContents([...section.querySelectorAll("dd")].at(-1)!.querySelector("[class]")!);
+          const [value, copy] = [words, section.querySelector("dd button")!].map((part) => part.getBoundingClientRect());
+          return value!.y + value!.height / 2 - (copy!.y + copy!.height / 2);
+        });
+        expect(Math.abs(apart)).toBeLessThanOrEqual(1);
         expect(errors).toEqual([]);
       } finally {
         await context.close();

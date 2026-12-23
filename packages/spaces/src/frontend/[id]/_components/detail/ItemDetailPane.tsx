@@ -830,18 +830,16 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     setDeadlineDay(value ? datePart(value, props.dateConfig) : "");
     setDeadlineTime(value && !isDateOnlyDeadline(value) ? dates.formatTime(value, props.dateConfig) : "");
   };
-  /** Enter in a field of a small form saves it: its button stands outside the form, in the foot of the panel. */
-  const savesWithEnter = (form: HTMLFormElement) =>
-    form.addEventListener("keydown", (event) => {
-      if (event.key !== "Enter" || event.defaultPrevented || isComposingKey(event) || !(event.target instanceof HTMLInputElement)) return;
-      event.preventDefault();
-      form.requestSubmit();
-    });
   const dueFields = () => (
     <form
       ref={(form) => {
         dueForm = form;
-        savesWithEnter(form);
+        // Enter saves: the button stands outside the form, in the foot of the panel.
+        form.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter" || event.defaultPrevented || isComposingKey(event) || !(event.target instanceof HTMLInputElement)) return;
+          event.preventDefault();
+          form.requestSubmit();
+        });
       }}
       onSubmit={(event) => {
         event.preventDefault();
@@ -1269,23 +1267,20 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                       setEditingEstimate(open);
                     }}
                     content={
-                      <form
-                        ref={savesWithEnter}
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          saveEstimate();
-                        }}
-                      >
-                        <Field label={t.estimate} name="estimate" optional="min" error={!estimateValid() ? t.validEstimate : undefined}>
-                          <Input
-                            type="number"
-                            min={1}
-                            max={MAX_ESTIMATED_DURATION_MINUTES}
-                            value={estimateText()}
-                            onInput={setEstimateText}
-                          />
-                        </Field>
-                      </form>
+                      <Field label={t.minutes} name="estimate" error={!estimateValid() ? t.validEstimate : undefined}>
+                        <Input
+                          type="number"
+                          min={1}
+                          max={MAX_ESTIMATED_DURATION_MINUTES}
+                          value={estimateText()}
+                          onInput={setEstimateText}
+                          onKeyDown={(event) => {
+                            if (event.key !== "Enter" || isComposingKey(event)) return;
+                            event.preventDefault();
+                            saveEstimate();
+                          }}
+                        />
+                      </Field>
                     }
                     foot={
                       <Button variant="primary" disabled={!estimateValid()} onClick={saveEstimate}>
@@ -1572,6 +1567,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           <section class="it-sec" data-port="" aria-label={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
             <h3 class="it-sh">{isEvent() ? t.moreAboutEvent : t.moreAboutTask}</h3>
             <Facts
+              fixedLabels
               items={[
                 { label: t.created, value: dates.formatDateTime(item().createdAt, props.dateConfig) },
                 { label: t.updated, value: dates.formatDateTime(item().updatedAt, props.dateConfig) },

@@ -1,9 +1,12 @@
 /* Spaces task and event detail, inside the item's Canvas, after the mockup werkstatt v6 (`aufgabe`). Everything starts on
-   one edge: the box of the title, the signs of the facts, the heads and the rows. A control that looks like text keeps
-   6 px inside its hover surface and reaches that far past the edge. Controls keep their shared focus and touch targets. */
+   one edge: the box of the title, the signs of the facts, the heads and the rows. A sign of 16 px has about 2 px of air
+   on its left, so its box starts 2 px before the edge and what is drawn stands on it. A control that looks like text
+   keeps 6 px inside its hover surface and reaches that far past the edge. Controls keep their shared focus and touch
+   targets. */
 .it-scope {
   container: it / inline-size;
   --it-inset: 6px;
+  --it-air: 2px;
   color: var(--k2-text);
   font: var(--k2-t-row);
   padding-block: 12px 28px;
@@ -51,6 +54,10 @@
   min-width: 22px;
   height: 24px;
   flex: none;
+}
+.it-mark > [data-name] {
+  justify-self: start;
+  margin-inline-start: calc(-1 * var(--it-air));
 }
 .it-h1 {
   font-size: 18px;
@@ -198,20 +205,23 @@
 .it-fv {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: 7px;
   min-width: 0;
 }
+/* as wide as a face, so the words after a sign and after a face start on one edge too; the frame's pixel is taken back */
 .it-fi {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
   flex: none;
-  min-width: 17px;
+  min-width: 20px;
   height: 20px;
-  font-size: 17px;
+  margin-inline-start: -1px;
 }
 .it-fi > * {
   flex: none;
+}
+.it-fi > [data-name] {
+  margin-inline-start: calc(-1 * var(--it-air));
 }
 .it-ft {
   min-width: 0;
@@ -245,7 +255,7 @@
 .it-tasks {
   flex: 0 0 100%;
   min-width: 0;
-  padding-inline: calc(var(--it-inset) + 28px) var(--it-inset);
+  padding-inline: calc(var(--it-inset) + 27px - var(--it-air)) var(--it-inset);
 }
 .it-scope .it-tasks > li {
   display: flex;
@@ -348,6 +358,12 @@
 .it-crow > .it-tick {
   margin-top: 9px;
 }
+.it-crow.it-cnew {
+  align-items: center;
+}
+.it-crow.it-cnew > .it-tick {
+  margin-top: 0;
+}
 .it-cfield {
   flex: 1;
   min-width: 0;
@@ -356,6 +372,10 @@
   width: 100%;
   min-height: 34px;
   padding-inline: 8px;
+}
+/* one line of a subtask is as high as its row, so the box, the words and the button share their middle */
+:root .it-scope .it-crow:not(.it-cnew) > .it-cfield > * {
+  padding-block: 6px;
 }
 .it-cwords {
   padding: 7px 9px;
@@ -370,7 +390,9 @@
   margin-inline-start: auto;
   color: var(--k2-subtle);
 }
-.it-crow > .it-rowx,
+.it-crow > .it-rowx {
+  margin-block: -1px;
+}
 .it-tasks > li > .it-rowx {
   margin-block: -2px;
 }
@@ -392,10 +414,13 @@
     margin-top: 11px;
   }
   .it-crow > .it-rowx {
-    margin-block: 0;
+    margin-block: 1px;
   }
   .it-cwords {
     padding-block: 9px;
+  }
+  :root .it-scope .it-crow:not(.it-cnew) > .it-cfield > * {
+    padding-block: 8px;
   }
   :root .it-scope .it-cfield > * {
     min-height: 38px;
@@ -426,7 +451,7 @@
   align-items: center;
   gap: 8px;
   min-height: 50px;
-  padding-inline: 8px var(--it-inset);
+  padding-inline: var(--it-inset);
   border-radius: var(--k2-r-control);
 }
 .it-rmain {
@@ -522,10 +547,10 @@
   flex-wrap: wrap;
   align-items: center;
   /* all five fit one line of the panel in German; the last one's own space may reach into the edge */
-  margin-inline: -5px -10px;
+  margin-inline: calc(-6px - var(--it-air)) -10px;
 }
 .it-adds.it-pad {
-  margin-inline: calc(var(--k2-edge) - 5px) calc(var(--k2-edge) - 10px);
+  margin-inline: calc(var(--k2-edge) - 6px - var(--it-air)) calc(var(--k2-edge) - 10px);
   padding: 0;
 }
 .it-rows ~ .it-adds {
@@ -548,7 +573,7 @@
 }
 .it-reacts {
   flex: 0 0 100%;
-  padding: 6px 5px 0;
+  padding: 6px 5px 0 calc(6px + var(--it-air));
 }
 
 /* people, tasks and states in the invitations and at a link */
@@ -655,6 +680,5 @@ a.it-nm:hover {
   }
   .it-rrow {
     min-height: 52px;
-    padding-inline-start: var(--it-inset);
   }
 }
