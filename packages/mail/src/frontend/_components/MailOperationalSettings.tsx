@@ -34,6 +34,7 @@ import { PROVIDER_LIMIT_MAX_AGE_MS } from "../../contracts";
 import { assertCursorProgress } from "../pagination";
 import { readApiError } from "./api-response";
 import { useMailSettings } from "./MailSettingsControls";
+import { mailRetry } from "./mail-failure-text";
 import { mailboxNeedsConnection, mailboxSyncTimedOut } from "./mail-health-presentation";
 import { mailSettingsMessages } from "./mail-settings-messages";
 
@@ -429,7 +430,14 @@ export default function MailOperationalSettings(props: {
         <Canvas label={messages().providerLimits}>
           <Show
             when={props.connections.some((connection) => connection.status !== "revoked")}
-            fallback={<Empty illustration={<Illustration name="offline" />} text={messages().connectProviderForLimits} />}
+            fallback={
+              <Empty
+                illustration={<Illustration name="offline" />}
+                title={messages().noProviderTitle}
+                titleLevel={4}
+                text={messages().connectProviderForLimits}
+              />
+            }
           >
             <div class="flex flex-col gap-2">
               <For each={props.connections.filter((connection) => connection.status !== "revoked")}>
@@ -530,13 +538,27 @@ export default function MailOperationalSettings(props: {
             <Loading lead="timeline" lines={2} />
           </Show>
           <Show when={operatorOperations.error()}>
-            {(error) => <Failed text={error().message} onRetry={() => void operatorOperations.refresh()} />}
+            {(error) => (
+              <Failed
+                title={messages().maintenanceFailedTitle}
+                titleLevel={4}
+                {...mailRetry(locale(), error().message, messages().failedLoadOperatorStatus)}
+                onRetry={() => void operatorOperations.refresh()}
+              />
+            )}
           </Show>
           <Show when={activity()}>
             {(entries) => (
               <Show
                 when={entries().length}
-                fallback={<Empty illustration={<Illustration name="welcome" />} text={messages().noMaintenanceActivity} />}
+                fallback={
+                  <Empty
+                    illustration={<Illustration name="welcome" />}
+                    title={messages().noMaintenanceActivityTitle}
+                    titleLevel={4}
+                    text={messages().noMaintenanceActivity}
+                  />
+                }
               >
                 <Digest timeline label={messages().recentMailboxActivity} activity={entries()} />
               </Show>

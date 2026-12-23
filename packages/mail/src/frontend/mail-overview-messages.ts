@@ -47,7 +47,7 @@ export const mailOverviewMessages = i18n.define({
       noMailboxYet: "No mailbox yet",
       noMailboxYetDescription: "You can {action} or ask someone to share theirs with you.",
       createFirstMailbox: "create a mailbox",
-      couldNotOpenMail: "Mail could not open your mailboxes",
+      mailboxesFailedTitle: "Mailboxes not loaded",
       focusNoticeTitle: "Focus is gone.",
       focusNoticeDetail: "What is assigned to you is in every mailbox under “Assigned to me”. Mail now opens the mailbox you used last.",
       focusNoticeDismiss: "Got it",
@@ -97,7 +97,7 @@ export const mailOverviewMessages = i18n.define({
       noMailboxYet: "Noch kein Postfach",
       noMailboxYetDescription: "Du kannst {action} oder dir ein Postfach freigeben lassen.",
       createFirstMailbox: "ein Postfach erstellen",
-      couldNotOpenMail: "Mail konnte deine Postfächer nicht öffnen",
+      mailboxesFailedTitle: "Postfächer nicht geladen",
       focusNoticeTitle: "„Fokus“ gibt es nicht mehr.",
       focusNoticeDetail:
         "Was dir zugewiesen ist, steht in jedem Postfach unter „Mir zugewiesen“. Mail öffnet jetzt dein zuletzt genutztes Postfach.",

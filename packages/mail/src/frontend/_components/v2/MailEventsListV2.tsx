@@ -10,6 +10,7 @@ import type { MailEventsPage } from "../../../service/workspace";
 import type { MailEventsFeedState } from "../mail-event-pages";
 import { mailEventsMessages } from "../mail-events-messages";
 import { type PresentedMailEvent, presentMailEvents } from "../mail-events-presentation";
+import { mailRetry } from "../mail-failure-text";
 import type { MailV2Text } from "./mail-v2-messages";
 
 const cloudAvatarSource = (userId: string | null, avatarHash: string | null): string | undefined =>
@@ -223,8 +224,8 @@ export default function MailEventsListV2(props: {
         ) : (
           <Failed
             illustration={<Illustration name="error" />}
-            title={props.error ? t().loadFailed : undefined}
-            text={props.error || t().loadFailed}
+            title={t().loadFailedTitle}
+            {...mailRetry(locale(), props.error || undefined, t().loadFailed)}
             onRetry={props.onRetry}
           />
         )

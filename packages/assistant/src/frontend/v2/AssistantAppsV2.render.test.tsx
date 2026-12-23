@@ -264,10 +264,10 @@ describe("Code list on v2", () => {
   });
 
   test("the empty and the failed list say so in English too", () => {
-    expect(visible(list("leer", "en"))).toContain("No Code yet.");
+    expect(list("leer", "en")).toMatch(/<h2[^>]*>No Code yet<\/h2>/);
     expect(visible(list("leer", "en"))).toContain("“Summarise my open offers every Monday”");
     const failed = visible(list("fehler", "en"));
-    expect(failed).toContain("Your automations could not be loaded.");
+    expect(failed).toContain("Automations not loaded");
     expect(failed).toContain("Loading does not change them.");
   });
 
@@ -281,7 +281,7 @@ describe("Code list on v2", () => {
   test("the first project: two example sentences that start a chat, and Gustav's create action, once", () => {
     const html = list("leer");
     const text = visible(html);
-    expect(text).toContain("Noch kein Code.");
+    expect(text).toContain("Noch kein Code");
     expect(text).toContain("„Fasse mir jeden Montag meine offenen Angebote zusammen“");
     expect(text).toContain("„Leg Rechnungen aus meinen Mails im Ordner Buchhaltung ab“");
     expect(text.match(/\bAnlegen\b/g)?.length).toBe(1);

@@ -357,7 +357,7 @@ test("a remembered approval is revoked in its row and the list reads again", asy
   expect(button).toBeDefined();
   button!.click();
   await waitFor(() => h.requests.includes("DELETE /api/ai/approval-preferences/ap1"));
-  await waitFor(() => h.text().includes("No remembered approvals yet."));
+  await waitFor(() => h.text().includes("No remembered approvals yet"));
   await waitFor(() => h.text().includes("Mail senden will ask for approval again"));
 });
 
@@ -402,7 +402,7 @@ test("a system prompt that could not be read says so, and Retry reads it", async
   cleanups.push(() => preview.mockRestore());
   const h = mount({ tab: "system-prompt" });
   const alert = () => h.root.querySelector<HTMLElement>('[role="alert"]');
-  await waitFor(() => alert()?.textContent?.includes("Could not load system prompt") === true);
+  await waitFor(() => alert()?.textContent?.includes("System prompt not loaded") === true);
   fail = false;
   alert()!.querySelector("button")!.click();
   await waitFor(() => h.root.querySelector("pre")?.textContent === "Du bist Gustav.");
@@ -431,11 +431,11 @@ test("a revoke that is done is never offered again: a failed read after it says 
     .find((element) => (element.getAttribute("aria-label") ?? "").includes("Mail senden"))!
     .click();
   const alert = () => h.root.querySelector<HTMLElement>('[role="alert"]');
-  await waitFor(() => alert()?.textContent?.includes("Could not load remembered approvals") === true);
+  await waitFor(() => alert()?.textContent?.includes("Approvals not loaded") === true);
   await waitFor(() => h.text().includes("Mail senden will ask for approval again"));
   expect(h.text()).not.toContain("Failed to revoke approval");
   alert()!.querySelector("button")!.click();
-  await waitFor(() => h.text().includes("No remembered approvals yet."));
+  await waitFor(() => h.text().includes("No remembered approvals yet"));
   expect(h.requests.filter((request) => request === "DELETE /api/ai/approval-preferences/ap1")).toHaveLength(1);
   expect(reads).toBe(3);
 });
@@ -469,7 +469,7 @@ test("an entry that is added is never added again: a failed read after it says s
   await waitFor(() => confirm()?.disabled === false);
   confirm()!.click();
   const alert = () => h.root.querySelector<HTMLElement>('[role="alert"]');
-  await waitFor(() => alert()?.textContent?.includes("Could not load personalization") === true);
+  await waitFor(() => alert()?.textContent?.includes("Memories not loaded") === true);
   expect(h.text()).not.toContain("Failed to add personalization");
   alert()!.querySelector("button")!.click();
   await waitFor(() => [...h.root.querySelectorAll(".gs-memories .gs-r")].some((row) => row.textContent?.includes("Answer in German")));
@@ -570,13 +570,16 @@ test("a Skill deed that went through is never offered again: a failed read after
   expect(yes.hasAttribute("data-danger")).toBe(true);
   yes.click();
   const alert = () => h.root.querySelector<HTMLElement>('[role="alert"]');
-  await waitFor(() => alert()?.textContent?.includes("Could not load skills") === true);
-  // The failed and the empty list are the shared states, each with its motif and one sentence.
+  await waitFor(() => alert()?.textContent?.includes("Skills not loaded") === true);
+  // The failed and the empty list are the shared states, each with its motif, its title and one sentence.
+  expect(alert()?.querySelector("h3")?.textContent).toBe("Skills not loaded");
+  expect(alert()?.querySelector(".k2-state-text")?.textContent).toBe("You can try again.");
   const motif = (part: string) => h.root.querySelector(`[data-k2-part="${part}"] > svg.k2-ill`)?.getAttribute("data-name");
   expect(motif("Failed")).toBe("error");
   expect(h.text()).not.toContain("Failed to delete skill");
   alert()!.querySelector("button")!.click();
-  await waitFor(() => h.text().includes("No skills yet."));
+  await waitFor(() => h.text().includes("No skills yet"));
+  expect(h.text()).toContain("You can create a skill to teach Gustav a task.");
   expect(motif("Empty")).toBe("welcome");
   expect(deleteSkill).toHaveBeenCalledTimes(1);
   expect(readsAfter).toBe(2);
@@ -614,8 +617,15 @@ test("Back from a Skill restores the filtered count, query and list position", a
   search().value = "none";
   search().dispatchEvent(new Event("input", { bubbles: true }));
   expect(count()).toBe("0");
-  expect(h.text()).toContain("No skill matches your search.");
+  expect(h.root.querySelector('[data-k2-part="Empty"] > h3')?.textContent).toBe("No results for “none”");
   expect(h.root.querySelector('[data-k2-part="Empty"] > svg.k2-ill')?.getAttribute("data-name")).toBe("search");
+  // The way out stands in the sentence: it empties the field, which has the focus again, and the list is back.
+  [...h.root.querySelectorAll<HTMLButtonElement>('[data-k2-part="Empty"] button')]
+    .find((button) => button.textContent === "clear the search")!
+    .click();
+  expect(search().value).toBe("");
+  expect(document.activeElement).toBe(search());
+  expect(h.root.querySelector('[data-k2-part="Empty"]')).toBeNull();
 });
 
 test("a Skill whose description only repeats its name shows the name once", async () => {

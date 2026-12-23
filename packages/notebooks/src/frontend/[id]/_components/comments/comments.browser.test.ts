@@ -684,8 +684,9 @@ describe("inline comments", () => {
       await settle(page);
       await settle(page);
       const sheet = page.locator('[data-k2-part="Dialog"]');
-      expect(await sheet.textContent()).toContain("Kommentare konnten nicht geladen werden.");
-      expect(await sheet.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(1);
+      expect(await sheet.getByRole("heading", { level: 3 }).allTextContents()).toEqual(["Kommentare nicht geladen"]);
+      expect(await sheet.locator(".k2-state-text").textContent()).toBe("Du kannst es erneut versuchen.");
+      expect(await sheet.getByRole("button", { name: "erneut versuchen", exact: true }).count()).toBe(1);
     } finally {
       await close(page);
     }

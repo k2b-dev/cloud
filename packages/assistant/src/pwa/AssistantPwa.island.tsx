@@ -849,7 +849,13 @@ export default function AssistantPwa(props: AssistantPwaProps) {
   const StartList = () => (
     <Switch>
       <Match when={listState() === "failed" && !list()}>
-        <Placeholder state="error" description={t().listFailed} inlineAction={{ label: t().retry, onClick: retryList }} />
+        <Placeholder
+          state="error"
+          title={t().chatsFailedTitle}
+          titleLevel={2}
+          description={t().listFailed}
+          inlineAction={{ label: t().retry, onClick: retryList }}
+        />
       </Match>
       <Match when={listState() === "loading" && !list()}>
         <h2 class="assistant-pwa-section">{t().recent}</h2>
@@ -857,7 +863,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       </Match>
       <Match when={recent().length === 0}>
         <div class="assistant-pwa-empty">
-          <Placeholder illustration={<Illustration name="welcome" />} description={t().noChats} />
+          <Placeholder illustration={<Illustration name="welcome" />} title={t().noChatsTitle} titleLevel={2} description={t().noChats} />
           <div class="assistant-pwa-starters">
             <For
               each={[
@@ -975,6 +981,8 @@ export default function AssistantPwa(props: AssistantPwaProps) {
         <div class="assistant-pwa-full">
           <Placeholder
             variant="panel"
+            title={t().chatUnavailableTitle}
+            titleLevel={2}
             description={t().chatUnavailableText}
             inlineAction={{ label: t().backToChats, onClick: () => go({ level: "start" }) }}
             illustration={<Illustration name="lock" />}
@@ -1001,6 +1009,8 @@ export default function AssistantPwa(props: AssistantPwaProps) {
               <Match when={openFailed()}>
                 <Placeholder
                   state="error"
+                  title={t().chatFailedTitle}
+                  titleLevel={2}
                   description={t().chatFailed}
                   inlineAction={{ label: t().retry, onClick: () => void openChat(chat.activeConversationId()!) }}
                 />

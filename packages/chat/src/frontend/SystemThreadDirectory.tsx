@@ -240,13 +240,36 @@ export default function SystemThreadDirectory(props: {
           <Placeholder
             variant={page()?.items.length ? "inline" : "compact"}
             state="error"
-            description={t().threadsLoadFailed}
-            inlineAction={{ label: t().retry, onClick: () => void load(appending()) }}
+            title={page()?.items.length ? undefined : t().threadsFailedTitle}
+            titleLevel={2}
+            description={page()?.items.length ? t().threadsLoadFailed : t().retryText}
+            inlineAction={{ label: page()?.items.length ? t().retry : t().retryInline, onClick: () => void load(appending()) }}
           />
         </Show>
         <Show when={status() === "ready" && page()?.items.length === 0 && page()?.nextCursor == null}>
           <Placeholder
-            description={input() || filter() ? t().noThreadMatches : t().noItemThreads}
+            title={input() ? t().noMatchesTitle({ q: input() }) : filter() ? t().noThreadMatchesTitle : t().noItemThreadsTitle}
+            titleLevel={2}
+            description={input() ? t().noMatchesText : filter() ? t().noThreadMatches : t().noItemThreads}
+            inlineAction={
+              input()
+                ? {
+                    label: t().clearSearch,
+                    onClick: () => {
+                      setInput("");
+                      address();
+                    },
+                  }
+                : filter()
+                  ? {
+                      label: t().clearFilter,
+                      onClick: () => {
+                        setFilter(undefined);
+                        address();
+                      },
+                    }
+                  : undefined
+            }
             illustration={<Illustration name={input() ? "search" : filter() ? "filter" : "welcome"} />}
           />
         </Show>

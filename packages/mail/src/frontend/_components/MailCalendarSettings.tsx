@@ -4,6 +4,7 @@ import { createEffect, createMemo, createSignal, on, onCleanup, Show } from "sol
 import { isServer } from "solid-js/web";
 import { apiClient } from "../../api/client";
 import { readApiError } from "./api-response";
+import { mailRetry } from "./mail-failure-text";
 import { mailSettingsMessages } from "./mail-settings-messages";
 
 export default function MailCalendarSettings(props: { mailboxId: string; settings: Settings }) {
@@ -64,9 +65,26 @@ export default function MailCalendarSettings(props: { mailboxId: string; setting
       <Show when={!destinations.loading()} fallback={<Loading rows={1} />}>
         <Show
           when={!destinations.error()}
-          fallback={<Failed text={messages().spacesUnavailable} onRetry={() => void destinations.refresh()} />}
+          fallback={
+            <Failed
+              title={messages().spacesUnavailableTitle}
+              titleLevel={4}
+              {...mailRetry(locale())}
+              onRetry={() => void destinations.refresh()}
+            />
+          }
         >
-          <Show when={items().length} fallback={<Empty illustration={<Illustration name="lock" />} text={messages().noWritableSpaces} />}>
+          <Show
+            when={items().length}
+            fallback={
+              <Empty
+                illustration={<Illustration name="lock" />}
+                title={messages().noWritableSpacesTitle}
+                titleLevel={4}
+                text={messages().noWritableSpaces}
+              />
+            }
+          >
             <Setting name="calendar" label={messages().defaultSpace} hint={messages().defaultSpaceDescription}>
               <Select
                 value={spaceId() ?? ""}

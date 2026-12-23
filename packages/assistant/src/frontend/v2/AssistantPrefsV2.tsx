@@ -28,7 +28,7 @@ import { type AssistantPrefsTab, assistantPrefsHref } from "../assistant-navigat
 import type { AiSkillImport } from "../assistant-skill-files";
 import { assistantMessages } from "../messages";
 import { openLearningActivity } from "../rare-dialogs";
-import { useAssistantText } from "../ui-copy";
+import { useAssistantCopy, useAssistantText } from "../ui-copy";
 import {
   ApiAccessTab,
   ApprovalsTab,
@@ -80,6 +80,9 @@ export default function AssistantPrefsV2(props: {
   initial?: AssistantPrefsSeed | null;
 }) {
   const text = useAssistantText();
+  const copy = useAssistantCopy();
+  /** The search field: it has the focus again after "clear the search", which leaves with its state. */
+  let searchField: HTMLInputElement | HTMLTextAreaElement | undefined;
   const locale = useLocale();
   // Each read is one number; `false` while the server's settings stand, so the page reads nothing on its first picture
   // and shows no loader (a resource whose source is 0 still loads).
@@ -285,7 +288,17 @@ export default function AssistantPrefsV2(props: {
   return (
     <Pane label={assistantMessages.resolve([locale()]).t.personalize}>
       <Show when={!read.loading} fallback={<Loading rows={4} lines={2} />}>
-        <Show when={data()} fallback={<Failed text={text("Failed to load AI preferences.")} onRetry={() => void refetch()} />}>
+        <Show
+          when={data()}
+          fallback={
+            <Failed
+              title={text("Settings not loaded")}
+              text={text("You can {action}.")}
+              retryLabel={text("try again")}
+              onRetry={() => void refetch()}
+            />
+          }
+        >
           {(loaded) => (
             <Canvas label={v2().prefsTitle} height="fill">
               <div class="gp">
@@ -409,6 +422,7 @@ export default function AssistantPrefsV2(props: {
                               <Show when={memory.searchable()}>
                                 <div class="gs-find">
                                   <Input
+                                    ref={(element) => (searchField = element)}
                                     type="search"
                                     icon="search"
                                     label={v2().prefsSearch}
@@ -426,7 +440,13 @@ export default function AssistantPrefsV2(props: {
                                 when={memory.items()}
                                 fallback={
                                   <Show when={memory.memories.error()} fallback={<Loading rows={3} lines={2} />}>
-                                    <Failed text={text("Could not load personalization.")} onRetry={() => void memory.refetch()} />
+                                    <Failed
+                                      title={text("Memories not loaded")}
+                                      titleLevel={3}
+                                      text={text("You can {action}.")}
+                                      retryLabel={text("try again")}
+                                      onRetry={() => void memory.refetch()}
+                                    />
                                   </Show>
                                 }
                               >
@@ -436,7 +456,22 @@ export default function AssistantPrefsV2(props: {
                                     fallback={
                                       <Empty
                                         illustration={<Illustration name={memory.query().trim() ? "search" : "welcome"} />}
-                                        text={memory.query().trim() ? v2().prefsNoMatch : v2().prefsNone}
+                                        title={
+                                          memory.query().trim() ? copy().noMatchFor({ query: memory.query().trim() }) : v2().prefsNoneTitle
+                                        }
+                                        titleLevel={3}
+                                        text={memory.query().trim() ? text("You can {action} or enter another term.") : v2().prefsNone}
+                                        inlineAction={
+                                          memory.query().trim()
+                                            ? {
+                                                label: text("clear the search"),
+                                                onClick: () => {
+                                                  memory.setQuery("");
+                                                  searchField?.focus();
+                                                },
+                                              }
+                                            : { label: v2().prefsNoneAdd, busy: memory.busy(), onClick: () => void memory.addMemory() }
+                                        }
                                       />
                                     }
                                   >

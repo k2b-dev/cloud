@@ -362,14 +362,15 @@ test.skipIf(isServer)("after the deadline the reader says it waits for the mailb
     await waitFor(() => waiting() !== null);
 
     expect(waiting()?.getAttribute("role")).toBe("status");
-    expect(waiting()?.textContent).toContain("Waiting for the mailbox: the body follows on its own.");
+    expect(waiting()?.querySelector(".k2b-placeholder__title")?.textContent).toBe("Message body not here yet");
+    expect(waiting()?.textContent).toContain("It follows on its own once the mailbox answers. You can request it again.");
     expect(waiting()?.querySelector(".k2-ill")?.getAttribute("data-name")).toBe("offline");
     expect(card().querySelector('.k2b-placeholder[data-state="loading"]')).toBeNull();
-    expect(card().querySelector("[data-mail-body-state]")?.className).toContain("min-h-60");
+    expect(card().querySelector("[data-mail-body-state]")?.className).toContain("min-h-72");
 
     answer = { state: "requested", waitedMs: 0 };
     const retry = waiting()!.querySelector<HTMLButtonElement>("button")!;
-    expect(retry.textContent).toBe("Request again");
+    expect(retry.textContent).toBe("request it again");
     retry.click();
     await waitFor(() => waiting() === null);
     expect(bodyRequests.requests).toEqual([{}, { retry: true }]);
@@ -424,7 +425,8 @@ test.skipIf(isServer)("a body no job can fetch shows the wait at once", async ()
   try {
     const waiting = () => dom.root.querySelector<HTMLElement>("[data-mail-body-waiting]");
     await waitFor(() => waiting() !== null);
-    expect(waiting()?.textContent).toContain("Mail cannot load the body from the mailbox right now.");
+    expect(waiting()?.querySelector(".k2b-placeholder__title")?.textContent).toBe("Message body not here yet");
+    expect(waiting()?.textContent).toContain("Mail cannot load the body from the mailbox right now. You can request it again.");
   } finally {
     dispose();
     bodyRequests.restore();
@@ -455,12 +457,13 @@ test.skipIf(isServer)("a failed body shows the error, asks for no body on open a
     const card = () => dom.root.querySelector<HTMLElement>('[data-mail-message-id="Msg001"]')!;
     const failed = () => card().querySelector<HTMLElement>('.k2b-placeholder[data-state="error"]');
     expect(failed()?.getAttribute("role")).toBe("alert");
-    expect(failed()?.textContent).toContain("The message body could not be synchronized.");
+    expect(failed()?.querySelector(".k2b-placeholder__title")?.textContent).toBe("Message body not loaded");
+    expect(failed()?.textContent).toContain("You can try again.");
     await Bun.sleep(5);
     expect(bodyRequests.requests).toEqual([]);
 
     const retry = failed()!.querySelector<HTMLButtonElement>("button")!;
-    expect(retry.textContent).toBe("Try again");
+    expect(retry.textContent).toBe("try again");
     retry.click();
     // The reset body loads again; its retry was its request, so the new open state asks no second time.
     await waitFor(() => card().querySelector('.k2b-placeholder[data-state="loading"]') !== null);

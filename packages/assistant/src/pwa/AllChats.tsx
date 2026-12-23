@@ -247,14 +247,18 @@ export function AllChats(props: {
         <Match when={state() === "failed"}>
           <Placeholder
             state="error"
-            description={searched() || query().trim() ? t().searchFailed : t().allFailed}
-            inlineAction={{ label: t().retry, onClick: () => void load(query().trim()) }}
+            title={searched() || query().trim() ? t().searchFailedTitle : t().chatsFailedTitle}
+            titleLevel={2}
+            description={t().loadAgain}
+            inlineAction={{ label: t().loadAgainAction, onClick: () => void load(query().trim()) }}
           />
         </Match>
         <Match when={searched() && chats().length === 0}>
           <Placeholder
             state="no-results"
-            description={t().noResults({ query: searched() })}
+            title={t().noResultsTitle({ query: searched() })}
+            titleLevel={2}
+            description={t().noResults}
             inlineAction={{
               label: t().clearSearch,
               onClick: () => {

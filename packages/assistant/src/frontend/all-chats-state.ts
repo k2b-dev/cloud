@@ -15,18 +15,20 @@ export type ChatView = "open" | "done" | "all" | "running" | "needs_attention" |
 
 const PER_PAGE = 20;
 
-export const emptyViewText = (view: ChatView, search: string, text: (value: string) => string): string => {
-  if (search) return text("No chats match your search.");
-  if (view === "done") return text("No done chats.");
-  if (view === "archived") return text("No archived chats.");
-  if (view === "running") return text("No chats are running.");
-  if (view === "needs_attention") return text("No chats need attention.");
-  if (view === "failed") return text("No failed chats.");
-  if (view === "unread") return text("No new responses.");
-  return text("No chats yet.");
+/** What a view without chats says: what is the matter, and when a chat stands there. */
+export const emptyViewWords = (view: ChatView, text: (value: string) => string): { title: string; text: string } => {
+  if (view === "done") return { title: text("No finished chats yet"), text: text("Chats you mark as done appear here.") };
+  if (view === "archived") return { title: text("No archived chats"), text: text("Chats you archive can be found and restored here.") };
+  if (view === "running")
+    return { title: text("No running chats"), text: text("While Gustav is working on an answer, the chat appears here.") };
+  if (view === "needs_attention")
+    return { title: text("No chat is waiting for you"), text: text("When Gustav needs something from you, the chat appears here.") };
+  if (view === "failed") return { title: text("No failed chats"), text: text("If an answer fails, the chat appears here.") };
+  if (view === "unread") return { title: text("No new responses"), text: text("Chats with responses you have not read yet appear here.") };
+  return { title: text("No open chats"), text: text("Chats stand here until you mark them as done or archive them.") };
 };
 
-/** The motif beside `emptyViewText`: a view that waits for nothing is done, not broken. */
+/** The motif beside `emptyViewWords`: a view that waits for nothing is done, not broken. */
 export const emptyViewMotif = (view: ChatView, search: string): IllustrationName => {
   if (search) return "search";
   if (view === "archived") return "folder";
