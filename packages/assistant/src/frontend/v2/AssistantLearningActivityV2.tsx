@@ -90,7 +90,14 @@ function RunDetails(props: { run: AiMemoryLearningRun }) {
       />
       <Show
         when={props.run.changes.length > 0}
-        fallback={<Empty illustration={<Illustration name="done" />} text={text("This run found nothing durable to save.")} />}
+        fallback={
+          <Empty
+            illustration={<Illustration name="done" />}
+            title={text("Nothing saved")}
+            titleLevel={3}
+            text={text("This run found nothing that Gustav should remember for good.")}
+          />
+        }
       >
         <List label={text("Memories changed by this learning run")}>
           <For each={props.run.changes}>
@@ -170,7 +177,13 @@ function LearningActivity(props: { close: () => void }) {
         when={runs()}
         fallback={
           <Show when={activity.error()} fallback={<Loading rows={4} lines={2} lead="timeline" />}>
-            <Failed text={text("Could not load learning activity.")} onRetry={() => void activity.refresh()} />
+            <Failed
+              title={text("Learning activity not loaded")}
+              titleLevel={3}
+              text={text("You can {action}.")}
+              retryLabel={text("try again")}
+              onRetry={() => void activity.refresh()}
+            />
           </Show>
         }
       >
@@ -180,7 +193,9 @@ function LearningActivity(props: { close: () => void }) {
             fallback={
               <Empty
                 illustration={<Illustration name="welcome" />}
-                text={text("Learning runs appear here after Gustav has checked a private chat.")}
+                title={text("No learning runs yet")}
+                titleLevel={3}
+                text={text("Once Gustav has checked a private chat, the run appears here.")}
               />
             }
           >

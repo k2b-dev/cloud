@@ -35,7 +35,13 @@ export function ApiKeysSection(props: { settings: Settings; notebook: Notebook }
         when={apiKeys.data()}
         fallback={
           <Show when={apiKeys.error()} fallback={<Loading rows={3} />}>
-            <Failed text={t().apiKeysLoadFailed} onRetry={() => void apiKeys.refresh()} />
+            <Failed
+              title={t().apiKeysNotLoadedTitle}
+              titleLevel={4}
+              text={t().tryAgainOffer}
+              retryLabel={t().tryAgain}
+              onRetry={() => void apiKeys.refresh()}
+            />
           </Show>
         }
       >
@@ -65,7 +71,11 @@ export function ApiKeysSection(props: { settings: Settings; notebook: Notebook }
           />
         )}
       </Show>
-      <Show when={reconcileError()}>{(message) => <Failed text={message()} onRetry={reconcile} />}</Show>
+      <Show when={reconcileError()}>
+        {(message) => (
+          <Failed title={t().apiKeysStaleTitle} titleLevel={4} text={message()} retryLabel={t().reloadList} onRetry={reconcile} />
+        )}
+      </Show>
     </>
   );
 }

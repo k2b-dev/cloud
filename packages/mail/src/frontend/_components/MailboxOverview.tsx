@@ -7,6 +7,7 @@ import type { Mailbox } from "../../contracts";
 import { readApiError } from "./api-response";
 import { MailboxDetails, type MailboxDetailsProps } from "./MailboxDetails";
 import { registerMailtoHandler } from "./mail-compose-route";
+import { mailRetry } from "./mail-failure-text";
 import { mailSettingsMessages } from "./mail-settings-messages";
 import { mailSidebarMessages } from "./mail-sidebar-messages";
 
@@ -56,7 +57,14 @@ export function MailboxOverview(
       when={details.data()}
       fallback={
         <Show when={details.error()} fallback={<Loading rows={4} />}>
-          {(error) => <Failed text={error().message} onRetry={() => void details.refresh()} />}
+          {(error) => (
+            <Failed
+              title={messages().mailboxFailedTitle}
+              titleLevel={4}
+              {...mailRetry(locale(), error().message, messages().failedLoadMailbox)}
+              onRetry={() => void details.refresh()}
+            />
+          )}
         </Show>
       }
     >

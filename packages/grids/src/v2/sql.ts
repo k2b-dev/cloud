@@ -631,9 +631,11 @@ const pageOf = <T>(rows: readonly T[], total: number, after: number): SqlList<T>
 export async function listRuns(baseId: string, caller: BaseCaller, after = 0): Promise<Result<SqlList<SqlRun>>> {
   const owner = await member(baseId, caller);
   if (!owner.ok) return owner;
+  // `r.id` is the number; a bare `id` would be the text the list reads, where "99" comes after "100"
   const rows = await sql<{ id: string; sql: string; ran_at: Date; summary: SqlRunSummary; total: number }[]>`
-    SELECT id::text, sql, ran_at, summary, count(*) OVER ()::int AS total FROM grids.sql_runs
-    WHERE base_id = ${owner.data.id}::uuid AND owner = ${owner.data.owner} ORDER BY id DESC LIMIT ${RUNS_KEPT} OFFSET ${after}`;
+    SELECT r.id::text, r.sql, r.ran_at, r.summary, count(*) OVER ()::int AS total FROM grids.sql_runs r
+    WHERE r.base_id = ${owner.data.id}::uuid AND r.owner = ${owner.data.owner}
+    ORDER BY r.id DESC LIMIT ${RUNS_KEPT} OFFSET ${after}`;
   const runs = rows.map((row) => ({ id: row.id, sql: row.sql, at: row.ran_at.toISOString(), summary: row.summary }));
   return ok(pageOf(runs, rows[0]?.total ?? after, after));
 }
@@ -652,8 +654,9 @@ export async function listSaved(baseId: string, caller: BaseCaller, after = 0): 
   const owner = await member(baseId, caller);
   if (!owner.ok) return owner;
   const rows = await sql<(SavedRow & { total: number })[]>`
-    SELECT id::text, name, sql, rows, updated_at, count(*) OVER ()::int AS total FROM grids.sql_saved
-    WHERE base_id = ${owner.data.id}::uuid AND owner = ${owner.data.owner} ORDER BY updated_at DESC, id LIMIT ${SAVED_MAX} OFFSET ${after}`;
+    SELECT s.id::text, s.name, s.sql, s.rows, s.updated_at, count(*) OVER ()::int AS total FROM grids.sql_saved s
+    WHERE s.base_id = ${owner.data.id}::uuid AND s.owner = ${owner.data.owner}
+    ORDER BY s.updated_at DESC, s.id LIMIT ${SAVED_MAX} OFFSET ${after}`;
   return ok(pageOf(rows.map(savedOf), rows[0]?.total ?? after, after));
 }
 

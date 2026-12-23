@@ -188,8 +188,9 @@ describe("the templates of a notebook", () => {
       const failed = await until('[data-k2-part="Failed"]');
       expect(failed.querySelector('.k2-ill[data-name="error"]')).not.toBeNull();
       expect(failed.getAttribute("role")).toBe("alert");
-      // one sentence of ours and one underlined way on, no words of the server
-      expect(words(failed)).toBe("Templates could not be loaded. Retry");
+      // a title and one sentence of ours with one underlined way on, no words of the server
+      expect(failed.querySelector("h4")?.textContent).toBe("Templates not loaded");
+      expect(words(failed.querySelector<HTMLElement>(".k2-state-text")!)).toBe("You can try again.");
       expect(failed.querySelectorAll("button.k2-state-inline")).toHaveLength(1);
 
       online = true;

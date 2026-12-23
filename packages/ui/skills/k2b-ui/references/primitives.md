@@ -1091,7 +1091,7 @@ decoration; where they say only when, it carries the name for screen readers); `
 takes a `mark` as well.
 
 `menu(row) => MenuEntry[]` gives each row its deeds (Files' "Rename",
-"Move to bin"), in groups with lines between them: a "…" at the
+"Move to bin"), in groups with air between them: a "…" at the
 row's end in a column of its own that keeps its room, shown only under the
 pointer, with the focus in the row or while its menu is open (the row then
 keeps the pointer's tint), no Tab stop; a right-click or a long press on the
@@ -1215,7 +1215,9 @@ out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
 `newTab` (with `href`: opens in a new tab, so a form beside the words keeps
 what was filled in, such as terms to accept), `icon` (a quiet symbol 6 px
 before the words, held to them on a wrapping line, such as the kind of a
-table in a list of names).
+table in a list of names), `wideOnly` (words the phone leaves out, such as
+a count beside a head's actions; never the only place of what a person
+needs).
 Every value that refers to a person, place, document or other destination
 uses `Text href`: it renders an `a`, keeps the surrounding ink and draws
 an underline with a 3 px offset. Do not add a blue tone. A leading `Mark`
@@ -2503,6 +2505,7 @@ For a button whose only deed is its menu, use `Menu` with words or an
   turns the `title` of a button or link without visible words into this tip. A `title`
   stays right only for the whole of words that a narrow place cuts.
 
+- Keep up to seven actions flat, group longer menus by task in sets of two to five with short localized titles after the untitled frequent actions, and put destructive actions last in red after a line.
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). `hosted` marks the page's own "…" in its head:
   a host that repeats it in a bar of its own on the phone
@@ -2570,8 +2573,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   (no heading); `choice: ""` when none is chosen yet. Options carry no
   `href`, `onNavigate`, `onClick`, `checked`, submenu or panel (the types
   refuse them): views that are pages are links in a plain section, the
-  open one with `page`. Lines around sections and before the
-  first `danger` entry come by themselves. `columns` (2 to 4) lays the sections side by
+  open one with `page`. Air around sections and before the
+  first `danger` entry comes by itself; a menu draws no line, and a
+  heading stands on the edge of the entries' signs. `columns` (2 to 4) lays the sections side by
   side, for a menu of three or more sections of a few entries each, such as
   an order's or an article's "…": give
   each section an `icon`, put a key in `meta`; a line runs over the whole
@@ -2741,18 +2745,22 @@ puts the action at the end. `Failed` uses the same marker and accepts
   that could not open: the code large as an outline, alone, centred, no head;
   stand it alone in a `Pane`. `compact` for a narrow column of words (the
   Reception frame): at its start, smaller, the ways out at full width.
-- `Empty`: a motif, one sentence and at most one underlined way out, in the
-  middle of its place. `text` says what is the matter ("No delivery yet." is
-  not "No results with this filter."), `illustration` (an `Illustration`)
+- `Empty`: a motif, a title, one sentence and at most one underlined way out,
+  in the middle of its place. `title` says what is the matter in two to five
+  words without a full stop ("No delivery yet" is not "No matching
+  deliveries"), `text` what a person can do or expect, without repeating the
+  title. `titleLevel` (2 when not set) is the heading level of the place.
+  `illustration` (an `Illustration`)
   names the situation; without it the motif is `welcome`, the first entry of a
-  place. `title` for a few words above the sentence, `inlineAction` for the
-  way out in the sentence. `action` (a button) and `secondary` (a quieter text
+  place. `inlineAction` is the way out in the sentence. `action` (a button) and `secondary` (a quieter text
   button after it, such as "Reset filters" and "Show the whole notebook")
   only where the way out is the page's main deed; the first stays the one a
   focus that comes to the state reaches. There is no icon and no coloured
   circle: `icon` and `tone` are deprecated and only choose the motif. In a
   menu, a list of suggestions, a lookup or the sidebar the same `Empty` is one
-  quiet line without a motif. Never draw an empty line of your own. Set
+  quiet line without a motif. In the list of a `Nav` it stands in the middle of
+  the room down to the foot, with the motif you choose as `illustration`. Never
+  draw an empty line of your own. Set
   `quiet` for that line only where content stays in sight, such as a calendar
   that keeps its empty days. `fill` for
   a state that is all its place holds, such as a panel page whose content it
@@ -2798,14 +2806,15 @@ puts the action at the end. `Failed` uses the same marker and accepts
   "loading" once. Rows of `Row` load with `Loading`, a `Table` with its own
   `loading`.
 - `Failed`: `quiet?` (one line without a drawing, where content stays in
-  sight), `fill?` (all a page-high `Canvas` holds), `text` (what could not be loaded and what stays as it is),
+  sight), `fill?` (all a page-high `Canvas` holds), `title` (what did not
+  load, such as "Notes not loaded"), `text` (what stays as it is and that one
+  can try again),
   `onRetry`; the button says "Try again". Only for data that never
   loaded, in its place; beside content that stays, a `Notice` strip with a
   retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
   retries on its own says so in the `StatusRow` without a button, and
   something a person must fix is a `Notice` that names the deed. It stands
-  in the middle of its place like `Empty`, with the motif `error`; `title`
-  adds a few words above the sentence, `<Illustration name="offline" />`
+  in the middle of its place like `Empty`, with the motif `error`; `<Illustration name="offline" />`
   says that the connection is gone.
 - `Illustration` takes `name`. Choose `welcome`, `folder`, `calendar`,
   `preview` or `upload` for the kind of space. Use `search` and `filter`

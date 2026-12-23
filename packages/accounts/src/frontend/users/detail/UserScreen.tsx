@@ -313,6 +313,10 @@ export default function UserScreen(props: Props) {
   const menu = (): MenuEntry[] => {
     const allowed = can();
     const entries: MenuEntry[] = [
+      { label: t().changeAvatar, icon: "camera", onClick: changeAvatar },
+      ...(allowed.canMutate ? [{ label: t().edit, icon: "pencil", onClick: () => setDialog({ kind: "edit" }) }] : []),
+      ...(allowed.notify ? [{ label: t().notify, icon: "send", onClick: () => setDialog({ kind: "notify" }) }] : []),
+      ...(allowed.setExpiry ? [{ label: t().setExpiry, icon: "calendar", onClick: () => setDialog({ kind: "expiry" }) }] : []),
       {
         title: t().auditLog,
         items: [
@@ -321,23 +325,9 @@ export default function UserScreen(props: Props) {
         ],
       },
       {
-        title: t().account,
-        items: [
-          { label: t().changeAvatar, icon: "camera", onClick: changeAvatar },
-          ...(allowed.canMutate ? [{ label: t().edit, icon: "pencil", onClick: () => setDialog({ kind: "edit" }) }] : []),
-          ...(allowed.notify ? [{ label: t().notify, icon: "send", onClick: () => setDialog({ kind: "notify" }) }] : []),
-          ...(allowed.setExpiry ? [{ label: t().setExpiry, icon: "calendar", onClick: () => setDialog({ kind: "expiry" }) }] : []),
-        ],
-      },
-      {
         title: t().access,
         items: [
-          ...(allowed.ipaDeeds
-            ? [
-                { label: t().makeLocal, icon: "home-move", onClick: () => void provider("local") },
-                { label: t().resetPassword, icon: "lock-open", danger: true, onClick: () => void resetUserPassword() },
-              ]
-            : []),
+          ...(allowed.ipaDeeds ? [{ label: t().makeLocal, icon: "home-move", onClick: () => void provider("local") }] : []),
           ...(allowed.loginToken ? [{ label: t().loginToken, icon: "key", onClick: () => void loginToken() }] : []),
           ...(allowed.local
             ? [
@@ -346,19 +336,20 @@ export default function UserScreen(props: Props) {
                   : { label: t().demote, icon: "user-down", onClick: () => void profile("guest") },
               ]
             : []),
-          ...(allowed.local && !allowed.guest
-            ? [
-                allowed.localAdmin
-                  ? { label: t().revokeAdmin, icon: "shield-x", danger: true, onClick: () => void admin(false) }
-                  : { label: t().grantAdmin, icon: "shield-check", onClick: () => void admin(true) },
-              ]
+          ...(allowed.local && !allowed.guest && !allowed.localAdmin
+            ? [{ label: t().grantAdmin, icon: "shield-check", onClick: () => void admin(true) }]
             : []),
           ...(allowed.createIpa ? [{ label: t().createFreeIpa, icon: "building-fortress", onClick: () => void provider("ipa") }] : []),
         ],
       },
+      ...(allowed.ipaDeeds ? [{ label: t().resetPassword, icon: "lock-open", danger: true, onClick: () => void resetUserPassword() }] : []),
+      ...(allowed.local && allowed.localAdmin && !allowed.guest
+        ? [{ label: t().revokeAdmin, icon: "shield-x", danger: true, onClick: () => void admin(false) }]
+        : []),
       ...(allowed.canMutate ? [{ label: t().delete, icon: "trash", danger: true, onClick: () => void destroy() }] : []),
     ];
-    return entries.filter((entry) => typeof entry === "string" || !("title" in entry) || entry.items.length > 0);
+    const flat = entries.flatMap<MenuEntry>((entry) => (typeof entry !== "string" && "title" in entry ? entry.items : [entry]));
+    return flat.length <= 7 ? flat : entries.filter((entry) => typeof entry === "string" || !("title" in entry) || entry.items.length > 0);
   };
 
   const providerName = (group: UserGroupView) => (group.provider === "ipa" ? "FreeIPA" : t().local);

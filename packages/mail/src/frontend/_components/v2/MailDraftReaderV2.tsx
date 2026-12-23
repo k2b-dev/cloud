@@ -53,8 +53,8 @@ export type MailDraftReaderData = {
   recovery?: { revision: number; currentActor: { kind: "user" | "service_account"; id: string } };
   /** What waits for a decision on this draft (the platform's approvals), before its text. */
   approvals?: { link: string; initial: ApprovalPage };
-  /** A review whose version is gone: one sentence in the draft's place and the way to the draft as it is now. */
-  changed?: { text: string; current: { label: string; href: string } };
+  /** A review whose version is gone: that in the draft's place, with the way to the draft as it is now in its sentence. */
+  changed?: { title: string; text: string; current: { label: string; href: string } };
   /** Where the x and the phone's way back lead: the Drafts list, as it was. */
   list: { label: string; href: string };
   text: { attachments: string; noMessageBody: string; to: string; close: string; approvals: string };
@@ -165,6 +165,7 @@ export function MailDraftReaderV2(props: { draft: MailDraftReaderData; mailboxId
         fallback={
           <Empty
             illustration={<Illustration name="preview" />}
+            title={d().changed?.title}
             text={d().changed?.text ?? ""}
             inlineAction={{ label: d().changed?.current.label ?? "", href: d().changed?.current.href ?? "" }}
           />

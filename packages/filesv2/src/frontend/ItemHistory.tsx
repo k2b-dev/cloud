@@ -1,9 +1,9 @@
 import { query } from "@k2b/stdlib/solid";
 import { Button, ButtonLink } from "@k2b/ui";
 import { createMemo, createSignal, createUniqueId, For, Match, Show, Switch } from "solid-js";
-import type { ActivityPage, ShareAccessPeriod } from "../activity-contracts";
+import type { ActivityEntry, ActivityPage, ShareAccessPeriod } from "../activity-contracts";
 import type { ShareView } from "../contracts";
-import { isCurrentChange } from "./activity-versions";
+import { isCurrentChange, isVersionChange, takeWritten } from "./activity-versions";
 import { useBrowserMessages } from "./browser-messages";
 import { DetailSection } from "./DetailSection";
 import FileVersionRow, { type VersionFile, type VersionLine } from "./FileVersionRow";
@@ -130,29 +130,43 @@ export default function ItemHistory(props: ItemHistoryProps) {
     );
     const file = props.file;
     if (file && file.versions.items() && file.versions.state() !== "off") {
-      const current = visible.findIndex((line) => line.kind === "entry" && isCurrentChange(line.row.lead, file.entry));
-      const match = current < 0 ? undefined : visible.splice(current, 1)[0];
-      const change = match?.kind === "entry" ? match.row : undefined;
-      const after = change?.lead.after;
+      // The change that wrote a version is that version's line: it says who and how, and has no line of its own.
+      const written = (by: (change: ActivityEntry) => boolean) => {
+        for (const [index, line] of visible.entries()) {
+          const found = line.kind === "entry" ? takeWritten(line.row, by) : null;
+          if (!found) continue;
+          const { taken: change, rest } = found;
+          visible.splice(index, 1, ...(rest ? [{ key: rest.key, time: at(rest.lead.time), kind: "entry" as const, row: rest }] : []));
+          const { after } = change.lead;
+          return { change, restoredFrom: after.visibility === "full" && after.versionId ? numbers().get(after.versionId) : undefined };
+        }
+        return {};
+      };
       const identity = JSON.stringify([props.source, file.entry.resourceId, file.entry.revision, file.entry.modified]);
-      const retained: VersionLine[] = saved().map((version, index) => ({
-        kind: "version",
-        key: identity + version.id,
-        time: at(version.created),
-        number: index + 1,
-        saved: version,
-      }));
+      // The oldest version first: of saves in a row, each one takes what came before it.
+      const retained: VersionLine[] = saved().map((version, index) => {
+        const origin = written((change) => isVersionChange(change, version));
+        return {
+          kind: "version",
+          key: identity + version.id,
+          // a kept version is dated by its replacement; the change that wrote it knows its own time
+          time: at(origin.change?.lead.time ?? version.created),
+          number: index + 1,
+          saved: version,
+          ...origin,
+        };
+      });
       retained.reverse();
+      const current = written((change) => isCurrentChange(change, file.entry));
       retained.unshift({
         kind: "version",
         key: identity,
-        time: at(change?.lead.time ?? file.entry.modified),
+        time: at(current.change?.lead.time ?? file.entry.modified),
         number: retained.length + 1,
-        change,
-        restoredFrom: after?.visibility === "full" && after.versionId ? numbers().get(after.versionId) : undefined,
+        ...current,
       });
       // Like link access, older versions wait behind any newer unread activity.
-      visible.unshift(...retained.filter((line) => !line.saved || open().every((stream) => line.time > stream.oldest)));
+      visible.unshift(...retained.filter((line) => !line.saved || line.change || open().every((stream) => line.time > stream.oldest)));
     }
     return visible.sort((a, b) => b.time - a.time);
   });

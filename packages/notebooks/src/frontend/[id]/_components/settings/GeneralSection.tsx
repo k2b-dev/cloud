@@ -201,7 +201,13 @@ export function GeneralSection(props: {
           />
         </Setting>
         <Show when={storedTitle.error() && homepageNoteId() && homepageNoteId() === base().homepageNoteId && typed() === undefined}>
-          <Failed text={t().loadNotesFailed} onRetry={() => void storedTitle.refresh()} />
+          <Failed
+            title={t().homepageNotLoadedTitle}
+            titleLevel={4}
+            text={t().tryAgainOffer}
+            retryLabel={t().tryAgain}
+            onRetry={() => void storedTitle.refresh()}
+          />
         </Show>
         <Setting
           name="template"

@@ -40,7 +40,7 @@ function DeferredV2<P extends object>(props: { load: () => Promise<Component<P>>
     <Switch>
       <Match when={component()}>{(loaded) => <Dynamic component={loaded()} {...props.contentProps} />}</Match>
       <Match when={failed()}>
-        <Failed text={t().viewFailed} onRetry={() => void load()} />
+        <Failed title={t().viewFailedTitle} text={t().retryText} retryLabel={t().retryInline} onRetry={() => void load()} />
       </Match>
       <Match when={true}>
         <Loading rows={6} lines={2} />

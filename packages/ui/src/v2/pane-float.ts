@@ -1,8 +1,15 @@
 import { type Accessor, createContext, createSignal } from "solid-js";
+import type { MenuEntry, MenuItem } from "./menu";
 import type { Action } from "./types";
 
 /** What a `StatusRow` shows while entries are chosen (its `selection`). */
-export type StatusSelection = { count: string; actions: readonly Action[]; clear: Action };
+export type StatusSelection = {
+  count: string;
+  actions: readonly Action[];
+  clear: Action;
+  /** Group the actions that currently do not fit. Keep their handlers and disabled state. */
+  menu?: (folded: readonly MenuItem[]) => readonly MenuEntry[];
+};
 
 /**
  * The floating bars of one pane: never two at once. While the pane's `UnsavedBar` shows, it is the one bar, and the

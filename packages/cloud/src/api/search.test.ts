@@ -647,6 +647,24 @@ describe("global capability search", () => {
     expect(calls).toBe(0);
   });
 
+  test("names an app in the reader's language, in the catalog and on its results", async () => {
+    const routes = createSearchRoutes({
+      authenticate,
+      listCapabilities: async () => [{ ...app, appPresentation: { baseLocale: "en", translations: { de: { name: "Beispiel" } } } }],
+      fetch: async () =>
+        Response.json({
+          data: [{ ref: { type: "demo.item", id: "42" }, title: "Answer", links: [{ rel: "open", href: "/app/demo/42" }] }],
+        }),
+    });
+    const names = async (locale: string) => {
+      const response = await routes.request("/search?q=answer", { headers: { "Accept-Language": locale, cookie: "session=test" } });
+      const body = await response.json();
+      return [body.apps[0].name, body.items[0].appName];
+    };
+    expect(await names("de-CH")).toEqual(["Beispiel", "Beispiel"]);
+    expect(await names("en")).toEqual(["Demo", "Demo"]);
+  });
+
   test("returns the app catalog without provider fan-out for an unscoped empty request", async () => {
     let calls = 0;
     const routes = createSearchRoutes({

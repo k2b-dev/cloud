@@ -196,8 +196,7 @@ target appeared on the clipboard.
 
 ## Copy a Cloud ID
 
-Give every resource with a reader a **Copy Cloud ID** entry as the last
-section of its "…" menu: in its detail panel and in its row or context menu.
+Give every resource with a reader a **Copy Cloud ID** entry in its detail panel and in its row or context menu. Put it with sharing and links, or at the end of the first group before any destructive action.
 Agents and people copy the same identity there, and it pastes into every Cloud
 surface that recognizes resources. Islands use the shared entry, which needs
 no `cloudUrl` prop because the page shell carries the canonical Cloud origin:
@@ -210,7 +209,7 @@ const cloudId = useCloudIdCopy();
 
 <DetailPanel.Header
   title={item.name}
-  menu={[...itemActions(), ...cloudId.section({ type: "inventory.item", id: item.id })]}
+  menu={[...itemActions(), ...cloudId.items({ type: "inventory.item", id: item.id })]}
   actions={closeButton}
 />;
 ```
@@ -219,9 +218,7 @@ The entry writes the structured reference and the resource's permalink
 `/open/<type>/~<id>` as text, shows a toast, and on phones runs inside the tap
 as the clipboard requires. The structured format needs code that loads once
 the page is idle; a click before that copies the permalink text alone, which
-every Cloud paste surface still recognizes. `section()` accepts several targets with their own
-labels, such as a message and its conversation, and returns no section when
-the Cloud URL is not configured. Use the ID the Type's reader accepts.
+every Cloud paste surface still recognizes. `items()` accepts several targets with their own labels, such as a message and its conversation. It returns an empty list without a configured Cloud URL. `section()` still wraps the actions in a separate section for existing callers. Use the ID the Type's reader accepts.
 
 ## Select a place for a panel
 

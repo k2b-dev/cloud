@@ -247,6 +247,7 @@ export function ChatWorkspace(props: {
   const menu = (tab: WorkspaceTab, webUrl?: string): DropdownItem[] => {
     const copy = w();
     const items: DropdownAction[] = [];
+    const danger: DropdownAction[] = [];
     const result = tab.kind === "file" ? resultOf(tab.path) : null;
     const jump = jumpOf(result);
     if (jump && props.onJump) items.push({ label: copy.showInChat, icon: "ti ti-corner-left-up", action: () => props.onJump!(jump) });
@@ -276,7 +277,7 @@ export function ChatWorkspace(props: {
           });
       }
       if (source.remove)
-        items.push({
+        danger.push({
           label: copy.deleteFromChat,
           icon: "ti ti-trash",
           variant: "danger",
@@ -301,25 +302,25 @@ export function ChatWorkspace(props: {
       items.push({ label: copy.openOwn, icon: "ti ti-external-link", action: () => props.controller.openInBrowser(tab.url) });
     const pinned = props.controller.isPinned(tab.key);
     // What Cloud can do with the thing, then what the tab itself does; arranging stays with Panes.
-    return [
-      { items },
+    const tabs: DropdownAction[] = [
       {
-        items: [
-          {
-            label: pinned ? copy.unpin : copy.pin,
-            icon: pinned ? "ti ti-pinned-off" : "ti ti-pin",
-            trailing: <span class="artifact-pane__hint">{copy.pinHint}</span>,
-            action: () => props.controller.togglePin(tab.key),
-          },
-          { label: copy.close, icon: "ti ti-x", action: () => void close(tab.key) },
-          {
-            label: copy.closeOthers,
-            icon: "ti ti-square-x",
-            disabled: state().tabs.length < 2,
-            action: () => void closeOthers(tab.key),
-          },
-        ],
+        label: pinned ? copy.unpin : copy.pin,
+        icon: pinned ? "ti ti-pinned-off" : "ti ti-pin",
+        trailing: <span class="artifact-pane__hint">{copy.pinHint}</span>,
+        action: () => props.controller.togglePin(tab.key),
       },
+      { label: copy.close, icon: "ti ti-x", action: () => void close(tab.key) },
+      {
+        label: copy.closeOthers,
+        icon: "ti ti-square-x",
+        disabled: state().tabs.length < 2,
+        action: () => void closeOthers(tab.key),
+      },
+    ];
+    return [
+      ...items,
+      ...(items.length + tabs.length + danger.length > 7 ? [{ sectionLabel: copy.tabs, items: tabs }] : tabs),
+      ...(danger.length ? [{ items: danger }] : []),
     ];
   };
   const actions = (tab: WorkspaceTab): JSX.Element => {
@@ -420,9 +421,11 @@ export function ChatWorkspace(props: {
                   <Placeholder
                     state="error"
                     variant="panel"
-                    description={t().loadFailed}
+                    title={t().loadFailedTitle}
+                    titleLevel={3}
+                    description={t().loadAgain}
                     illustration={<Illustration name="error" />}
-                    inlineAction={{ label: t().retry, onClick: reset }}
+                    inlineAction={{ label: t().loadAgainAction, onClick: reset }}
                   />
                 )}
               >

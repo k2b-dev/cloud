@@ -5381,6 +5381,7 @@
   vertical-align: middle;
   margin-block: calc((20px - var(--k2-h-control)) / 2);
 }
+.k2-ui .k2-cell-line > .k2-tools,
 .k2-ui .k2-cell-line > .k2-btn[data-variant="text"],
 .k2-ui .k2-cell-line > .k2-choice[data-label-hidden] {
   margin-block: calc((20px - var(--k2-h-control-small)) / 2);
@@ -6245,6 +6246,14 @@
 }
 .k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end]:not([data-end-hover]) > .k2-row-l2 {
   grid-column-end: auto;
+}
+/* A worded deed among the marks ("Restore") is taller than one line. Without a time above it, the marks of the row
+   stand beside both lines, so the deed covers neither. */
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-marks]:not([data-time], [data-end]):has(> .k2-row-marks > .k2-tools) {
+  grid-template-areas: "lead l1 marks" "lead l2 marks";
+}
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-marks]:not([data-time], [data-end]):has(> .k2-row-marks > .k2-tools) > .k2-row-marks {
+  grid-area: marks;
 }
 @media (hover: none) {
   .k2-ui .k2-table-phone .k2-row-end > [data-row-deeds] {
@@ -11554,6 +11563,16 @@
 .k2-ui .k2-nav-list::-webkit-scrollbar {
   display: none;
 }
+/* A placeholder stands where the list's rows would: the list takes the room down to the foot, and the placeholder stands
+   in the middle of it, as in a pane. */
+.k2-ui .k2-nav-list:has(> .k2-state) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+.k2-ui .k2-nav-list > .k2-state {
+  margin-block: auto;
+}
 .k2-ui .k2-nav-foot {
   margin-top: auto;
   padding-top: 8px;
@@ -13705,6 +13724,10 @@
     color: var(--k2-text-2);
   }
   .k2-ui .k2-btn[data-wide-only] {
+    display: none;
+  }
+  /* and words beside a head's actions (`Text wideOnly`) */
+  .k2-ui .k2-text[data-wide-only] {
     display: none;
   }
 }
@@ -16341,7 +16364,7 @@
   border: var(--k2-hairline);
   overscroll-behavior: contain;
 }
-/* Menu: entries 32 px, 4 px inside the menu; a line between groups reaches the menu's edges. The menu is as wide as
+/* Menu: entries 32 px, 4 px inside the menu; air parts its groups, never a line. The menu is as wide as
    its longest entry, at least 232 px; a menu taller than the screen scrolls inside. */
 .k2-ui .k2-menu {
   min-width: 232px;
@@ -16570,8 +16593,9 @@
 .k2-ui .k2-mi[data-pending] {
   cursor: progress;
 }
-/* A section of a menu: a quiet heading in the meta role over its entries, its words on the words of the entries;
-   lines around the section come from the menu (menuEntries), none inside it */
+/* A section of a menu: a quiet heading in the meta role over its entries, on the edge their signs stand on, as the
+   group names of a sidebar. The air around the section comes from the menu (menuEntries): a heading stands twice as
+   far from the entry above it as from its own first one */
 .k2-ui .k2-mgroup {
   display: flex;
   flex-direction: column;
@@ -16588,9 +16612,6 @@
   user-select: none;
   -webkit-user-select: none;
 }
-.k2-ui .k2-menu:has(.k2-mi-lead) .k2-mh {
-  padding-left: 32px;
-}
 /* the menu of a fold beside the rail: its heading, the fold's name, keeps its one line (the fold's hint shows it whole) */
 .k2-ui .k2-nav-rail-menu .k2-mh {
   display: block;
@@ -16598,9 +16619,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.k2-ui .k2-nav-rail-menu:has(.k2-mi-lead) .k2-mh {
-  padding-inline: 32px 8px;
 }
 /* an entry of the page that is open carries the app's tint, as in the sidebar */
 .k2-ui .k2-mi[aria-current] {
@@ -16613,13 +16631,11 @@
 }
 .k2-ui .k2-msep {
   flex: none;
-  height: 1px;
-  background: var(--k2-line);
-  margin: 4px -4px;
+  height: 8px;
 }
-/* A menu in columns (`Menu columns`, 2 to 4): its sections side by side, each column as wide as the widest. The lines
-   between sections give way to one line that reaches the menu's edges above every row of sections after the first
-   (the menu sets each section's row). On the phone (a sheet) the sections stand one under the other with their lines. */
+/* A menu in columns (`Menu columns`, 2 to 4): its sections side by side, each column as wide as the widest. One line
+   reaches the menu's edges above every row of sections after the first (the menu sets each section's row). On the
+   phone (a sheet) the sections stand one under the other, parted by air as in any menu. */
 .k2-ui .k2-menu[data-columns]:not([data-presentation="sheet"]) {
   display: grid;
   grid-template-columns: repeat(var(--k2-menu-columns), minmax(196px, 1fr));
@@ -16727,7 +16743,7 @@
   white-space: nowrap;
 }
 .k2-ui .k2-menu[data-presentation="sheet"] .k2-msep {
-  margin: 4px -8px;
+  height: 12px;
 }
 /* A submenu is the sheet's next step: core shows it in its parent's place, under its entry, which turns into the way
    back ("‹ Später anzeigen"); the step itself is no second surface. */

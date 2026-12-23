@@ -1446,6 +1446,8 @@ describe("Mail on the v2", () => {
         } else {
           await reply.getByRole("button", { name: "Mehr", exact: true }).click();
           const large = page.getByRole("menuitem", { name: "Groß schreiben" });
+          await large.waitFor();
+          if (shots) await page.screenshot({ path: `${shots}/reply-menu-light-${width}.png` });
           await large.press("Enter");
         }
         // the window holds the draft the seed became, with the typed text; nothing was copied

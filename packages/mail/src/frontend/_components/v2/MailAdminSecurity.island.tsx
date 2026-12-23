@@ -33,6 +33,7 @@ import type { MailProtectedIdentity, MailSecurityPolicy, MailSecurityReport } fr
 import { ADMIN_PAGE_SIZE, reportRows, ruleRows, securityBatch } from "../../admin-rows";
 import { mailPageMessages } from "../../pages-messages";
 import { readApiError } from "../api-response";
+import { mailRetry } from "../mail-failure-text";
 import { mailSettingsMessages } from "../mail-settings-messages";
 import MailAdminSecurityDetail, { type SecurityOpen } from "./MailAdminSecurityDetail";
 import { createAdminPages, MailAdminAccessLost } from "./mail-admin-pages";
@@ -236,15 +237,18 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
         ? { label: t().searchIdentitiesLabel, placeholder: t().searchIdentitiesPlaceholder }
         : { label: t().searchReportsLabel, placeholder: t().searchReportsPlaceholder };
   /** A search of the tab without a match: its words, and the way back to the whole list. */
-  const noMatch = (text: string): EmptyProps => ({
+  const noMatch = (query: string): EmptyProps => ({
     illustration: <Illustration name="search" />,
-    text,
+    title: t().noMatchTitle({ query }),
+    text: t().noMatch,
     inlineAction: {
-      label: t().clearSearch,
+      label: t().clearSearchInline,
       href: securityHref(props.view, { ...props.searches, [props.view]: "" }),
       onNavigate: ({ href }) => swapPage(href, { replace: true }),
     },
   });
+  const failedTitle = () =>
+    props.view === "rules" ? t().rulesFailedTitle : props.view === "identities" ? t().identitiesFailedTitle : t().reportsFailedTitle;
   const count = (list: { total: number } | { failed: string }) => ("total" in list ? number(list.total) : undefined);
   const [denied, setDenied] = createSignal(false);
   const paged = <T,>(
@@ -253,7 +257,8 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
     read: (query: { q: string | undefined; offset: string; limit: string }, signal: AbortSignal) => Promise<T[] | null>,
     render: (list: ReturnType<typeof createAdminPages<T>>) => JSX.Element,
   ) => {
-    if ("failed" in list) return <Failed text={list.failed} onRetry={() => refreshCurrentPath()} />;
+    if ("failed" in list)
+      return <Failed title={failedTitle()} {...mailRetry(locale(), list.failed)} onRetry={() => refreshCurrentPath()} />;
     const pages = createAdminPages(listHref(), { rows: list.rows, nextCursor: props.nextCursor }, key, async (cursor, signal) => {
       const offset = cursor ?? String(props.offset);
       const items = await read({ q: props.searches[props.view] || undefined, offset, limit: String(ADMIN_PAGE_SIZE + 1) }, signal);
@@ -414,8 +419,8 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
                     current={props.open ?? undefined}
                     empty={
                       props.searches.reports
-                        ? noMatch(t().noMatchingReports({ query: props.searches.reports }))
-                        : { illustration: <Illustration name="inbox" />, text: t().noReports }
+                        ? noMatch(props.searches.reports)
+                        : { illustration: <Illustration name="inbox" />, title: t().noReportsTitle, text: t().noReports }
                     }
                     phone={(row) => ({
                       mark: { icon: "flag", color: SECURITY_COLOR },
@@ -477,11 +482,12 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
                     current={props.open ?? undefined}
                     empty={
                       props.searches.rules
-                        ? noMatch(t().noMatchingRules({ query: props.searches.rules }))
+                        ? noMatch(props.searches.rules)
                         : {
                             illustration: <Illustration name="welcome" />,
+                            title: t().noRulesTitle,
                             text: t().noRules,
-                            inlineAction: { label: words().addRule, onClick: () => setOpen({ kind: "rule" }) },
+                            inlineAction: { label: t().addRuleInline, onClick: () => setOpen({ kind: "rule" }) },
                           }
                     }
                     phone={(row) => ({
@@ -545,11 +551,12 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
                     current={props.open ?? undefined}
                     empty={
                       props.searches.identities
-                        ? noMatch(t().noMatchingIdentities({ query: props.searches.identities }))
+                        ? noMatch(props.searches.identities)
                         : {
                             illustration: <Illustration name="welcome" />,
+                            title: t().noIdentitiesTitle,
                             text: t().noIdentities,
-                            inlineAction: { label: words().protectIdentity, onClick: () => setOpen({ kind: "identity" }) },
+                            inlineAction: { label: t().protectIdentityInline, onClick: () => setOpen({ kind: "identity" }) },
                           }
                     }
                     phone={(row) => ({

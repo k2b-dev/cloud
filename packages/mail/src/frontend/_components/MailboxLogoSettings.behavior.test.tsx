@@ -443,18 +443,18 @@ describe("Mailbox logo settings", () => {
     let loads = 0;
     getResponse = () => (++loads === 1 ? Response.json({ message: "boom" }, { status: 500 }) : Response.json({ logo: storedLogo }));
     mount();
-    await waitFor(() => text().includes("The logo could not be loaded"));
-    expect(text()).toContain("boom");
+    await waitFor(() => text().includes("Logo not loaded"));
+    expect(text()).toContain("boom. You can try again.");
     expect(dropzone().disabled).toBe(true);
     expect(image()).toBeNull();
-    button("Retry").click();
+    button("try again").click();
     await waitFor(() => image() !== null);
     expect(requests).toEqual([
       { method: "GET", path: endpoint, body: null },
       { method: "GET", path: endpoint, body: null },
     ]);
     expectImage(storedLogo);
-    expect(text()).not.toContain("The logo could not be loaded");
+    expect(text()).not.toContain("Logo not loaded");
     expect(dropzone().disabled).toBe(false);
   });
 

@@ -3051,6 +3051,8 @@ export function ChatWorkspaceView(
       variant="panel"
       class="chat-no-access flex-1"
       state="no-access"
+      title={t().noAccessTitle}
+      titleLevel={2}
       description={t().noAccessDescription}
       inlineAction={{ label: t().backToChats, href: basePath, onNavigate: backToList }}
     />
@@ -3107,7 +3109,14 @@ export function ChatWorkspaceView(
           <Match when={openChat()?.id}>{conversationView()}</Match>
           <Match when={noAccess()}>{noAccessView()}</Match>
           <Match when={true}>
-            <Placeholder variant="panel" class="flex-1" description={t().selectChat} illustration={<Illustration name="preview" />} />
+            <Placeholder
+              variant="panel"
+              class="flex-1"
+              title={t().selectChatTitle}
+              titleLevel={2}
+              description={t().selectChat}
+              illustration={<Illustration name="preview" />}
+            />
           </Match>
         </Switch>
       </div>
@@ -3600,13 +3609,19 @@ export function ChatWorkspaceView(
       onNavigate: openResourceChat,
     };
   };
+  /** "Clear the search" leaves with the results it stood in for, so the focus goes on to the search field. */
+  const clearSearch = () => {
+    setSearchQuery("");
+    const fields = [...document.querySelectorAll<HTMLInputElement>('[data-k2-workspace] input[type="search"]')];
+    fields.find((field) => field.getAttribute("aria-label") === t().searchChats && field.offsetParent)?.focus();
+  };
   const v2List = (): ChatListModel => {
     // names what the list shows: the panel's or the page's list, and which of its views (the place lives under this alone)
     const restoreKey = `chat-list:${props.embedded ? "panel" : "page"}:${archived() ? "archive" : filter()}`;
     if (archived())
       return {
         rows: listRows(),
-        empty: { text: t().archiveEmpty, motif: "folder" },
+        empty: { title: t().archiveEmptyTitle, text: t().archiveEmptyText, motif: "folder" },
         paging: listPaging,
         restoreKey,
         lead: panelLead(),
@@ -3622,8 +3637,8 @@ export function ChatWorkspaceView(
         systemList.status() !== "ready"
           ? undefined
           : filter() === "unread"
-            ? { text: t().noUnreadChats, motif: "done" }
-            : { text: t().noneYet, motif: "welcome" },
+            ? { title: t().noUnreadChatsTitle, text: t().noUnreadChatsText, motif: "done" }
+            : { title: t().noChatsTitle, text: t().noChats, motif: "welcome" },
       paging: listPaging,
       restoreKey,
       lead: panelLead(),
@@ -4151,6 +4166,7 @@ export function ChatWorkspaceView(
             known={(hit) => rows().find((row) => row.id === hit.id) ?? hit}
             onThread={(chatId, thread) => (navigation) => openView(chatId, thread, navigation)}
             onSystem={(ref) => void openSystem(ref)}
+            onClear={clearSearch}
           />
         }
       >
@@ -4229,6 +4245,7 @@ export function ChatWorkspaceView(
                   known={(hit) => rows().find((row) => row.id === hit.id) ?? hit}
                   onThread={(chatId, thread) => (navigation) => openView(chatId, thread, navigation)}
                   onSystem={(ref) => void openSystem(ref)}
+                  onClear={clearSearch}
                 />
               }
             >
@@ -4373,6 +4390,8 @@ export function ChatWorkspaceView(
                     <Placeholder
                       variant="panel"
                       class="flex-1"
+                      title={rows().length ? t().selectChatTitle : t().noChatsTitle}
+                      titleLevel={2}
                       description={rows().length ? t().selectChat : t().noChats}
                       illustration={<Illustration name={rows().length ? "preview" : "welcome"} />}
                     />

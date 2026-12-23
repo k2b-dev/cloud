@@ -1315,7 +1315,7 @@ export const StatusRow = (incoming: StatusRowProps) => {
               </span>
               <Show when={folded().length > 0}>
                 <span class="k2-bar-fold">
-                  <Menu items={folded()} />
+                  <Menu items={selection().menu?.(folded()) ?? folded()} />
                 </span>
               </Show>
               <span class="k2-status-clear" data-closes="">

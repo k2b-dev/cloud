@@ -427,9 +427,10 @@ export default function AssistantProjectView(props: Props) {
         fallback={
           <Placeholder
             state={context.error() ? "error" : "loading"}
-            title={context.error() ? undefined : text("Loading Project context")}
-            description={context.error() ? text("Could not load Project context.") : ""}
-            inlineAction={context.error() ? { label: text("Retry"), onClick: () => void context.refresh() } : undefined}
+            title={text(context.error() ? "Project context not loaded" : "Loading Project context")}
+            titleLevel={context.error() ? 2 : undefined}
+            description={context.error() ? text("You can {action}.") : ""}
+            inlineAction={context.error() ? { label: text("try again"), onClick: () => void context.refresh() } : undefined}
           />
         }
       >
