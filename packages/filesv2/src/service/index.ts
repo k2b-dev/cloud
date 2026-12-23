@@ -1461,6 +1461,7 @@ export function createFilesService(
       if (markdownRevision(node) !== row.expected_revision) throw new FilesError("write_conflict", 409);
     }
     if (session.received !== session.size) throw new FilesError("upload_incomplete");
+    if (root.s3 && row.size > (await s3FileLimit())) throw new FilesError("file_too_large", 409);
     signal?.throwIfAborted();
     await uploads.bindEventScope(row.id, await uploadEventScope(current.inspection.summary, current.node, current.relative));
     const node = await uploadAction(row.id, () => root.commitSession(sessionId));

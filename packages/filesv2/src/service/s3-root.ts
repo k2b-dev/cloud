@@ -903,8 +903,8 @@ export class S3RootClient {
     return s3SessionLease(this.name, id, options);
   }
 
-  commitSession(id: string): Promise<Node> {
-    return commitS3Session(this.name, id, this.objects, (path, object, options, published) =>
+  async commitSession(id: string): Promise<Node> {
+    return commitS3Session(this.name, id, this.objects, await s3FileLimit(), (path, object, options, published) =>
       this.publish(path, object, options, published),
     );
   }

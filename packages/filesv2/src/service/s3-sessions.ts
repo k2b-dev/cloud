@@ -62,6 +62,7 @@ type SessionRow = {
 
 const fail = (status: number, code: string, message: string) => new FilegateError(status, code, message);
 const sessionNotFound = () => fail(404, "not_found", "Upload session does not exist.");
+const tooLarge = () => fail(413, "limit_exceeded", "File is too large.");
 const segmentCount = (size: number, chunk: number) => Math.ceil(size / chunk);
 const segmentSize = (row: SessionRow, index: number) => Math.min(row.chunk_size, Number(row.size) - index * row.chunk_size);
 const stateOf = (row: SessionRow): SessionState => (row.state === "open" && row.expires_at.getTime() <= Date.now() ? "expired" : row.state);
@@ -118,7 +119,7 @@ export async function createS3Session(
   options: SessionCreateOptions = {},
 ): Promise<SessionCreated> {
   if (!Number.isSafeInteger(size) || size < 0) throw fail(400, "invalid_argument", "Invalid size.");
-  if (size > maxBytes) throw fail(413, "limit_exceeded", "File is too large.");
+  if (size > maxBytes) throw tooLarge();
   const key = options.idempotencyKey;
   if (key !== undefined && (typeof key !== "string" || key.length < 1 || key.length > 200))
     throw fail(400, "invalid_argument", "Invalid idempotency key.");
@@ -300,12 +301,23 @@ export async function handleS3SessionRequest(token: string, request: Request, ob
   }
 }
 
-/** Publish the uploaded parts as the file's new revision. A repeat after a lost answer returns the same node. */
-export async function commitS3Session(root: string, id: string, objects: S3Objects, publish: SessionPublish): Promise<Node> {
+/**
+ * Publish the uploaded parts as the file's new revision. A repeat after a lost answer returns the same node. The size
+ * limit of now decides before S3 joins the parts, also when an earlier attempt did: a refusal deletes nothing, so it never
+ * takes the object away from another commit of this session, and the upload can finish once the limit allows it.
+ */
+export async function commitS3Session(
+  root: string,
+  id: string,
+  objects: S3Objects,
+  maxBytes: number,
+  publish: SessionPublish,
+): Promise<Node> {
   const row = await read(root, id);
   if (row.state === "committed" && row.result) return row.result;
   if (stateOf(row) !== "open") throw fail(409, "session_closed", "Upload session is closed.");
   const size = Number(row.size);
+  if (size > maxBytes) throw tooLarge();
   const parts = await sql<{ index: number; etag: string; size: number }[]>`
     SELECT index, etag, size FROM filesv2.s3_upload_segments WHERE session_id = ${id} ORDER BY index`;
   if (parts.length !== segmentCount(size, row.chunk_size) || parts.reduce((sum, part) => sum + part.size, 0) !== size)
@@ -320,9 +332,10 @@ export async function commitS3Session(root: string, id: string, objects: S3Objec
       await file.upload.complete(
         row.upload_id!,
         parts.map((part) => ({ partNumber: part.index + 1, etag: part.etag })),
-        { maxBytes: size },
+        { maxBytes: size, size },
       );
     } catch (error) {
+      if (error instanceof ObjectWriteError && error.code === "storage_write_too_large") throw tooLarge();
       // A completion whose answer was lost shows as an ended upload with the finished object in place.
       if (!(error instanceof ObjectWriteError) || (await file.stat().catch(() => null))?.size !== size) throw error;
     }

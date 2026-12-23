@@ -331,7 +331,11 @@ Parts are numbered 1–10,000 and hold at most 64 MiB; every part except the las
 must hold at least 5 MiB, which S3 checks on `complete`. Sending a part number
 again replaces its bytes. `complete` takes the parts in ascending order,
 checks the result against `maxBytes`, which may only lower the installation
-budget, and deletes an object that exceeds it with `storage_write_too_large`. `abort` returns `aborted` or `absent` once
+budget, and deletes an object that exceeds it with `storage_write_too_large`.
+If your record knows the total of the parts, pass it as `size`: a total above
+the budget is then refused before the parts become an object. Nothing has to be
+deleted, the upload stays open, and a second request that completes the same
+upload at the same moment cannot lose its object. `abort` returns `aborted` or `absent` once
 the upload takes no more parts and no `complete`, or `unknown` when S3 did not answer. An object from an earlier
 `complete` stays: `absent` is also the answer after a completion whose reply was lost. Queue the key for deletion
 before `start`, as [Survive a restore](#survive-a-restore) describes, and take it off the queue when your record

@@ -87,11 +87,14 @@ export interface ObjectStoreFile {
 export type ObjectUpload = {
   start(options?: { type?: string; signal?: AbortSignal }): Promise<string>;
   part(uploadId: string, partNumber: number, bytes: Uint8Array, options?: { signal?: AbortSignal }): Promise<string>;
-  /** Deletes the object and fails with `storage_write_too_large` when it exceeds `maxBytes` (at most the installation budget). */
+  /**
+   * Deletes the object and fails with `storage_write_too_large` when it exceeds `maxBytes` (at most the installation
+   * budget). A known total `size` above that budget is refused before the store joins the parts, and nothing is deleted.
+   */
   complete(
     uploadId: string,
     parts: readonly { partNumber: number; etag: string }[],
-    options?: { signal?: AbortSignal; maxBytes?: number },
+    options?: { signal?: AbortSignal; maxBytes?: number; size?: number },
   ): Promise<number>;
   /**
    * `aborted` and `absent` prove that the upload takes no more parts and no `complete`; `unknown` does not. An object
@@ -331,7 +334,7 @@ const file = (
       async complete(
         uploadId: string,
         parts: readonly { partNumber: number; etag: string }[],
-        options: { signal?: AbortSignal; maxBytes?: number } = {},
+        options: { signal?: AbortSignal; maxBytes?: number; size?: number } = {},
       ) {
         if (
           parts.length < 1 ||
@@ -341,6 +344,7 @@ const file = (
           throw new RangeError("Parts must be 1–10000 in ascending order.");
         const { config, limit } = await backend();
         const maxBytes = callBudget(options.maxBytes, limit);
+        if (options.size !== undefined) assertWriteSize(options.size, maxBytes);
         await writeStep(options.signal, () => completeUpload(config, path, uploadId, parts, options.signal ?? never));
         const written = await headObject(config, path, options.signal ?? never);
         if (!written) throw new ObjectWriteError("unknown", "storage_write_failed", {});

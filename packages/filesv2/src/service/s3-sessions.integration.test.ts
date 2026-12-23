@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { sql, storage } from "@k2b/cloud";
 import { type ObjectStoreFile, redactSensitivePath } from "@k2b/cloud/services";
+import { set } from "@k2b/cloud/services/settings";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import { FilegateError } from "@k2b/filegate";
 import { DirectSession } from "@k2b/filegate/utils";
@@ -254,6 +255,36 @@ suite("Files S3 upload sessions against Postgres and S3", () => {
       code: "session_closed",
     });
     expect(await (await root.contentRaw("in/raced.bin")).text()).toBe("race");
+  });
+
+  test("a limit lowered during an upload refuses every commit without touching the parts; a raised limit lets it finish", async () => {
+    const file = pattern(S3_SEGMENT_BYTES + 10, 6);
+    const created = await root.createSession("in/limited.bin", file.size, { expiresIn: 300 });
+    await new DirectSession(created.lease!.url, browser).upload(file);
+    const tooLarge = { status: 413, code: "limit_exceeded" };
+    try {
+      await set("storage.max_object_bytes", S3_SEGMENT_BYTES);
+      expect(await Promise.all([1, 2, 3].map(() => failure(root.commitSession(created.session.id))))).toEqual([
+        tooLarge,
+        tooLarge,
+        tooLarge,
+      ]);
+      expect(await failure(root.stat("in/limited.bin"))).toEqual({ status: 404, code: "not_found" });
+      // The limit falls after this commit has read it: the store refuses the known total and keeps the parts.
+      const late = withUpload((upload) => ({
+        complete: async (...args) => {
+          await set("storage.max_object_bytes", S3_SEGMENT_BYTES);
+          return upload.complete(...args);
+        },
+      }));
+      await set("storage.max_object_bytes", 32 * 1024 ** 2);
+      expect(await failure(new S3RootClient(root.name, late).commitSession(created.session.id))).toEqual(tooLarge);
+    } finally {
+      await set("storage.max_object_bytes", 32 * 1024 ** 2);
+    }
+    expect(await root.session(created.session.id)).toMatchObject({ state: "open", received: file.size });
+    expect(await root.commitSession(created.session.id)).toMatchObject({ path: "in/limited.bin", size: file.size });
+    expect(await (await root.contentRaw("in/limited.bin")).bytes()).toEqual(await file.bytes());
   });
 
   test("an abort that S3 does not confirm ends the session now and its parts with later maintenance", async () => {

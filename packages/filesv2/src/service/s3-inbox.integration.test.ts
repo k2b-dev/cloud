@@ -167,6 +167,25 @@ suite("Public S3 inboxes without a Filegate server", () => {
     await service.publicInboxAbort(token, whole.idempotencyKey);
   });
 
+  test("a limit lowered before publication refuses both commits and keeps the upload for a raised limit", async () => {
+    const { id, token } = await inbox({ maxFileSize: 6, maxTotalSize: 6 });
+    const input = { idempotencyKey: "10000000-0000-4000-8000-000000000110", name: "limited.txt", size: 6 };
+    const opened = await service.publicInboxUpload(token, input);
+    const lease = await service.publicInboxLease(token, opened.id);
+    const request = new Request(`${lease.url}?segment=0`, { method: "PUT", headers: { "content-length": "6" }, body: "abcdef" });
+    expect((await handleS3SessionRequest(lease.url.split("/").at(-1)!, request)).status).toBe(200);
+    await set("storage.max_object_bytes", 5);
+    try {
+      const commits = await Promise.allSettled([1, 2].map(() => service.publicInboxCommit(token, opened.id)));
+      for (const commit of commits) expect(commit).toMatchObject({ status: "rejected", reason: { code: "inbox_file_limit" } });
+    } finally {
+      await set("storage.max_object_bytes", 32 * 1024 ** 2);
+    }
+    expect(await uploads.getForShare(opened.id, id)).toMatchObject({ state: "open", error_code: null });
+    expect(await service.publicInboxCommit(token, opened.id)).toEqual({ name: input.name, size: 6 });
+    expect(await (await root.contentRaw("users/alice/Inbox/limited.txt")).text()).toBe("abcdef");
+  });
+
   test("revocation prevents new leases, publication and replay of an unconfirmed create", async () => {
     const { id, token } = await inbox();
     const input = { idempotencyKey: "10000000-0000-4000-8000-000000000106", name: "revoked.txt", size: 0 };

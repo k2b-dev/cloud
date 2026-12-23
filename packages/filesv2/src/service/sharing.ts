@@ -824,6 +824,7 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
       const session = await active.root.session(sessionId);
       validateSession(upload, row, session);
       if (session.received !== session.size) throw new FilesError("upload_incomplete", 409);
+      if (root.s3 && upload.size > (await s3FileLimit())) throw new FilesError("inbox_file_limit", 409);
       try {
         await uploads.bindEventScope(
           upload.id,
