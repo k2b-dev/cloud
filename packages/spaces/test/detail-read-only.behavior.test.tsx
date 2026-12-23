@@ -116,7 +116,8 @@ const writes = [
   "Mark complete",
   // The facts a writer changes in place: the due day, the people, the tags, the priority and the estimate.
   "Wed, Aug 12 in 3 days",
-  "Robin Example",
+  // the picture's initials stand before the name
+  "RERobin Example",
   "Release",
   "High",
   "Estimate · 1 h 30 min",
@@ -219,7 +220,7 @@ describe("Spaces detail for readers and occurrences", () => {
       expect({ control, shown: controls(generated).includes(control) }).toEqual({ control, shown: false });
     for (const label of ["Edit item", "Edit description"]) {
       const trigger = [...generated.root.querySelectorAll<HTMLButtonElement>("button")].find(
-        (button) => button.textContent?.trim() === label,
+        (button) => (button.getAttribute("aria-label") ?? button.textContent?.trim()) === label,
       );
       expect({ label, shown: trigger !== undefined }).toEqual({ label, shown: true });
       trigger!.click();

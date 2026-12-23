@@ -121,7 +121,7 @@ describe("Spaces task attachments", () => {
       "notes.pdf",
     ]);
     expect(row(dom.root, "notes.pdf")!.querySelector(".it-art")?.getAttribute("data-kind")).toBe("pdf");
-    expect(row(dom.root, "notes.pdf")!.textContent).toContain("PDF · 12");
+    expect(row(dom.root, "notes.pdf")!.textContent).toContain("PDF · 11.7 KB");
 
     reel!.querySelector<HTMLButtonElement>("button.it-rmain")!.click();
     await settle();

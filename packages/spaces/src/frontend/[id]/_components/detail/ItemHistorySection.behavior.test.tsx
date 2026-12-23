@@ -27,6 +27,7 @@ const entry = (
     id,
     at: "2026-11-01T09:41:00.000Z",
     icon: "ti ti-code",
+    sentence: summary,
     summary,
     by: origin?.name ?? "Ben",
     count: 1,

@@ -84,7 +84,7 @@ const mountPanel = async () => {
   return {
     dom,
     done,
-    label: () => done().closest("label")?.textContent?.trim(),
+    label: () => done().getAttribute("aria-label"),
     close: async () => {
       await settle();
       dispose();

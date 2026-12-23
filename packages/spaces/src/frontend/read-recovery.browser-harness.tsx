@@ -5,7 +5,7 @@ import { ResourceShortIdSchema, type SpaceComment } from "@/contracts";
 
 const spaceId = ResourceShortIdSchema.parse("Space1");
 const state = document.documentElement.dataset.state;
-const { spaceScreenProps, SPACE_DATES, SPACE_USER } = await import("./[id]/_components/workspace/space-screen.fixture");
+const { spaceScreenProps, SPACE_DATES, SPACE_NOW, SPACE_USER } = await import("./[id]/_components/workspace/space-screen.fixture");
 const { default: History } = await import("./[id]/_components/detail/ItemHistorySection.port");
 const { default: Comments } = await import("./[id]/_components/detail/CommentsSection.port");
 const { useItemComments } = await import("./[id]/_components/detail/use-item-comments");

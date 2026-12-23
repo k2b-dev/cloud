@@ -588,17 +588,20 @@ describe("a Space on v2", () => {
             return { x: Math.round(rect.x), y: Math.round(rect.y), width: rect.width };
           }),
         );
-        // Two facts a line; on a narrow phone one that needs the room has a line of its own.
+        // Two facts a line; in a narrow column one that needs the room has a line of its own.
         expect(layout[0]!.y).toBe(layout[1]!.y);
         expect(layout[0]!.x).toBeLessThan(layout[1]!.x);
         expect(layout[0]!.x).toBe(layout[2]!.x);
         expect(layout[0]!.y).toBeLessThan(layout[2]!.y);
-        if (view.width >= 1024) expect(layout[1]!.x).toBe(layout[3]!.x);
-        // Every fact's words start on one of two edges.
-        const words = await facts
-          .locator(".it-ft")
-          .evaluateAll((all) => all.map((element) => Math.round(element.getBoundingClientRect().x)));
-        expect(new Set(words.filter((_, index) => layout[index]!.x === layout[0]!.x)).size).toBe(1);
+        if (view.width > 1024) expect(layout[1]!.x).toBe(layout[3]!.x);
+        // In the first column every fact's words start on one edge.
+        const words = await facts.evaluateAll((rows) =>
+          rows
+            .filter((row) => row.getBoundingClientRect().x === rows[0]!.getBoundingClientRect().x)
+            .map((row) => `${row.querySelector("dt")!.textContent} ${Math.round(row.querySelector(".it-ft")!.getBoundingClientRect().x)}`),
+        );
+        const edge = words[0]!.split(" ").at(-1);
+        expect(words.filter((word) => word.split(" ").at(-1) !== edge)).toEqual([]);
         await shoot(tab, `space-task-${view.width}.png`);
         expect(await detail.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
         expect(await head.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);

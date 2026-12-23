@@ -114,7 +114,7 @@ describe("Spaces detail planning rows", () => {
     const text = dom.root.textContent ?? "";
     expect(text).toContain("6 open dependencies");
     expect(text).not.toContain("4 open dependencies");
-    expect(text).toContain("2 more blocking tasks you cannot open");
+    expect(text).toContain("2 more tasks you cannot open");
     dispose();
     dom.cleanup();
   });
@@ -175,7 +175,7 @@ describe("Spaces detail planning rows", () => {
     expect(title?.textContent).toBe("Participants");
     dispose();
     // The popover settles its focus after it leaves; the document stays until then.
-    await _flush();
+    await dom.settlePopupTimers();
     dom.cleanup();
   });
 
