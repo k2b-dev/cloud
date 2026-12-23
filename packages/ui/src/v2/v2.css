@@ -4798,7 +4798,7 @@
   height: 28px;
   color: var(--k2-subtle);
 }
-.k2-ui .k2-table .k2-row-actions > .k2-btn[data-icon-only]:not([aria-pressed="true"], :focus-visible) {
+.k2-ui .k2-table td > .k2-row-actions > .k2-btn[data-icon-only]:not([aria-pressed="true"], :focus-visible) {
   background: transparent;
   border-color: transparent;
 }

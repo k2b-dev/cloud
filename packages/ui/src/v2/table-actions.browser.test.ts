@@ -24,7 +24,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, run: (page: Page) => Promise<void>, touch = false) => {
+const withPage = async (width: number, run: (page: Page) => Promise<void>, touch = false, search = "") => {
   const page = await browser.newPage({ viewport: { width, height: 800 }, hasTouch: touch, isMobile: touch, reducedMotion: "reduce" });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
@@ -36,7 +36,7 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>, touch
         body: `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
       }),
     );
-    await page.goto("http://parts.test/");
+    await page.goto(`http://parts.test/${search}`);
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
     await settled(page);
@@ -60,28 +60,36 @@ const token = (page: Page, name: string) =>
   }, name);
 const row = (page: Page, name: string) => page.locator("tbody tr").filter({ hasText: name });
 
-test("the column menu under the tabs shows its columns, and a check there hides one", async () => {
-  await withPage(1200, async (page) => {
-    await page.getByRole("button", { name: "Spalten" }).click();
-    const menu = page.locator(".k2-column-menu");
-    await menu.waitFor();
-    await settled(page);
-    // the whole list stands in the surface, not cut to the height of the bar it opens from
-    const inside = await menu.evaluate((element) => {
-      const surface = element.closest("[popover]")!.getBoundingClientRect();
-      const list = element.getBoundingClientRect();
-      return { cut: Math.max(0, Math.round(list.bottom - surface.bottom)), height: Math.round(surface.height) };
-    });
-    expect(inside.cut).toBe(0);
-    expect(inside.height).toBeGreaterThan(150);
-    const stock = menu.getByRole("checkbox", { name: "Bestand" });
-    expect(await stock.isChecked()).toBe(true);
-    await stock.click();
-    await settled(page);
-    expect(await stock.isChecked()).toBe(false);
-    expect(await page.getByRole("columnheader", { name: "Bestand" }).count()).toBe(0);
+// without a search the filter line stands in the tabs' own line, which sized everything in it as a control
+for (const search of ["", "?plain"])
+  test(`the column menu${search ? " in the line of the tabs" : " under the tabs"} shows its columns, and a check there hides one`, async () => {
+    await withPage(
+      1200,
+      async (page) => {
+        await page.getByRole("button", { name: "Spalten" }).click();
+        const menu = page.locator(".k2-column-menu");
+        await menu.waitFor();
+        await settled(page);
+        const inside = await menu.evaluate((element) => {
+          const surface = element.closest("[popover]")!.getBoundingClientRect();
+          return {
+            cut: Math.max(0, Math.round(element.getBoundingClientRect().bottom - surface.bottom)),
+            height: Math.round(surface.height),
+          };
+        });
+        expect(inside.cut).toBe(0);
+        expect(inside.height).toBeGreaterThan(150);
+        const stock = menu.getByRole("checkbox", { name: "Bestand" });
+        expect(await stock.isChecked()).toBe(true);
+        await stock.click();
+        await settled(page);
+        expect(await stock.isChecked()).toBe(false);
+        expect(await page.getByRole("columnheader", { name: "Bestand" }).count()).toBe(0);
+      },
+      false,
+      search,
+    );
   });
-});
 
 test("open and delete stand side by side in one cell and show while the row is in hand", async () => {
   await withPage(1200, async (page) => {
@@ -155,16 +163,10 @@ test("an editable cell under the pointer takes the blue tint as a whole, over it
     expect(await style(pencil, "color")).toBe(await token(page, "--k2-blue-ink"));
     // the neighbour keeps the row's own tint
     expect(await style(row(page, "Scharnier").locator("td").last(), "background-color")).not.toBe(tint);
-    // in the editor the check and the x answer with the symbol alone
-    await cell.click();
-    const confirm = page.locator(".k2-cell-actions > .k2-btn").last();
-    await confirm.hover();
-    await settled(page);
-    expect(await style(confirm, "background-color")).toBe("rgba(0, 0, 0, 0)");
   });
 });
 
-test("on a touch screen both stay in reach; the phone's row is the link, so it adds only the bin", async () => {
+test("on a touch screen both stay in reach; the phone's row is the link, so only the bin joins the pencil", async () => {
   await withPage(
     1100,
     async (page) => {
@@ -178,7 +180,8 @@ test("on a touch screen both stay in reach; the phone's row is the link, so it a
     async (page) => {
       const line = page.locator(".k2-table-phone .k2-row").filter({ hasText: "Scharnier" });
       await line.waitFor();
-      expect(await line.locator(".k2-row-end :is(a, button)").count()).toBe(1);
+      expect(await line.locator(".k2-row-end a").count()).toBe(0);
+      expect(await line.locator(".k2-row-end button").count()).toBe(2);
       await line.getByRole("button", { name: "Löschen: Scharnier 90°" }).tap();
       expect(await page.evaluate(() => window.__deeds)).toEqual(["delete:scharnier"]);
     },

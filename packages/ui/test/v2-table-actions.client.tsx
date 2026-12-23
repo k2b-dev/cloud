@@ -5,7 +5,7 @@ import { Bar, Button, ColumnMenu, createTableLayout, FilterBar, Input, ListOrder
 import { defineListQuery, field } from "../src/v2/list-query";
 
 // A table as an app sets one up (src/v2/table-actions.browser.test.ts): tabs and filters in one head with the column menu
-// at the end of the filter line, cells to edit in place, and two shortcuts per row, open and delete. The second record is
+// at the end of the filter line (without a search, `?plain`, that line stands in the head's own), cells to edit in place, and two shortcuts per row, open and delete. The second record is
 // final, so it has nothing to delete. What ran lands in `window.__deeds`.
 
 declare global {
@@ -70,7 +70,9 @@ const Parts = () => {
             query={query}
             state={state()}
             onChange={setState}
-            search={<Input type="search" icon="search" label="Suchen" placeholder="Suchen" />}
+            search={
+              location.search.includes("plain") ? undefined : <Input type="search" icon="search" label="Suchen" placeholder="Suchen" />
+            }
             end={
               <>
                 <ListOrder query={query} state={state()} onChange={setState} icons />

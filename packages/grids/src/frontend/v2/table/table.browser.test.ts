@@ -632,34 +632,36 @@ describe("Tabelle", () => {
     }
   }, 60_000);
 
-  test("the column menu lists the table's fields, and a check there hides one", async () => {
-    const { context, tab, errors } = await open(TABLE);
-    try {
-      await tab.getByRole("button", { name: "Spalten", exact: true }).click();
-      const menu = tab.locator(".k2-column-menu");
-      await menu.waitFor();
-      await settled(tab);
-      // the menu opens from the filter line under the tabs: it stands whole, not cut to that line's height
-      expect(
-        await menu.evaluate(
-          (element) => element.getBoundingClientRect().bottom <= element.closest("[popover]")!.getBoundingClientRect().bottom,
-        ),
-      ).toBe(true);
-      const check = menu
-        .locator(".k2-choice")
-        .filter({ has: tab.locator("input:checked:enabled") })
-        .last();
-      const name = (await check.innerText()).trim();
-      const heads = tab.getByRole("columnheader", { name, exact: true });
-      expect(await heads.count()).toBe(1);
-      await check.click();
-      await settled(tab);
-      expect(await heads.count()).toBe(0);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
+  // a table without a search has its filters in the tabs' own line, one with a search under it
+  for (const address of [TABLE, "/app/grids/werkstatt/notizen"])
+    test(`the column menu opens as a whole on ${address}, and a check there hides a column`, async () => {
+      const { context, tab, errors } = await open(address);
+      try {
+        await tab.getByRole("button", { name: "Spalten", exact: true }).click();
+        const menu = tab.locator(".k2-column-menu");
+        await menu.waitFor();
+        await settled(tab);
+        const cut = await menu.evaluate(
+          (element) => element.getBoundingClientRect().bottom - element.closest("[popover]")!.getBoundingClientRect().bottom,
+        );
+        expect(cut).toBeLessThanOrEqual(0);
+        expect(await menu.getByRole("checkbox").first().isVisible()).toBe(true);
+        if (address === TABLE) {
+          const check = menu
+            .locator(".k2-choice")
+            .filter({ has: tab.locator("input:checked:enabled") })
+            .last();
+          const heads = tab.getByRole("columnheader", { name: (await check.innerText()).trim(), exact: true });
+          expect(await heads.count()).toBe(1);
+          await check.click();
+          await settled(tab);
+          expect(await heads.count()).toBe(0);
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 
   test("a record opens from its row; a new record has its own address", async () => {
     const { context, tab, errors } = await open(ALLE);
