@@ -92,21 +92,21 @@ describe("queued messages", () => {
     expect(visibleText(markup)).toContain(`${name} 16:00`);
     expect(markup).toContain("assistant-queue__sign ti ti-alarm");
     expect(markup).toContain('data-kind="wakeup"');
-    expect(places(markup)[0]).toEqual(["slot", locale === "de" ? "Jetzt senden" : "Send now", locale === "de" ? "Entfernen" : "Remove"]);
+    expect(places(markup)[0]).toEqual(["slot", locale === "de" ? "Entfernen" : "Remove", locale === "de" ? "Jetzt senden" : "Send now"]);
   });
 
   // QU replaces AssistantQueuedMessages; keep feat/code's distinct infrastructure failure states in its successor.
   test("a pending infrastructure failure names the automatic retry and keeps removal available", () => {
     const markup = html({ entries: [{ ...ENTRIES[0]!, state: "failed", error: "dispatch_failed", retrying: true }] }, "en");
     expect(visibleText(markup)).toContain("Could not start. Retrying shortly.");
-    expect(places(markup)[0]).toEqual(["Edit", "Send again", "Remove"]);
+    expect(places(markup)[0]).toEqual(["Edit", "Remove", "Send again"]);
     expect(visibleText(markup)).not.toContain("Please retry or remove");
   });
 
   test("an expired infrastructure failure asks for retry or removal without promising an automatic attempt", () => {
     const markup = html({ entries: [{ ...ENTRIES[0]!, state: "failed", error: "dispatch_failed", retrying: false }] }, "en");
     expect(visibleText(markup)).toContain("Could not start. Please retry or remove.");
-    expect(places(markup)[0]).toEqual(["Edit", "Send again", "Remove"]);
+    expect(places(markup)[0]).toEqual(["Edit", "Remove", "Send again"]);
     expect(visibleText(markup)).not.toContain("Retrying shortly");
   });
 
@@ -143,7 +143,7 @@ describe("queued messages", () => {
 
   test("sending shows a ring for status and disables all other buttons; a failed entry reads Not sent and Send again", () => {
     const sending = html({ sendingId: "q2" });
-    expect(places(sending)[1]).toEqual(["slot", "ring", "Entfernen"]);
+    expect(places(sending)[1]).toEqual(["slot", "Entfernen", "ring"]);
     expect(
       [...sending.matchAll(/<button[^>]*class="[^"]*k2b-icon-button[^"]*"[^>]*>/g)].every((match) => match[0].includes("disabled")),
     ).toBe(true);

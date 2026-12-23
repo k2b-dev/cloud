@@ -159,7 +159,7 @@ test("Send now shows a ring in its place and locks every other button until Clou
   const { rows, labels, setSendingId, dom } = mount();
   setSendingId("q2");
   const sending = rows()[1]!;
-  expect(labels(sending)).toEqual(["slot", "ring", "Entfernen"]);
+  expect(labels(sending)).toEqual(["slot", "Entfernen", "ring"]);
   expect(sending.querySelector('[role="status"]')!.getAttribute("aria-label")).toBe("Wird gesendet …");
   expect(sending.querySelector(".assistant-queue__actions")!.hasAttribute("data-pinned")).toBe(true);
   expect(

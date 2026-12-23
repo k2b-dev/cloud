@@ -585,12 +585,12 @@ export const createPersonalization = () => {
   const [query, setQuery] = createSignal("");
   const limit = 50;
   let loadsNext = false;
-  const memories = solidQuery.createInfinite<string, { rows: AiMemory[]; next?: number }, number>({
+  const memories = solidQuery.createInfinite<string, { q: string; rows: AiMemory[]; next?: number }, number>({
     source: () => query().trim(),
     loadPage: async (q, { cursor = 0, abortSignal, cause }) => {
       loadsNext = cause.type === "load-more";
       const rows = await assistantApi.listMemories({ q: q || undefined, limit, offset: cursor, signal: abortSignal });
-      return { rows, next: rows.length === limit ? cursor + limit : undefined };
+      return { q, rows, next: rows.length === limit ? cursor + limit : undefined };
     },
     getNextCursor: (page) => page.next,
   });
@@ -678,8 +678,9 @@ export const createPersonalization = () => {
   /** The search shows where the list is longer than a screen, and it stays while a search or its clearing loads. */
   const searchable = createMemo<boolean>((before) => {
     if (query().trim()) return true;
-    if (memories.loading() || memories.refreshing()) return before;
-    return (items()?.length ?? 0) > MEMORY_SEARCH_FROM;
+    // Only the whole list decides: right after clearing, the rows still answer the search, or it failed.
+    const first = memories.pages()[0];
+    return first && !first.q ? first.rows.length > MEMORY_SEARCH_FROM : before;
   }, false);
   return { query, setQuery, searchable, memories, paging, items, refetch, busyId, busy, addMemory, editMemory, togglePinned, removeMemory };
 };
