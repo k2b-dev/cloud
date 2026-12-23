@@ -419,10 +419,12 @@ const readSpaceActivity = async (input: z.output<typeof ActivityInputSchema>, co
       after: input.after,
       cursor: input.cursor,
       limit: input.limit,
+      changes: true,
     });
-    const dateConfig = await capabilityDateConfig(context);
+    const [dateConfig, names] = await Promise.all([capabilityDateConfig(context), activity.assigneeNames(page.items)]);
     const data = page.items.map((event) =>
       spaceActivityRow(event, {
+        names,
         viewer: spaceActivityActor(context),
         assigneeId: context.accessSubject.type === "user" ? context.accessSubject.userId : context.accessSubject.serviceAccountId,
         locale: context.locale,
