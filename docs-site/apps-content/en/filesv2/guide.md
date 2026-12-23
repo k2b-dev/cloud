@@ -20,11 +20,11 @@ Use a small file without sensitive content, such as `meeting-notes.txt`.
 
 1. Open **Files**. The start page is **Recent**.
 2. Choose **Personal**, or a shared storage location you may write to.
-3. Choose **Add → New folder**, enter `First upload`, and choose **Create folder**.
-4. Open **First upload**, choose **Add → Upload**, and select your file. You can
+3. Choose **New → New folder**, enter `First upload`, and choose **Create folder**.
+4. Open **First upload**, choose **New → Upload**, and select your file. You can
    also drop it from your computer into the folder.
-5. Wait for the upload to finish. The file appears in the folder. Use its info
-   button to open details, then choose **Download** and check the contents.
+5. Wait for the upload to finish. The file appears in the folder. Click it to
+   open its details, then choose **Download** and check the contents.
 
 To undo the example, select the file and move it to the trash through
 **Actions**. You can [restore it](#restore-a-deleted-file) before an
@@ -32,7 +32,7 @@ administrator empties the trash.
 
 If no storage is available, or its status says it is missing or inaccessible,
 ask your administrator to check the assignment. An empty folder and unavailable
-storage are different states. If **Add** is disabled, leave search and open a
+storage are different states. If **New** is disabled, leave search and open a
 writable folder, or ask for write access. For a stalled transfer, keep the same
 file and use **Try again**; see [upload recovery](#recover-an-interrupted-upload).
 
@@ -43,25 +43,30 @@ The sidebar is the same on every page of Files. It leads to **Recent**,
 the **Trash** at its foot. Folders with a star stand below the storage
 locations under **Quick access**.
 
-Click a folder in the list or the grid to open it. The arrow and folder name
-before the title lead up one level. Search results hide this button. Backspace
-in the listing and Alt+↑ also go up, including in search results.
+Click a folder in the list or the tiles to open it. The path at the top names
+the folders above; click one to go there. In a deep folder the ones in between
+stand behind **…**. The arrow before the path leads up one level. Search
+results hide this button. Backspace in the listing and Alt+↑ also go up,
+including in search results. On a phone the bar at the top names the folder
+and leads back.
 
-A file opens its details. Each list row has an info button. Drag the divider
-or use the arrow keys on it to adjust the width of the docked details panel.
-The grid gives every preview the same space. Photos appear square, document
-pages keep their proportions and Markdown files use the Markdown symbol.
-**List**, **Grid** and the tile size are remembered
-per storage location in a cookie. A saved Tree preference opens the list.
+A file opens its details. For the details of a folder choose **Details** in
+the menu of its row. The buttons at the top switch between a list and tiles.
+In the tiles a photo fills its space, a document shows its first page, and other
+files show their symbol. The menu beside the buttons sets the tile size. View
+and tile size are remembered per storage location in a cookie. A saved Tree
+preference opens the list.
 
 Open a file to see its preview and history. Editable documents open in their editor.
 
 The details of a file start with a small preview: the picture, the first page,
 the first frame of a video, or the beginning of a text or table. Click it to
-open the file large. Texts, Markdown, JSON and CSV files open up to 2 MiB,
+open the file large. Its name and size follow, the buttons to edit, share and
+download it, then who changed the file, who can see it, where it is, its tags, versions and
+history. The star and the menu at the top hold everything else you can do. Texts, Markdown, JSON and CSV files open up to 2 MiB,
 PDFs up to 50 MiB and `.xlsx` workbooks up to 64 MiB; download larger files.
 
-A readable `README.md` describes the current folder above List and Grid.
+A readable `README.md` describes the current folder above its entries.
 **Open large preview** in its corner opens it large. The file remains in the listing. Detection ignores case, prefers `README.md` then
 `readme.md`, and stops at 10,000 immediate entries; an incomplete scan shows
 no folder description.
@@ -74,12 +79,13 @@ page with a notice.
 
 ### Sort and find files
 
-**Sort and filter** offers name, modification date, size, order, and entry
-type. The default is name ascending with folders first. Turn off **Group
-folders** to sort folders and files together. Sorting and filtering apply
-before pagination.
+Click **Name**, **Modified** or **Size** above the list to sort by it, and click
+again to turn the order around. The menu at the top offers the same for the
+tiles; it can also show only files or only folders. On a phone the order stands
+at the left of the list. The default is name ascending with folders first. Turn off **Folders first** to sort folders and files together.
+Sorting and filtering apply before pagination.
 
-Search looks for file and folder names below the current folder, including
+Choose the magnifier to search. Search looks for file and folder names below the current folder, including
 names of folders along the path. It tolerates typos and abbreviations and
 shows the best matches first. It does not search file contents. Use up to
 eight words, or filter by **Type**, **Size**, or **Modified** without words.
@@ -94,8 +100,9 @@ Cloud search restricted to files.
 
 ### Organize a selection
 
-Choose **Select** to show checkboxes in any view, then use **Actions** to
-download, move, copy, share, or trash the selection. One file downloads
+Point at a row and tick its box, or choose **Select** in the menu at the top, to
+choose several entries. Then use the bar at the bottom to download, move, copy,
+share, or trash them. One file downloads
 directly; folders and multiple entries download as a ZIP.
 
 Moves stay inside one storage location. Copies can cross Cloud and FreeIPA
@@ -121,8 +128,8 @@ press Enter, or choose a suggestion. The suggestions come from entries you can
 read, starting with the current storage. If there are more suggestions than the
 field can show, **Browse tags** opens the full list. Suggestions and search
 results load as you scroll. Each change saves immediately.
-Use **Edit tags** to remove a tag. Choose a tag or **Search by tag** next
-to the search field to find matching entries across your storage.
+Use **Edit tags** to remove a tag. Choose a tag, or **Search by tag** in the
+menu at the top, to find matching entries across your storage.
 
 A tag belongs to one file or folder. Everyone who can read the entry can see its
 tags. Anyone who can write it can add or remove a tag. A public download link
@@ -137,7 +144,7 @@ There is no setup step and no separate catalog to administer.
 
 ## Create folders
 
-**Add → New folder** accepts a single name, a nested path such as
+**New → New folder** accepts a single name, a nested path such as
 `Projects/Launch`, or siblings such as `Projects/Drafts, Approved`. When you
 type a comma, choose whether it separates folders or belongs in the name.
 Check the preview, then create the folders.
@@ -188,7 +195,7 @@ separate copy.
 
 ## Markdown workspace and file templates
 
-Choose **Add → Markdown document** to create a note without Collabora. UTF-8
+Choose **New → Markdown document** to create a note without Collabora. UTF-8
 `.md` and `.markdown` files up to 2 MiB open in the Markdown workspace.
 Choose **Save** or press Ctrl/Cmd+S, then **Close** to return. Leaving with
 unsaved changes asks for confirmation. A failed save keeps the draft: reload
@@ -199,7 +206,7 @@ content instead of silently overwriting it. Other storage checks observed
 metadata; this cannot prevent simultaneous writes outside Cloud. Avoid editing
 the same file through another filesystem client at the same time.
 
-**Add → Template** lists the templates you may use. Search by name and press
+**New → Template** lists the templates you may use. Search by name and press
 Enter. A new search starts on the first page. **Clear search** brings back
 the catalog when nothing matches. If a page fails to load, **Try again**
 requests that page with the same search.
@@ -217,7 +224,7 @@ files already created from it unchanged.
 ## Edit office documents
 
 When your administrator enables Collabora Online, open an `odt`, `ods`, `odp`,
-`docx`, `xlsx`, or `pptx` file for collaborative editing. **Add** also offers
+`docx`, `xlsx`, or `pptx` file for collaborative editing. **New** also offers
 new text documents, spreadsheets, and presentations. New files use OpenDocument
 unless the administrator selects Microsoft Office formats. Read-only FreeIPA
 files open in view mode.
