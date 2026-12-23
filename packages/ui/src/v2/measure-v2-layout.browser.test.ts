@@ -348,6 +348,51 @@ describe("measureV2Layout", () => {
   );
 
   test(
+    "green: the lines in a menu open over the page end at the menu; red: the same line in the page",
+    async () => {
+      const line = '<div style="height:1px;width:180px;margin-left:auto;background:#888"></div>';
+      const page = await open(
+        columns(
+          `<div style="overflow-x:clip;width:80px;margin-left:auto"><div popover="manual" id="menu" style="margin:0;inset:80px 40px auto auto;padding:4px 0;border:0;width:180px">${line}</div></div>${line}`,
+        ),
+      );
+      try {
+        await page.locator("#menu").evaluate((element: HTMLElement) => element.showPopover());
+        const { edge } = await measureV2Layout(page);
+        expect(edge).toEqual([expect.stringMatching(/^line div box at y 0 stops \d+(\.\d+)? px short of the left/)]);
+        // measured by itself, the menu's line reaches both of its edges: the bar around it cuts nothing of it
+        expect((await measureV2Layout(page, { root: "#menu" })).edge).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
+    "green: the shade behind a dialog covers the window, not the column it is written in; red: a short band in the dialog",
+    async () => {
+      const layer = "position:fixed;margin:0;padding:0;border:0";
+      const page = await open(
+        columns(
+          `<div style="overflow-x:clip"><div popover="manual" class="shade" style="${layer};inset:0;width:auto;height:auto;background:rgba(0,0,0,.2)"></div><div popover="manual" role="dialog" style="${layer};inset:100px auto auto 40px;width:300px;background:#fff"><div class="tint" style="margin:0 20px"></div></div></div>`,
+        ),
+      );
+      try {
+        await page
+          .locator("[popover]")
+          .evaluateAll((elements) => elements.forEach((element) => element instanceof HTMLElement && element.showPopover()));
+        const { edge } = await measureV2Layout(page);
+        expect(edge.filter((line) => line.includes("shade"))).toEqual([]);
+        expect(edge.filter((line) => line.startsWith("band div.tint"))).toHaveLength(1);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
     "green: a row's own line from its text on (a nav's list); red: the same line starting anywhere else",
     async () => {
       const row = (inset: string) =>

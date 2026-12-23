@@ -240,7 +240,7 @@ test.skipIf(isServer)("loads older events with the feed's filter, and a failed l
     ]);
     expect(more()).toBeNull();
     // Day headings come from the list itself: one per day, also for the page that loaded later.
-    expect(feed.dom.root.querySelectorAll("[data-k2-part=Section]").length).toBeGreaterThan(0);
+    expect(feed.dom.root.querySelectorAll(".k2-digest > .k2-list-group").length).toBeGreaterThan(0);
   } finally {
     feed.cleanup();
   }

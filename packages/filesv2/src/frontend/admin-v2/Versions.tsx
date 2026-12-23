@@ -162,6 +162,7 @@ export default function Versions(props: {
                 <VirtualList
                   label={t().versions}
                   lines={2}
+                  loadingShape={{ lead: "timeline" }}
                   items={currentVersions() ?? []}
                   rowKey={(version) => version.id}
                   row={(version, index) => (

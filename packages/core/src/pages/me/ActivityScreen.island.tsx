@@ -226,11 +226,11 @@ export default function ActivityScreen(props: ActivityScreenProps) {
               >
                 <For each={days()}>
                   {([day, items]) => (
-                    <Section title={day}>
-                      <Show
-                        when={kind === "open"}
-                        fallback={<AccountHistory rows={items} label={day} current={selected()?.id} href={link} />}
-                      >
+                    <Show
+                      when={kind === "open"}
+                      fallback={<AccountHistory rows={items} label={day} day={day} current={selected()?.id} href={link} />}
+                    >
+                      <Section title={day}>
                         <List label={day}>
                           <For each={items}>
                             {(row) => (
@@ -244,8 +244,8 @@ export default function ActivityScreen(props: ActivityScreenProps) {
                             )}
                           </For>
                         </List>
-                      </Show>
-                    </Section>
+                      </Section>
+                    </Show>
                   )}
                 </For>
               </Show>

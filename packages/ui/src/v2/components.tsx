@@ -34,6 +34,7 @@ import { type FoldParts, measureSteps, measureTabs, settleTabs } from "./fold-me
 import { HeadScrollsContext } from "./head-scrolls";
 import type { MenuKeys } from "./kbd";
 import { linkOr } from "./link";
+import { ListGroup } from "./list-group";
 import { Avatar, Chip, custom, Dot, digitsRoom, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
 import type { NavDrop } from "./nav-drop";
@@ -1546,7 +1547,7 @@ export type ActivityEntry = {
   /** A dot by default. Choose a symbol for different kinds of events, or a face for a person. */
   icon?: string;
   person?: Person;
-  /** Name beside the time in a timeline, otherwise before the sentence. Use null for an automatic event and omit to show no actor. */
+  /** Name before the time in a timeline, otherwise before the sentence. Use null for an automatic event and omit to show no actor. */
   actor?: string | null;
   /** A spoken label for a meaningful symbol, for example a failed operation. */
   iconLabel?: string;
@@ -1559,8 +1560,9 @@ export type ActivityEntry = {
   place?: string;
   /** Extra visible information, such as a file size. */
   description?: JSX.Element;
-  /** Source badge and an optional number of grouped events. */
+  /** Where the event came from, such as `<Chip yours>Web</Chip>`: a small round before the time at the end of a wide line. */
   tag?: JSX.Element;
+  /** The number of grouped events, before the arrow. */
   count?: number;
   /** Supply only when there is more to show. The body mounts on expansion. */
   detail?: () => JSX.Element;
@@ -1587,6 +1589,7 @@ export type DigestProps =
       items: readonly DigestEntry[];
       activity?: never;
       timeline?: never;
+      day?: never;
       children?: never;
       /** The name of the list, for assistive technology. */
       label?: string;
@@ -1595,8 +1598,16 @@ export type DigestProps =
       items?: never;
       /** What happened, newest first. Wide lists put the metadata at the end of the row. */
       activity: readonly ActivityEntry[];
-      /** Connect compact markers and put the actor, time and optional place below the action. Emphasize the object in `text`. */
+      /**
+       * Connect compact markers. The actor, the time and an optional place stand below the sentence, and from 700 px at the
+       * end of its line. Emphasize the object in `text`.
+       */
       timeline?: boolean;
+      /**
+       * The day over the entries, such as "Heute": quiet, without a line. A history by days is one Digest per day; the day
+       * also names the list when it has no `label`.
+       */
+      day?: string;
       children?: never;
       /** The name of the list, for assistive technology. */
       label?: string;
@@ -1605,6 +1616,7 @@ export type DigestProps =
       items?: never;
       activity?: never;
       timeline?: never;
+      day?: never;
       /** Plain `Row`s whose second line is a sentence, instead of dated entries. */
       children: JSX.Element;
       /** The name of the list, for assistive technology. */
@@ -1624,9 +1636,10 @@ const DigestList = (props: DigestProps) => {
       class="k2-list k2-digest"
       data-k2-part="Digest"
       role="list"
-      aria-label={props.label}
+      aria-label={props.label ?? props.day}
       data-timeline={activity() && props.timeline ? "" : undefined}
     >
+      <Show when={props.day}>{(day) => <ListGroup label={day()} />}</Show>
       <Show when={activity()}>
         {(list) => (
           <For each={list().map((entry) => entry.id ?? entry)}>
@@ -1672,7 +1685,7 @@ const DigestList = (props: DigestProps) => {
 };
 
 /** A single activity. `timeline` uses the same layout as a Digest timeline. Use `connected` when the next
- * row belongs to this group. `virtual` lets VirtualList own the list semantics and its two-line slot. */
+ * row belongs to this group. `virtual` lets VirtualList own the list semantics and its slot. */
 const DigestEvent = (props: { entry: ActivityEntry; connected?: boolean; timeline?: boolean; virtual?: boolean }) => {
   // The object can contain JSX. Read it once under the component owner, including for later button clicks.
   let node: HTMLDivElement | undefined;
@@ -1705,6 +1718,7 @@ const DigestEvent = (props: { entry: ActivityEntry; connected?: boolean; timelin
       data-timeline={props.timeline ? "" : undefined}
       data-connected={joined() && props.connected ? "" : undefined}
       data-link-next={joined() && props.connected === undefined ? "" : undefined}
+      data-tagged={event().tag ? "" : undefined}
       data-current={event().current ? "" : undefined}
       data-selected={event().selected ? "" : undefined}
       onKeyDown={(e) => {
@@ -1763,7 +1777,7 @@ const DigestEvent = (props: { entry: ActivityEntry; connected?: boolean; timelin
           />
         </Show>
         <div class="k2-row-l2">
-          <Show when={event().detail && (!props.timeline || event().count !== undefined)}>
+          <Show when={event().detail}>
             <span class="k2-event-cue" aria-hidden="true">
               {event().count}
               <Icon name={open() ? "chevron-up" : "chevron-down"} />
@@ -1771,15 +1785,14 @@ const DigestEvent = (props: { entry: ActivityEntry; connected?: boolean; timelin
           </Show>
           {event().tag}
           <span class="k2-event-time" id={timeId()}>
-            <Show when={props.timeline && event().actor !== undefined}>{event().actor ?? t().automatic} · </Show>
-            <Show when={event().at} fallback={event().place ? event().time + " · " + event().place : event().time}>
-              {(at) => (
-                <>
-                  <time datetime={at()}>{event().time}</time>
-                  {event().place ? " · " + event().place : ""}
-                </>
-              )}
+            <Show when={props.timeline && event().actor !== undefined}>
+              <span class="k2-event-actor">{event().actor ?? t().automatic}</span>
+              {" · "}
             </Show>
+            <Show when={event().at} fallback={<span>{event().time}</span>}>
+              {(at) => <time datetime={at()}>{event().time}</time>}
+            </Show>
+            <Show when={event().place}>{(place) => <span class="k2-event-place">{` · ${place()}`}</span>}</Show>
           </span>
           <Show when={event().end}>{(end) => <span class="k2-event-end">{end()}</span>}</Show>
         </div>

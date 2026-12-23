@@ -65,6 +65,7 @@ export function VersionHistory(props: HistoryProps) {
       items={versions()}
       rowKey={(version) => version.id}
       lines={2}
+      loadingShape={{ lead: "timeline" }}
       restoreKey={`code-versions:${props.state.code.id}`}
       paging={pages}
       row={(version, index) => (
