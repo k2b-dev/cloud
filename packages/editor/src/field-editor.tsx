@@ -67,6 +67,7 @@ const fieldType = [strong, blocks];
  */
 export function FieldEditor(props: {
   label: string;
+  toolbar: boolean;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
@@ -125,7 +126,7 @@ export function FieldEditor(props: {
   );
   return (
     <>
-      <Show when={!props.onInsertReady}>
+      <Show when={props.toolbar}>
         <Toolbar
           editor={editor}
           class="k2-mdfield-bar k2-mdfield-tools"

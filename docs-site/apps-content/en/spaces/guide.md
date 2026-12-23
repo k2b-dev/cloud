@@ -169,25 +169,32 @@ Open a task to see its status, people, due date and priority below the title,
 then its estimate, all its tags and what it depends on. With write access,
 select a value to change it. A value that is not set says what you can add;
 people who can only read see the values that are set. Only open dependencies
-count as outstanding. Events show their schedule, location and invitations in
-the same place.
+count as outstanding. Events show the location beside the date when
+there is room. In a narrow pane the location follows the date.
 
 Select the title of a task or an event to change it where it stands. **Enter**
 or a click elsewhere saves it, **Escape** keeps the old one. An empty title is
 not saved. If saving fails, your text stays and **Retry** saves it again. For a
 repeating event, use **… → Edit**.
 
-Select the description to edit it where you read it. An item without one shows
-**Add description** below its facts.
+Select the description or the **Add description** placeholder and type
+Markdown. Leaving the field saves your text. **Escape**, **Ctrl+Enter** and
+**Cmd+Enter** also finish and save. Use undo to reverse an edit. If another
+person changed the description, compare their text with your draft before
+choosing **Retry** to replace it or **Discard** to keep theirs. For an
+occurrence in a series, choose which events to edit first.
 
-One row of buttons adds a **Checklist**, **File**, **Link**, **Cloud resource** or
-**Reaction**. Once a task has a checklist, use **+** beside its heading to add
-the next subtask. Attached files, links and Cloud resources stand above the
-buttons. Open one from its row. The row and its remove button have separate
-targets.
+Use **Checklist**, **File**, **Link** or **Cloud resource** below the description.
+Once a task has a checklist, use **+** beside its heading to add the next subtask.
+Open a file, link or resource from its row above the buttons.
 
-Press **Enter** for a new line in a comment. **Ctrl+Enter** or **Cmd+Enter**
-sends it. If sending fails, you can edit the draft and try again. Spaces keeps
+For an event with Mail available, choose **Invite** to prepare a draft. Review
+and send it in Mail. The invitation appears alongside links and resources
+with its status. Open the row to see everyone invited. Use **…** to invite
+again or prepare a cancellation when available.
+
+Press **Enter** for a new line in a comment. Send with the arrow inside the
+field, **Ctrl+Enter** or **Cmd+Enter**. If sending fails, you can edit the draft and try again. Spaces keeps
 an unsaved description, and a separate unsent comment for each item or
 occurrence, until you leave the page.
 
@@ -213,7 +220,8 @@ write to GitHub. Without a token, private URLs remain plain links.
 
 ## React to an item
 
-Open a task or event and choose an emoji below its properties. Choose it again
+Open a task or event and select **Reaction** beside the tags to choose an
+emoji. In a Space without tags, reactions start on the left. Choose it again
 to remove your reaction. **Add reaction** searches for another emoji.
 At 20 different emoji on an item, use one already present. Readers can see
 reactions but cannot change them. Generated calendar occurrences have none.

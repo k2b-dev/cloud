@@ -1,6 +1,6 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Icon, Notice, useToast } from "@k2b/ui/v2";
+import { Notice, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, createUniqueId, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { MAX_ITEM_TITLE_LENGTH } from "@/contracts";
 import { useSpaceMessages } from "../../messages";
@@ -117,6 +117,7 @@ export default function ItemTitle(props: {
     // The window lost the focus, not the name.
     if (!field || document.activeElement === field) return;
     const next = written();
+    field.scrollLeft = 0;
     if (next === base) return discard();
     const why = refused(next);
     if (why) {
@@ -163,7 +164,14 @@ export default function ItemTitle(props: {
   return (
     <>
       {/* Its name is what it says; the field inside is called "Title". */}
-      <h2 ref={heading} class="it-h1" data-port="" tabIndex={-1} aria-label={props.canEdit ? text() : undefined}>
+      <h2
+        ref={heading}
+        class="it-h1"
+        data-port=""
+        title={props.canEdit ? text() : props.value}
+        tabIndex={-1}
+        aria-label={props.canEdit ? text() : undefined}
+      >
         <Show when={props.canEdit} fallback={props.value}>
           <span
             ref={field}
@@ -182,9 +190,6 @@ export default function ItemTitle(props: {
             onInput={(event) => props.drafts.set(key(props.itemId), event.currentTarget.textContent ?? "")}
             onBlur={leave}
           />
-          <span class="it-h1-pen">
-            <Icon name="pencil" tone="subtle" />
-          </span>
         </Show>
       </h2>
       <Show when={props.canEdit && problem()}>

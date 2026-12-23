@@ -2646,7 +2646,7 @@ const app = new Hono<AuthContext>()
       tags: ["Spaces"],
       summary: "Update item",
       description:
-        "Update item properties. Use addAssigneeIds/removeAssigneeIds for concurrent assignment edits. expectedTitle mismatches return TITLE_CONFLICT (409). A task deadline is YYYY-MM-DD (all-day) or an ISO date-time (timed); null clears it. Responses include deadlineAllDay.",
+        "Update item properties. Use addAssigneeIds/removeAssigneeIds for concurrent assignment edits. A stale expectedTitle or expectedDescription returns TITLE_CONFLICT or DESCRIPTION_CONFLICT (409). A task deadline is YYYY-MM-DD (all-day) or an ISO date-time (timed); null clears it. Responses include deadlineAllDay.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(SpaceItemSchema, "Updated item"),

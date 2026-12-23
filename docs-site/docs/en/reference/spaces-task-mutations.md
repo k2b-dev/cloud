@@ -49,6 +49,16 @@ approval remains tied to the title the caller read.
 CLI: `cld spaces set Item01 --title "Next" --expected-title "Original"`.
 When the flag is omitted, the CLI uses the title it resolves before writing.
 
+## Check a description before saving
+
+The same PATCH route accepts `expectedDescription` for tasks and events.
+Pass the exact Markdown you read, including `null` for a missing description.
+For example, `{"description":"Bring the plan","expectedDescription":null}`
+adds a description only if the item still has none. A mismatch under the
+write lock rejects the entire patch with HTTP 409 and `DESCRIPTION_CONFLICT`.
+Omitting the field skips this check. The detail view keeps the draft and
+shows the current description for comparison before a retry.
+
 ## Retry creation after an uncertain response
 
 Send `POST /api/spaces/:spaceId/items` with the usual create fields plus

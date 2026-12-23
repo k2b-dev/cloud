@@ -529,11 +529,37 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     calendarItems: calendarSource.filter((entry) => entry.startsAt ?? entry.deadline).map((entry) => calendarItemOf(space, entry)),
     calendarTray: null,
     selectedItemDetail: open
-      ? itemDetail({
-          ...open,
-          ...(url.searchParams.has("reactions") ? { reactions: fixtureReactions } : {}),
-          ...(url.searchParams.has("description") ? { description: fixtureDescription } : {}),
-        })
+      ? {
+          ...itemDetail({
+            ...open,
+            ...(url.searchParams.has("reactions") ? { reactions: fixtureReactions } : {}),
+            ...(url.searchParams.has("description") ? { description: fixtureDescription } : {}),
+            ...(url.searchParams.has("detailTags")
+              ? { tags, description: "Abholung und **Lieferfenster** für die nächste Woche abstimmen." }
+              : {}),
+          }),
+          ...(url.searchParams.has("mail")
+            ? {
+                invitationContext: url.searchParams.has("uninvited")
+                  ? { ...invitationContext(), attendees: [], lastDelivery: null }
+                  : url.searchParams.has("failedDraft")
+                    ? {
+                        ...invitationContext(),
+                        canCancel: true,
+                        lastDelivery: {
+                          ...invitationContext().lastDelivery!,
+                          state: "failed",
+                          draftId: null,
+                          errorMessage: "Das Postfach ist voll.",
+                        },
+                      }
+                    : invitationContext(),
+                links: url.searchParams.has("uninvited")
+                  ? []
+                  : [{ url: "https://example.org/plan", label: "Tourenplan", createdAt: SPACE_NOW, preview: null }],
+              }
+            : {}),
+        }
       : null,
     wormholes: url.searchParams.has("wormholes") ? fixtureWormholes : [],
   };
@@ -567,7 +593,7 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     // test file that runs after it in the same process.
     state: structuredClone(okState),
     dateConfig: SPACE_DATES,
-    // The invitations section of an event shows only where Mail can take a draft; `?mail` turns it on.
+    // The invitation action of an event shows only where Mail can take a draft; `?mail` turns it on.
     mailIntegrationAvailable: url.searchParams.has("mail"),
   };
 };

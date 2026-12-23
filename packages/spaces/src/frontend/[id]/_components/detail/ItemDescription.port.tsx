@@ -1,143 +1,131 @@
-import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Button, Prose, useToast } from "@k2b/ui/v2";
-import { createEffect, createSignal, type JSX, on, onCleanup, Show } from "solid-js";
+import { MarkdownField } from "@k2b/editor/field";
+import { mutation } from "@k2b/stdlib/solid";
+import { Notice, Prose, useToast } from "@k2b/ui/v2";
+import { createEffect, createSignal, type JSX, onCleanup, Show } from "solid-js";
 import { useSpaceMessages } from "../../messages";
-import MarkdownEdit, { returnFocus } from "./MarkdownEdit.port";
 
-/** The length the API takes for a description. */
-const MAX_DESCRIPTION = 5000;
-
-/**
- * The description, read as text and edited in the same place: a press on it, or the pencil that shows with the pointer
- * or the focus. Without one, writers get the button that starts it. An unsaved text stays with the item in `drafts`.
- */
-export default function ItemDescription(props: {
+type Props = {
   itemId: string;
-  /** The item's name, for a text that fails after the person went on to another item. */
   itemTitle: string;
   value: string | null;
   canEdit: boolean;
-  /** In place of the pencil, for a text that belongs to one event or to its whole series: the choice comes first. */
   choice?: JSX.Element;
   drafts: Map<string, string>;
-  save: (description: string | null) => Promise<unknown>;
-}) {
+  save: (itemId: string, description: string | null, base: string | null, signal: AbortSignal) => Promise<void>;
+};
+
+export default function ItemDescription(props: Props) {
+  const t = useSpaceMessages();
+  return (
+    <section class="it-sec it-desc" data-port="" aria-label={t.description}>
+      <Show
+        when={props.canEdit}
+        fallback={
+          <>
+            <Show when={props.value}>{(value) => <Prose markdown={value()} />}</Show>
+            <Show when={props.choice}>
+              <span class="it-desc-act">{props.choice}</span>
+            </Show>
+          </>
+        }
+      >
+        <Show keyed when={props.itemId}>
+          {(id) => <DescriptionField {...props} itemId={id} />}
+        </Show>
+      </Show>
+    </section>
+  );
+}
+
+/** Each item owns its editor history, draft and original text, even when a write finishes after navigation. */
+function DescriptionField(props: Props) {
   const t = useSpaceMessages();
   const toast = useToast();
+  const { itemId, drafts } = props;
+  const key = `description:${itemId}`;
+  const baseKey = `base:${key}`;
+  const [shown, setShown] = createSignal(props.value);
+  const [draft, setDraft] = createSignal(drafts.get(key));
+  const [error, setError] = createSignal(drafts.has(key) ? t.descriptionNotSaved : undefined);
+  const value = () => draft() ?? shown() ?? "";
+  const base = () => drafts.get(baseKey) ?? null;
+  createEffect(() => setShown(props.value));
   let closed = false;
   onCleanup(() => {
     closed = true;
   });
-  let root: HTMLElement | undefined;
-  const key = () => `description:${props.itemId}`;
-  /** The saved text shows at once; the next read of the item takes over. */
-  const [shown, setShown] = createSignal(props.value ?? "");
-  createEffect(() => setShown(props.value ?? ""));
-  const [text, setText] = createSignal(props.drafts.get(key()) ?? "");
-  const [editing, setEditing] = createSignal(props.drafts.has(key()));
-  let started = false;
-  createEffect(
-    on(
-      () => props.itemId,
-      () => {
-        started = false;
-        setText(props.drafts.get(key()) ?? "");
-        setEditing(props.drafts.has(key()));
-      },
-      { defer: true },
-    ),
-  );
-  const [error, setError] = createSignal<string>();
-  const begin = () => {
-    started = true;
+
+  const setBase = (text: string | null) => {
+    if (text === null) drafts.delete(baseKey);
+    else drafts.set(baseKey, text);
+  };
+  const change = (text: string) => {
+    if (!drafts.has(key)) setBase(shown());
+    drafts.set(key, text);
+    setDraft(text);
+  };
+  const clear = () => {
+    drafts.delete(key);
+    drafts.delete(baseKey);
+    setDraft(undefined);
     setError(undefined);
-    setText(shown());
-    setEditing(true);
   };
-  const end = () => {
-    props.drafts.delete(key());
-    setEditing(false);
-    returnFocus(() => root, "button");
-  };
-  type Save = { itemId: string; title: string; next: string };
-  const saving = mutations.create<unknown, Save, Save>({
+  type Save = { title: string; next: string | null; expected: string | null };
+  const saving = mutation.create<void, Save, Save>({
     onBefore: (intent) => intent,
-    mutation: ({ next }) => props.save(next || null),
+    mutation: ({ next, expected }, { abortSignal }) => props.save(itemId, next, expected, abortSignal),
     onSuccess: (_, saved) => {
-      props.drafts.delete(`description:${saved?.itemId}`);
-      if (closed || saved?.itemId !== props.itemId) return;
+      if (!saved) return;
       setShown(saved.next);
-      end();
+      if ((drafts.get(key)?.trim() ? drafts.get(key) : null) === saved.next) clear();
     },
-    // A failure stays under the text. When the item is no longer open, a toast names it; its text waits in the draft.
-    onError: (failure, intent) =>
-      closed
-        ? toast(t.textNotSaved({ title: intent?.title ?? "", message: failure.message }), { status: "bad", keep: true })
-        : setError(failure.message),
+    onError: (failure, intent) => {
+      if (closed) toast(t.textNotSaved({ title: intent?.title ?? "", message: failure.message }), { status: "bad", keep: true });
+      else setError(failure.message);
+    },
   });
-  const save = () => {
-    const next = text().trim();
-    if (next === shown().trim()) return end();
-    setError(undefined);
-    void saving.mutate({ itemId: props.itemId, title: props.itemTitle, next });
+  const save = (retry = false) => {
+    if (saving.loading() || draft() === undefined || closed || (error() && !retry)) return;
+    const next = value().trim() ? value() : null;
+    if (next === shown() || (!retry && next === base())) return clear();
+    if (!retry && base() !== shown()) return setError(t.descriptionNotSaved);
+    if (retry) setBase(shown());
+    void saving.mutate({ title: props.itemTitle, next, expected: base() });
   };
-  /** A press on the words edits them; a link opens, and a selection stays a selection. */
-  const press = (event: MouseEvent) => {
-    if (!props.canEdit || !(event.target instanceof Element) || event.target.closest("a, button, input, summary, [popover]")) return;
-    if (!window.getSelection()?.isCollapsed) return;
-    begin();
-  };
+
   return (
-    <section ref={root} class="it-sec it-desc" data-port="" aria-label={t.description}>
-      <Show
-        when={editing() && props.canEdit}
-        fallback={
-          <Show
-            when={shown()}
-            fallback={
-              <Show when={props.canEdit}>
-                <div class="it-adds">
-                  <Button variant="text" icon="align-left" onClick={begin}>
-                    {t.addDescription}
-                  </Button>
-                </div>
-              </Show>
-            }
+    <>
+      <MarkdownField
+        quiet
+        label={t.description}
+        value={value()}
+        placeholder={t.addDescription}
+        maxLength={5000}
+        disabled={saving.loading()}
+        onChange={change}
+        onBlur={() => save()}
+        onSubmit={() => {
+          if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        }}
+      />
+      <Show when={error()}>
+        {(message) => (
+          <Notice
+            tone="bad"
+            deeds={[
+              { label: t.retry, icon: "refresh", onClick: () => save(true) },
+              {
+                label: t.discard,
+                onClick: () => {
+                  if (!saving.loading()) clear();
+                },
+              },
+            ]}
           >
-            <div
-              // The pencil is the same way in for the keyboard.
-              ref={(element) => element.addEventListener("click", press)}
-              class="it-desc-read"
-              classList={{ "it-can": props.canEdit }}
-            >
-              <Prose markdown={shown()} />
-              <Show when={props.canEdit || props.choice}>
-                <span class="it-desc-act">
-                  {props.choice ?? <Button variant="ghost" icon="pencil" label={t.editDescription} onClick={begin} />}
-                </span>
-              </Show>
-            </div>
-          </Show>
-        }
-      >
-        <MarkdownEdit
-          started={started}
-          label={t.description}
-          value={text()}
-          original={shown()}
-          rows={6}
-          maxLength={MAX_DESCRIPTION}
-          save={t.save}
-          busy={saving.loading()}
-          error={error()}
-          onChange={(value) => {
-            setText(value);
-            props.drafts.set(key(), value);
-          }}
-          onSave={save}
-          onCancel={end}
-        />
+            {base() !== shown() ? t.descriptionChangedMeanwhile({ description: shown() ?? "" }) : message()}
+          </Notice>
+        )}
       </Show>
-    </section>
+    </>
   );
 }

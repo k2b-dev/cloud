@@ -1,5 +1,5 @@
 import { reactionPeople } from "@k2b/ui";
-import { EmojiPicker, Popover, Reactions, useLocale } from "@k2b/ui/v2";
+import { EmojiPicker, Icon, Popover, Reactions, useLocale } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { MAX_ITEM_REACTION_EMOJI, type SpaceItemReaction } from "@/contracts";
@@ -137,11 +137,11 @@ export default function ItemReactions(props: Props) {
   });
 
   return (
-    // Approved spaces-v2-mockup v7, task/event: the reaction row beneath the item's properties.
+    // The detail uses a fact for the first reaction. Cards keep their compact add control.
     <div
       ref={wrapper}
       data-port="item-reactions"
-      classList={{ "it-reacts": !!props.first && items().length > 0 }}
+      classList={{ "it-reacts": !!props.first }}
       onFocusIn={(event) => {
         const key = controlKey(event.target);
         const position = key === ADD ? chips().length : chips().findIndex((chip) => chip.dataset.reactionKey === key);
@@ -171,11 +171,10 @@ export default function ItemReactions(props: Props) {
         }
       >
         {(words) => (
-          // k2b-ui gap: the "+" of `Reactions` is a symbol alone; this button stands with the item's other ways to add.
+          // k2b-ui gap: the "+" of `Reactions` is a symbol alone; this button stands with the item’s other facts.
           <span class="it-react-add">
             <Popover
               variant="text"
-              icon="mood-plus"
               title={t.reaction}
               open={picking()}
               onOpenChange={setPicking}
@@ -188,7 +187,12 @@ export default function ItemReactions(props: Props) {
                 />
               }
             >
-              {words()}
+              <span class="it-fv it-unset">
+                <span class="it-fi">
+                  <Icon name="mood-plus" />
+                </span>
+                <span class="it-ft">{words()}</span>
+              </span>
             </Popover>
           </span>
         )}
