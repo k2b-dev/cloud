@@ -2,7 +2,21 @@ import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { navigate, replaceUrl, trackNavigation } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { Calendar, type CalendarCommand, type CalendarEvent } from "@k2b/ui";
-import { Bar, Canvas, Empty, Failed, Illustration, Menu, type MenuEntry, Notice, Pane, StatusRow, Tabs, Workspace } from "@k2b/ui/v2";
+import {
+  Bar,
+  Canvas,
+  Empty,
+  Failed,
+  Illustration,
+  Loading,
+  Menu,
+  type MenuEntry,
+  Notice,
+  Pane,
+  StatusRow,
+  Tabs,
+  Workspace,
+} from "@k2b/ui/v2";
 import { batch, createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import SpacesNav, { useSpacesNav } from "../_components/spaces-nav";
 import { CalendarItemContent } from "../[id]/_components/calendar/ItemContent";
@@ -242,27 +256,37 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     setSources(next);
     if (!explicit()) setSelection(defaultSelection(next));
   };
+  /** A retry is under way: the page shows it, so one that fails again does not end without a word. */
+  const [retrying, setRetrying] = createSignal(false);
   const retry = async () => {
-    // A source that could not list its calendars is asked again for them first.
-    if (sources().some((source) => source.state === "failed")) {
-      try {
-        adoptSources(await fetchCalendarSources(controller.signal));
-      } catch {
-        return;
+    setRetrying(true);
+    try {
+      // A source that could not list its calendars is asked again for them first.
+      if (sources().some((source) => source.state === "failed")) {
+        try {
+          adoptSources(await fetchCalendarSources(controller.signal));
+        } catch {
+          return;
+        }
       }
+      // Fixed now: marking them as loading takes them out of what is unread.
+      const keys = unread();
+      await readAll(() => keys, true);
+      await complete();
+    } finally {
+      setRetrying(false);
     }
-    // Fixed now: marking them as loading takes them out of what is unread.
-    const keys = unread();
-    await readAll(() => keys, true);
-    await complete();
   };
   const retryCatalog = async () => {
+    setRetrying(true);
     try {
       adoptSources(await fetchCalendarSources(controller.signal));
       setCatalogFailed(false);
       await readAll(() => selection(), true);
     } catch {
       setCatalogFailed(true);
+    } finally {
+      setRetrying(false);
     }
   };
   const loadBlock = (edge: "earlier" | "later") =>
@@ -446,7 +470,10 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   const statement = () => {
     if (empty() !== "events") return lead();
     const current = view();
-    return current === "list" ? "" : { day: t.noEventsDay, week: t.noEventsWeek, month: t.noEventsMonth }[current];
+    if (current === "list") return "";
+    // The week of a phone shows fewer than its seven days, and only those in view were counted.
+    if (current === "week" && shownDays().last < shiftDateKey(shownDays().first, 6)) return t.noEventsDays;
+    return { day: t.noEventsDay, week: t.noEventsWeek, month: t.noEventsMonth }[current];
   };
   /** The way out of a free list, where today lies outside it; above the days the calendar's own "Today" is that way. */
   const toToday = () =>
@@ -532,14 +559,21 @@ export default function CloudCalendar(props: CloudCalendarProps) {
         />
       }
     >
-      <Pane label={t.calendar} status={<StatusRow lead={statement()} loading={loading()} facts={statusFacts()} />}>
-        <Show when={!catalogFailed()} fallback={<Failed text={`${t.catalogFailed}.`} onRetry={() => void retryCatalog()} />}>
+      <Pane label={t.calendar} status={<StatusRow lead={statement()} loading={loading() || retrying()} facts={statusFacts()} />}>
+        <Show
+          when={!catalogFailed()}
+          fallback={
+            <Show when={!retrying()} fallback={<Loading />}>
+              <Failed text={`${t.catalogFailed}.`} onRetry={() => void retryCatalog()} />
+            </Show>
+          }
+        >
           {/* Apps that did not answer are named above every state, also above an empty choice, with their retry. */}
           <Show when={readProblem()}>
             {(current) => (
               <Notice
                 tone={current().kind === "failed" ? "bad" : "warn"}
-                actions={[{ label: t.retry, icon: "refresh", onClick: () => void retry() }]}
+                actions={[{ label: t.retry, icon: "refresh", busy: retrying(), onClick: () => void retry() }]}
               >
                 {problem(current())}
               </Notice>

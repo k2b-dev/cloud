@@ -9,6 +9,7 @@ import {
   Failed,
   Field,
   Illustration,
+  Loading,
   type LookupLoad,
   Menu,
   Notice,
@@ -124,7 +125,10 @@ function WormholeForm(props: {
         />
       </Field>
       <Field label={m.destinationStatus} name="wormhole-status" hint={m.destinationStatusDescription} required>
-        <Show when={!target.error()} fallback={<Failed quiet text={m.loadDestinationsFailed} onRetry={() => void target.refresh()} />}>
+        <Show
+          when={!target.error()}
+          fallback={<Failed quiet text={`${m.loadDestinationsFailed}.`} onRetry={() => void target.refresh()} />}
+        >
           <Select
             value={selectedColumnId()}
             options={columns().map((column) => ({ value: column.id, label: column.name }))}
@@ -280,6 +284,8 @@ export function WormholesSection(props: {
     wormhole.target ? `${wormhole.target.spaceName} / ${wormhole.target.columnName}` : m.unavailableDestination;
   const editable = () => editingId() === null && !destinationsQuery.loading() && destinations().length > 0;
   const destinationsUnread = () => destinationsQuery.data() === undefined && !destinationsQuery.loading() && Boolean(destinationsFailed());
+  /** Another try after a failure shows itself where the failure stood; the first read changes nothing in sight. */
+  const destinationsRetrying = () => destinationsRetry() > 0 && destinationsQuery.loading();
   const noDestination = () => !destinationsQuery.loading() && destinationsQuery.data() !== undefined && destinations().length === 0;
   return (
     <PortSection
@@ -305,6 +311,9 @@ export function WormholesSection(props: {
       <Show when={wormholes().length > 0 && destinationsUnread()}>
         <Failed quiet text={`${m.destinationsUnavailable}.`} onRetry={retryDestinations} />
       </Show>
+      <Show when={wormholes().length > 0 && destinationsRetrying()}>
+        <Loading rows={1} />
+      </Show>
       <Show when={wormholes().length > 0 && noDestination()}>
         <Notice tone="note">{m.noWormholeDestination}</Notice>
       </Show>
@@ -312,7 +321,9 @@ export function WormholesSection(props: {
         when={wormholes().length > 0}
         fallback={
           <Show when={!destinationsUnread()} fallback={<Failed text={`${m.destinationsUnavailable}.`} onRetry={retryDestinations} />}>
-            <Empty illustration={<Illustration name="welcome" />} text={noDestination() ? m.noWormholeDestination : m.noWormholes} />
+            <Show when={!destinationsRetrying()} fallback={<Loading rows={3} lines={2} />}>
+              <Empty illustration={<Illustration name="welcome" />} text={noDestination() ? m.noWormholeDestination : m.noWormholes} />
+            </Show>
           </Show>
         }
       >

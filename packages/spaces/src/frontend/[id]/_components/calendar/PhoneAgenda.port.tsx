@@ -43,6 +43,10 @@ export default function PhoneAgenda(props: {
   view: "month" | "week";
   date: Date;
   items: readonly CalendarItem[];
+  /** The days on screen are still being read: without an entry they make no claim yet. */
+  loading?: boolean;
+  /** Set while a filter hides entries of these days: shows all of them again. */
+  onClearFilter?: () => void;
   columns: SpaceColumn[];
   colorBy: CalendarColorBy;
   dateConfig?: DateContext;
@@ -128,6 +132,8 @@ export default function PhoneAgenda(props: {
     first === last
       ? `${fmt({ weekday: "short" }, first)} ${fmt({ day: "numeric", month: "short" }, first)}`
       : `${fmt({ weekday: "short" }, first)} ${fmt({ day: "numeric" }, first)} – ${fmt({ weekday: "short" }, last)} ${fmt({ day: "numeric", month: "short" }, last)}`;
+  const freeText = (first: string, last: string) =>
+    props.onClearFilter ? t.calendarFilteredDays({ days: freeDays(first, last) }) : t.calendarFreeDays({ days: freeDays(first, last) });
   const time = (value: string) => dates.formatTime(value, props.dateConfig);
   const status = (item: CalendarItem) => props.columns.find((column) => column.id === item.columnId)?.name;
   const meta = (entry: Entry, day: string) => {
@@ -239,13 +245,17 @@ export default function PhoneAgenda(props: {
       </Show>
       <div class="xp-mw sp-cal-agenda">
         <Show when={free()}>
-          <FreeDays text={t.calendarFreeDays({ days: freeDays(agendaDays()[0]!, agendaDays().at(-1)!) })} />
+          <FreeDays
+            loading={props.loading}
+            text={props.onClearFilter ? `${t.noMatchingItems}.` : freeText(agendaDays()[0]!, agendaDays().at(-1)!)}
+            clear={props.onClearFilter ? { label: t.clearFiltersButton, onClick: props.onClearFilter } : undefined}
+          />
         </Show>
         <For each={free() ? [] : blocks()}>
           {(block) =>
             block.kind === "free" ? (
               <div class="sp-cal-rest">
-                <FreeDays quiet text={t.calendarFreeDays({ days: freeDays(block.first, block.last) })} />
+                <FreeDays quiet text={freeText(block.first, block.last)} />
               </div>
             ) : (
               <section class="xp-grp" aria-labelledby={`sp-cal-gh-${block.day}`}>
@@ -255,7 +265,7 @@ export default function PhoneAgenda(props: {
                   <span class="xp-d">{dayDate(block.day)}</span>
                 </h2>
                 <Show when={block.list.length === 0}>
-                  <FreeDays quiet text={t.emptyCalendarHint} />
+                  <FreeDays quiet text={props.onClearFilter ? t.noMatchingItems : t.emptyCalendarHint} />
                 </Show>
                 <ul class="xp-lst">
                   <For each={block.list}>

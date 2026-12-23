@@ -116,7 +116,6 @@
 .spaces-pwa-space__people > * + * { margin-left: -.375rem; }
 .spaces-pwa-space__more-people { margin-left: .25rem; color: var(--k2b-text-muted); font-size: .8125rem; }
 .spaces-pwa-space__more { display: flex; min-height: 2.75rem; align-items: center; gap: .5rem; padding-left: 2.75rem; }
-.spaces-pwa-space__more-failed { display: inline-flex; align-items: center; gap: .375rem; color: var(--k2b-danger-text); font-size: .875rem; }
 .spaces-pwa-space__state { display: flex; flex: 1 0 auto; flex-direction: column; }
 .spaces-pwa-space__sk { display: block; height: .875rem; margin: .25rem 0; border-radius: .375rem; }
 .spaces-pwa-space__sk--w0 { width: 72%; }

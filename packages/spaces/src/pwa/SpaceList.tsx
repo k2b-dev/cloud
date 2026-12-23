@@ -541,13 +541,13 @@ export default function SpaceList(props: Props) {
                   </Button>
                 }
               >
-                <span class="spaces-pwa-space__more-failed" role="alert">
-                  <i class="ti ti-alert-circle" aria-hidden="true" />
-                  {t().loadMoreFailed}
-                </span>
-                <Button variant="ghost" size="sm" onClick={() => void loadPage(group().statusId, group().pages + 1)}>
-                  {t().retry}
-                </Button>
+                {/* the rows before stay in sight: one line, no motif */}
+                <Placeholder
+                  variant="inline"
+                  state="error"
+                  description={t().loadMoreFailed}
+                  inlineAction={{ label: t().retry, onClick: () => void loadPage(group().statusId, group().pages + 1) }}
+                />
               </Show>
             </div>
           </Show>

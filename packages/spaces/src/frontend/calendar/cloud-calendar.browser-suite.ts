@@ -831,10 +831,18 @@ describe("calendar of all Spaces and apps", () => {
     } finally {
       await empty.close();
     }
+    // A phone shows only some days of the week, and only those are counted: the sentence speaks for no other.
+    const narrow = await open(phone, "/app/spaces/calendar?view=week&date=2026-11-16", { locale: "de", items: [] });
+    try {
+      await narrow.page.locator(STATUS, { hasText: "Keine Termine an diesen Tagen" }).waitFor();
+      await shoot(narrow.page, "10c-empty-week-phone-de");
+    } finally {
+      await narrow.close();
+    }
     // The list has no days to keep: its picture and the way to today take the place of its entries.
     const list = await open(desktop, "/app/spaces/calendar?view=list&date=2026-11-16", { locale: "de", items: [] });
     try {
-      await list.page.getByText("Keine Termine in den nächsten 14 Tagen.").waitFor();
+      await list.page.getByText("Keine Termine in diesen 14 Tagen.").waitFor();
       expect((await illustration(list.page)).motif).toBe("calendar");
       expect(await list.page.locator('[data-k2-part="Empty"]').count()).toBe(1);
       expect(await list.page.locator('[data-k2-part="Empty"] a').getAttribute("href")).toContain("date=2026-10-27");
@@ -856,6 +864,22 @@ describe("calendar of all Spaces and apps", () => {
       expect(await failed.page.getByText("Keine Termine").count()).toBe(0);
       expect(await illustration(failed.page)).toEqual({ motif: "error", size: [160, 120], days: 0 });
       await shoot(failed.page, "11-catalog-failed-de");
+      // another try shows that it runs, and one that fails again says so again
+      const answer = Promise.withResolvers<void>();
+      await failed.page.route(
+        "**/api/spaces/calendar/sources",
+        async (route) => {
+          await answer.promise;
+          await route.fulfill({ status: 503, json: { message: "Service unavailable" } });
+        },
+        { times: 1 },
+      );
+      const pane = failed.page.locator('[data-k2-part="Pane"]');
+      await failed.page.getByRole("button", { name: "Erneut versuchen" }).click();
+      await pane.locator('[data-k2-part="Loading"]').waitFor();
+      expect(await pane.locator('[data-k2-part="Failed"]').count()).toBe(0);
+      answer.resolve();
+      await pane.locator('[data-k2-part="Failed"]').waitFor();
       await failed.page.getByRole("button", { name: "Erneut versuchen" }).click();
       await failed.page.getByText("Forklift inspection").first().waitFor();
     } finally {

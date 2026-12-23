@@ -9,12 +9,19 @@ import { Show } from "solid-js";
 export default function FreeDays(props: {
   text: string;
   quiet?: boolean;
-  /** An entry may still come: the day makes no claim yet. */
+  /** An entry may still come: the days make no claim yet. */
   loading?: boolean;
+  /** A filter hides what these days hold: the motif of a search without a match, with the way back to every entry. */
+  clear?: { label: string; onClick: () => void };
 }) {
   return (
-    <Show when={!props.loading} fallback={<Loading rows={1} />}>
-      <Empty quiet={props.quiet} illustration={<Illustration name="calendar" />} text={props.text} />
+    <Show when={!props.loading} fallback={<Loading rows={props.quiet ? 1 : 3} />}>
+      <Empty
+        quiet={props.quiet}
+        illustration={<Illustration name={props.clear ? "search" : "calendar"} />}
+        text={props.text}
+        inlineAction={props.clear}
+      />
     </Show>
   );
 }

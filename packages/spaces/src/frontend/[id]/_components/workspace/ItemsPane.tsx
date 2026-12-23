@@ -258,7 +258,7 @@ function createItemsContent(props: Props, currentView: Props["currentView"]) {
           )}
         </Show>
         <Show when={!view.failedElsewhere()}>
-          <Show when={isTable && page() > 1}>
+          <Show when={isTable && page() > 1 && !empty()}>
             <Bar
               start={
                 <Button icon="arrow-up" onClick={() => view.open(hrefOf(params()))}>
@@ -270,7 +270,15 @@ function createItemsContent(props: Props, currentView: Props["currentView"]) {
           <Show
             when={!empty()}
             fallback={
-              narrowsItems(filter()) ? (
+              // A later page emptied while the ones before it still hold items: the way back to them, not "nothing here".
+              total() > 0 ? (
+                <Empty
+                  fill
+                  illustration={<Illustration name="missing" />}
+                  text={`${t.pageEmpty}.`}
+                  inlineAction={{ label: t.fromStart, onClick: () => view.open(hrefOf(params())) }}
+                />
+              ) : narrowsItems(filter()) ? (
                 <Empty
                   fill
                   illustration={<Illustration name="search" />}
