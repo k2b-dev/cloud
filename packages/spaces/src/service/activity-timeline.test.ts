@@ -76,6 +76,11 @@ test("formats date-only deadlines independently of timezone and schedule instant
 test("formats all-day schedules in the caller's local calendar", () => {
   const scheduled = { ...event, metadata: { changed: ["startsAt"], startsAt: "2026-10-22T22:00:00Z", allDay: true } };
   expect(spaceActivityRow(scheduled, options).sentence).toBe("Mara moved the event to Fri, Oct 23");
+  // A whole day is stored up to the next midnight; it reads as that day alone.
+  const until = (endsAt: string) =>
+    spaceActivityRow({ ...scheduled, metadata: { ...scheduled.metadata, changed: ["startsAt", "endsAt"], endsAt } }, options).sentence;
+  expect(until("2026-10-23T22:00:00Z")).toBe("Mara moved the event to Fri, Oct 23");
+  expect(until("2026-10-24T22:00:00Z")).toBe("Mara moved the event to Fri, Oct 23 – Sat, Oct 24");
 });
 test("a line words the new value and its detail the one before", () => {
   const german = {
@@ -142,7 +147,18 @@ test("tags and people are named in the line, and below it once they no longer fi
   expect(row({ assignees: { from: [], to: ["ada", "nora", "tom"] } })).toEqual(["3 Personen zugewiesen", "Ada, Nora, Tom hinzugefügt"]);
   // The viewer is told so; whoever came along is named below. Who no longer exists has no name left.
   expect(row({ assignees: { from: [], to: ["me"] } })).toEqual(["Dir zugewiesen"]);
-  expect(row({ assignees: { from: [], to: ["gone", "nora"] } })).toEqual(["Ehemaliger Benutzer und Nora zugewiesen"]);
+  expect(row({ assignees: { from: [], to: ["gone", "nora"] } })).toEqual([
+    "Zuständigkeiten geändert",
+    "Ehemaliger Benutzer, Nora hinzugefügt",
+  ]);
+  const themselves = { ...named, names: new Map([["mara", "Mara"]]) };
+  expect(row({ assignees: { from: [], to: ["mara"] } }, {}, themselves)).toEqual(["Sich selbst zugewiesen"]);
+  const own = { ...event, metadata: {}, changes: { assignees: { from: [], to: ["mara"] } } };
+  expect(spaceActivityRow({ ...own, metadata: changeFacts(own.changes) }, themselves).sentence).toBe(
+    "Mara hat sich die Aufgabe selbst zugewiesen",
+  );
+  // A tag that was only renamed in between is still the same tag.
+  expect(row({ tags: { from: [{ id: "a", name: "Alt" }], to: [{ id: "a", name: "Neu" }] } })).toEqual(["Tags geändert"]);
   const tagged = { ...event, metadata: {}, changes: { tags: { from: [], to: [tag("Einkauf")] } }, action: "item.tags.updated" };
   expect(spaceActivityRow(tagged, options).sentence).toBe("Mara added the tag “Einkauf”");
   expect(spaceActivityRow(tagged, named).sentence).toBe("Mara hat den Tag „Einkauf“ hinzugefügt");
@@ -158,6 +174,12 @@ test("an entry of several changes names every field with both values", () => {
   expect(itemActivityRow(several, options)).toMatchObject({
     summary: "Changed task",
     details: ["Status: Open → Doing", "Priority: empty → High", "Description: changed", "Tags: New added", "Tags: Old removed"],
+  });
+  // An entry from before the values were kept names every field it knows, not only some of them.
+  const old = { ...event, metadata: { changed: ["title", "description", "columnId", "startsAt", "endsAt"] } };
+  expect(itemActivityRow(old, options)).toMatchObject({
+    summary: "Changed task",
+    details: ["Title: changed", "Status: changed", "Time: changed", "Description: changed"],
   });
 });
 test("the checklist, comments and work say what happened to what", () => {

@@ -2255,14 +2255,17 @@ export const update = async (params: {
       current.recurrence && recurrence && !current.recurringEventId && current.startsAt && startsAt
         ? new Date(startsAt).getTime() - new Date(current.startsAt).getTime()
         : 0;
-    if (seriesShiftMilliseconds !== 0 && recurrence && data.recurrence === undefined) {
-      recurrence = {
-        ...recurrence,
-        rrule: shiftRecurrenceRule(recurrence.rrule, seriesShiftMilliseconds),
-        dtstart: startsAt,
-        exdate: recurrence.exdate.map((value) => shiftIsoInstant(value, seriesShiftMilliseconds)),
-      };
-    }
+    // Moving a series moves its rule along.
+    const movedRecurrence =
+      seriesShiftMilliseconds !== 0 && current.recurrence
+        ? {
+            ...current.recurrence,
+            rrule: shiftRecurrenceRule(current.recurrence.rrule, seriesShiftMilliseconds),
+            dtstart: startsAt,
+            exdate: current.recurrence.exdate.map((value) => shiftIsoInstant(value, seriesShiftMilliseconds)),
+          }
+        : current.recurrence;
+    if (data.recurrence === undefined) recurrence = movedRecurrence;
     if (!current.startsAt && !current.endsAt && (startsAt || endsAt) && claim)
       return { ok: false, error: "Release the task claim before converting it to an event", status: 409 };
     if (startsAt && endsAt && new Date(endsAt) <= new Date(startsAt)) {
@@ -2388,7 +2391,8 @@ export const update = async (params: {
     }
 
     const facts = itemChangeMetadata(
-      current,
+      // A rule that only moved along with its series is no change of its own.
+      { ...current, recurrence: movedRecurrence },
       {
         title,
         description,
@@ -3011,8 +3015,8 @@ export const setCompleted = async (params: {
         tx,
       );
     const activityKind = current.starts_at && current.ends_at ? "event" : "task";
-    // Repeating the state is no event, unless it brings a result.
-    if (completed !== (current.completed_at !== null) || params.result !== undefined)
+    // Repeating the state is no event, unless it moves the item to a column of that state or brings a result.
+    if (completed !== (current.completed_at !== null) || row.column_id !== row.from_id || params.result !== undefined)
       await activity.record(
         {
           spaceId: current.space_id,

@@ -109,6 +109,106 @@ suite("Spaces mutations record presentation facts in their transaction", () => {
       status: { from: { id: columns[0], name: "Open" }, to: { id: columns[1], name: "In review" } },
     });
   });
+  test("an entry says only what its own writes did when someone else, or another way, set the value in between", async () => {
+    const otherId = crypto.randomUUID();
+    await sql`INSERT INTO auth.users (id, uid, display_name, provider, profile) VALUES (${otherId}::uuid, ${`activity-${otherId}`}, 'Ben', 'local', 'user')`;
+    const ben = { kind: "user" as const, id: otherId };
+    const due = async (id: string, who: typeof actor, deadline: string) => {
+      setSystemTime(new Date(Date.now() + 60_000));
+      expect((await items.update({ id, actor: who, data: { deadline } })).ok).toBeTrue();
+    };
+    const deadlines = async (id: string) =>
+      (await history(id)).map((entry) => [entry.actor.displayName, entry.changes?.deadline?.from ?? null, entry.changes?.deadline?.to]);
+    try {
+      const id = await task();
+      await due(id, actor, "2026-10-26");
+      await due(id, ben, "2026-10-28");
+      await due(id, actor, "2026-10-23");
+      await due(id, actor, "2026-10-29");
+      expect(await deadlines(id)).toEqual([
+        ["Mara", "2026-10-28", "2026-10-29"],
+        ["Ben", "2026-10-26", "2026-10-28"],
+        ["Mara", null, "2026-10-26"],
+      ]);
+
+      // The board moves, the open item changes the status and the board moves back.
+      const moved = await task();
+      const step = async (change: Promise<{ ok: boolean }>) => {
+        expect((await change).ok).toBeTrue();
+        setSystemTime(new Date(Date.now() + 60_000));
+      };
+      await step(items.move({ id: moved, actor, columnId: columns[1]! }));
+      await step(items.update({ id: moved, actor, data: { columnId: columns[0]! } }));
+      await step(items.move({ id: moved, actor, columnId: columns[1]! }));
+      await step(items.update({ id: moved, actor, data: { columnId: columns[0]! } }));
+      expect((await history(moved)).map((entry) => [entry.action, entry.changes?.status?.to?.name])).toEqual([
+        ["task.updated", "Open"],
+        ["item.moved", "In review"],
+        ["task.updated", "Open"],
+        ["item.moved", "In review"],
+      ]);
+    } finally {
+      await sql`DELETE FROM auth.users WHERE id = ${otherId}::uuid`;
+    }
+  });
+  test("a task that moved to another Space begins a new entry there", async () => {
+    const id = await task();
+    const elsewhere = crypto.randomUUID();
+    await sql`INSERT INTO spaces.spaces (id, short_id, name) VALUES (${elsewhere}::uuid, ${testShortId()}, 'Elsewhere')`;
+    try {
+      const change = (space: string, field: string) =>
+        activity.record({
+          spaceId: space,
+          itemId: id,
+          actor,
+          action: "task.updated",
+          metadata: { changed: [], changes: { [field]: { from: null, to: "high" } } },
+          bucketStartedAt: new Date("2026-10-24T12:00:00Z"),
+        });
+      await change(spaceId, "priority");
+      await change(elsewhere, "location");
+      const rows = await sql<{ space_id: string; fields: string[] }[]>`
+        SELECT space_id, ARRAY(SELECT jsonb_object_keys(metadata->'changes')) AS fields
+        FROM spaces.activity_events WHERE item_id = ${id}::uuid ORDER BY id`;
+      expect(rows.map((row) => [row.space_id, ...row.fields])).toEqual([
+        [spaceId, "priority"],
+        [elsewhere, "location"],
+      ]);
+    } finally {
+      await sql`DELETE FROM spaces.spaces WHERE id = ${elsewhere}::uuid`;
+    }
+  });
+  test("moving a series is a new time, not a new repetition, and completing says the status it brought", async () => {
+    const created = await items.create({
+      spaceId,
+      data: {
+        columnId: columns[0]!,
+        title: "Weekly",
+        startsAt: "2026-10-26T08:00:00.000Z",
+        endsAt: "2026-10-26T09:00:00.000Z",
+        recurrence: { rrule: "FREQ=WEEKLY;BYDAY=MO", dtstart: "2026-10-26T08:00:00.000Z", exdate: [] },
+      },
+      createdBy: userId,
+      actor,
+    });
+    if (!created.ok) throw new Error(created.error);
+    const { id } = created.data;
+    expect((await items.update({ id, actor, data: { startsAt: "2026-10-27T08:00:00Z", endsAt: "2026-10-27T09:00:00Z" } })).ok).toBeTrue();
+    const [entry] = await history(id);
+    expect(entry?.metadata.changed).toEqual(["startsAt", "endsAt"]);
+    expect(Object.keys(entry?.changes ?? {})).toEqual(["schedule"]);
+
+    await sql`UPDATE spaces.columns SET is_done = true WHERE id = ${columns[1]!}::uuid`;
+    try {
+      const done = await task();
+      await sql`UPDATE spaces.items SET completed_at = now() WHERE id = ${done}::uuid`;
+      expect((await items.setCompleted({ id: done, actor, completed: true })).ok).toBeTrue();
+      expect((await items.setCompleted({ id: done, actor, completed: true })).ok).toBeTrue();
+      expect((await history(done)).map((row) => [row.action, row.changes?.status?.to?.name])).toEqual([["task.completed", "In review"]]);
+    } finally {
+      await sql`UPDATE spaces.columns SET is_done = false WHERE id = ${columns[1]!}::uuid`;
+    }
+  });
   test("tags, people and completion set on their own record a difference only", async () => {
     const id = await task();
     const [tag] = await sql<{ id: string }[]>`

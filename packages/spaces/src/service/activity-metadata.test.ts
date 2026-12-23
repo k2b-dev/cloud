@@ -50,6 +50,19 @@ test("the same values are no change, in whatever order a list comes", () => {
   expect(hasChanges(same)).toBeFalse();
   expect(hasChanges(itemChangeMetadata(before, before, { tags: tagChange([a!], []) }))).toBeTrue();
 });
+test("one instant in another spelling is no change", () => {
+  const event = {
+    ...before,
+    startsAt: "2026-10-24T08:00:00.000Z",
+    endsAt: "2026-10-24T09:00:00.000Z",
+    deadline: "2026-10-23T10:00:00.000Z",
+  };
+  const same = { ...event, startsAt: "2026-10-24T08:00:00Z", endsAt: "2026-10-24T11:00:00+02:00", deadline: "2026-10-23T10:00:00Z" };
+  expect(itemChangeMetadata(event, same)).toEqual({ changed: [], changes: {} });
+  expect(itemChangeMetadata(event, { ...same, deadline: "2026-10-23" }).changes).toEqual({
+    deadline: { from: "2026-10-23T10:00:00.000Z", to: "2026-10-23" },
+  });
+});
 test("an event's start and end are one value, and its facts name the fields that moved", () => {
   const event = { ...before, startsAt: "2026-10-24T08:00:00.000Z", endsAt: "2026-10-24T09:00:00.000Z" };
   const { changes } = itemChangeMetadata(event, { ...event, endsAt: "2026-10-24T10:00:00.000Z" });

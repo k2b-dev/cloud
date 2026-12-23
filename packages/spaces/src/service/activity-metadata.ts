@@ -48,9 +48,12 @@ export type ItemChanges = z.infer<typeof ItemChangesSchema>;
 const unkept = ["description", "url", "recurrence", "recurringEventId", "recurrenceId"] as const;
 
 const same = (before: unknown, after: unknown) => JSON.stringify(before) === JSON.stringify(after);
+/** One instant has many spellings ("…:00Z", "…:00.000Z", "…+01:00"); a day stays a day. */
+const instant = (value: string | null) => (value && value.length > 10 ? new Date(value).toISOString() : value);
 const onlyChanged = (changes: ItemChanges): ItemChanges =>
   Object.fromEntries(Object.entries(changes).filter(([, entry]) => entry && !same(entry.from, entry.to)));
-const schedule = ({ startsAt, endsAt, allDay }: Fields) => (startsAt || endsAt ? { startsAt, endsAt, allDay } : null);
+const schedule = ({ startsAt, endsAt, allDay }: Fields) =>
+  startsAt || endsAt ? { startsAt: instant(startsAt), endsAt: instant(endsAt), allDay } : null;
 const byId = <T extends { id: string }>(entries: readonly T[]): T[] => entries.toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
 export type ItemChangeMetadata = { changed: string[]; changes: ItemChanges };
@@ -61,7 +64,7 @@ export const itemChangeMetadata = (before: Fields, after: Fields, more: ItemChan
   changes: onlyChanged({
     title: { from: before.title, to: after.title },
     priority: { from: before.priority, to: after.priority },
-    deadline: { from: before.deadline, to: after.deadline },
+    deadline: { from: instant(before.deadline), to: instant(after.deadline) },
     schedule: { from: schedule(before), to: schedule(after) },
     estimate: { from: before.estimatedDurationMinutes, to: after.estimatedDurationMinutes },
     location: { from: before.location, to: after.location },
