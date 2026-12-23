@@ -983,7 +983,7 @@ for (const width of [390, 1440]) {
           });
         const detail = page.locator(".fa-det");
         // On the phone the details take the place of the list, so only the wide page shows a marked row.
-        if (width === 390) expect(await page.locator(".fa-lst").isVisible()).toBe(false);
+        if (width === 390) await page.locator(".fa-lst").waitFor({ state: "hidden" });
         else {
           const marked = page.locator('.fa-lst [aria-current="true"] a.k2-row-open');
           expect(await marked.count()).toBe(1);
