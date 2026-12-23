@@ -731,6 +731,23 @@ test("version history is a v2 workspace whose address names the open version", a
   expect(selected.map((row) => row.attributes.href)).toEqual([urls[1]]);
 });
 
+test("version history opens the only version in the server's picture, and shows the shared motif where none is chosen", async () => {
+  const versions = [
+    { id: "Version01", createdAt: "2026-10-11T10:00:00.000Z" },
+    { id: "Version02", createdAt: "2026-10-10T10:00:00.000Z" },
+  ];
+  const several = await renderEditorPage({ mode: "versions", versions });
+  expect(await select(several, '[data-detail-empty] svg[data-name="preview"]')).toHaveLength(1);
+  // the same picture the browser draws first: the version beside the list, its row current, the address without it
+  const one = await renderEditorPage({ mode: "versions", versions: versions.slice(0, 1) });
+  expect(await select(one, "[data-detail-empty]")).toEqual([]);
+  const [detail, ...others] = await select(one, '[data-k2-part="Pane"][data-detail]');
+  expect(others).toEqual([]);
+  // on the phone the list stays: the version is only the computer's preview of the place beside it
+  expect(detail?.attributes["data-detail-default"]).toBe("");
+  expect(await select(one, '.nb-versions a[href*="version="][aria-current="true"]')).toHaveLength(1);
+});
+
 test("Links from version history returns to version history", async () => {
   const html = await renderEditorPage({ mode: "versions" });
   const [links] = await select(html, '.notebook-sidebar-views a[href*="mode=graph"]');

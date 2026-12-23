@@ -439,12 +439,96 @@ for (const viewport of viewports) {
   }
 }
 
+const shots = process.env.NOTEBOOKS_V2_SHOTS;
+/** A picture of the page for the review, when the run asks for pictures. */
+const shot = async (page: Page, name: string) => {
+  if (!shots) return;
+  await settled(page);
+  await page.screenshot({ path: resolve(shots, `notebooks-versions-${name}.png`) });
+};
+const emptyPlace = (page: Page) => page.locator("[data-detail-empty]");
+
+test("with several versions and none chosen, the free place shows the shared motif and one sentence", async () => {
+  const page = await open(viewports[0]!.options, "de");
+  try {
+    await emptyPlace(page).locator('svg.k2-ill[data-name="preview"]').waitFor();
+    expect((await emptyPlace(page).textContent())?.trim()).toBe("Nichts ausgewählt");
+    // in the middle of the free place
+    const offset = await emptyPlace(page).evaluate((place) => {
+      const free = place.getBoundingClientRect();
+      const motif = place.querySelector("svg.k2-ill")!.getBoundingClientRect();
+      return Math.abs(motif.x + motif.width / 2 - (free.x + free.width / 2));
+    });
+    expect(offset).toBeLessThanOrEqual(1);
+    await shot(page, "none-1440");
+  } finally {
+    await page.context().close();
+  }
+}, 60_000);
+
+test("a note without a version says so once, over the whole width", async () => {
+  for (const viewport of viewports) {
+    const page = await open(viewport.options, "de", false, null, "empty");
+    try {
+      await page.locator('[data-k2-part="Empty"] svg.k2-ill[data-name="welcome"]').waitFor();
+      expect(await page.locator('[data-k2-part="Empty"]').allTextContents()).toEqual(["Noch keine Versionen."]);
+      expect(await emptyPlace(page).count()).toBe(0);
+      await shot(page, `empty-${viewport.options.viewport!.width}`);
+    } finally {
+      await page.context().close();
+    }
+  }
+}, 60_000);
+
+test("the only version stands open beside the list on a computer, and the address stays as it was", async () => {
+  const page = await open(viewports[0]!.options, "de", false, null, "single");
+  try {
+    await article(page).waitFor();
+    expect(await emptyPlace(page).count()).toBe(0);
+    expect(new URL(page.url()).searchParams.get("version")).toBeNull();
+    const row = page.locator(".nb-versions .k2-event a.k2-row-open");
+    expect(await row.getAttribute("aria-current")).toBe("true");
+    await shot(page, "single-1440");
+    // its row gives it an address of its own, and Back takes that away without an empty place in between
+    await row.click();
+    await page.waitForURL((url) => url.searchParams.get("version") === "Version01");
+    await article(page).waitFor();
+    await page.goBack();
+    await page.waitForURL((url) => url.searchParams.get("version") === null);
+    await article(page).waitFor();
+    expect(await emptyPlace(page).count()).toBe(0);
+  } finally {
+    await page.context().close();
+  }
+}, 60_000);
+
+test("on the phone the only version waits in the list until it is opened", async () => {
+  const page = await open(viewports[1]!.options, "de", false, null, "single");
+  try {
+    const row = page.locator(".nb-versions .k2-event a.k2-row-open");
+    await row.waitFor();
+    await settled(page);
+    expect(await page.locator("article").isVisible()).toBe(false);
+    expect(await row.getAttribute("aria-current")).toBeNull();
+    await shot(page, "single-390");
+    await row.click();
+    await article(page).waitFor();
+    expect(new URL(page.url()).searchParams.get("version")).toBe("Version01");
+    await page.getByRole("link", { name: labels.de.back }).click();
+    await row.waitFor();
+    expect(await page.locator("article").isVisible()).toBe(false);
+    expect(new URL(page.url()).searchParams.get("version")).toBeNull();
+  } finally {
+    await page.context().close();
+  }
+}, 60_000);
+
 // break-ui: worst-case names (a title without breaks, a 45+ character person among twelve, one-letter names, emoji),
-// non-Latin text (Japanese, Chinese, Arabic, Vietnamese), no versions and 1,200 versions (the first page of 20) keep the
+// non-Latin text (Japanese, Chinese, Arabic, Vietnamese), no versions, one, and 1,200 (the first page of 20) keep the
 // v2 rules at the phone's and a wide width, with the list alone and with a version open; the page never scrolls
 // sideways and throws nothing.
 describe("version history under worst-case data", () => {
-  for (const sample of ["normal", "worst", "intl", "empty", "huge"] as const)
+  for (const sample of ["normal", "worst", "intl", "empty", "single", "huge"] as const)
     for (const viewport of viewports)
       for (const opened of sample === "empty" ? [false] : [false, true])
         test(`${sample} ${viewport.name}${opened ? " with a version open" : ""}: the v2 rules hold and the page fits its width`, async () => {

@@ -22,6 +22,7 @@ import {
   type Person,
   Tabs,
   Text,
+  usePhone,
   useToast,
   VirtualList,
   Workspace,
@@ -95,7 +96,8 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const toast = useToast();
   const notebookId = () => props.ctx.notebook.id;
-  const [selectedVersionId, setSelectedVersionId] = createSignal<string | null>(props.initialVersionId);
+  /** The version in the address, which the person opened. */
+  const [openedVersionId, setOpenedVersionId] = createSignal<string | null>(props.initialVersionId);
   const targetId = (id: string | null, compare?: string | null) => (compare && compare !== id ? compare : CURRENT_ID);
   const [comparisonId, setComparisonId] = createSignal(targetId(props.initialVersionId, props.initialComparison));
   const [previewMode, setPreviewMode] = createSignal<PreviewMode>(
@@ -112,13 +114,15 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   const sidebar = useNotebookSidebar({
     ctx: props.ctx,
     get graphBack() {
-      return versionUrl(selectedVersionId());
+      return versionUrl(openedVersionId());
     },
   });
   const updatePreview = (mode: PreviewMode, compare = comparisonId()) => {
     setComparisonId(compare);
     setPreviewMode(mode);
-    replaceUrl(versionUrl(selectedVersionId()));
+    // a view of the only version, which opened by itself, opens it for good: the address says what shows
+    setOpenedVersionId(selectedVersionId());
+    replaceUrl(versionUrl(openedVersionId()));
   };
 
   const listSource = () => `${notebookId()}:${props.noteId}`;
@@ -159,6 +163,17 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   });
   const versions = createMemo(() => versionPages.pages().flatMap((page) => page.data));
   const pagination = createMemo(() => versionPages.pages().at(-1)?.pagination ?? null);
+  /**
+   * The version the page shows: the one in the address, else the only one there is. That one stands beside the list on a
+   * computer from the first picture on and leaves the address alone (`Pane detailDefault`); on the phone the list stays.
+   */
+  const selectedVersionId = createMemo(() => openedVersionId() ?? (pagination()?.total === 1 ? (versions()[0]?.id ?? null) : null));
+  // The server cannot know the phone, so its first picture is the computer's and the phone's list settles after it.
+  const phone = usePhone();
+  const [mounted, setMounted] = createSignal(false);
+  onMount(() => setMounted(true));
+  /** Whether a row's version is open. On the phone that is only one the person opened: the only one stays in the list. */
+  const isOpen = (id: string) => (mounted() && phone() ? openedVersionId() : selectedVersionId()) === id;
 
   const loadVersionData = async (source: string, abortSignal: AbortSignal): Promise<LoadedVersionData> => {
     if (source === CURRENT_ID) return { source, data: { createdAt: null, contentMd: props.currentContentMd, yjsSnapshot: "" } };
@@ -189,7 +204,8 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   });
   const contentLoading = () => selectedVersion.loading() || selectedVersion.refreshing();
   const changesLoading = () => contentLoading() || comparisonVersion.loading() || comparisonVersion.refreshing();
-  trackNavigation(() => !!selectedVersionId() && !selectedVersionData() && contentLoading());
+  // the only version, which opens by itself, is no navigation: its place says that it loads
+  trackNavigation(() => !!openedVersionId() && !selectedVersionData() && contentLoading());
   const changesFailed = () => !!selectedVersion.error() || !!comparisonVersion.error();
 
   // ── The open version, in the address ──
@@ -197,7 +213,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
   const open = (versionId: string | null) => {
     if (!versionId || comparisonId() === versionId) setComparisonId(CURRENT_ID);
     if (!versionId) setPreviewMode("content");
-    setSelectedVersionId(versionId);
+    setOpenedVersionId(versionId);
   };
   onMount(() => {
     // Back and forward move between open versions; the address says which.
@@ -374,6 +390,8 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
       <Workspace
         sidebar={<NotebookSidebarBody sidebar={sidebar} />}
         detail={480}
+        // without a version there is none to choose, so the sentence that says it has the whole width
+        detailEmpty={versionPages.pages().length > 0 && versions().length === 0 ? { widen: true } : undefined}
         // The note's tinted object head as in notebooks-v2-mockup v1, screen 3 (versions.port.css `.nb-vhead`): its sign,
         // its name as the page's heading, the notebook and the note's views; the versions are a view of
         // the note. On the phone it heads the list and gives way to the open version's page.
@@ -409,7 +427,7 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                   fallback={
                     <Show
                       when={versionPages.loading()}
-                      fallback={<Empty illustration={<Illustration name="folder" />} text={t().noVersions} />}
+                      fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noVersions} />}
                     >
                       <Loading rows={6} lines={2} lead="timeline" />
                     </Show>
@@ -455,10 +473,10 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                             at: version().createdAt,
                             time: dates.formatTime(version().createdAt, props.dateConfig),
                             href: versionUrl(version().id),
-                            current: selectedVersionId() === version().id,
-                            selected: selectedVersionId() === version().id,
+                            current: isOpen(version().id),
+                            selected: isOpen(version().id),
                             onNavigate: ({ push }) => {
-                              if (selectedVersionId() === version().id) return;
+                              if (openedVersionId() === version().id) return;
                               open(version().id);
                               push(undefined, { scroll: "manual" });
                             },
@@ -474,6 +492,8 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
           <Show when={selectedVersionId()}>
             <Pane
               detail
+              // the only version opened by itself: beside the list on a computer, never in place of it on the phone
+              detailDefault={openedVersionId() === null}
               label={t().versionPreview}
               back={{
                 label: t().savedVersions,

@@ -5,9 +5,9 @@ import VersionsWorkspace, { type NoteVersion } from "./VersionsWorkspace";
 
 /**
  * The break-ui samples beside the three sample versions (`normal`): worst-case names (`worst`), non-Latin text
- * (`intl`), no versions (`empty`) and 1,200 versions of which the first page of 20 (`huge`).
+ * (`intl`), no versions (`empty`), exactly one (`single`) and 1,200 versions of which the first page of 20 (`huge`).
  */
-export type VersionSample = "normal" | "worst" | "intl" | "empty" | "huge" | "paged";
+export type VersionSample = "normal" | "worst" | "intl" | "empty" | "single" | "huge" | "paged";
 
 declare global {
   interface Window {
@@ -66,6 +66,7 @@ const samples: Record<VersionSample, { title: string; versions: NoteVersion[]; t
     total: 3,
   },
   empty: { title: "Runbook", versions: [], total: 0 },
+  single: { title: "Runbook", versions: normal.slice(0, 1), total: 1 },
   huge: {
     title: "Runbook",
     versions: Array.from({ length: 20 }, (_, index) => version(index + 1, [person(userId(2), "Jana Berger", "h1")])),
