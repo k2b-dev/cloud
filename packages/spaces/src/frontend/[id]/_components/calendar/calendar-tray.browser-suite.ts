@@ -896,7 +896,8 @@ test("Enter in the duration plans the task, and a second try takes the first one
     const minutes = dialog.locator('input[type="number"]');
     await minutes.fill("45");
     await minutes.press("Enter");
-    const error = page.getByText("Keine Verbindung zum Server.", { exact: false });
+    // the message a person sees; the hidden live region for assistive technology keeps its last words
+    const error = page.getByText("Keine Verbindung zum Server.", { exact: false }).and(page.locator(":not([data-ui-sdk-announcer])"));
     await error.waitFor();
     // the dialog and what was typed stay for the next try
     expect(await minutes.inputValue()).toBe("45");
