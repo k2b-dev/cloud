@@ -1,6 +1,5 @@
 import { useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
-import { downloadArchive } from "@k2b/filegate/utils";
 import { navigate as commitHistory, type LinkNavigateEvent } from "@k2b/ssr/nav";
 import { cookies } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
@@ -53,6 +52,7 @@ import {
   withView,
 } from "./browser-preferences";
 import { directoryContext } from "./directory-pages";
+import { startArchiveDownload, startFileDownload } from "./downloads";
 import { readDroppedEntries, uploadRelativePath } from "./dropped-files";
 import FileInspector from "./FileInspector";
 import FileList, { type FileOperationView, type FileRow, type RowAttributes } from "./FileList";
@@ -324,13 +324,7 @@ export default function Browser(props: {
     mutation: async (items: readonly FileEntry[], { abortSignal }) => {
       if (items.length === 1 && !items[0]!.directory) {
         const lease = await contentLease(baseId(), items[0]!.path, abortSignal, t().downloadFailed, "download");
-        const link = document.createElement("a");
-        link.href = lease.url;
-        link.download = items[0]!.name;
-        link.rel = "noreferrer";
-        document.body.append(link);
-        link.click();
-        link.remove();
+        startFileDownload(lease.url, items[0]!.name);
         return;
       }
       const response = await apiClient.bases[":baseId"].archive.$post(
@@ -338,7 +332,7 @@ export default function Browser(props: {
         { init: { signal: abortSignal } },
       );
       if (!response.ok) return apiFailure(response, t().downloadFailed);
-      downloadArchive(await response.json());
+      startArchiveDownload(await response.json());
     },
     onError: (error) => toast.error(error.message),
   });

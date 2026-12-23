@@ -297,6 +297,12 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
   "papierkorb-leer": async (page) => {
     await page.getByText("Der Papierkorb dieser Ablage ist leer.", { exact: false }).first().waitFor({ state: "visible" });
   },
+  "papierkorb-ohne-ort": async (page) => {
+    // the day it was deleted stands once, on the phone too
+    const day = page.getByText("20.11.2026", { exact: true }).filter({ visible: true });
+    await day.first().waitFor({ state: "visible" });
+    expect(await day.count()).toBe(1);
+  },
   freigaben: async (page, width) => {
     await page.getByText("Front für Kundin").filter({ visible: true }).first().waitFor({ state: "visible" });
     if (width >= 600) await page.getByText("2 laufen in 3 Tagen ab").first().waitFor({ state: "visible" });

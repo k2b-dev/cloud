@@ -234,15 +234,18 @@ export default function FileList(props: {
                   </span>
                 </Show>
                 <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--info">
-                  <IconButton
-                    size="xs"
-                    variant="ghost"
-                    class="filesv2-list__info"
-                    label={props.messages.details(row().name)}
-                    onClick={() => props.onDetails(row())}
-                  >
-                    <i class="ti ti-info-circle" aria-hidden="true" />
-                  </IconButton>
+                  {/* while choosing several, a tap anywhere on the row chooses it */}
+                  <Show when={!props.selecting}>
+                    <IconButton
+                      size="xs"
+                      variant="ghost"
+                      class="filesv2-list__info"
+                      label={props.messages.details(row().name)}
+                      onClick={() => props.onDetails(row())}
+                    >
+                      <i class="ti ti-info-circle" aria-hidden="true" />
+                    </IconButton>
+                  </Show>
                 </span>
               </div>
             </Show>

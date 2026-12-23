@@ -15,7 +15,7 @@ import {
   useLocale,
   useToast,
 } from "@k2b/ui/v2";
-import { createEffect, createSignal, on, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { Area, Availability, Configuration, PublicConfiguration, RootSummary } from "../../contracts";
 import { read } from "./actions";
@@ -30,8 +30,11 @@ export type SettingsData = {
   issue: string | null;
 };
 
-/** The form's values: every stored key, the token only when typed (empty keeps the stored one). */
-type Draft = Configuration & { token: string };
+/**
+ * The form's values: every stored key, the token only when typed (empty keeps the stored one). The days stay as typed,
+ * so a number that cannot be saved is a change like any other: the bar shows it, and discard takes it back.
+ */
+type Draft = Omit<Configuration, "activityRetentionDays"> & { activityRetentionDays: string; token: string };
 const RETENTION = { min: 30, max: 3650 } as const;
 
 const draftOf = (configuration: PublicConfiguration): Draft => ({
@@ -39,7 +42,7 @@ const draftOf = (configuration: PublicConfiguration): Draft => ({
   cloud: { ...configuration.cloud },
   freeipa: { ...configuration.freeipa },
   collabora: { ...configuration.collabora },
-  activityRetentionDays: configuration.activityRetentionDays,
+  activityRetentionDays: String(configuration.activityRetentionDays),
   token: "",
 });
 
@@ -60,26 +63,15 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
     draft.set(area, { ...value()[area], [key]: next } as Draft[A]);
   const setCollabora = <K extends keyof Draft["collabora"]>(key: K, next: Draft["collabora"][K]) =>
     draft.set("collabora", { ...value().collabora, [key]: next });
-  const [retention, setRetention] = createSignal(String(props.configuration.activityRetentionDays));
-  // Discard and save put the stored number back into the field; typing keeps what was typed
-  createEffect(
-    on(
-      () => value().activityRetentionDays,
-      (days) => {
-        if (Number(retention()) !== days) setRetention(String(days));
-      },
-      { defer: true },
-    ),
-  );
   const save = async (next: Draft) => {
-    const days = Number(retention());
+    const days = Number(next.activityRetentionDays);
     if (!Number.isInteger(days) || days < RETENTION.min || days > RETENTION.max) throw new Error(t().retentionInvalid);
     const { token, ...stored } = { ...next, activityRetentionDays: days };
     await read(await apiClient.admin.configuration.$put({ json: { ...stored, ...(token ? { token } : {}) } }), t().failed);
     toast(t().saved2, { status: "ok" });
     refreshCurrentPath();
     // the token is never shown again: the form goes back to empty
-    return { ...stored, token: "" };
+    return { ...stored, activityRetentionDays: String(days), token: "" };
   };
   const [resetting, setResetting] = createSignal(false);
   const reset = async () => {
@@ -431,12 +423,8 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                       label={t().activityKeep}
                       min={RETENTION.min}
                       max={RETENTION.max}
-                      value={retention()}
-                      onInput={(next) => {
-                        setRetention(next);
-                        const days = Number(next);
-                        if (Number.isInteger(days)) draft.set("activityRetentionDays", days);
-                      }}
+                      value={value().activityRetentionDays}
+                      onInput={(next) => draft.set("activityRetentionDays", next)}
                       end={<span class="fa-muted">{t().days}</span>}
                     />
                     <span class="fa-muted fa-small">{t().retentionRange}</span>

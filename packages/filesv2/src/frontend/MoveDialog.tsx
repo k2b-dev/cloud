@@ -84,6 +84,7 @@ function DestinationPicker(props: {
       );
       if (!response.ok) {
         const failure = ErrorSchema.safeParse(await response.clone().json());
+        if (pending.signal.aborted) return;
         if (after && failure.success && failure.data.code === "cursor_invalid") {
           setFolders([]);
           setNext(null);
@@ -207,34 +208,30 @@ function DestinationPicker(props: {
               </For>
             }
           >
-            <Show
-              when={!loading()}
-              fallback={<Placeholder state="loading" align="left" class="col-span-full" description={t().loadingFiles} />}
-            >
-              <Show
-                when={!error()}
-                fallback={
-                  <Placeholder
-                    state="error"
-                    align="left"
-                    class="col-span-full"
-                    description={b().loadFailed}
-                    action={<Button onClick={() => void load()}>{b().retry}</Button>}
-                  />
-                }
-              >
-                <Show when={folders()?.length} fallback={<p class="col-span-full text-xs text-dimmed">{b().subfolders}: 0</p>}>
-                  <For each={folders()}>
-                    {(entry) => tile("ti ti-folder", entry.name, () => setLocation({ baseId: location().baseId, folder: entry.path }))}
-                  </For>
-                </Show>
-              </Show>
+            {/* a further page adds to the folders already listed, also while it loads and when it fails */}
+            <For each={folders()}>
+              {(entry) => tile("ti ti-folder", entry.name, () => setLocation({ baseId: location().baseId, folder: entry.path }))}
+            </For>
+            <Show when={loading() && !next()}>
+              <Placeholder state="loading" align="left" class="col-span-full" description={t().loadingFiles} />
+            </Show>
+            <Show when={error()}>
+              <Placeholder
+                state="error"
+                align="left"
+                class="col-span-full"
+                description={b().loadFailed}
+                action={<Button onClick={() => void load(next() ?? undefined)}>{b().retry}</Button>}
+              />
+            </Show>
+            <Show when={!loading() && !error() && !folders().length && !next()}>
+              <p class="col-span-full text-xs text-dimmed">{b().subfolders}: 0</p>
             </Show>
           </Show>
         </div>
-        <Show when={next()}>
+        <Show when={!error() && next()}>
           {(cursor) => (
-            <Button variant="ghost" disabled={loading()} onClick={() => void load(cursor())}>
+            <Button variant="ghost" loading={loading()} onClick={() => void load(cursor())}>
               {b().more}
             </Button>
           )}

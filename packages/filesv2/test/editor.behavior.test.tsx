@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { afterEach, describe, expect, jest, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
@@ -63,6 +63,33 @@ describe("Filesv2 office editing", () => {
   afterEach(() => {
     cleanup();
     requests.length = 0;
+  });
+
+  test("an office frame that never loads is no longer busy or reachable, and offers a new try and the way back", async () => {
+    const dom = createDomTestHarness();
+    const submit = dom.window.HTMLFormElement.prototype.submit;
+    dom.window.HTMLFormElement.prototype.submit = () => {};
+    const { default: Editor } = await import("../src/frontend/Editor");
+    let backs = 0;
+    jest.useFakeTimers();
+    const dispose = render(() => createComponent(Editor, { launch, onBack: () => backs++ }), dom.root);
+    cleanup = () => {
+      dispose();
+      jest.useRealTimers();
+      dom.window.HTMLFormElement.prototype.submit = submit;
+      dom.cleanup();
+    };
+    await flush();
+    expect(dom.root.querySelector("iframe")).not.toBeNull();
+    expect(dom.root.querySelector('.filesv2-editor[aria-busy="true"]')).not.toBeNull();
+    jest.advanceTimersByTime(60_000);
+    await flush();
+    expect(dom.root.querySelector("iframe")).toBeNull();
+    expect(dom.root.querySelector('[aria-busy="true"]')).toBeNull();
+    const actions = [...dom.root.querySelectorAll<HTMLButtonElement>("[role=alert] button")];
+    expect(actions.map((button) => button.textContent?.trim())).toEqual(["Back to folder", "Try again"]);
+    actions[0]!.click();
+    expect(backs).toBe(1);
   });
 
   test("office files open in the editor and the plus menu creates documents only when Collabora is configured", async () => {

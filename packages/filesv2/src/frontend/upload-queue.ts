@@ -1,3 +1,4 @@
+import { protectUnsavedInput, type UnsavedInputOptions } from "@k2b/ssr/nav";
 import { createSignal, onCleanup, batch as together } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import { createUploadRetryBudget, nextUploadRetry, sleepUploadRetry } from "../upload-retry";
@@ -44,6 +45,11 @@ export type UploadAdapter<G> = {
   ) => Promise<UploadOutcome>;
   /** The short reason a failed row shows. */
   reason: (error: unknown) => string;
+  /**
+   * Asks before a way out of the page that would stop running uploads; `true` leaves. A closed tab or a reload asks
+   * the browser's own question instead.
+   */
+  confirmLeave: UnsavedInputOptions["confirm"];
 };
 
 export type UploadQueue<G> = {
@@ -279,6 +285,8 @@ export function createUploadQueue<G>(adapter: UploadAdapter<G>): UploadQueue<G> 
     setRemainingSeconds(null);
   };
 
+  // The queue ends with its page, and the files with it: only finished ones are safe to leave.
+  protectUnsavedInput({ dirty: () => batch.rows.length > 0 && batch.phase === "running", confirm: adapter.confirmLeave });
   onCleanup(() => {
     disposed = true;
     controller?.abort();

@@ -26,5 +26,6 @@ export const createAdminPages = <T extends { id: string } | { path: string }>(
   // Filegate directory entries use their path within the current listing. Shares and archives have their own IDs.
   const key = (row: T) => ("id" in row ? row.id : row.path);
   const rows = createMemo(() => [...new Map(paging.pages().flatMap((page) => page.items.map((row) => [key(row), row] as const))).values()]);
-  return { paging, rows };
+  // A list opened at a cursor holds only the rest: how many rows it has says nothing about how many there are.
+  return { paging, rows, fromStart: after === undefined };
 };

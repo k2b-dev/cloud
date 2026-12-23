@@ -401,7 +401,16 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
   // an open thing on the phone is a page of its own: the root's head gives way (CSS by data-det)
   const somethingOpen = () => detailOpen() || (view() === "machines" && !!location().open);
   const workspace = () => (
-    <AdminWorkspace nav={props.nav} head={props.browse ? undefined : head()}>
+    <AdminWorkspace
+      nav={props.nav}
+      head={props.browse ? undefined : head()}
+      primary={
+        // the phone's round button; a storage open there is a page of its own and has its own deeds
+        !props.browse && view() === "machines" && !somethingOpen()
+          ? { label: t().newMachineStorage, icon: "plus", onClick: () => setCreatingMachine(true) }
+          : undefined
+      }
+    >
       <Pane label={t().storages} scrollKey={`files-admin-${view()}`}>
         <Canvas label={t().storages} height="fill">
           <div class="fa" data-det={somethingOpen() ? "" : undefined}>

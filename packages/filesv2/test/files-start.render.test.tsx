@@ -224,7 +224,13 @@ describe("Zuletzt, the start of Files", () => {
       service({ failMarks: true, bases: { items: [werkstatt], issues: [{ area: "freeipa", code: "unavailable" }], editor: null } }),
     );
     expect(failing?.recent).toBeNull();
-    expect(failing?.favorites).toEqual([]);
+    expect(failing?.favorites).toBeNull();
+    // one read brings favorites and opened files: its failure says so once, never as two empty lists
+    const lost = render(failing!);
+    expect(lost).toContain("Deine Favoriten und die zuletzt geöffneten Dateien ließen sich nicht laden.");
+    expect(lost).toContain("Erneut versuchen");
+    expect(lost).not.toContain("Noch keine Favoriten");
+    expect(lost).not.toContain("erscheinen hier");
     expect(failing?.issues).toEqual([{ area: "freeipa", code: "unavailable" }]);
     expect((await loadStart(call, options, service({ failShares: true })))?.shareCount).toBeNull();
     expect(await loadStart(call, options, service({ bases: { items: [], issues: [], editor: null } }))).toBeNull();

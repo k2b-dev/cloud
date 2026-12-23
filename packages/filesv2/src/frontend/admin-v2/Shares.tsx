@@ -140,9 +140,9 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                 },
                 {
                   label: t().unresolvedUploads,
-                  // the count only while there are some; "50+" when the first page is full
+                  // the count only while there are some and the list has its beginning; "50+" while more follow
                   count:
-                    !denied() && uploads().rows().length > 0
+                    !denied() && uploads().fromStart && uploads().rows().length > 0
                       ? uploads().paging.hasMore()
                         ? `${uploads().rows().length}+`
                         : uploads().rows().length

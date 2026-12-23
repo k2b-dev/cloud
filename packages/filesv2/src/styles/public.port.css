@@ -104,6 +104,12 @@
   border-radius: 6px;
   color: transparent;
 }
+/* A picture that failed keeps the place it had, so the download beside it does not move. */
+.fp-preview-failed {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1 / 1.2;
+}
 
 /* ── the entries of a list: rows under a line, the last without one ── */
 .fp-entries {
