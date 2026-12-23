@@ -351,6 +351,8 @@ beforeAll(async () => {
     "solid-client,solid-island{display:contents}",
   ].join("\n");
   server = Bun.serve({
+    // a held font waits for its test, not for Bun's 10 seconds: on a slow machine the font would fail and count as loaded
+    idleTimeout: 0,
     hostname: "127.0.0.1",
     port: 0,
     fetch(request) {
