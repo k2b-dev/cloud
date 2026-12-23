@@ -110,7 +110,7 @@ export default function RelationsView(props: RelationsViewProps) {
         />
       }
     >
-      <Show when={initial} fallback={<Empty illustration={<Illustration name="folder" />} text={t().noRelations} />}>
+      <Show when={initial} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noRelations} />}>
         {(relations) => (
           <>
             <Show when={relations().cycles.first}>

@@ -232,7 +232,7 @@ export default function RemindersScreen(props: RemindersScreenProps) {
                         onNavigate: ({ href }) => openPage(href, { replace: true }),
                       },
                     }
-                  : { illustration: <Illustration name="folder" />, text: t().noReminders }
+                  : { illustration: <Illustration name="welcome" />, text: t().noReminders }
               }
               phone={(row) => ({
                 lines: [name(row), row.error || r().daysBefore({ when: row.target, count: row.days })],

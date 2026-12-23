@@ -537,7 +537,7 @@ export const GroupBody = (props: {
           <h2>{t().hosts}</h2>
           <span class="ih-c">{props.ctx.number(props.group.hostTotal)}</span>
         </div>
-        <Show when={hosts().length > 0} fallback={<Empty illustration={<Illustration name="folder" />} text={t().noHostsInGroup} />}>
+        <Show when={hosts().length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noHostsInGroup} />}>
           <For each={hosts()}>
             {(host) => (
               <a class="ih-vrow" href={props.hostHref(host.fqdn)}>

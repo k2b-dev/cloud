@@ -181,7 +181,7 @@ export default function AuditScreen(props: AuditScreenProps) {
                       }}
                     />
                   ) : (
-                    <Empty illustration={<Illustration name="folder" />} text={t().noAuditEvents} />
+                    <Empty illustration={<Illustration name="welcome" />} text={t().noAuditEvents} />
                   )
                 }
               >

@@ -496,10 +496,7 @@ function Received(props: { data: WebhookTesterData }) {
               menu={(endpoint) => <Menu label={t().endpointActions({ name: endpoint().name })} items={deeds(endpoint())} />}
               endpointsWaiting={queries.endpoints.state.waiting()}
               endpointsState={
-                open() ? undefined : endpointsFailed() ? (
-                  // when the requests failed too, one statement and one way to try again stand for both
-                  <Failed text={failed() ? t().bothLoadFailed : t().endpointsLoadFailed} onRetry={retryFailed} />
-                ) : undefined
+                open() || failed() || !endpointsFailed() ? undefined : <Failed quiet text={t().endpointsLoadFailed} onRetry={retryFailed} />
               }
               rows={logs()}
               row={(log) => ({
@@ -513,19 +510,17 @@ function Received(props: { data: WebhookTesterData }) {
               compact={open()}
               state={
                 failed() ? (
-                  endpointsFailed() ? (
-                    <></>
-                  ) : (
-                    <Failed
-                      illustration={<Illustration name="error" />}
-                      text={t().loadFailed}
-                      onRetry={() => void queries.logs.state.retry()}
-                    />
-                  )
+                  // when the endpoints failed too, one statement and one way to try again stand for both
+                  <Failed
+                    fill
+                    text={endpointsFailed() ? t().bothLoadFailed : t().loadFailed}
+                    onRetry={endpointsFailed() ? retryFailed : () => void queries.logs.state.retry()}
+                  />
                 ) : waiting() > 0 || logs().length > 0 ? undefined : state().search ||
                   state().filters.endpoint ||
                   state().filters.method ? (
                   <Empty
+                    fill
                     illustration={<Illustration name="filter" />}
                     text={t().noMatches}
                     inlineAction={{ label: t().resetFilters, href: BASE, onNavigate: applyFilter(parse("")) }}
@@ -534,6 +529,7 @@ function Received(props: { data: WebhookTesterData }) {
                   <></>
                 ) : (
                   <Empty
+                    fill
                     illustration={<Illustration name="welcome" />}
                     text={endpoints().length ? t().emptyIncoming : t().noEndpoints}
                     inlineAction={endpoints().length ? undefined : { label: t().firstEndpoint, onClick: openCreate }}
@@ -959,13 +955,10 @@ function Sent(props: { data: WebhookTesterData }) {
               compact={open()}
               state={
                 failed() ? (
-                  <Failed
-                    illustration={<Illustration name="error" />}
-                    text={t().loadFailed}
-                    onRetry={() => void queries.logs.state.retry()}
-                  />
+                  <Failed fill text={t().loadFailed} onRetry={() => void queries.logs.state.retry()} />
                 ) : waiting() > 0 || logs().length > 0 ? undefined : state().search || state().filters.method ? (
                   <Empty
+                    fill
                     illustration={<Illustration name="filter" />}
                     text={t().noMatches}
                     inlineAction={{
@@ -979,7 +972,7 @@ function Sent(props: { data: WebhookTesterData }) {
                     }}
                   />
                 ) : (
-                  <Empty illustration={<Illustration name="welcome" />} text={t().emptyOutgoing} />
+                  <Empty fill illustration={<Illustration name="welcome" />} text={t().emptyOutgoing} />
                 )
               }
               scrollKey="tools-webhooks-sent"

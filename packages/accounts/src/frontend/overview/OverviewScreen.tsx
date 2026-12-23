@@ -293,7 +293,7 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                     {(rows) => (
                       <Show
                         when={rows().length > 0}
-                        fallback={<Empty illustration={<Illustration name="folder" />} text={t().noAuditEvents} />}
+                        fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noAuditEvents} />}
                       >
                         <AuditHistory view="overview" label={o().activity} rows={rows()} />
                       </Show>

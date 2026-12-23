@@ -204,7 +204,7 @@ export default function PolicyScreen(props: PolicyScreenProps) {
                 {(history) => (
                   <Show
                     when={history().items.length}
-                    fallback={<Empty illustration={<Illustration name="folder" />} text={t().historyEmptySub} />}
+                    fallback={<Empty illustration={<Illustration name="welcome" />} text={t().historyEmptySub} />}
                   >
                     <Digest timeline label={t().recentChanges} activity={policyEvents(history().items, true)} />
                   </Show>
@@ -408,7 +408,7 @@ export default function PolicyScreen(props: PolicyScreenProps) {
           {(page) => (
             <Show
               when={page().items.length}
-              fallback={<Empty fill illustration={<Illustration name="folder" />} text={t().historyEmptySub} />}
+              fallback={<Empty fill illustration={<Illustration name="welcome" />} text={t().historyEmptySub} />}
             >
               <Section title={t().historyChanges} count={page().items.length}>
                 <Digest timeline label={t().historyChangesLabel} activity={policyEvents(page().items, false)} />

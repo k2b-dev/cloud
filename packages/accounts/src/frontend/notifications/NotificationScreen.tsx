@@ -412,7 +412,7 @@ export default function NotificationScreen(props: NotificationScreenProps) {
                             onNavigate: ({ href }) => openPage(href, { replace: true }),
                           },
                         }
-                      : { illustration: <Illustration name="folder" />, text: t().noRecipients }
+                      : { illustration: <Illustration name="welcome" />, text: t().noRecipients }
                   }
                   phone={(row) => ({
                     lines: [row.name, row.mail ? `${row.email} · ${row.mail.label}` : row.email],

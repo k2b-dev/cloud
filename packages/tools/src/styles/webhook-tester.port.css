@@ -415,6 +415,11 @@
   min-height: 0;
   overflow: auto;
 }
+/* in place of the requests the state stands in the middle of what is left, the note at the end */
+.wht-scroll:has(> .k2-state) {
+  display: flex;
+  flex-direction: column;
+}
 /* fixed columns: placeholders and rows stand in the same ones */
 .wht-t {
   width: 100%;
@@ -720,6 +725,9 @@
   .wht-scroll {
     flex: none;
     overflow: visible;
+  }
+  .wht-scroll:has(> .k2-state) {
+    flex: 1 0 auto;
   }
   .wht-line {
     flex-wrap: wrap;

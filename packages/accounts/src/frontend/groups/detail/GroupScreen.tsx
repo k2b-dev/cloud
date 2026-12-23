@@ -595,7 +595,7 @@ export default function GroupScreen(props: GroupScreenProps) {
                       when={props.total > 0}
                       fallback={
                         <Empty
-                          illustration={<Illustration name={props.search ? "search" : "folder"} />}
+                          illustration={<Illustration name={props.search ? "search" : "welcome"} />}
                           text={emptyText()}
                           inlineAction={
                             props.search

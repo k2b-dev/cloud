@@ -128,7 +128,7 @@ export default function ProjectsScreen(props: { nav: NavProps; data: AiProjectsD
                 text: s().noProjectsMatch({ search: data().search }),
                 inlineAction: { label: t().showAll, href: contentHref({ sec: "projects", search: "", page: 1 }) },
               }
-            : { illustration: <Illustration name="folder" />, text: s().noProjects }
+            : { illustration: <Illustration name="welcome" />, text: s().noProjects }
         }
         phone={(project) => ({
           // slot for #4208/#4223 (DP): the Project's mark leads the phone row

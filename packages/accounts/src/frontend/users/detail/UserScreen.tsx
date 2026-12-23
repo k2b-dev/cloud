@@ -395,7 +395,7 @@ export default function UserScreen(props: Props) {
     );
   };
   const addAction = () => ({ label: r().addToGroups, icon: "users-plus", onClick: () => setDialog({ kind: "groups" }) });
-  const noGroups = () => <Empty illustration={<Illustration name="folder" />} text={t().noGroupMemberships} inlineAction={addAction()} />;
+  const noGroups = () => <Empty illustration={<Illustration name="welcome" />} text={t().noGroupMemberships} inlineAction={addAction()} />;
 
   const groups = () => (
     <Show when={groupsData()}>
@@ -771,7 +771,7 @@ export default function UserScreen(props: Props) {
                       {(entries) => (
                         <Show
                           when={entries().length > 0}
-                          fallback={<Empty illustration={<Illustration name="folder" />} text={r().noActivity} />}
+                          fallback={<Empty illustration={<Illustration name="welcome" />} text={r().noActivity} />}
                         >
                           <Digest
                             timeline
