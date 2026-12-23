@@ -59,6 +59,8 @@ describe("Grids review of expired drafts, initial HTML", () => {
     );
     expect(empty).toContain("No draft has reached its period");
     expect(empty).toContain('data-name="done"');
-    expect(empty).toMatch(/when the <span class="k2-state-way"><a [^>]*href="[^"]+"[^>]*>retention period<\/a><\/span> in their table's rules ends\./);
+    expect(empty).toMatch(
+      /when the <span class="k2-state-way"><a [^>]*href="[^"]+"[^>]*>retention period<\/a><\/span> in their table's rules ends\./,
+    );
   });
 });
