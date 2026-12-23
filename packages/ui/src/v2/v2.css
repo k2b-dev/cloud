@@ -10227,7 +10227,7 @@
 }
 .k2-ui .k2-input[data-search-select][data-tags] > .k2-input-end {
   inset-block: 0 auto;
-  inset-inline-end: 11px;
+  inset-inline-end: 12px;
   height: calc(var(--k2-h-control) - 2px);
 }
 /* The text takes what the chips leave of their line and only as much of a new one as it needs, so a chip that fits
