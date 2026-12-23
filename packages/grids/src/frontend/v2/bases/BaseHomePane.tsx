@@ -171,22 +171,23 @@ export default function BaseHomePane(props: BaseHomePaneProps) {
       </Canvas>
       <Pane.Split>
         <Pane label={t().tables}>
-          <Canvas label={t().tables}>
-            <div class="bh-home" data-port="">
-              <div class="bh-list">
-                <Show
-                  when={props.base.tables.length > 0}
-                  fallback={
-                    // a new base: the one way to make its first table
-                    <Empty
-                      illustration={<Illustration name="welcome" />}
-                      text={t().noTableYet}
-                      inlineAction={
-                        props.base.permission === "admin" ? { label: t().createFirstTable, onClick: () => props.onFirstTable() } : undefined
-                      }
-                    />
-                  }
-                >
+          <Show
+            when={props.base.tables.length > 0}
+            fallback={
+              // a new base: the one way to make its first table
+              <Empty
+                fill
+                illustration={<Illustration name="welcome" />}
+                text={t().noTableYet}
+                inlineAction={
+                  props.base.permission === "admin" ? { label: t().createFirstTable, onClick: () => props.onFirstTable() } : undefined
+                }
+              />
+            }
+          >
+            <Canvas label={t().tables}>
+              <div class="bh-home" data-port="">
+                <div class="bh-list">
                   <table role="table" aria-label={t().tables} aria-rowcount={rows().length + 1}>
                     <thead>
                       <tr>
@@ -253,10 +254,10 @@ export default function BaseHomePane(props: BaseHomePaneProps) {
                       }}
                     />
                   </table>
-                </Show>
+                </div>
               </div>
-            </div>
-          </Canvas>
+            </Canvas>
+          </Show>
         </Pane>
         {/* A shared table name belongs in the heading. A mixed history keeps the table with each change. */}
         <Show when={props.base.activity.length > 0}>
