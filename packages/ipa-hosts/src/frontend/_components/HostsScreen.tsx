@@ -702,9 +702,9 @@ export default function HostsScreen(props: HostsScreenProps) {
       // the list floats "Hostgruppe" on the phone; an empty mirror's way on is its sync, in its empty state. With a
       // group or host open there is none: on the phone the record is a page of its own
       primary={emptyMirror() || props.group || props.host ? undefined : { label: t().hostgroupShort, icon: "plus", onClick: newGroup }}
-      top={
+      // the first sync is the state's own action; its schedule stays in reach before there is a host
+      head={
         emptyMirror() ? (
-          // the first sync is the state's own action; its schedule stays in reach before there is a host
           <Bar
             start={<Text type="body">{t().hosts}</Text>}
             end={
@@ -713,7 +713,10 @@ export default function HostsScreen(props: HostsScreenProps) {
               </Button>
             }
           />
-        ) : (
+        ) : undefined
+      }
+      top={
+        emptyMirror() ? undefined : (
           <Canvas label={t().mirror}>
             <Show when={!props.group && !props.host}>
               <h1 class="sr-only">{t().hosts}</h1>
