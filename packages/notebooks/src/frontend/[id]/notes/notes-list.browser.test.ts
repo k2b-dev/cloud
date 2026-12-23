@@ -640,7 +640,7 @@ for (const width of [390, 680])
       expect((await row.locator("td").first().boundingBox())!.width).toBeGreaterThan(150);
       const count = tab.locator('[data-k2-part="Tabs"] [aria-current="page"] .k2-tab-count');
       expect(await count.textContent()).toBe("5");
-      expect(await row.getByRole("button", { name: /Aktionen für/ }).isVisible()).toBe(true);
+      await row.getByRole("button", { name: /Aktionen für/ }).waitFor({ state: "visible" });
       await row
         .getByRole("button", { name: /Tourenplanung KW 48/ })
         .first()

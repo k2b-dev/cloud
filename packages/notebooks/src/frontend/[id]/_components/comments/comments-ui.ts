@@ -188,7 +188,8 @@ export const createCommentsUi = (options: {
     return id;
   };
   const uncertain = (error: unknown) => error instanceof CommentRequestError && error.status >= 500;
-  const retryToast = (retry: () => void) => toast(options.t().actionFailed, { status: "bad", retry });
+  /** The toast's own button says "Try again", so its line only names the outcome. */
+  const retryToast = (retry: () => void) => toast(options.t().notDone, { status: "bad", retry });
 
   const undoAccept = (item: Annotation) =>
     working(item.id, async () => {

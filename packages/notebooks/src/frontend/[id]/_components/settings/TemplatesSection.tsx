@@ -2,6 +2,7 @@ import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import { toast } from "@k2b/ui";
 import { Button, Failed, Input, List, Loading, Menu, Row, Section, Setting, Text, useLocale } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
+import { isServer } from "solid-js/web";
 import { apiClient } from "@/api/client";
 import { PAGE_TEMPLATE_NAME_MAX_LENGTH, type PageTemplateSummary } from "@/lib/page-templates";
 import type { Notebook } from "../sidebar/types";
@@ -15,7 +16,9 @@ import { readErrorMessage } from "./utils";
 export function TemplatesSection(props: { settings: import("@k2b/ui/v2").Settings; notebook: Notebook; canWrite: boolean }) {
   const locale = useLocale();
   const t = () => notebookSettingsMessages.resolve([locale()]).t;
+  // client-only: this panel mounts when the user opens settings or visits its tab.
   const templates = query.create({
+    enabled: () => !isServer,
     source: () => props.notebook.id,
     load: async (notebookId, { abortSignal }): Promise<PageTemplateSummary[]> => {
       const res = await apiClient[":id"]["page-templates"].$get({ param: { id: notebookId } }, { init: { signal: abortSignal } });
