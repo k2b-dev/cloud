@@ -61,9 +61,7 @@
   border-radius: 1.5px;
   background: color-mix(in srgb, var(--k2b-text-subtle) 38%, transparent);
   content: "";
-  transition:
-    width var(--k2b-motion-fast) var(--k2b-ease-out),
-    background-color var(--k2b-motion-fast) var(--k2b-ease-out);
+  transition: background-color var(--k2b-motion-fast) var(--k2b-ease-out);
 }
 
 .k2b-ui .k2b-chat-chapters__mark[data-minor]::before {
