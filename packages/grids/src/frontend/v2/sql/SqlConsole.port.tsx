@@ -731,26 +731,28 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
   const historyPane = () => (
     <div class="sq-hist">
       <Show when={runs().length > 0} fallback={<p class="sq-none">{t().historyEmpty}</p>}>
-        <Digest
-          timeline
-          label={t().historyTitle}
-          activity={runs().map(
-            (item): ActivityEntry => ({
-              id: item.id,
-              text: <Text mono>{firstLine(item.sql).slice(0, 120)}</Text>,
-              at: item.at,
-              time: whenText(item.at, props.data.now, props.data.timeZone, locale(), yesterday()),
-              icon: item.summary.outcome === "error" ? "alert-circle" : "check",
-              tone: item.summary.outcome === "error" ? "bad" : undefined,
-              description:
-                item.summary.outcome === "rows"
-                  ? t().runRows({ rows: item.summary.rows, ms: item.summary.ms, cut: item.summary.truncated })
-                  : t().runError({ line: item.summary.line }),
-              selected: item.sql === text(),
-              onOpen: () => load(item.sql, null),
-            }),
-          )}
-        />
+        <div class="sq-runs">
+          <Digest
+            timeline
+            label={t().historyTitle}
+            activity={runs().map(
+              (item): ActivityEntry => ({
+                id: item.id,
+                text: <Text mono>{firstLine(item.sql).slice(0, 120)}</Text>,
+                at: item.at,
+                time: whenText(item.at, props.data.now, props.data.timeZone, locale(), yesterday()),
+                icon: item.summary.outcome === "error" ? "alert-circle" : "check",
+                tone: item.summary.outcome === "error" ? "bad" : undefined,
+                description:
+                  item.summary.outcome === "rows"
+                    ? t().runRows({ rows: item.summary.rows, ms: item.summary.ms, cut: item.summary.truncated })
+                    : t().runError({ line: item.summary.line }),
+                selected: item.sql === text(),
+                onOpen: () => load(item.sql, null),
+              }),
+            )}
+          />
+        </div>
         <Show when={runsNext() !== null}>
           <div class="sq-more">
             <Button variant="ghost" icon="chevron-down" onClick={() => void more("runs")}>

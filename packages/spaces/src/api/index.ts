@@ -270,6 +270,7 @@ const SpaceActivityRowSchema = z.object({
   by: z.string(),
   summary: z.string(),
   count: z.number().int(),
+  details: z.array(z.string()).describe("What the summary leaves out: the value before, or every changed field with both values"),
   origin: z.object({ name: z.string(), href: z.string().nullable(), runHref: z.string().nullable() }).optional(),
 });
 
@@ -3041,22 +3042,26 @@ const app = new Hono<AuthContext>()
           spaceId: access.internalId!,
           itemId: item.data.id,
           ...c.req.valid("query"),
+          changes: true,
         });
         const locale = getLocale(c);
         const authority = auth.getAuthority(c);
-        const origins = await presentActivityOrigins(
-          page.items,
-          authority,
-          {
-            cookie: c.req.header("Cookie"),
-            authorization: c.req.header("Authorization"),
-            requestId: c.req.header("X-Request-Id"),
-            traceparent: c.req.header("traceparent"),
-            tracestate: c.req.header("tracestate"),
-            signal: c.req.raw.signal,
-          },
-          locale,
-        );
+        const [origins, names] = await Promise.all([
+          presentActivityOrigins(
+            page.items,
+            authority,
+            {
+              cookie: c.req.header("Cookie"),
+              authorization: c.req.header("Authorization"),
+              requestId: c.req.header("X-Request-Id"),
+              traceparent: c.req.header("traceparent"),
+              tracestate: c.req.header("tracestate"),
+              signal: c.req.raw.signal,
+            },
+            locale,
+          ),
+          spacesService.activity.assigneeNames(page.items),
+        ]);
         const subject = c.get("accessSubject");
         const viewer: SpaceActivityIdentity =
           subject.type === "user" ? { kind: "user", id: subject.userId } : { kind: "service_account", id: subject.serviceAccountId };
@@ -3064,17 +3069,21 @@ const app = new Hono<AuthContext>()
         return respond(
           c,
           ok({
-            data: page.items.map((event) => ({
+            data: page.items.map(({ changes, ...event }) => ({
               ...event,
               space: { id: event.space.shortId, name: event.space.name, color: event.space.color },
               item: event.item ? { id: event.item.shortId, title: event.item.title } : null,
-              row: itemActivityRow(event, {
-                viewer,
-                assigneeId,
-                locale,
-                timeZone: getTimeZone(c),
-                origin: origins.get(event.id),
-              }),
+              row: itemActivityRow(
+                { ...event, changes },
+                {
+                  names,
+                  viewer,
+                  assigneeId,
+                  locale,
+                  timeZone: getTimeZone(c),
+                  origin: origins.get(event.id),
+                },
+              ),
             })),
             nextCursor: page.nextCursor,
           }),

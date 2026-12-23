@@ -51,6 +51,18 @@ describe("Mail v2 Events", () => {
     }
   }, 60_000);
 
+  test("the open conversation is archived from Events, where no row stands for it", async () => {
+    const { page } = await open("?view=events&conversation=Demo01");
+    try {
+      await page.locator('[data-k2-part="Pane"][data-detail]').getByRole("button", { name: "Weitere Aktionen" }).first().click();
+      const sent = page.waitForRequest("**/conversations/Demo01/actions");
+      await page.getByRole("menuitem", { name: "Archivieren", exact: true }).click();
+      expect((await sent).postData()).toContain("archive");
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   test("a kind from the status row narrows the feed through the route, and Zurücksetzen widens it again", async () => {
     const { page, errors } = await open("?view=events");
     try {

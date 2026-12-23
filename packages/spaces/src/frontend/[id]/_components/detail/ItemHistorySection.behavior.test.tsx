@@ -15,7 +15,12 @@ const load = async () => {
 };
 const modules = isServer ? undefined : await load();
 
-const entry = (id: string, summary: string, origin?: { name: string; href: string | null; runHref: string | null }) => ({
+const entry = (
+  id: string,
+  summary: string,
+  origin?: { name: string; href: string | null; runHref: string | null },
+  details: string[] = [],
+) => ({
   actor: { kind: origin ? "service_account" : "user", displayName: origin ? "machine:name" : "Ben" },
   row: {
     id,
@@ -24,6 +29,7 @@ const entry = (id: string, summary: string, origin?: { name: string; href: strin
     summary,
     by: origin?.name ?? "Ben",
     count: 1,
+    details,
     ...(origin ? { origin } : {}),
   },
 });
@@ -103,6 +109,25 @@ describe.skipIf(isServer)("A card's history", () => {
     expect(events[1]?.textContent).toContain("Aufgabe erstellt · legacyJob");
     expect(events[2]?.textContent).toContain("Code (gelöscht)");
     expect(dom.document.body.textContent).not.toContain("machine:name");
+  });
+
+  test("a row opens onto the value before, and only where there is one", async () => {
+    globalThis.fetch = (async () =>
+      json({
+        data: [entry("1", "Status auf „In Arbeit“ gesetzt", undefined, ["Bisher Offen"]), entry("2", "Aufgabe erstellt")],
+        nextCursor: null,
+      })) as unknown as typeof fetch;
+    const dom = mount();
+    Array.from(dom.document.querySelectorAll("button"))
+      .find((button) => button.textContent?.trim() === "Verlauf")!
+      .click();
+    await settle();
+    const [changed, created] = Array.from(dom.document.querySelectorAll('[data-k2-part="Digest.Entry"]'));
+    expect(created?.querySelector("button")).toBeNull();
+    expect(changed?.textContent).not.toContain("Bisher");
+    changed!.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click();
+    expect(changed?.querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
+    expect(changed?.textContent).toContain("Bisher Offen");
   });
 
   test("a failed load says so and retries in place", async () => {

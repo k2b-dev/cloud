@@ -15,17 +15,12 @@
   --demo-ruler: #a9b4c4;
   --demo-ruler-ink: #56606f;
   --demo-grip: #9aa7b8;
-  --demo-band: #f7f9fb;
   --demo-pill: #f0f3f7;
   --demo-pill-hover: #e5eaf1;
   --demo-hover: #f3f6fa;
   --demo-tint: #eaf1fd;
   --demo-ink: #1550bd;
   --demo-fresh: #dbe8fd;
-  --demo-string: #0b6b46;
-  --demo-word: #8b2fb3;
-  --demo-attribute: #8a4b0c;
-  --demo-number: #a4371f;
   container: demo / inline-size;
   margin-top: 26px;
   font-size: 14px;
@@ -42,17 +37,12 @@
   --demo-ruler: #4b535f;
   --demo-ruler-ink: #a2abb9;
   --demo-grip: #5f6977;
-  --demo-band: #15181e;
   --demo-pill: #252931;
   --demo-pill-hover: #2f343e;
   --demo-hover: #20242b;
   --demo-tint: #1b2a44;
   --demo-ink: #8fb8ff;
   --demo-fresh: #1f3354;
-  --demo-string: #6fd3b0;
-  --demo-word: #d1a1ff;
-  --demo-attribute: #e2b073;
-  --demo-number: #f0977f;
 }
 .ui-demo .k2-ui {
   background: none;
@@ -398,13 +388,13 @@
   position: relative;
   min-width: 0;
   border-top: 1px solid var(--c-line);
-  background: var(--demo-band);
+  background: var(--fibel-code-surface);
 }
 .ui-demo__code pre {
   margin: 0;
   padding: 16px 0;
   overflow-x: auto;
-  color: var(--c-ink);
+  color: var(--fibel-code-ink);
   font: 13px/21px var(--c-mono);
   tab-size: 2;
 }
@@ -437,7 +427,7 @@
   right: 8px;
   z-index: 1;
   border-radius: 8px;
-  background: var(--demo-band);
+  background: var(--fibel-code-surface);
 }
 .ui-demo__more {
   display: block;
@@ -454,19 +444,19 @@
   text-decoration: underline;
 }
 .ui-demo [data-token="string"] {
-  color: var(--demo-string);
+  color: var(--fibel-code-string);
 }
 .ui-demo [data-token="word"] {
-  color: var(--demo-word);
+  color: var(--fibel-code-keyword);
 }
 .ui-demo [data-token="tag"] {
-  color: var(--demo-ink);
+  color: var(--fibel-code-tag);
 }
 .ui-demo [data-token="attribute"] {
-  color: var(--demo-attribute);
+  color: var(--fibel-code-constant);
 }
 .ui-demo [data-token="number"] {
-  color: var(--demo-number);
+  color: var(--fibel-code-constant);
 }
 
 @container demo (width < 720px) {

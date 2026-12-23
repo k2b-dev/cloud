@@ -2,7 +2,7 @@ import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import { Link } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Avatar, Bar, Button, DateInput, Field, Menu, Popover, type ShowToast } from "@k2b/ui/v2";
+import { Avatar, Button, DateInput, Field, Menu, Popover, type ShowToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, createUniqueId, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { INACTIVE_ITEM_DAYS, type SpaceColumn, type SpaceItem } from "@/contracts";
@@ -321,18 +321,16 @@ export default function ItemRow(props: ItemRowProps) {
             icon="calendar"
             title={t.due}
             content={
+              <Field label={t.date} name={`due-${props.item.id}`}>
+                <DateInput value={dueDay() || (dayKey() ?? "")} onInput={setDueDay} />
+              </Field>
+            }
+            foot={
               <>
-                <Field label={t.date} name={`due-${props.item.id}`}>
-                  <DateInput value={dueDay() || (dayKey() ?? "")} onInput={setDueDay} />
-                </Field>
-                <Bar
-                  end={
-                    <>
-                      <Button onClick={() => void saveDue(null)}>{t.clear}</Button>
-                      <Button onClick={() => void saveDue(dueDay() || dayKey())}>{t.save}</Button>
-                    </>
-                  }
-                />
+                <Button onClick={() => void saveDue(null)}>{t.clear}</Button>
+                <Button variant="primary" onClick={() => void saveDue(dueDay() || dayKey())}>
+                  {t.save}
+                </Button>
               </>
             }
           >
