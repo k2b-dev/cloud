@@ -1103,6 +1103,8 @@ test("phone activity keeps the menu beside the search and never leaves a dot at 
               animation.effect?.getTiming().iterations !== Infinity,
           ),
     );
+    // The chip shows before the storage's activity is read; until then only placeholders stand in the list.
+    await tab.waitForFunction(() => document.querySelectorAll(".filesv2-history-rows .k2-row-l2").length >= 3);
     // The chips scroll sideways in their own row; the page itself never overflows.
     const chipsFit = await tab.locator(".filesv2-history-filters").evaluate((row) => {
       const rect = row.getBoundingClientRect();
