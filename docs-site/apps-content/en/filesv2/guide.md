@@ -166,7 +166,8 @@ retry budget and resumes acknowledged segments of the same unchanged file.
 the upload. Once commit has been sent, a lost response may already mean the
 file was published; Files keeps its upload identity to check the result.
 Leaving the workspace ends waits; moving between folders inside it does not
-stop queued uploads. A Filegate upload session lasts 24 hours, and terminal
+stop queued uploads. While files are on their way, closing or leaving the page
+asks first; downloading a file meanwhile does not. A Filegate upload session lasts 24 hours, and terminal
 receipts are retained for seven days.
 
 | Symptom | Safe next step |
@@ -227,7 +228,8 @@ over another person's work.
 
 The editor opens in the Cloud language and theme. Close and reopen it after
 a theme change; Files never reloads an active editor just to change its theme.
-If editing is unavailable, you can still download the document.
+If the editor does not open within a minute, choose **Try again** or **Back to
+folder**. If editing is unavailable, you can still download the document.
 
 ## Download files
 
@@ -258,7 +260,9 @@ connection fails, the preview shows the reason and **Retry**.
 Open **Trash** for the storage location, or use **Storage** in the trash header
 to choose another location. Entries show their original location, who deleted
 them, and when. Choose **Restore** to put an entry back. An existing destination
-is never overwritten; choose another path or resolve the conflict.
+is never overwritten; choose another path or resolve the conflict. The message
+after a restore names the place of the entry. You can restore several entries
+one after another without waiting.
 
 An unconfirmed deletion cannot be restored yet. Refresh before retrying if
 Files reports that the recorded item changed. Entries remain until an
@@ -271,7 +275,8 @@ from ordinary browsing and downloads.
 Use the selection's **Actions** to create a download link. A download share
 contains entries from one storage location and shows their current contents,
 including later additions to shared folders. Visitors can browse shared
-folders, download files, or request a ZIP.
+folders, download files, or request a ZIP. **Back**, **Forward**, and reload keep
+the open folder.
 
 An upload inbox receives files in one folder without granting download access.
 Public uploads never replace existing files. Uploaded names are hidden by
@@ -285,8 +290,8 @@ private, while the public note appears to visitors. You may set a password of
 for twelve hours in that browser, subject to expiry, revocation, and your
 current permissions.
 
-**Copy the public URL when you create the share.** It appears only once;
-Files cannot recover it from the stored token hash. If you lose it, create a
+**Copy the public URL when you create the share.** It appears only once, and
+the dialog stays open until the link is there. Files cannot recover it from the stored token hash. If you lose it, create a
 new link and revoke the old one.
 
 ### Manage your links and inboxes
