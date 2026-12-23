@@ -948,9 +948,15 @@ column gives back its width even on the first server paint. To open a
 preview separately from the row link, use
 `rowAction={row => ({ icon: "info-circle", label: row.title, pressed: current() === row.id, onClick: () => preview(row) })}`.
 The button keeps the primary ink and gains a background while pressed.
-An `href` instead of `onClick` gives a separate link. The shortcut takes 36 px
-ahead of the row menu. The phone form keeps this shortcut and the
-picture beside the selection box. Pass the same action to a media tile.
+An `href` instead of `onClick` gives a separate link. For several shortcuts, such as
+open and delete, pass one function each:
+`rowAction={[row => ({ icon: "arrow-right", label: "Open: " + row.title, href: href(row) }), row => canDelete(row) ? { icon: "trash", label: "Delete: " + row.title, danger: true, onClick: () => remove(row) } : undefined]}`.
+They stand side by side in one cell and show while the pointer or the focus is in
+the row; a touch screen keeps them in sight. The symbols draw no box in the row's
+tint: what opens is blue, `danger` is red. Never build an "open" column beside a
+delete shortcut. Each takes 28 px, and the last symbol ends on the table's edge. The
+phone form keeps the shortcuts and the picture beside the selection box, but leaves
+out a link to the row's own target. Pass the same action to a media tile.
 A changed `Workspace sidebarCollapsed` updates the mounted rail without
 writing the preference. Keep the list pane mounted when adding a detail.
 

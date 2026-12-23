@@ -1,6 +1,5 @@
 import {
   Avatar,
-  Button,
   Chip,
   type Column,
   createTableLayout,
@@ -42,7 +41,6 @@ type Options = {
   groups: PageGroup[];
   grouped?: string;
   order: (key: string) => Column<Row>["sort"];
-  recordHref: (id: number) => string;
   save: CellWrite;
 };
 
@@ -202,13 +200,13 @@ export function createRecordColumns(props: Options) {
   });
 
   // Let the name take all remaining space. Reveal supplementary fields in schema order,
-  // accounting for the selection, record link and delete action as well.
+  // accounting for the selection and the two actions at the row's end as well.
   const layout = createTableLayout<Row>({
     ...props.layout,
     get columns() {
       const result: LayoutColumn<Row>[] = [];
       const main = lead();
-      let needed = 160 + 44 + 80 + 36;
+      let needed = 160 + 44 + 72;
       const supplementary: { column: LayoutColumn<Row>; width: number }[] = [];
       const addWhenFits = (column: LayoutColumn<Row>, width: number) => {
         needed += width;
@@ -267,15 +265,6 @@ export function createRecordColumns(props: Options) {
       if (state) addState();
       // Empty fields remain available in the column menu, after fields holding data.
       for (const { column, width } of supplementary) addWhenFits(column, width);
-      result.push({
-        id: "grids_open",
-        title: props.t.open,
-        hideable: false,
-        width: { fixed: 80 },
-        cell: (row) => (
-          <Button variant="ghost" icon="arrow-right" label={props.t.open + ": " + title(row)} href={props.recordHref(Number(row.id))} />
-        ),
-      });
       return result;
     },
   });

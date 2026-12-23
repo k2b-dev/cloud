@@ -136,17 +136,17 @@ test("a saved width yields only after automatic widths, comes back with room and
     async (page) => {
       const wide = await measure(page);
       expect(wide.width).toBe(wide.space);
-      expect(wide.widths).toEqual([44, 180, wide.space - 630, 140, 110, 120, 36]);
+      expect(wide.widths).toEqual([44, 180, wide.space - 638, 140, 110, 120, 44]);
       expect(wide.overflow).toBe(0);
       await page.setViewportSize({ width: 1440, height: 760 });
       await settled(page);
       const larger = await measure(page);
-      expect(larger.widths.slice(2)).toEqual([410, 160, 150, 150, 36]);
+      expect(larger.widths.slice(2)).toEqual([410, 160, 150, 150, 44]);
       expect(larger.width).toBe(larger.space);
       await page.setViewportSize({ width: 760, height: 760 });
       await settled(page);
       const narrow = await measure(page);
-      expect(narrow.widths).toEqual([44, narrow.space - 390, 160, 150, 36]);
+      expect(narrow.widths).toEqual([44, narrow.space - 398, 160, 150, 44]);
       expect(narrow.grips).toEqual(["Product", "Location"]);
       expect(narrow.overflow).toBe(0);
       expect(await stored(page)).toEqual({ widths: { owner: 410 } });
@@ -205,7 +205,7 @@ test("an edge moves only its neighbours, stops at both minima and saves on relea
     await page.mouse.down();
     await page.mouse.move(start + 130, box.y + 10);
     await settled(page);
-    expect((await measure(page)).widths).toEqual([44, before.widths[1]!, 240, 140, 150, 150, 36]);
+    expect((await measure(page)).widths).toEqual([44, before.widths[1]!, 240, 140, 150, 150, 44]);
     expect(await stored(page)).toBeUndefined();
     await page.keyboard.press("Escape");
     await page.mouse.up();
@@ -222,12 +222,12 @@ test("an edge moves only its neighbours, stops at both minima and saves on relea
     await grip.press("Home");
     await grip.press("ArrowLeft");
     await settled(page);
-    expect((await measure(page)).widths).toEqual([44, before.widths[1]!, 120, 260, 150, 150, 36]);
+    expect((await measure(page)).widths).toEqual([44, before.widths[1]!, 120, 260, 150, 150, 44]);
     expect(await grip.getAttribute("aria-valuemax")).toBe("240");
     await grip.press("End");
     await grip.press("ArrowRight");
     await settled(page);
-    expect(await measure(page)).toMatchObject({ widths: [44, before.widths[1]!, 240, 140, 150, 150, 36], overflow: 0 });
+    expect(await measure(page)).toMatchObject({ widths: [44, before.widths[1]!, 240, 140, 150, 150, 44], overflow: 0 });
     await grip.press("Enter");
     await settled(page);
     expect(await stored(page)).toBeUndefined();
@@ -255,7 +255,7 @@ test("touch reaches both sides without a preliminary tap and skips a responsive 
       const before = await measure(page);
       await grip.press("ArrowLeft");
       await settled(page);
-      expect(await measure(page)).toMatchObject({ widths: [44, before.widths[1]! - 8, 168, 150, 36], overflow: 0 });
+      expect(await measure(page)).toMatchObject({ widths: [44, before.widths[1]! - 8, 168, 150, 44], overflow: 0 });
       await page.getByRole("button", { name: "Location" }).tap();
       expect(await page.getByText("Sorts 1").count()).toBe(1);
     },
@@ -321,7 +321,7 @@ test("an explicitly shown column without a width keeps room for its heading even
     700,
     async (page) => {
       const { widths, overflow } = await measure(page);
-      expect(widths).toEqual([44, 180, 120, 140, 110, 120, 44, 36]);
+      expect(widths).toEqual([44, 180, 120, 140, 110, 120, 44, 44]);
       expect(overflow).toBeGreaterThan(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(700);
     },
@@ -333,8 +333,8 @@ test("mandatory columns keep their minima, only the table scrolls when explicitl
     700,
     async (page) => {
       const { widths, width, overflow, phone } = await measure(page);
-      expect(widths).toEqual([44, 180, 120, 140, 110, 120, 36]);
-      expect(width).toBe(750);
+      expect(widths).toEqual([44, 180, 120, 140, 110, 120, 44]);
+      expect(width).toBe(758);
       expect(overflow).toBeGreaterThan(0);
       expect(phone).toBe(false);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(700);
