@@ -1,7 +1,7 @@
 import { CLOUD_AI_VIEW_SUFFIX, isAiViewPath } from "@k2b/cloud/ai/browser";
 import type { ConversationFileSource } from "@k2b/cloud/ai/solid";
 import { CloudViewFile } from "@k2b/cloud/ai/ui";
-import { useLocale } from "@k2b/ui";
+import { Placeholder, useLocale } from "@k2b/ui";
 import { createResource, Match, Show, Switch } from "solid-js";
 import { AssistantFilePreview } from "../AssistantFilePreview";
 import { chatPanelMessages } from "./chat-panel-messages";
@@ -23,9 +23,7 @@ function MailPreview(props: { file: ChatPanelUnfold; source: ConversationFileSou
       when={!mail.error && mail()}
       fallback={
         mail.error ? (
-          <p class="gv-hint" role="alert">
-            {t().previewFailed}
-          </p>
+          <Placeholder state="error" variant="inline" description={t().previewFailed} />
         ) : (
           <span class="gv-inline__wait" aria-hidden="true" />
         )

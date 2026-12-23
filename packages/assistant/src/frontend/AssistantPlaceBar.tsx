@@ -1,4 +1,4 @@
-import { AnchoredPopover, Button, IconButton, Skeleton, Tag, Tooltip, useLocale } from "@k2b/ui";
+import { AnchoredPopover, Button, IconButton, Placeholder, Skeleton, Tag, Tooltip, useLocale } from "@k2b/ui";
 import { createSignal, For, type JSX, Match, Show, Switch } from "solid-js";
 import { type AssistantPlaceView, placePolicyText } from "./assistant-place";
 import { placeMessages } from "./place-messages";
@@ -213,7 +213,14 @@ function WhatHere(props: { view: Available; onClose: () => void }) {
         </IconButton>
       </div>
       <Section title={t().whatHereFrom({ app: props.view.app.name })}>
-        <For each={props.view.tools} fallback={<li class="assistant-place-what__muted">{t().noTools}</li>}>
+        <For
+          each={props.view.tools}
+          fallback={
+            <li>
+              <Placeholder variant="inline" description={t().noTools} />
+            </li>
+          }
+        >
           {(tool) => (
             <li>
               <i class={tool.icon ?? "ti ti-tool"} aria-hidden="true" />

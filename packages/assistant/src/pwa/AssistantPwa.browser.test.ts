@@ -82,7 +82,8 @@ describe("The Assistant part on a phone", () => {
       try {
         places.push((await box(page, ".assistant-pwa-start__composer textarea[aria-label]")).y);
         if (query === "screen=start-error") {
-          expect(await page.getByText("Die Chats ließen sich nicht laden. Neu fragen kannst du trotzdem.").count()).toBe(1);
+          expect(await page.getByText("Die Chats ließen sich nicht laden.").count()).toBe(1);
+          expect(await page.locator(".k2b-placeholder[data-state='error'] svg.k2-ill").count()).toBe(1);
           await page.evaluate(() => (window as unknown as { harness: { hold: Set<string> } }).harness.hold.add("workspace/sidebar"));
           await page.click(".k2b-placeholder button");
           await page.locator("[aria-label='Chats werden geladen']").waitFor();

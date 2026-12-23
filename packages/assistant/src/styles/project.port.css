@@ -252,13 +252,6 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.gp-instr[data-empty] {
-  color: var(--k2-n500);
-}
-.gp .gp-none {
-  color: var(--k2-n500);
-  font-size: 13px;
-}
 
 /* ── rows (taste.css .rows/.r) ── */
 .gp .gp-rows {
@@ -448,8 +441,7 @@
 .gs-fields.gs-wide {
   max-width: 760px;
 }
-.gs-hint,
-.gs-none {
+.gs-hint {
   font: var(--k2-t-meta);
   color: var(--k2-n500);
 }
@@ -469,10 +461,6 @@
 .gp .gs-btn > .ti {
   font-size: 15px;
   color: var(--k2-n600);
-}
-.gp .gs-link {
-  font-weight: 500;
-  color: var(--k2-ai);
 }
 .gs-rows {
   display: flex;

@@ -1,7 +1,23 @@
 import type { AiApprovalPreferenceView, AiMemory, AiMemoryKind, AiPeopleModels, AiSkill, AiSkillSummary, AiUserPrefs } from "@k2b/cloud/ai";
 import { files as browserFiles } from "@k2b/stdlib/browser";
 import { LocaleProvider, useLocale } from "@k2b/ui";
-import { Button, confirm, Dialog, Facts, Field, Input, Menu, overlayParent, Select, Text, useToast } from "@k2b/ui/v2";
+import {
+  Button,
+  confirm,
+  Dialog,
+  Empty,
+  Facts,
+  Failed,
+  Field,
+  Illustration,
+  Input,
+  Loading,
+  Menu,
+  overlayParent,
+  Select,
+  Text,
+  useToast,
+} from "@k2b/ui/v2";
 import { createResource, createSignal, For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
@@ -54,19 +70,11 @@ const Section = (props: { id: string; title: string; description?: string; wide?
 );
 
 /** A read that is on its way or failed, said in the section's place, with a way to read again. */
-const ReadState = (props: { loading: boolean; failed: string | false; onRetry: () => void; loadingText: string }) => {
-  const text = useAssistantText();
-  return (
-    <Show when={props.failed} fallback={<Show when={props.loading}>{<p class="gs-none">{props.loadingText}</p>}</Show>}>
-      <p class="gs-none" role="alert">
-        {props.failed}{" "}
-        <button type="button" class="gs-link" onClick={() => props.onRetry()}>
-          {text("Retry")}
-        </button>
-      </p>
-    </Show>
-  );
-};
+const ReadState = (props: { loading: boolean; failed: string | false; onRetry: () => void }) => (
+  <Show when={props.failed} fallback={<Show when={props.loading}>{<Loading rows={3} lines={2} />}</Show>}>
+    {(failed) => <Failed text={failed()} onRetry={() => props.onRetry()} />}
+  </Show>
+);
 
 /**
  * Chat helpers that apply at once, as a switch does; a failed save turns the switch back and says so. The page owns
@@ -136,9 +144,8 @@ export function SystemPromptTab() {
           fallback={
             <ReadState
               loading={prompt.loading}
-              failed={prompt.error ? text("Could not load system prompt") : false}
+              failed={prompt.error ? text("Could not load system prompt.") : false}
               onRetry={() => void refetch()}
-              loadingText={text("Loading system prompt")}
             />
           }
         >
@@ -188,16 +195,15 @@ export function ApprovalsTab() {
           fallback={
             <ReadState
               loading={approvals.loading}
-              failed={approvals.error ? text("Could not load remembered approvals") : false}
+              failed={approvals.error ? text("Could not load remembered approvals.") : false}
               onRetry={() => void refetch()}
-              loadingText={text("Loading remembered approvals")}
             />
           }
         >
           {(items) => (
             <Show
               when={items().length > 0}
-              fallback={<p class="gs-none">{text("No remembered approvals. Actions will ask before they run.")}</p>}
+              fallback={<Empty illustration={<Illustration name="welcome" />} text={text("No remembered approvals yet.")} />}
             >
               <ul class="gs-rows" aria-busy={Boolean(revokingId())}>
                 <For each={items()}>
@@ -267,7 +273,10 @@ export function ApiAccessTab(props: { access: OpenAiApiAccess }) {
         <Show
           when={props.access.models.length > 0}
           fallback={
-            <p class="gs-none">{text("No AI model is available to you. An administrator can grant model access in the AI settings.")}</p>
+            <Empty
+              illustration={<Illustration name="lock" />}
+              text={text("An administrator has to give you access to an AI model first.")}
+            />
           }
         >
           <Facts items={props.access.models.map((model) => ({ label: model.label, value: model.id, mono: true, copy: model.id }))} />
@@ -385,24 +394,16 @@ export function SkillsTab(props: {
           <Show
             when={props.list}
             fallback={
-              <ReadState
-                loading={props.loading}
-                failed={props.failed ? text("Could not load skills") : false}
-                onRetry={props.reload}
-                loadingText={text("Loading skills")}
-              />
+              <ReadState loading={props.loading} failed={props.failed ? text("Could not load skills.") : false} onRetry={props.reload} />
             }
           >
             <Show
               when={props.filtered.length > 0}
               fallback={
-                <p class="gs-none">
-                  {text(
-                    props.query.trim()
-                      ? "No matching skills. Try a different search."
-                      : "No skills yet. Create or import one to get started.",
-                  )}
-                </p>
+                <Empty
+                  illustration={<Illustration name={props.query.trim() ? "search" : "welcome"} />}
+                  text={text(props.query.trim() ? "No skill matches your search." : "No skills yet.")}
+                />
               }
             >
               <ul class="gs-rows" aria-busy={Boolean(busyId()) || props.loading}>

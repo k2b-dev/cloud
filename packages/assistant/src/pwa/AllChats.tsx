@@ -247,28 +247,24 @@ export function AllChats(props: {
         <Match when={state() === "failed"}>
           <Placeholder
             state="error"
-            icon="ti ti-alert-circle"
             description={searched() || query().trim() ? t().searchFailed : t().allFailed}
-            onRetry={() => void load(query().trim())}
+            inlineAction={{ label: t().retry, onClick: () => void load(query().trim()) }}
           />
         </Match>
         <Match when={searched() && chats().length === 0}>
-          <div class="assistant-pwa-empty assistant-pwa-empty--quiet">
-            <i class="ti ti-search-off" aria-hidden="true" />
-            <p>{t().noResults({ query: searched() })}</p>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => {
+          <Placeholder
+            state="no-results"
+            description={t().noResults({ query: searched() })}
+            inlineAction={{
+              label: t().clearSearch,
+              onClick: () => {
                 clearTimeout(timer);
                 setQuery("");
                 props.onQueryChange("");
                 void load("");
-              }}
-            >
-              {t().clearSearch}
-            </Button>
-          </div>
+              },
+            }}
+          />
         </Match>
         <Match when={true}>
           <For each={sections()}>

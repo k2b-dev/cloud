@@ -10,8 +10,10 @@ import {
   Dialog,
   type Draft,
   describeChanges,
+  Failed,
   Field,
   Input,
+  Loading,
   Menu,
   Notice,
   overlayParent,
@@ -434,20 +436,9 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
       <Show
         when={e.creating || skill()}
         fallback={
-          <p class="gs-none" role={e.failed() ? "alert" : undefined}>
-            {e.failed() ? text("Could not load skill") : text("Loading skill")}{" "}
-            <Show when={e.failed()}>
-              <button
-                type="button"
-                class="gs-link"
-                disabled={e.loading()}
-                aria-busy={e.loading() ? "true" : undefined}
-                onClick={() => e.retry()}
-              >
-                {text("Retry")}
-              </button>
-            </Show>
-          </p>
+          <Show when={e.failed() && !e.loading()} fallback={<Loading rows={4} lines={2} />}>
+            <Failed text={text("Could not load skill.")} onRetry={() => e.retry()} />
+          </Show>
         }
       >
         <div class="gs-skill-line">
@@ -707,18 +698,9 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
             {/* A Skill the person manages whose grants could not be read (again): says so beside what it shows, with a
                 retry that runs once at a time. */}
             <Show when={e.failed() && e.current()?.skill.permission === "admin"}>
-              <p class="gs-none" role="alert">
-                {text("Could not load access")}{" "}
-                <button
-                  type="button"
-                  class="gs-link"
-                  disabled={e.loading()}
-                  aria-busy={e.loading() ? "true" : undefined}
-                  onClick={() => e.retry()}
-                >
-                  {text("Retry")}
-                </button>
-              </p>
+              <Show when={!e.loading()} fallback={<Loading rows={1} />}>
+                <Failed text={text("Could not load access.")} onRetry={() => e.retry()} />
+              </Show>
             </Show>
             <Show when={e.current()?.access && !editingAccess()}>
               <div>

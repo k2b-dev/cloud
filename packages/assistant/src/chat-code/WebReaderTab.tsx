@@ -1,5 +1,16 @@
 import type { WebReaderResult } from "@k2b/cloud/ai";
-import { Button, Dropdown, type DropdownItem, IconButton, IconButtonLink, MarkdownView, Skeleton, useLocale } from "@k2b/ui";
+import {
+  Button,
+  Dropdown,
+  type DropdownItem,
+  IconButton,
+  IconButtonLink,
+  Illustration,
+  MarkdownView,
+  Placeholder,
+  Skeleton,
+  useLocale,
+} from "@k2b/ui";
 import { createResource, createSignal, Match, Show, Switch } from "solid-js";
 import { readWebPage } from "../api/web-reader-client";
 import { isWebAddress } from "../web-address";
@@ -13,6 +24,8 @@ const standOf = (iso: string, locale: string, today: string, now = new Date()) =
     ? `${today}, ${time}`
     : `${new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(date)}, ${time}`;
 };
+
+const hostOf = (url: string) => (URL.canParse(url) ? new URL(url).host : url);
 
 /** What the address carries to the website, as "wert = 2000 · ziel = lyon". */
 const queryOf = (url: string) => {
@@ -79,6 +92,10 @@ export function WebReaderTab(props: {
     return result?.status === "ready" ? result : null;
   };
   const shown = () => ready()?.finalUrl ?? current();
+  const openOwn = () =>
+    isWebAddress(current())
+      ? { label: t().openOwn, onClick: () => void window.open(current(), "_blank", "noopener,noreferrer") }
+      : undefined;
   const mark = () => (page.loading ? t().fetching : page.latest?.status === "confirm" ? t().notFetched : t().readingView);
   return (
     <div class="web-reader">
@@ -175,27 +192,22 @@ export function WebReaderTab(props: {
           </Match>
           <Match when={page.latest?.status === "redirect_blocked" && page.latest}>
             {(result) => (
-              <div class="web-reader__notice" role="alert">
-                <p>{t().redirectBlocked}</p>
-                <p class="web-reader__meta">{(result() as Extract<WebReaderResult, { status: "redirect_blocked" }>).finalUrl}</p>
+              <div role="alert">
+                <Placeholder
+                  state="no-access"
+                  description={t().redirectBlocked({
+                    address: hostOf((result() as Extract<WebReaderResult, { status: "redirect_blocked" }>).finalUrl),
+                  })}
+                />
               </div>
             )}
           </Match>
           <Match when={page.latest?.status === "unreadable" || page.latest?.status === "error"}>
-            <div class="web-reader__notice" role="alert">
-              <p>{t().unreadable}</p>
-              <p class="web-reader__meta">{t().unreadableDetail}</p>
-              <a class="web-reader__link" href={isWebAddress(current()) ? current() : undefined} target="_blank" rel="noopener noreferrer">
-                {t().openOwn}
-              </a>
-            </div>
+            <Placeholder state="error" description={t().unreadable} inlineAction={openOwn()} />
           </Match>
           <Match when={page.latest?.status === "unavailable"}>
-            <div class="web-reader__notice" role="status">
-              <p>{t().unavailable}</p>
-              <a class="web-reader__link" href={isWebAddress(current()) ? current() : undefined} target="_blank" rel="noopener noreferrer">
-                {t().openOwn}
-              </a>
+            <div role="status">
+              <Placeholder illustration={<Illustration name="missing" />} description={t().unavailable} inlineAction={openOwn()} />
             </div>
           </Match>
           <Match when={ready()}>

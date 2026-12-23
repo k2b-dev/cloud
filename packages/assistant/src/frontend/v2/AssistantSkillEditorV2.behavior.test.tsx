@@ -116,7 +116,7 @@ test("a stored Skill's editor shows the server's read at once, with no read of i
   cleanups.push(() => getSkill.mockRestore());
   const h = mount({ skillId: "SkL123", seed: { skill: stored(), access: [], projects: [] }, onSaved: () => {}, onDeleted: () => {} });
   expect([...h.root.querySelectorAll<HTMLInputElement>("input")].some((field) => field.value === "release-notes")).toBe(true);
-  expect(h.text()).not.toContain("Loading skill");
+  expect(h.root.querySelector('[data-k2-part="Loading"]')).toBeNull();
   await Bun.sleep(50);
   expect(getSkill).not.toHaveBeenCalled();
   expect(h.text()).toContain("Manage access");

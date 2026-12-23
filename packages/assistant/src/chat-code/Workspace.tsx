@@ -410,8 +410,7 @@ export function ChatWorkspace(props: {
                   <Placeholder
                     state="error"
                     variant="panel"
-                    title={t().loadFailed}
-                    description={t().loadFailedDescription}
+                    description={t().loadFailed}
                     illustration={<Illustration name="error" />}
                     inlineAction={{ label: t().retry, onClick: reset }}
                   />

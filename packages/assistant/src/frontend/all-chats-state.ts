@@ -1,6 +1,6 @@
 import type { AiConversation, AiConversationPage, AiConversationStatusFilter } from "@k2b/cloud/ai";
 import { query as solidQuery } from "@k2b/stdlib/solid";
-import { useLocale } from "@k2b/ui";
+import { type IllustrationName, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, onCleanup } from "solid-js";
 import { assistantApi } from "../api/client";
 import { type AssistantLiveInvalidation, matchesAssistantInvalidation, useAssistantLive } from "./assistant-live";
@@ -24,6 +24,14 @@ export const emptyViewText = (view: ChatView, search: string, text: (value: stri
   if (view === "failed") return text("No failed chats.");
   if (view === "unread") return text("No new responses.");
   return text("No chats yet.");
+};
+
+/** The motif beside `emptyViewText`: a view that waits for nothing is done, not broken. */
+export const emptyViewMotif = (view: ChatView, search: string): IllustrationName => {
+  if (search) return "search";
+  if (view === "archived") return "folder";
+  if (view === "running" || view === "needs_attention" || view === "failed" || view === "unread") return "done";
+  return "welcome";
 };
 
 export const createAllChats = (props: {

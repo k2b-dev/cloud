@@ -8,8 +8,10 @@ import {
   Canvas,
   createDraft,
   createSettings,
+  Empty,
   Failed,
   Field,
+  Illustration,
   Input,
   Loading,
   Menu,
@@ -276,7 +278,7 @@ export default function AssistantPrefsV2(props: {
   return (
     <Pane label={assistantMessages.resolve([locale()]).t.personalize}>
       <Show when={!read.loading} fallback={<Loading rows={4} lines={2} />}>
-        <Show when={data()} fallback={<Failed text={text("Failed to load AI preferences")} onRetry={() => void refetch()} />}>
+        <Show when={data()} fallback={<Failed text={text("Failed to load AI preferences.")} onRetry={() => void refetch()} />}>
           {(loaded) => (
             <Canvas label={v2().prefsTitle} height="fill">
               <div class="gp">
@@ -427,20 +429,20 @@ export default function AssistantPrefsV2(props: {
                               <Show
                                 when={memory.items()}
                                 fallback={
-                                  <Show when={memory.memories.error} fallback={<p class="gs-none">{text("Loading personalization")}</p>}>
-                                    <p class="gs-none" role="alert">
-                                      {text("Could not load personalization")}{" "}
-                                      <button type="button" class="gs-link" onClick={() => void memory.refetch()}>
-                                        {text("Retry")}
-                                      </button>
-                                    </p>
+                                  <Show when={memory.memories.error} fallback={<Loading rows={3} lines={2} />}>
+                                    <Failed text={text("Could not load personalization.")} onRetry={() => void memory.refetch()} />
                                   </Show>
                                 }
                               >
                                 {(items) => (
                                   <Show
                                     when={items().length > 0}
-                                    fallback={<p class="gs-none">{memory.query().trim() ? v2().prefsNoMatch : v2().prefsNone}</p>}
+                                    fallback={
+                                      <Empty
+                                        illustration={<Illustration name={memory.query().trim() ? "search" : "welcome"} />}
+                                        text={memory.query().trim() ? v2().prefsNoMatch : v2().prefsNone}
+                                      />
+                                    }
                                   >
                                     <ul class="gs-rows gs-memories" aria-busy={memory.busy() || memory.memories.loading}>
                                       <For each={items()}>

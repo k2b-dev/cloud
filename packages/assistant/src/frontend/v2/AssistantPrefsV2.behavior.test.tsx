@@ -185,7 +185,8 @@ test("searching personalization keeps the field, its focus and the previous resu
   const h = mount({ tab: "personalization" });
   const rows = () => [...h.root.querySelectorAll(".gs-memories > .gs-r")].map((row) => row.textContent ?? "");
   await waitFor(() => pending.has(""));
-  expect(h.text()).toContain("Loading personalization");
+  const waiting = () => h.root.querySelector('.gs [data-k2-part="Loading"]');
+  expect(waiting()).not.toBeNull();
   // More than ten memories give the list its search.
   pending.get("")!(Array.from({ length: 11 }, (_, index) => memory(`m${index}`, index === 3 ? "Prefer short answers" : `Answer ${index}`)));
   await waitFor(() => rows().length === 11);
@@ -199,7 +200,7 @@ test("searching personalization keeps the field, its focus and the previous resu
   expect(listMemories.mock.calls.at(-1)?.[0]).toMatchObject({ q: "short" });
   expect(h.root.querySelector('input[type="search"]')).toBe(search);
   expect(h.document.activeElement).toBe(search);
-  expect(h.text()).not.toContain("Loading personalization");
+  expect(waiting()).toBeNull();
   expect(rows()).toHaveLength(11);
 
   pending.get("short")!([memory("m3", "Prefer short answers")]);
@@ -291,7 +292,7 @@ test("a remembered approval is revoked in its row and the list reads again", asy
   expect(button).toBeDefined();
   button!.click();
   await waitFor(() => h.requests.includes("DELETE /api/ai/approval-preferences/ap1"));
-  await waitFor(() => h.text().includes("No remembered approvals. Actions will ask before they run."));
+  await waitFor(() => h.text().includes("No remembered approvals yet."));
   await waitFor(() => h.text().includes("Mail senden will ask for approval again"));
 });
 
@@ -367,7 +368,7 @@ test("a revoke that is done is never offered again: a failed read after it says 
   await waitFor(() => h.text().includes("Mail senden will ask for approval again"));
   expect(h.text()).not.toContain("Failed to revoke approval");
   alert()!.querySelector("button")!.click();
-  await waitFor(() => h.text().includes("No remembered approvals. Actions will ask before they run."));
+  await waitFor(() => h.text().includes("No remembered approvals yet."));
   expect(h.requests.filter((request) => request === "DELETE /api/ai/approval-preferences/ap1")).toHaveLength(1);
   expect(reads).toBe(3);
 });
@@ -503,9 +504,13 @@ test("a Skill deed that went through is never offered again: a failed read after
   yes.click();
   const alert = () => h.root.querySelector<HTMLElement>('[role="alert"]');
   await waitFor(() => alert()?.textContent?.includes("Could not load skills") === true);
+  // The failed and the empty list are the shared states, each with its motif and one sentence.
+  const motif = (part: string) => h.root.querySelector(`[data-k2-part="${part}"] > svg.k2-ill`)?.getAttribute("data-name");
+  expect(motif("Failed")).toBe("error");
   expect(h.text()).not.toContain("Failed to delete skill");
   alert()!.querySelector("button")!.click();
-  await waitFor(() => h.text().includes("No skills yet. Create or import one to get started."));
+  await waitFor(() => h.text().includes("No skills yet."));
+  expect(motif("Empty")).toBe("welcome");
   expect(deleteSkill).toHaveBeenCalledTimes(1);
   expect(readsAfter).toBe(2);
 });
@@ -542,7 +547,8 @@ test("Back from a Skill restores the filtered count, query and list position", a
   search().value = "none";
   search().dispatchEvent(new Event("input", { bubbles: true }));
   expect(count()).toBe("0");
-  expect(h.text()).toContain("No matching skills");
+  expect(h.text()).toContain("No skill matches your search.");
+  expect(h.root.querySelector('[data-k2-part="Empty"] > svg.k2-ill')?.getAttribute("data-name")).toBe("search");
 });
 
 test("a Skill whose description only repeats its name shows the name once", async () => {
@@ -573,7 +579,7 @@ test("the Skills tab shows the server's list on its first render: no read and no
   cleanups.push(() => listSkills.mockRestore());
   const h = mount({ tab: "skills", skills: [skill("s1", "release-notes")] });
   expect(h.text()).toContain("release-notes");
-  expect(h.text()).not.toContain("Loading skills");
+  expect(h.root.querySelector('[data-k2-part="Loading"]')).toBeNull();
   await Bun.sleep(50);
   expect(h.text()).toContain("release-notes");
   expect(listSkills.mock.calls.length).toBe(0);

@@ -4151,6 +4151,14 @@ describe("Assistant on v2", () => {
         await dialog.getByRole("searchbox").fill("Rechnung");
         await waitForHistoryResults(dialog, 1);
         expect(await dialog.locator(".gc-r").first().textContent()).toContain("Rechnung 2026-118 prüfen");
+        // Nothing found: the motif and one sentence in the middle of the list's place.
+        await dialog.getByRole("searchbox").fill("Gibt es nicht");
+        const none = dialog.locator('[data-k2-part="Empty"]');
+        await none.waitFor();
+        expect(await none.locator("svg.k2-ill").getAttribute("data-name")).toBe("search");
+        expect((await none.textContent())?.trim()).toBe("Keine passenden Chats gefunden.");
+        await settled(page);
+        await shoot(page, `${view.name}-all-chats-none`);
         // Archived chats are restored from their row.
         await dialog.getByRole("searchbox").fill("");
         // Clearing is debounced; the feed may already have loaded more than one page when it completes.

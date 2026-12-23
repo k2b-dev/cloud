@@ -8,6 +8,7 @@ import {
   Dialog,
   Empty,
   Field,
+  Illustration,
   Inline,
   Input,
   List,
@@ -143,7 +144,10 @@ function SearchIndex(props: { conversationId: string }) {
       <Show when={state() !== "failed"}>
         {/* A list, not a table: the runs are few, and a table here would load the table's code with the chat. */}
         <Show when={state() !== "loading"} fallback={<Loading rows={3} lines={2} />}>
-          <Show when={runs().length > 0} fallback={<Empty icon="list-search" text={text("No index runs yet.")} />}>
+          <Show
+            when={runs().length > 0}
+            fallback={<Empty illustration={<Illustration name="welcome" />} text={text("No index runs yet.")} />}
+          >
             <List label={text("Index runs")}>
               <For each={runs()}>
                 {(run) => (
