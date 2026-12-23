@@ -278,6 +278,7 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
+  60 /* the clearing × of a searched Select and the tabs at a head's end together, measured 23.12.2026: 69 904 bytes */ +
   1_601 +
   683 +
   457 +

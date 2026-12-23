@@ -187,6 +187,8 @@ export default function ItemDetailPane(props: Props) {
           width={{ min: 360, default: 480 }}
           label={props.route.error() ? t.couldNotLoadDetails : t.loadingDetails}
           back={{ label: props.spaceName, href: props.route.baseHref(), onNavigate: () => props.route.close() }}
+          // the item's menu keeps its place in the phone's bar while the item loads
+          backActions={<Button variant="ghost" icon="dots" label={t.moreItemActions} disabled />}
           head={<Bar end={closeButton()} />}
         >
           <Show when={props.route.error()} fallback={<Loading rows={6} lines={1} />}>

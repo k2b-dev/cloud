@@ -316,7 +316,7 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     month: 22_309,
     week: 13_026,
     day: 11_627,
-    "list with item": 39_713,
+    "list with item": 39_373,
     settings: 7_523,
     "settings integrations": 9_450,
     calendar: 9_786,
@@ -336,7 +336,7 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     month: 188_772,
     week: 106_492,
     day: 36_673,
-    "list with item": 93_336,
+    "list with item": 92_840,
     settings: 31_731,
     // the first 20 wormhole destinations, not every Space the person administers (#5130)
     "settings integrations": 40_304,

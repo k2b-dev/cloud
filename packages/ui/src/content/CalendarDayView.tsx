@@ -98,7 +98,13 @@ export const CalendarDayView = (props: TimeViewProps) => {
     return view.dayOf(key).empty && !(Number.isInteger(omitted) && omitted > 0);
   };
   const groups = createMemo(() =>
-    dayGroups(keys(), empty, new Set([view.nowKey(), pinned(), ...unfolded().keys()]), view.dateConfig().firstDayOfWeek),
+    dayGroups(
+      keys(),
+      empty,
+      new Set([view.nowKey(), pinned(), ...unfolded().keys()]),
+      view.dateConfig().firstDayOfWeek,
+      (key) => view.dayOf(key).early,
+    ),
   );
   const foldable = (key: string) => {
     const run = unfolded().get(key);
@@ -1152,7 +1158,12 @@ const EmptyRun = (props: { view: TimeView; keys: string[]; onUnfold: (keys: read
               }}
             </For>
           </span>
-          <span class="k2b-calendar-days__empty-status">{view.messages().calendarNothingPlannedShort}</span>
+          {/* The night above can reach into this date; the line then speaks of the day's own hours. */}
+          <span class="k2b-calendar-days__empty-status">
+            {view.dayOf(first()).early
+              ? view.messages().calendarNothingPlannedFrom({ time: view.clock(0) })
+              : view.messages().calendarNothingPlannedShort}
+          </span>
           <i class="ti ti-chevron-down" aria-hidden="true" />
           <span class="k2b-calendar-sr">{view.messages().calendarUnfoldDays({ count: props.keys.length })}</span>
         </button>

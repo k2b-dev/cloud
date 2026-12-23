@@ -397,6 +397,8 @@ const buckets = (items: SpaceItem[]): KanbanBucketInitial[] =>
     };
   });
 
+const fixtureDescription =
+  "Domestic parcels 4.90 € (free from 100 €), the neighbours 9.90 €, everyone else 14.90 €. Oversized goods are quoted by hand, because no carrier takes them at a fixed price.";
 /** The detail of one item as the server sends it with the page. */
 const fixtureReactions: SpaceItem["reactions"] = [
   { emoji: "👍", count: 1, own: false, people: [{ kind: "user", id: kim.id, displayName: kim.displayName }] },
@@ -526,7 +528,13 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     calendarRange,
     calendarItems: calendarSource.filter((entry) => entry.startsAt ?? entry.deadline).map((entry) => calendarItemOf(space, entry)),
     calendarTray: null,
-    selectedItemDetail: open ? itemDetail(url.searchParams.has("reactions") ? { ...open, reactions: fixtureReactions } : open) : null,
+    selectedItemDetail: open
+      ? itemDetail({
+          ...open,
+          ...(url.searchParams.has("reactions") ? { reactions: fixtureReactions } : {}),
+          ...(url.searchParams.has("description") ? { description: fixtureDescription } : {}),
+        })
+      : null,
     wormholes: url.searchParams.has("wormholes") ? fixtureWormholes : [],
   };
   return {

@@ -282,7 +282,15 @@ export const createTimeView = (props: TimeViewProps) => {
 
   const entries = createMemo(() => timeEntries(props.events, dateConfig()));
   const days = createMemo(() => buildDays(range().first, range().last, entries(), props.hours, dateConfig()));
-  const emptyModel = (key: string): DayModel<CalendarEvent> => ({ key, bands: [], markers: [], spans: [], night: false, empty: true });
+  const emptyModel = (key: string): DayModel<CalendarEvent> => ({
+    key,
+    bands: [],
+    markers: [],
+    spans: [],
+    night: false,
+    early: false,
+    empty: true,
+  });
   const dayOf = (key: string) => days().get(key) ?? emptyModel(key);
   const sourceOf = createMemo(() => new Map(entries().map((entry) => [entry.item, entry])));
 

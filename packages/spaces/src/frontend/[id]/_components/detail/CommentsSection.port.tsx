@@ -146,7 +146,7 @@ export default function CommentsSection(props: Props) {
   const deleteComment = async (id: string) => {
     if (deleteCommentMutation.loading()) return;
     const itemId = props.itemId;
-    if (await confirm({ title: t.deleteComment, description: t.deleteCommentQuestion, confirm: t.delete }))
+    if (await confirm({ title: t.deleteComment, description: t.deleteCommentQuestion, confirm: t.delete, danger: true }))
       void deleteCommentMutation.mutate({ itemId, id });
   };
   // Rows follow the comment, not its data: a live update keeps the editor in a row, its focus and what is typed.

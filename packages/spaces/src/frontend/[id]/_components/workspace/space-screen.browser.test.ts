@@ -908,6 +908,51 @@ describe("a Space on v2", () => {
     }
   }, 60_000);
 
+  // A window as narrow as a phone can have a mouse, so the pencil is measured with the pointer over the text there too.
+  for (const [name, device] of [
+    ["1440", wide],
+    ["390", phone],
+    ["390 with a mouse", { width: 390, height: 844 }],
+  ] as const) {
+    test(`${name}: the description's pencil covers no word, and the text keeps its size when the edit starts`, async () => {
+      const { context, tab, errors } = await open(device, "/app/spaces/Space1?view=list&item=Item05&description");
+      try {
+        const text = tab.locator(".it-desc-read");
+        await text.waitFor();
+        await text.hover();
+        const pencil = text.getByRole("button", { name: "Edit description" });
+        await tab.waitForFunction(() => {
+          const act = document.querySelector(".it-desc-act");
+          return act !== null && getComputedStyle(act).opacity === "1";
+        });
+        await settled(tab);
+        const read = await text.evaluate((root) => {
+          const act = root.querySelector(".it-desc-act")!.getBoundingClientRect();
+          const words = document.createRange();
+          words.selectNodeContents(root.firstElementChild!);
+          const lines = [...words.getClientRects()].filter((line) => line.width > 0);
+          return {
+            lines: lines.length,
+            covered: lines.filter(
+              (line) => line.right > act.left && line.left < act.right && line.bottom > act.top && line.top < act.bottom,
+            ).length,
+            size: getComputedStyle(root.querySelector("p")!).fontSize,
+          };
+        });
+        expect(read.lines).toBeGreaterThan(1);
+        expect(read.covered).toBe(0);
+        await pencil.click();
+        const field = tab.locator(".it-desc").getByRole("textbox");
+        await field.waitFor();
+        await settled(tab);
+        expect(await field.evaluate((node) => getComputedStyle(node.querySelector(".cm-line") ?? node).fontSize)).toBe(read.size);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+  }
+
   test("the comment field has only its send button, and history and details stand open below it", async () => {
     const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05");
     try {

@@ -516,7 +516,7 @@ describe("@k2b/ui Cloud content contract", () => {
         { id: "shift", title: "Night shift", start: "2026-10-12T23:00:00+02:00", end: "2026-10-13T01:30:00+02:00" },
         { id: "fair", title: "Trade fair", start: "2026-10-08", end: "2026-10-14", allDay: true },
       ];
-      const render = (locale: "en" | "de", view: "day" | "week") =>
+      const render = (locale: "en" | "de", view: "day" | "week", only = events.map((event) => event.id)) =>
         renderToString(() =>
           createComponent(LocaleProvider, {
             locale,
@@ -524,7 +524,7 @@ describe("@k2b/ui Cloud content contract", () => {
               return createComponent(Calendar, {
                 date: "2026-10-09",
                 view,
-                events,
+                events: events.filter((event) => only.includes(event.id)),
                 timeZone: "Europe/Berlin",
                 dayHours: [6, 22],
                 range: { from: "2026-10-05", to: "2026-10-19" },
@@ -553,6 +553,9 @@ describe("@k2b/ui Cloud content contract", () => {
       // The weekend holds nothing and folds into one row; Monday's night with the shift opens.
       expect(dayDe).toContain("Nichts geplant");
       expect(dayDe).toContain("Nacht · Mo 12. → Di 13.");
+      // The shift ends on Tuesday at 01:30. Without the fair Tuesday is empty, and its line speaks of its own hours.
+      expect(render("de", "day", ["shift"])).toContain("Ab 06:00 nichts geplant");
+      expect(render("en", "day", ["shift"])).toContain("Nothing planned from 06:00");
       // The server starts at the shown day, so the page never flashes the days before it.
       expect(dayDe).not.toContain("Donnerstag, 8. Oktober");
 

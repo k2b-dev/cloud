@@ -299,12 +299,16 @@
   color: var(--k2-subtle);
 }
 
-/* the description: text to read, with a light surface and the pencil while someone reaches for it */
+/* the description: text to read, with a light surface and the pencil while someone reaches for it; the pencil has a
+   place of its own beside the text, so it covers no word and moves none when it shows */
 .it-desc-read {
   position: relative;
   margin: -6px -8px;
   padding: 6px 8px;
   border-radius: var(--k2-r-control);
+}
+.it-desc-read:has(> .it-desc-act) {
+  padding-inline-end: calc(var(--k2-h-control) + 4px);
 }
 .it-desc-read.it-can {
   cursor: text;
@@ -330,12 +334,16 @@
 }
 /* without a pointer nothing announces itself: the pencil stands beside the text from the start */
 @media (hover: none), (pointer: coarse) {
-  .it-desc-read {
-    padding-inline-end: 44px;
-  }
   .it-desc-act {
     background: none;
     opacity: 1;
+  }
+}
+/* below the wide screen the field writes in 16 px, or a phone zooms into it; the text reads in the same size there, so
+   it does not grow when the edit starts */
+@media not all and (min-width: 1024px) {
+  .it-scope .it-desc-read > :first-child {
+    font-size: 16px;
   }
 }
 .it-edit {

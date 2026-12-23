@@ -436,6 +436,15 @@ solid-island {
       display: none;
     }
   }
+  /* A detail with an "…" of its own at the way back's end covers the page and the page's menu: one "…" in the row. */
+  .cloud-app-canvas[data-layout-authenticated]
+    .layout-header:has(+ [data-k2b-page-trail] + .layout-page-head + .layout-content-main .k2-pane-back-end)
+    .layout-header-page-menu {
+    display: none;
+  }
+  .cloud-app-canvas[data-layout-authenticated] .layout-content-main [data-k2-part="Back"]:has(> .k2-pane-back-end) {
+    --cloud-phone-bar-controls: 7.5rem;
+  }
   /* The way back is as high as the bar's row, and its name ends before the bar's controls. */
   .cloud-app-canvas[data-layout-authenticated]
     .layout-header

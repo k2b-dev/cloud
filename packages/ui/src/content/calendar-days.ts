@@ -158,6 +158,8 @@ export type DayModel<T> = {
   spans: DaySpan<T>[];
   /** Something lies in the night, so it opens by default. */
   night: boolean;
+  /** Something lies in the hours of this date before the day starts; it stands in the night of the day before. */
+  early: boolean;
   empty: boolean;
 };
 
@@ -200,6 +202,17 @@ export const placeEntry = <T>(
   return { kind: "band", bands };
 };
 
+/** The dates whose hours before the day's start an entry touches: they are drawn in the night of the day before. */
+const earlyKeys = <T>(entry: DayEntry<T>, hours: CalendarDayHours, context?: DateContext): string[] => {
+  if (entry.allDay) return [];
+  const start = wallClock(entry.start, context);
+  // The minute an entry ends on is no longer part of it.
+  const end = entry.marker ? start : wallClock(new Date(Math.max(entry.start.getTime(), entry.end.getTime() - 60_000)), context);
+  const from = wallMinutes(start) < hours[0] * 60 ? start.slice(0, 10) : addDayKeys(start.slice(0, 10), 1);
+  const to = end.slice(0, 10);
+  return from <= to ? dayKeyRange(from, to) : [];
+};
+
 /** The model of each day from `first` to `last`. */
 export const buildDays = <T>(
   first: string,
@@ -209,9 +222,13 @@ export const buildDays = <T>(
   context?: DateContext,
 ): Map<string, DayModel<T>> => {
   const days = new Map<string, DayModel<T>>();
-  for (const key of dayKeyRange(first, last)) days.set(key, { key, bands: [], markers: [], spans: [], night: false, empty: true });
+  for (const key of dayKeyRange(first, last)) days.set(key, { key, bands: [], markers: [], spans: [], night: false, early: false, empty: true });
   const wake = wakeMinutes(hours);
   for (const entry of entries) {
+    for (const key of earlyKeys(entry, hours, context)) {
+      const day = days.get(key);
+      if (day) day.early = true;
+    }
     const placed = placeEntry(entry, hours, context);
     if (placed.kind === "band") {
       for (const { key, band } of placed.bands) {
@@ -405,13 +422,15 @@ export type DayGroup = { kind: "day"; key: string } | { kind: "empty"; keys: str
 /**
  * The days of the stream: each day with something in it alone, empty runs grouped within each week. The days in `keep`, such
  * as today, the day the reader opened, and every day of a run the reader unfolded, never fold, so days that load
- * next to an unfolded run fold on their own and leave it open.
+ * next to an unfolded run fold on their own and leave it open. A day in `alone` folds into a row of its own: its line says
+ * something the others' does not.
  */
 export const dayGroups = (
   keys: readonly string[],
   empty: (key: string) => boolean,
   keep: ReadonlySet<string>,
   firstDayOfWeek: 0 | 1 = 1,
+  alone: (key: string) => boolean = () => false,
 ): DayGroup[] => {
   const groups: DayGroup[] = [];
   let run: string[] = [];
@@ -423,8 +442,9 @@ export const dayGroups = (
   for (const key of keys) {
     if (empty(key) && !keep.has(key)) {
       // A loaded week must add scroll room even when empty. Fixed boundaries keep existing rows in place on prepend.
-      if (run.length && new Date(`${key}T00:00:00Z`).getUTCDay() === firstDayOfWeek) flush();
+      if (alone(key) || (run.length && new Date(`${key}T00:00:00Z`).getUTCDay() === firstDayOfWeek)) flush();
       run.push(key);
+      if (alone(key)) flush();
     } else {
       flush();
       groups.push({ kind: "day", key });

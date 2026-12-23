@@ -73,6 +73,25 @@ const codePage = () =>
     },
   });
 
+/** A Space's open task: a detail whose content brings the head, with the task's own "…" at the way back's end. */
+const task = () =>
+  createComponent(Workspace, {
+    get children() {
+      return createComponent(Pane, {
+        detail: true,
+        ownHead: true,
+        label: "Angebot schreiben",
+        back: { label: "Projekt Nord", href: "/app/phone" },
+        get backActions() {
+          return createComponent(Menu, { label: "Aktionen der Aufgabe", items: [{ label: "Löschen", icon: "trash" }] });
+        },
+        get children() {
+          return createComponent(Text, { children: "Angebot schreiben" });
+        },
+      });
+    },
+  });
+
 /** Mail's mailbox on v2: the list and, when `open`, a conversation with its way back to the list named `list`. */
 const workspace = (open: boolean, list: string, scrolls = false) =>
   createComponent(Workspace, {
@@ -149,7 +168,10 @@ const server = new Hono<Env>()
               : [{ title: "Start", href: "/" }, { title: "Mail", href: "/app/phone" }, { title: "Kontakt" }],
           get children() {
             if (c.req.query("code") === "1") return codePage();
-            const page = workspace(c.req.query("open") === "1", c.req.query("list") ?? "Posteingang", c.req.query("record") === "1");
+            const page =
+              c.req.query("task") === "1"
+                ? task()
+                : workspace(c.req.query("open") === "1", c.req.query("list") ?? "Posteingang", c.req.query("record") === "1");
             // a page that hands its menu to the shell, as a Space does
             if (c.req.query("menu") !== "1") return page;
             const menu = { label: "Weitere Aktionen", items: [{ label: "Bearbeiten", icon: "pencil", href: "/app/phone/edit" }] };
@@ -180,19 +202,21 @@ type Shell = {
   width?: number;
   record?: boolean;
   code?: boolean;
+  task?: boolean;
   /** The page hands its own menu to the bar, beside an app with a panel: the bar at its fullest. */
   menu?: boolean;
 };
 
 /** The real page from Layout's server HTML with the global stylesheet; `banner` adds one below the bar, as Layout's warnings stand. */
 const open = async (shell: Shell): Promise<Page> => {
-  const { open = true, list, trail, banner = false, width = 390, record = false, code = false, menu = false } = shell;
+  const { open = true, list, trail, banner = false, width = 390, record = false, code = false, task = false, menu = false } = shell;
   const query = new URLSearchParams({
     open: open ? "1" : "0",
     ...(list ? { list } : {}),
     ...(trail ? { trail } : {}),
     ...(record ? { record: "1" } : {}),
     ...(code ? { code: "1" } : {}),
+    ...(task ? { task: "1" } : {}),
     ...(menu ? { menu: "1" } : {}),
   });
   const response = await server.request(`/app/phone?${query}`);
@@ -440,6 +464,27 @@ test("a record's deeds end before a bar with search, page menu, panel and apps",
     expect(row.filter((control) => control.includes("("))).toEqual([]);
   } finally {
     await page.close();
+  }
+}, 30_000);
+
+// The page's menu belongs to the page the task covers; two "…" side by side said nothing about which is which.
+test("an open task's own menu is the only one in the phone bar, and nothing moves for it", async () => {
+  const page = await open({ task: true, menu: true });
+  try {
+    const row = await barRow(page);
+    expect(row.map((control) => control.replace(/ at \d+/, "")).slice(0, 3)).toEqual(["Projekt Nord", "Aktionen der Aufgabe", "Search"]);
+    expect(row).toHaveLength(5);
+    expect(row.filter((control) => control.includes("("))).toEqual([]);
+  } finally {
+    await page.close();
+  }
+  // without the task the page keeps its menu
+  const list = await open({ open: false, menu: true });
+  try {
+    // the bar's own name for it, until the page's script brings the menu's
+    expect((await barRow(list)).map((control) => control.replace(/ at \d+/, ""))).toContain("More actions");
+  } finally {
+    await list.close();
   }
 }, 30_000);
 

@@ -133,6 +133,18 @@ describe("the day starts at 06:00", () => {
     ]);
   });
 
+  test("a date knows the entries in its hours before the day starts, which stand in the night of the day before", () => {
+    const early = (...entries: ReturnType<typeof entry>[]) =>
+      [...buildDays("2026-10-12", "2026-10-15", entries, hours, berlin).values()].filter((day) => day.early).map((day) => day.key);
+    // The night over the date's midnight, and an event that lies wholly before six.
+    expect(early(entry("Night", "2026-10-12T23:30", "2026-10-13T01:30"))).toEqual(["2026-10-13"]);
+    expect(early(entry("Backup", "2026-10-14T02:00", "2026-10-14T03:00"))).toEqual(["2026-10-14"]);
+    // One that ends at midnight or starts at six reaches into no such hours; a long one touches each of its dates.
+    expect(early(entry("Dinner", "2026-10-12T19:00", "2026-10-13T00:00"))).toEqual([]);
+    expect(early(entry("Early bird", "2026-10-13T06:00", "2026-10-13T08:00"))).toEqual([]);
+    expect(early(entry("Trip", "2026-10-12T22:00", "2026-10-14T02:00"))).toEqual(["2026-10-13", "2026-10-14"]);
+  });
+
   test("only a timed event of a whole day or longer becomes a bar, also over a clock change", () => {
     const kind = (start: string, end: string) => placeEntry(entry("Trip", start, end), hours, berlin).kind;
     expect(kind("2026-10-12T09:00", "2026-10-13T08:59")).toBe("band");
@@ -261,6 +273,15 @@ describe("days", () => {
     expect(dayGroups(keys, (key) => empty.has(key), new Set(["2026-10-10", "2026-10-11"])).slice(1, 3)).toEqual([
       { kind: "day", key: "2026-10-10" },
       { kind: "day", key: "2026-10-11" },
+    ]);
+  });
+
+  test("an empty day whose early hours are taken folds into a row of its own", () => {
+    const keys = ["2026-10-13", "2026-10-14", "2026-10-15", "2026-10-16"];
+    expect(dayGroups(keys, () => true, new Set(), 1, (key) => key === "2026-10-14")).toEqual([
+      { kind: "empty", keys: ["2026-10-13"] },
+      { kind: "empty", keys: ["2026-10-14"] },
+      { kind: "empty", keys: ["2026-10-15", "2026-10-16"] },
     ]);
   });
 
