@@ -170,14 +170,8 @@ const open = async (options: BrowserContextOptions, query = "", lang = "en", ite
       const item = named(url.searchParams.get("path") ?? "");
       return item ? route.fulfill({ json: { base: { id: "base" }, entry: entry(item) } }) : route.fulfill({ status: 404, json: {} });
     }
-    if (path.endsWith("/download")) {
-      const name = (route.request().postDataJSON() as { path: string }).path;
-      return route.fulfill({
-        json: { url: `http://files-selection.test/v1/direct/${encodeURIComponent(name)}`, method: "GET", expires: "2026-11-11T12:00:00Z" },
-      });
-    }
-    if (path.startsWith("/v1/direct/")) {
-      const item = named(path.slice("/v1/direct/".length));
+    if (path.endsWith("/content")) {
+      const item = named((route.request().postDataJSON() as { path: string }).path);
       return item?.body ? route.fulfill({ contentType: "application/pdf", body: item.body }) : route.fulfill({ status: 404 });
     }
     if (path.endsWith("/pdf") && route.request().method() === "POST") {

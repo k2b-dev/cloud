@@ -5,7 +5,7 @@ import { apiClient } from "../api/client";
 import type { MarkdownLaunch } from "../contracts";
 import { MARKDOWN_LIMIT, markdownRevision } from "../document-assets";
 import { useAssetMessages } from "./asset-messages";
-import { apiFailure } from "./file-preview";
+import { apiFailure, readContent } from "./file-preview";
 import { uploadFile } from "./uploads";
 
 export default function MarkdownDocument(props: {
@@ -47,30 +47,11 @@ export default function MarkdownDocument(props: {
       if (!reply.ok) await apiFailure(reply, t().failed);
       const launch = await reply.json();
       if (launch.kind !== "markdown") throw new Error(t().failed);
-      const response = await fetch(launch.url, { credentials: "omit", redirect: "error", signal });
-      if (!response.ok || !response.body) {
-        await response.body?.cancel();
-        throw new Error(t().failed);
-      }
-      const reader = response.body.getReader();
-      const chunks: Uint8Array<ArrayBuffer>[] = [];
-      let size = 0;
-      try {
-        while (true) {
-          const part = await reader.read();
-          if (part.done) break;
-          size += part.value.length;
-          if (size > MARKDOWN_LIMIT) throw new Error(t().tooLarge);
-          chunks.push(new Uint8Array(part.value));
-        }
-      } finally {
-        await reader.cancel().catch(() => {});
-        reader.releaseLock();
-      }
-      const blob = new Blob(chunks);
+      const response = await readContent(launch.base.id, launch.entry.path, signal, t().failed);
+      const bytes = await response.arrayBuffer();
       let content: string;
       try {
-        content = new TextDecoder("utf-8", { fatal: true }).decode(await blob.arrayBuffer());
+        content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
       } catch {
         throw new Error(t().tooLarge);
       }

@@ -2,7 +2,7 @@ import { text } from "@k2b/stdlib";
 import { fileKindLabel, toast } from "@k2b/ui";
 import type { LightboxAction, LightboxItem } from "@k2b/ui/v2";
 import type { FileEntry } from "../contracts";
-import { contentLease, inlinePdfHref, previewFile, previewKind, readPreview } from "./file-preview";
+import { contentLease, inlinePdfHref, previewFile, previewKind, readContent } from "./file-preview";
 import { loadPreview, previewSource, previewUrl } from "./preview-client";
 
 /** What a file in the Lightbox can do in Files; each command keeps the place it had in the preview dialog. */
@@ -29,7 +29,8 @@ const TEXT_KINDS = new Set(["markdown", "json", "delimited-text", "text"]);
 
 /**
  * One stored file as the Lightbox shows it: pictures, videos and audio from a short-lived lease, PDFs from Files' own
- * inline address, text read within its bound, and Office documents through the preview service's PDF.
+ * inline address, texts and tables read through Cloud within their bound, and Office documents through the preview
+ * service's PDF.
  */
 export function fileLightboxItem(
   baseId: string,
@@ -43,9 +44,15 @@ export function fileLightboxItem(
   const table = kind === "delimited-text" || (/\.xlsx$/i.test(entry.name) && office);
   // Every read follows the Lightbox's signal, so moving on or closing stops it; Copy text reads on its own.
   const lease = (signal: AbortSignal) => contentLease(baseId, entry.path, signal, t.failed).then((granted) => granted.url);
-  const readText = async (signal: AbortSignal) => {
-    const blob = await readPreview(baseId, entry, signal, t.failed);
-    return blob.text();
+  const content = (signal: AbortSignal) => readContent(baseId, entry.path, signal, t.failed);
+  const readText = async (signal: AbortSignal) => (await content(signal)).text();
+  /** The table reader takes an address; this one stands for bytes the page already has and ends with the read. */
+  const tableAddress = async (signal: AbortSignal) => {
+    const blob = await (await content(signal)).blob();
+    signal.throwIfAborted();
+    const address = URL.createObjectURL(blob);
+    signal.addEventListener("abort", () => URL.revokeObjectURL(address), { once: true });
+    return address;
   };
   const commands: LightboxAction[] = [];
   if (kind && TEXT_KINDS.has(kind))
@@ -75,7 +82,7 @@ export function fileLightboxItem(
     // A video streams through range requests, so its size never bounds the preview.
     file: kind === "video" ? { path: entry.path, mediaType: previewFile(entry).mediaType } : previewFile(entry),
     src: table
-      ? lease
+      ? tableAddress
       : kind === "pdf"
         ? inlinePdfHref(baseId, entry.path)
         : kind === "image" || kind === "video" || kind === "audio"
