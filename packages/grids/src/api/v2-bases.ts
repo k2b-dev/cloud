@@ -275,7 +275,7 @@ const v2BasesApi = new Hono<AuthContext>()
       const { id } = c.req.valid("param");
       const access = await requireBase(id, caller, "read", undefined, memberBase);
       if (!access?.id) return respond(c, fail(err.notFound("Base")));
-      return respond(c, ok(await listBaseAccess(access.id)));
+      return respond(c, ok(await listBaseAccess(access.id, undefined, getLocale(c))));
     },
   )
   .post(

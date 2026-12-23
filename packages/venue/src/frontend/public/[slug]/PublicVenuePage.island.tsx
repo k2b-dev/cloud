@@ -1,7 +1,7 @@
 import { timing } from "@k2b/stdlib";
 import { qr } from "@k2b/stdlib/qr";
 import { query } from "@k2b/stdlib/solid";
-import { Illustration, Paper, useLocale } from "@k2b/ui";
+import { Illustration, Paper, Placeholder, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "../../../api/client";
 import { type PublicStatus, PublicStatusSchema } from "../../../contracts";
@@ -180,7 +180,10 @@ function UnavailablePage(props: RefreshDiagnostics) {
     >
       <PublicRefreshNotice {...props} />
       <div class="mx-auto flex min-h-dvh max-w-xl flex-col items-center justify-center p-6 text-center">
-        <Illustration name="missing" />
+        {/* the motif takes its colours from the placeholder; the words below stay this page's own heading */}
+        <div class="w-full">
+          <Placeholder illustration={<Illustration name="missing" />} />
+        </div>
         <h1 class="text-2xl font-semibold">{t().publicUnavailable}</h1>
         <p class="mt-2 text-sm text-secondary">{t().publicUnavailableDescription}</p>
         {/* The same link for every visitor and every unknown or switched-off venue, so the page reveals nothing. */}

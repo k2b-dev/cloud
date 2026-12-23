@@ -537,12 +537,12 @@ function SourcesWorkspace(props: SourcesScreenProps & { leave: () => void }) {
                   ? {
                       illustration: <Illustration name="search" />,
                       text: words().noMatches,
-                      action: { label: words().clearSearch, onClick: () => changeSearch("") },
+                      inlineAction: { label: words().clearSearch, onClick: () => changeSearch("") },
                     }
                   : {
                       illustration: <Illustration name="welcome" />,
                       text: t().noSources,
-                      action: { label: t().newSource, icon: "plus", onClick: () => openAdd() },
+                      inlineAction: canWrite() ? { label: t().newSource, onClick: () => openAdd() } : undefined,
                     }
               }
               phone={(source) => ({

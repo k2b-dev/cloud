@@ -37,10 +37,7 @@ export function CodeProjectVersions(props: {
   // Loading again keeps the address, so the chosen version stays chosen.
   const retry = () => ({ label: v().tryAgain, onClick: () => void refreshCurrentPath() });
   return (
-    <Show
-      when={!props.state.versionsFailed}
-      fallback={<Empty motif="error" title={t().versionsFailed} text={t().loadKeeps} retry={retry()} />}
-    >
+    <Show when={!props.state.versionsFailed} fallback={<Empty motif="error" title={t().versionsFailed} text={null} retry={retry()} />}>
       <div class="cp-runs cp-vers">
         <Pane>
           <Pane.Split>

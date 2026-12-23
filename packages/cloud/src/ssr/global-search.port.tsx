@@ -4,7 +4,7 @@
    (SearchDialog, Seam with useGrip, Button, Menu); the search itself is `createResourceSearch`. */
 import { dates } from "@k2b/stdlib";
 import { formatShortcut, toast } from "@k2b/ui";
-import { Button, Empty, Illustration, Menu, Seam, usePhone } from "@k2b/ui/v2";
+import { Button, Empty, Failed, Illustration, Menu, Seam, usePhone } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { isOwnAppPath } from "../_internal/app-path";
@@ -826,12 +826,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
               )}
             </For>
             <Show when={s.current() && s.run().failed}>
-              <div class="gs-hint" role="status">
-                {t().searchFailed}{" "}
-                <button type="button" class="gs-link" onClick={() => s.startRun(s.searchUrl())}>
-                  {t().retry}
-                </button>
-              </div>
+              <Failed quiet={s.showResults()} text={t().searchFailed} onRetry={() => s.startRun(s.searchUrl())} />
             </Show>
             <Show when={s.noMatches()}>
               <div role="status">
@@ -868,18 +863,15 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
             when={previewIsHit()}
             fallback={
               <div class="gs-pvb">
-                <Empty
-                  // beside the hits that are on their way or missing, the preview has nothing of its own to say
-                  quiet={s.canSearch() && !s.commandMode()}
-                  illustration={<Illustration name="preview" />}
-                  text={
-                    s.canSearch() && !s.commandMode()
-                      ? s.pendingApps().length > 0 || s.waiting()
-                        ? tt().previewSoon
-                        : tt().previewNone
-                      : tt().previewPick
-                  }
-                />
+                <Show
+                  when={s.canSearch() && !s.commandMode()}
+                  fallback={<Empty illustration={<Illustration name="preview" />} text={tt().previewPick} />}
+                >
+                  {/* the list says that nothing was found or that the search failed; the preview adds nothing to it */}
+                  <Show when={s.pendingApps().length > 0 || s.waiting()}>
+                    <Empty quiet text={tt().previewSoon} />
+                  </Show>
+                </Show>
               </div>
             }
           >

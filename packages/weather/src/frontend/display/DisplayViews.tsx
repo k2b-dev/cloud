@@ -337,7 +337,7 @@ export function DisplayUnavailable(props: { message: string; refreshSeconds: num
       class="flex min-h-dvh items-center justify-center bg-white p-6 text-zinc-900 dark:bg-zinc-950 dark:text-white"
       {...refreshAttributes(props)}
     >
-      <div class="max-w-md text-center" role="status">
+      <div class="flex max-w-md flex-col items-center text-center" role="status">
         <Illustration name="offline" />
         <h1 class="text-lg font-semibold">{t().weatherUnavailable}</h1>
         <p class="mt-2 text-sm text-dimmed">{props.message}</p>

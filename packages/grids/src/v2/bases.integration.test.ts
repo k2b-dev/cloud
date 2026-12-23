@@ -1874,6 +1874,13 @@ describe("Grids v2 base directory", () => {
     const named = await people([`service_account:${code}`]);
     expect(named.get(`service_account:${code}`)).toMatchObject({ kind: "code" });
     expect(named.get(`service_account:${code}`)!.name).not.toContain("Geheime Basis");
+    // the access list says the same in the viewer's language, not always in English
+    const [grant] = await sql<{ id: string }[]>`
+      INSERT INTO auth.access (service_account_id, permission) VALUES (${code}::uuid, 'read') RETURNING id`;
+    await sql`INSERT INTO grids.base_access (base_id, access_id) VALUES (${base.data.id}::uuid, ${grant!.id}::uuid)`;
+    const nameIn = async (locale: string) =>
+      (await listBaseAccess(base.data.id, undefined, locale)).find((entry) => entry.id === grant!.id)?.displayName;
+    expect([await nameIn("de"), await nameIn("en")]).toEqual(["Code eines Objekts", "Code of a resource"]);
   });
   // Core resolves who may grant access from these managers: groups count through their nesting as they stand now, and a
   // grant to everyone signed in pages by user ID.

@@ -2417,7 +2417,7 @@ for (const { embedded, width } of [
       await notes.click();
       const dialog = view.getByRole("dialog");
       await dialog.waitFor();
-      await dialog.locator(".cloud-resource-search__hint").filter({ hasText: "Search is currently unavailable. Try again." }).waitFor();
+      await dialog.locator(".cloud-resource-search__hint").filter({ hasText: "Search is currently unavailable." }).waitFor();
       await dialog.getByRole("button", { name: "Try again", exact: true }).click();
       await dialog.getByRole("option").filter({ hasText: "Synthetic recovery note" }).click();
       await dialog.getByRole("button", { name: "Add", exact: true }).click();

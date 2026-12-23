@@ -756,6 +756,39 @@ describe("global search v2 (mockup port)", () => {
     }
   }, 30_000);
 
+  test("nothing found and a failed search each have one state in the middle of the list, and the preview adds nothing", async () => {
+    const { page, close } = await open(desktop, "q=zwetschgenkuchen");
+    try {
+      const state = port(page).locator(".gs-list .k2-state");
+      const drawn = () =>
+        state.evaluate((element) => {
+          const list = element.closest(".gs-list")!.getBoundingClientRect();
+          const motif = element.querySelector(".k2-ill")!.getBoundingClientRect();
+          return {
+            motif: element.querySelector(".k2-ill")!.getAttribute("data-name"),
+            centred: Math.abs(motif.left + motif.width / 2 - (list.left + list.width / 2)) <= 1,
+          };
+        });
+      await state.getByText("Keine Treffer für „zwetschgenkuchen“.").waitFor();
+      await settled(page);
+      expect(await drawn()).toEqual({ motif: "search", centred: true });
+      expect((await port(page).locator(".gs-pvb").innerText()).trim()).toBe("");
+      await shoot(page, "nothing-found-1440");
+
+      await page.route("**/api/search?*", (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
+      await port(page).locator('input[role="combobox"]').fill("zwetschge");
+      await state.getByText("Die Suche ist gerade nicht erreichbar.").waitFor();
+      await settled(page);
+      expect(await drawn()).toEqual({ motif: "error", centred: true });
+      expect((await port(page).locator(".gs-pvb").innerText()).trim()).toBe("");
+      await shoot(page, "failed-1440");
+      await state.getByRole("button", { name: "Erneut versuchen" }).click();
+      await state.getByText("Keine Treffer für „zwetschge“.").waitFor();
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
   test("on the phone the dialog fills the screen and the preview is a second step that Esc and Back leave", async () => {
     const { page, close } = await open(phone, "q=rechnung%202026-118");
     try {

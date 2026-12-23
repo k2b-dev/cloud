@@ -337,11 +337,11 @@ const EntitySearch = (props: EntitySearchProps) => {
         </Show>
 
         <Show when={!loading() && !hasAnyResults() && search().length >= 2}>
-          <p class="py-8 text-center text-xs text-dimmed">No results found</p>
+          <p class="py-8 text-center text-xs text-dimmed">{accessMessages.resolve([locale()]).t.noPrincipalFound}</p>
         </Show>
 
         <Show when={!loading() && !hasAnyResults() && search().length < 2}>
-          <p class="py-8 text-center text-xs text-dimmed">Type at least 2 characters</p>
+          <p class="py-8 text-center text-xs text-dimmed">{accessMessages.resolve([locale()]).t.typeTwoCharacters}</p>
         </Show>
       </ScrollArea>
     </div>

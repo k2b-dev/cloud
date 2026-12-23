@@ -142,7 +142,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
                     text: t().noMatchingTables,
                     inlineAction: { label: t().clear, href: POSTGRES_PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
                   }
-                : { illustration: <Illustration name="welcome" />, text: t().noMatchingTables }
+                : { illustration: <Illustration name="welcome" />, text: t().noTables }
             }
             phone={(row) => ({
               lines: [`${row.schema}.${row.name}`, `${row.total} · ${row.rows} ${t().rows}`],
@@ -167,9 +167,24 @@ export default function PostgresScreen(props: PostgresScreenProps) {
             ]}
           />
         </Section>
-        <OpsChartSection chart={props.charts.schemaSize} icon="chart-bar" height={320} empty={t().noMatchingTables} />
-        <OpsChartSection chart={props.charts.largest} icon="chart-bar" height={320} empty={t().noMatchingTables} />
-        <OpsChartSection chart={props.charts.schemaRows} icon="chart-bar" height={320} empty={t().noMatchingTables} />
+        <OpsChartSection
+          chart={props.charts.schemaSize}
+          icon="chart-bar"
+          height={320}
+          empty={filtered() ? t().noMatchingTables : t().noTables}
+        />
+        <OpsChartSection
+          chart={props.charts.largest}
+          icon="chart-bar"
+          height={320}
+          empty={filtered() ? t().noMatchingTables : t().noTables}
+        />
+        <OpsChartSection
+          chart={props.charts.schemaRows}
+          icon="chart-bar"
+          height={320}
+          empty={filtered() ? t().noMatchingTables : t().noTables}
+        />
         <Section icon="plug-connected" title={t().sessions} count={props.sessions.rows.length} summary={props.sessions.summary}>
           <Show
             when={!props.sessions.error}

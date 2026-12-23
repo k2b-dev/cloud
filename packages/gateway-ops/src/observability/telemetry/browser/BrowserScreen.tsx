@@ -40,6 +40,7 @@ export default function BrowserScreen(props: BrowserScreenProps) {
   const query = createMemo(() => browserQuery(locale(), props.apps, props.state.filters.app));
   const change = (next: Pick<BrowserState, "filters">) =>
     void swapPage(browserHref(query(), { ...props.state, filters: next.filters }), { replace: true });
+  const filtered = () => Boolean(props.state.filters.app || props.state.filters.route);
   const [denied, setDenied] = createSignal(false);
   const content = () => (
     <AdminWorkspace
@@ -97,7 +98,9 @@ export default function BrowserScreen(props: BrowserScreenProps) {
               <Text type="meta" muted>
                 {t().note}
               </Text>
-              <For each={data().charts}>{(chart) => <OpsChartSection chart={chart} icon="chart-line" empty={t().empty} />}</For>
+              <For each={data().charts}>
+                {(chart) => <OpsChartSection chart={chart} icon="chart-line" empty={filtered() ? t().noMatches : t().empty} />}
+              </For>
               <Section icon="route" title={t().routes} count={data().total}>
                 <BrowserRoutes query={query()} state={props.state} initial={data().initial} onDenied={() => setDenied(true)} />
               </Section>
@@ -157,7 +160,19 @@ function BrowserRoutes(props: { query: BrowserQuery; state: BrowserState; initia
       paging={paging}
       rowKey={(row) => row.key}
       open={(row) => ({ href: row.href })}
-      empty={{ illustration: <Illustration name="welcome" />, text: t().empty }}
+      empty={
+        app || route
+          ? {
+              illustration: <Illustration name="filter" />,
+              text: t().noMatches,
+              inlineAction: {
+                label: t().clear,
+                href: browserHref(props.query, { ...props.state, filters: { ...props.state.filters, app: undefined, route: undefined } }),
+                onNavigate: ({ href }) => swapPage(href, { replace: true }),
+              },
+            }
+          : { illustration: <Illustration name="welcome" />, text: t().empty }
+      }
       phone={(row) => ({ lines: [row.route, `${row.app} · LCP ${row.lcp} · INP ${row.inp} · CLS ${row.cls}`] })}
       columns={[
         { title: t().app, width: { min: 90, default: 110 }, cell: (row) => row.app, drop: true },

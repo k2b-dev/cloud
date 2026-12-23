@@ -172,7 +172,7 @@ for (const device of [phone, laptop]) {
       await dialog.locator(".gs-chip-skeleton").first().waitFor({ state: "hidden" });
       if (!device.touch) await dialog.locator(".gs-det").waitFor();
       await settled(page);
-      expect(await dialog.getByText("Search is currently unavailable. Try again.", { exact: false }).count()).toBe(0);
+      expect(await dialog.getByText("Search is currently unavailable.", { exact: false }).count()).toBe(0);
       const shots = process.env.RECENT_SEARCH_SHOTS;
       if (shots) {
         mkdirSync(shots, { recursive: true });

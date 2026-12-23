@@ -90,7 +90,12 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
             </Notice>
           )}
         </For>
-        <OpsChartSection chart={props.chart} icon="chart-bar" height={320} empty={t().noMatchingRedisPrefixes} />
+        <OpsChartSection
+          chart={props.chart}
+          icon="chart-bar"
+          height={320}
+          empty={changed() ? t().noMatchingRedisPrefixes : t().noRedisPrefixes}
+        />
         <Table
           virtual={{ lines: 1 }}
           label={t().prefixes}
@@ -104,7 +109,7 @@ export default function ValkeyScreen(props: ValkeyScreenProps) {
                   text: t().noMatchingRedisPrefixes,
                   inlineAction: { label: t().clear, href: VALKEY_PATH, onNavigate: ({ href }) => swapPage(href, { replace: true }) },
                 }
-              : { illustration: <Illustration name="welcome" />, text: t().noMatchingRedisPrefixes }
+              : { illustration: <Illustration name="welcome" />, text: t().noRedisPrefixes }
           }
           phone={(row) => ({ lines: [row.prefix, `${row.count} · ${row.share}`] })}
           columns={[

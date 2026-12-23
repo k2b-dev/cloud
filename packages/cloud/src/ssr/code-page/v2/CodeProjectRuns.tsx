@@ -225,7 +225,7 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
         <Empty
           motif="error"
           title={t().runsLoadFailed}
-          text={t().loadKeeps}
+          text={null}
           retry={{ label: v().tryAgain, onClick: () => void refreshCurrentPath() }}
         />
       }
