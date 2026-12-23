@@ -4,6 +4,7 @@ import { createFileSaving } from "./save-files";
 
 export type { ChooseFilesOptions } from "./FileChooser";
 export { SAVE_FILES_ICON, type SavedFile, type SaveFileSource, type SaveFilesOptions } from "./save-files";
+export { createSmallViewer, SmallViewer } from "./small-viewer";
 
 const pageLocale = () => (typeof document === "undefined" ? "en" : document.documentElement.lang || "en");
 const providers = createProviderList(async (signal) =>

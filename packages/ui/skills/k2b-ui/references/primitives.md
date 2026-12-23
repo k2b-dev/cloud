@@ -1570,9 +1570,12 @@ screens. Compact buttons keep 28 px.
   that takes no input; the browser leaves it out of a sent form),
   `autofocus` (only for the one field a page is for, never in a dialog).
   `align="end"` puts an amount at the end with tabular figures; `end="€"` adds a quiet unit without changing ordinary inputs.
-  Use `variant="subtle"` for a value people usually keep. A dashed
-  underline marks the editable text until hover or focus. It also works
-  with `multiline`. A single-line subtle input directly in a table cell fits a dense row.
+  Use `variant="subtle"` for a value people usually keep. It reads as
+  plain text, without a line or a frame; the pointer brings a light
+  surface and a pencil, touch always shows the pencil, and focus brings
+  the ordinary frame without moving the text. It also works
+  with `multiline`. A single-line subtle input directly in a table cell fits a dense row
+  and shows the cell's tint without a pencil.
   Keep the ordinary field for values people need to enter.
   Use `onCommit` to read the value on native `change`, for example to parse an amount.
   Without a `Field`, use `id` to connect a separate label and `invalid` with
@@ -1898,6 +1901,12 @@ screens. Compact buttons keep 28 px.
   and `renderers`. Use `initialPages="closed"` for a collapsed PDF page
   list or `initialFit="page"` for the whole page. A pane expands and
   restores without reloading. Use stable items and forward abort signals.
+  In a column, dialog, panel, tab or unfolded result that names the file,
+  reserve its height and add `compact`. Keep square edges and one strip of
+  tools below, between two lines. Put **Open large preview** with
+  `arrows-maximize` in the surrounding head. Use the same action for
+  `onOpen` on a fitted picture. `onPageChange` and the
+  item's `page` carry the page of a PDF from one view to the other.
   Serve the PDF engine, worker, and decoder modules emitted by the bundler
   with the app. A scan can contain up to 36 million pixels per image.
   For larger images the viewer offers the original PDF in a new tab.

@@ -11,7 +11,7 @@ declare global {
   interface Window {
     preview: {
       open: (names: { name: string; size: number }[], start: string, options?: { editable?: boolean; readOnly?: boolean }) => void;
-      /** Shows the small previews of these files, as their details do. */
+      /** Shows these files small, each in a column as wide as the details. */
       small: (files: { name: string; size: number }[]) => void;
       /** Shows this file as its folder's description; a second call is the change to another folder. */
       readme: (file: { name: string; size: number }) => void;
@@ -86,10 +86,10 @@ render(() => {
   return (
     <LocaleProvider locale={document.documentElement.lang || "en"}>
       <button type="button">Open</button>
-      <div style={{ display: "flex", "flex-wrap": "wrap", gap: "24px", padding: "24px" }}>
+      <div class="k2-ui" style={{ display: "flex", "flex-wrap": "wrap", gap: "24px", "--k2-edge": "16px" }}>
         <For each={small()}>
           {(entry) => (
-            <section aria-label={entry.name} style={{ width: "377px" }}>
+            <section aria-label={entry.name} style={{ "box-sizing": "border-box", width: "min(480px, 100vw)", "padding-inline": "16px" }}>
               <FilePreview baseId="personal" entry={entry} onExpand={() => setFiles([entry])} />
             </section>
           )}

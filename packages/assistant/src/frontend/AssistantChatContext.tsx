@@ -702,7 +702,7 @@ export const assistantChatSidebarActions = (input: {
           input.onOpenView({
             key: `${input.chatId}:project:${file.id}`,
             title: file.path.replace(/^.*\//u, ""),
-            render: () => <AssistantFilePreview source={source} path={file.path} />,
+            render: () => <AssistantFilePreview item={assistantFileLightboxItem({ ...file, source, scope: "project" })} />,
           });
         }
       : undefined,

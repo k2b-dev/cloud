@@ -46,7 +46,7 @@ and such changes are not treated as breaking until then.
 | `@k2b/cloud/code/file-transport` | Preview, platform-owned, server-only | Private Core file-chunk requests and subscriptions on the process NATS connection; [Code runner](/en/docs/operations/code-runner) |
 | `@k2b/cloud/app-pwa` | Supported, server-only | [Paired devices and customer visits](/en/docs/identity/app-pwa-sessions), typed operations, opt-in staff push to registered devices (`registeredDevices`), registration visit summaries and renaming, and their closed router |
 | `@k2b/cloud/app-pwa/browser` | Supported, browser | Strict App-PWA QR parsing and fragment clearing |
-| `@k2b/ui` | Supported, SolidJS | Portable SolidJS components and interactions; [Calendar](/en/ui/content/calendar) exports the pure `planCalendarSnapshot` planner and lane constants `MONTH_MAX_LANES` and `CALENDAR_TIME_MAX_LANES` for bounded event snapshots |
+| `@k2b/ui` | Supported, SolidJS | Portable SolidJS components and interactions; [Calendar](/en/ui/content/calendar) exports the pure `planCalendarSnapshot` planner, the pure `calendarReachesBeforeDay` helper, and the lane constants `MONTH_MAX_LANES` and `CALENDAR_TIME_MAX_LANES` for bounded event snapshots |
 | `@k2b/ui/text-editor` | Supported, SolidJS | [Markdown editor with editable table cells](/en/ui/input/text-editor); application-injected collaboration |
 | `@k2b/ui/text-editor/model` | Supported, portable | Pure Markdown table parsing and minimal source edits for the editor and server actions |
 | `@k2b/ui/v2/list-query` | Provisional, portable | [Declared filters, sorts, and groups of a v2 list and their URL](/en/docs/frontend/url-state-and-navigation#declare-a-v2-list-query) |
@@ -614,7 +614,7 @@ for execution, model access, and usage accounting.
 | `@k2b/cloud/browser/resource-picker` | Supported, SolidJS | Choose a stable resource reference through Universal Search | [Universal search](/en/docs/platform/search) |
 | `@k2b/cloud/browser/storage-bucket-select` | Supported, SolidJS | `StorageBucketSelect`: choose the bucket a `storage_bucket` setting points to | [Object store](/en/docs/platform/object-store#show-the-choice-in-your-administration) |
 | `@k2b/cloud/geo/ui` | Supported, SolidJS | `CloudMap` with authenticated Core map styles and tiles | [Places and maps](/en/docs/platform/places-and-maps) |
-| `@k2b/cloud/browser/files` | Supported, SolidJS | `chooseFiles`: add files from this device or from Cloud apps that offer files, as `File` objects; `saveFiles`, `SaveFilesButton`, `saveFilesLabel`, `SAVE_FILES_ICON`: save copies into Cloud apps that store files | [File providers](/en/docs/platform/file-providers) |
+| `@k2b/cloud/browser/files` | Supported, SolidJS | `createSmallViewer`, `SmallViewer` for file previews in place, `chooseFiles`: add files from this device or from Cloud apps that offer files, as `File` objects; `saveFiles`, `SaveFilesButton`, `saveFilesLabel`, `SAVE_FILES_ICON`: save copies into Cloud apps that store files | [File providers](/en/docs/platform/file-providers) |
 | `@k2b/cloud/clients/core` | Platform-owned, browser | Typed client for the Core platform API | — |
 | `@k2b/cloud/workflows/language` | Supported | Workflow compiler, parser, and authoring | [Author workflows](/en/docs/automation/author-and-publish-workflows) |
 | `@k2b/cloud/workflows/runtime` | Supported, server-only | Workflow execution runtime | [Workflow effects](/en/docs/automation/effects-retry-and-reconciliation) |

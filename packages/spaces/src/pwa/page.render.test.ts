@@ -306,8 +306,8 @@ describe("Spaces in the Cloud app", () => {
       try {
         const { document } = await render(`/pwa/spaces?view=${view}`, { "Accept-Language": locale });
         const placeholder = document.querySelector(".spaces-pwa .k2b-placeholder");
-        expect(placeholder?.textContent).toContain(title);
-        expect(placeholder?.textContent).toContain(locale === "de" ? "Alles erledigt." : "You are all caught up.");
+        expect(placeholder?.textContent).toBe(`${title}.`);
+        expect(placeholder?.querySelector('[data-k2-part="Illustration"]')?.getAttribute("data-name")).toBe("done");
         expect(document.querySelector(".spaces-pwa__list")).toBeNull();
       } finally {
         work = saved;

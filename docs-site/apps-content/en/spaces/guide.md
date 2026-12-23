@@ -103,6 +103,10 @@ assignment. Completing or transferring another worker's claimed task asks for
 confirmation. **Latest status** and **Last result** show the latest work notes.
 Earlier notes remain in activity.
 
+A task in a done status is a completed task. If you choose a done status in the
+details, in the form or in Kanban, you complete the task. If you choose an open
+status, you reopen it.
+
 A task with unfinished blockers cannot be completed. Finish those tasks first,
 or remove an incorrect dependency. Both tasks in a dependency must belong to
 the same Space.
@@ -161,28 +165,39 @@ who no longer have access are left out.
 
 ## Add attachments and resource links
 
-Open a task to see its status, deadline, assignees and tags. **Estimate** and
-**Depends on** stay visible even when empty. With write access you can set an
-estimate in minutes or clear the field and save to remove it. Only open
-dependencies count as outstanding. Events show their schedule, location and
-invitations.
+Open a task to see its status, people, due date and priority below the title,
+then its estimate, all its tags and what it depends on. With write access,
+select a value to change it. A value that is not set says what you can add;
+people who can only read see the values that are set. Only open dependencies
+count as outstanding. Events show their schedule, location and invitations in
+the same place.
 
-Use **+** beside **Checklist** to add the first step. The actions for images
-and videos, links and Cloud resources sit together below the task. Attached
-items appear above those actions. Open a file or linked resource from its row.
-The preview and the remove button have separate targets.
+Select the title of a task or an event to change it where it stands. **Enter**
+or a click elsewhere saves it, **Escape** keeps the old one. An empty title is
+not saved. If saving fails, your text stays and **Retry** saves it again. For a
+repeating event, use **… → Edit**.
+
+Select the description to edit it where you read it. An item without one shows
+**Add description** below its facts.
+
+One row of buttons adds a **Checklist**, **File**, **Link**, **Cloud resource** or
+**Reaction**. Once a task has a checklist, use **+** beside its heading to add
+the next subtask. Attached files, links and Cloud resources stand above the
+buttons. Open one from its row. The row and its remove button have separate
+targets.
 
 Press **Enter** for a new line in a comment. **Ctrl+Enter** or **Cmd+Enter**
-sends it. The **@** button inserts the character at the cursor. If sending
-fails, you can edit the draft and try again. Spaces keeps a separate unsent
-comment for each item or occurrence until you leave the page.
+sends it. If sending fails, you can edit the draft and try again. Spaces keeps
+an unsaved description, and a separate unsent comment for each item or
+occurrence, until you leave the page.
 
-Expand **History** to load recent changes. Each entry shows its time and,
-when available, a link to the originating work. An authorized reader can
+**History** shows the latest changes below the comments. Open an entry to see the
+values before the change. Each entry shows its time and, when available, a link
+to the originating work. An authorized reader can
 open the corresponding run separately. Older changes load on request.
 
-**Add image or video** accepts device files, connected apps such as Files, or
-dropped files. A task holds up to **20 attachments**, **10 MB each**. The web
+**File** accepts every kind of file from your device, connected apps such as
+Files, or dropped files. A task holds up to **20 attachments**, **10 MB each**. The web
 reduces large images before upload. Supported video extensions are `.mp4`,
 `.m4v`, `.mov`, `.webm`, and `.ogv`. Your browser and codec determine whether a
 video plays.

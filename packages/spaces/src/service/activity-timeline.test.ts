@@ -29,7 +29,10 @@ test("the detail heading and the actor follow the very same change as the public
   expect(itemActivityRow(own, german)).toMatchObject({ by: "Du", summary: "Aufgabe erledigt" });
   expect(itemActivityRow(own, options)).toMatchObject({ by: "You", summary: "Completed task" });
   const mixed = { ...event, metadata: { changed: ["description", "title"] } };
-  expect(itemActivityRow(mixed, german).summary).toBe("Aufgabe geändert");
+  expect(itemActivityRow(mixed, german)).toMatchObject({
+    summary: "Titel und Beschreibung geändert",
+    sentence: "Mara hat Titel und Beschreibung geändert",
+  });
   expect(spaceActivityRow(own, german)).not.toHaveProperty("summary");
 });
 test("formats actor-first status, self forms and bucket identity without item titles", () => {
@@ -82,7 +85,7 @@ test("formats all-day schedules in the caller's local calendar", () => {
   expect(until("2026-10-23T22:00:00Z")).toBe("Mara moved the event to Fri, Oct 23");
   expect(until("2026-10-24T22:00:00Z")).toBe("Mara moved the event to Fri, Oct 23 – Sat, Oct 24");
 });
-test("a line words the new value and its detail the one before", () => {
+test("a line words the new value and the one before, which moves to the detail where the line has no room", () => {
   const german = {
     ...options,
     locale: "de",
@@ -97,17 +100,24 @@ test("a line words the new value and its detail the one before", () => {
     return [summary, ...details];
   };
   expect(row({ status: { from: { id: "a", name: "Offen" }, to: { id: "b", name: "In Arbeit" } } })).toEqual([
+    "Status von „Offen“ auf „In Arbeit“ geändert",
+  ]);
+  const long = "Wartet auf die Freigabe der Buchhaltung";
+  expect(row({ status: { from: { id: "a", name: long }, to: { id: "b", name: "In Arbeit" } } })).toEqual([
+    "Status von „" + long + "“ auf „In Arbeit“ geändert",
+  ]);
+  const longer = `${long} und des Lagers`;
+  expect(row({ status: { from: { id: "a", name: longer }, to: { id: "b", name: "In Arbeit" } } })).toEqual([
     "Status auf „In Arbeit“ gesetzt",
-    "Bisher Offen",
+    `Bisher ${longer}`,
   ]);
   expect(row({ deadline: { from: "2026-10-23", to: "2026-10-26" } })).toEqual([
-    "Fälligkeit auf Mo., 26. Okt. gesetzt",
-    "Bisher Fr., 23. Okt.",
+    "Fälligkeit von Fr., 23. Okt. auf Mo., 26. Okt. verschoben",
   ]);
   expect(row({ deadline: { from: "2026-10-23", to: null } })).toEqual(["Fälligkeit entfernt", "Bisher Fr., 23. Okt."]);
   // Without a value before, nothing is left to open.
   expect(row({ deadline: { from: null, to: "2026-10-26" } })).toEqual(["Fälligkeit auf Mo., 26. Okt. gesetzt"]);
-  expect(row({ priority: { from: "low", to: "urgent" } })).toEqual(["Priorität auf Dringend gesetzt", "Bisher Niedrig"]);
+  expect(row({ priority: { from: "low", to: "urgent" } })).toEqual(["Priorität von Niedrig auf Dringend geändert"]);
   expect(row({ priority: { from: "high", to: null } })).toEqual(["Priorität entfernt", "Bisher Hoch"]);
   expect(row({ estimate: { from: 30, to: 90 } })).toEqual(["Schätzung auf 1 Std. 30 Min. gesetzt", "Bisher 30 Min."]);
   expect(row({ location: { from: "Hauptlager", to: "Werkstatt" } })).toEqual(["Ort auf „Werkstatt“ gesetzt", "Bisher Hauptlager"]);
@@ -163,7 +173,7 @@ test("tags and people are named in the line, and below it once they no longer fi
   expect(spaceActivityRow(tagged, options).sentence).toBe("Mara added the tag “Einkauf”");
   expect(spaceActivityRow(tagged, named).sentence).toBe("Mara hat den Tag „Einkauf“ hinzugefügt");
 });
-test("an entry of several changes names every field with both values", () => {
+test("an entry of several changes names its fields, and its detail every field with both values", () => {
   const changes: SpaceActivityEvent["changes"] = {
     status: { from: { id: "a", name: "Open" }, to: { id: "b", name: "Doing" } },
     priority: { from: null, to: "high" },
@@ -172,15 +182,20 @@ test("an entry of several changes names every field with both values", () => {
   const facts = changeFacts(changes);
   const several = { ...event, metadata: { ...facts, changed: [...facts.changed, "description"] }, changes };
   expect(itemActivityRow(several, options)).toMatchObject({
-    summary: "Changed task",
+    sentence: "Mara changed the status, priority, description, and tags",
     details: ["Status: Open → Doing", "Priority: empty → High", "Description: changed", "Tags: New added", "Tags: Old removed"],
   });
   // An entry from before the values were kept names every field it knows, not only some of them.
   const old = { ...event, metadata: { changed: ["title", "description", "columnId", "startsAt", "endsAt"] } };
   expect(itemActivityRow(old, options)).toMatchObject({
-    summary: "Changed task",
+    sentence: "Mara changed the title, status, time, and description",
     details: ["Title: changed", "Status: changed", "Time: changed", "Description: changed"],
   });
+  // More than four fields would fill the line: the first three stand for them.
+  const many = { ...event, metadata: { changed: ["title", "columnId", "priority", "deadline", "location", "url"] } };
+  expect(itemActivityRow(many, { ...options, locale: "de" }).sentence).toBe(
+    "Mara hat Titel, Status, Priorität und 3 weitere Angaben geändert",
+  );
 });
 test("the checklist, comments and work say what happened to what", () => {
   const german = { ...options, locale: "de" };
@@ -204,12 +219,12 @@ test("the checklist, comments and work say what happened to what", () => {
   const status = { from: { id: "a", name: "Offen" }, to: { id: "b", name: "Fertig" } };
   expect(row("task.completed", { result: "Geliefert" }, { status })).toEqual(["Aufgabe erledigt", "Status: Offen → Fertig", "Geliefert"]);
 });
-test("an hour's bucket of different changes reads as one neutral change; an empty assignment is no change", () => {
+test("an hour's bucket of different changes names them all; an empty assignment is no change", () => {
   // Assigned someone, then changed the description within the hour: the assignment must not speak for the row.
   const mixed = { ...event, metadata: { changed: ["description"], assignees: { added: ["nora"], removed: [] } } };
-  expect(spaceActivityRow(mixed, options).sentence).toBe("Mara changed the task");
+  expect(spaceActivityRow(mixed, options).sentence).toBe("Mara changed the description and assignees");
   const moveAndDeadline = { ...event, metadata: { changed: ["columnId", "deadline"], columnName: "Done", deadline: "2026-10-30" } };
-  expect(spaceActivityRow(moveAndDeadline, options).sentence).toBe("Mara changed the task");
+  expect(spaceActivityRow(moveAndDeadline, options).sentence).toBe("Mara changed the status and due date");
   // One kind of change, spread over several fields, still names it.
   const schedule = { ...event, metadata: { changed: ["startsAt", "endsAt"], startsAt: "2026-10-30T16:00:00Z" } };
   expect(spaceActivityRow(schedule, options).sentence).toStartWith("Mara moved");

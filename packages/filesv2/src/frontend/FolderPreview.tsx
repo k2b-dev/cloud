@@ -31,12 +31,19 @@ export default function FolderPreview(props: {
   baseId: string;
   files: readonly FileEntry[];
   index: number;
+  /** Where the small view of a document stood when it was opened large. */
+  start?: { path: string; page: number };
   onIndexChange: (index: number) => void;
   onClose: () => void;
   actions: (file: FileEntry) => FileLightboxActions;
 }) {
   const fileItem = useFileItem();
-  const items = createMemo(() => props.files.map((file) => fileItem(props.baseId, file, props.actions(file))));
+  const items = createMemo(() =>
+    props.files.map((file) => ({
+      ...fileItem(props.baseId, file, props.actions(file)),
+      page: props.start?.path === file.path ? props.start.page : undefined,
+    })),
+  );
   return (
     <Lightbox
       renderers={lightboxRenderers}

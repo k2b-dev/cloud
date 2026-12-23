@@ -207,7 +207,7 @@ test("a folder lists its contents, files before images, and keeps rarer commands
   await flush();
   // Sign, name and kind lead; a folder has no preview to show.
   expect(dom.root.querySelector(".filesv2-inspector__name")?.textContent).toBe("FotosFolder");
-  expect(dom.root.querySelector(".filesv2-glance")).toBeNull();
+  expect(dom.root.querySelector(".filesv2-viewer")).toBeNull();
   // A folder opens first; sharing and saving follow.
   expect([...dom.root.querySelectorAll(".filesv2-inspector__deeds button")].map((button) => button.textContent?.trim())).toEqual([
     "Open",

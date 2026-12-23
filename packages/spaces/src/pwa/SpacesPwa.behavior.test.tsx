@@ -194,6 +194,8 @@ test("the way back leads to the list in place, and a task that failed to load of
   waiting.get("/pwa/spaces/Space1/Item02")!(Response.json({ message: "Unavailable" }, { status: 503 }));
   await waitFor(() => root.textContent?.includes("The task could not be loaded.") ?? false, "the failure");
   expect(root.querySelector(".spaces-pwa-task__title h3")?.textContent).toBe("Write the flyer");
+  // the pane says it and offers the retry; no toast repeats it
+  expect(document.querySelector("[data-k2b-toast]:not([data-closing])")).toBeNull();
   [...root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Try again")!.click();
   expect(requests.at(-1)).toBe("GET /pwa/spaces/Space1/Item02 application/json");
 });

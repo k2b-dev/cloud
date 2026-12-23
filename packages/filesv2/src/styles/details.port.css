@@ -41,6 +41,30 @@
   overscroll-behavior: contain;
   padding: 0 var(--k2-edge) 26px;
 }
+/* The file itself (lightbox-dateivorschau v5, beside a record): the small viewer from edge to edge, on its own ground and
+   square, one strip of tools below. The kind of file alone gives its height, so nothing moves as it loads. */
+.filesv2-viewer {
+  box-sizing: border-box;
+  height: clamp(20rem, 54svh, 36rem);
+  margin-inline: calc(-1 * var(--k2-edge));
+  border-block: var(--k2-hairline);
+  background: var(--k2-n100);
+}
+/* a strip of tools brings the line below it */
+.filesv2-viewer:has([data-tools]) {
+  border-block-end: 0;
+}
+.dark .filesv2-viewer {
+  background: var(--k2-canvas);
+}
+.filesv2-viewer[data-kind="video"] {
+  box-sizing: content-box;
+  height: auto;
+  aspect-ratio: 16 / 9;
+}
+.filesv2-viewer:is([data-kind="audio"], [data-kind="none"]) {
+  height: 10rem;
+}
 .filesv2-inspector__name {
   display: flex;
   align-items: center;

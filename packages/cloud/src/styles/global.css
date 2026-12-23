@@ -412,9 +412,13 @@ solid-island {
     box-shadow: none;
   }
   /* The room of the phone bar's search, panel and app menu at its end: three 2 rem buttons, their gaps and the bar's
-     edge. Set on the canvas, so the bar and the content below it read the same width. */
+     edge. Set on the canvas, so the bar and the content below it read the same width. A page that hands its menu "…"
+     to the bar stands a fourth button there. */
   .cloud-app-canvas[data-layout-authenticated] {
     --cloud-phone-bar-controls: 7.5rem;
+  }
+  .cloud-app-canvas[data-layout-authenticated] .layout-shell-content[data-page-menu] {
+    --cloud-phone-bar-controls: 9.75rem;
   }
   /* An open v2 detail brings its way back (the part `Back`, such as "‹ Posteingang"); it takes the title's place in
      the phone bar. The bar keeps only its controls and stands over the card's first row, where the way back is; the
@@ -431,6 +435,15 @@ solid-island {
     & :is(.layout-header-title, .layout-header-title-menu, .layout-header-up) {
       display: none;
     }
+  }
+  /* A detail with an "…" of its own at the way back's end covers the page and the page's menu: one "…" in the row. */
+  .cloud-app-canvas[data-layout-authenticated]
+    .layout-header:has(+ [data-k2b-page-trail] + .layout-page-head + .layout-content-main .k2-pane-back-end)
+    .layout-header-page-menu {
+    display: none;
+  }
+  .cloud-app-canvas[data-layout-authenticated] .layout-content-main [data-k2-part="Back"]:has(> .k2-pane-back-end) {
+    --cloud-phone-bar-controls: 7.5rem;
   }
   /* The way back is as high as the bar's row, and its name ends before the bar's controls. */
   .cloud-app-canvas[data-layout-authenticated]

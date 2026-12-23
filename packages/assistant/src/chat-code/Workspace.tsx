@@ -35,7 +35,7 @@ import {
 import type { AssistantChatContextSnapshot, AssistantChatResult } from "../chat-context";
 import { AssistantChatContextContent, type ContextView } from "../frontend/AssistantChatContext";
 import type { ChatSidebarJump } from "../frontend/AssistantChatSidebar";
-import { AssistantFilePreview } from "../frontend/AssistantFilePreview";
+import { AssistantFilePreview, PreviewHead } from "../frontend/AssistantFilePreview";
 import { chatSidebarMessages } from "../frontend/chat-sidebar-messages";
 import { GENERIC_VIEW_ICON, viewKindMessages } from "../frontend/view-kind-messages";
 import { artifactMessages } from "./messages";
@@ -382,11 +382,21 @@ export function ChatWorkspace(props: {
         const tab = () => state().tabs.find((candidate) => candidate.key === key);
         const initial = tab()!;
         // A web page brings its own head: the address bar with its mark and "…".
+        const [expand, setExpand] = createSignal<JSX.Element>();
         const tools =
           initial.kind === "web" ? undefined : (
             <Show when={tab()}>
               {(current) => (
-                <PaneActions actions={actions(current())} menu={menu(current())} menuLabel={w().moreNamed({ title: title(current()) })} />
+                <PaneActions
+                  actions={
+                    <>
+                      {expand()}
+                      {actions(current())}
+                    </>
+                  }
+                  menu={menu(current())}
+                  menuLabel={w().moreNamed({ title: title(current()) })}
+                />
               )}
             </Show>
           );
@@ -403,7 +413,7 @@ export function ChatWorkspace(props: {
             {/* The v2 page's context tab holds v2 sections, which keep their own text edge: the body adds none. */}
             <div
               class="artifact-pane__body"
-              data-flush={props.contextV2 && initial.kind === "context" && initial.category === "context" ? "" : undefined}
+              data-flush={expand() || (props.contextV2 && initial.kind === "context" && initial.category === "context") ? "" : undefined}
             >
               <ErrorBoundary
                 fallback={(_error, reset) => (
@@ -418,7 +428,7 @@ export function ChatWorkspace(props: {
                   />
                 )}
               >
-                {content(key, initial)}
+                <PreviewHead.Provider value={(button) => setExpand(() => button)}>{content(key, initial)}</PreviewHead.Provider>
               </ErrorBoundary>
             </div>
           </div>

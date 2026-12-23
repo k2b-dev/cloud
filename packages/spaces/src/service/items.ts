@@ -2028,8 +2028,8 @@ export const create = async (params: {
         await tx`DELETE FROM spaces.item_create_requests WHERE actor_kind = ${actor.kind} AND actor_id = ${actor.id}::uuid AND request_key = ${requestKey} AND expires_at <= now()`;
       }
       // Verify column belongs to space
-      const [column] = await tx<{ id: string }[]>`
-    SELECT id FROM spaces.columns
+      const [column] = await tx<{ id: string; is_done: boolean }[]>`
+    SELECT id, is_done FROM spaces.columns
     WHERE id = ${data.columnId} AND space_id = ${spaceId}
   `;
 
@@ -2100,7 +2100,7 @@ export const create = async (params: {
         ${data.recurringEventId ?? null},
         ${data.recurrenceId ?? null},
         ${rank.toDb(nextRank)}::bigint,
-        ${null},
+        ${column.is_done ? new Date() : null},
         ${createdBy}::uuid,
         ${params.actor?.origin !== undefined}
       )
@@ -2170,8 +2170,19 @@ export const create = async (params: {
   return result;
 };
 
+/** Every change that can complete or reopen an item takes this lock before the item's row, as edits of dependencies do. */
+const lockDependencies = (tx: SqlExecutor, spaceId: string) =>
+  tx`SELECT pg_advisory_xact_lock(hashtext('spaces.item-dependencies'), hashtext(${spaceId}))`;
+
+const hasOpenBlockers = async (tx: SqlExecutor, itemId: string): Promise<boolean> => {
+  const [row] = await tx<{ blocked: boolean }[]>`SELECT EXISTS (
+    SELECT 1 FROM spaces.item_dependencies d JOIN spaces.items b ON b.id = d.blocker_item_id
+    WHERE d.item_id = ${itemId}::uuid AND b.completed_at IS NULL) AS blocked`;
+  return row?.blocked ?? false;
+};
+
 /**
- * Update an item
+ * Update an item. A new status completes or reopens it as `move` does, under the same guards.
  */
 export const update = async (params: {
   id: string;
@@ -2188,6 +2199,7 @@ export const update = async (params: {
     return { ok: false, error: "Item not found", status: 404 };
   }
   const result = await sql.begin(async (tx): Promise<MutationResult<{ id: string }>> => {
+    if (data.columnId !== undefined) await lockDependencies(tx, existing.spaceId);
     const [locked] = await tx<DbItem[]>`
       SELECT id, space_id, column_id, title, description, location, url, starts_at, ends_at, all_day, deadline, deadline_date::text AS deadline_date,
         estimated_duration_minutes, priority, recurrence_rrule, recurrence_dtstart, recurrence_exdate,
@@ -2281,9 +2293,10 @@ export const update = async (params: {
 
     let status: { from: { id: string; name: string } | null; to: { id: string; name: string } } | undefined;
     let targetRank: bigint | null = null;
+    let completed = locked.completed_at !== null;
     if (changingColumn) {
-      const columns = await tx<{ id: string; space_id: string; name: string }[]>`
-        SELECT id, space_id, name FROM spaces.columns WHERE id = ANY(${toPgUuidArray([current.columnId, columnId])}::uuid[])
+      const columns = await tx<{ id: string; space_id: string; name: string; is_done: boolean }[]>`
+        SELECT id, space_id, name, is_done FROM spaces.columns WHERE id = ANY(${toPgUuidArray([current.columnId, columnId])}::uuid[])
       `;
       const newColumn = columns.find((column) => column.id === columnId);
       if (!newColumn || newColumn.space_id !== current.spaceId) {
@@ -2296,7 +2309,15 @@ export const update = async (params: {
       `;
       const minRank = minRow?.min ? rank.parse(minRow.min) : null;
       targetRank = minRank !== null ? minRank - rank.step() : rank.step();
+      completed = newColumn.is_done;
     }
+    const completes = completed !== (locked.completed_at !== null);
+    if (completes && !takenOver) {
+      takenOver = await taskWork.checkClaim(id, params.actor ?? systemActor, data.claimId, tx, data.force);
+      if (!takenOver.ok) return takenOver;
+    }
+    if (completes && completed && (await hasOpenBlockers(tx, id)))
+      return { ok: false, error: "Complete all blocking tasks first", status: 409 };
     const recurrenceCheck = await validateRecurrenceInput(
       {
         spaceId: current.spaceId,
@@ -2316,6 +2337,7 @@ export const update = async (params: {
           UPDATE spaces.items
           SET column_id = ${columnId},
               rank = ${rank.toDb(targetRank ?? rank.step())}::bigint,
+              completed_at = CASE WHEN ${completes} THEN ${completed ? new Date() : null}::timestamptz ELSE completed_at END,
               title = ${title},
               description = ${description},
               location = ${location},
@@ -2361,15 +2383,16 @@ export const update = async (params: {
 
     if (!updated) return { ok: false, error: "Item not found", status: 404 };
 
-    if (nextAssignees !== undefined) {
-      if (dropsClaimHolder) await taskWork.finish(id, undefined, undefined, params.actor ?? systemActor, tx);
-      await replaceItemAssignees(tx, id, nextAssignees);
-      if (takenOver?.ok && takenOver.data)
-        await taskWork.recordTakeOver(
-          { spaceId: current.spaceId, itemId: id, itemTitle: current.title, actor: params.actor ?? systemActor, claim: takenOver.data },
-          tx,
-        );
-    }
+    const claimTakenOver = takenOver?.ok ? takenOver.data : null;
+    // Completion ends any claim, and so do a take-over and removing the person who holds it.
+    if (dropsClaimHolder || claimTakenOver || (completes && completed))
+      await taskWork.finish(id, undefined, undefined, params.actor ?? systemActor, tx);
+    if (nextAssignees !== undefined) await replaceItemAssignees(tx, id, nextAssignees);
+    if (claimTakenOver)
+      await taskWork.recordTakeOver(
+        { spaceId: current.spaceId, itemId: id, itemTitle: current.title, actor: params.actor ?? systemActor, claim: claimTakenOver },
+        tx,
+      );
 
     const tagsChanged = data.tagIds === undefined ? undefined : await readTagChange(tx, id, data.tagIds);
     if (data.tagIds !== undefined) {
@@ -2413,25 +2436,40 @@ export const update = async (params: {
         recurrenceId,
       },
       {
-        ...(status ? { status } : {}),
+        ...(status && !completes ? { status } : {}),
         ...(tagsChanged ? { tags: tagsChanged } : {}),
         ...(nextAssignees ? { assignees: assigneeChange(currentAssignees, nextAssignees) } : {}),
       },
     );
+    const activityKind = startsAt && endsAt ? "event" : "task";
     if (hasChanges(facts))
       await activity.record(
         {
           spaceId: current.spaceId,
           itemId: id,
           actor: params.actor ?? systemActor,
-          action: startsAt && endsAt ? "event.updated" : "task.updated",
+          action: `${activityKind}.updated`,
           metadata: { itemTitle: title, ...facts },
           bucketStartedAt: hourBucket(),
         },
         tx,
       );
+    // A status that completes or reopens the item is recorded as that, as a move into it is.
+    if (completes && status)
+      await activity.record(
+        {
+          spaceId: current.spaceId,
+          itemId: id,
+          actor: params.actor ?? systemActor,
+          action: `${activityKind}.${completed ? "completed" : "reopened"}`,
+          metadata: { itemTitle: title, columnId, columnName: status.to.name, changes: { status } },
+        },
+        tx,
+      );
     await publishItemUpdated(tx, id, eventBefore);
-    await publishSpaceChange(tx, { type: "item.updated", spaceId: current.spaceId, itemId: id });
+    if (completes && completed) await publishItemEvent(tx, "item.completed", id, current.spaceId);
+    await publishSpaceChange(tx, { type: completes ? "item.completed" : "item.updated", spaceId: current.spaceId, itemId: id });
+    if (completes) await publishDependentsChange(tx, { spaceId: current.spaceId, blockerItemId: id });
     return { ok: true, data: updated };
   });
   if (!result.ok) return result;
@@ -2562,7 +2600,7 @@ export const splitRecurring = async (params: {
         NULL,
         NULL,
         COALESCE((SELECT MAX(rank) + ${rank.step()} FROM spaces.items WHERE column_id = ${source.column_id}), ${rank.step()}),
-        NULL,
+        completed_at,
         ${params.createdBy}::uuid
       FROM spaces.items
       WHERE id = ${source.id}
@@ -2790,7 +2828,7 @@ export const move = async (params: {
   const result = await sql.begin(async (tx): Promise<MutationResult<{ id: string }>> => {
     const [located] = await tx<{ space_id: string }[]>`SELECT space_id FROM spaces.items WHERE id = ${id}::uuid`;
     if (!located) return { ok: false, error: "Item not found", status: 404 };
-    await tx`SELECT pg_advisory_xact_lock(hashtext('spaces.item-dependencies'), hashtext(${located.space_id}))`;
+    await lockDependencies(tx, located.space_id);
     const [existing] = await tx<
       {
         id: string;
@@ -2824,12 +2862,8 @@ export const move = async (params: {
       takenOver = await taskWork.checkClaim(id, params.actor ?? systemActor, params.claimId, tx, params.force);
       if (!takenOver.ok) return takenOver;
     }
-    if (completes && completed) {
-      const [blocked] = await tx<{ blocked: boolean }[]>`SELECT EXISTS (
-        SELECT 1 FROM spaces.item_dependencies d JOIN spaces.items b ON b.id = d.blocker_item_id
-        WHERE d.item_id = ${id}::uuid AND b.completed_at IS NULL) AS blocked`;
-      if (blocked?.blocked) return { ok: false, error: "Complete all blocking tasks first", status: 409 };
-    }
+    if (completes && completed && (await hasOpenBlockers(tx, id)))
+      return { ok: false, error: "Complete all blocking tasks first", status: 409 };
     let targetRank = explicitRank;
     if (targetRank === null) {
       const placed = await placeInColumn(tx, { itemId: id, columnId, afterItemId, beforeItemId });

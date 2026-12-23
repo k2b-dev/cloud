@@ -672,7 +672,7 @@ for (const touch of [false, true])
     try {
       const host = tab.locator("#root");
       // The preview leads the body without a heading of its own.
-      const preview = tab.locator(".filesv2-inspector .filesv2-glance");
+      const preview = tab.locator(".filesv2-inspector .filesv2-viewer");
       /** Where the name's sign, the facts and the heading of the history start: one edge at every width. */
       const edges = () =>
         tab.evaluate(() =>
@@ -1103,6 +1103,8 @@ test("phone activity keeps the menu beside the search and never leaves a dot at 
               animation.effect?.getTiming().iterations !== Infinity,
           ),
     );
+    // The chip shows before the storage's activity is read; until then only placeholders stand in the list.
+    await tab.waitForFunction(() => document.querySelectorAll(".filesv2-history-rows .k2-row-l2").length >= 3);
     // The chips scroll sideways in their own row; the page itself never overflows.
     const chipsFit = await tab.locator(".filesv2-history-filters").evaluate((row) => {
       const rect = row.getBoundingClientRect();

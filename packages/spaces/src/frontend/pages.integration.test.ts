@@ -249,8 +249,8 @@ const STATEMENTS = {
   month: 31,
   week: 31,
   day: 41,
-  // The detail reads the task and comments. Only settings load the list of members.
-  "list with item": 49,
+  // The detail reads the task, its comments and the first entries of its history (+1). Only settings load the list of members.
+  "list with item": 50,
   // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)
   settings: 25,
   // Only Integrations reads destination columns: fixed for 6 or 100 reachable Spaces.
@@ -316,7 +316,7 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     month: 22_309,
     week: 13_026,
     day: 11_627,
-    "list with item": 36_681,
+    "list with item": 39_373,
     settings: 7_523,
     "settings integrations": 9_450,
     calendar: 9_786,
@@ -336,7 +336,7 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     month: 188_772,
     week: 106_492,
     day: 36_673,
-    "list with item": 89_588,
+    "list with item": 92_840,
     settings: 31_731,
     // the first 20 wormhole destinations, not every Space the person administers (#5130)
     "settings integrations": 40_304,

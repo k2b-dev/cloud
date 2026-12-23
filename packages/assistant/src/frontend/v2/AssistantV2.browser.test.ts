@@ -9,7 +9,9 @@ import { sourceTabFixture } from "@k2b/cloud/ssr/code-page/source-tab.fixture";
 import { codeRunsFixture, codeRunsPage, RUNS_NOW, type RunsFixtureVariant } from "@k2b/cloud/ssr/code-page/v2/runs.fixture";
 import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
+import { checkSmallViewer } from "../../../../../scripts/fixtures/small-viewer";
 import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
+import { pdfFixture } from "../../../../ui/test/pdf-fixture";
 import { FIXTURE_NOW as APPS_NOW, myAppsFixture } from "../code-overview.fixture";
 import { installTestMicrophone } from "../recording.browser-fixture";
 import {
@@ -799,6 +801,8 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
           `<script type="module" src="/harness.js"></script></body></html>`,
       });
     }
+    const pdfAsset = /^\/pdf-viewer-(engine|worker)(?:-[a-zA-Z0-9]+)?\.js$/.exec(url.pathname);
+    if (pdfAsset) return route.fulfill({ path: resolve(ui, `dist/browser/content/pdf-viewer-${pdfAsset[1]}.js`) });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
     if (url.pathname === "/harness.css") return route.fulfill({ contentType: "text/css; charset=utf-8", body: css });
     if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
@@ -1629,6 +1633,55 @@ describe("Assistant on v2", () => {
       await context.close();
     }
   }, 60_000);
+  for (const view of [wide, phone])
+    for (const theme of ["light", "dark"] as const)
+      test(`${view.name} ${theme} small file viewer in an unfolded result and its tab`, async () => {
+        const { context, page, errors, unanswered } = await open(view, "/app/assistant", { results: true, theme });
+        try {
+          await page.route(`${ORIGIN}/api/ai/conversations/${FIXTURE_OPEN_ID}/files/content**`, (route) =>
+            route.fulfill({ contentType: "application/pdf", body: Buffer.from(pdfFixture(2)) }),
+          );
+          if (view.touch) await page.locator(".gv-phead").getByRole("button", { name: "In diesem Chat" }).click();
+          const panel = view.touch ? page.locator(".gv-sheet") : page.getByRole("complementary", { name: "Seitenpanel" });
+          await panel.locator(".gv-r__main", { hasText: "Rechnung-2026-118.pdf" }).click();
+          const expand = { name: "Große Vorschau öffnen" };
+          await checkSmallViewer(page, panel.locator(".gv-inline__file"), panel.getByRole("button", expand));
+          await shoot(page, `result-${theme}-${view.name}`);
+          await panel.getByRole("button", { name: "Im Tab öffnen" }).click();
+          const workspace = page.locator(".artifact-workspace");
+          await checkSmallViewer(page, workspace, workspace.getByRole("button", expand));
+          await shoot(page, `tab-${theme}-${view.name}`);
+          expect(errors).toEqual([]);
+          expect(unanswered).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+  for (const view of [wide, phone])
+    for (const theme of ["light", "dark"] as const)
+      test(`${view.name} ${theme} small file viewer in the project dialog`, async () => {
+        const { context, page, errors, unanswered } = await open(view, "/app/assistant?project=Prj03", { open: false, theme });
+        try {
+          await page.route("**/projects/*/files/fi1", (route) =>
+            route.fulfill({
+              json: { file: { mediaType: "application/pdf" }, encoding: "base64", content: Buffer.from(pdfFixture(2)).toString("base64") },
+            }),
+          );
+          if (view.touch)
+            await page
+              .getByRole("button", { name: /^Kontext/ })
+              .first()
+              .click();
+          await page.getByRole("button", { name: "Oktober.pdf" }).first().click();
+          const dialog = page.locator(".k2b-content-file-browser");
+          await checkSmallViewer(page, dialog, dialog.getByRole("button", { name: /Große Vorschau öffnen|Open large preview/ }));
+          await shoot(page, `project-${theme}-${view.name}`);
+          expect(errors).toEqual([]);
+          expect(unanswered).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 30_000);
   test("1440: a result under Now unfolds in place with its preview, opens large and downloads from there, and folds again", async () => {
     const { context, page, errors, unanswered } = await open(wide, "/app/assistant", { results: true });
     try {

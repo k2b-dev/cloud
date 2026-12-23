@@ -1,6 +1,6 @@
 import type { AiProjectFile } from "@k2b/cloud/ai";
 import { type CloudAiPresentedResource, CloudAiPresentedResourceSchema } from "@k2b/cloud/ai/browser";
-import { SAVE_FILES_ICON, type SaveFileSource, saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
+import { createSmallViewer, SAVE_FILES_ICON, type SaveFileSource, saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
 import {
   type CapabilityCatalogClientResult,
   type CapabilityClientResult,
@@ -27,7 +27,6 @@ import {
 import type { LightboxItem } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import { z } from "zod";
-import { AssistantFilePreview } from "./AssistantFilePreview";
 import { assistantBrowserCopy, assistantBrowserText, useAssistantText } from "./ui-copy";
 
 export type AssistantContextScope = "chat" | "project";
@@ -385,7 +384,20 @@ export const openAssistantContextFiles = (files: readonly AssistantContextFile[]
           source={assistantContextFileSource(files)}
           preview={(entry) => {
             const file = files.find((candidate) => virtualPath(candidate) === entry.path);
-            return file ? <AssistantFilePreview item={assistantFileLightboxItem(file)} /> : null;
+            if (!file) return null;
+            const item = assistantFileLightboxItem(file);
+            const viewer = createSmallViewer(() => item);
+            return (
+              <div class="flex min-h-0 min-w-0 flex-col">
+                <div class="flex items-center justify-between gap-2 px-3 py-1">
+                  <span class="truncate">{item.name}</span>
+                  <viewer.Expand />
+                </div>
+                <div class="min-h-0 flex-1">
+                  <viewer.Preview />
+                </div>
+              </div>
+            );
           }}
           readOnly
           initialPath={selected ? virtualPath(selected) : undefined}
@@ -410,7 +422,7 @@ export const assistantFileLightboxItem = (file: AssistantContextFile, options: {
     loaded = await file.source.read(file.path);
     return loaded;
   };
-  const picture = async () => {
+  const dataUrl = async () => {
     const content = await read();
     return content.encoding === "base64"
       ? `data:${content.mediaType};base64,${content.content}`
@@ -423,7 +435,7 @@ export const assistantFileLightboxItem = (file: AssistantContextFile, options: {
     name: options.name ?? file.displayName ?? file.path.replace(/^.*\//u, ""),
     meta: formatFileViewSize(file.size),
     file: { path: file.path, mediaType: file.mediaType, size: file.size },
-    src: kind === "image" ? picture : media || table ? href : undefined,
+    src: kind === "image" || (media && !href) ? dataUrl : media || table ? href : undefined,
     load: (kind && kind !== "image" && !media) || table ? read : undefined,
     downloadUrl: href,
     onDownload: href ? undefined : () => void downloadAssistantContextFile(file),

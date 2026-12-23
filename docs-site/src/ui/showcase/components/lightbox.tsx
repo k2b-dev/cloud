@@ -71,10 +71,11 @@ const drawingFile: LightboxItem = { name: "Stairs.dwg", meta: "1.8 MB", download
 
 export default showcase(Lightbox, {
   lead: "Shows files large: over the whole page, or in a place of its own.",
-  start: { open: true, file: "photos", embedded: true },
+  start: { open: true, file: "photos", embedded: true, compact: false },
   options: [
     { name: "file", values: { photos: "Pictures", invoice: "PDF", stock: "Table", notes: "Text", other: "No preview" } },
     { name: "embedded", label: "In a pane" },
+    { name: "compact", label: "Without a head" },
   ],
   variants: {
     Pictures: {},
@@ -82,6 +83,7 @@ export default showcase(Lightbox, {
     Table: { file: "stock" },
     Text: { file: "notes" },
     "No preview": { file: "other" },
+    "In details": { file: "invoice", compact: true },
     "Over the page": { open: false, embedded: false },
   },
   opens: "Open",
@@ -97,7 +99,7 @@ export default showcase(Lightbox, {
     return p.embedded ? (
       <Disclosure title="Attachments">
         <Canvas label="Attachments" height={420}>
-          <Lightbox embedded items={files} initialFit="page" renderers={lightboxRenderers} />
+          <Lightbox embedded compact={p.compact} items={files} initialFit="page" renderers={lightboxRenderers} />
         </Canvas>
       </Disclosure>
     ) : (

@@ -7,9 +7,9 @@ import type { CalendarItem, SpaceColumn, SpaceItemTemplate, SpaceTag } from "@/c
 import { subscribeToDetailSelection } from "../../../lib/detail";
 import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
-import Calendar, { countOfRoute } from "../calendar/Calendar.port";
+import Calendar, { countOfRoute, startsBusy } from "../calendar/Calendar.port";
 import CalendarToolbar from "../calendar/CalendarToolbar.port";
-import { type CalendarFilter, parseCalendarRoute } from "../calendar/filter";
+import { type CalendarFilter, defaultCalendarFilter, narrowsCalendar, parseCalendarRoute, sameCalendarEntries } from "../calendar/filter";
 import { buildCalendarHref, calendarCheckable } from "../calendar/links";
 import PhoneAgenda from "../calendar/PhoneAgenda.port";
 import {
@@ -265,17 +265,18 @@ export default function SpacesCalendarRoute(props: Props) {
 
   /**
    * A preview inside the loaded days keeps their range and items while its own load; another view or date opens at the
-   * days of its own first window.
+   * days of its own first window. `filter` is the one the entries were read with; without `held` days none is read yet
+   * while the view loads.
    */
   const shown = () => {
     const current = stream();
     const snapshot = state();
     if (current && current.view === snapshot.view && current.anchor === snapshot.date) {
-      return { range: { from: current.from, to: current.to }, items: current.items };
+      return { range: { from: current.from, to: current.to }, items: current.items, filter: current.filter, held: true };
     }
     const date = Date.parse(snapshot.date);
     if (current && current.view === snapshot.view && Date.parse(current.from) <= date && date < Date.parse(current.to))
-      return { range: { from: current.from, to: current.to }, items: current.items };
+      return { range: { from: current.from, to: current.to }, items: current.items, filter: current.filter, held: true };
     // A view that scrolls opens at the days its own snapshot will cover, not at those of the view it replaces, so the
     // month sets its first week on top at once and stays there when the items arrive.
     return {
@@ -283,8 +284,12 @@ export default function SpacesCalendarRoute(props: Props) {
         ? calendarWindow(snapshot.view, new Date(snapshot.date), props.dateConfig)
         : snapshot.range,
       items: snapshot.items,
+      filter: snapshot.filter,
+      held: false,
     };
   };
+  /** The entries of the view, day and filter the reader asked for are still on their way. */
+  const unread = () => navigation.pending() && (!shown().held || !sameCalendarEntries(shown().filter, state().filter));
 
   // The task pane and sidebar can leave the calendar narrow on an otherwise wide window.
   const phone = usePhone();
@@ -309,18 +314,17 @@ export default function SpacesCalendarRoute(props: Props) {
   const [controls, setControls] = createSignal<Parameters<NonNullable<CalendarProps["onControls"]>>[0]>();
   // The first picture counts what the calendar counts before it lays out its days, on the server as in the browser;
   // then the calendar reports the days in view.
-  const [shownCount, setShownCount] = createSignal(
-    countOfRoute({
-      items: shown().items,
-      columns: props.columns,
-      baseUrl: props.baseUrl,
-      view: state().view,
-      date: new Date(state().date),
-      filter: state().filter,
-      dateConfig: props.dateConfig,
-      omittedByDay: omittedByDay(),
-    }),
-  );
+  const opened = {
+    items: shown().items,
+    columns: props.columns,
+    baseUrl: props.baseUrl,
+    view: state().view,
+    date: new Date(state().date),
+    filter: state().filter,
+    dateConfig: props.dateConfig,
+    omittedByDay: omittedByDay(),
+  };
+  const [inView, setInView] = createSignal({ count: countOfRoute(opened), busyBefore: startsBusy(opened) });
   // The Space's colour on the calendar only: today, the now line and the chosen day; the primary stays the app's blue.
   const accent = createMemo(() => {
     const vars = pageAccent(props.spaceColor)?.vars;
@@ -394,7 +398,7 @@ export default function SpacesCalendarRoute(props: Props) {
               setControls(next);
               props.onCreateReady?.(next.choose);
             }}
-            onShownCount={setShownCount}
+            onShownCount={(count, busyBefore) => setInView({ count, busyBefore })}
             controller={props.controller}
             toolbarContent={(toolbar) => (
               <CalendarToolbar
@@ -406,7 +410,8 @@ export default function SpacesCalendarRoute(props: Props) {
                 columns={props.columns}
                 tags={props.tags}
                 dateConfig={props.dateConfig}
-                count={shownCount()}
+                count={inView().count}
+                busyBefore={inView().busyBefore}
                 overdue={state().overdue}
                 overdueHref={overdueHref()}
                 controls={controls()}
@@ -421,6 +426,12 @@ export default function SpacesCalendarRoute(props: Props) {
                 view={view()}
                 date={new Date(state().date)}
                 items={shown().items}
+                loading={unread()}
+                onClearFilter={
+                  narrowsCalendar(shown().filter)
+                    ? () => controls()?.setFilter({ ...defaultCalendarFilter, colorBy: state().filter.colorBy })
+                    : undefined
+                }
                 columns={props.columns}
                 colorBy={state().filter.colorBy}
                 dateConfig={props.dateConfig}
