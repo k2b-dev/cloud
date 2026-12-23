@@ -889,6 +889,40 @@ describe("Mail on the v2", () => {
     }
   }, 30_000);
 
+  test("a search that could not be loaded keeps the list, says so and offers a retry", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      const documents: string[] = [];
+      page.on("request", (request) => {
+        if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents.push(request.url());
+      });
+      const asked: string[] = [];
+      await page.route(/\/Box001\/workspace-(route|list)\?/, (route) => {
+        const href = new URL(route.request().url()).searchParams.get("href") ?? "";
+        if (!href.includes("q=zzzz")) return route.continue();
+        asked.push(href);
+        return asked.length === 1 ? route.fulfill({ status: 503 }) : route.continue();
+      });
+      const field = page.locator('[data-k2-workspace] [data-slot="head"] input[type="search"]');
+      await field.fill("zzzz");
+      await field.press("Enter");
+      const retry = page.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor({ timeout: 5000 });
+      await page.getByText("Die Postfachansicht konnte nicht geöffnet werden.").waitFor();
+      await row(page, "Holzwerk Brandt").waitFor({ state: "visible" });
+      expect(new URL(page.url()).searchParams.has("q")).toBe(false);
+      await retry.click();
+      await page.waitForURL((url) => url.searchParams.get("q") === "zzzz");
+      await retry.waitFor({ state: "detached" });
+      expect(asked).toHaveLength(2);
+      expect(await field.inputValue()).toBe("zzzz");
+      expect(documents).toEqual([]);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   test("send problems stay reachable beside the outbox and the open mailbox is excluded from Hidden", async () => {
     const page = await open(MAIL_V2_PATH + "?sendProblems=1&hiddenOpen=1");
     try {

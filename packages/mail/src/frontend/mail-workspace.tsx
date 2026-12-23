@@ -973,7 +973,7 @@ export function createMailboxController(props: MailboxControllerProps) {
       const commit = replace ? nav.replaceWith : nav.push;
       commit(undefined, { scroll: "preserve", scrollSnapshot: snapshot?.scroll });
       void restoreSearchScroll(snapshot, source);
-    } else if (result === "failed") toast.error(t().openViewFailed);
+    } else if (result === "failed") reportViewFailure(nav.href, replace);
   };
 
   /** Returns to the list at `href`; the row that was open takes the focus. The list stays beside the reader, so it is where the person left it. */
@@ -1007,8 +1007,11 @@ export function createMailboxController(props: MailboxControllerProps) {
 
   const openWorkspaceHref = async (href: string, replace = false) => {
     const result = await transitionWorkspaceHref(href, replace);
-    if (result === "failed") toast.error(t().openViewFailed);
+    if (result === "failed") reportViewFailure(href, replace);
   };
+  /** The list shown stays, so the message offers the view the person asked for, such as a search, once more. */
+  const reportViewFailure = (href: string, replace: boolean) =>
+    retryToast(t().openViewFailed, { retryLabel: t().tryAgain, retry: () => openWorkspaceHref(href, replace) });
 
   const loadMoreConversations = async (href: string): Promise<boolean> => {
     if (routeLoading()) return false;
