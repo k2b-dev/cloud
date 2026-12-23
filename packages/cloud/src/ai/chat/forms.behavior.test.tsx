@@ -38,6 +38,7 @@ domTest("the chat's real form submits through its host, preserves failed input a
   const { LocaleProvider } = await import("@k2b/ui");
   const { AiChatActionsProvider } = await import("./message-actions");
   const { CapabilityViewBlock } = await import("./capability-view");
+  await (await import("#view-form")).preloadViewForm();
   const sent: unknown[] = [];
   let result: ViewFormReply = { status: "invalid", errors: { title: "required" } };
   const dispose = render(
@@ -91,6 +92,7 @@ domTest.each(["answered", "superseded"] as const)(
     const { LocaleProvider } = await import("@k2b/ui");
     const { AiChatActionsProvider } = await import("./message-actions");
     const { CapabilityViewBlock } = await import("./capability-view");
+    await (await import("#view-form")).preloadViewForm();
     const source = block();
     source.form = { state, values: { title: "Submitted" } };
     let sent = false;

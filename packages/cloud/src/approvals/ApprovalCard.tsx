@@ -33,7 +33,12 @@ export type ApprovalCardProps = {
   unavailable?: string;
   /** Turns every answer off until it clears, such as without a connection. */
   waiting?: string;
-  chat?: { anchorId: string; proposal: (props: ChatProposal) => JSX.Element };
+  chat?: {
+    anchorId: string;
+    proposal: (props: ChatProposal) => JSX.Element;
+    /** The proposal's code could not load; the shared row then asks. */
+    failed?: () => boolean;
+  };
 };
 
 let ActionDetails: typeof import("../ai/chat/action-details")["ActionDetails"];
@@ -246,6 +251,8 @@ export function ApprovalCard(props: ApprovalCardProps): JSX.Element {
   );
   // Older reviews may contain raw tool input. Keep it behind the existing detail control.
   return (
-    <ChatProposalContext.Provider value={() => (props.card.slotValues ? proposal : undefined)}>{frame()}</ChatProposalContext.Provider>
+    <ChatProposalContext.Provider value={() => (props.card.slotValues && !chat.failed?.() ? proposal : undefined)}>
+      {frame()}
+    </ChatProposalContext.Provider>
   );
 }

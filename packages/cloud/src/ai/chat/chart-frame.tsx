@@ -4,11 +4,10 @@ import {
   type ChartLegendEntry,
   type ChartSnapshot,
   type createChartCursor,
-  SegmentedControl,
   useLocale,
 } from "@k2b/ui";
 import { chartSvgWithUiPalette } from "@k2b/ui/charts/core";
-import { createMemo, createSignal, createUniqueId, type JSX, Show } from "solid-js";
+import { type Accessor, createMemo, createSignal, createUniqueId, type JSX, Show } from "solid-js";
 import { BlockActions, useBlockFrame, useBlockIsLarge } from "../../blocks/block-actions";
 import { blockFileName, chartImage, saveBlob } from "../../blocks/block-copy";
 import { blockWords } from "../../blocks/messages";
@@ -33,6 +32,9 @@ export const chartHeight = (kind: Kind) =>
 /** A drawing taller than the usual 280 units, such as many bar rows, grows its frame up to 40rem and scrolls inside. */
 const grownHeight = (kind: Kind, chart: DrawnChart | null) =>
   chart && chart.snapshot.height > 280 ? `min(40rem, max(${chartHeight(kind)}, ${chart.snapshot.height}px))` : chartHeight(kind);
+
+/** What a dated line shows: every point, or only the last days. */
+export type ChartPeriodValue = "all" | "recent";
 
 // A change is meaningful only along one chronological series. Never turn a row index into a calendar date,
 // crop a forecast or annotation, or imply that a rise is good. Keep the original data for All.
@@ -73,6 +75,8 @@ export function ChartFrame(props: {
   /** A bound, single chart has its data even while drawing code is loading. */
   input?: CloudAiChartInput;
   redraw?: (input: CloudAiChartInput, locale: string) => DrawnChart | null;
+  /** The control of a dated line's period. It loads with the drawing it changes; until then its room stays free. */
+  period?: (props: { value: Accessor<ChartPeriodValue>; onChange: (value: ChartPeriodValue) => void }) => JSX.Element;
 }) {
   const locale = useLocale();
   // In a chat answer the frame owns the head's controls: Copy as a picture and Maximize, no view switcher.
@@ -81,7 +85,7 @@ export function ChartFrame(props: {
   const words = () => aiChatMessages(locale());
   const caption = createUniqueId();
   const line = createMemo(() => (frame || large ? datedLine(props.input) : undefined));
-  const [period, setPeriod] = createSignal<"all" | "recent">("all");
+  const [period, setPeriod] = createSignal<ChartPeriodValue>("all");
   const recent = createMemo(() => {
     const data = line();
     if (!data?.start || period() !== "recent") return;
@@ -146,17 +150,7 @@ export function ChartFrame(props: {
                   <span>{value().change}</span>
                 </output>
                 <Show when={!large && line()?.start}>
-                  <SegmentedControl<"all" | "recent">
-                    size="sm"
-                    ariaLabel={words().chartPeriod}
-                    options={[
-                      { value: "all", label: words().chartAll },
-                      { value: "recent", label: words().chartRecent },
-                    ]}
-                    value={period}
-                    disabled={!props.redraw}
-                    onValueChange={setPeriod}
-                  />
+                  {props.period?.({ value: period, onChange: setPeriod }) ?? <span class="cloud-chart-period" />}
                 </Show>
               </div>
             )}

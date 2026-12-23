@@ -6,7 +6,7 @@ import { createEffect, createSignal, ErrorBoundary, onCleanup, onMount } from "s
 import { render } from "solid-js/web";
 import type { SearchRecentItem } from "../api/search/recent-schemas";
 import type { SearchItem } from "../api/search/schemas";
-import { blockWords } from "../blocks/messages";
+import { formWords } from "../blocks/form-messages";
 import { COMMANDS_CHANGED, collectContextAwareCommands } from "../browser/command-bridge";
 import { contextCommandsWithShortcuts } from "../browser/command-shortcuts";
 import { openCommand, runContextAwareCommand } from "../browser/commands";
@@ -119,7 +119,7 @@ export default function GlobalSearchDialog(props: GlobalSearchDialogProps) {
   const confirmDiscard = async () => {
     if (confirming) return false;
     confirming = true;
-    const words = blockWords(locale());
+    const words = formWords(locale());
     try {
       return (
         (await Dialog.confirm({

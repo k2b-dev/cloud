@@ -145,6 +145,12 @@
   line-height: 1.2;
 }
 
+/* The room of the period control while its code loads with the drawing. */
+.k2b-ui .cloud-chart-period {
+  inline-size: 9rem;
+  block-size: 2.125rem;
+}
+
 .k2b-ui .k2b-chart-explorer:has(.cloud-chart-summary) .stdlib-chart {
   --stdlib-chart-c1: var(--k2b-ai-accent);
 }

@@ -1,0 +1,95 @@
+import { expect, test } from "bun:test";
+import { createSignal, Show } from "solid-js";
+import { isServer, render } from "solid-js/web";
+import { createDomTestHarness } from "../../../ui/test/dom";
+
+const domTest = isServer ? test.skip : test;
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const Field = () => (
+  <form>
+    <input name="title" value="Old" onInput={(event) => event.currentTarget.setAttribute("data-heard", event.currentTarget.value)} />
+    <button type="submit">Save</button>
+  </form>
+);
+const drawing =
+  '<cloud-chart-drawing data-cloud-chart-server data-cloud-chart-key="note"><form><input name="title" value="Old"><button type="submit">Save</button></form></cloud-chart-drawing>';
+
+domTest("the server's form stays until its code is there and hands over what the person typed", async () => {
+  const dom = createDomTestHarness();
+  const { onDemandView } = await import("./on-demand");
+  const code = Promise.withResolvers<{ Field: typeof Field }>();
+  let loads = 0;
+  const part = onDemandView(() => {
+    loads += 1;
+    return code.promise;
+  });
+  dom.root.innerHTML = drawing;
+  const server = dom.root.querySelector("form")!;
+  const typed = server.querySelector("input")!;
+  typed.value = "New";
+  // An island removes the server's children and renders in the same call.
+  dom.root.replaceChildren();
+  const dispose = render(
+    () => (
+      <part.View name="note" pending={() => <p>Waiting</p>}>
+        {(loaded) => <loaded.Field />}
+      </part.View>
+    ),
+    dom.root,
+  );
+  try {
+    expect(dom.root.querySelector("form")).toBe(server);
+    expect(server.querySelector("button")!.disabled).toBe(true);
+    expect(dom.root.textContent).not.toContain("Waiting");
+    typed.focus();
+    code.resolve({ Field });
+    await tick();
+    const form = dom.root.querySelector("form")!;
+    expect(form).not.toBe(server);
+    expect(dom.root.querySelectorAll("form")).toHaveLength(1);
+    expect(form.querySelector("input")!.value).toBe("New");
+    expect(form.querySelector("input")!.getAttribute("data-heard")).toBe("New");
+    expect(dom.document.activeElement).toBe(form.querySelector("input"));
+    expect(form.querySelector("button")!.disabled).toBe(false);
+    expect(loads).toBe(1);
+  } finally {
+    dispose();
+    dom.cleanup();
+  }
+});
+
+domTest("without a drawing the place is kept, a failed load says so and the next use tries again", async () => {
+  const dom = createDomTestHarness();
+  const { onDemandView } = await import("./on-demand");
+  let fail = true;
+  const part = onDemandView(async () => {
+    if (fail) throw new Error("offline");
+    return { Field };
+  });
+  const [shown, setShown] = createSignal(true);
+  const dispose = render(
+    () => (
+      <Show when={shown()}>
+        <part.View name="note" pending={(failed) => <p>{failed() ? "Not available" : "Waiting"}</p>}>
+          {(loaded) => <loaded.Field />}
+        </part.View>
+      </Show>
+    ),
+    dom.root,
+  );
+  try {
+    expect(dom.root.textContent).toBe("Waiting");
+    await tick();
+    expect(dom.root.textContent).toBe("Not available");
+    expect(part.failed()).toBe(true);
+    fail = false;
+    setShown(false);
+    setShown(true);
+    await tick();
+    expect(dom.root.querySelector("input")!.value).toBe("Old");
+    expect(part.failed()).toBe(false);
+  } finally {
+    dispose();
+    dom.cleanup();
+  }
+});

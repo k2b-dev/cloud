@@ -2,8 +2,8 @@ import { protectUnsavedInput } from "@k2b/ssr/nav";
 import { Button, CheckboxCard, ChoiceList, NumberInput, prompts, TextInput } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, createUniqueId, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
 import type { ViewFormReply } from "../contracts/view-forms";
+import { formWords } from "./form-messages";
 import { FORM_ERROR_KEY, type FormFieldError, type FormValues, formFieldError, type ViewFormApproval, type ViewFormHost } from "./forms";
-import { blockWords } from "./messages";
 import type { ViewForm, ViewFormField } from "./schema";
 
 type Review = Extract<ViewFormReply, { status: "review" }>;
@@ -65,7 +65,7 @@ const lines = (value: string) =>
  * every value kept. Fields stay as the person left them after any answer that does not close the form.
  */
 export function FormBlock(props: { block: ViewForm; locale: string; timeZone: string; host?: ViewFormHost; readOnly?: boolean }) {
-  const words = () => blockWords(props.locale);
+  const words = () => formWords(props.locale);
   const initial = initialValues(props.block);
   const pairs = paired(props.block.fields);
   const draft = props.host?.draft;

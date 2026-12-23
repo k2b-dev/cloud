@@ -28,6 +28,7 @@ import {
 } from "solid-js";
 import { unwrap } from "solid-js/store";
 import { CloudChartBlock, CloudExplorerView } from "#chat-charts";
+import { FormBlock } from "#view-form";
 import { importOnDemand } from "../browser/reload";
 import { type DescriptionObject, descriptionTable } from "../descriptions/description-table";
 import { formatDescriptionChange, formatDescriptionNumber } from "../descriptions/format";
@@ -37,7 +38,6 @@ import { BlockActions, TableDownloads, useBlockFrame } from "./block-actions";
 import { blockFileName, figuresCopy, saveBlob, tableCopy, tableCsv, tableExport, wholeTable } from "./block-copy";
 import { BLOCK_PANEL_HEIGHTS, blockChartHeight, blockDescription, blockJson } from "./description";
 import { externalHost } from "./external";
-import { FormBlock } from "./FormBlock";
 import type { ViewFormHost } from "./forms";
 import { blockWords } from "./messages";
 import { blockDataAtPath } from "./path";

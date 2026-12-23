@@ -35,6 +35,7 @@ const mountTurn = async (
   const { LocaleProvider } = await import("@k2b/ui");
   const { AiChatActionsProvider } = await import("./message-actions");
   const { AiTurnView } = await import("./turn-view");
+  await (await import("#chat-proposal")).preloadChatProposal();
   const { layoutAiTurn } = await import("./turn-layout");
   const { createAiToolDisclosureState } = await import("./tool-disclosure");
   const [blocks, setBlocks] = createSignal(initial);

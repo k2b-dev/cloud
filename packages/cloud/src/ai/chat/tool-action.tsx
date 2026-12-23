@@ -1,6 +1,7 @@
 import { dates } from "@k2b/stdlib";
 import { Button, ButtonLink, type ChatDecisionState, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
+import { ChatProposal, chatProposalFailed } from "#chat-proposal";
 import { ApprovalCard } from "../../approvals/ApprovalCard";
 import { CapabilityActionReceiptSchema } from "../../contracts/capabilities";
 import { AI_TOOL_CHECK_STALE_MS, type AiActionCheck } from "../action-review";
@@ -9,8 +10,8 @@ import { type ActionCard, type ActionText, actionReceiptText, toolActionCard } f
 import { actionMessages } from "./action-messages";
 import { type ActionLine, ActionReceipt } from "./action-question";
 import { useReaderTimeZone } from "./action-sentences";
-import { ChatProposal, ReviewedMessage } from "./ChatProposal";
 import { useAiChatActions } from "./message-actions";
+import { ReviewedMessage } from "./message-draft";
 import { capabilityErrorDescription, isRecord } from "./message-utils";
 import { aiChatMessages } from "./messages";
 import { legacyOutcomeWords } from "./tool-action-words";
@@ -441,7 +442,7 @@ export function ToolActionView(props: {
         card={card()}
         state={decisionState()}
         timeZone={timeZone}
-        chat={{ anchorId: props.block.id, proposal: ChatProposal }}
+        chat={{ anchorId: props.block.id, proposal: ChatProposal, failed: chatProposalFailed }}
         unavailable={unavailable()}
         waiting={online() ? undefined : actionMessages(card().locale).offline}
         remember={remember()}

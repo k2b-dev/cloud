@@ -32,11 +32,11 @@ export const issuedFormHost = (
   },
 ): ViewFormHost => ({
   submit: async (values, confirmation) => {
-    const loaded = await importOnDemand(() => Promise.all([import("../capabilities/submit-view-form"), import("./messages")]));
+    const loaded = await importOnDemand(() => Promise.all([import("../capabilities/submit-view-form"), import("./form-messages")]));
     if (!loaded) return { status: "failed" };
     const [sending, messages] = loaded;
     const reply = await sending.submitViewForm(reissued.get(formId) ?? formId, values, confirmation);
-    if (reply.status === "done") options.onDone?.(reply, reply.summary ?? messages.blockWords(options.locale()).formSent);
+    if (reply.status === "done") options.onDone?.(reply, reply.summary ?? messages.formWords(options.locale()).formSent);
     if (reply.status === "failed" && reply.formId) reissued.set(formId, reply.formId);
     return reply;
   },
