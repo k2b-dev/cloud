@@ -5,14 +5,15 @@ import { ariaShortcut, shortcutLabel } from "./shortcut-label";
 const en = "en";
 const de = "de";
 
-// A person without a Mac reads "⌘⌥M" as nothing: `Kbd`, `menuKeys` and `shortcutLabel` name the keys of their keyboard.
+// A person without a Mac reads "⌘⌥M" as nothing, and "Cmd/Ctrl+Alt+N" leaves the choice to the reader: `Kbd`, `menuKeys`
+// and `shortcutLabel` name the keys of the person's own keyboard.
 test("no text of the app names the keys of one keyboard", async () => {
   const frontend = resolve(import.meta.dir, "..");
   const found: string[] = [];
   for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan(frontend)) {
     if (/\.(test|browser-harness|browser-server)\.tsx?$/.test(file)) continue;
     const code = (await Bun.file(resolve(frontend, file)).text()).replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "");
-    if (/[⌘⌥⇧⌃]/.test(code)) found.push(file);
+    if (/[⌘⌥⇧⌃]|\b(Cmd|Ctrl|Strg)[/+]/.test(code)) found.push(file);
   }
   expect(found).toEqual([]);
 });

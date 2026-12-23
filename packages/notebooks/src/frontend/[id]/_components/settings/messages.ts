@@ -57,7 +57,8 @@ export const notebookSettingsMessages = i18n.define({
       selectNote: "Select a note...",
       loadNotesFailed: "Notes could not be loaded.",
       defaultTitle: "Default note title",
-      defaultTitleDescription: "Sets the first heading when you create an empty note. Existing notes keep their titles.",
+      defaultTitleDescription:
+        "Sets the first heading when you create an empty note. The default “New Document” follows each person's language. Existing notes keep their titles.",
       preview: "Preview",
       unavailable: "Unavailable",
       variables: "Variables",
@@ -217,7 +218,8 @@ export const notebookSettingsMessages = i18n.define({
       selectNote: "Notiz auswählen…",
       loadNotesFailed: "Die Notizen konnten nicht geladen werden.",
       defaultTitle: "Vorgabetitel",
-      defaultTitleDescription: "Erste Überschrift einer neuen leeren Notiz. Vorhandene Notizen behalten ihren Titel.",
+      defaultTitleDescription:
+        "Erste Überschrift einer neuen leeren Notiz. Der Standard „New Document“ folgt der Sprache jeder Person. Vorhandene Notizen behalten ihren Titel.",
       preview: "Vorschau",
       unavailable: "Nicht verfügbar",
       variables: "Variablen",

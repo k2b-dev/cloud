@@ -1,7 +1,8 @@
 import { Dropdown, useLocale } from "@k2b/ui";
 import { Button, Icon, Text, Tools } from "@k2b/ui/v2";
-import { createMemo } from "solid-js";
+import { createMemo, createSignal, onMount } from "solid-js";
 import type { PageTemplateSummary } from "@/lib/page-templates";
+import { shortcutLabel } from "../../../lib/shortcut-label";
 import { notebookWorkspaceMessages } from "../../messages";
 import { type NewNoteMenuChoice, newNoteMenuModel } from "./page-template-menu";
 
@@ -17,12 +18,15 @@ export default function NewNoteMenu(props: {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const model = createMemo(() => newNoteMenuModel({ templates: props.templates, t: t(), choose: props.choose }));
+  // The server does not know the keyboard, so the hint names its keys once the page is alive.
+  const [alive, setAlive] = createSignal(false);
+  onMount(() => setAlive(true));
   return (
     <Tools>
       <Button
         variant="ghost"
         label={t().newNote}
-        title={t().newNoteShortcut}
+        title={alive() ? `${t().newNote} (${shortcutLabel("Mod-Alt-n", locale())})` : t().newNote}
         icon="pencil-plus"
         busy={props.pending}
         onClick={() => props.choose({ type: "blank" })}

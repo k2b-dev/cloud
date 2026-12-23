@@ -272,7 +272,7 @@ function MailMessageInspectorDialog(props: {
                         <table
                           aria-label={messages().providerPlacements}
                           aria-rowcount={current().placements.length + 1}
-                          class="w-full min-w-[36rem] table-fixed border-separate border-spacing-x-3 border-spacing-y-0 text-left text-xs [overflow-wrap:anywhere] [&_td:not([colspan])]:py-0.5 [&_tr]:align-top"
+                          class="w-full min-w-[36rem] table-fixed border-separate border-spacing-x-3 border-spacing-y-0 text-left text-xs [overflow-wrap:anywhere] [&_td:not([colspan]):not(.k2-virtual-gap-cell)]:py-0.5 [&_tr]:align-top"
                         >
                           <thead>
                             <tr>
@@ -297,7 +297,7 @@ function MailMessageInspectorDialog(props: {
                         <table
                           aria-label={messages().mimeParts}
                           aria-rowcount={current().parts.length + 1}
-                          class="w-full min-w-[42rem] table-fixed border-separate border-spacing-x-3 border-spacing-y-0 text-left text-xs [overflow-wrap:anywhere] [&_td:not([colspan])]:py-0.5 [&_tr]:align-top"
+                          class="w-full min-w-[42rem] table-fixed border-separate border-spacing-x-3 border-spacing-y-0 text-left text-xs [overflow-wrap:anywhere] [&_td:not([colspan]):not(.k2-virtual-gap-cell)]:py-0.5 [&_tr]:align-top"
                         >
                           <thead>
                             <tr>
@@ -325,7 +325,7 @@ function MailMessageInspectorDialog(props: {
                       fallback={<Placeholder state="empty" variant="compact" title={messages().noExactHeaders} />}
                     >
                       <table
-                        class="w-full table-fixed border-collapse break-all text-left text-xs [&_tr]:align-top [&_th]:py-1 [&_th]:pr-3 [&_th]:font-medium [&_th]:text-primary [&_td:not([colspan])]:py-1 [&_td]:text-secondary"
+                        class="w-full table-fixed border-collapse break-all text-left text-xs [&_tr]:align-top [&_th]:py-1 [&_th]:pr-3 [&_th]:font-medium [&_th]:text-primary [&_td:not([colspan]):not(.k2-virtual-gap-cell)]:py-1 [&_td]:text-secondary"
                         aria-label={messages().allHeaders}
                         aria-rowcount={current().headers.length}
                       >
