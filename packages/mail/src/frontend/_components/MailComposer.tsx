@@ -2948,25 +2948,30 @@ export default function MailComposer(props: {
                   label: () => r().moreTools,
                   items: () => [
                     ...frameMenuEntries(
-                      mailMenuGroups([
-                        {
-                          items: [
-                            { label: r().insertLink, icon: "ti ti-link", disabled: !editable(), action: () => void insertLink() },
-                            {
-                              label: r().emoji,
-                              icon: "ti ti-mood-smile",
-                              disabled: !editable(),
-                              action: () => setEmojiAnchor(composeBody() ?? null),
-                            },
-                            { label: r().image, icon: "ti ti-photo", disabled: !editable(), action: () => void chooseAttachments() },
-                          ],
-                        },
-                        ...moreItems().map((section) =>
-                          "items" in section
-                            ? { ...section, items: section.items.filter((item) => !item.class?.includes("mail-reply-box-phone-only")) }
-                            : section,
-                        ),
-                      ]),
+                      mailMenuGroups(
+                        [
+                          {
+                            sectionLabel: t().insertGroup,
+                            items: [
+                              { label: r().insertLink, icon: "ti ti-link", disabled: !editable(), action: () => void insertLink() },
+                              {
+                                label: r().emoji,
+                                icon: "ti ti-mood-smile",
+                                disabled: !editable(),
+                                action: () => setEmojiAnchor(composeBody() ?? null),
+                              },
+                              { label: r().image, icon: "ti ti-photo", disabled: !editable(), action: () => void chooseAttachments() },
+                            ],
+                          },
+                          ...moreItems().map((section) =>
+                            "items" in section
+                              ? { ...section, items: section.items.filter((item) => !item.class?.includes("mail-reply-box-phone-only")) }
+                              : section,
+                          ),
+                        ],
+                        // the kind of answer stands before these
+                        { follows: true },
+                      ),
                     ),
                   ],
                 },

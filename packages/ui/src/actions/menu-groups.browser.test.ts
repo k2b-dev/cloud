@@ -10,10 +10,11 @@ const fixture = `
 import {createComponent, render} from "solid-js/web";
 import {Dropdown} from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
 import {Menu} from ${JSON.stringify(resolve(ui, "dist/browser/v2/index.js"))};
-const actions = ["Copy", "Share"].map(label => ({label, action:()=>{}, onClick:()=>{}}));
+const actions = (icon) => ["Copy", "Share"].map(label => ({label, icon, action:()=>{}, onClick:()=>{}}));
+const first = {label:"Open", action:()=>{}, onClick:()=>{}};
 render(() => [
-  createComponent(Dropdown.Root,{phone:"sheet",items:[{sectionLabel:"Links",items:actions}],get children(){return createComponent(Dropdown.Trigger,{children:"Legacy"})}}),
-  createComponent(Menu,{label:"Modern",items:[{title:"Links",items:actions}]})
+  createComponent(Dropdown.Root,{phone:"sheet",items:[first,{sectionLabel:"Links",items:actions("ti ti-link")}],get children(){return createComponent(Dropdown.Trigger,{children:"Legacy"})}}),
+  createComponent(Menu,{label:"Modern",items:[first,{title:"Links",items:actions("link")}]})
 ],document.getElementById("app"));
 `;
 let browser: Browser;
@@ -49,6 +50,20 @@ for (const width of [1440, 390])
             return [s.fontSize, s.fontWeight, s.lineHeight, s.textTransform, el.getBoundingClientRect().height];
           }),
         ).toEqual(["12px", "500", "16px", "none", 28]);
+        // The name starts where the words of its entries do.
+        const [title, words] = await group.evaluate((el) =>
+          ["Links", "Copy"].map((text) => {
+            const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            while (walk.nextNode()) {
+              if (walk.currentNode.textContent?.trim() !== text) continue;
+              const range = document.createRange();
+              range.selectNodeContents(walk.currentNode);
+              return range.getBoundingClientRect().left;
+            }
+            return Number.NaN;
+          }),
+        );
+        expect(Math.abs(title! - words!)).toBeLessThanOrEqual(1);
         if (width === 390)
           expect(await group.evaluate((el) => !!el.closest(".k2b-gesture-menu__sheet-menu,[data-presentation=sheet]"))).toBe(true);
         await page.keyboard.press("Escape");

@@ -36,7 +36,9 @@ export type MailMessageMenuProps = {
   onSplitMessage: (messageId: string) => void | Promise<void>;
   /** "Use as new"; a reader without it (the v2, until its reply is rebuilt) leaves the entry out. */
   onDeriveMessage?: (kind: DraftDerivationKind, message: MailWorkspaceMessage) => unknown;
-  /** More entries of the "Other" section, after Technical details (the v2's "Copy as text"). */
+  /** More to copy, beside the Cloud IDs (the v2's "Copy as text"). */
+  copyActions?: readonly DropdownAction[];
+  /** More about the message itself, before Technical details (the v2's "Download all"). */
   otherActions?: readonly DropdownAction[];
 };
 
@@ -143,35 +145,39 @@ export function createMailMessageMenu(props: MailMessageMenuProps) {
   const items = (): DropdownItem[] =>
     mailMenuGroups([
       ...(props.primaryActions ?? []),
-      ...(actionVisibility().conversationRepair || (actionVisibility().editAsNew && props.onDeriveMessage)
+      ...(actionVisibility().editAsNew && props.onDeriveMessage
+        ? [{ label: t().useAsNew, icon: "ti ti-copy", action: () => props.onDeriveMessage?.("edit_as_new", props.message) }]
+        : []),
+      {
+        sectionLabel: t().copySection,
+        items: [
+          ...(props.copyActions ?? []),
+          ...cloudId.actions({ messageId: props.message.id, conversationId: props.selectedConversationId }),
+        ],
+      },
+      ...(actionVisibility().conversationRepair
         ? [
             {
               sectionLabel: t().conversationSection,
               items: [
-                ...(actionVisibility().editAsNew && props.onDeriveMessage
-                  ? [{ label: t().useAsNew, icon: "ti ti-copy", action: () => props.onDeriveMessage?.("edit_as_new", props.message) }]
-                  : []),
-                ...(actionVisibility().conversationRepair
-                  ? [
-                      {
-                        label: t().moveMessageConversation,
-                        icon: "ti ti-message-forward",
-                        action: () => props.onReassignMessage(props.message.id),
-                      },
-                      {
-                        label: t().splitFromMessage,
-                        icon: "ti ti-arrows-split-2",
-                        action: () => props.onSplitMessage(props.message.id),
-                      },
-                    ]
-                  : []),
+                {
+                  label: t().moveMessageConversation,
+                  icon: "ti ti-message-forward",
+                  action: () => props.onReassignMessage(props.message.id),
+                },
+                {
+                  label: t().splitFromMessage,
+                  icon: "ti ti-arrows-split-2",
+                  action: () => props.onSplitMessage(props.message.id),
+                },
               ],
             },
           ]
         : []),
       {
-        sectionLabel: t().other,
+        sectionLabel: t().messageSection,
         items: [
+          ...(props.otherActions ?? []),
           ...(sender() && actionVisibility().reportPhishing
             ? [
                 {
@@ -187,12 +193,7 @@ export function createMailMessageMenu(props: MailMessageMenuProps) {
             disabled: inspectorLoading(),
             action: () => void openTechnicalDetails(),
           },
-          ...(props.otherActions ?? []),
         ],
-      },
-      {
-        sectionLabel: cloudId.t().section,
-        items: cloudId.actions({ messageId: props.message.id, conversationId: props.selectedConversationId }),
       },
     ]);
 

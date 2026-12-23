@@ -1,7 +1,10 @@
 import type { DropdownItem, DropdownSection } from "@k2b/ui";
 
-/** Permissions, the kind of message and the state of a draft decide which groups remain. */
-export function mailMenuGroups(entries: readonly DropdownItem[]): DropdownItem[] {
+/**
+ * Permissions, the kind of message and the state of a draft decide which groups remain. The first group stands without
+ * its title, unless the menu puts another part before it (`follows`).
+ */
+export function mailMenuGroups(entries: readonly DropdownItem[], options: { follows?: boolean } = {}): DropdownItem[] {
   const ordinary: DropdownItem[] = [];
   const danger: DropdownSection["items"][number][] = [];
   let count = 0;
@@ -14,7 +17,7 @@ export function mailMenuGroups(entries: readonly DropdownItem[]): DropdownItem[]
       return false;
     });
     if (!items.length) continue;
-    if (section && (section.layout || (ordinary.length && section.sectionLabel))) ordinary.push({ ...section, items });
+    if (section && (section.layout || ((options.follows || ordinary.length) && section.sectionLabel))) ordinary.push({ ...section, items });
     else ordinary.push(...items);
   }
   const menu =
