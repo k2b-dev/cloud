@@ -116,6 +116,23 @@ describe("FormBlock", () => {
     ).not.toBeNull();
     expect(view.root.textContent).toContain("pcs");
     expect(view.button("Save note")?.disabled).toBe(false);
+    expect(view.button("Save note")?.querySelector("i")).toBeNull();
+    expect(view.root.querySelector("[data-paired]")).toBeNull();
+  });
+
+  test("two number fields in a row pair up when their inputs stay level; only a Query's button leads on with an arrow", async () => {
+    const number = (name: string, hint?: string) => ({ kind: "number" as const, name, label: name, ...(hint ? { hint } : {}) });
+    const view = await mount(
+      { submit: async () => ({ status: "failed" }) },
+      {
+        ...form,
+        fields: [number("guests", "Up to 80"), number("drinks", "Per person"), number("budget"), number("rest", "Left over")],
+        then: { query: "notes.query.costs" },
+      },
+    );
+    expect([...view.root.querySelectorAll("[data-paired]")].map((field) => field.getAttribute("data-field"))).toEqual(["guests", "drinks"]);
+    expect(view.root.querySelector(".k2b-number-input__step")).toBeNull();
+    expect(view.button("Save note")?.querySelector(".ti-arrow-right")).not.toBeNull();
   });
 
   test("checks in the browser first: nothing is sent, the field says why and takes the focus", async () => {

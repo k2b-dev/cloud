@@ -33,6 +33,21 @@ const initialValue = (field: ViewFormField): FormValues[string] => {
 const initialValues = (form: ViewForm): FormValues => Object.fromEntries(form.fields.map((field) => [field.name, initialValue(field)]));
 const sameValue = (a: FormValues[string], b: FormValues[string]) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+/**
+ * Number fields are short: two that follow each other share a row where the place is wide enough. Both or neither have
+ * a hint, so their inputs stay level.
+ */
+const paired = (fields: readonly ViewFormField[]) => {
+  const names = new Set<string>();
+  for (let index = 0; index + 1 < fields.length; index += 1) {
+    const [first, second] = [fields[index]!, fields[index + 1]!];
+    if (first.kind !== "number" || second.kind !== "number" || !first.hint !== !second.hint) continue;
+    names.add(first.name).add(second.name);
+    index += 1;
+  }
+  return names;
+};
+
 /** The rows a multiline field shows: its text where it fits, from 3 to 10 lines. */
 const lines = (value: string) =>
   Math.min(
@@ -52,6 +67,7 @@ const lines = (value: string) =>
 export function FormBlock(props: { block: ViewForm; locale: string; timeZone: string; host?: ViewFormHost; readOnly?: boolean }) {
   const words = () => blockWords(props.locale);
   const initial = initialValues(props.block);
+  const pairs = paired(props.block.fields);
   const draft = props.host?.draft;
   const [values, setValues] = createSignal<FormValues>({ ...(draft?.values ?? initial) });
   const [errors, setErrors] = createSignal<Record<string, FormFieldError>>({});
@@ -253,7 +269,12 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
     });
     const typed = () => ({ ...common(), readOnly: locked() || undefined });
     return (
-      <div class="cloud-blocks__form-field" data-field={field.name} data-kind={field.kind}>
+      <div
+        class="cloud-blocks__form-field"
+        data-field={field.name}
+        data-kind={field.kind}
+        data-paired={pairs.has(field.name) ? "" : undefined}
+      >
         <Switch>
           <Match when={field.kind === "text" && field}>
             {(input) => (
@@ -300,6 +321,7 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
                 max={numeric().max}
                 step={numeric().step}
                 locale={props.locale}
+                showSteppers={false}
                 suffix={numeric().unit}
                 onValueChange={(next) => set(field.name, next)}
               />
@@ -437,6 +459,10 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
                   loading={phase() === "sending"}
                 >
                   {props.block.submit}
+                  {/* A Query only leads on to its result; an Action's button carries its own words alone. */}
+                  <Show when={"query" in props.block.then}>
+                    <i class="ti ti-arrow-right" aria-hidden="true" />
+                  </Show>
                 </Button>
               </Show>
               <Show when={open() && phase() === "expired"}>

@@ -190,6 +190,88 @@ for (const width of [390, 1280]) {
   }, 30_000);
 }
 
+test("a form stays on the chat's background, pairs its number fields on one level and stacks them on a phone", async () => {
+  for (const width of [390, 1280]) {
+    const page = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: "reduce" });
+    try {
+      const errors = pageErrors(page);
+      await page.addInitScript(pinPageDate, testNow);
+      await page.goto(`http://127.0.0.1:${server.port}/?lang=en`);
+      await emit(page, { ...base, seq: 1, type: "turn_started", modelId: "m", providerModel: "m", blocks: [] });
+      await emit(page, {
+        ...base,
+        seq: 2,
+        type: "block_set",
+        block: {
+          id: "costs",
+          kind: "tool",
+          name: "demo__query__costs",
+          callId: "costs",
+          status: "completed",
+          args: {},
+          result: { data: {} },
+          form: { state: "open" },
+          view: {
+            version: 1,
+            blocks: [
+              {
+                kind: "Form",
+                id: "costs",
+                title: "Work out the costs",
+                submit: "Work out",
+                then: { query: "demo.query.costs" },
+                fields: [
+                  { kind: "number", name: "guests", label: "Guests", hint: "1 to 80 people", value: 48 },
+                  { kind: "number", name: "drinks", label: "Drinks per person", hint: "Without the buffet", value: 8 },
+                  { kind: "number", name: "budget", label: "Budget", hint: "For everything", value: 2000 },
+                ],
+              },
+            ],
+          },
+        },
+      });
+      const form = page.locator(".cloud-blocks__form");
+      await form.waitFor();
+      await settled(page, ".cloud-blocks__form");
+      const seen = await form.evaluate((node) => ({
+        inputs: [...node.querySelectorAll("input")].map((input) => {
+          const box = input.closest(".k2b-number-input")!.getBoundingClientRect();
+          return { left: Math.round(box.left), top: Math.round(box.top), right: Math.round(box.right) };
+        }),
+        button: Math.round(node.querySelector("button")!.getBoundingClientRect().right),
+        align: getComputedStyle(node.querySelector("input")!).textAlign,
+        font: getComputedStyle(node.querySelector("input")!).fontFamily === getComputedStyle(node).fontFamily,
+        background: getComputedStyle(node).backgroundColor,
+        width: Math.round(node.getBoundingClientRect().width),
+      }));
+      const [guests, drinks, budget] = seen.inputs;
+      expect({ align: seen.align, font: seen.font, background: seen.background }).toEqual({
+        align: "left",
+        font: true,
+        background: "rgba(0, 0, 0, 0)",
+      });
+      expect(budget!.left).toBe(guests!.left);
+      expect(budget!.top).toBeGreaterThan(drinks!.top);
+      expect(seen.button).toBe(budget!.right);
+      if (width === 390) {
+        expect(drinks!.left).toBe(guests!.left);
+        expect(drinks!.top).toBeGreaterThan(guests!.top);
+      } else {
+        expect(drinks!.top).toBe(guests!.top);
+        expect(drinks!.left).toBeGreaterThan(guests!.right);
+        expect(drinks!.right).toBe(budget!.right);
+        expect(budget!.right - budget!.left).toBe(620);
+        expect(seen.width).toBeGreaterThan(620);
+      }
+      expect(await page.locator("[data-chat-approval]").count()).toBe(0);
+      expect((await layout(page)).overflowX).toBeLessThanOrEqual(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }
+}, 30_000);
+
 test("a live agenda links the full row and only emphasizes the title and arrow", async () => {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
   try {

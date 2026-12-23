@@ -664,22 +664,42 @@
 }
 
 /* A view's form: its question and hint as a choice has them, the shared fields with their labels above, then the same
-   foot. Cloud's approval of the Action it sends takes the foot's place, so the fields above it never move. */
+   foot. The fields keep a readable width in a wide chat. Cloud's approval of the Action it sends takes the foot's
+   place at the full width, so the fields above it never move. */
 .k2b-ui .cloud-blocks__form {
   display: grid;
   min-width: 0;
   gap: 0.375rem;
 }
 
+.k2b-ui .cloud-blocks__form > :is(.cloud-blocks__form-fields, .cloud-blocks__choice-foot) {
+  max-width: 38.75rem;
+}
+
 .k2b-ui .cloud-blocks__form-fields {
   display: grid;
   min-width: 0;
-  gap: 0.75rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: 0.875rem;
   margin-top: 0.25rem;
 }
 
 .k2b-ui .cloud-blocks__form-field {
   min-width: 0;
+  grid-column: 1 / -1;
+}
+
+/* The two fields of a pair are the grid's own children: the shared field rows then keep both inputs level, also when
+   one hint wraps. */
+.k2b-ui .cloud-blocks__form-field[data-paired] {
+  display: contents;
+}
+
+/* A form's number reads like the text beside it, not like a figure in a column. */
+.k2b-ui .cloud-blocks__form-field .k2b-number-input__control {
+  font-family: inherit;
+  font-weight: 400;
+  text-align: left;
 }
 
 .k2b-ui .cloud-blocks__form-group {
