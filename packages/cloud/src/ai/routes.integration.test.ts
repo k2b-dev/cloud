@@ -1174,6 +1174,9 @@ suite("global AI conversation boundaries", () => {
   test("a form's answer is not sent again, and the refusal leaves its open approval alone", async () => {
     const userId = await insertUser();
     const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    // A model is there, so only the form decides about the refusal.
+    const model = spyOn(assistantModels, "selectAssistantAiModel").mockResolvedValue({ id: "test-model" });
+    const submit = spyOn(aiRuntime, "submitAiChatTurn").mockRejectedValue(new Error("The form's answer was sent again."));
     try {
       const answer = await aiConversations.submitChatTurn({
         conversationId: chat.id,
@@ -1198,9 +1201,12 @@ suite("global AI conversation boundaries", () => {
         body: "{}",
       });
       expect(response.status).toBe(409);
+      expect(submit).not.toHaveBeenCalled();
       expect((await aiConversations.getTurn({ conversationId: chat.id, turnId: answer.turn.id }))?.status).toBe("waiting_for_action");
       expect(await aiConversations.listMessages({ conversationId: chat.id })).toHaveLength(1);
     } finally {
+      model.mockRestore();
+      submit.mockRestore();
       await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
       await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
     }
