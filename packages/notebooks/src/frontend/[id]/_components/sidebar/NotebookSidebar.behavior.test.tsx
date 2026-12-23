@@ -279,14 +279,15 @@ describe("notebook sidebar", () => {
     }
   });
 
-  test("writers get New note as a menu: a blank note first, then the templates, on the phone as well", async () => {
+  test("writers can create directly or open templates, on the phone as well", async () => {
     const templates = [
       { id: "Own123", name: "Weekly", description: null, icon: "ti ti-template", builtIn: false, updatedAt: "2026-11-01T10:00:00.000Z" },
       { id: "meeting-notes", name: "Meeting notes", description: "Agenda", icon: "ti ti-users", builtIn: true, updatedAt: null },
     ];
     const view = await mount(ctx(null, { permission: "write", pageTemplates: templates }));
     try {
-      const trigger = view.button("New note")!;
+      expect(view.button("New note")!.hasAttribute("aria-haspopup")).toBe(false);
+      const trigger = view.button("New note from template")!;
       expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
       trigger.click();
       await Promise.resolve();

@@ -35,7 +35,7 @@ export const notesQuery = (locale: string, tags: readonly { tag: string; count: 
       },
       default: { field: "updated", direction: "desc" },
     },
-    pageParams: ["page", "mode"],
+    pageParams: ["page", "mode", "sidebarView", "sidebarTag"],
   });
 };
 
@@ -62,6 +62,9 @@ export const parseNotesAddress = (query: NotesQuery, params: URLSearchParams): N
   if (state.view !== undefined && state.view !== "favorites") {
     issues.push({ code: "invalid", param: "view", value: state.view });
     state = { ...state, view: undefined };
+  }
+  if (state.view === "favorites") {
+    state = state.filters.favorite === false ? { ...state, view: undefined } : { ...state, filters: { ...state.filters, favorite: true } };
   }
   const pageRaw = params.get("page");
   const page = pageRaw === null ? 1 : Number(pageRaw);

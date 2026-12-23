@@ -461,7 +461,9 @@ describe("One notebook sidebar with its views", () => {
     row.evaluate((element) => element.getAttribute("aria-pressed") === "true" || element.classList.contains("is-active"));
   /** The rows once the filter's list has arrived from the server. */
   const listed = async (page: Page) => {
-    await page.waitForFunction(() => !document.querySelector('[role="tree"] [data-k2b-nav-tree-id^="loading:"]'));
+    await page.waitForFunction(
+      () => !document.querySelector('[role="tree"] [data-k2b-nav-tree-id^="loading:"], .notebook-sidebar-frame [data-k2-part="Loading"]'),
+    );
     return page.evaluate(() =>
       Array.from(document.querySelectorAll<HTMLElement>('[role="tree"] > [role="treeitem"]')).map((row) => ({
         id: row.dataset.k2bNavTreeId,
