@@ -5,6 +5,7 @@ import { files as archive } from "@k2b/stdlib/browser";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { pdfFixture, scanFixture } from "../../../ui/test/pdf-fixture";
+import { toneFixture } from "../../../ui/test/tone-fixture";
 
 // Files shows a file small in its details and large in the Lightbox of @k2b/ui: pictures and videos from a short-lived
 // lease, PDFs from Files' own inline address, texts and tables read through Cloud, and the commands the preview dialog
@@ -12,10 +13,10 @@ import { pdfFixture, scanFixture } from "../../../ui/test/pdf-fixture";
 // in the app. The page and the storage are two servers: as in an installation, the storage has an origin of its own
 // and sends no CORS headers. A route of Playwright cannot stand in for it, because it adds those headers by itself.
 const ui = new URL("../../../ui/", import.meta.url).pathname;
-const appCss = readFileSync(new URL("../styles/app.css", import.meta.url), "utf8").replace(
-  /^@(import|source|custom-variant)[^\n]*\n/gm,
-  "",
-);
+const appCss = ["app.css", "details.port.css"]
+  .map((name) => readFileSync(new URL(`../styles/${name}`, import.meta.url), "utf8"))
+  .join("\n")
+  .replace(/^@(import|source|custom-variant)[^\n]*\n/gm, "");
 
 const buildHarness = async () => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
@@ -96,7 +97,7 @@ const files: Record<string, [string, string | Buffer]> = {
   "Settings.json": ["application/json", JSON.stringify({ venue: "Riverside meadow", guests: 180 }, null, 2)],
   "Costs.xlsx": ["application/octet-stream", Buffer.from(workbook)],
   "Minutes.docx": ["application/octet-stream", "PK"],
-  "Song.mp3": ["audio/mpeg", "ID3"],
+  "Song.wav": ["audio/wav", toneFixture()],
   "Poster.svg": [
     "image/svg+xml",
     `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000"><rect width="1600" height="1000" fill="#0e7490"/></svg>`,
@@ -198,8 +199,6 @@ const cloudServer = () =>
           return new Response(body(name)!.subarray(0, 2048), { headers: { "content-type": "text/plain; charset=utf-8" } });
         if (name === "Report.pdf" || name === "Minutes.docx")
           return new Response(firstPage, { headers: { "content-type": "image/svg+xml" } });
-        if (name === "Ledger.xls") return new Response(printedTable, { headers: { "content-type": "image/svg+xml" } });
-        if (name === "Welcome.pptx") return new Response(slide, { headers: { "content-type": "image/svg+xml" } });
         // still being drawn: the browser is told to ask again
         if (name === "Draft.docx") return new Response(null, { status: 202, headers: { "retry-after": "8" } });
         return Response.json({ code: "preview_unsupported", message: "" }, { status: 404 });
@@ -212,9 +211,6 @@ const cloudServer = () =>
     },
   });
 const firstPage = `<svg xmlns="http://www.w3.org/2000/svg" width="226" height="320"><rect width="100%" height="100%" fill="#fff"/><rect x="20" y="30" width="150" height="10" fill="#1e3a8a"/></svg>`;
-const slide = `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900"><rect width="100%" height="100%" fill="#1e3a8a"/></svg>`;
-/** A spreadsheet as it prints: a small table inside wide margins; its first cell is dark. */
-const printedTable = `<svg xmlns="http://www.w3.org/2000/svg" width="905" height="1280"><rect width="100%" height="100%" fill="#fff"/><rect x="90" y="115" width="70" height="15" fill="#111827"/><rect x="190" y="115" width="70" height="15" fill="#6b7280"/><rect x="90" y="140" width="70" height="15" fill="#6b7280"/></svg>`;
 let storage: ReturnType<typeof storageServer>;
 let cloud: ReturnType<typeof cloudServer>;
 beforeAll(() => {
@@ -468,169 +464,138 @@ describe("Files in the Lightbox", () => {
   });
 });
 
-describe("the small preview", () => {
-  const shown = {
+describe("the small viewer in the details", () => {
+  /** Words that show a file is drawn; the others draw a picture or a player. */
+  const words = {
     "README.md": "Everything the organising team needs.",
     "Packing_list.txt": "Stage platforms (4)",
     "Settings.json": "Riverside meadow",
     "Stock.csv": "Extension lead",
     "Costs.xlsx": "Pavilion",
   };
-  /** What the preview service draws as a page. */
-  const drawn = ["Report.pdf", "Minutes.docx", "Ledger.xls"];
-  const names = [...Object.keys(shown), ...drawn, "Poster.svg", "Clip.webm", "Song.mp3"];
-  const small = (tab: Page) =>
+  const drawn = { "Report.pdf": "[data-pdf-page='0'] img", "Poster.svg": ".k2-lightbox-image", "Clip.webm": "video", "Song.wav": "audio" };
+  const small = (tab: Page, names: readonly string[]) =>
     tab.evaluate(
       (files) => window.preview.small(files),
       names.map((name) => all.find((file) => file.name === name) ?? { name, size: 2 }),
     );
+  const viewer = (tab: Page, name: string) => tab.getByLabel(name, { exact: true }).locator(".filesv2-viewer").first();
+  const settledKinds = async (tab: Page) => {
+    await small(tab, [...Object.keys(words), ...Object.keys(drawn)]);
+    for (const [name, text] of Object.entries(words)) await viewer(tab, name).getByText(text).first().waitFor();
+    for (const [name, selector] of Object.entries(drawn)) await viewer(tab, name).locator(selector).first().waitFor();
+    await settled(tab);
+  };
 
-  test("is one frame with one button for every type, and never counts as opening the file", async () => {
+  for (const [at, options] of [
+    [1440, desktop],
+    [390, phone],
+  ] as const)
+    test(`shows every kind from edge to edge, square and without a head of its own at ${at} px, and never counts as opening`, async () => {
+      const session = await start(options);
+      const { tab, errors } = session;
+      try {
+        await settledKinds(tab);
+        const frames = await tab.locator("section").evaluateAll((sections) =>
+          sections.map((section) => {
+            const frame = section.querySelector<HTMLElement>(".filesv2-viewer")!;
+            const [outer, own] = [section.getBoundingClientRect(), frame.getBoundingClientRect()];
+            const dialog = frame.querySelector("dialog")!;
+            const tools = dialog.querySelector(".k2-lightbox-tools")?.getBoundingClientRect();
+            return {
+              name: section.getAttribute("aria-label"),
+              edges: [own.left - outer.left, outer.right - own.right].map(Math.round),
+              width: own.width,
+              height: Math.round(own.height),
+              // one strip of tools below the file, never a head above it
+              tools: tools && [tools.left - own.left, own.right - tools.right, own.bottom - 1 - tools.bottom].map(Math.round),
+              round: [
+                ...dialog.querySelectorAll<HTMLElement>(".k2-lightbox-sheet, .k2-lightbox-text, .k2-lightbox-view, .k2-lightbox-grid"),
+              ]
+                .map((part) => getComputedStyle(part).borderTopLeftRadius)
+                .filter((radius) => radius !== "0px"),
+              named: Boolean(dialog.querySelector(".k2-lightbox-name, .k2-lightbox-actions")),
+              wide: dialog.scrollWidth > dialog.clientWidth,
+            };
+          }),
+        );
+        const file = Math.min(576, Math.max(320, Math.round(options.viewport!.height * 0.54)));
+        for (const frame of frames) {
+          expect(frame).toMatchObject({ edges: [0, 0], round: [], named: false, wide: false });
+          // a video stands between its two lines at 16 to 9; WebKit counts the lines twice
+          const height = frame.name === "Clip.webm" ? (frame.width * 9) / 16 + 3 : frame.name === "Song.wav" ? 160 : file;
+          expect([frame.name, Math.abs(frame.height - height) <= 1.5]).toEqual([frame.name, true]);
+          if (frame.tools) expect([frame.name, frame.tools]).toEqual([frame.name, [0, 0, 0]]);
+        }
+        // a text fills the place, and the player of a sound is whole
+        const inside = (name: string, selector: string) =>
+          viewer(tab, name).evaluate((frame, selector) => {
+            const [outer, part] = [frame.getBoundingClientRect(), frame.querySelector(selector)!.getBoundingClientRect()];
+            return [part.left - outer.left, part.top - outer.top, outer.right - part.right, outer.bottom - part.bottom].map(Math.round);
+          }, selector);
+        expect(await inside("Packing_list.txt", ".k2-lightbox-text")).toEqual([0, 1, 0, 1]);
+        expect(Math.min(...(await inside("Song.wav", "audio")))).toBeGreaterThanOrEqual(8);
+        expect(frames.filter((frame) => frame.tools).map((frame) => frame.name)).toContain("Report.pdf");
+        // Looking at the details is not opening the file.
+        expect(session.leases.filter((lease) => lease.intent !== "preview")).toEqual([]);
+        expect(session.contents.filter((read) => !read.endsWith("(preview)"))).toEqual([]);
+        if (shots) await tab.screenshot({ path: `${shots}/files-klein-light-${at}.png`, fullPage: true });
+        expect(errors).toEqual([]);
+      } finally {
+        await tab.context().close();
+      }
+    });
+
+  test("a picture fills the column's width and opens large with a press; its tools stay below", async () => {
+    const { tab, errors } = await start(desktop);
+    try {
+      await small(tab, ["Poster.svg"]);
+      const picture = viewer(tab, "Poster.svg").locator(".k2-lightbox-image");
+      await picture.waitFor();
+      await settled(tab);
+      const width = (await viewer(tab, "Poster.svg").boundingBox())!.width;
+      expect(Math.abs((await picture.boundingBox())!.width - width)).toBeLessThanOrEqual(1);
+      await picture.click();
+      await tab.locator("dialog.k2-lightbox:modal").waitFor();
+      expect(await tab.locator("dialog.k2-lightbox:modal .k2-lightbox-name b").textContent()).toBe("Poster.svg");
+      expect(errors).toEqual([]);
+    } finally {
+      await tab.context().close();
+    }
+  });
+
+  test("going through a folder with the keys reads only the file it rests on", async () => {
+    const session = await start(desktop);
+    const { tab } = session;
+    try {
+      await tab.evaluate(async () => {
+        for (const name of ["README.md", "Packing_list.txt", "Stock.csv"]) {
+          window.preview.small([{ name, size: 200 }]);
+          await new Promise((next) => setTimeout(next, 20));
+        }
+      });
+      await viewer(tab, "Stock.csv").getByText("Extension lead").first().waitFor();
+      expect(session.contents).toEqual(["Stock.csv (preview)"]);
+    } finally {
+      await tab.context().close();
+    }
+  });
+
+  test("a file nothing shows keeps its sign, a document still being drawn says so, and a failed one can be tried again", async () => {
     const session = await start(desktop);
     const { tab, errors } = session;
     try {
-      await small(tab);
-      for (const [name, words] of Object.entries(shown)) await tab.getByLabel(name, { exact: true }).getByText(words).first().waitFor();
-      for (const name of [...drawn, "Poster.svg", "Clip.webm"])
-        await tab.getByLabel(name, { exact: true }).locator("[data-ready]").waitFor({ state: "attached" });
-      await tab.getByLabel("Song.mp3", { exact: true }).locator(".k2b-file-type-icon").waitFor();
-      const frames = await tab.locator("section").evaluateAll((sections) =>
-        sections.map((section) => {
-          const frame = section.querySelector<HTMLElement>(".filesv2-glance")!;
-          const style = getComputedStyle(frame);
-          return {
-            height: Math.round(frame.getBoundingClientRect().height),
-            radius: style.borderTopLeftRadius,
-            border: style.borderTopWidth,
-            buttons: [...section.querySelectorAll("button, a, [tabindex='0'], [controls]")]
-              .filter((control) => !control.closest("[inert]"))
-              .map((control) => control.getAttribute("aria-label")),
-          };
-        }),
-      );
-      expect(frames).toEqual(names.map(() => ({ height: 275, radius: "8px", border: "0px", buttons: ["Open large preview"] })));
-      // A frame of a video or an SVG needs an address, but looking at the details is not opening the file.
-      expect(session.leases.map((lease) => lease.intent)).toEqual(["preview", "preview"]);
-      expect(session.contents).toEqual(["Costs.xlsx (preview)"]);
-      if (shots) await tab.screenshot({ path: `${shots}/files-small-light-1440.png`, fullPage: true });
+      session.failing.add("Packing_list.txt");
+      await small(tab, ["Archive.zip", "Draft.docx", "Broken.docx", "Packing_list.txt"]);
+      expect(await viewer(tab, "Archive.zip").locator("dialog").count()).toBe(0);
+      expect(await viewer(tab, "Archive.zip").locator(".k2b-file-type-icon").count()).toBe(1);
+      await viewer(tab, "Draft.docx").locator('.k2-lightbox-content[data-state="loading"]').waitFor();
+      await viewer(tab, "Broken.docx").locator(".k2-lightbox-notice").waitFor();
+      const failed = viewer(tab, "Packing_list.txt");
+      await failed.getByRole("button", { name: "Try again" }).click();
+      await failed.getByText("Stage platforms (4)").waitFor();
+      if (shots) await tab.screenshot({ path: `${shots}/files-klein-zustaende-light-1440.png`, fullPage: true });
       expect(errors).toEqual([]);
-    } finally {
-      await tab.context().close();
-    }
-  });
-
-  test("lays every document on the same sheet, and a spreadsheet starts with its first cells", async () => {
-    const { tab, errors } = await start(desktop);
-    try {
-      await small(tab);
-      for (const [name, words] of Object.entries(shown)) await tab.getByLabel(name, { exact: true }).getByText(words).first().waitFor();
-      for (const name of drawn) await tab.getByLabel(name, { exact: true }).locator("img[data-ready]").waitFor();
-      const documents = [...Object.keys(shown), ...drawn];
-      const edges = await Promise.all(
-        documents.map((name) =>
-          tab.getByLabel(name, { exact: true }).evaluate((section) => {
-            const frame = section.querySelector(".filesv2-glance")!.getBoundingClientRect();
-            const sheet = section.querySelector(".filesv2-glance__sheet, .filesv2-thumbnail")!;
-            const box = sheet.getBoundingClientRect();
-            const content = (sheet.querySelector("img") ?? sheet.firstElementChild!).getBoundingClientRect();
-            return {
-              edges: [box.left - frame.left, box.top - frame.top, frame.right - box.right, frame.bottom - box.bottom].map(Math.round),
-              // nothing of the ground shows through the sheet
-              filled: content.width >= box.width - 1,
-            };
-          }),
-        ),
-      );
-      expect(Object.fromEntries(documents.map((name, at) => [name, edges[at]]))).toEqual(
-        Object.fromEntries(documents.map((name) => [name, { edges: [16, 16, 16, 16], filled: true }])),
-      );
-      // A workbook is the same table as a CSV, from its first filled cell on, in the reader's numbers.
-      expect(
-        await tab
-          .getByLabel("Costs.xlsx", { exact: true })
-          .locator("tr")
-          .evaluateAll((rows) => rows.map((row) => [...row.querySelectorAll("td")].map((cell) => cell.textContent))),
-      ).toEqual([
-        ["Item", "Count", "Price"],
-        ["Pavilion", "3", "4,711"],
-      ]);
-      // An older format comes as the page it prints. The first cell of its table, 90 by 115 px inside a page of 905 px,
-      // stands in the sheet's corner.
-      const cell = await tab.getByLabel("Ledger.xls", { exact: true }).evaluate((section) => {
-        const sheet = section.querySelector(".filesv2-thumbnail")!.getBoundingClientRect();
-        const page = section.querySelector("img")!.getBoundingClientRect();
-        const scale = page.width / 905;
-        return { left: page.left + 90 * scale - sheet.left, top: page.top + 115 * scale - sheet.top, height: 15 * scale };
-      });
-      expect(Math.abs(cell.left - 12)).toBeLessThanOrEqual(3);
-      expect(Math.abs(cell.top - 10)).toBeLessThanOrEqual(3);
-      expect(cell.height).toBeGreaterThanOrEqual(9);
-      if (shots) await tab.screenshot({ path: `${shots}/files-small-sheets-light-1440.png`, fullPage: true });
-      expect(errors).toEqual([]);
-    } finally {
-      await tab.context().close();
-    }
-  });
-
-  test("a page still being drawn shows that it loads, a slide stands on a sheet of its own height, and a failed page is a sign", async () => {
-    const { tab, errors } = await start(desktop);
-    try {
-      await tab.evaluate(() =>
-        window.preview.small([
-          { name: "Draft.docx", size: 2 },
-          { name: "Welcome.pptx", size: 2 },
-          { name: "Broken.docx", size: 2 },
-          { name: "Torn.xlsx", size: 2 },
-        ]),
-      );
-      const place = (name: string) => tab.getByLabel(name, { exact: true }).locator(".filesv2-thumbnail");
-      const look = (name: string) =>
-        place(name).evaluate((sheet) => {
-          const frame = sheet.closest(".filesv2-glance")!.getBoundingClientRect();
-          const box = sheet.getBoundingClientRect();
-          const style = getComputedStyle(sheet);
-          return {
-            loading: style.backgroundImage.startsWith("linear-gradient"),
-            ground: style.backgroundColor,
-            line: style.boxShadow !== "none",
-            edges: [box.left - frame.left, box.top - frame.top, frame.right - box.right, frame.bottom - box.bottom].map(Math.round),
-          };
-        });
-      // before the loading sign may show, there is no white page either
-      expect(await look("Draft.docx")).toMatchObject({ ground: "rgba(0, 0, 0, 0)", line: false, edges: [16, 16, 16, 16] });
-      await tab.locator(".filesv2-thumbnail.k2b-skeleton").first().waitFor();
-      expect(await look("Draft.docx")).toEqual({ loading: true, ground: "rgba(0, 0, 0, 0)", line: false, edges: [16, 16, 16, 16] });
-
-      await place("Welcome.pptx").locator("img[data-ready]").waitFor();
-      const [left, top, right, bottom] = (await look("Welcome.pptx")).edges;
-      expect([left, right]).toEqual([16, 16]);
-      expect(Math.abs(top! - bottom!)).toBeLessThanOrEqual(1);
-      expect(
-        await place("Welcome.pptx").evaluate((sheet) => sheet.clientHeight - sheet.querySelector("img")!.getBoundingClientRect().height),
-      ).toBeLessThanOrEqual(1);
-
-      // no page of a document, and a workbook that is none: the type's sign in the middle of the frame
-      for (const name of ["Broken.docx", "Torn.xlsx"]) {
-        await place(name).locator(".k2b-file-type-icon").waitFor();
-        expect(await look(name)).toMatchObject({ loading: false, ground: "rgba(0, 0, 0, 0)", line: false, edges: [0, 0, 0, 0] });
-      }
-      if (shots) await tab.screenshot({ path: `${shots}/files-small-states-light-1440.png`, fullPage: true });
-      expect(errors).toEqual([]);
-    } finally {
-      await tab.context().close();
-    }
-  });
-
-  test("opens the file large from anywhere on it", async () => {
-    const { tab } = await start(phone);
-    try {
-      await small(tab);
-      const readme = tab.getByLabel("README.md", { exact: true });
-      await readme.getByText("Everything the organising team needs.").waitFor();
-      const box = (await readme.locator(".filesv2-glance").boundingBox())!;
-      await tab.mouse.click(box.x + 24, box.y + box.height - 24);
-      await tab.locator("dialog.k2-lightbox[open]").waitFor();
-      if (shots) await tab.screenshot({ path: `${shots}/files-small-opened-light-390.png` });
     } finally {
       await tab.context().close();
     }

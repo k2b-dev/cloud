@@ -15058,6 +15058,68 @@
   min-width: 0;
   isolation: isolate;
 }
+/* `compact`: a column names the file already. No head, square edges, a file from edge to edge, no settings of a table,
+   and what is scrolled to its end scrolls the column on. */
+.k2-ui .k2-lightbox[data-compact] > .k2-lightbox-head {
+  justify-content: center;
+}
+.k2-ui .k2-lightbox[data-compact]:not([data-tools]) > .k2-lightbox-head {
+  display: none;
+}
+.k2-ui .k2-lightbox[data-compact] :is(.k2-lightbox-sheet, .k2-lightbox-text, .k2-lightbox-view) {
+  border-radius: 0;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-picture {
+  overscroll-behavior: auto;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-picture-stack {
+  --k2-lightbox-inset: 0px;
+  --k2-lightbox-lift: 0px;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-picture-stack > .k2-lightbox-sheet {
+  outline: none;
+  box-shadow: none;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-video {
+  width: min(100%, 100cqh * var(--k2-lightbox-ratio));
+  margin: 0;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-text {
+  width: 100%;
+  min-height: 100%;
+  place-self: stretch;
+  margin: 0;
+  padding: 20px;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-text.k2-lightbox-text > [data-variant] [data-heading-scale] {
+  font-size: 14px;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-view {
+  width: 100%;
+  max-height: 100cqh;
+}
+/* the large view sets how a table is read; here the row shows only when the format could not be told */
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-format:not(:has([role="status"])) {
+  display: none;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-grid:not(:focus-within) th[data-axis] {
+  background: var(--k2-lightbox-ground);
+  color: var(--k2-subtle);
+  font-weight: 450;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-grid:not(:focus-within) button[aria-pressed="true"] {
+  outline: none;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-audio {
+  gap: 12px;
+  padding: 16px;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-audio > .k2-icon {
+  font-size: 40px;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-audio > span {
+  display: none;
+}
 .k2-ui .k2-lightbox::backdrop {
   background: var(--k2-canvas);
 }
@@ -15321,6 +15383,9 @@
 }
 .k2-ui .k2-lightbox-sheet[data-dragging] {
   cursor: grabbing;
+}
+.k2-ui .k2-lightbox-sheet[data-opens] {
+  cursor: zoom-in;
 }
 .k2-ui .k2-lightbox-image {
   position: absolute;
@@ -16000,6 +16065,10 @@
 }
 /* The tools as a strip of their own between the file and the files, on the ground of the head. */
 @container k2-lightbox (width <= 880px) {
+  /* its tools are the strip below; nothing of a head is left */
+  .k2-ui .k2-lightbox[data-compact][data-tools] > .k2-lightbox-head {
+    display: contents;
+  }
   .k2-ui .k2-lightbox-tab {
     display: none;
   }

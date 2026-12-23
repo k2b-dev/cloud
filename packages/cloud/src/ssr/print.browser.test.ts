@@ -67,6 +67,8 @@ const server = new Hono().get(
 );
 let browser: Browser;
 let css: string;
+/** Opens one invented picture in the Lightbox of the built `@k2b/ui`, over the page. */
+let lightbox: string;
 const spies: { mockRestore(): void }[] = [];
 beforeAll(async () => {
   spies.push(
@@ -76,6 +78,23 @@ beforeAll(async () => {
   const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, "Global print fixture CSS");
   css = await build.outputs[0]!.text();
+  const entry = resolve(import.meta.dir, "print-lightbox.fixture.ts");
+  const script = await Bun.build({
+    entrypoints: [entry],
+    files: {
+      [entry]: `
+        import { createComponent, render } from "solid-js/web";
+        import { Lightbox } from ${JSON.stringify(resolve(import.meta.dir, "../../../ui/dist/browser/v2/index.js"))};
+        const src = "data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='1200' height='800'><rect width='100%' height='100%' fill='#0e7490'/></svg>");
+        const host = document.body.appendChild(document.createElement("div"));
+        render(() => createComponent(Lightbox, { items: [{ name: "Site plan.svg", src }], index: 0, onIndexChange() {}, onClose() {} }), host);
+      `,
+    },
+    target: "browser",
+    conditions: ["browser"],
+  });
+  if (!script.success) throw new AggregateError(script.logs, "Lightbox print fixture");
+  lightbox = await script.outputs.find((output) => output.kind === "entry-point")!.text();
   browser = await launchBrowser();
 }, 60_000);
 afterAll(async () => {
@@ -196,6 +215,31 @@ for (const region of [true, false])
       const target = page.locator(region ? ".print-paragraph" : "[data-print-fallback] p").first();
       expect(await target.boundingBox()).not.toBeNull();
       expect(await target.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(9, 9, 11)");
+    } finally {
+      await page.close();
+    }
+  });
+for (const region of [true, false])
+  test(`an open Lightbox prints its file instead of the page's ${region ? "region" : "fallback"}`, async () => {
+    const page = await open(`region=${region}`);
+    try {
+      await page.addScriptTag({ content: lightbox, type: "module" });
+      await page.locator("dialog.k2-lightbox:modal .k2-lightbox-image").waitFor();
+      await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
+      await page.emulateMedia({ media: "print" });
+      const sheet = page.locator(".k2-lightbox-paper img");
+      expect((await sheet.boundingBox())!.width).toBeGreaterThan(600);
+      // Everything of the page is gone, its note that the view does not print well first of all.
+      for (const selector of ["[data-print-fallback]", ".print-paragraph", "dialog.k2-lightbox"])
+        for (const element of await page.locator(selector).all()) expect(await element.boundingBox()).toBeNull();
+      await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+      expect(await sheet.count()).toBe(0);
+      expect(
+        await page
+          .locator(region ? ".print-paragraph" : "[data-print-fallback]")
+          .first()
+          .boundingBox(),
+      ).not.toBeNull();
     } finally {
       await page.close();
     }

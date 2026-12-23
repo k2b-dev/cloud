@@ -108,6 +108,20 @@ test("the head holds what the drafts show: search, the other view, the rest and 
       const place = await head(page).boundingBox();
       await search.click();
       await settled(page);
+      // The ring of the field is whole: nothing that cuts its content off ends closer than the ring reaches.
+      expect(
+        await page.locator(".filesv2-search").evaluate((field) => {
+          const ring = field.getBoundingClientRect();
+          const reach = 3;
+          const cut: string[] = [];
+          for (let place = field.parentElement; place; place = place.parentElement) {
+            if (getComputedStyle(place).overflowY === "visible") continue;
+            const box = place.getBoundingClientRect();
+            if (ring.top - reach < box.top || ring.left - reach < box.left || ring.right + reach > box.right) cut.push(place.className);
+          }
+          return cut;
+        }),
+      ).toEqual([]);
       // The field opens under the head, takes the caret, and the head stays where it is.
       expect(await page.evaluate(() => document.activeElement?.closest(".filesv2-search") !== null)).toBe(true);
       expect(await head(page).boundingBox()).toEqual(place);
@@ -138,13 +152,14 @@ test("an entry's details name it once, offer few deeds and say who can see it", 
       ),
     );
     expect(new Set(edges).size).toBe(1);
-    // A picture fills its frame: no strip of the ground beside it.
-    const bare = await details.locator(".filesv2-glance").evaluate((frame) => {
-      const outer = frame.getBoundingClientRect();
-      const inner = frame.querySelector("img")!.getBoundingClientRect();
-      return [inner.left - outer.left, outer.right - inner.right, inner.top - outer.top, outer.bottom - inner.bottom].map(Math.round);
+    // The file stands from edge to edge of the column, right below the head; a scroll bar keeps its room.
+    const free = await details.locator(".filesv2-viewer").evaluate((viewer) => {
+      const body = viewer.closest(".filesv2-inspector__body")!;
+      const [outer, own] = [body.getBoundingClientRect(), viewer.getBoundingClientRect()];
+      const head = document.querySelector(".filesv2-inspector__head")!.getBoundingClientRect();
+      return [own.left - outer.left, outer.left + body.clientWidth - own.right, own.top - head.bottom].map(Math.round);
     });
-    expect(Math.max(...bare)).toBeLessThanOrEqual(1);
+    expect(free).toEqual([0, 0, 0]);
     expect(errors).toEqual([]);
   } finally {
     await context.close();
@@ -321,15 +336,15 @@ test("open details and chosen entries stay while uploaded files join the list", 
   try {
     await uploadTwo(details.page);
     expect(await details.page.locator(".filesv2-inspector__name h3").textContent()).toBe("Ansicht Front Eiche.jpg");
-    // a photo stands whole in the frame every kind of file has; nothing of it is cut away
-    const photo = details.page.locator(".filesv2-inspector .filesv2-glance img[data-ready]");
+    // a photo stands whole in the place every file has; nothing of it is cut away
+    const photo = details.page.locator(".filesv2-inspector .filesv2-viewer .k2-lightbox-image");
     await photo.waitFor();
     expect(
       await photo.evaluate((picture) => {
-        const [own, frame] = [picture.getBoundingClientRect(), picture.closest(".filesv2-glance")!.getBoundingClientRect()];
-        return [getComputedStyle(picture).objectFit, own.width <= frame.width && own.height <= frame.height];
+        const [own, frame] = [picture.getBoundingClientRect(), picture.closest(".filesv2-viewer")!.getBoundingClientRect()];
+        return own.width <= frame.width && own.height <= frame.height;
       }),
-    ).toEqual(["contain", true]);
+    ).toBe(true);
     expect(details.errors).toEqual([]);
   } finally {
     await details.context.close();

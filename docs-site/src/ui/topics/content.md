@@ -247,6 +247,7 @@ Use it to show files without a download: pictures, PDFs, tables, videos, audio a
 
 - **Over the page:** render the component to open it, and remove it in `onClose`.
 - **In a pane:** set `embedded` and give the parent a height. People can expand it to the whole screen and return to the same place in the document. Without `index` it tracks the open file itself.
+- **In a details column:** add `compact` where the column already names the file. The viewer leaves out its head and keeps one strip of tools below the file.
 - **Text files** need `renderers={lightboxRenderers}` from `@k2b/ui`, its full stylesheet and a `.k2b-ui` ancestor. On a page with only `v2.css` pass `renderers={null}`; text files then show their details and a download.
 
 ```tsx

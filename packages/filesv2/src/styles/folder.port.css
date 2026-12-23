@@ -189,7 +189,8 @@
   flex: none;
   flex-direction: column;
   gap: 8px;
-  padding: 0 var(--k2-edge) 12px;
+  /* the focus ring of the search reaches 3 px past the field, and the surface cuts off what stands outside it */
+  padding: 4px var(--k2-edge) 12px;
 }
 .filesv2-under-head:empty {
   display: none;

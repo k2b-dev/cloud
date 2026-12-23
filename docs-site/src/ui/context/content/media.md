@@ -74,6 +74,14 @@ export function ReportPreview() {
 }
 ```
 
+**In a details column** that already names the file and holds its commands, add `compact`. The file then stands without the head, square and from edge to edge, with one strip of tools below. The column offers its own way to open the file large: `onOpen` runs on a press on a picture that is no larger than its place, and a button beside the name does the same for every file. `onPageChange` tells the page of a PDF in view; pass it as the item's `page` and the large view goes on there.
+
+```tsx
+<div class="details-file">
+  <Lightbox embedded compact items={[file]} onOpen={openLarge} onPageChange={setPage} renderers={lightboxRenderers} />
+</div>
+```
+
 **For an overlay**, mount the viewer when someone opens a file. Pass a zero-based `index`, update it in `onIndexChange`, and remove the viewer in `onClose`. The [attachment example](#example) keeps the last selection when the viewer closes.
 
 Keep each `LightboxItem` object stable while switching files so the viewer can restore the reading position, zoom, and rotation. Give each item a `name`. If the name alone does not identify the format, supply `file` with its path, media type, and size.

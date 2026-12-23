@@ -672,7 +672,7 @@ for (const touch of [false, true])
     try {
       const host = tab.locator("#root");
       // The preview leads the body without a heading of its own.
-      const preview = tab.locator(".filesv2-inspector .filesv2-glance");
+      const preview = tab.locator(".filesv2-inspector .filesv2-viewer");
       /** Where the name's sign, the facts and the heading of the history start: one edge at every width. */
       const edges = () =>
         tab.evaluate(() =>
