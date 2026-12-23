@@ -13,7 +13,8 @@ export type MessageActionState = {
   senderIdentityId: string | null;
   sourceFolderId: string | null;
   sourceFolderInternalId: string | null;
-  canCompose: boolean;
+  /** False while the conversation has another open draft than the forward of exactly this message. */
+  canForward: boolean;
   canArchive: boolean;
 };
 
@@ -34,7 +35,8 @@ export const listMessageActionStates = async (
       conversation.id IS NOT NULL AND sender.short_id IS NOT NULL AND NOT EXISTS (
         SELECT 1 FROM mail.drafts draft WHERE draft.conversation_id = conversation.id
           AND draft.origin = 'user' AND draft.intent <> 'new' AND draft.state IN ('draft', 'scheduled', 'sending')
-      ) AS "canCompose",
+          AND NOT (draft.intent = 'forward' AND draft.source_message_id = message.id)
+      ) AS "canForward",
       EXISTS (SELECT 1 FROM mail.binding_folder_refs folder_ref
         JOIN mail.provider_bindings binding ON binding.id = folder_ref.binding_id AND binding.state IN ('active', 'degraded')
         WHERE folder_ref.folder_id = source.id AND folder_ref.missing_since IS NULL
