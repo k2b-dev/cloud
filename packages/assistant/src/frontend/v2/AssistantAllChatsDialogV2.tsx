@@ -105,11 +105,7 @@ export default function AssistantAllChatsDialogV2(props: {
         if (!open) props.onClose();
       }}
       // No pages to turn: the list loads on as it scrolls; the foot says how many chats the view holds.
-      foot={
-        <Show when={all.total() !== undefined}>
-          <Text muted>{t().allCount({ count: all.total() ?? 0 })}</Text>
-        </Show>
-      }
+      foot={<Show when={all.total()}>{(total) => <Text muted>{t().allCount({ count: total() })}</Text>}</Show>}
     >
       <Canvas label={text("All chats")}>
         <div class="gc">
