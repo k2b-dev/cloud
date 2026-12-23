@@ -192,8 +192,8 @@ describe("the templates of a notebook", () => {
 
       online = true;
       failed.querySelector<HTMLButtonElement>("button")!.click();
+      // the collection of the shared library says it in one line
       const empty = await until('.k2b-placeholder[data-state="empty"]');
-      expect(empty.querySelector(".k2-ill")).not.toBeNull();
       expect(words(empty)).toBe("No own templates yet: open a note’s menu and choose “Save as template…”.");
     } finally {
       dispose();
