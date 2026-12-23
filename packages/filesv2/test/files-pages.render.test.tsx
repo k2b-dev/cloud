@@ -56,6 +56,7 @@ describe("the trash and the shares on v2", () => {
         return { base: bases[0]!, entries: pages.trashEntries, next: null };
       },
       activeShareCount: async () => 7,
+      quickAccess: async () => [],
     });
     const options = { now: "2026-12-02T15:00:00.000Z", timeZone: "Europe/Berlin" };
     expect((await loadTrash(call, { ...options, baseId: "werkstatt" }, service()))?.base.id).toBe("werkstatt");
@@ -95,6 +96,7 @@ describe("the trash and the shares on v2", () => {
         return { items: pages.shareItems, next: null };
       },
       activeShareCount: async () => 7,
+      quickAccess: async () => [],
       shareAccess: async (_call: unknown, input: unknown) => {
         asked.push(input);
         return pages.frontAccess;
@@ -141,6 +143,7 @@ describe("the trash and the shares on v2", () => {
           },
           listShares: async () => ({ items: [{ ...link, targets: [{ path, directory: false }] }], next: null }),
           activeShareCount: async () => 1,
+          quickAccess: async () => [],
           shareAccess: async () => pages.frontAccess,
           entry: async () => {
             reads++;

@@ -168,20 +168,29 @@ describe("Files history in the workspace", () => {
     const dom = mount(snapshotOf({ source, activity: { filters: { baseId: home.id }, page: page([moved]) } }));
     await flush();
     expect(apiRequests.filter((request) => request.kind !== "entries")).toHaveLength(0);
-    const main = () => dom.root.querySelector(".k2b-app-workspace__main")!;
+    const main = () => dom.root.querySelector(".k2-ws-main")!;
     expect(main().textContent).toContain("Lukas Pohl");
     expect(main().textContent).toContain("Messe 2026");
-    // Activity is one of the places across all storage, above the storage tree, and marked as the current view.
-    const activityLink = button(dom.root.querySelector(".k2b-app-workspace__sidebar-section")!, "Activity");
-    expect(activityLink?.getAttribute("href")).toBe(source);
+    // Activity is one of the places across all storage, and the open one.
+    const activityLink = button(dom.root.querySelector('[data-k2-part="Nav"]')!, "Activity");
+    expect(activityLink?.getAttribute("href")).toBe("/app/filesv2?view=activity&who=me");
+    expect(activityLink?.getAttribute("aria-current")).toBe("page");
 
-    // Resetting the filters writes the address at once and leads back to "Me"; the list reloads in place.
+    // Resetting the filters writes the address at once and stays with everyone's changes; the list reloads in place.
     const length = dom.window.history.length;
-    main().querySelector<HTMLButtonElement>(".filesv2-history-head__filters > .filesv2-history-link")!.click();
+    main().querySelector<HTMLButtonElement>(".filesv2-history-filters > .filesv2-history-link")!.click();
     await flush();
-    expect(dom.window.location.search).toBe("?view=activity&who=me");
+    expect(dom.window.location.search).toBe("?view=activity");
     expect(dom.window.history.length).toBe(length);
     expect(dom.window.document.documentElement.hasAttribute("data-nav-pending")).toBe(true);
+    expect(pending("activity").input).toEqual({ query: {} });
+    pending("activity").resolve(Response.json(page([])));
+    await flush();
+    expect(main().textContent).toContain("No activity yet");
+    // "Me" is the other half of the page, one press away.
+    button(main(), "Me")!.click();
+    await flush();
+    expect(dom.window.location.search).toBe("?view=activity&who=me");
     expect(pending("activity").input).toEqual({ query: { actor: "me" } });
     pending("activity").resolve(Response.json(page([])));
     await flush();
@@ -286,7 +295,7 @@ describe("Files history in the workspace", () => {
     const source = `/app/filesv2?view=activity&base=${encodeURIComponent(home.id)}&when=7`;
     const dom = mount(snapshotOf({ source }));
     await flush();
-    const main = () => dom.root.querySelector(".k2b-app-workspace__main")!;
+    const main = () => dom.root.querySelector(".k2-ws-main")!;
     expect(query(pending("activity")).baseId).toBe(home.id);
     expect(query(pending("activity")).from).toBe("2026-10-13T12:30:00.000Z");
     pending("activity").resolve(Response.json({ code: "unavailable", message: "Storage unavailable" }, { status: 503 }));
@@ -328,7 +337,7 @@ describe("Files history in the workspace", () => {
     const directory: DirectoryResult & { query: string } = { base: home, path: "", items: [], next: null, query: "Angebote 2025" };
     const dom = mount(snapshotOf({ source: `/app/filesv2?base=${encodeURIComponent(home.id)}&q=Angebote+2025`, directory }));
     await flush();
-    const main = () => dom.root.querySelector(".k2b-app-workspace__main")!;
+    const main = () => dom.root.querySelector(".k2-ws-main")!;
     expect(main().textContent).toContain("No matches for “Angebote 2025”");
     const length = dom.window.history.length;
     button(main(), "Search in history")!.click();
@@ -731,7 +740,7 @@ describe("Files history in the workspace", () => {
     const source = "/app/filesv2?view=activity&q=Angebote+2025";
     const dom = mount(snapshotOf({ source, selectedId: null, activity: { filters: { q: "Angebote 2025" }, page: page([trashed]) } }));
     await flush();
-    const main = () => dom.root.querySelector(".k2b-app-workspace__main")!;
+    const main = () => dom.root.querySelector(".k2-ws-main")!;
     expect(pending("recovery").input).toEqual({ param: { activityId: trashed.id } });
     expect(button(main(), "Restore")).toBeUndefined();
     const trash = { baseId: home.id, id: "33333333-3333-4333-8333-333333333333", canRestore: true };
