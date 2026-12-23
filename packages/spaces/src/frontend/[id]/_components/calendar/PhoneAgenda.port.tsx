@@ -296,6 +296,8 @@ export default function PhoneAgenda(props: {
                               class="xp-tick"
                               aria-pressed={done().has(entry.item.id)}
                               aria-label={t.calendarTick({ title: entry.item.title })}
+                              // the page's one tip shows the label, since the box has no words
+                              data-k2-tip=""
                               // a reader, a recurring or a blocked task shows its state, closed; a change on its way waits
                               disabled={!props.onTick || !props.canTick(entry.item)}
                               aria-busy={busy().has(entry.item.id) ? "true" : undefined}

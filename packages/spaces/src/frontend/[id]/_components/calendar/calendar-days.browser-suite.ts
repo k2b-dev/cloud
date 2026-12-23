@@ -1283,6 +1283,8 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     try {
       const tick = page.locator(".sp-cal-phone").getByRole("button", { name: "Erledigt: Frachtbriefe prüfen" });
       expect(await tick.getAttribute("aria-pressed")).toBe("false");
+      // the box shows no words, so the page's tip says its label
+      expect(await tick.getAttribute("data-k2-tip")).toBe("");
       await tick.click();
       expect(
         await eventually(() => writes.find((write) => write.path === "/api/spaces/Space1/items/Fracht/completed")?.body),

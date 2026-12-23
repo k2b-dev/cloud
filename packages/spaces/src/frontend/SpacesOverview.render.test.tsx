@@ -308,6 +308,8 @@ describe("Spaces overview", () => {
       ],
     });
     expect(html).toMatch(/<button[^>]*class="xp-tick"[^>]*aria-label="Complete “Read-only thing”"[^>]*disabled/);
+    // the box shows no words, so the page's tip says its label
+    expect(html).toMatch(/<button[^>]*class="xp-tick"[^>]*data-k2-tip/);
     expect(html).toContain('aria-label="More actions for “Read-only thing”"');
     const row = html.slice(html.indexOf("Read-only thing"), html.indexOf("</li>", html.indexOf("Read-only thing")));
     expect(row).not.toContain("I'm on it");

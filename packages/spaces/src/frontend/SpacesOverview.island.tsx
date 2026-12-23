@@ -591,6 +591,8 @@ export default function SpacesOverview(props: Props) {
                                           class="xp-tick"
                                           aria-pressed={isDone(entry.item)}
                                           aria-label={t().completeItem({ title: entry.item.title })}
+                                          // the page's one tip shows the label, since the box has no words
+                                          data-k2-tip=""
                                           // a reader may not tick it off: it shows its state, closed; a change on its way waits
                                           disabled={entry.item.readOnly}
                                           aria-busy={completion.loading() ? "true" : undefined}
