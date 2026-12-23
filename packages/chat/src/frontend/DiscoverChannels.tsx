@@ -179,15 +179,20 @@ export default function DiscoverChannels(props: DiscoverChannelsProps): JSX.Elem
               <Placeholder
                 variant={rows.length > 0 ? "inline" : "compact"}
                 state="error"
-                description={t().channelListFailed}
-                inlineAction={{ label: t().retry, onClick: retry }}
+                title={rows.length > 0 ? undefined : t().channelListFailedTitle}
+                titleLevel={2}
+                description={rows.length > 0 ? t().channelListFailed : t().retryText}
+                inlineAction={{ label: rows.length > 0 ? t().retry : t().retryInline, onClick: retry }}
               />
             </Show>
             <Show when={!busy() && !error() && rows.length === 0}>
               <div role="status">
                 <Placeholder
                   state={props.query ? "no-results" : "empty"}
-                  description={props.query ? t().channelSearchEmpty({ query: props.query }) : t().noChannels}
+                  title={props.query ? t().noMatchesTitle({ q: props.query }) : t().noChannelsTitle}
+                  titleLevel={2}
+                  description={props.query ? t().noMatchesText : t().noChannelsText}
+                  inlineAction={props.query ? { label: t().clearSearch, onClick: () => setSearch("") } : undefined}
                 />
               </div>
             </Show>

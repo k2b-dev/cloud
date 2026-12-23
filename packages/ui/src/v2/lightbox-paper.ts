@@ -10,7 +10,10 @@ export function printSurface(container: HTMLElement, signal: AbortSignal, fill?:
     if (!dialog?.matches(":modal") && !dialog?.contains(document.activeElement)) return;
     fill?.(output);
     if (!output.childElementCount) return;
-    document.body.append(output, layout);
+    // Beside the body, not in it: the page's own print rules name the body's content, such as Cloud's note that a view does
+    // not print well, and would hide the paper with everything else.
+    document.head.append(layout);
+    document.documentElement.append(output);
     output.hidden = false;
   };
   const after = () => {
@@ -30,16 +33,15 @@ export function printSurface(container: HTMLElement, signal: AbortSignal, fill?:
     { once: true },
   );
 
+  // `:not(#k2-paper)` only raises the weight, so no print rule of the page shows the body again.
   const css = `@media print {
-  html:has(body>.k2-lightbox-paper),body:has(>.k2-lightbox-paper){display:block!important;overflow:visible!important;margin:0!important;padding:0!important;width:auto!important;height:auto!important;background:white!important}
-  body:has(>.k2-lightbox-paper)>:not(.k2-lightbox-paper),body:has(>.k2-lightbox-paper) dialog {display:none!important}
-  body:has(>.k2-lightbox-paper) dialog::backdrop {display:none!important}
-  body>.k2-lightbox-paper {display:block}
-  body>.k2-lightbox-paper img {display:block;width:100%;max-height:100vh;object-fit:contain;break-after:page}
-  body>.k2-lightbox-paper img:last-child {break-after:auto}
-}
- @media print {body>.k2-lightbox-paper pre{white-space:pre-wrap;overflow-wrap:anywhere;color:black;font:11pt/1.5 monospace}}
- `;
+  html:has(>.k2-lightbox-paper){display:block!important;overflow:visible!important;margin:0!important;padding:0!important;width:auto!important;height:auto!important;background:white!important}
+  html:has(>.k2-lightbox-paper)>body:not(#k2-paper) {display:none!important}
+  .k2-lightbox-paper {display:block}
+  .k2-lightbox-paper img {display:block;width:100%;max-height:100vh;object-fit:contain;break-after:page}
+  .k2-lightbox-paper img:last-child {break-after:auto}
+  .k2-lightbox-paper pre {white-space:pre-wrap;overflow-wrap:anywhere;color:black;font:11pt/1.5 monospace}
+}`;
   layout.textContent = css;
   return { output, layout, css };
 }

@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.76.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.75.0...npm-ui-v0.76.0) (2026-12-23)
+
+
+### Features
+
+* **ai:** answer app forms in chat, search and dashboard tiles and approve inside the conversation ([#6524](https://github.com/k2b-dev/cloud/issues/6524)) ([6ce840e](https://github.com/k2b-dev/cloud/commit/6ce840edaa6d4e6b2c7ad8f7850967ac7e460529))
+* **apps:** show empty places with a motif, one bar in notebooks, and names and replies that stay in view ([#6563](https://github.com/k2b-dev/cloud/issues/6563)) ([87ab479](https://github.com/k2b-dev/cloud/commit/87ab47922884d7632702a1d9b6bb11311899d789))
+* **mail:** reply to, forward and archive a message from the global search ([#6539](https://github.com/k2b-dev/cloud/issues/6539)) ([6d4ee87](https://github.com/k2b-dev/cloud/commit/6d4ee87709c2fe90633abf057387445b284a521d))
+* **ui:** demonstrate every component and touch workflow in the shared Fibel reader ([#6517](https://github.com/k2b-dev/cloud/issues/6517)) ([809b7e4](https://github.com/k2b-dev/cloud/commit/809b7e43acf7bfa4c91bcdc154ea061ee11270d1))
+* **ui:** show empty places, questions, icon hints and histories the same way in every app ([#6558](https://github.com/k2b-dev/cloud/issues/6558)) ([0551251](https://github.com/k2b-dev/cloud/commit/05512514139f0ef7b0989faa5c0ef8ed1ac0179b))
+* **ui:** show every empty and failed place with a motif ([#6540](https://github.com/k2b-dev/cloud/issues/6540)) ([da1027b](https://github.com/k2b-dev/cloud/commit/da1027b4ac15127287207e5052c6f4b3e77c4904))
+* **ui:** show the chapters of a long chat as compact marks that scroll on their own ([#6534](https://github.com/k2b-dev/cloud/issues/6534)) ([12a3c31](https://github.com/k2b-dev/cloud/commit/12a3c310c499a8a0c692852af70033f70307da6b))
+
+
+### Bug Fixes
+
+* **assistant:** keep queued messages safe and recover failed settings reads ([#6526](https://github.com/k2b-dev/cloud/issues/6526)) ([e16d694](https://github.com/k2b-dev/cloud/commit/e16d694d8a34a6fa6eb878581b78aeade25d1344))
+* **mail:** keep edits, replies and searches on what the person sees ([#6536](https://github.com/k2b-dev/cloud/issues/6536)) ([0f69037](https://github.com/k2b-dev/cloud/commit/0f690375f06d0088ef8580351dd78016603b4b06))
+* **spaces:** keep night events, chosen days and lost connections right on a second look ([#6553](https://github.com/k2b-dev/cloud/issues/6553)) ([d33bd28](https://github.com/k2b-dev/cloud/commit/d33bd28565aa885b0f31fef5ecf0d9d909aa822b))
+* **ui:** keep one edge around dialog buttons and in detail columns ([#6533](https://github.com/k2b-dev/cloud/issues/6533)) ([0f708c0](https://github.com/k2b-dev/cloud/commit/0f708c059fbfef7d8108b36fda84ab3dfefa7c7b))
+* **ui:** put a table row's open and delete in one cell and show the whole column menu ([#6544](https://github.com/k2b-dev/cloud/issues/6544)) ([5b3e607](https://github.com/k2b-dev/cloud/commit/5b3e60796b66957f1c50ae485e75d8eb80bbe0e0))
+* **ui:** show every file in the approved flat viewer ([#6532](https://github.com/k2b-dev/cloud/issues/6532)) ([75e4be0](https://github.com/k2b-dev/cloud/commit/75e4be07afbcf41ca9de6b62257a25d8e867851e))
+
 ## [0.75.0](https://github.com/k2b-dev/cloud/compare/npm-ui-v0.74.0...npm-ui-v0.75.0) (2026-12-22)
 
 

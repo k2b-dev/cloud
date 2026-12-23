@@ -145,7 +145,13 @@ test("attachments render their current sidebar destination and the v2 empty stat
       const empty = await selectHtml(html, '[data-k2-part="Empty"]');
       expect(empty).toHaveLength(1);
       expect(await selectHtml(html, '[data-k2-part="Empty"] svg[data-name="' + (search ? "search" : "upload") + '"]')).toHaveLength(1);
-      expect(empty[0]?.text).toContain(search ? "No attachments match “team”." : "No attachments yet");
+      const [title] = await selectHtml(html, '[data-k2-part="Empty"] h2');
+      const [sentence] = await selectHtml(html, '[data-k2-part="Empty"] .k2-state-text');
+      expect([title?.text, sentence?.text]).toEqual(
+        search
+          ? ["No results for “team”", "You can clear the search or enter another term."]
+          : ["No attachments yet", "Drop files into a note or type /file there."],
+      );
       // one quiet status line and no chart: all attachments and their size, or what a search found
       expect(await selectHtml(html, '[data-k2-part="Cells"]')).toEqual([]);
       const [status] = await selectHtml(html, '[data-k2-part="StatusRow"]');

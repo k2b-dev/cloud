@@ -5,6 +5,17 @@ import { monthItems, normalizeEvents, parseDate, timeEntries } from "./calendar-
 import { fitMonthWeek, layoutMonthWeek, MONTH_MAX_LANES } from "./calendar-month-layout";
 import { monthWeekKeys } from "./calendar-month-scroll";
 
+/**
+ * Whether an event reaches into the date `day` (`YYYY-MM-DD`) before its start hour. The day and week views draw those
+ * hours in the night of the day before, so a day without entries of its own is free from its start hour, not empty.
+ */
+export const calendarReachesBeforeDay = (
+  events: readonly CalendarEvent[],
+  day: string,
+  dayHours: CalendarDayHours,
+  dateConfig?: DateContext,
+): boolean => buildDays(day, day, timeEntries(events, dateConfig), dayHours, dateConfig).get(day)?.early ?? false;
+
 export type CalendarSnapshotOptions = {
   events: readonly CalendarEvent[];
   date: Date | string;

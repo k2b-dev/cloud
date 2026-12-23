@@ -345,6 +345,11 @@ export const noteActionItems = (
             },
           ]),
       ...(order ? noteOrderItems(node, actions, t, order) : []),
+    ],
+  },
+  {
+    sectionLabel: t.reuse,
+    items: [
       {
         icon: "ti ti-copy",
         label: t.duplicate,
@@ -357,21 +362,15 @@ export const noteActionItems = (
       },
     ],
   },
-  ...(node.lockedAt
-    ? []
-    : ([
-        {
-          sectionLabel: t.security,
-          items: [
-            canDeleteOrLock
-              ? { icon: "ti ti-lock", label: t.lockNote, variant: "danger", action: () => actions.handleLock(node) }
-              : { icon: "ti ti-lock", label: t.lockNote, description: t.lockAdminOnly, disabled: true },
-          ],
-        },
-      ] satisfies DropdownItem[])),
   {
-    sectionLabel: "",
     items: [
+      ...(node.lockedAt
+        ? []
+        : [
+            canDeleteOrLock
+              ? { icon: "ti ti-lock", label: t.lockNote, variant: "danger" as const, action: () => actions.handleLock(node) }
+              : { icon: "ti ti-lock", label: t.lockNote, description: t.lockAdminOnly, disabled: true as const },
+          ]),
       canDeleteOrLock
         ? { icon: "ti ti-trash", label: t.delete, variant: "danger", action: () => actions.handleDelete(node) }
         : { icon: "ti ti-trash", label: t.delete, description: t.deleteAdminOnly, disabled: true },

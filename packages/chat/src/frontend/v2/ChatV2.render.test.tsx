@@ -167,7 +167,7 @@ describe("Chat v2 server render", () => {
     // The discussions about places load in the browser: until they answered, nobody knows there are none.
     test(`an empty list waits for the discussions before it says there are none in ${locale}`, () => {
       const html = render(locale, props({ sidebar: { items: [], nextCursor: null } }));
-      expect(html).not.toContain(t.noneYet);
+      expect(html).not.toContain(t.noChatsTitle);
       expect(html).not.toContain('data-k2-part="Loading"');
       // The list has no heading: the nav names it.
       expect(html).not.toContain('data-k2-part="Section"');

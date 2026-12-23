@@ -3,7 +3,9 @@ import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { z } from "zod";
+import { checkSmallViewer } from "../../../../scripts/fixtures/small-viewer";
 import { launchBrowser, settled } from "../../../ui/test/browser";
+import { pdfFixture } from "../../../ui/test/pdf-fixture";
 import { compileCapabilityManifest } from "../capabilities/testing";
 import { type CapabilityInvocationResult, type CapabilityQueryDefinition, defineCapabilities } from "../contracts/capabilities";
 import {
@@ -116,25 +118,7 @@ const file = (id: string, name: string, content: string, extra: Partial<FileProv
     updatedAt: "2026-10-01T10:00:00Z",
     ...extra,
   }) as FileProviderEntry;
-/** A one-page PDF that pdf.js can draw, with a correct cross-reference table. */
-const onePagePdf = (() => {
-  const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 280] >>",
-  ];
-  let body = "%PDF-1.4\n";
-  const offsets = objects.map((object, index) => {
-    const offset = body.length;
-    body += `${index + 1} 0 obj\n${object}\nendobj\n`;
-    return offset;
-  });
-  const xref = body.length;
-  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  for (const offset of offsets) body += `${String(offset).padStart(10, "0")} 00000 n \n`;
-  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
-  return new TextEncoder().encode(body);
-})();
+const scanPdf = new Uint8Array(pdfFixture(2));
 const onePixelPng = Uint8Array.from(
   atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="),
   (char) => char.charCodeAt(0),
@@ -171,7 +155,7 @@ const vaultText = { notes: "vault notes" };
 const contents: Record<string, Record<string, string | Uint8Array<ArrayBuffer>>> = {
   drive: driveText,
   vault: vaultText,
-  scans: { scan: onePagePdf, photo: onePixelPng, memo: "memo", hinweis: onePagePdf },
+  scans: { scan: scanPdf, photo: onePixelPng, memo: "memo", hinweis: scanPdf },
 };
 const trees: Record<string, Record<string, FileProviderEntry[]>> = {
   drive: {
@@ -191,13 +175,13 @@ const trees: Record<string, Record<string, FileProviderEntry[]>> = {
     buero: [folder("ablage", longNames.ablage)],
     ablage: [
       folder("intern", "Intern"),
-      file("scan", "scan.pdf", "", { size: onePagePdf.length, mediaType: "application/pdf" }),
+      file("scan", "scan.pdf", "", { size: scanPdf.length, mediaType: "application/pdf" }),
       file("photo", "photo.png", "", { size: onePixelPng.length, mediaType: "image/png" }),
       file("memo", "memo.txt", "memo"),
     ],
     intern: [folder("info", longNames.info)],
     info: [folder("schilder", longNames.schilder)],
-    schilder: [file("hinweis", "Hinweis Eingang.pdf", "", { size: onePagePdf.length, mediaType: "application/pdf" })],
+    schilder: [file("hinweis", "Hinweis Eingang.pdf", "", { size: scanPdf.length, mediaType: "application/pdf" })],
   },
 };
 /** Reads per stream, as `app:id`. */
@@ -298,12 +282,19 @@ beforeAll(async () => {
     Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] }),
   ]);
   if (!styles.success) throw new AggregateError(styles.logs, "Could not compile the global stylesheet.");
-  const css = await styles.outputs[0]!.text();
+  const icons = await Bun.file(resolve(ui, "dist/tabler.css")).text();
+  const css = (await styles.outputs[0]!.text()) + icons.replaceAll("url(./", "url(/ui/");
   server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
     fetch: (request) => {
       const url = new URL(request.url);
+      if (url.pathname.startsWith("/ui/")) return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(4))));
+      const asset = /^\/pdf-viewer-(engine|worker)(?:-[a-zA-Z0-9]+)?\.js$/.exec(url.pathname);
+      if (asset)
+        return new Response(Bun.file(resolve(ui, `dist/browser/content/pdf-viewer-${asset[1]}.js`)), {
+          headers: { "content-type": "application/javascript" },
+        });
       if (url.pathname === "/harness.js") return new Response(harness, { headers: { "content-type": "text/javascript" } });
       if (url.pathname.startsWith("/api/")) return answer(request);
       if (url.pathname !== "/") return new Response(null, { status: 404 });
@@ -623,14 +614,13 @@ describe("choosing files in a browser", () => {
       expect(toolbar.top).toBe(firstSource.top);
       expect(filter.top).toBe(firstSource.top);
       expect(filter.height).toBe(firstSource.height);
-      // The preview column stands right of the list; its frame starts on the first source's line and ends 12 px
-      // before the dialog edge, like the filter did before it.
+      // The viewer spans the whole column.
       const aside = (await boxIn(page, ".cloud-file-dialog__aside"))!;
       const frameBox = (await boxIn(page, ".cloud-file-preview__frame"))!;
       expect(aside.width).toBe(320);
       expect(filter.right).toBe(aside.width + 12);
-      expect(frameBox.top).toBe(firstSource.top);
-      expect(frameBox.right).toBe(12);
+      expect(frameBox.width).toBe(aside.width - 1);
+      expect(frameBox.right).toBe(0);
       const firstRow = (await boxIn(page, 'dialog [role="gridcell"]'))!;
       expect(firstRow.height).toBe(48);
       expect(firstRow.top).toBe(toolbar.top + 36 + 12);
@@ -938,60 +928,99 @@ describe("choosing files in a browser", () => {
     }
   }, 30_000);
 
-  test("a provider's own source opens where the person was and previews a PDF's page, an image, or the icon; Add reuses the read", async () => {
-    catalogApps = [drive, scans];
+  for (const theme of ["light", "dark"])
+    test(`${theme}: a provider's own source opens where the person was and previews a PDF, an image and text; Add reuses the read`, async () => {
+      catalogApps = [drive, scans];
+      serverPlace = scanPlace("buero", "ablage");
+      placeWrites.length = 0;
+      reads.clear();
+      const { page, close } = await open(desktop);
+      try {
+        await page.evaluate((value) => {
+          document.documentElement.className = value;
+        }, theme);
+        await attach(page, false, true);
+        await row(page, "scan.pdf").waitFor();
+        expect(await sourceNames(page)).toEqual(["This device", "Drive", "Scanner"]);
+        expect(await page.locator('dialog .cloud-file-dialog__source[aria-current="true"] i').getAttribute("class")).toBe("ti ti-scan");
+        expect(await page.locator(".cloud-file-chooser__crumbs li").allTextContents()).toEqual([
+          "Scanner",
+          "/Büro",
+          `/${longNames.ablage}`,
+        ]);
+        // The restored folder takes focus from This device, so the keyboard continues in the list.
+        expect(await focusedRow(page)).toContain("Intern");
+        // Nothing is read before the person uses the list.
+        await page.waitForTimeout(400);
+        expect(reads.size).toBe(0);
+        expect(await page.locator(".cloud-file-preview__frame").textContent()).toContain("Select a file");
+        const list = await boxIn(page, 'dialog [role="gridcell"]');
+
+        await row(page, "photo.png").click();
+        await page.waitForFunction(() => {
+          const image = document.querySelector<HTMLImageElement>('.cloud-file-preview__frame [data-kind="image"] img');
+          return Boolean(image?.complete && image.naturalWidth === 1);
+        });
+        expect(await page.locator(".cloud-file-preview__name").textContent()).toBe("photo.png");
+        await row(page, "scan.pdf").click();
+        const place = page.locator(".cloud-file-preview__frame");
+        await checkSmallViewer(page, place, page.getByRole("button", { name: "Open large preview" }));
+        if (process.env.CHOOSER_SHOTS) await page.screenshot({ path: resolve(process.env.CHOOSER_SHOTS, `chooser-${theme}-1440.png`) });
+        await row(page, "memo.txt").click();
+        await place.getByText("memo", { exact: true }).first().waitFor();
+        // Previews never move the list or the footer.
+        expect(await boxIn(page, 'dialog [role="gridcell"]')).toEqual(list);
+        await page.waitForTimeout(400);
+        expect(Object.fromEntries(reads)).toEqual({ "scans:photo": 1, "scans:scan": 1, "scans:memo": 1 });
+
+        await page.getByRole("button", { name: "Add (3)" }).click();
+        await page.waitForFunction(() => (window as unknown as { chosen: unknown[] }).chosen.length === 1);
+        const [files] = (await chosen(page)) as { name: string; type: string }[][];
+        expect(files!.map(({ name, type }) => [name, type])).toEqual([
+          ["scan.pdf", "application/pdf"],
+          ["photo.png", "image/png"],
+          ["memo.txt", "text/plain"],
+        ]);
+        // The previewed files were not read a second time.
+        expect(Object.fromEntries(reads)).toEqual({ "scans:photo": 1, "scans:scan": 1, "scans:memo": 1 });
+        // The chooser closed where it opened, so nothing new is remembered.
+        expect(placeWrites).toEqual([]);
+      } finally {
+        serverPlace = null;
+        await close();
+      }
+    }, 60_000);
+
+  test("the chooser leaves unsupported and empty files unread and retries a refused preview", async () => {
+    catalogApps = [scans];
     serverPlace = scanPlace("buero", "ablage");
-    placeWrites.length = 0;
+    const listed = trees.scans!.ablage!;
+    trees.scans!.ablage = [
+      ...listed,
+      file("empty", "empty.pdf", "", { mediaType: "application/pdf" }),
+      file("archive", "archive.zip", "zip", { mediaType: "application/zip" }),
+    ];
     reads.clear();
     const { page, close } = await open(desktop);
     try {
       await attach(page, false, true);
-      await row(page, "scan.pdf").waitFor();
-      expect(await sourceNames(page)).toEqual(["This device", "Drive", "Scanner"]);
-      expect(await page.locator('dialog .cloud-file-dialog__source[aria-current="true"] i').getAttribute("class")).toBe("ti ti-scan");
-      expect(await page.locator(".cloud-file-chooser__crumbs li").allTextContents()).toEqual(["Scanner", "/Büro", `/${longNames.ablage}`]);
-      // The restored folder takes focus from This device, so the keyboard continues in the list.
-      expect(await focusedRow(page)).toContain("Intern");
-      // Nothing is read before the person uses the list.
-      await page.waitForTimeout(400);
+      const place = page.locator(".cloud-file-preview__frame");
+      await row(page, "empty.pdf").click();
+      await place.getByText("This file is empty.").waitFor();
+      await row(page, "archive.zip").click();
+      await place.getByText("There is no preview for this file.").waitFor();
       expect(reads.size).toBe(0);
-      expect(await page.locator(".cloud-file-preview__frame").getAttribute("data-state")).toBe("empty");
-      const list = await boxIn(page, 'dialog [role="gridcell"]');
-
+      await page.route("**/api/capabilities/v1/streams/read", (route) => route.fulfill({ status: 503 }), { times: 1 });
       await row(page, "photo.png").click();
-      await page.waitForFunction(() => {
-        const image = document.querySelector<HTMLImageElement>('.cloud-file-preview__frame[data-state="image"] img');
-        return Boolean(image?.complete && image.naturalWidth === 1);
-      });
-      expect(await page.locator(".cloud-file-preview__name").textContent()).toBe("photo.png");
-      await row(page, "scan.pdf").click();
-      // The checked PDF reaches the embedded Lightbox. Its own tests draw the actual pages because
-      // this harness bundles no pdf.js engine.
-      await page.locator('.cloud-file-preview__frame[data-state="pdf"] dialog.k2-lightbox[data-kind="pdf"][data-inline][open]').waitFor();
-      await row(page, "memo.txt").click();
-      await page.locator('.cloud-file-preview__frame[data-state="icon"]').waitFor();
-      // Previews never move the list or the footer.
-      expect(await boxIn(page, 'dialog [role="gridcell"]')).toEqual(list);
-      await page.waitForTimeout(400);
-      expect(Object.fromEntries(reads)).toEqual({ "scans:photo": 1, "scans:scan": 1 });
-
-      await page.getByRole("button", { name: "Add (3)" }).click();
-      await page.waitForFunction(() => (window as unknown as { chosen: unknown[] }).chosen.length === 1);
-      const [files] = (await chosen(page)) as { name: string; type: string }[][];
-      expect(files!.map(({ name, type }) => [name, type])).toEqual([
-        ["scan.pdf", "application/pdf"],
-        ["photo.png", "image/png"],
-        ["memo.txt", "text/plain"],
-      ]);
-      // The previewed files were not read a second time.
-      expect(Object.fromEntries(reads)).toEqual({ "scans:photo": 1, "scans:scan": 1, "scans:memo": 1 });
-      // The chooser closed where it opened, so nothing new is remembered.
-      expect(placeWrites).toEqual([]);
+      await place.getByRole("button", { name: "Try again" }).click();
+      await place.locator(".k2-lightbox-image").waitFor();
+      expect(Object.fromEntries(reads)).toEqual({ "scans:photo": 1 });
     } finally {
+      trees.scans!.ablage = listed;
       serverPlace = null;
       await close();
     }
-  }, 60_000);
+  }, 30000);
 
   test("a previewed file that grew since it was listed is read again within the choice's total limit", async () => {
     catalogApps = [scans];
@@ -1004,7 +1033,7 @@ describe("choosing files in a browser", () => {
     try {
       await attach(page, false, true);
       await row(page, "photo.png").click();
-      await page.locator('.cloud-file-preview__frame[data-state="image"] img').waitFor();
+      await page.locator('.cloud-file-preview__frame [data-kind="image"] img').waitFor();
       await page.getByRole("button", { name: "Add (1)" }).click();
       await page.waitForFunction(() => (window as unknown as { chosen: unknown[] }).chosen.length === 1);
       // The preview's bytes did not stand in for the listed size: Add read the file again and took it within budget.
@@ -1054,6 +1083,7 @@ describe("choosing files in a browser", () => {
         await page.locator(".cloud-file-chooser__crumbs").getByRole("button", { name: longNames.ablage }).click();
         await row(page, "scan.pdf").waitFor();
         if (view === phone) {
+          if (process.env.CHOOSER_SHOTS) await page.screenshot({ path: resolve(process.env.CHOOSER_SHOTS, "chooser-390.png") });
           // A phone shows no preview column and reads nothing for it.
           expect(await page.locator(".cloud-file-dialog__aside").count()).toBe(0);
           await row(page, "scan.pdf").click();
@@ -1085,9 +1115,9 @@ describe("choosing files in a browser", () => {
       await page.waitForFunction(() => document.activeElement?.matches('[role="gridcell"]'));
       await page.keyboard.press("ArrowDown");
       expect(await focusedRow(page)).toContain("scan.pdf");
-      await page.locator('.cloud-file-preview__frame[data-state="pdf"] dialog.k2-lightbox[data-kind="pdf"][data-inline][open]').waitFor();
+      await page.locator('.cloud-file-preview__frame dialog.k2-lightbox[data-kind="pdf"][data-inline]:not([open])').waitFor();
       await page.keyboard.press("ArrowDown");
-      await page.locator('.cloud-file-preview__frame[data-state="image"]').waitFor();
+      await page.locator('.cloud-file-preview__frame [data-kind="image"]').waitFor();
       await page.locator(".cloud-file-chooser__crumbs").getByRole("button", { name: "Büro" }).focus();
       await page.keyboard.press("Enter");
       await row(page, longNames.ablage).waitFor();

@@ -18,7 +18,7 @@ for (const [locale, label, since, earlier] of [
     // The date is resolved in the reader's time zone too.
     ["earlier day", "2026-10-14T21:48:00.000Z", earlier],
   ] as const) {
-    test(`${locale}: Claimed shows the avatar, name and ${when}`, () => {
+    test(`${locale}: Claimed shows its sign, the name and ${when}`, () => {
       setSystemTime(new Date(SPACE_NOW));
       const state = spaceScreenProps("/app/spaces/Space1?view=list&item=Item05").state;
       if (state.kind !== "ok" || !state.selectedItemDetail) throw new Error("Expected detail fixture");
@@ -45,10 +45,36 @@ for (const [locale, label, since, earlier] of [
           : ["Status", "Assigned", "Due", "Priority", "Estimate", "Tags", "Claimed"],
       );
       const claim = properties.slice(properties.indexOf(`<dt>${label}</dt>`));
-      expect(claim).toContain('data-k2-part="Avatar"');
+      expect(claim).toContain("ti-hand-stop");
       expect(claim).toContain("Kim Example");
       expect(claim).toContain(`${since} ${expected}`);
       if (when === "earlier day") expect(claim).not.toContain("23:48");
     });
   }
 }
+
+test("the server's picture carries the title, escaped, and only a writer gets the field that changes it", () => {
+  const state = spaceScreenProps("/app/spaces/Space1?view=list&item=Item05").state;
+  if (state.kind !== "ok" || !state.selectedItemDetail) throw new Error("Expected detail fixture");
+  const detail = state.selectedItemDetail;
+  detail.item.title = "Shelves <b>A & B</b>";
+  const heading = (canWrite: boolean) => {
+    const html = renderToString(() =>
+      createComponent(DetailPaneFixture, {
+        detail: () => detail,
+        canWrite,
+        currentUserId: "reader",
+        tags: detail.item.tags,
+        locale: "de",
+        now: SPACE_NOW,
+        dateConfig: { timeZone: "Europe/Berlin", locale: "de" },
+      }),
+    );
+    return html.match(/<h2[^>]*class="it-h1[^>]*>.*?<\/h2>/s)?.[0] ?? "";
+  };
+  expect(heading(true)).toMatch(
+    /<span[^>]*contenteditable="plaintext-only"[^>]*aria-label="Titel"[^>]*>Shelves &lt;b>A &amp; B&lt;\/b><\/span>/,
+  );
+  expect(heading(false)).toContain("Shelves &lt;b>A &amp; B&lt;/b>");
+  expect(heading(false)).not.toContain("contenteditable");
+});

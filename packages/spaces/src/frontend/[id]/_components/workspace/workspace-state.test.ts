@@ -255,6 +255,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
         work: { read: async () => ({ claim: null, progress: null, result: null }) },
         attachments: { list: async () => [] },
         checklist: { list: async () => [] },
+        history: async () => ({ entries: [], nextCursor: null }),
         dependencies: { list: async () => [], listBlocks: async () => [] },
         calendar: {
           list: async (params: { from: string; to: string }) => {

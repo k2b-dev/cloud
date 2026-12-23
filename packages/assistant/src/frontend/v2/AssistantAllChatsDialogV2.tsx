@@ -4,10 +4,10 @@ import { useLocale, VirtualFeed } from "@k2b/ui";
 import { Canvas, Dialog, Empty, Failed, Illustration, Input, Loading, Menu, Text, useToast } from "@k2b/ui/v2";
 import { createResource, createSignal, For, Show } from "solid-js";
 import { assistantApi } from "../../api/client";
-import { type ChatView, createAllChatsFeed, emptyViewMotif, emptyViewText } from "../all-chats-state";
+import { type ChatView, createAllChatsFeed, emptyViewMotif, emptyViewWords } from "../all-chats-state";
 import { assistantConversationHref, type ConversationOpenResult, shouldCommitConversationNavigation } from "../assistant-navigation";
 import { contextBoxWhen } from "../chat-context-box";
-import { useAssistantText } from "../ui-copy";
+import { useAssistantCopy, useAssistantText } from "../ui-copy";
 import { iconName } from "./assistant-nav";
 import { assistantV2Messages } from "./assistant-v2-messages";
 import { ProjectChatState } from "./port-parts";
@@ -37,6 +37,9 @@ export default function AssistantAllChatsDialogV2(props: {
   onClose: () => void;
 }) {
   const text = useAssistantText();
+  const copy = useAssistantCopy();
+  /** The search field: it has the focus again after "clear the search", which leaves with its state. */
+  let searchField: HTMLInputElement | HTMLTextAreaElement | undefined;
   const locale = useLocale();
   const t = () => assistantV2Messages.resolve([locale()]).t;
   const toast = useToast();
@@ -122,6 +125,7 @@ export default function AssistantAllChatsDialogV2(props: {
           <div class="gc-tool">
             <div class="gc-search">
               <Input
+                ref={(element) => (searchField = element)}
                 type="search"
                 icon="search"
                 label={text("Search chats")}
@@ -157,7 +161,13 @@ export default function AssistantAllChatsDialogV2(props: {
             when={all.feed.pages().length > 0}
             fallback={
               <Show when={all.feed.error()} fallback={<Loading rows={6} lines={1} />}>
-                <Failed text={text("Could not load chats.")} onRetry={() => void all.feed.refresh()} />
+                <Failed
+                  title={text("Chats not loaded")}
+                  titleLevel={3}
+                  text={text("You can {action}.")}
+                  retryLabel={text("try again")}
+                  onRetry={() => void all.feed.refresh()}
+                />
               </Show>
             }
           >
@@ -166,7 +176,20 @@ export default function AssistantAllChatsDialogV2(props: {
               fallback={
                 <Empty
                   illustration={<Illustration name={emptyViewMotif(all.view(), all.query().trim())} />}
-                  text={emptyViewText(all.view(), all.query().trim(), text)}
+                  title={all.query().trim() ? copy().noMatchFor({ query: all.query().trim() }) : emptyViewWords(all.view(), text).title}
+                  titleLevel={3}
+                  text={all.query().trim() ? text("You can {action} or enter another term.") : emptyViewWords(all.view(), text).text}
+                  inlineAction={
+                    all.query().trim()
+                      ? {
+                          label: text("clear the search"),
+                          onClick: () => {
+                            all.search("");
+                            searchField?.focus();
+                          },
+                        }
+                      : undefined
+                  }
                 />
               }
             >

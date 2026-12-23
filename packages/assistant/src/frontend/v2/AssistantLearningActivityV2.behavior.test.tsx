@@ -69,7 +69,8 @@ test("the activity lists each run and opens its details; a failed read says so a
   const closed = openLearningActivityV2("en");
   const text = () => dom.document.body.textContent ?? "";
   await waitFor(() => dom.document.querySelector('[data-k2-part="Failed"]') !== null);
-  expect(text()).toContain("Could not load learning activity");
+  expect(text()).toContain("Learning activity not loaded");
+  expect(text()).toContain("You can try again.");
   fail = false;
   [...dom.document.querySelectorAll<HTMLButtonElement>('[data-k2-part="Failed"] button')].at(-1)!.click();
   await waitFor(() => text().includes("Angebot Küche"));
@@ -139,12 +140,12 @@ test("Next and Previous page by cursor: the next page starts after the last run 
   expect(text()).toContain("40 runs · page 1 of 2");
   expect(button("Previous").disabled).toBe(true);
   button("Next").click();
-  await waitFor(() => text().includes("Could not load learning activity"));
+  await waitFor(() => text().includes("Learning activity not loaded"));
   expect(text()).not.toContain("Lauf 1");
   expect(button("Next").disabled).toBe(true);
   expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ before: "run20" });
   failNext = false;
-  button("Retry").click();
+  button("try again").click();
   await waitFor(() => text().includes("Lauf 21"));
   expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ before: "run20" });
   // the count of the first page, and the last page is the last: never "page 2 of 3"

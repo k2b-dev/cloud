@@ -50,7 +50,21 @@ const settings: SpaceSettingsContext = {
         ]
       : [],
   apiKeys: [],
-  wormholes: [],
+  // a wormhole that stays while no Space is left to lead another one to
+  wormholes:
+    document.documentElement.dataset.state === "last-wormhole"
+      ? [
+          {
+            id: "Worm01",
+            sourceSpaceId: "Space1",
+            color: "#22c55e",
+            rank: "1024",
+            target: null,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+          },
+        ]
+      : [],
   wormholeDestinations:
     document.documentElement.dataset.state === "deferred-destinations"
       ? undefined

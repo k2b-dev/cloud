@@ -132,7 +132,7 @@ import { appRuntimeMetadata, buildMetadata } from "./build-metadata";
 import { compileCapabilities, invokeCompiledCapability, reviewCompiledCapability, serializeCapabilityProviderResult } from "./capabilities";
 import { catalogIslandVariants } from "./catalog-variants";
 import { cliPluginRoutePrefixes, createCliPluginRoutes, validateAppCliModules } from "./cli-plugins";
-import { FONT_FALLBACK_HEAD, FONT_PRELOAD_LINKS } from "./font-preloads";
+import { FONT_FALLBACK_HEAD, fontPreloadLinks } from "./font-preloads";
 import { createHeartbeat, createRegistryMembership } from "./heartbeat";
 import { createHttpDrain } from "./http-drain";
 import { createInstallableRoutes } from "./installable-assets";
@@ -683,7 +683,7 @@ export const defineApp = <
     ${head.app}
     <link rel="icon" href="${appFaviconHref(opts.id, faviconVersion)}">
     <style data-cloud-css-layers>@layer properties, theme, base, components, utilities;</style>
-    ${FONT_PRELOAD_LINKS}
+    ${fontPreloadLinks(body)}
     ${FONT_FALLBACK_HEAD}
     ${pageStylesheetLinks({ appStylesheet, appVersion, sharedVersion, stylesheets: sheets })}${head.styles}
     <script>${themeBootstrapScript}</script><script>${keyboardPlatformScript}</script><script>${popupPropertiesScript}</script>${appUi === "v2" ? `<script>${foldScript}</script>` : ""}${pageInstallable ? `<script>${installableThemeScript(pageInstallable)}</script>` : ""}

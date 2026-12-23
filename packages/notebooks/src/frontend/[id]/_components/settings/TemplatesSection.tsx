@@ -101,7 +101,13 @@ export function TemplatesSection(props: { settings: import("@k2b/ui/v2").Setting
       when={templates.data()}
       fallback={
         <Show when={templates.error()} fallback={<Loading rows={3} lead="icon" />}>
-          <Failed text={t().templatesLoadFailed} onRetry={() => void templates.refresh()} />
+          <Failed
+            title={t().templatesNotLoadedTitle}
+            titleLevel={4}
+            text={t().tryAgainOffer}
+            retryLabel={t().tryAgain}
+            onRetry={() => void templates.refresh()}
+          />
         </Show>
       }
     >

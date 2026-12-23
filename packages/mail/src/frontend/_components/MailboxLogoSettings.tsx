@@ -1,7 +1,7 @@
 import { chooseFiles } from "@k2b/cloud/browser/files";
 import { toBase64 } from "@k2b/stdlib";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import { FileDropzone, Illustration, InlineGuidance, NumberInput, Paper, Placeholder, toast, useLocale } from "@k2b/ui";
+import { FileDropzone, InlineGuidance, NumberInput, Paper, Placeholder, toast, useLocale } from "@k2b/ui";
 import { Button, Canvas, createDraft, describeChanges, Field, Input, Section, useSettingsDialog } from "@k2b/ui/v2";
 import { batch, createEffect, createMemo, createSignal, createUniqueId, Match, on, onCleanup, Show, Switch } from "solid-js";
 import { isServer } from "solid-js/web";
@@ -9,6 +9,7 @@ import { apiClient } from "../../api/client";
 import { type MailboxComposeLogo, mailboxLogoDisplayHeight } from "../../contracts";
 import { readApiError } from "./api-response";
 import { useMailSettings } from "./MailSettingsControls";
+import { mailRetry } from "./mail-failure-text";
 import { mailSettingsMessages } from "./mail-settings-messages";
 
 type Logo = NonNullable<MailboxComposeLogo["logo"]>;
@@ -255,15 +256,17 @@ export default function MailboxLogoSettings(props: { mailboxId: string; canManag
                 )}
               </Match>
               <Match when={logo() === null}>
-                <Placeholder illustration={<Illustration name="upload" />} description={messages().noLogo} />
+                {/* The small motif a Placeholder chooses itself: the stage is too low for the full picture over two lines. */}
+                <Placeholder title={messages().noLogoTitle} titleLevel={4} description={messages().noLogo} />
               </Match>
               <Match when={!logoQuery.loading() && logoQuery.error()}>
                 {(error) => (
                   <Placeholder
                     state="error"
-                    title={error().message === messages().failedLoadLogo ? undefined : messages().failedLoadLogo}
-                    description={error().message}
-                    inlineAction={{ label: messages().retry, onClick: () => void logoQuery.refresh() }}
+                    title={messages().logoFailedTitle}
+                    titleLevel={4}
+                    description={mailRetry(locale(), error().message, messages().failedLoadLogo).text}
+                    inlineAction={{ label: mailRetry(locale()).retryLabel, onClick: () => void logoQuery.refresh() }}
                   />
                 )}
               </Match>

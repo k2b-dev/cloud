@@ -42,7 +42,7 @@ export default function NoteViewMenu(props: {
   /** The open comments, for the phone's "⋯": a wide window has them beside the text. */
   comments?: NoteComments;
   /** What else the note's "⋯" offers under the view options. */
-  actions?: () => MenuEntry[];
+  actions?: () => MenuItem[];
   /** An element inside the app host, whose width decides what full width says and whether the phone's entries show. */
   host: () => Element | null | undefined;
 }) {
@@ -110,28 +110,37 @@ export default function NoteViewMenu(props: {
             : []),
         ]
       : [];
-  const group = (entries: MenuEntry[]): MenuEntry[] => (entries.length ? ["separator", ...entries] : []);
-  const items = (): MenuEntry[] => [
-    // In Bearbeiten the heading stands over the text's choice, the other options follow it; in Read over those.
-    ...(props.mode === "edit"
-      ? [
-          {
-            title: t().view,
-            choice: rich() ? "rich" : "source",
-            onChoose: (value: string) => {
-              if ((value === "rich") !== rich()) window.dispatchEvent(new CustomEvent(TOGGLE_RICH_MODE_EVENT));
+  const items = (): MenuEntry[] => {
+    const actions = props.actions?.() ?? [];
+    const main = actions.filter((item) => !item.danger);
+    const phone = phoneEntries();
+    const view = options();
+    const long = actions.length + phone.length + view.length > 7;
+    return [
+      ...main,
+      // In Bearbeiten the heading stands over the text's choice, the other options follow it; in Read over those.
+      ...(props.mode === "edit"
+        ? [
+            {
+              title: t().view,
+              choice: rich() ? "rich" : "source",
+              onChoose: (value: string) => {
+                if ((value === "rich") !== rich()) window.dispatchEvent(new CustomEvent(TOGGLE_RICH_MODE_EVENT));
+              },
+              items: [
+                { label: t().formattedText, icon: "typography", value: "rich" },
+                { label: t().markdownText, icon: "markdown", value: "source" },
+              ],
             },
-            items: [
-              { label: t().formattedText, icon: "typography", value: "rich" },
-              { label: t().markdownText, icon: "markdown", value: "source" },
-            ],
-          },
-          ...options(),
-        ]
-      : [{ title: t().view, items: options() }]),
-    ...group(phoneEntries()),
-    ...group(props.actions?.() ?? []),
-  ];
+            ...view,
+          ]
+        : long
+          ? [{ title: t().view, items: view }]
+          : view),
+      ...(long && phone.length ? [{ title: t().note, items: phone }] : phone),
+      ...actions.filter((item) => item.danger),
+    ];
+  };
   return (
     <Show when={!props.compact} fallback={<Menu label={t().moreActions} items={items()} />}>
       <Menu label={t().view} icon="adjustments-horizontal" items={items()}>

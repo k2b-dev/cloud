@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
-import type { OverviewWork } from "../overview-contracts";
+import { type OverviewWork, SPACE_ACTIVITY_ACTIONS } from "../overview-contracts";
 
 const root = mkdtempSync(join(tmpdir(), "spaces-overview-render-tests-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
@@ -150,6 +150,28 @@ describe("Spaces overview", () => {
     expect(html).not.toContain('data-k2-part="Loading"');
   });
 
+  test("every kind of activity says a sentence with its name in both languages, never its raw key", () => {
+    const sentence = (action: string, locale: string) => {
+      const html = render(null, locale, { action });
+      const feed = html.split('<aside class="xp-aside"')[1]!.split("</aside>")[0]!;
+      const name = action.startsWith("space.") ? "Launch" : "Ship overview";
+      return {
+        named: feed.includes(`<strong>${name}</strong>`),
+        raw: textOf(feed).includes(action.replaceAll(".", " ")),
+        text: textOf(feed),
+      };
+    };
+    for (const action of SPACE_ACTIVITY_ACTIONS) {
+      const [en, de] = [sentence(action, "en"), sentence(action, "de")];
+      expect({ action, en: [en.named, en.raw], de: [de.named, de.raw] }).toEqual({ action, en: [true, false], de: [true, false] });
+    }
+    expect(sentence("attachment.added", "en").text).toContain("Added a file to Ship overview");
+    expect(sentence("attachment.added", "de").text).toContain("Datei an Ship overview angehängt");
+    // An entry an older version stored: it says that the task changed, not how the server calls it.
+    expect(sentence("custom.unknown.action", "de").text).toContain("Ship overview geändert");
+    expect(sentence("custom.unknown.action", "de").raw).toBe(false);
+  });
+
   test("keeps activity errors distinct from an empty feed, above the entries that are still there", () => {
     const html = render("Activity unavailable");
     expect(textOf(html)).toContain("Could not load activity: Activity unavailable");
@@ -174,7 +196,7 @@ describe("Spaces overview", () => {
     // HTMLRewriter returns the source text, including escaped ampersands.
     expect(textOf(html)).toContain("Took over Write {from} and {object} from A$&amp;B");
     expect(textOf(html)).toContain("A\u{E000}B");
-    expect(textOf(render(null, "en", { action: "constructor" }))).toContain("constructor");
+    expect(textOf(render(null, "en", { action: "constructor" }))).toContain("Changed Ship overview");
   });
 
   test("says each thing once: no line about the activity, and one search place on the phone", () => {
@@ -308,6 +330,8 @@ describe("Spaces overview", () => {
       ],
     });
     expect(html).toMatch(/<button[^>]*class="xp-tick"[^>]*aria-label="Complete “Read-only thing”"[^>]*disabled/);
+    // the box shows no words, so the page's tip says its label
+    expect(html).toMatch(/<button[^>]*class="xp-tick"[^>]*data-k2-tip/);
     expect(html).toContain('aria-label="More actions for “Read-only thing”"');
     const row = html.slice(html.indexOf("Read-only thing"), html.indexOf("</li>", html.indexOf("Read-only thing")));
     expect(row).not.toContain("I'm on it");

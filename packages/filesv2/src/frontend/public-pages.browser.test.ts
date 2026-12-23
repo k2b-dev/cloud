@@ -9,6 +9,7 @@ import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
+import { checkSmallViewer } from "../../../../scripts/fixtures/small-viewer";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { PublicShare } from "../contracts";
@@ -393,9 +394,7 @@ describe("filesv2 share pages on v2", () => {
             // one file: its name and size in the quiet line, the note of who shared it, its first page
             expect(await tab.locator(".fp-meta").textContent()).toBe("Werkstattfest-Plakat-A2.pdf · 2,4 MB · bis 14. Dezember 2026, 18:00");
             expect(await tab.locator(".fp-note > span").textContent()).toBe("Notiz von Jonas Kern");
-            const picture = tab.locator(".fp-preview > img");
-            await picture.waitFor({ state: "visible" });
-            expect(await picture.evaluate((image) => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+            expect(await tab.getByRole("button", { name: "Große Vorschau öffnen" }).count()).toBe(1);
             expect(await tab.getByRole("button", { name: "Herunterladen" }).count()).toBe(1);
           }
           if (state === "download" || state === "download-worst") {
@@ -447,24 +446,6 @@ const fileViews = [
 ] as const;
 
 describe("the approved file on the reception wash", () => {
-  test("the preview spans a wider phone column and keeps a landscape file's own ratio", async () => {
-    const { context, tab } = await open({ name: "767", width: 767, height: 900, touch: true }, "file");
-    try {
-      expect((await tab.locator(".fp-preview").boundingBox())!.width).toBe(
-        (await tab.locator(".minimal-reception-col").boundingBox())!.width,
-      );
-      const picture = tab.locator(".fp-preview > img");
-      await picture.evaluate(async (element) => {
-        const image = element as HTMLImageElement;
-        image.src = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="640" height="320"><rect width="640" height="320" fill="white"/></svg>')}`;
-        await image.decode();
-      });
-      const landscape = (await picture.boundingBox())!;
-      expect((landscape.width - 2) / (landscape.height - 2)).toBeCloseTo(2, 2);
-    } finally {
-      await context.close();
-    }
-  });
   for (const view of fileViews)
     test(`${view.theme} ${view.width}: paper, head and first client render match the approved file`, async () => {
       let release = () => {};
@@ -501,10 +482,10 @@ describe("the approved file on the reception wash", () => {
               meta: box(".fp-meta"),
               action: box(".fp-end > button"),
               note: box(".fp-note"),
-              preview: box(".fp-preview > img"),
+              preview: box(".fp-preview"),
               layers,
-              edge: style(".fp-preview > img").borderTopWidth,
-              radius: style(".fp-preview > img").borderTopLeftRadius,
+              edge: style(".fp-preview").borderTopWidth,
+              radius: style(".fp-preview").borderTopLeftRadius,
               signRadius: style(".fp-head > .fp-mark").borderTopLeftRadius,
               titleSize: style(".fp-grow h1").fontSize,
               metaFont: style(".fp-meta").font,
@@ -515,8 +496,8 @@ describe("the approved file on the reception wash", () => {
           });
         const server = await measure();
         expect(server.layers).toEqual([]);
-        expect(server.edge).toBe("1px");
-        expect(server.radius).toBe("6px");
+        expect(parseFloat(server.edge)).toBeGreaterThan(0);
+        expect(server.radius).toBe("0px");
         expect(server.signRadius).toBe("10px");
         expect([server.sign.width, server.sign.height]).toEqual([40, 40]);
         expect(server.titleSize).toBe("18px");
@@ -527,8 +508,8 @@ describe("the approved file on the reception wash", () => {
         expect(server.note.y - server.head.bottom).toBe(16);
         expect(server.preview.y - server.note.bottom).toBe(24);
         expect(server.preview.x).toBe(server.head.x);
-        expect(server.preview.width).toBe(Math.min(400, view.width - 32));
-        expect(server.preview.height / server.preview.width).toBeCloseTo(1.2, 2);
+        expect(server.preview.width).toBe(Math.min(640, view.width - 32));
+        expect(server.preview.height).toBeCloseTo(view.height * 0.54, 0);
         expect(server.plate.y).toBe(view.width < 1024 ? 40 : 64);
         expect(server.head.y - server.plate.bottom).toBe(view.width < 1024 ? 28 : 40);
         if (view.width < 1024) {
@@ -549,7 +530,7 @@ describe("the approved file on the reception wash", () => {
         await settledWhileLoading(tab);
         expect(await measure()).toEqual(server);
         release();
-        await tab.locator(".fp-preview > img").evaluate((image) => (image as HTMLImageElement).decode());
+        await checkSmallViewer(tab, tab.locator(".fp-preview"), tab.getByRole("button", { name: "Große Vorschau öffnen" }), false);
         await settled(tab);
         const loaded = await measure();
         expect(Math.abs(loaded.preview.height - server.preview.height)).toBeLessThan(1);

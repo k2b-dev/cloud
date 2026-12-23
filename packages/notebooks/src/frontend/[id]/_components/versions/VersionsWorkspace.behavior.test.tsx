@@ -522,11 +522,12 @@ describe("version history restore", () => {
     expect(detail().hasAttribute("data-detail-default")).toBe(false);
   });
 
-  test("a note without a version says so in one sentence over the whole width", () => {
+  test("a note without a version says so in a title and one sentence over the whole width", () => {
     mount(false, null, undefined, {}, []);
     const empty = dom.root.querySelector('[data-k2-part="Empty"]')!;
     expect(empty.querySelector("svg.k2-ill")?.getAttribute("data-name")).toBe("welcome");
-    expect(empty.textContent?.trim()).toBe("No versions yet.");
+    expect(empty.querySelector("h2")?.textContent).toBe("No versions yet");
+    expect(empty.querySelector(".k2-state-text")?.textContent).toBe("They are saved automatically when someone edits the note.");
     expect(dom.root.querySelector("[data-detail-empty], [data-detail]")).toBeNull();
   });
 

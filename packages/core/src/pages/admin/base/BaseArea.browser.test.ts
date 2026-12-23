@@ -206,7 +206,8 @@ test("a refused save keeps the draft and names the field; secrets stay empty unt
 test("the PDF test reports in a toast and a failure in place; the legacy settings go after one question, and the cache clears", async () => {
   await goto("/admin/base/pdf");
   await button("Test renderer").click();
-  await page.getByText("PDF rendered (", { exact: false }).waitFor();
+  // The announcer says the same words, so the toast is found in its own region.
+  await page.getByRole("region", { name: "Notifications" }).getByText("PDF rendered (", { exact: false }).waitFor();
   // a failed test names the reason above the form, where it stays until the next test
   await goto("/admin/base/pdf?state=testfail");
   await button("Test renderer").click();
@@ -228,7 +229,7 @@ test("the PDF test reports in a toast and a failure in place; the legacy setting
   await page.getByText("No legacy settings found.").waitFor({ state: "visible" });
 
   await button("Clear settings cache").click();
-  await page.getByText("Cache cleared", { exact: true }).waitFor();
+  await page.getByRole("region", { name: "Notifications" }).getByText("Cache cleared", { exact: true }).waitFor();
   expect(errors).toEqual([]);
 }, 30_000);
 

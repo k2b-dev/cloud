@@ -37,7 +37,7 @@ export default ssr<AuthContext>(async (c) => {
             ? undefined
             : notFound || !result || result.ok
               ? { notFound: true }
-              : { notFound: false, text: `${t.detailLoadFailed}: ${localizeMailError(result.error, locale).message}` }
+              : { notFound: false, text: localizeMailError(result.error, locale).message }
         }
         dateConfig={getDateConfig(c)}
       />

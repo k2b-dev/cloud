@@ -49,6 +49,7 @@ test("1440: the task's content and its deed are there, the sentence for the phon
   await withPage(1440, async (page) => {
     await page.getByText("Name, Firma, E-Mail").waitFor();
     await page.getByRole("link", { name: "Tabelle einrichten" }).waitFor();
+    await page.getByText("zuletzt heute").waitFor();
     await page.getByText(sentence).waitFor({ state: "hidden" });
     expect((await measureV2Layout(page)).problems).toEqual([]);
   });
@@ -62,6 +63,8 @@ test("390: the pane says one sentence under its head in place of its content, an
     // the pane keeps its head
     await pane.getByText("Felder", { exact: true }).first().waitFor();
     await page.getByRole("link", { name: "Tabelle einrichten" }).waitFor({ state: "hidden" });
+    // words beside the deed give way as it does (`Text wideOnly`)
+    await page.getByText("zuletzt heute").waitFor({ state: "hidden" });
     expect((await measureV2Layout(page)).problems).toEqual([]);
   });
 });

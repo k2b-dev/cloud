@@ -1,7 +1,8 @@
 import { chooseFiles, SAVE_FILES_ICON, type SaveFileSource, saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
+import { fileIcons } from "@k2b/stdlib";
 import { mutation } from "@k2b/stdlib/solid";
-import { fileKindLabel, formatFileViewSize, lightboxRenderers } from "@k2b/ui";
-import { Button, confirm, FileDropTarget, Lightbox, type LightboxItem, List, Row, useLocale, useToast } from "@k2b/ui/v2";
+import { fileKindLabel, formatFileViewSize, getFileViewPreviewKind, lightboxRenderers } from "@k2b/ui";
+import { Button, confirm, FileDropTarget, Lightbox, type LightboxItem, useLocale, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import {
@@ -13,9 +14,13 @@ import {
 } from "@/contracts";
 import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
+import ResourceRow, { type ResourceArt } from "./ResourceRow.port";
 
 const MAX_IMAGE_LONGEST_SIDE = 2048;
-const MEDIA_ACCEPT = "image/*,.svg,video/*,.mov,.m4v";
+/** Photos and screenshots; an SVG or a GIF would lose what it is as a picture of fixed size. */
+const SHRINKABLE_IMAGE = /^image\/(?!svg|gif)/iu;
+/** Previews the viewer draws from the text itself. */
+const TEXT_PREVIEWS = new Set(["text", "markdown", "json", "delimited-text"]);
 
 export default function TaskAttachmentsSection(props: {
   spaceId: string;
@@ -23,8 +28,8 @@ export default function TaskAttachmentsSection(props: {
   attachments: SpaceItemAttachment[];
   canWrite: boolean;
   onChanged: () => void;
-  /** Put the media action beside the other ways to attach something to this item. */
-  children?: (addMedia: JSX.Element) => JSX.Element;
+  /** Put the file action beside the other ways to attach something to this item. */
+  children?: (addFile: JSX.Element) => JSX.Element;
 }) {
   const t = useSpaceMessages();
   const toast = useToast();
@@ -47,11 +52,10 @@ export default function TaskAttachmentsSection(props: {
     size: attachment.sizeBytes,
   });
   const isVideo = (attachment: SpaceItemAttachment) => isPlayableVideoType(attachment.mimeType);
-  /** Images and playable videos, videos first; other files are not shown. */
-  const media = createMemo(() => [...attachments().filter(isVideo), ...attachments().filter((attachment) => attachment.kind === "image")]);
   const meta = (attachment: SpaceItemAttachment) =>
     `${fileKindLabel({ name: attachment.filename, mediaType: attachment.mimeType }, locale())} · ${formatFileViewSize(attachment.sizeBytes, locale())}`;
 
+  /** A photo is made smaller before it uploads; a drawing, an animation and a format this browser cannot read stay as they are. */
   const transformImage = async (file: File): Promise<File> => {
     const { img } = await import("./image-tools");
     const source = await img.create(file);
@@ -64,16 +68,15 @@ export default function TaskAttachmentsSection(props: {
     return img.toFile(`${base}.webp`, "webp", 0.85)(resized);
   };
 
-  /**
-   * A video uploads as it is, without transcoding, within the attachment size limit; an image is downscaled first. The
-   * picker offers every video, so one that cannot play here says so instead of failing as an image.
-   */
+  /** Every file uploads as it is, within the attachment size limit; a photo is downscaled first. */
   const prepareUpload = async (source: File): Promise<File> => {
     const type = attachmentMediaType(source.name, source.type);
-    if (type.startsWith("video/") && !isPlayableVideoType(type)) throw new Error(t.videoTypeUnsupported);
-    if (!isPlayableVideoType(type)) return transformImage(source);
+    if (SHRINKABLE_IMAGE.test(type)) {
+      const smaller = await transformImage(source).catch(() => undefined);
+      if (smaller) return smaller;
+    }
     if (source.size > MAX_TASK_ATTACHMENT_SIZE_BYTES)
-      throw new Error(t.videoTooLarge({ megabytes: Math.round(MAX_TASK_ATTACHMENT_SIZE_BYTES / 1024 / 1024) }));
+      throw new Error(t.fileTooLarge({ megabytes: Math.round(MAX_TASK_ATTACHMENT_SIZE_BYTES / 1024 / 1024) }));
     return type === source.type ? source : new File([source], source.name, { type });
   };
 
@@ -120,7 +123,7 @@ export default function TaskAttachmentsSection(props: {
     onError: (error, _context, run) => toast(error.message, { status: "bad", retry: () => void run.retry() }),
   });
   const uploading = upload.loading;
-  const uploadMedia = (files: readonly File[]) => upload.mutate({ files, itemId: props.itemId });
+  const uploadFiles = (files: readonly File[]) => upload.mutate({ files, itemId: props.itemId });
 
   /**
    * From this device or from a Cloud app, then the same path as dropped files. Files from an app are read into the
@@ -128,16 +131,15 @@ export default function TaskAttachmentsSection(props: {
    * before it is downscaled, so with few attachments left an app image above it is refused, which a device pick
    * would still shrink; bounded memory is worth that rare case.
    */
-  const chooseAndUploadMedia = async () => {
+  const chooseAndUpload = async () => {
     const itemId = props.itemId;
     try {
       const chosen = await chooseFiles({
-        accept: MEDIA_ACCEPT,
         multiple: true,
         maxFiles: remaining(),
         maxTotalBytes: remaining() * MAX_TASK_ATTACHMENT_SIZE_BYTES,
       });
-      if (chosen.length > 0 && props.itemId === itemId && props.canWrite) await uploadMedia(chosen);
+      if (chosen.length > 0 && props.itemId === itemId && props.canWrite) await uploadFiles(chosen);
     } catch (error) {
       toast(error instanceof Error ? error.message : t.uploadMediaFilesFailed, { status: "bad" });
     }
@@ -153,7 +155,7 @@ export default function TaskAttachmentsSection(props: {
       if (!response.ok) throw new Error(await readResponseError(response, t.deleteAttachmentFailed));
       if (props.itemId === intent.itemId) {
         setAttachments((current) => current.filter((entry) => entry.id !== intent.attachment.id));
-        const left = media().length;
+        const left = attachments().length;
         setLightboxIndex((index) => (index === null || left === 0 ? null : Math.min(index, left - 1)));
       }
       props.onChanged();
@@ -174,15 +176,26 @@ export default function TaskAttachmentsSection(props: {
       if (itemId === props.itemId && props.canWrite) await removal.mutate({ attachment, itemId });
   };
 
-  /** Every shown attachment in the Lightbox, in the order of the rows, with its deeds in the Lightbox's menu. */
+  const readText = async (attachment: SpaceItemAttachment, signal: AbortSignal) => {
+    const response = await fetch(contentUrl(attachment, true), { credentials: "same-origin", signal });
+    if (!response.ok) throw new Error(await readResponseError(response, t.readFileFailed));
+    return { encoding: "utf8" as const, content: await response.text(), mediaType: attachment.mimeType };
+  };
+  /** Every attachment in the Lightbox, in the order of the rows, with its deeds in the Lightbox's menu. */
   const lightboxItems = createMemo<LightboxItem[]>(() =>
-    media().map((attachment) => ({
+    attachments().map((attachment) => ({
       name: attachment.filename,
       meta: meta(attachment),
       file: { path: attachment.filename, mediaType: attachment.mimeType, size: attachment.sizeBytes },
-      src: contentUrl(attachment),
-      thumbnail: isVideo(attachment) ? undefined : contentUrl(attachment),
+      ...(TEXT_PREVIEWS.has(
+        getFileViewPreviewKind({ path: attachment.filename, mediaType: attachment.mimeType, size: attachment.sizeBytes }) ?? "",
+      )
+        ? { load: (signal: AbortSignal) => readText(attachment, signal) }
+        : { src: contentUrl(attachment) }),
+      thumbnail: attachment.kind === "image" ? contentUrl(attachment) : undefined,
       downloadUrl: contentUrl(attachment, true),
+      // the route hands out a sound, and a video no browser plays, as a download: a new tab would show nothing
+      ...(/^(audio|video)\//.test(attachment.mimeType) && !isVideo(attachment) ? { newTab: false as const } : {}),
       actions: [
         { label: saveFilesLabel(locale()), icon: SAVE_FILES_ICON, onClick: () => void saveFiles([saveSource(attachment)]) },
         ...(props.canWrite
@@ -192,59 +205,62 @@ export default function TaskAttachmentsSection(props: {
     })),
   );
 
-  const videoKind = (attachment: SpaceItemAttachment) => attachment.filename.match(/\.(\w{2,4})$/u)?.[1]?.toUpperCase();
-  const addMedia = (
+  const art = (attachment: SpaceItemAttachment): ResourceArt => {
+    if (isVideo(attachment)) return { icon: "player-play", kind: "video", video: contentUrl(attachment) };
+    if (attachment.kind === "image") return { icon: "photo", kind: "image", image: contentUrl(attachment) };
+    const file = { name: attachment.filename, type: "file" as const };
+    return { icon: fileIcons.getFileIcon(file).split(" ")[0]!.replace(/^ti-/, ""), kind: fileIcons.getFileCategory(file) };
+  };
+  const addFile = (
     <Show when={props.canWrite && remaining() > 0}>
       <Button
         variant="text"
         icon="paperclip"
         busy={uploading()}
         label={uploading() ? t.addingMedia : t.addMedia}
-        onClick={() => void chooseAndUploadMedia()}
+        onClick={() => void chooseAndUpload()}
       >
-        {uploading() ? t.addingMedia : t.imageOrVideo}
+        {uploading() ? t.addingMedia : t.file}
       </Button>
     </Show>
   );
   return (
     <>
-      <Show when={media().length}>
-        <List label={t.attachments}>
-          <For each={media()}>
+      <Show when={attachments().length}>
+        <ul class="it-rows" aria-label={t.attachments}>
+          <For each={attachments()}>
             {(attachment, index) => (
-              <Row
-                mark={
-                  isVideo(attachment)
-                    ? { icon: "player-play", video: contentUrl(attachment), kind: videoKind(attachment) }
-                    : { icon: "photo", image: contentUrl(attachment) }
-                }
-                lines={[attachment.filename, meta(attachment)]}
+              <ResourceRow
+                art={art(attachment)}
+                name={attachment.filename}
+                meta={meta(attachment)}
                 onOpen={() => setLightboxIndex(index())}
                 end={
                   <Show when={props.canWrite}>
-                    <Button
-                      danger
-                      variant="ghost"
-                      icon="x"
-                      label={t.deleteAttachmentNamed({ filename: attachment.filename })}
-                      disabled={removal.loading()}
-                      onClick={() => void deleteAttachment(attachment)}
-                    />
+                    <span class="it-rowx">
+                      <Button
+                        danger
+                        variant="ghost"
+                        icon="x"
+                        label={t.deleteAttachmentNamed({ filename: attachment.filename })}
+                        disabled={removal.loading()}
+                        onClick={() => void deleteAttachment(attachment)}
+                      />
+                    </span>
                   </Show>
                 }
               />
             )}
           </For>
-        </List>
+        </ul>
       </Show>
-      {props.children ? props.children(addMedia) : addMedia}
+      {props.children ? props.children(addFile) : addFile}
       <Show when={props.canWrite}>
-        {/* Images and videos dropped anywhere on the open task attach to it. */}
+        {/* Files dropped anywhere on the open task attach to it. */}
         <FileDropTarget
           label={t.dropToAttachMedia}
-          accept={MEDIA_ACCEPT}
           disabled={uploading() || remaining() <= 0}
-          onFiles={(files) => void uploadMedia(files)}
+          onFiles={(files) => void uploadFiles(files)}
         />
       </Show>
       <Show when={lightboxIndex() !== null && lightboxItems().length > 0}>

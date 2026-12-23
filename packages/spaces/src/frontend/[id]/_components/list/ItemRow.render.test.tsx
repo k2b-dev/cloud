@@ -81,14 +81,14 @@ test("disables list completion while a task has active blockers, and says why be
 
   // the tick at the row's start (#4656) shows its state, closed
   expect(html).toMatch(/<input(?=[^>]*type="checkbox")(?=[^>]*disabled)[^>]*>/);
-  expect(html).toContain("Blocked by 1");
+  expect(html).toContain("1 open dependency");
 });
 
 test.each([1, 3])("renders the German blocked-by label with %s blockers", (count) => {
   const html = renderRow(task({ activeBlockerCount: count }), true, "de");
 
-  expect(html).toContain(`Blockiert durch ${count}`);
-  expect(html).not.toContain("Blocked by");
+  expect(html).toContain(count === 1 ? "1 offene Abhängigkeit" : `${count} offene Abhängigkeiten`);
+  expect(html).not.toContain("open dependenc");
 });
 
 test("names a read-only task's toggle by the task alone, so an open task is not announced as completed", () => {

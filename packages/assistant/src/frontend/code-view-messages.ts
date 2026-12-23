@@ -15,7 +15,7 @@ export const codeViewMessages = i18n.define({
       codeCreateInChat: "Create in chat",
       codeKind: "Automation",
       codeElsewhere: "Code of a mailbox or another place is listed at that place, under “Code”.",
-      codeLoadFailed: "Your automations could not be loaded.",
+      codeLoadFailedTitle: "Automations not loaded",
       codeLoadFailedHint: "Loading does not change them.",
       codeEmpty: "No automation of your own yet.",
       codeEmptyHint: "Tell Gustav what should happen for you regularly, for example “Summarize my open offers every Monday”.",
@@ -86,7 +86,7 @@ export const codeViewMessages = i18n.define({
       codeCreateInChat: "Im Chat erstellen",
       codeKind: "Automation",
       codeElsewhere: "Code eines Postfachs oder eines anderen Orts steht an diesem Ort unter „Code“.",
-      codeLoadFailed: "Deine Automationen konnten nicht geladen werden.",
+      codeLoadFailedTitle: "Automationen nicht geladen",
       codeLoadFailedHint: "Das Laden ändert nichts an ihnen.",
       codeEmpty: "Noch keine eigene Automation.",
       codeEmptyHint:

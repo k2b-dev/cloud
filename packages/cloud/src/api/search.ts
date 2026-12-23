@@ -178,7 +178,7 @@ export const createSearchRoutes = (dependencies: SearchRouteDependencies = {}) =
           return [
             {
               id: entry.appId,
-              name: entry.appName,
+              name: rowContexts.get(entry.appId)!.appName,
               icon: entry.appIcon,
               ...(entry.appAccent ? { accent: entry.appAccent } : {}),
               tags: [

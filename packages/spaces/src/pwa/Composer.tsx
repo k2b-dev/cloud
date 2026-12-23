@@ -2,7 +2,7 @@ import { CloudAvatar } from "@k2b/cloud/account/ui";
 import { pwaDrafts } from "@k2b/cloud/browser/pwa-drafts";
 import type { DateContext } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { Button, DateTimePicker, Dropdown, type DropdownSearch, IconButton, TextInput, useLocale } from "@k2b/ui";
+import { Button, DateTimePicker, Dropdown, type DropdownSearch, IconButton, Placeholder, TextInput, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, For, on, onMount, Show } from "solid-js";
 import type { ItemTemplateDraft, SpaceItemAssignee, SpaceItemTemplate } from "@/contracts";
 import { hexColor } from "@/frontend/lib/color";
@@ -190,13 +190,13 @@ export default function Composer(props: ComposerProps) {
         )}
       </Show>
       <Show when={props.targetFailed}>
-        <p class="spaces-pwa-composer__from spaces-pwa-composer__failed" role="alert">
-          <i class="ti ti-alert-circle" aria-hidden="true" />
-          {t().spaceLoadFailed({ space: props.spaces?.find((entry) => entry.shortId === props.targetShortId)?.name ?? "" })}
-          <Button variant="ghost" size="sm" onClick={() => props.onRetryTarget?.()}>
-            {t().retry}
-          </Button>
-        </p>
+        <Placeholder
+          variant="inline"
+          align="left"
+          state="error"
+          description={`${t().spaceLoadFailed({ space: props.spaces?.find((entry) => entry.shortId === props.targetShortId)?.name ?? "" })}.`}
+          inlineAction={{ label: t().retry, onClick: () => props.onRetryTarget?.() }}
+        />
       </Show>
       <div class="spaces-pwa-composer__row">
         <IconButton class="spaces-pwa-composer__close" label={t().closeKeepsDraft} tooltip={false} onClick={close}>

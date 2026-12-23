@@ -475,7 +475,6 @@ export function FileChooser(props: {
         blocked={Boolean(focusedFile() && problem(focusedFile()!))}
         known={knownRead}
         onRead={keepRead}
-        icon={entryIcon}
         t={t}
       >
         <Show when={focusedFile()}>

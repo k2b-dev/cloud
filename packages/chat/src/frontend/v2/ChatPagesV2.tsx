@@ -49,13 +49,19 @@ export function ForYouV2(props: {
   return (
     <Switch>
       <Match when={list.status() === "failed" && list.items().length === 0}>
-        <Failed illustration={<Illustration name="error" />} text={t().forYouFailed} onRetry={() => void list.load()} />
+        <Failed
+          illustration={<Illustration name="error" />}
+          title={t().forYouFailedTitle}
+          text={t().retryText}
+          retryLabel={t().retryInline}
+          onRetry={() => void list.load()}
+        />
       </Match>
       <Match when={list.status() === "loading" && list.items().length === 0}>
         <Loading rows={6} lines={2} />
       </Match>
       <Match when={list.items().length === 0 && !list.incomplete()}>
-        <Empty illustration={<Illustration name="inbox" />} text={t().forYouEmpty} />
+        <Empty illustration={<Illustration name="inbox" />} title={t().forYouEmptyTitle} text={t().forYouEmpty} />
       </Match>
       <Match when={true}>
         <Show when={list.incomplete() || list.status() === "failed"}>
@@ -130,7 +136,13 @@ export function ThreadsPageV2(props: {
   return (
     <Switch>
       <Match when={props.status === "failed"}>
-        <Failed illustration={<Illustration name="error" />} text={t().threadsLoadFailed} onRetry={props.onRetry} />
+        <Failed
+          illustration={<Illustration name="error" />}
+          title={t().threadsFailedTitle}
+          text={t().retryText}
+          retryLabel={t().retryInline}
+          onRetry={props.onRetry}
+        />
       </Match>
       <Match when={true}>
         <Section title={chatV2Messages.resolve([locale()]).t.threads} count={activeThreads(props.threads).length || undefined}>
@@ -149,7 +161,7 @@ export function ThreadsPageV2(props: {
           </Show>
         </Section>
         <Show when={props.status === "ready" && activeThreads(props.threads).length === 0}>
-          <Empty illustration={<Illustration name="welcome" />} text={t().noThreadsYet} />
+          <Empty illustration={<Illustration name="welcome" />} title={t().noThreadsTitle} titleLevel={3} text={t().threadsAppearHere} />
         </Show>
       </Match>
     </Switch>
@@ -214,6 +226,7 @@ export function SystemThreadDirectoryV2(props: {
     navigate(`${location.pathname}${params ? `?${params}` : ""}`, { replace: true, scroll: "preserve", viewTransition: false });
   };
   const [mounted] = createSignal(true);
+  let searchField: HTMLElement | undefined;
   const pages = createDirectoryPages(props, () => ({ q: state().search ?? "", filter: state().filters.filter }), mounted);
   const stateName = (value: string | undefined) =>
     value === "open" ? t().threadsOpen : value === "done" ? t().threadsDone : value === "unread" ? t().threadsUnread : t().allThreads;
@@ -228,6 +241,7 @@ export function SystemThreadDirectoryV2(props: {
         placeholder={t().searchThreads}
         value={state().search ?? ""}
         onInput={(text) => change(query().set(state(), "q", text))}
+        ref={(field) => (searchField = field)}
       />
       <Menu
         label={v2().discussionState}
@@ -277,7 +291,13 @@ export function SystemThreadDirectoryV2(props: {
   return (
     <Switch>
       <Match when={pages.status() === "failed" && !pages.page()}>
-        <Failed illustration={<Illustration name="error" />} text={t().threadsLoadFailed} onRetry={() => void pages.load()} />
+        <Failed
+          illustration={<Illustration name="error" />}
+          title={t().threadsFailedTitle}
+          text={t().retryText}
+          retryLabel={t().retryInline}
+          onRetry={() => void pages.load()}
+        />
       </Match>
       <Match when={!pages.page()}>
         <Loading rows={5} lines={2} />
@@ -285,7 +305,27 @@ export function SystemThreadDirectoryV2(props: {
       <Match when={pages.status() === "ready" && pages.page()?.items.length === 0 && pages.page()?.nextCursor == null}>
         <Empty
           illustration={<Illustration name={state().search ? "search" : state().filters.filter ? "filter" : "welcome"} />}
-          text={state().search || state().filters.filter ? t().noThreadMatches : t().noItemThreads}
+          title={
+            state().search
+              ? t().noMatchesTitle({ q: state().search ?? "" })
+              : state().filters.filter
+                ? t().noThreadMatchesTitle
+                : t().noItemThreadsTitle
+          }
+          text={state().search ? t().noMatchesText : state().filters.filter ? t().noThreadMatches : t().noItemThreads}
+          inlineAction={
+            state().search
+              ? {
+                  label: t().clearSearch,
+                  onClick: () => {
+                    change(query().set(state(), "q", ""));
+                    searchField?.focus();
+                  },
+                }
+              : state().filters.filter
+                ? { label: t().clearFilter, onClick: () => change(query().clear(state(), "filter")) }
+                : undefined
+          }
         />
       </Match>
       <Match when={true}>
@@ -330,6 +370,7 @@ export function DiscoverChannelsV2(props: DiscoverChannelsProps): JSX.Element {
   const locale = useLocale();
   const t = () => chatMessages.resolve([locale()]).t;
   const catalog = createChannelCatalog(props);
+  let searchField: HTMLElement | undefined;
   return (
     <>
       <Band label={t().searchChannels}>
@@ -341,11 +382,18 @@ export function DiscoverChannelsV2(props: DiscoverChannelsProps): JSX.Element {
           placeholder={t().searchChannels}
           value={catalog.search()}
           onInput={catalog.setSearch}
+          ref={(field) => (searchField = field)}
         />
       </Band>
       <Switch>
         <Match when={catalog.error() && catalog.rows.length === 0}>
-          <Failed illustration={<Illustration name="error" />} text={t().channelListFailed} onRetry={catalog.retry} />
+          <Failed
+            illustration={<Illustration name="error" />}
+            title={t().channelListFailedTitle}
+            text={t().retryText}
+            retryLabel={t().retryInline}
+            onRetry={catalog.retry}
+          />
         </Match>
         <Match when={catalog.busy() && catalog.rows.length === 0}>
           <Loading rows={6} lines={2} />
@@ -353,7 +401,19 @@ export function DiscoverChannelsV2(props: DiscoverChannelsProps): JSX.Element {
         <Match when={catalog.rows.length === 0}>
           <Empty
             illustration={<Illustration name={props.query ? "search" : "welcome"} />}
-            text={props.query ? t().channelSearchEmpty({ query: props.query }) : t().noChannels}
+            title={props.query ? t().noMatchesTitle({ q: props.query }) : t().noChannelsTitle}
+            text={props.query ? t().noMatchesText : t().noChannelsText}
+            inlineAction={
+              props.query
+                ? {
+                    label: t().clearSearch,
+                    onClick: () => {
+                      catalog.setSearch("");
+                      searchField?.focus();
+                    },
+                  }
+                : undefined
+            }
           />
         </Match>
         <Match when={true}>

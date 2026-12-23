@@ -60,7 +60,7 @@ short status line. Leave those states to the control.
 ### Empty
 
 - The data loaded, and there is nothing (yet), or nothing that matches the filter.
-- Write a short title and one sentence with an underlined action. Use a second action only when people regularly need it.
+- Write a short title and one sentence with at most one underlined action. Use a second action only when people regularly need it.
 - It always shows a motif, in the middle of its place. There is no icon and no coloured circle. `illustration` names the situation; without it the motif is `welcome`, the first entry of a place.
 - In a menu, a list of suggestions, a lookup and the sidebar it is one quiet line in the middle, without a motif. The library does this by itself. Set `quiet` for that line only where content stays in sight, such as a calendar that keeps its empty days.
 - A place that is empty because something went wrong and that cannot be loaded again from there, such as an error page, takes `<Illustration name="error" />` and no retry; data to load again is `Failed`.
@@ -89,10 +89,11 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 Use `Empty` when the data has loaded and there is nothing to show. If loading failed, use [`Failed`](/en/ui/v2/states-and-notices/failed). If a list of work is finished, use [`Done`](/en/ui/v2/states-and-notices/done).
 
-- Say which case it is. “Nothing has arrived yet” and “No orders match your filter” need different sentences and different ways out.
+- Say which case it is in the `title`: two to five words without a full stop, such as “No orders match”. “Nothing has arrived yet” and “No orders match” need different sentences and different ways out.
+- Say in the sentence what a person can do or expect. Do not repeat the title.
 - Put the next step into the sentence: write `{action}` where the link belongs and pass it as `inlineAction`.
 - Choose the `illustration` by the situation, not by the thing: a list of calendars without a match is `search`. Leave it out for the first entry of a place.
-- Do not draw an empty line or an icon in a circle of your own. In Cloud, the repository check `state-motifs` reports both.
+- Do not draw an empty line or an icon in a circle of your own. In Cloud, the repository check `state-motifs` reports both, and `state-titles` reports a place without a `title`.
 
 ```tsx
 <Empty

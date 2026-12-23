@@ -397,6 +397,26 @@ test("the reference's search across areas passes the query input as written and 
   expect(ids.get(ref.id)).toEqual({ baseId: base.id, path: "Documents/report.pdf" });
 });
 
+test("the global search names a storage as Files does, never by the account's identifier", async () => {
+  items = [entry("Documents/report.pdf"), entry("report.pdf")];
+  const places = async (locale: string, bases: Record<string, unknown>[]) => {
+    baseItems = bases;
+    try {
+      const result = await filesCapabilities.queries["entry.search"].run({ query: "report", tags: [], limit: 10 }, { ...context, locale });
+      if (!result.ok) throw new Error("expected success");
+      return result.data.data.map((row) => [row.location, row.preview, row.metadata?.[0]?.value]);
+    } finally {
+      baseItems = null;
+    }
+  };
+  // the service answers a search with the mocked personal base, whatever its ID
+  expect(await places("de", [{ ...base, name: "xk7qp" }])).toEqual([
+    ["Persönlich / Documents", "Persönlich / Documents", "Persönlich"],
+    ["Persönlich", "Persönlich", "Persönlich"],
+  ]);
+  expect((await places("en", [base]))[1]).toEqual(["Personal", "Personal", "Personal"]);
+});
+
 test("failed capability reads are never presented as empty search results", async () => {
   failure = true;
   await expect(filesCapabilities.queries["entry.search"].run({ query: "file", tags: [], limit: 10 }, context)).rejects.toThrow(
@@ -593,7 +613,7 @@ test("canonical entry reader exposes an authorized stable open link", async () =
   const result = await filesCapabilities.queries["entry.read"].run({ id: "entry-id" }, context);
   expect(result.ok).toBe(true);
   if (!result.ok) throw new Error("Expected entry");
-  expect(result.data.refs).toEqual([{ type: "filesv2.entry", id: "entry-id", title: "report", context: "File in Home" }]);
+  expect(result.data.refs).toEqual([{ type: "filesv2.entry", id: "entry-id", title: "report", context: "File in Personal" }]);
   expect(result.data.links).toEqual([
     { rel: "open", href: "/app/filesv2/ref/entry-id" },
     { rel: "download", href: "/api/filesv2/entries/entry-id/download" },
@@ -1363,7 +1383,8 @@ for (const [locale, file, folder] of [
     test(`entry reader describes ${directory ? "folders" : "files"} in ${locale}`, async () => {
       for (const [path, place] of [
         ["Docs/Planning/report", "Planning"],
-        ["report", "Home"],
+        // the account's identifier never names the person's own storage
+        ["report", locale === "de" ? "Persönlich" : "Personal"],
         ["Docs/Plan\nning/report", "Plan ning"],
         [`${"x".repeat(200)}/report`, "x".repeat(200)],
       ] as const) {
@@ -1547,9 +1568,9 @@ test("file.save.v1 rechecks write access at preparation, write, status and abort
   await expect(action.stream.abort(offer.data.stream, context)).rejects.toMatchObject({ status: 403 });
 });
 
-for (const [locale, size, modified, folder] of [
-  ["en", "Size", "Modified", "Folder path"],
-  ["de", "Größe", "Geändert", "Ordnerpfad"],
+for (const [locale, size, modified, folder, storage] of [
+  ["en", "Size", "Modified", "Folder path", "Personal"],
+  ["de", "Größe", "Geändert", "Ordnerpfad", "Persönlich"],
 ] as const) {
   test(`entry reader previews an image in ${locale} with its picture from Files' own checked route, before the details`, async () => {
     ids.set("image-id", { baseId: "base", path: "Photos/image.png" });
@@ -1566,7 +1587,7 @@ for (const [locale, size, modified, folder] of [
         items: [
           { label: size, value: 4, format: { unit: "B" } },
           { label: modified, value: expect.any(String) },
-          { label: folder, value: "Home / Photos" },
+          { label: folder, value: `${storage} / Photos` },
         ],
       },
     ]);

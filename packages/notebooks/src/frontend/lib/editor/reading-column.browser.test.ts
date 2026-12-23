@@ -637,6 +637,8 @@ for (const width of [390, 1280]) {
   });
 }
 
+// Tables, lists, quotes and tags: note-preview.browser.test.ts, in the editor of the note's page. This editor draws the
+// table that page no longer uses.
 for (const width of [390, 1280])
   test("server Book without scripts matches editor glyph positions at " + width, async () => {
     const write = await open("write", width, false, { title: true });
@@ -666,7 +668,6 @@ for (const width of [390, 1280])
             "cld notes list",
             "const",
             "Wir halten",
-            "Format",
           ];
           return words.map((word) => {
             const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);

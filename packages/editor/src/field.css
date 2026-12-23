@@ -252,3 +252,73 @@
     font-size: 16px;
   }
 }
+
+/* Keep the scrollport itself out of the send column, including its scrollbar. */
+.k2-mdfield[data-send] {
+  --k2-mdfield-button: 36px;
+  position: relative;
+  padding-inline-end: var(--k2-mdfield-button);
+}
+.k2-mdfield-send {
+  position: absolute;
+  inset-inline-end: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: var(--k2-mdfield-button);
+  height: var(--k2-mdfield-button);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--k2-blue);
+  font-size: 18px;
+  cursor: pointer;
+}
+.k2-mdfield .k2-mdfield-send > .ti {
+  font-size: 20px;
+}
+.k2-mdfield-send:disabled {
+  color: var(--k2-subtle);
+  cursor: default;
+}
+.k2-mdfield-send:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -3px;
+  border-radius: var(--k2-r-control);
+}
+@media (any-pointer: coarse) {
+  .k2-mdfield[data-send] {
+    --k2-mdfield-button: 44px;
+  }
+}
+.k2-mdfield[data-grow] :is(.k2-mdfield-read, .k2-mdfield-source, .k2-mdfield-edit) {
+  height: auto;
+  min-height: calc(var(--k2-mdfield-rows) * 22px + 20px);
+  max-height: calc(var(--k2-mdfield-max) * 22px + 20px);
+  field-sizing: content;
+}
+.k2-mdfield[data-grow] .k2-mdfield-edit :is(.k2b-ste-host, .k2b-ste-loading) {
+  min-height: 0;
+}
+/* Match the editor's line wrapping, including spaces at a soft line break. */
+.k2-mdfield[data-grow] .k2-mdfield-read :is(p, li),
+.k2-mdfield[data-grow] .k2-mdfield-source {
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+}
+.k2-mdfield[data-quiet] {
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+.k2-mdfield[data-quiet]:focus-within {
+  outline: 1px solid var(--k2-line-control);
+  outline-offset: 5px;
+  box-shadow: none;
+}
+.k2-mdfield[data-quiet] :is(.k2-mdfield-read, .k2-mdfield-source, .k2-mdfield-edit) {
+  min-height: calc(var(--k2-mdfield-rows) * 22px);
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+}

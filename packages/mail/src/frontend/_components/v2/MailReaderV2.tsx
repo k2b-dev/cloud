@@ -219,8 +219,10 @@ function MessageV2(props: {
     },
     onSplitMessage: (messageId) => c().splitMessage(messageId),
     get otherActions() {
+      return attachments().length > 1 ? [{ label: props.text.downloadAll, icon: "ti ti-download", action: downloadAll }] : [];
+    },
+    get copyActions() {
       return [
-        ...(attachments().length > 1 ? [{ label: props.text.downloadAll, icon: "ti ti-download", action: downloadAll }] : []),
         {
           label: props.text.copyAsText,
           icon: "ti ti-clipboard-text",

@@ -122,14 +122,36 @@ const everyone: ActivityEntry[] = [
   event("11", "file.upload", "2026-12-02T14:58:00Z", { after: side(`${kitchen}/Bestand Küche vorher.jpg`), by: people.jonas }),
   ...mine,
 ];
+/** Whole storages as an administrator sees them opened: the reader knows them by technical names alone. */
+const storage = (kind: "users" | "groups", name: string, own?: string): ActivitySide => ({
+  ...side(""),
+  source: own === undefined ? "snapshot" : "current",
+  name,
+  path: `${kind}/${name}`,
+  publicBaseId: own ?? null,
+  relativePath: own === undefined ? null : "",
+  storage: { kind, name },
+  itemId: null,
+  directory: true,
+  size: null,
+});
+const administration: ActivityEntry[] = [
+  event("31", "admin.read", "2026-12-02T14:57:00Z", { before: storage("users", "xk7qp"), by: people.felix }),
+  event("35", "admin.read", "2026-12-02T14:52:00Z", { before: storage("users", "xk7qp"), by: people.felix }),
+  event("36", "admin.read", "2026-12-02T14:45:00Z", { before: storage("users", "xk7qp"), by: people.felix }),
+  event("32", "admin.read", "2026-12-02T14:40:00Z", { before: storage("users", "mso4z", "home"), by: people.jonas }),
+  event("33", "admin.read", "2026-12-02T13:12:00Z", { before: storage("groups", "einkauf"), by: people.felix }),
+  event("34", "place.provision", "2026-12-02T12:30:00Z", { after: storage("users", "xk7qp"), by: people.sami }),
+  ...mine.slice(4),
+];
 const frontPath = `${kitchen}/Ansicht Front Eiche.jpg`;
 const front = side(frontPath);
 /** What happened to the one file whose details the tests open. */
 const ofFront: ActivityEntry[] = [
   event("21", "file.upload", "2026-12-02T08:42:00Z", { after: { ...front, revision: "r-Ansicht Front Eiche.jpg" }, by: people.felix }),
   event("22", "share.create", "2026-12-01T09:20:00Z", { after: front }),
-  event("23", "file.upload", "2026-12-01T09:12:00Z", { after: front, by: people.felix }),
-  event("24", "file.create", "2026-11-28T15:03:00Z", { after: front, by: people.jonas }),
+  event("23", "file.upload", "2026-12-01T09:12:00Z", { after: { ...front, revision: "v2" }, by: people.felix }),
+  event("24", "file.create", "2026-11-28T15:03:00Z", { after: { ...front, revision: "v1" }, by: people.jonas }),
 ];
 const page = (items: ActivityEntry[]): ActivityPage => ({
   items,
@@ -190,6 +212,7 @@ export const workspaceStates: Record<string, () => WorkspacePage> = {
   aktivitaet: () =>
     workspace("view=activity&who=me", { selectedId: null, marks: [], activity: { filters: { actor: "me" }, page: page(mine) } }),
   "aktivitaet-alle": () => workspace("view=activity", { selectedId: null, activity: { filters: {}, page: page(everyone) } }),
+  "aktivitaet-verwaltung": () => workspace("view=activity", { selectedId: null, activity: { filters: {}, page: page(administration) } }),
   "aktivitaet-ablage": () =>
     workspace(`view=activity&base=${werkstatt.id}`, {
       activity: { filters: { baseId: werkstatt.id }, page: page(everyone) },

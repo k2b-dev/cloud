@@ -42,7 +42,9 @@ render(
         <MarkdownField
           label="Anweisungen"
           value={value()}
-          rows={hash.has("actions") ? 2 : 10}
+          rows={hash.has("actions") || hash.has("arrow") ? 2 : 10}
+          maxRows={hash.has("arrow") ? 10 : undefined}
+          send={hash.has("arrow") ? { label: "Senden", busy: disabled() } : undefined}
           actions={
             hash.has("actions")
               ? (insert) => (

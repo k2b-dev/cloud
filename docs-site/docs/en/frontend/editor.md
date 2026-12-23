@@ -194,6 +194,40 @@ a comment, in the editor and in the textarea while the editor loads;
 <kbd>Enter</kbd> alone still starts a new line. The field reads its words in the locale of the surrounding
 `LocaleProvider`, in English and German.
 
+### Growing fields and inline editing
+
+Use `rows` for the minimum height and `maxRows` for the height at which
+the text starts scrolling. Without `maxRows`, the standard field keeps its
+fixed height. For comments, `send` puts an arrow in the lower right corner.
+It reserves a column for the arrow beside the text and scrollbar. It replaces
+both the toolbar and the `actions` row.
+
+```tsx
+<MarkdownField
+  label="Comment"
+  value={draft()}
+  onChange={setDraft}
+  rows={2}
+  maxRows={10}
+  send={{ label: "Post comment", busy: posting() }}
+  onSubmit={post}
+/>
+```
+
+The arrow and the keyboard shortcut both call `onSubmit`. They do nothing
+when the text is blank, the field or `send.disabled` is set to disabled,
+or `send.busy` is true. While busy, a spinner takes the arrow's place.
+
+Use `quiet` for a description edited in place. It starts at one line by
+default and grows with the text without an internal scrollbar, even with
+`maxRows`. A thin outline appears on focus. Formatting shortcuts work
+without a toolbar. Escape blurs the field. To save on leaving, handle
+`onBlur`. The switch from the temporary textarea to the editor does not
+count as leaving. In either compact layout, a failed editor load offers
+a retry below the field.
+
+### Custom actions
+
 For short comments, `actions` replaces the formatting bar with a row of
 actions below the text. The function receives `insert(text)`, which replaces
 the selection and returns focus to the text. In a field that is still in

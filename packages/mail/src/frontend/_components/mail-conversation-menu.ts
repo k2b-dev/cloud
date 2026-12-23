@@ -1,6 +1,7 @@
 import type { DropdownAction, DropdownItem } from "@k2b/ui";
 import { getMailAction, type MailActionId } from "./mail-actions";
 import type { mailConversationUiMessages } from "./mail-conversation-ui-messages";
+import { mailMenuGroups } from "./mail-menu-groups";
 import type { MailListItem } from "./mail-navigation";
 
 type MailConversationText = ReturnType<typeof mailConversationUiMessages.resolve>["t"];
@@ -185,7 +186,7 @@ export const mailConversationMenuItems = (menu: MailConversationMenu): DropdownI
       })),
     });
   }
-  return sections;
+  return mailMenuGroups(sections);
 };
 
 /** An answer a list row asked for, started by the reader once that conversation is open. */

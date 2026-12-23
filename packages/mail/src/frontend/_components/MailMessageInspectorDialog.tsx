@@ -312,7 +312,14 @@ function MailMessageInspectorDialog(props: {
                   >
                     <Show
                       when={current().headers.length > 0}
-                      fallback={<Placeholder illustration={<Illustration name="missing" />} description={messages().noExactHeaders} />}
+                      fallback={
+                        <Placeholder
+                          illustration={<Illustration name="missing" />}
+                          title={messages().noExactHeadersTitle}
+                          titleLevel={4}
+                          description={messages().noExactHeaders}
+                        />
+                      }
                     >
                       <table
                         class="w-full table-fixed border-collapse break-all text-left text-xs [&_tr]:align-top [&_th]:py-1 [&_th]:pr-3 [&_th]:font-medium [&_th]:text-primary [&_tr:not([aria-hidden])>td:not([colspan])]:py-1 [&_td]:text-secondary"

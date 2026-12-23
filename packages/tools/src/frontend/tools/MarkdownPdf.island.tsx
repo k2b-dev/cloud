@@ -1,3 +1,4 @@
+import { createSmallViewer } from "@k2b/cloud/browser/files";
 import { mutation } from "@k2b/stdlib/solid";
 import { AutocompleteEditor, MarkdownEditor, useLocale } from "@k2b/ui";
 import {
@@ -10,7 +11,6 @@ import {
   Illustration,
   Inline,
   Input,
-  Lightbox,
   Loading,
   Menu,
   Notice,
@@ -180,10 +180,20 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
     if (value) downloadBlob(value, filename());
   };
 
-  const openPreview = () => {
-    const url = previewUrl();
-    if (url) window.open(url, "_blank", "noopener,noreferrer");
-  };
+  const viewer = createSmallViewer(
+    createMemo(() => {
+      const url = previewUrl();
+      return url
+        ? {
+            get name() {
+              return markdownPdfFilename(filename());
+            },
+            src: url,
+            downloadUrl: url,
+          }
+        : undefined;
+    }),
+  );
 
   const selectTemplate = (value: string | null) => {
     const next = TEMPLATE_IDS.find((id) => id === value);
@@ -210,8 +220,6 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
   return (
     <ToolsScreen
       tool="markdown-pdf"
-      // k2b-ui gap: the phone primary is an Action and cannot bind a mutation; it shares the disabled state and inline error.
-      primary={{ label: t().generatePdf, icon: "file-type-pdf", onClick: () => void generate(), disabled: busy() }}
       end={
         <>
           {/* the template is the one choice that changes the print, so it stands beside the deed that prints */}
@@ -228,7 +236,7 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
           >
             {t().templateChosen({ template: template()?.label ?? "" })}
           </Menu>
-          <Button variant="primary" floats icon="file-type-pdf" mutation={rendering} failed={false} action={() => void generate()}>
+          <Button variant="primary" icon="file-type-pdf" mutation={rendering} failed={false} action={() => void generate()}>
             {t().generatePdf}
           </Button>
         </>
@@ -301,10 +309,7 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
                     when={busy()}
                     fallback={
                       <Show when={previewUrl()}>
-                        {/* words without symbols: a head below 600 px keeps only the symbol of a button that has one */}
-                        <Button variant="ghost" onClick={openPreview}>
-                          {t().open}
-                        </Button>
+                        <viewer.Expand />
                         <Button disabled={!pdf()} onClick={download}>
                           {t().downloadPdf}
                         </Button>
@@ -350,11 +355,9 @@ export function MarkdownPdfView(props: MarkdownPdfViewProps = {}) {
               </Canvas>
             }
           >
-            {(url) => (
-              <Canvas label={t().iframeTitle} height="fill">
-                <Lightbox embedded renderers={null} items={[{ name: markdownPdfFilename(filename()), src: url(), downloadUrl: url() }]} />
-              </Canvas>
-            )}
+            <Canvas label={t().iframeTitle} height="fill">
+              <viewer.Preview />
+            </Canvas>
           </Show>
         </Pane>
       </Pane.Split>

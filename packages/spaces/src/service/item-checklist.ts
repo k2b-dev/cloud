@@ -8,6 +8,7 @@ import {
   type UpdateTaskChecklistEntry,
 } from "@/contracts";
 import { withShortId } from "../lib/short-id";
+import type { SpaceActivityAction } from "../overview-contracts";
 import type { SpaceActivityIdentity } from "./activity";
 import * as activity from "./activity";
 import { publishSpaceChange, spacesLive } from "./live";
@@ -48,7 +49,14 @@ const getTaskContext = async (itemId: string, db: SqlExecutor = sql, lock = fals
 
 /** Records what happened to a checklist entry in `tx`, by its words, and announces it to open pages of the Space. */
 const recordChange = async (
-  params: { itemId: string; context: ItemContext; actor: SpaceActivityIdentity; action: string; label: string; before?: string },
+  params: {
+    itemId: string;
+    context: ItemContext;
+    actor: SpaceActivityIdentity;
+    action: SpaceActivityAction;
+    label: string;
+    before?: string;
+  },
   tx: SqlExecutor,
 ) => {
   const { label, before = label } = params;

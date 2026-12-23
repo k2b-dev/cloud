@@ -127,7 +127,7 @@ const html = (lang: string) =>
   `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
   `<link rel="stylesheet" href="/tabler.css"><style>${css}</style><link rel="stylesheet" href="/v2.css"></head>` +
   `<body class="k2b-ui" data-theme="light" style="margin:0;height:100vh"><div id="root" class="k2-ui" style="height:100vh"></div>` +
-  `<script type="module" src="/harness.js"></script></body></html>`;
+  `<script type="application/json" id="cloud-shell-data">{"cloudOrigin":"https://cloud.example"}</script><script type="module" src="/harness.js"></script></body></html>`;
 
 type PdfAnswer = { hold?: Promise<void>; fail?: { code: string; message: string; path?: string } };
 type Session = {
@@ -167,6 +167,7 @@ const open = async (options: BrowserContextOptions, query = "", lang = "en", ite
         body: item.name.endsWith(".jpg") ? photo(item.fill) : page(item.fill),
       });
     }
+    if (path.endsWith("/entries")) return route.fulfill({ json: { items: [], next: null } });
     if (path.endsWith("/entry")) {
       const item = named(url.searchParams.get("path") ?? "");
       return item ? route.fulfill({ json: { base: { id: "base" }, entry: entry(item) } }) : route.fulfill({ status: 404, json: {} });
@@ -213,6 +214,66 @@ const open = async (options: BrowserContextOptions, query = "", lang = "en", ite
 const addButton = (tab: Page) => tab.getByRole("button", { name: "New", exact: true }).filter({ visible: true });
 const showTiles = (tab: Page) => tab.getByRole("button", { name: "Show as tiles" }).click();
 const row = (tab: Page, name: string) => tab.locator(".filesv2-list__row", { hasText: name }).first();
+for (const options of [desktop, phone]) {
+  const width = options.viewport!.width;
+  for (const theme of ["light", "dark"])
+    test(`folder action groups in all three menus at ${width}px in ${theme}`, async () => {
+      const { tab, errors } = await open(options, "?office", "de", [
+        { name: "Entwürfe", directory: true, size: 0, fill: "#fff" },
+        ...initialItems(),
+      ]);
+      try {
+        const file = row(tab, "Entwürfe");
+        const menu = tab.getByRole("menu").filter({ visible: true }).last();
+        const check = async (name: string, theme: string) => {
+          await menu.getByRole("group", { name: "Teilen", exact: true }).waitFor();
+          await settled(tab);
+          if (shots) await tab.screenshot({ path: `${shots}/${name}-${theme}-${width}.png`, scale: "css" });
+          expect(await menu.locator(".k2-mh, .k2b-dropdown__label").allTextContents()).toEqual(["Teilen", "Verschieben und kopieren"]);
+          const labels = await menu.getByRole("menuitem").allTextContents();
+          expect(labels.map((label) => label.trim())).toEqual([
+            "Öffnen",
+            "Details",
+            "Umbenennen",
+            "Duplizieren",
+            "Als ZIP herunterladen",
+            ...(name === "kontext" ? ["Auswahl aufheben"] : []),
+            "Öffentlich teilen",
+            "Cloud-ID kopieren",
+            "In neuen Ordner verschieben",
+            "Verschieben nach …",
+            "Kopieren nach …",
+            "In den Papierkorb",
+          ]);
+        };
+        await tab.evaluate((value) => {
+          document.body.dataset.theme = value;
+          document.documentElement.classList.toggle("dark", value === "dark");
+        }, theme);
+        await tab.getByRole("button", { name: "Neu", exact: true }).filter({ visible: true }).first().click();
+        await menu.getByRole("group", { name: "Office-Dokumente" }).waitFor();
+        if (shots) await tab.screenshot({ path: `${shots}/neu-${theme}-${width}.png`, scale: "css" });
+        await tab.keyboard.press("Escape");
+        await menu.waitFor({ state: "hidden" });
+        await file.locator(".filesv2-row-menu").click();
+        await check("ordner", theme);
+        await tab.keyboard.press("Escape");
+        await menu.waitFor({ state: "hidden" });
+        await file.click({ button: "right" });
+        await check("kontext", theme);
+        await tab.keyboard.press("Escape");
+        await menu.waitFor({ state: "hidden" });
+        await tab.getByRole("button", { name: "Weitere Aktionen", exact: true }).filter({ visible: true }).last().click();
+        await check("details", theme);
+        await tab.keyboard.press("Escape");
+        await menu.waitFor({ state: "hidden" });
+        expect(errors).toEqual([]);
+      } finally {
+        await tab.context().close();
+      }
+    });
+}
+
 /** Starts choosing several: at the end of the column heads, on a phone in the head. */
 const choosing = (tab: Page) => tab.getByRole("button", { name: "Select", exact: true }).filter({ visible: true });
 // The pill keeps its place in the column while nothing is selected; only a selection shows it.

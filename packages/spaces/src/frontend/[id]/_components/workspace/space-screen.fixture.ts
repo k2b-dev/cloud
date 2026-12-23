@@ -397,10 +397,16 @@ const buckets = (items: SpaceItem[]): KanbanBucketInitial[] =>
     };
   });
 
+const fixtureDescription =
+  "Domestic parcels 4.90 € (free from 100 €), the neighbours 9.90 €, everyone else 14.90 €. Oversized goods are quoted by hand, because no carrier takes them at a fixed price.";
 /** The detail of one item as the server sends it with the page. */
+const fixtureReactions: SpaceItem["reactions"] = [
+  { emoji: "👍", count: 1, own: false, people: [{ kind: "user", id: kim.id, displayName: kim.displayName }] },
+];
 export const itemDetail = (source: SpaceItem): SpaceItemDetail => ({
   item: source,
   comments: { items: [], page: 1, perPage: 20, total: 0, hasNext: false },
+  history: { rows: [], nextCursor: null },
   commentTarget: { itemId: source.id, recurrenceId: null },
   recurringContext: null,
   references: [],
@@ -522,7 +528,39 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     calendarRange,
     calendarItems: calendarSource.filter((entry) => entry.startsAt ?? entry.deadline).map((entry) => calendarItemOf(space, entry)),
     calendarTray: null,
-    selectedItemDetail: open ? itemDetail(open) : null,
+    selectedItemDetail: open
+      ? {
+          ...itemDetail({
+            ...open,
+            ...(url.searchParams.has("reactions") ? { reactions: fixtureReactions } : {}),
+            ...(url.searchParams.has("description") ? { description: fixtureDescription } : {}),
+            ...(url.searchParams.has("detailTags")
+              ? { tags, description: "Abholung und **Lieferfenster** für die nächste Woche abstimmen." }
+              : {}),
+          }),
+          ...(url.searchParams.has("mail")
+            ? {
+                invitationContext: url.searchParams.has("uninvited")
+                  ? { ...invitationContext(), attendees: [], lastDelivery: null }
+                  : url.searchParams.has("failedDraft")
+                    ? {
+                        ...invitationContext(),
+                        canCancel: true,
+                        lastDelivery: {
+                          ...invitationContext().lastDelivery!,
+                          state: "failed",
+                          draftId: null,
+                          errorMessage: "Das Postfach ist voll.",
+                        },
+                      }
+                    : invitationContext(),
+                links: url.searchParams.has("uninvited")
+                  ? []
+                  : [{ url: "https://example.org/plan", label: "Tourenplan", createdAt: SPACE_NOW, preview: null }],
+              }
+            : {}),
+        }
+      : null,
     wormholes: url.searchParams.has("wormholes") ? fixtureWormholes : [],
   };
   return {
@@ -555,7 +593,7 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     // test file that runs after it in the same process.
     state: structuredClone(okState),
     dateConfig: SPACE_DATES,
-    // The invitations section of an event shows only where Mail can take a draft; `?mail` turns it on.
+    // The invitation action of an event shows only where Mail can take a draft; `?mail` turns it on.
     mailIntegrationAvailable: url.searchParams.has("mail"),
   };
 };

@@ -46,6 +46,7 @@ const item: SpaceItem = {
 const detailOf = (source: SpaceItem) => ({
   item: source,
   comments: { items: [], page: 1, perPage: 50, total: 0, hasNext: false },
+  history: { rows: [], nextCursor: null },
   commentTarget: { itemId: source.id, recurrenceId: null },
   recurringContext: null,
   references: [],

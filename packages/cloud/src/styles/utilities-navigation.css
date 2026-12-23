@@ -1229,26 +1229,16 @@
   margin-inline: 0.0625rem;
 }
 
-/* The sidebar entry, the preferences, and sign-out are three sections, each
-   below a line, in the hover panel and in the touch menu alike. */
+/* The sidebar entry, the preferences, and sign-out are three sections, parted
+   by the same air as the groups of the touch menu. */
 .layout-profile-preferences__section {
   display: flex;
   flex-direction: column;
   gap: 0.125rem;
 }
 
-.layout-profile-preferences__section + .layout-profile-preferences__section::before,
-.k2b-ui .layout-profile-preferences__menu .k2b-dropdown__section[data-divided="true"]::before {
-  content: "";
-  height: 1px;
-  flex: none;
-  margin: 0.0625rem 0.5rem;
-  background: var(--ui-border);
-}
-
-.k2b-ui .layout-profile-preferences__menu .k2b-dropdown__section[data-divided="true"] {
-  padding-top: 0;
-  margin-top: 0.125rem;
+.layout-profile-preferences__section + .layout-profile-preferences__section {
+  margin-top: 0.5rem;
 }
 
 /* Sign-out ends the session: the danger tone, as in the touch menu. */

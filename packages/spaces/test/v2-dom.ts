@@ -71,6 +71,11 @@ export const writeMarkdownField = async (dom: DomTestHarness, label: string, lin
   const field = text?.closest<HTMLElement>(".k2-mdfield");
   if (!text || !field) throw new Error(`No Markdown field named ${label}`);
   text.focus();
+  return writeInEditor(field, line);
+};
+
+/** Writes one line into a Markdown field that already has the focus, such as a text edited where it is read. */
+export const writeInEditor = async (field: HTMLElement, line: string) => {
   // The editor's code loads once per file; the editor is no longer busy once it stands, and it places its selection
   // (and the focus, if the field had it) right after. Not the focus is the signal: a form may move it on, as the item
   // form puts it on the title a frame after it mounts. The test's timeout bounds the wait.
@@ -78,7 +83,7 @@ export const writeMarkdownField = async (dom: DomTestHarness, label: string, lin
   await Bun.sleep(0);
   const content = field.querySelector<HTMLElement>(".cm-content");
   const first = content?.querySelector<HTMLElement>(".cm-line");
-  if (!content || !first) throw new Error(`The editor of ${label} has no line to write in`);
+  if (!content || !first) throw new Error("The editor has no line to write in");
   first.textContent = line;
   content.dispatchEvent(new Event("input", { bubbles: true }));
   // the editor reads the changed line a moment after the input, as from typing
