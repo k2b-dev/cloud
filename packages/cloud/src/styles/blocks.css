@@ -679,7 +679,7 @@
 .k2b-ui .cloud-blocks__form-fields {
   display: grid;
   min-width: 0;
-  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr));
   gap: 0.875rem;
   margin-top: 0.25rem;
 }

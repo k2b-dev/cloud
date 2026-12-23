@@ -190,8 +190,8 @@ for (const width of [390, 1280]) {
   }, 30_000);
 }
 
-test("a form stays on the chat's background, pairs its number fields on one level and stacks them on a phone", async () => {
-  for (const width of [390, 1280]) {
+test("a form stays on the chat's background, pairs its number fields on one level and stacks them where they would not fit", async () => {
+  for (const width of [320, 390, 1280]) {
     const page = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: "reduce" });
     try {
       const errors = pageErrors(page);
@@ -253,13 +253,15 @@ test("a form stays on the chat's background, pairs its number fields on one leve
       expect(budget!.left).toBe(guests!.left);
       expect(budget!.top).toBeGreaterThan(drinks!.top);
       expect(seen.button).toBe(budget!.right);
-      if (width === 390) {
+      expect(drinks!.right).toBe(budget!.right);
+      if (width === 320) {
         expect(drinks!.left).toBe(guests!.left);
         expect(drinks!.top).toBeGreaterThan(guests!.top);
       } else {
         expect(drinks!.top).toBe(guests!.top);
         expect(drinks!.left).toBeGreaterThan(guests!.right);
-        expect(drinks!.right).toBe(budget!.right);
+      }
+      if (width === 1280) {
         expect(budget!.right - budget!.left).toBe(620);
         expect(seen.width).toBeGreaterThan(620);
       }
