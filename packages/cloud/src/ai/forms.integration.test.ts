@@ -136,6 +136,41 @@ suite("form admission transaction", () => {
       }
     },
   );
+  test("a retry that removes a form's answer never opens the form again", async () => {
+    const f = await fixture(true);
+    const say = (text: string, truncateFromSeq?: number) =>
+      aiConversations.submitChatTurn({
+        conversationId: f.conversation.id,
+        modelId: "mock",
+        runConfig: f.config,
+        userMessage: { role: "user", content: [{ type: "text", text }] },
+        ...(truncateFromSeq ? { truncateFromSeq } : {}),
+      });
+    const finish = () => sql`UPDATE ai.turns SET status = 'completed' WHERE conversation_id = ${f.conversation.id}::uuid`;
+    const projected = async () => {
+      const page = await aiConversations.listMessagesPage({ conversationId: f.conversation.id, limit: 100 });
+      return publicAiStoredMessages(page.messages, f.conversation, f.user.id, { locale: "de" });
+    };
+    try {
+      const between = await say("What does the revision mean?");
+      await finish();
+      await f.submit();
+      await finish();
+      // "Answer again" on the message before the answer removes the answer and everything after it.
+      await say("What does the revision mean?", between.message.seq);
+      await finish();
+      expect((await aiConversations.listMessages({ conversationId: f.conversation.id })).some((message) => message.meta?.form)).toBe(false);
+      const source = (await projected()).find((message) => message.message.role === "tool_result");
+      expect(source?.meta?.resultForm).toMatchObject({ state: "answered", values: { title: "New", count: 0.3 } });
+      expect(source?.meta).not.toHaveProperty("formAnswer");
+      await expect(f.submit()).rejects.toThrow("form_closed");
+      const turns = await sql<{ call: string | null }[]>`SELECT run_config->'formCall'->>'callId' AS call FROM ai.turns
+        WHERE conversation_id = ${f.conversation.id}::uuid AND run_config ? 'formCall'`;
+      expect(turns).toHaveLength(1);
+    } finally {
+      await f.cleanup();
+    }
+  });
   test("invalid input, removed capability and busy conversations admit no turn or answer", async () => {
     const f = await fixture();
     try {
@@ -245,6 +280,22 @@ suite("form admission transaction", () => {
       }
     },
   );
+  test("only a newer form of the same app closes this one, and a page reads its inputs from its first message on", async () => {
+    const f = await fixture();
+    try {
+      const newer = await f.createSource();
+      const all = await aiConversations.listChoiceMessages({ conversationId: f.conversation.id });
+      const page = await aiConversations.listChoiceMessages({ conversationId: f.conversation.id, fromSeq: newer.message.seq });
+      expect(all.map((message) => message.loopId)).toEqual([f.source.turn.id, f.source.turn.id, newer.turn.id, newer.turn.id]);
+      expect(page.map((message) => message.loopId)).toEqual([newer.turn.id, newer.turn.id]);
+      await expect(f.submit()).rejects.toThrow("form_closed");
+      await sql`UPDATE ai.messages SET meta = jsonb_set(meta, '{toolPresentations,source-call,appId}', '"other"')
+        WHERE loop_id = ${newer.turn.id}::uuid AND role = 'assistant'`;
+      expect((await f.submit()).message.meta?.form).toMatchObject({ appId: "art", turnId: f.source.turn.id });
+    } finally {
+      await f.cleanup();
+    }
+  });
   test("newer forms and archiving close old submissions under the same lock", async () => {
     const f = await fixture();
     try {

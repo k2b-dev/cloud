@@ -1487,6 +1487,8 @@ export const aiRoutes = (() => {
         if (target.compactedAt) {
           return respond(c, fail(err.badInput("This message was compacted out of the model context and cannot be retried.")));
         }
+        // A form's answer already ran its Action. Sent again as text, it could make the assistant repeat that.
+        if (target.meta?.form) return respond(c, fail(err.conflict("A form is answered once. Send a new message instead.")));
 
         const body = c.req.valid("json");
         // The quotes of the message stay as the server checked them; edited text from the client never carries any.

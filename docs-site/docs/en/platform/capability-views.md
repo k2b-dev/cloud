@@ -455,8 +455,7 @@ to confirm, Cloud does not run it from a form. If the proposal changes
 before confirmation, Cloud asks again. Make a value a field, for example the
 target as a `choice`, when the submission should decide about it. In chat, an
 approval that the person remembered for the scope also covers fixed `input`.
-Actions that Gustav initiates follow
-the full approval policy.
+Actions that Gustav initiates follow the full approval policy.
 
 When the app refuses a submission with a `4xx` error, the form stays open with
 the error's `message` and the entered values. Core issues it again with a new ID

@@ -71,6 +71,8 @@ export function resolveAiForm(messages: readonly AiStoredMessage[], target: AiFo
   const values = found.form.fields.map((field) => `${field.label}: ${JSON.stringify(checked.values[field.name])}`).join("\n");
   const text = `${locale.startsWith("de") ? "Eingegeben in" : "Entered in"} ${found.presentation.appName} · ${found.form.title}\n${values}`;
   return {
+    /** The stored result that carries the form. */
+    sourceId: found.stored.id,
     provenance,
     text,
     then: { entry, input: formInput(found.form, checked.values), fixedInput: Object.keys(found.form.input ?? {}).length > 0 },

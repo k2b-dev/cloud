@@ -82,20 +82,51 @@ import type {
   AiWebsiteReceipt,
 } from "./types";
 
-/** Read issued inputs and their Cloud attribution/answers, including compacted history, in one query. */
-const choiceMessageRows = (db: SQL, conversationId: string): Promise<MessageRow[]> => db<MessageRow[]>`
+/**
+ * Read issued inputs and their Cloud attribution/answers, including compacted history, in one query. Whatever settles
+ * an input comes after it, so a reader of a page needs nothing from before the page's first message (`fromSeq`).
+ */
+const choiceMessageRows = (db: SQL, conversationId: string, fromSeq: number | null = null): Promise<MessageRow[]> => db<MessageRow[]>`
   WITH results AS (
     SELECT * FROM ai.messages WHERE conversation_id = ${conversationId}::uuid AND role = 'tool_result'
+      AND (${fromSeq}::int IS NULL OR seq >= ${fromSeq}::int)
       AND jsonb_path_exists(message->'result'->'view', '$.** ? (@.kind == "Choice" || @.kind == "Form")')
   )
   SELECT * FROM results
   UNION ALL
   SELECT message.* FROM ai.messages message WHERE conversation_id = ${conversationId}::uuid
-    AND ((role = 'user' AND (meta ? 'choice' OR meta ? 'form')) OR (role = 'assistant' AND EXISTS (
+    AND ((role = 'user' AND (meta ? 'choice' OR meta ? 'form') AND (${fromSeq}::int IS NULL OR seq >= ${fromSeq}::int)) OR (role = 'assistant' AND EXISTS (
       SELECT 1 FROM results WHERE results.loop_id = message.loop_id
         AND message.meta->'toolPresentations' ? (results.message->>'callId')
     )))
   ORDER BY seq
+`;
+
+/**
+ * What decides about one submission, read under the conversation's lock: the form's result with its call, and the
+ * newest later form of the same app. The form's result holds its own answer, so nothing older is read.
+ */
+const formMessageRows = (db: SQL, conversationId: string, source: { turnId: string; toolCallId: string }): Promise<MessageRow[]> =>
+  db<MessageRow[]>`
+  WITH source AS (
+    SELECT result.id, result.seq, call.id AS call_id, call.meta->'toolPresentations'->${source.toolCallId}::text->>'appId' AS app_id
+    FROM ai.messages result JOIN ai.messages call ON call.conversation_id = result.conversation_id AND call.loop_id = result.loop_id
+      AND call.role = 'assistant' AND call.meta->'toolPresentations' ? ${source.toolCallId}::text
+    WHERE result.conversation_id = ${conversationId}::uuid AND result.loop_id = ${source.turnId}::uuid AND result.role = 'tool_result'
+      AND result.message->>'callId' = ${source.toolCallId}
+  ), newer AS (
+    SELECT result.id, call.id AS call_id
+    FROM source JOIN ai.messages result ON result.conversation_id = ${conversationId}::uuid AND result.seq > source.seq
+      AND result.role = 'tool_result' AND NOT COALESCE((result.message->>'isError')::boolean, false)
+      AND jsonb_path_exists(result.message->'result'->'view', '$.** ? (@.kind == "Form")')
+    JOIN ai.messages call ON call.conversation_id = result.conversation_id AND call.loop_id = result.loop_id AND call.role = 'assistant'
+      AND call.meta->'toolPresentations'->(result.message->>'callId')->>'appId' = source.app_id
+    ORDER BY result.seq DESC LIMIT 1
+  )
+  SELECT message.* FROM ai.messages message WHERE message.id IN (
+    SELECT id FROM source UNION SELECT call_id FROM source UNION SELECT id FROM newer UNION SELECT call_id FROM newer
+  )
+  ORDER BY message.seq
 `;
 
 /** A queued turn this old without a claim is considered lost and re-enqueued by the sweep. */
@@ -2752,7 +2783,7 @@ export const aiConversations: AiConversationService = {
     }));
   },
 
-  listChoiceMessages: async ({ conversationId }) => (await choiceMessageRows(sql, conversationId)).map(rowToMessage),
+  listChoiceMessages: async ({ conversationId, fromSeq }) => (await choiceMessageRows(sql, conversationId, fromSeq)).map(rowToMessage),
 
   listContextMessages: async (input) => {
     const rows = await sql<MessageRow[]>`
@@ -3163,7 +3194,7 @@ export const aiConversations: AiConversationService = {
           AND ${queuedMessageHoldsChat(tx)} LIMIT 1`;
         if (busy || queued) throw new AiFormConflict("form_busy");
         form = resolveAiForm(
-          (await choiceMessageRows(tx, input.conversationId)).map(rowToMessage),
+          (await formMessageRows(tx, input.conversationId, input.form)).map(rowToMessage),
           input.form,
           input.runConfig.locale ?? "en",
           new Date().toISOString(),
@@ -3371,6 +3402,9 @@ export const aiConversations: AiConversationService = {
         );
       }
       if (form && input.runConfig.formCall) {
+        await tx`UPDATE ai.messages SET meta = COALESCE(meta, '{}'::jsonb)
+            || jsonb_build_object('formAnswer', ${JSON.stringify(form.provenance)}::text::jsonb)
+          WHERE id = ${form.sourceId}::uuid AND conversation_id = ${input.conversationId}::uuid`;
         const entry = form.then.entry;
         const callId = input.runConfig.formCall.callId;
         await insertMessageLocked(

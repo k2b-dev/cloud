@@ -98,7 +98,7 @@ export const projectPublicAiStoredMessages = (
       message.message.role === "tool_result" && !message.message.isError
         ? capabilityResultView(message.message.result, message.message.name)
         : null;
-    const { writerOrigin, ...meta } = message.meta ?? {};
+    const { writerOrigin, formAnswer: _kept, ...meta } = message.meta ?? {};
     // A message the person did not type shows its instruction; the data it brought stands apart (Send, `context`).
     const sourced =
       message.message.role === "user" && writerOrigin && writerOrigin.kind !== "person" ? withoutSourceContext(message.message) : null;
@@ -218,7 +218,12 @@ export const publicAiStoredMessages = async (
   });
   const [choiceContext, { origins, turnShortIds, doneChats }, named] = await Promise.all([
     loadedChoiceContext ??
-      (messagesNeedChoiceContext(messages) ? aiConversations.listChoiceMessages({ conversationId: conversation.id }) : []),
+      (messagesNeedChoiceContext(messages)
+        ? aiConversations.listChoiceMessages({
+            conversationId: conversation.id,
+            fromSeq: Math.min(...messages.map((message) => message.seq)),
+          })
+        : []),
     loadAiMessageOrigins(
       attributed.map((message) => message.meta!.writerOrigin!),
       { ...originViewer, userId: originViewer.userId ?? viewerUserId },

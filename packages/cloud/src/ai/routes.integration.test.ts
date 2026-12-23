@@ -1171,6 +1171,41 @@ suite("global AI conversation boundaries", () => {
     }
   });
 
+  test("a form's answer is not sent again, and the refusal leaves its open approval alone", async () => {
+    const userId = await insertUser();
+    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    try {
+      const answer = await aiConversations.submitChatTurn({
+        conversationId: chat.id,
+        modelId: "test-model",
+        userMessage: { role: "user", content: [{ type: "text", text: "Entered in Art" }] },
+        runConfig: { kind: "chat", input: "Entered in Art", toolSource: { kind: "none" } },
+      });
+      await sql`UPDATE ai.turns SET status='waiting_for_action' WHERE id=${answer.turn.id}::uuid`;
+      const form = {
+        appId: "art",
+        appName: "Art",
+        turnId: answer.turn.id,
+        toolCallId: "call",
+        blockId: "item",
+        values: {},
+        at: "2026-12-01T12:00:00Z",
+      };
+      await sql`UPDATE ai.messages SET meta = ${JSON.stringify({ form })}::text::jsonb WHERE id=${answer.message.id}::uuid`;
+      const response = await aiRoutes.request(`/conversations/${chat.shortId}/messages/${answer.message.shortId}/retry`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${await createTestSession(userId)}`, "Content-Type": "application/json" },
+        body: "{}",
+      });
+      expect(response.status).toBe(409);
+      expect((await aiConversations.getTurn({ conversationId: chat.id, turnId: answer.turn.id }))?.status).toBe("waiting_for_action");
+      expect(await aiConversations.listMessages({ conversationId: chat.id })).toHaveLength(1);
+    } finally {
+      await sql`DELETE FROM ai.conversations WHERE id=${chat.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id=${userId}::uuid`;
+    }
+  });
+
   test.each([false, true])("retry with a waiting queue returns queue_waiting without a Stop hold (Send now: %p)", async (sendNow) => {
     const userId = await insertUser();
     const chat = await aiConversations.createConversation({ ownerUserId: userId });

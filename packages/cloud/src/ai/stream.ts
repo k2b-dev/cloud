@@ -236,7 +236,7 @@ const loadStreamSnapshot = async (
   const snapshot = active ? turnSnapshotFromActive(active) : null;
   // The choice history is read at most once, and only when the page or the running turn shows a choice.
   const choiceContext = messagesNeedChoiceContext(page.messages, snapshot?.blocks)
-    ? await aiConversations.listChoiceMessages({ conversationId: conversation.id })
+    ? await aiConversations.listChoiceMessages({ conversationId: conversation.id, fromSeq: page.messages[0]?.seq })
     : [];
   if (snapshot && choiceContext.length) {
     const choices = projectAiChoices(choiceContext);

@@ -50,6 +50,24 @@ const render = (messages: AiStoredMessage[], locale = "de", timeZone = "UTC", ex
   );
 const articles = (html: string) => html.split("<article").slice(1);
 
+test("a form's answer offers no other answer and no edit: it already ran its Action", () => {
+  const form = {
+    appId: "art",
+    appName: "Art",
+    turnId: "t1",
+    toolCallId: "call",
+    blockId: "item",
+    values: {},
+    at: "2026-11-09T08:00:00.000Z",
+  };
+  const actions = (meta: AiStoredMessage["meta"]) => {
+    const html = render([message(1, "user", "Eingegeben in Art", { meta }), message(2, "assistant", "Gespeichert.")]);
+    return ["Neu antworten", "Bearbeiten und neu senden"].map((label) => html.includes(label));
+  };
+  expect(actions({})).toEqual([true, true]);
+  expect(actions({ form })).toEqual([false, false]);
+});
+
 test("a message from an automation or another chat carries its source chip; one's own stays plain", () => {
   const html = render([
     message(1, "user", "Was steht heute an?", { meta: { origin: { kind: "person", id: "u1", name: "Lena Vogt" } } }),

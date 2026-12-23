@@ -45,7 +45,8 @@ export function formEntries(messages: readonly AiStoredMessage[], viewOf: (store
     const view = viewOf(stored);
     const form = view && viewForm(view.blocks);
     if (!form) return [];
-    const answer = answers.get(key(stored.loopId, result.callId, form.id));
+    // The form's own record outlives its message, which a retry can remove.
+    const answer = stored.meta?.formAnswer ?? answers.get(key(stored.loopId, result.callId, form.id));
     const state: AiFormState = { state: "open" };
     return [{ stored, form, presentation, answer, state }];
   });
