@@ -73,7 +73,7 @@ const result = await Bun.build({
     if (query.has("locked")) items.splice(0, items.length, { name: "Contract.pdf", src: "/locked.pdf", downloadUrl: "/locked.pdf" });
     if (query.has("tone")) items.splice(0, items.length, { name: "Tone.wav", src: "/tone.wav", downloadUrl: "/tone.wav" }, items[1]);
     if (query.has("offer")) items.splice(0, items.length, { name: "Offer.csv", load: async () => ({ encoding: "utf8", mediaType: "text/csv",
-      content: "Article;Length (mm);Price (€);Note\n001;2400;1.258,00;A remark that is far longer than the least width of a column\n002;640;12,50;Short\n" }) });
+      content: "Article;Length (mm);Price (€);Note\\n001;2400;1.258,00;A remark that is far longer than the least width of a column\\n002;640;12,50;Short\\n" }) });
     if (query.has("gallery")) items.splice(0, items.length, ...["Front","Side","Back"].map(name=>({
       name: name+".jpg", src: picture("#a8a29e",1200,800), thumbnail: picture("#a8a29e",64,64)
     })));

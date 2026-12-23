@@ -185,7 +185,10 @@ describe("Mail attachment preview in the Lightbox", () => {
             overflow: document.documentElement.scrollWidth > window.innerWidth,
           };
         });
-        expect(await page.locator("dialog.k2-lightbox[open]").getAttribute("aria-label")).toBe("Planning");
+        // the file's own name, not the first heading of its text
+        expect(await page.locator("dialog.k2-lightbox[open]").getAttribute("aria-label")).toBe(
+          "Quarterly planning notes for the summer party organising committee 2026 final version.md",
+        );
         expect(layout).toEqual({ nameHeight: true, actionsHeight: true, clear: true, overflow: false });
       } finally {
         await page.context().close();
