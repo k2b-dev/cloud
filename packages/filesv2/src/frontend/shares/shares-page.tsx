@@ -1,9 +1,10 @@
 import type { FileEntry } from "../../contracts";
 import type { requestCall } from "../../files-call";
 import { filesService } from "../../service";
+import { loadPlaces, type PlacesService } from "../v2/places-loader";
 import { ACCESS_DAYS, CONTENT_SHOWN, type FilesSharesProps, hasShareStorage, type SharesTab } from "./shares-model";
 
-type SharesService = Pick<typeof filesService, "bases" | "listShares" | "ownShare" | "activeShareCount" | "shareAccess" | "entry">;
+type SharesService = Pick<typeof filesService, "bases" | "listShares" | "ownShare" | "shareAccess" | "entry"> & PlacesService;
 
 /** A UTC calendar date, `YYYY-MM-DD`, as the access counts take it. */
 const utcDate = (at: Date) => at.toISOString().slice(0, 10);
@@ -14,10 +15,10 @@ export async function loadShares(
   options: { tab: SharesTab; open: string | null; q: string; now: string; timeZone: string },
   service: SharesService = filesService,
 ): Promise<FilesSharesProps> {
-  const [storage, page, shareCount] = await Promise.all([
+  const [storage, page, places] = await Promise.all([
     service.bases(call).catch(() => null),
     service.listShares(call).catch(() => null),
-    service.activeShareCount(call).catch(() => null),
+    loadPlaces(call, service),
   ]);
   // a link from a later page of the list, or beside a list that failed, is read by itself
   const open = options.open
@@ -50,7 +51,7 @@ export async function loadShares(
     bases,
     issues: storage?.issues ?? [],
     page,
-    shareCount,
+    ...places,
     tab: options.tab,
     open,
     openFailed: options.open !== null && !open,

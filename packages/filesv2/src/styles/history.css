@@ -1,6 +1,7 @@
 /* Files supplies the filter strip, file links, and version commands. Digest owns row geometry. */
 
 .filesv2-history {
+  --filesv2-history-edge: 1.25rem;
   container-type: inline-size;
   container-name: filesv2-history;
   display: flex;
@@ -8,36 +9,52 @@
   min-height: 0;
   height: 100%;
 }
+/* The head of werkstatt-dezember v6: the name, then the search, the filters and whose activity it is, over one line. */
 .filesv2-history-head {
   display: flex;
   flex-wrap: wrap;
   flex-shrink: 0;
   align-items: center;
-  gap: 0.5rem;
-  min-height: 3.75rem;
-  padding: 0.875rem 1.25rem 0.625rem;
+  gap: 0.75rem;
+  padding: 0.875rem var(--filesv2-history-edge) 0.75rem;
+  border-bottom: 1px solid var(--k2b-border);
+}
+.filesv2-history-head__title {
+  margin: 0;
+  margin-inline-end: auto;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.5rem;
+  color: var(--k2b-text);
 }
 .filesv2-history-search {
-  flex: 0 1 340px;
+  flex: 0 1 230px;
   min-width: 0;
 }
-.filesv2-history-head__filters {
+/* Its words stand on the middle of the row, with the name and the signs: as much room above them as their line takes
+   below. */
+.filesv2-history-head__scope {
+  flex: none;
+  padding-top: 10px;
+}
+/* Only while something is chosen: each filter in words, and the way back to all of it. */
+.filesv2-history-filters {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 0.5rem;
-  min-width: 0;
+  padding: 0.75rem var(--filesv2-history-edge) 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
-.filesv2-history-head__actions {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  margin-left: auto;
+.filesv2-history-filters > * {
+  flex-shrink: 0;
 }
 .filesv2-history-body {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 0.25rem 1.25rem 1.25rem;
+  padding: 0.25rem var(--filesv2-history-edge) 1.25rem;
 }
 .filesv2-history-body:has(> .filesv2-history-list--feed),
 .filesv2-history-list--feed {
@@ -46,8 +63,21 @@
   flex-direction: column;
   overflow: hidden;
 }
-.filesv2-history-list--feed { flex: 1; }
-.filesv2-history-list { width: 100%; }
+/* The rows reach over the whole width and start on the page's edge, under the name in the head. */
+.filesv2-history-list--feed {
+  flex: 1;
+  margin-inline: calc(-1 * var(--filesv2-history-edge));
+}
+.filesv2-history-list--feed .filesv2-history-rows {
+  /* a compact row keeps 12 px for its own tint */
+  padding-inline: calc(var(--filesv2-history-edge) - 0.75rem);
+}
+.filesv2-history-list--feed .filesv2-history-day__title {
+  margin-inline-start: calc(var(--filesv2-history-edge) - 1rem);
+}
+.filesv2-history-list--feed > .k2b-inline-guidance {
+  margin-inline: var(--filesv2-history-edge);
+}
 
 /* Day groups */
 .filesv2-history-day__title {
@@ -55,13 +85,8 @@
   align-items: baseline;
   gap: 0.5rem;
   margin: 0.375rem 0 0;
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 600;
-  color: var(--k2b-text-secondary);
-}
-.filesv2-history-day__title small {
-  font-size: 0.75rem;
-  font-weight: 400;
   color: var(--k2b-text-muted);
 }
 .filesv2-history-rows {
@@ -270,7 +295,7 @@
 }
 
 /* The approved detail uses plain, flush section headings and compact read-only facts. */
-.k2b-ui .k2b-app-workspace__detail .k2b-detail-panel.filesv2-inspector .k2b-detail-panel__body {
+.k2b-ui .filesv2-inspector-column .k2b-detail-panel.filesv2-inspector .k2b-detail-panel__body {
   gap: 1rem;
 }
 .k2b-ui .filesv2-inspector-info .k2b-description-list[data-layout="rows"] .k2b-description-list__item {
@@ -412,28 +437,21 @@
   margin-top: 0.375rem;
 }
 
-/* Phone: one column, the action below the sentence and always visible. The search shares its row with the head
-   actions; the chips scroll in their own row from edge to edge. */
-@container filesv2-history (max-width: 40rem) {
+/* Phone, or an app beside an open side panel: one column, the action below the sentence and always visible; the search
+   takes a row of its own below the head's. */
+@container filesv2-history (max-width: 41.875rem) {
+  .filesv2-history-head,
+  .filesv2-history-filters,
+  .filesv2-history-body {
+    --filesv2-history-edge: 1rem;
+  }
   .filesv2-history-head {
-    padding: 0.5rem 1rem 0.5rem;
+    gap: 0.875rem 0.625rem;
+    padding-block: 0.375rem 0.75rem;
   }
   .filesv2-history-search {
-    flex: 1 1 0;
-  }
-  .filesv2-history-head__actions {
-    order: 1;
-  }
-  .filesv2-history-head__filters {
-    order: 2;
-    flex: 1 1 100%;
-    margin-inline: -1rem;
-    padding-inline: 1rem;
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-  .filesv2-history-body {
-    padding-inline: 1rem;
+    order: 4;
+    flex: 1 0 100%;
   }
   .filesv2-history-result {
     padding: 0.25rem 0 0;
@@ -474,22 +492,17 @@
 /* The approved audit table reads at the same scale as the activity sentences. */
 .k2b-ui .k2b-data-table.filesv2-admin-history-data { font-size: 0.84375rem; }
 .k2b-ui .filesv2-admin-history-data .k2b-data-table__head-row > th { font-size: 0.78125rem; }
-@container filesv2-history (max-width: 40rem) {
-  .filesv2-history-head__filters .k2b-filter-chip > i:not(.k2b-filter-chip__chevron) { display: none; }
-  .k2b-ui .filesv2-history-head__filters .k2b-filter-chip { padding-inline: 7px; gap: 4px; }
-}
-
-/* History pages keep the host title visible on phones, including an opened old address. */
-@container k2b-app-area (max-width: 47.9375rem) {
-  .k2b-ui :is(.filesv2-workspace--activity, .filesv2-workspace--moved) > .k2b-app-workspace__head[data-trail="title"] {
-    display: flex;
-    min-height: 3.75rem;
-    padding-inline: 1rem;
+/* The shell's bar names the page here, so the head starts with whose activity it is. */
+@media (max-width: 63.9375rem) {
+  .filesv2-history-head {
+    border-bottom: 0;
   }
-  .k2b-ui :is(.filesv2-workspace--activity, .filesv2-workspace--moved) > .k2b-app-workspace__head .k2b-page-title__title {
-    font-size: 1.5rem;
-    height: auto;
-    line-height: 2rem;
+  .filesv2-history-head__title {
+    display: none;
+  }
+  .filesv2-history-head__scope {
+    margin-inline-end: auto;
+    order: -1;
   }
 }
 

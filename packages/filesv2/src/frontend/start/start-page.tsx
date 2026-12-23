@@ -3,6 +3,7 @@ import type { BaseSummary, FileEntry, MarkedEntry } from "../../contracts";
 import { MARK_LIMITS } from "../../data/marks";
 import type { requestCall } from "../../files-call";
 import { filesService } from "../../service";
+import { loadPlaces, type PlacesService } from "../v2/places-loader";
 import { FAVORITES_ROW, type FilesStartProps, type StartRow } from "./start-model";
 
 /** A change of one's own names what was done in the row of the thing; these are the ones a row can say. */
@@ -73,7 +74,7 @@ export function recentRows(marks: readonly MarkedEntry[], own: readonly Activity
   return [...rows.values()].sort((a, b) => (a.time < b.time ? 1 : a.time > b.time ? -1 : 0)).slice(0, MARK_LIMITS.recent);
 }
 
-type StartService = Pick<typeof filesService, "bases" | "startMarks" | "activity" | "activeShareCount">;
+type StartService = Pick<typeof filesService, "bases" | "startMarks" | "activity"> & PlacesService;
 
 // A failed activity read still leaves the user's own opened files available.
 export async function loadStart(
@@ -83,14 +84,14 @@ export async function loadStart(
 ): Promise<FilesStartProps | null> {
   const bases = await service.bases(call);
   if (bases.items.length === 0) return null;
-  const [marks, own, shares] = await Promise.all([
+  const [marks, own, places] = await Promise.all([
     service.startMarks(call, options.allFavorites ? {} : { favoritesLimit: FAVORITES_ROW + 1 }).catch(() => null),
     // the first page of one's own changes, newest first: what a row says was done
     service
       .activity(call, { actor: "me" })
       .then((page) => page.items)
-      .catch(() => []),
-    service.activeShareCount(call).catch(() => null),
+      .catch(() => null),
+    loadPlaces(call, service),
   ]);
   return {
     bases: bases.items,
@@ -98,8 +99,9 @@ export async function loadStart(
     favorites: marks ? marks.favorites : null,
     favoriteCount: marks ? marks.favoriteCount : null,
     allFavorites: options.allFavorites,
-    recent: marks ? recentRows(marks.recent, own, bases.items) : null,
-    shareCount: shares,
+    recent: marks ? recentRows(marks.recent, own ?? [], bases.items) : null,
+    changesFailed: own === null,
+    ...places,
     now: options.now,
     timeZone: options.timeZone,
   };

@@ -1,7 +1,7 @@
 import type { ShareAccessCounts } from "../../activity-contracts";
 import type { ShareView, TrashEntry } from "../../contracts";
 import type { FilesSharesProps } from "../shares/shares-model";
-import { bases, fixtureNow } from "../start/files-start.fixture";
+import { bases, fixtureNow, quick } from "../start/files-start.fixture";
 import type { FilesTrashProps } from "../trash/trash-model";
 
 // The trash and the shares on v2 with invented, dense data (cloud-dev/files-v2-mockup v4, images 19 and 18).
@@ -30,6 +30,7 @@ const trashProps = (patch: Partial<FilesTrashProps>): FilesTrashProps => ({
   base: werkstatt,
   page: { entries: trashEntries, next: null },
   shareCount: 7,
+  quick,
   now: fixtureNow,
   timeZone: "Europe/Berlin",
   ...patch,
@@ -159,6 +160,7 @@ const sharesProps = (patch: Partial<FilesSharesProps>): FilesSharesProps => ({
   issues: [],
   page: { items: shareItems, next: null },
   shareCount: 7,
+  quick,
   tab: "active",
   open: null,
   access: null,

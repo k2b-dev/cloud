@@ -65,6 +65,7 @@ const files: Record<string, Classification> = {
   listShares: read,
   ownShare: read,
   activeShareCount: read,
+  quickAccess: read,
   revokeShare: read,
   publicShare: base(),
   publicShareDownload: base(),

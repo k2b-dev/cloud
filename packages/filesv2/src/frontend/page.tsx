@@ -10,6 +10,7 @@ import {
 import { AccountIdentityError } from "@k2b/cloud/services";
 import { Layout } from "@k2b/cloud/ssr";
 import { FilegateError } from "@k2b/filegate";
+import { readWidthCookie } from "@k2b/ui/v2";
 import type { Context } from "hono";
 import { filegateErrorCode } from "../api/filegate-error";
 import { ssr } from "../config";
@@ -29,12 +30,14 @@ import { searchRequest, searchState } from "./search-state";
 import FilesShares from "./shares/FilesShares.island";
 import { loadShares } from "./shares/shares-page";
 import FilesStart from "./start/FilesStart.island";
-import { startMessages } from "./start/start-messages";
+import { startMessages, startName } from "./start/start-messages";
 import { loadStart } from "./start/start-page";
 import { snapshotTitle } from "./trail";
 import FilesTrash from "./trash/FilesTrash.island";
 import { loadTrash } from "./trash/trash-page";
 import { activityUrl, filesUrl, parseActivityFilters, showsOverview, showsStart, startRedirect, v2View } from "./urls";
+import { FRAME_WIDTHS } from "./v2/FilesFrame";
+import { loadPlaces } from "./v2/places-loader";
 import Workspace from "./Workspace.island";
 import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 
@@ -45,7 +48,7 @@ import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 async function searchPage(c: Context, call: ReturnType<typeof requestCall>, base: BaseSummary, query: SearchQuery): Promise<DirectoryView> {
   setRequestTimeout(c, SEARCH_REQUEST_SECONDS);
   try {
-    return await filesService.search(call, { baseId: base.id, ...query, signal: c.req.raw.signal });
+    return await filesService.search(call, { baseId: base.id, ...query, facts: "1", signal: c.req.raw.signal });
   } catch (error) {
     if (!(error instanceof FilesError || error instanceof FilegateError) || error.code === "cursor_invalid") throw error;
     const code = error instanceof FilesError ? error.code : filegateErrorCode(error);
@@ -92,14 +95,14 @@ export default ssr<AuthContext>(async (c) => {
     }).catch(() => null);
     if (start)
       return () => (
-        // the phone head names the page ("Zuletzt"), as the mockup does; the sidebar names the app
+        // the phone head names the page ("Zuletzt" or "Favoriten"), as the mockup does; the sidebar names the app
         <Layout
           c={c}
           fullWidth
           fullPage
           ui="v2"
           headTitle="page"
-          title={[{ title: t.files }, { title: startMessages.resolve([getLocale(c)]).t.recent }]}
+          title={[{ title: t.files }, { title: startName(startMessages.resolve([getLocale(c)]).t, start.allFavorites) }]}
         >
           <FilesStart {...start} />
         </Layout>
@@ -175,6 +178,7 @@ export default ssr<AuthContext>(async (c) => {
     (config) => config.activityRetentionDays,
     () => 365,
   );
+  const places = loadPlaces(requestCall(c));
   try {
     initial.bases = await filesService.bases(requestCall(c));
     const overview = showsOverview(source.searchParams, initial.bases.items.length);
@@ -221,7 +225,7 @@ export default ssr<AuthContext>(async (c) => {
         (after) =>
           searchQuery?.success
             ? searchPage(c, requestCall(c), selected, { ...searchQuery.data, after })
-            : filesService.list(requestCall(c), { baseId: selected.id, ...query.data, ...browse, after }),
+            : filesService.list(requestCall(c), { baseId: selected.id, ...query.data, ...browse, facts: "1", after }),
         AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(REQUEST_IDLE_TIMEOUT_SECONDS * 1000)]),
       ).catch(async (error: unknown) => {
         const missing =
@@ -269,9 +273,18 @@ export default ssr<AuthContext>(async (c) => {
   const locale = getLocale(c);
   const title = snapshotTitle(initial, t.files, browserMessages.resolve([locale]).t, locale);
   const scope = filesPageScope(initial) ?? undefined;
+  const { shareCount, quick } = await places;
   return () => (
-    <Layout context={{ scope }} c={c} title={title} fullWidth fullPage>
-      <Workspace initial={initial} preferences={preferences} timeZone={timeZone} retentionDays={retentionDays} />
+    <Layout context={{ scope }} c={c} title={title} fullWidth fullPage ui="v2" headTitle="page">
+      <Workspace
+        initial={initial}
+        preferences={preferences}
+        timeZone={timeZone}
+        retentionDays={retentionDays}
+        shareCount={shareCount}
+        quick={quick}
+        widths={readWidthCookie(c.req.header("cookie"), FRAME_WIDTHS)}
+      />
     </Layout>
   );
 });

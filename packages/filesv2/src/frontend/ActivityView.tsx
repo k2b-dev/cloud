@@ -4,6 +4,7 @@ import {
   Button,
   Dropdown,
   FilterChip,
+  type FilterChipSection,
   Illustration,
   InlineGuidance,
   Placeholder,
@@ -12,7 +13,7 @@ import {
   useLocale,
   VirtualFeed,
 } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, type JSX, Match, on, Show, Switch } from "solid-js";
+import { createEffect, createMemo, createSignal, Match, on, Show, Switch } from "solid-js";
 import type { ActivityBatchContext, ActivityChain, ActivityEntry, ActivityPage, HistoryAction } from "../activity-contracts";
 import type { MarkedEntry } from "../contracts";
 import HistoryUnavailable, { isHistoryUnavailable } from "./HistoryUnavailable";
@@ -34,6 +35,7 @@ import { type ActivityFilters, type ActivityRequest, type ActivityWhen, activity
 import { HistoryRow, HistoryRunRow, OpenedRow, SkeletonRows } from "./history-rows";
 import MissingItemView from "./MissingItemView";
 import { useStartMessages } from "./start/start-messages";
+import { ActivityScope } from "./v2/activity-scope";
 
 /* ------------------------------------------------------------------ activity view */
 
@@ -51,6 +53,7 @@ const WHAT: readonly HistoryAction[] = [
   "version.restore",
   "share.create",
   "share.revoke",
+  "admin.read",
   "item.differs",
   "item.missing",
 ];
@@ -141,8 +144,6 @@ export type ActivityViewProps = {
   loadBatch?: (entry: ActivityEntry, signal: AbortSignal) => Promise<ActivityBatchContext>;
   /** Configured retention, named when a history search finds nothing. */
   retentionDays: number;
-  /** Optional trailing head controls, such as the administration's export. */
-  headActions?: JSX.Element;
   /**
    * Files this person opened, joined into "Me" only. `initial` is the server's authorized list for the first view;
    * `load` reads it again. Without it "Me" shows changes alone.
@@ -237,8 +238,10 @@ export default function ActivityView(props: ActivityViewProps) {
       { defer: true },
     ),
   );
-  // "Me" is where Activity starts; anything else, "All" included, is a filter that Reset takes back.
-  const filtered = () => !!(props.filters.baseId || props.filters.path || !mine() || props.filters.action || props.filters.when);
+  /** One person of the list instead of "Me" or "All". */
+  const person = () => (props.filters.actor && !mine() ? props.filters.actor : undefined);
+  // "Me" and "All" are the two halves of Activity; only what narrows one of them is a filter that Reset takes back.
+  const filtered = () => !!(props.filters.baseId || props.filters.path || person() || props.filters.action || props.filters.when);
   const change = (patch: Partial<ActivityFilters>) => {
     const next: ActivityFilters = { ...props.filters, ...patch };
     for (const key of Object.keys(next) as (keyof ActivityFilters)[])
@@ -246,16 +249,49 @@ export default function ActivityView(props: ActivityViewProps) {
     props.onFiltersChange(next);
   };
   const resetFilters = () =>
-    change({ baseId: undefined, path: undefined, scope: undefined, actor: "me", action: undefined, when: undefined });
-  /** "Who": a segmented "Me | All" row, then the people; choosing a person replaces "Me" or "All" and back. */
-  const whoValue = () => [props.filters.actor ?? "all"];
-  const changeWho = (value: string[]) => {
-    const added = value.find((item) => !whoValue().includes(item));
-    if (added) change({ actor: added === "all" ? undefined : added });
-    else if (!value.length) change({ actor: undefined });
-  };
+    change({
+      baseId: undefined,
+      path: undefined,
+      scope: undefined,
+      actor: mine() ? "me" : undefined,
+      action: undefined,
+      when: undefined,
+    });
   const submit = () => change({ q: text().trim() || undefined });
   const single = (value: string[]) => value.at(-1);
+  // One button holds every filter; each one set stands in words in a row of its own below the head.
+  const sections = (): Record<"who" | "base" | "what" | "when", FilterChipSection> => ({
+    base: { label: h().filterBase, options: props.bases.map((base) => ({ value: base.id, label: base.label })) },
+    what: { label: h().filterWhat, options: WHAT.map((action) => ({ value: action, label: actionLabel(action) })) },
+    when: {
+      label: h().filterWhen,
+      options: [
+        { value: "today", label: h().whenToday },
+        { value: "7", label: h().when7 },
+        { value: "30", label: h().when30 },
+        { value: "365", label: h().when365 },
+      ],
+    },
+    who: { label: h().whoPerson, options: props.people.map((entry) => ({ value: entry.id, label: entry.label })) },
+  });
+  const chosen = () => [props.filters.baseId, props.filters.action, props.filters.when, person()].flatMap((value) => value ?? []);
+  /** The one value of a section in the next choice: the added one wins over the one it replaces. */
+  const pick = (values: string[], section: FilterChipSection) => {
+    const own = values.filter((value) => section.options.some((option) => option.value === value));
+    return own.find((value) => !chosen().includes(value)) ?? own[0];
+  };
+  const changeAll = (values: string[]) => {
+    const { base, what, when, who } = sections();
+    const baseId = pick(values, base);
+    const chosenPerson = pick(values, who);
+    change({
+      baseId,
+      ...(baseId === props.filters.baseId ? {} : { path: undefined, scope: undefined }),
+      action: pick(values, what) as HistoryAction | undefined,
+      when: pick(values, when) as ActivityWhen | undefined,
+      actor: chosenPerson ?? (mine() ? "me" : undefined),
+    });
+  };
   const placeLabel = () => props.bases.find((base) => base.id === props.filters.baseId)?.label;
   const emptyText = () => {
     const place = placeLabel();
@@ -283,6 +319,7 @@ export default function ActivityView(props: ActivityViewProps) {
       "version.restore": h().whatVersionRestored,
       "share.create": h().whatShareCreated,
       "share.revoke": h().whatShareRevoked,
+      "admin.read": h().whatAdminRead,
       "item.differs": h().whatDiffers,
       "item.missing": h().whatMissing,
     };
@@ -291,7 +328,8 @@ export default function ActivityView(props: ActivityViewProps) {
 
   return (
     <section class="filesv2-history" aria-label={h().activity}>
-      <div class="filesv2-history-head">
+      <header class="filesv2-history-head">
+        <h1 class="filesv2-history-head__title">{h().activity}</h1>
         <TextInput
           type="search"
           icon="ti ti-search"
@@ -309,36 +347,59 @@ export default function ActivityView(props: ActivityViewProps) {
             if (props.filters.q) change({ q: undefined });
           }}
         />
-        <div class="filesv2-history-head__filters k2b-focus-inset">
-          <FilterChip
-            label={h().filterWho}
-            icon="ti ti-user"
-            showValue
-            value={whoValue()}
-            defaultValue={["me"]}
-            onValueChange={changeWho}
-            options={[
-              {
-                label: h().whoShow,
-                layout: "row",
-                options: [
-                  { value: "me", label: h().whoMe },
-                  { value: "all", label: h().whoAll },
-                ],
-              },
-              ...(props.people.length
-                ? [{ label: h().whoPerson, options: props.people.map((person) => ({ value: person.id, label: person.label })) }]
-                : []),
-            ]}
+        <FilterChip
+          label={h().filter}
+          icon="ti ti-adjustments-horizontal"
+          iconOnly
+          variant="ghost"
+          position="bottom-right"
+          value={chosen()}
+          onValueChange={changeAll}
+          options={[sections().base, sections().what, sections().when, ...(props.people.length ? [sections().who] : [])]}
+        />
+        <Dropdown.Root
+          items={[{ label: h().refreshActivity, icon: "ti ti-refresh", disabled: pages.loading(), action: () => void refresh() }]}
+          align="end"
+        >
+          <Dropdown.Trigger iconOnly variant="ghost" label={h().activityActions}>
+            <i class="ti ti-dots" aria-hidden="true" />
+          </Dropdown.Trigger>
+        </Dropdown.Root>
+        <div class="filesv2-history-head__scope k2-ui">
+          <ActivityScope
+            label={h().whoShow}
+            mine={mine()}
+            labels={{ mine: h().whoMe, all: h().whoAll }}
+            onChange={(own) => change({ actor: own ? "me" : undefined })}
           />
-          <FilterChip
-            label={h().filterBase}
-            icon="ti ti-folders"
-            showValue
-            value={props.filters.baseId ? [props.filters.baseId] : []}
-            onValueChange={(value) => change({ baseId: single(value), path: undefined, scope: undefined })}
-            options={[{ options: props.bases.map((base) => ({ value: base.id, label: base.label })) }]}
-          />
+        </div>
+      </header>
+      <Show when={filtered()}>
+        <div class="filesv2-history-filters k2b-focus-inset">
+          <Show when={person()}>
+            {(value) => (
+              <FilterChip
+                label={h().filterWho}
+                icon="ti ti-user"
+                showValue
+                value={[value()]}
+                onValueChange={(values) => change({ actor: single(values) })}
+                options={[sections().who]}
+              />
+            )}
+          </Show>
+          <Show when={props.filters.baseId}>
+            {(value) => (
+              <FilterChip
+                label={h().filterBase}
+                icon="ti ti-folders"
+                showValue
+                value={[value()]}
+                onValueChange={(values) => change({ baseId: single(values), path: undefined, scope: undefined })}
+                options={[sections().base]}
+              />
+            )}
+          </Show>
           <Show when={props.filters.baseId && props.filters.path}>
             {(path) => (
               <FilterChip
@@ -346,63 +407,40 @@ export default function ActivityView(props: ActivityViewProps) {
                 icon="ti ti-file"
                 showValue
                 value={[path()]}
-                onValueChange={(value) => change({ path: single(value), scope: single(value) ? props.filters.scope : undefined })}
+                onValueChange={(values) => change({ path: single(values), scope: single(values) ? props.filters.scope : undefined })}
                 options={[{ options: [{ value: path(), label: path().split("/").at(-1) ?? path() }] }]}
               />
             )}
           </Show>
-          <FilterChip
-            label={h().filterWhat}
-            icon="ti ti-activity"
-            showValue
-            value={props.filters.action ? [props.filters.action] : []}
-            onValueChange={(value) => change({ action: single(value) as HistoryAction | undefined })}
-            options={[{ options: WHAT.map((action) => ({ value: action, label: actionLabel(action) })) }]}
-          />
-          <FilterChip
-            label={h().filterWhen}
-            icon="ti ti-calendar"
-            showValue
-            value={props.filters.when ? [props.filters.when] : []}
-            onValueChange={(value) => change({ when: single(value) as ActivityWhen | undefined })}
-            options={[
-              {
-                options: [
-                  { value: "today", label: h().whenToday },
-                  { value: "7", label: h().when7 },
-                  { value: "30", label: h().when30 },
-                  { value: "365", label: h().when365 },
-                ],
-              },
-            ]}
-          />
-          <Show when={filtered()}>
-            <Button size="sm" variant="text" class="filesv2-history-link" onClick={resetFilters}>
-              {h().reset}
-            </Button>
+          <Show when={props.filters.action}>
+            {(value) => (
+              <FilterChip
+                label={h().filterWhat}
+                icon="ti ti-activity"
+                showValue
+                value={[value()]}
+                onValueChange={(values) => change({ action: single(values) as HistoryAction | undefined })}
+                options={[sections().what]}
+              />
+            )}
           </Show>
-        </div>
-        <div class="filesv2-history-head__actions">
-          <Show
-            when={props.headActions}
-            fallback={
-              <Dropdown.Root
-                items={[
-                  { label: h().refreshActivity, icon: "ti ti-refresh", disabled: pages.loading(), action: () => void refresh() },
-                  { label: h().resetFilters, icon: "ti ti-filter-off", disabled: !filtered(), action: resetFilters },
-                ]}
-                align="end"
-              >
-                <Dropdown.Trigger iconOnly label={h().activityActions}>
-                  <i class="ti ti-dots" aria-hidden="true" />
-                </Dropdown.Trigger>
-              </Dropdown.Root>
-            }
-          >
-            {props.headActions}
+          <Show when={props.filters.when}>
+            {(value) => (
+              <FilterChip
+                label={h().filterWhen}
+                icon="ti ti-calendar"
+                showValue
+                value={[value()]}
+                onValueChange={(values) => change({ when: single(values) as ActivityWhen | undefined })}
+                options={[sections().when]}
+              />
+            )}
           </Show>
+          <Button size="sm" variant="text" class="filesv2-history-link" onClick={resetFilters}>
+            {h().reset}
+          </Button>
         </div>
-      </div>
+      </Show>
       <div class="filesv2-history-body" aria-busy={pages.loading() || pages.refreshing()}>
         <Show
           when={
@@ -532,9 +570,6 @@ export default function ActivityView(props: ActivityViewProps) {
                     return (
                       <span role="heading" aria-level="2" class="filesv2-history-day__title">
                         {day.label}
-                        <Show when={day.detail}>
-                          <small>{day.detail}</small>
-                        </Show>
                       </span>
                     );
                   }}

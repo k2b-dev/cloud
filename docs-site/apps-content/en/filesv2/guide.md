@@ -38,21 +38,24 @@ file and use **Try again**; see [upload recovery](#recover-an-interrupted-upload
 
 ## Browse, select, and preview
 
-The sidebar expands the current path after each navigation. The tree shows
-storage locations and folders. Click a folder to open it. Its icon spins while
-it loads. In both the list and the grid, the arrow and folder name before the
-title lead up one level. At a storage root with other locations available,
-they lead to **All storage**. Search results hide this button. Backspace in
-the listing and Alt+↑ also go up, including in search results.
+The sidebar is the same on every page of Files. It leads to **Recent**,
+**Favorites**, **Shares** and **Activity**, to every storage location, and to
+the **Trash** at its foot. Folders with a star stand below the storage
+locations under **Quick access**. Drag the edge of the sidebar to the left, or
+press Enter on it, to show only its icons. Files keeps your choice for the next
+page.
+
+Click a folder in the list or the grid to open it. The arrow and folder name
+before the title lead up one level. Search results hide this button. Backspace
+in the listing and Alt+↑ also go up, including in search results.
 
 A file opens its details. Each list row has an info button. Drag the divider
 or use the arrow keys on it to adjust the width of the docked details panel.
+A cookie keeps this width.
 The grid gives every preview the same space. Photos appear square, document
 pages keep their proportions and Markdown files use the Markdown symbol.
-The storage root ends with a link to **Trash**.
 **List**, **Grid** and the tile size are remembered
-per storage location in a cookie. A saved Tree preference opens the list. Use the sidebar
-to expand folders and explore their contents without leaving the current folder.
+per storage location in a cookie. A saved Tree preference opens the list.
 
 Open a file to see its preview and history. Editable documents open in their editor.
 
@@ -101,12 +104,16 @@ directly; folders and multiple entries download as a ZIP.
 Moves stay inside one storage location. Copies can cross Cloud and FreeIPA
 locations when you may read the source and create in the destination. Drag
 entries onto a folder or **Parent folder** to move them; pausing over a folder
-opens or expands it. A folder selected with its child is processed once.
+opens it. A folder selected with its child is processed once.
 
 A batch reports each item's result. Successful changes remain if another item
 fails; retry only failed items. A batch is not an all-or-nothing transaction.
-The star in file details adds or removes a favorite. Recent checks current
-access and existence before showing favorites and recent files.
+The star in the details of a file or folder adds or removes a favorite. The
+sidebar shows your first 12 favorite folders by name under **Quick access**.
+Choose **Remove from favorites** in the menu of an entry there to take its star
+away. A folder also loses its star when it is renamed, moved, or deleted.
+Recent checks current access and existence before
+showing favorites and recent files.
 
 Recent groups your latest actions by day in your time zone. **New from others**
 shows changes in your storage since the start of yesterday. **Show all** opens
@@ -351,9 +358,13 @@ for 365 days by default; administrators can set 30–3,650 days.
 
 ### Find changes in Activity
 
-Open **Activity** to see readable history across storage, newest first by day.
-From a storage location, Activity starts filtered to it. Filter by location,
-person, action, period, or words in names and old paths. Filters stay in the
+Open **Activity** to see your own changes across storage, newest first by day.
+**All** shows everyone's changes that you may read. To see the changes in one
+storage location, open the menu of that location in the sidebar and choose
+**Activity of this storage**. Filter by location, person, action, period, or
+words in names and old paths. When an administrator opens a storage location or
+reads its history, that entry stands under **All** and under the action filter,
+but not among the administrator's own changes. Filters stay in the
 URL. **Today** starts at midnight in your time zone. **Try again** keeps your
 filters after a failed read; an empty page may still offer older entries.
 

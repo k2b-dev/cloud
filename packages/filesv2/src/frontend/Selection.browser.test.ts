@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page, Route } from "playwright";
-import { visibleCount } from "../../../ui/src/v2/testing/visible";
 import { appHostCss } from "../../../ui/test/app-host-fixture";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 
@@ -126,8 +125,8 @@ afterAll(async () => {
 
 const html = (lang: string) =>
   `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-  `<link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
-  `<body class="k2b-ui" data-theme="light" style="margin:0;height:100vh"><div id="root" style="height:100vh;display:flex"></div>` +
+  `<link rel="stylesheet" href="/tabler.css"><style>${css}</style><link rel="stylesheet" href="/v2.css"></head>` +
+  `<body class="k2b-ui" data-theme="light" style="margin:0;height:100vh"><div id="root" class="k2-ui" style="height:100vh"></div>` +
   `<script type="module" src="/harness.js"></script></body></html>`;
 
 type PdfAnswer = { hold?: Promise<void>; fail?: { code: string; message: string; path?: string } };
@@ -156,6 +155,7 @@ const open = async (options: BrowserContextOptions, query = "", lang = "en", ite
     if (path === "/app/filesv2") return route.fulfill({ contentType: "text/html", body: html(lang) });
     if (path === "/harness/items") return route.fulfill({ json: session.items.map(entry) });
     if (path === "/tabler.css") return route.fulfill({ contentType: "text/css", body: readFileSync(`${ui}dist/tabler.css`, "utf8") });
+    if (path === "/v2.css") return route.fulfill({ contentType: "text/css", body: readFileSync(`${ui}dist/v2.css`, "utf8") });
     if (path.endsWith(".woff2")) return route.fulfill({ contentType: "font/woff2", body: readFileSync(`${ui}dist${path}`) });
     const asset = assets.get(path);
     if (asset) return route.fulfill({ contentType: asset[0], body: asset[1] });
@@ -576,32 +576,6 @@ describe("Files selection pill in a browser", () => {
       }
     });
   }
-  test("in the grid the keys reach the trash after the last file, open it and never choose it", async () => {
-    const { tab, errors } = await open(desktop, "?root");
-    try {
-      await tab.getByRole("radio", { name: "Grid" }).click();
-      const tiles = tab.locator(".k2b-file-grid__item");
-      const trash = tiles.last();
-      await trash.filter({ hasText: "Trash" }).waitFor();
-      await tiles.first().focus();
-      await tab.keyboard.press("End");
-      expect(await trash.evaluate((tile) => tile === document.activeElement)).toBe(true);
-      expect(await trash.getAttribute("aria-disabled")).toBeNull();
-      await tab.getByRole("button", { name: "Select", exact: true }).click();
-      await tiles.first().focus();
-      await tab.keyboard.press("ControlOrMeta+a");
-      await settled(tab);
-      expect(await visibleCount(tab.locator('.k2b-file-grid__item[aria-selected="true"]'))).toBe(initialItems().length);
-      await tab.keyboard.press("End");
-      await tab.keyboard.press("Space");
-      expect(await trash.getAttribute("aria-selected")).toBe("false");
-      await tab.keyboard.press("Enter");
-      expect(await tab.locator("#root").getAttribute("data-trash")).toBe("opened");
-      expect(errors).toEqual([]);
-    } finally {
-      await tab.context().close();
-    }
-  });
   for (const action of ["Try again", "Without this file"])
     test(`a PDF that failed to load keeps the pages chosen in the other one on "${action}"`, async () => {
       const { tab } = await open(desktop);

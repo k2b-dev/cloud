@@ -1,5 +1,5 @@
 import type { ShareAccessCounts } from "../../activity-contracts";
-import type { BaseSummary, BasesResult, FileEntry, SharePage, ShareView } from "../../contracts";
+import type { BaseSummary, BasesResult, FileEntry, QuickPlace, SharePage, ShareView } from "../../contracts";
 
 /** The tab of the shares list: links that still work, or those that expired or were revoked. */
 export type SharesTab = "active" | "ended";
@@ -12,6 +12,8 @@ export type FilesSharesProps = {
   /** The first page of the person's links and upload inboxes, newest first; null when it could not be read. */
   page: SharePage | null;
   shareCount: number | null;
+  /** The marked folders, for the sidebar's quick access. */
+  quick: QuickPlace[];
   tab: SharesTab;
   /** The link open beside the list, from the address (`share`). */
   open: ShareView | null;

@@ -55,7 +55,7 @@ import { directoryContext } from "./directory-pages";
 import { startArchiveDownload, startFileDownload } from "./downloads";
 import { readDroppedEntries, uploadRelativePath } from "./dropped-files";
 import FileInspector from "./FileInspector";
-import FileList, { type FileOperationView, type FileRow, type RowAttributes, type VirtualRow } from "./FileList";
+import FileList, { type FileOperationView, type FileRow, type RowAttributes } from "./FileList";
 import { FolderReadme } from "./FilePreview";
 import { TagSearch } from "./FileTags";
 import FileThumbnail from "./FileThumbnail";
@@ -89,6 +89,7 @@ import { systemEntry, systemEntryLabel } from "./system-files";
 import { TemplatePicker } from "./Templates";
 import { UploadConflict, uploadFile } from "./uploads";
 import { filesUrl } from "./urls";
+import { FilesColumns } from "./v2/FilesFrame";
 import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 
 type Directory = DirectoryView;
@@ -102,10 +103,6 @@ export type InspectorHistory = {
 const SEARCH_SKELETON_ROWS = 8;
 const nameValid = (value: string | undefined) =>
   !!value && !value.includes("/") && value.trim() === value && value !== "." && value !== "..";
-/** The trash stands in the tile grid under a path no file can have: the keys reach it, but it is never selected. */
-const VIRTUAL = "\u0000";
-const TRASH_KEY = "trash";
-const isVirtual = (path: string) => path.startsWith(VIRTUAL);
 const parentPath = (path: string) => path.split("/").slice(0, -1).join("/");
 const relativeName = uploadRelativePath;
 
@@ -123,11 +120,14 @@ export default function Browser(props: {
   issues?: BasesResult["issues"];
   onLoadMore?: () => Promise<void>;
   onSelectionSource?: (source: string) => void;
-  onMarksChanged?: () => void;
+  /** The person marked an entry as a favorite, or took the mark away. */
+  onMarksChanged?: (entry: FileEntry, favorite: boolean) => void;
+  /** Whether the mark of this path was taken away in the sidebar. */
+  unmarked?: (path: string) => boolean;
+  /** These paths were renamed, moved or deleted: what pointed at them or below them leads nowhere. */
+  onPathsLeft?: (baseId: string, paths: readonly string[]) => void;
   onRetry?: () => void;
   onOpenDirectory?: (path: string) => void;
-  onOpenTrash?: () => void;
-  onOpenOverview?: () => void;
   /** The complete next search, or null to show the folder again; settles when that navigation commits, fails or is replaced. */
   onSearch?: (search: SearchState | null) => void | Promise<void>;
   /** A search is loading: the results area waits for it instead of showing the previous page. */
@@ -262,10 +262,8 @@ export default function Browser(props: {
     }
   };
   createEffect(on(locationKey, () => setMoreError(false), { defer: true }));
-  const showsTrash = () => !folder() && !searching() && !!props.onOpenTrash;
   const selection = createCollectionSelection({
-    ids: () => (view().view === "grid" && showsTrash() ? [...ids(), VIRTUAL + TRASH_KEY] : ids()),
-    isDisabled: isVirtual,
+    ids,
     initial: requestedFile() ? [requestedFile()!] : [],
     onChange: (paths) => {
       if (!mounted || syncing || location !== locationKey()) return;
@@ -645,6 +643,12 @@ export default function Browser(props: {
     }
     return results;
   };
+  /** What a move or a delete took from its place; a copy leaves its source where it was. */
+  const noteLeft = (base: string, results: readonly BatchItem[]) =>
+    props.onPathsLeft?.(
+      base,
+      results.flatMap((result) => (result.ok ? [result.path] : [])),
+    );
   const finishBatch = async (results: readonly BatchItem[], message: (count: number) => string, selectPath: string | null = null) => {
     const failures = results.filter((result) => !result.ok);
     const succeeded = results.length - failures.length;
@@ -669,6 +673,7 @@ export default function Browser(props: {
         if (!moved.ok) await apiFailure(moved, t().unavailable);
         return (await moved.json()).results;
       });
+      noteLeft(base, results);
       await finishBatch(results, b().moved, path);
     });
   };
@@ -694,6 +699,7 @@ export default function Browser(props: {
         if (!response.ok) await apiFailure(response, t().unavailable);
         return (await response.json()).results;
       });
+      if (!destination.copy) noteLeft(base, results);
       await finishBatch(results, destination.copy ? b().copied : b().moved);
     });
   };
@@ -713,6 +719,7 @@ export default function Browser(props: {
         if (!response.ok) await apiFailure(response, t().unavailable);
         return (await response.json()).results;
       });
+      noteLeft(base, results);
       await finishBatch(results, b().trashed);
     });
   };
@@ -720,8 +727,10 @@ export default function Browser(props: {
     const name = await askName(b().rename, b().newName, item.name);
     if (!name || name === item.name) return;
     runAction(async () => {
-      const response = await apiClient.bases[":baseId"].rename.$post({ param: { baseId: baseId() }, json: { path: item.path, name } });
+      const base = baseId();
+      const response = await apiClient.bases[":baseId"].rename.$post({ param: { baseId: base }, json: { path: item.path, name } });
       if (!response.ok) await apiFailure(response, t().unavailable);
+      props.onPathsLeft?.(base, [item.path]);
       toast.success(b().renamed);
       refresh((await response.json()).entry.path);
     });
@@ -788,7 +797,7 @@ export default function Browser(props: {
     return element;
   };
   const dragProps = (row: FileEntry): RowAttributes =>
-    searching() || virtualOf(row) || row.actions?.move === false
+    searching() || row.actions?.move === false
       ? {}
       : {
           draggable: true,
@@ -843,7 +852,7 @@ export default function Browser(props: {
     "data-drop-target": dropTarget() === target && dragging() ? "true" : undefined,
   });
   const folderDrop = (row: FileEntry): RowAttributes =>
-    row.directory && !searching() && !virtualOf(row)
+    row.directory && !searching()
       ? {
           ...dropProps(row.path, () => openFolder(row.path)),
           // Files from outside dropped onto a folder row upload into that folder.
@@ -863,6 +872,7 @@ export default function Browser(props: {
         if (!response.ok) await apiFailure(response, t().unavailable);
         return (await response.json()).results;
       });
+      noteLeft(base, results);
       await finishBatch(results, b().moved);
     });
 
@@ -885,7 +895,7 @@ export default function Browser(props: {
   const [viewing, setViewing] = createSignal<{ files: readonly FileEntry[]; base: string } | null>(null);
   const [viewingIndex, setViewingIndex] = createSignal(0);
   const preview = (entry: FileEntry) => {
-    const files = visibleItems().filter((row) => !row.directory && !virtualOf(row));
+    const files = visibleItems().filter((row) => !row.directory);
     const index = files.findIndex((row) => row.path === entry.path);
     setViewing({ files: index >= 0 ? files : [entry], base: baseId() });
     setViewingIndex(Math.max(0, index));
@@ -1356,12 +1366,7 @@ export default function Browser(props: {
   const goUp = () => {
     setOpening("up");
     selection.clear();
-    if (folder()) props.onOpenDirectory?.(parentPath(folder()));
-    else props.onOpenOverview?.();
-  };
-  const openTrash = () => {
-    setOpening("trash");
-    props.onOpenTrash?.();
+    props.onOpenDirectory?.(parentPath(folder()));
   };
   const parentName = () => folderLabel(parentPath(folder()));
   const up = () => {
@@ -1373,8 +1378,6 @@ export default function Browser(props: {
         icon: "ti ti-folder-up",
         action: goUp,
       };
-    if (props.onOpenOverview)
-      return { label: b().allStorage, name: b().allStorage, ariaLabel: b().allStorageUp, icon: "ti ti-layout-grid", action: goUp };
     return null;
   };
   // Alt+↑ follows the folder path even while a listing is loading.
@@ -1411,14 +1414,6 @@ export default function Browser(props: {
     surface.addEventListener("keydown", upOnBackspace);
     onCleanup(() => surface.removeEventListener("keydown", upOnBackspace));
   });
-  const virtualAfter = (): VirtualRow[] =>
-    showsTrash() ? [{ key: TRASH_KEY, label: b().trashTitle, icon: "ti ti-trash", onClick: openTrash }] : [];
-  const virtualKey = (row: VirtualRow) => VIRTUAL + row.key;
-  const gridRows = createMemo<FileRow[]>(() => [
-    ...withOperations(visibleItems()),
-    ...virtualAfter().map((row) => ({ name: row.label, path: virtualKey(row), directory: true, size: 0, modified: "" })),
-  ]);
-  const virtualOf = (row: FileEntry) => virtualAfter().find((item) => virtualKey(item) === row.path);
   const gridCheck = (row: FileEntry) => (
     <Show when={selecting()}>
       <span class="filesv2-grid-check">
@@ -1434,10 +1429,7 @@ export default function Browser(props: {
   // Ranges, toggles and select-all exist only with checkboxes; otherwise clicks and keys move the single highlight.
   const interactiveSelection = {
     ...selection,
-    // the grid opens nothing that is disabled; the trash only cannot be selected
-    isDisabled: () => false,
     select: (id: string, modifiers?: Parameters<typeof selection.select>[1]) => {
-      if (isVirtual(id)) return;
       // As in the list: Shift or Ctrl/⌘ on a tile starts choosing several and keeps what is already chosen.
       if (!selecting() && (modifiers?.shiftKey || modifiers?.ctrlKey || modifiers?.metaKey)) setSelecting(true);
       return selecting() ? (modifiers?.shiftKey ? selection.select(id, modifiers) : selection.toggle(id)) : selection.select(id);
@@ -1549,588 +1541,619 @@ export default function Browser(props: {
     if (focused) selection.focus(focused);
   };
 
+  /** The list without what is open beside it: the way back on the phone. */
+  const listHref = () => filesUrl(baseId(), folder(), props.after, null, search(), activeBrowse());
+  const inspector = () => (
+    <div id="filesv2-inspector" class="filesv2-inspector-column">
+      <FileInspector
+        onNavigate={props.onNavigate}
+        base={props.directory.base}
+        paths={selectedPaths().length > 1 ? selected().map((row) => row.path) : selectedPaths()}
+        selected={selected()}
+        initial={props.detail}
+        busy={busy()}
+        onClose={closeInspector}
+        onOpen={open}
+        onPreview={preview}
+        editable={editable}
+        canCreate={parentPath(selectedPaths()[0] ?? "") === props.directory.path ? canCreate() : undefined}
+        canEdit={selected().length === 1 ? selected()[0]?.actions?.write : undefined}
+        onDownload={startDownload}
+        onRename={(item) => void rename(item)}
+        onDuplicate={duplicate}
+        onMove={(item) => void moveOrCopy([item])}
+        onCopy={(item) => void moveOrCopy([item], true)}
+        onTrash={(item) => void trashItems([item])}
+        onShare={props.onShare ? (item) => props.onShare?.([item.path]) : undefined}
+        onShareInbox={props.onShareInbox ? (item) => props.onShareInbox?.(item.path) : undefined}
+        onChanged={refresh}
+        onMarksChanged={props.onMarksChanged}
+        unmarked={props.unmarked}
+        history={props.history}
+      />
+    </div>
+  );
+
   const [searchTags, setSearchTags] = createSignal(false);
   return (
     <>
-      <AppWorkspace.Main scroll={false} class="filesv2-browser" aria-busy={props.pending}>
-        <div ref={surface} class="filesv2-browser__surface">
-          <FileDropTarget
-            label={b().dropInto({ name: folderLabel(folder()) })}
-            disabled={searching() || !canCreate()}
-            onDrop={(files, { dataTransfer }) => dropFiles(files, dataTransfer, folder())}
-          />
-          <header class="filesv2-browser__header">
-            <FolderHeading up={searching() ? null : up()} opening={opening() === "up"} drop={upDrop()} />
-            <div class="flex items-center gap-2">
-              <input
-                ref={filePicker}
-                type="file"
-                multiple
-                class="sr-only"
-                tabIndex={-1}
-                aria-hidden="true"
-                onChange={(event) => {
-                  startUpload(Array.from(event.currentTarget.files ?? []));
-                  event.currentTarget.value = "";
-                }}
-              />
-              <input
-                ref={folderPicker}
-                type="file"
-                multiple
-                class="sr-only"
-                tabIndex={-1}
-                aria-hidden="true"
-                {...{ webkitdirectory: "" }}
-                onChange={(event) => {
-                  startUpload(Array.from(event.currentTarget.files ?? []));
-                  event.currentTarget.value = "";
-                }}
-              />
-              <Dropdown.Root items={addItems()}>
-                <Dropdown.Trigger iconOnly label={b().add} variant="input" disabled={busy() || searching() || !canCreate()}>
-                  <i class="ti ti-plus" aria-hidden="true" />
-                </Dropdown.Trigger>
-              </Dropdown.Root>
-              <IconButton variant="input" label={b().tagSearch} onClick={() => setSearchTags(true)}>
-                <i class="ti ti-tag" aria-hidden="true" />
-              </IconButton>
-              <TextInput
-                type="search"
-                icon="ti ti-search"
-                placeholder={b().search}
-                aria-label={b().searchIn(folder().split("/").at(-1) || baseLabel(props.directory.base, b(), locale()))}
-                value={searchText()}
-                onValueChange={setSearchText}
-                onSubmit={submitSearch}
-                clearable
-                clearLabel={b().clearSearch}
-                onClear={() => {
-                  setSearchText("");
-                  if (searching()) sendFromField(null, props.onSearch?.(null));
-                }}
-                class="filesv2-search"
-              />
-              <Show
-                when={search()}
-                fallback={
-                  <FilterChip
-                    label={b().sortAndFilter}
-                    icon="ti ti-adjustments-horizontal"
-                    iconOnly
-                    variant="input"
-                    position="bottom-right"
-                    value={[view().sort, view().direction, typeFilter(), ...(view().groupFolders ? ["groupFolders"] : [])]}
-                    defaultValue={["name", "asc", "all", "groupFolders"]}
-                    isActive={view().sort !== "name" || view().direction !== "asc" || typeFilter() !== "all" || !view().groupFolders}
-                    onValueChange={(values) => {
-                      updateView({
-                        sort: SORT_KEYS.find((key) => values.includes(key)) ?? "name",
-                        direction: values.includes("desc") ? "desc" : "asc",
-                        groupFolders: values.includes("groupFolders"),
-                        type: TYPE_FILTERS.find((key) => values.includes(key)) ?? "all",
-                      });
-                    }}
-                    options={[
-                      { label: b().sort, options: SORT_KEYS.map((key) => ({ value: key, label: sortLabel(key) })) },
-                      {
-                        label: b().sortDirection,
-                        options: [
-                          { value: "asc", label: b().sortAscending },
-                          { value: "desc", label: b().sortDescending },
-                        ],
-                      },
-                      { label: b().filter, options: TYPE_FILTERS.map((key) => ({ value: key, label: filterLabel(key) })) },
-                      { multiple: true, options: [{ value: "groupFolders", label: b().groupFolders }] },
-                    ]}
-                  />
-                }
-              >
-                {(current) => (
-                  <FilterChip
-                    label={b().sortAndFilter}
-                    icon="ti ti-adjustments-horizontal"
-                    iconOnly
-                    variant="input"
-                    position="bottom-right"
-                    value={[effectiveSort(current()), current().order, current().exact ? "exact" : "similar"]}
-                    defaultValue={[defaultSort(current()), "asc", "similar"]}
-                    isActive={effectiveSort(current()) !== defaultSort(current()) || current().order !== "asc" || current().exact}
-                    onValueChange={(values) =>
-                      changeSearch({
-                        sort: (["relevance", "name", "modified", "size"] as const).find((key) => values.includes(key)),
-                        order: values.includes("desc") ? "desc" : "asc",
-                        exact: values.includes("exact"),
-                      })
-                    }
-                    options={[
-                      {
-                        label: b().sort,
-                        options: [
-                          ...(current().q ? [{ value: "relevance", label: b().sortRelevance }] : []),
-                          ...SORT_KEYS.map((key) => ({ value: key, label: sortLabel(key) })),
-                        ],
-                      },
-                      ...(effectiveSort(current()) === "relevance"
-                        ? []
-                        : [
-                            {
-                              label: b().sortDirection,
-                              options: [
-                                { value: "asc", label: b().sortAscending },
-                                { value: "desc", label: b().sortDescending },
-                              ],
-                            },
-                          ]),
-                      {
-                        label: b().match,
-                        options: [
-                          { value: "similar", label: b().matchSimilar },
-                          { value: "exact", label: b().matchExact },
-                        ],
-                      },
-                    ]}
-                  />
-                )}
-              </Show>
-            </div>
-            <Show when={props.notice}>
-              <InlineGuidance tone="info">{props.notice}</InlineGuidance>
-            </Show>
-            <div class="filesv2-toolbar">
-              <Show when={search()}>
-                {(current) => (
-                  <>
-                    <div class="filesv2-search-filters" role="group" aria-label={b().searchFilters}>
-                      <FilterChip
-                        label={b().filterType}
-                        icon="ti ti-file-search"
-                        showValue
-                        value={current().kind ? [current().kind!] : []}
-                        onValueChange={(values) =>
-                          changeSearch({ kind: (Object.keys(SEARCH_KINDS) as SearchKind[]).find((kind) => values.includes(kind)) })
-                        }
-                        options={[
-                          {
-                            options: (Object.keys(SEARCH_KINDS) as SearchKind[]).map((kind) => ({
-                              value: kind,
-                              label: kindLabel(kind),
-                              icon: kindIcon(kind),
-                            })),
-                          },
-                        ]}
-                      />
-                      <FilterChip
-                        label={b().filterSize}
-                        icon="ti ti-ruler-2"
-                        showValue
-                        value={current().size ? [current().size!] : []}
-                        onValueChange={(values) =>
-                          changeSearch({ size: (Object.keys(SEARCH_SIZES) as SearchSize[]).find((size) => values.includes(size)) })
-                        }
-                        options={[
-                          { options: (Object.keys(SEARCH_SIZES) as SearchSize[]).map((size) => ({ value: size, label: sizeLabel(size) })) },
-                        ]}
-                      />
-                      <FilterChip
-                        label={b().filterModified}
-                        icon="ti ti-calendar"
-                        showValue
-                        value={current().modified ? [current().modified!] : []}
-                        onValueChange={(values) =>
-                          changeSearch({
-                            modified: (Object.keys(SEARCH_MODIFIED) as SearchModified[]).find((modified) => values.includes(modified)),
-                          })
-                        }
-                        options={[
-                          {
-                            options: (Object.keys(SEARCH_MODIFIED) as SearchModified[]).map((modified) => ({
-                              value: modified,
-                              label: modifiedLabel(modified),
-                            })),
-                          },
-                        ]}
-                      />
-                      <Show when={searchFiltered(current())}>
-                        <Button
-                          size="xs"
-                          variant="text"
-                          onClick={() => changeSearch({ kind: undefined, size: undefined, modified: undefined })}
-                        >
-                          {b().resetFilters}
-                        </Button>
-                      </Show>
-                    </div>
-                    <span class="flex-1" />
-                  </>
-                )}
-              </Show>
-              <Show
-                when={selecting()}
-                fallback={
-                  <span class="grid min-h-6 items-center text-xs text-dimmed" role={searching() ? "status" : undefined}>
-                    {/* Both states reserve their space so the toolbar cannot rewrap when a search starts. */}
-                    <span class="col-start-1 row-start-1 flex items-center gap-2" classList={{ invisible: props.pendingSearch }}>
-                      {searching() ? !props.directory.failure && searchCount() : b().pageItems(props.directory.items.length)}
-                      <Show when={props.directory.items.length}>
-                        <span aria-hidden="true">·</span>
-                        <Button size="xs" variant="text" onClick={() => toggleSelecting(true)}>
-                          {b().select}
-                        </Button>
-                      </Show>
-                    </span>
-                    <Show when={searching()}>
-                      <span class="col-start-1 row-start-1" classList={{ invisible: !props.pendingSearch }}>
-                        {b().searching}
-                      </span>
-                    </Show>
-                  </span>
-                }
-              >
-                <span class="filesv2-selection-status text-xs font-medium" role="status">
-                  {b().selectedActions(selectedPaths().length)}
-                </span>
-                <Button size="xs" variant="text" onClick={() => toggleSelecting(false)}>
-                  {b().endSelect}
-                </Button>
-              </Show>
-              <Show when={!searching()}>
-                <span class="flex-1" />
-              </Show>
-              <span class="flex shrink-0 items-center gap-1" hidden={searching()}>
-                <Show when={view().view === "grid"}>
-                  <SegmentedControl
-                    label={b().viewSize}
-                    size="sm"
-                    value={view().size}
-                    options={[
-                      { value: "sm", label: "S" },
-                      { value: "md", label: "M" },
-                      { value: "lg", label: "L" },
-                    ]}
-                    onValueChange={(value) => updateView({ size: value })}
-                  />
-                </Show>
-                <SegmentedControl
-                  label={b().view}
-                  size="sm"
-                  value={view().view}
-                  disabled={searching()}
-                  options={[
-                    { value: "list", label: b().list, icon: "ti ti-list" },
-                    { value: "grid", label: b().grid, icon: "ti ti-layout-grid" },
-                  ]}
-                  onValueChange={(value) => updateView({ view: value })}
+      <FilesColumns
+        label={t().files}
+        detail={
+          detailOpen()
+            ? {
+                label: b().details,
+                back: { label: folderLabel(folder()), href: listHref(), onNavigate: closeInspector },
+                content: inspector,
+              }
+            : null
+        }
+      >
+        <AppWorkspace.Main scroll={false} class="filesv2-browser" aria-busy={props.pending}>
+          <div ref={surface} class="filesv2-browser__surface">
+            <FileDropTarget
+              label={b().dropInto({ name: folderLabel(folder()) })}
+              disabled={searching() || !canCreate()}
+              onDrop={(files, { dataTransfer }) => dropFiles(files, dataTransfer, folder())}
+            />
+            <header class="filesv2-browser__header">
+              <FolderHeading up={searching() ? null : up()} opening={opening() === "up"} drop={upDrop()} />
+              <div class="flex items-center gap-2">
+                <input
+                  ref={filePicker}
+                  type="file"
+                  multiple
+                  class="sr-only"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  onChange={(event) => {
+                    startUpload(Array.from(event.currentTarget.files ?? []));
+                    event.currentTarget.value = "";
+                  }}
                 />
-              </span>
-            </div>
-            <For each={props.issues}>
-              {(issue) => (
-                <InlineGuidance tone="info">
-                  <strong>{t()[issue.area]}: </strong>
-                  {issueMessage(issue.code, t)}
-                </InlineGuidance>
-              )}
-            </For>
-            <Show when={props.error && !loadingMore() && !moreError()}>
-              <InlineGuidance tone="danger" role="alert">
-                {props.error}{" "}
-                <Button size="xs" variant="text" onClick={props.onRetry}>
-                  {b().retry}
-                </Button>
-              </InlineGuidance>
-            </Show>
-          </header>
-          <Show when={props.directory.readme}>
-            {(readme) => (
-              <section aria-label={b().folderReadme}>
-                <FolderReadme baseId={baseId()} entry={readme()} onExpand={() => preview(readme())} />
-              </section>
-            )}
-          </Show>
-          <Show when={!props.pendingSearch && !(searching() && props.directory.failure)} fallback={searchStatus()}>
-            <Show
-              when={props.directory.items.length || (!searching() && (folder() || props.onOpenTrash || props.onOpenOverview))}
-              fallback={
-                <Show when={search()} fallback={folderState()}>
+                <input
+                  ref={folderPicker}
+                  type="file"
+                  multiple
+                  class="sr-only"
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  {...{ webkitdirectory: "" }}
+                  onChange={(event) => {
+                    startUpload(Array.from(event.currentTarget.files ?? []));
+                    event.currentTarget.value = "";
+                  }}
+                />
+                <Dropdown.Root items={addItems()}>
+                  <Dropdown.Trigger iconOnly label={b().add} variant="input" disabled={busy() || searching() || !canCreate()}>
+                    <i class="ti ti-plus" aria-hidden="true" />
+                  </Dropdown.Trigger>
+                </Dropdown.Root>
+                <IconButton variant="input" label={b().tagSearch} onClick={() => setSearchTags(true)}>
+                  <i class="ti ti-tag" aria-hidden="true" />
+                </IconButton>
+                <TextInput
+                  type="search"
+                  icon="ti ti-search"
+                  placeholder={b().search}
+                  aria-label={b().searchIn(folder().split("/").at(-1) || baseLabel(props.directory.base, b(), locale()))}
+                  value={searchText()}
+                  onValueChange={setSearchText}
+                  onSubmit={submitSearch}
+                  clearable
+                  clearLabel={b().clearSearch}
+                  onClear={() => {
+                    setSearchText("");
+                    if (searching()) sendFromField(null, props.onSearch?.(null));
+                  }}
+                  class="filesv2-search"
+                />
+                <Show
+                  when={search()}
+                  fallback={
+                    <FilterChip
+                      label={b().sortAndFilter}
+                      icon="ti ti-adjustments-horizontal"
+                      iconOnly
+                      variant="input"
+                      position="bottom-right"
+                      value={[view().sort, view().direction, typeFilter(), ...(view().groupFolders ? ["groupFolders"] : [])]}
+                      defaultValue={["name", "asc", "all", "groupFolders"]}
+                      isActive={view().sort !== "name" || view().direction !== "asc" || typeFilter() !== "all" || !view().groupFolders}
+                      onValueChange={(values) => {
+                        updateView({
+                          sort: SORT_KEYS.find((key) => values.includes(key)) ?? "name",
+                          direction: values.includes("desc") ? "desc" : "asc",
+                          groupFolders: values.includes("groupFolders"),
+                          type: TYPE_FILTERS.find((key) => values.includes(key)) ?? "all",
+                        });
+                      }}
+                      options={[
+                        { label: b().sort, options: SORT_KEYS.map((key) => ({ value: key, label: sortLabel(key) })) },
+                        {
+                          label: b().sortDirection,
+                          options: [
+                            { value: "asc", label: b().sortAscending },
+                            { value: "desc", label: b().sortDescending },
+                          ],
+                        },
+                        { label: b().filter, options: TYPE_FILTERS.map((key) => ({ value: key, label: filterLabel(key) })) },
+                        { multiple: true, options: [{ value: "groupFolders", label: b().groupFolders }] },
+                      ]}
+                    />
+                  }
+                >
                   {(current) => (
-                    <Show
-                      when={current().q ? props.onSearchHistory : undefined}
-                      fallback={
-                        <Placeholder
-                          class="flex-1"
-                          variant="panel"
-                          state="no-results"
-                          title={b().noResultsTitle}
-                          description={searchFiltered(current()) ? b().noResultsFiltered : b().noResultsDescription}
-                          illustration={<Illustration name={searchFiltered(current()) ? "filter" : "search"} />}
-                          inlineAction={
-                            searchFiltered(current())
-                              ? {
-                                  label: b().resetFilters,
-                                  onClick: () => changeSearch({ kind: undefined, size: undefined, modified: undefined }),
-                                }
-                              : undefined
-                          }
-                        />
+                    <FilterChip
+                      label={b().sortAndFilter}
+                      icon="ti ti-adjustments-horizontal"
+                      iconOnly
+                      variant="input"
+                      position="bottom-right"
+                      value={[effectiveSort(current()), current().order, current().exact ? "exact" : "similar"]}
+                      defaultValue={[defaultSort(current()), "asc", "similar"]}
+                      isActive={effectiveSort(current()) !== defaultSort(current()) || current().order !== "asc" || current().exact}
+                      onValueChange={(values) =>
+                        changeSearch({
+                          sort: (["relevance", "name", "modified", "size"] as const).find((key) => values.includes(key)),
+                          order: values.includes("desc") ? "desc" : "asc",
+                          exact: values.includes("exact"),
+                        })
                       }
-                    >
-                      {(searchHistory) => (
-                        <Placeholder
-                          state="no-results"
-                          title={h().emptySearchTitle(current().q)}
-                          description={h().emptySearchText}
-                          inlineAction={{ label: h().searchInHistory, onClick: () => searchHistory()(current().q) }}
-                          action={
-                            <div class="flex flex-wrap justify-center gap-2">
-                              <Show when={searchFiltered(current())}>
-                                <Button
-                                  variant="secondary"
-                                  onClick={() => changeSearch({ kind: undefined, size: undefined, modified: undefined })}
-                                >
-                                  {b().resetFilters}
-                                </Button>
-                              </Show>
-                              <Button variant="text" onClick={() => props.onSearch?.(null)}>
-                                <i class="ti ti-x" aria-hidden="true" />
-                                {h().clearSearch}
-                              </Button>
-                            </div>
-                          }
-                          illustration={<Illustration name="search" />}
-                        />
-                      )}
-                    </Show>
+                      options={[
+                        {
+                          label: b().sort,
+                          options: [
+                            ...(current().q ? [{ value: "relevance", label: b().sortRelevance }] : []),
+                            ...SORT_KEYS.map((key) => ({ value: key, label: sortLabel(key) })),
+                          ],
+                        },
+                        ...(effectiveSort(current()) === "relevance"
+                          ? []
+                          : [
+                              {
+                                label: b().sortDirection,
+                                options: [
+                                  { value: "asc", label: b().sortAscending },
+                                  { value: "desc", label: b().sortDescending },
+                                ],
+                              },
+                            ]),
+                        {
+                          label: b().match,
+                          options: [
+                            { value: "similar", label: b().matchSimilar },
+                            { value: "exact", label: b().matchExact },
+                          ],
+                        },
+                      ]}
+                    />
                   )}
                 </Show>
-              }
-            >
-              <ContextMenu class="filesv2-browser__collection" tabIndex={-1} items={contextItems()} label={t().actions} disabled={busy()}>
-                <ScrollArea
-                  class="filesv2-browser__scroll h-full"
-                  scrollPreserveKey={`filesv2:${folderKey(baseIdentity(), folder())}:${props.after ?? ""}:${view().view}`}
-                >
-                  <Show
-                    when={view().view === "grid"}
-                    fallback={
-                      <>
-                        <FileList
-                          baseId={baseId()}
-                          rows={listRows()}
-                          selection={interactiveSelection}
-                          label={t().files}
-                          pathBase={searching() ? folder() : null}
-                          hereLabel={folderLabel(folder())}
-                          showModified
-                          timeZone={props.history?.env.timeZone}
-                          opening={opening()}
-                          selecting={selecting()}
-                          after={virtualAfter()}
-                          rowProps={(row) => ({ ...dragProps(row), ...folderDrop(row), ...hoverProps(row) })}
-                          messages={listMessages()}
-                          sort={listSort()}
-                          onSort={(key) => {
-                            const current = search();
-                            if (!current) {
-                              updateView(
-                                view().sort === key
-                                  ? { direction: view().direction === "asc" ? "desc" : "asc" }
-                                  : { sort: key, direction: "asc" },
-                              );
-                              return;
-                            }
-                            const sorted = effectiveSort(current) === key;
-                            changeSearch({ sort: key, order: sorted && current.order === "asc" ? "desc" : "asc" });
-                          }}
-                          onOpen={open}
-                          onDetails={(row) => selection.select(row.path)}
-                          onContextMenu={focusContext}
-                          onRowClick={rowClick}
+              </div>
+              <Show when={props.notice}>
+                <InlineGuidance tone="info">{props.notice}</InlineGuidance>
+              </Show>
+              <div class="filesv2-toolbar">
+                <Show when={search()}>
+                  {(current) => (
+                    <>
+                      <div class="filesv2-search-filters" role="group" aria-label={b().searchFilters}>
+                        <FilterChip
+                          label={b().filterType}
+                          icon="ti ti-file-search"
+                          showValue
+                          value={current().kind ? [current().kind!] : []}
+                          onValueChange={(values) =>
+                            changeSearch({ kind: (Object.keys(SEARCH_KINDS) as SearchKind[]).find((kind) => values.includes(kind)) })
+                          }
+                          options={[
+                            {
+                              options: (Object.keys(SEARCH_KINDS) as SearchKind[]).map((kind) => ({
+                                value: kind,
+                                label: kindLabel(kind),
+                                icon: kindIcon(kind),
+                              })),
+                            },
+                          ]}
                         />
-                        <Show when={!props.directory.items.length}>{folderState()}</Show>
-                      </>
-                    }
-                  >
-                    <div class="filesv2-grid-wrap">
-                      <FileGrid
-                        rows={gridRows()}
-                        getRowId={(row) => row.path}
-                        selection={interactiveSelection}
-                        label={t().files}
-                        size={view().size}
-                        onOpen={(row) => {
-                          if (row.operation) return;
-                          const virtual = virtualOf(row);
-                          if (virtual) virtual.onClick();
-                          else open(row);
-                        }}
-                        itemProps={(row): RowAttributes =>
-                          row.operation
-                            ? { "data-operation": row.operation.state }
-                            : virtualOf(row)
-                              ? {}
-                              : { ...dragProps(row), ...folderDrop(row), ...hoverProps(row) }
-                        }
-                        onContextMenu={(row) => !virtualOf(row) && !row.operation && focusContext(row)}
-                        onRowClick={(row) => {
-                          if (row.operation) return;
-                          const virtual = virtualOf(row);
-                          if (virtual) virtual.onClick();
-                          else if (!selecting() && row.directory) open(row);
-                        }}
-                        renderPreview={(row) => {
-                          // A file in the making shows its progress or failure in the tile's place.
-                          if (row.operation)
-                            return (
-                              <span
-                                class="filesv2-thumbnail filesv2-thumbnail--large filesv2-thumbnail--virtual"
-                                data-state={row.operation.state}
-                              >
-                                <i
-                                  class={row.operation.state === "failed" ? "ti ti-alert-triangle" : "ti ti-loader-2 animate-spin"}
-                                  aria-hidden="true"
-                                />
-                              </span>
-                            );
-                          const virtual = virtualOf(row);
-                          if (virtual)
-                            return (
-                              <span class="filesv2-thumbnail filesv2-thumbnail--large filesv2-thumbnail--virtual">
-                                <i class={opening() === virtual.key ? "ti ti-loader-2 animate-spin" : virtual.icon} aria-hidden="true" />
-                              </span>
-                            );
-                          return (
-                            <>
-                              {gridCheck(row)}
-                              {opening() === row.path ? (
-                                <i class="ti ti-loader-2 animate-spin text-3xl text-dimmed" aria-hidden="true" />
-                              ) : (
-                                <FileThumbnail baseId={baseId()} locationKey={props.directory.base.locationKey} entry={row} large />
-                              )}
-                            </>
-                          );
-                        }}
-                        renderLabel={(row) => <span title={virtualOf(row) ? undefined : row.name}>{row.name}</span>}
-                        renderMeta={(row) => {
-                          if (row.operation)
-                            return (
-                              <span class="filesv2-grid-operation" data-state={row.operation.state}>
-                                <span
-                                  class="filesv2-grid-operation__text"
-                                  role={row.operation.state === "failed" ? "alert" : "status"}
-                                  title={row.operation.text}
-                                >
-                                  {row.operation.text}
-                                </span>
-                                <span class="filesv2-grid-operation__actions">
-                                  <For each={row.operation.actions}>
-                                    {(action) => (
-                                      <Button size="xs" variant="link" onClick={action.onClick}>
-                                        {action.label}
-                                      </Button>
-                                    )}
-                                  </For>
-                                </span>
-                              </span>
-                            );
-                          if (row.fresh)
-                            return (
-                              <span class="filesv2-list__fresh">
-                                <i class="ti ti-circle-check" aria-hidden="true" />
-                                {row.fresh}
-                              </span>
-                            );
-                          if (virtualOf(row)) return null;
-                          return row.directory ? b().folder : <Format.Bytes value={row.size} />;
-                        }}
-                      />
-                      <Show when={!props.directory.items.length}>{folderState()}</Show>
-                    </div>
-                  </Show>
-                  <Show when={props.directory.next}>
-                    <div class="filesv2-browser__pagination">
-                      <Button size="sm" variant="link" loading={loadingMore()} onClick={() => void loadMore()}>
-                        {moreError() ? b().retry : b().loadMore}
-                        <i class={moreError() ? "ti ti-refresh" : "ti ti-chevron-down"} aria-hidden="true" />
-                      </Button>
-                      <Show when={moreError()}>
-                        <InlineGuidance role="alert">{b().loadMoreFailed}</InlineGuidance>
+                        <FilterChip
+                          label={b().filterSize}
+                          icon="ti ti-ruler-2"
+                          showValue
+                          value={current().size ? [current().size!] : []}
+                          onValueChange={(values) =>
+                            changeSearch({ size: (Object.keys(SEARCH_SIZES) as SearchSize[]).find((size) => values.includes(size)) })
+                          }
+                          options={[
+                            {
+                              options: (Object.keys(SEARCH_SIZES) as SearchSize[]).map((size) => ({ value: size, label: sizeLabel(size) })),
+                            },
+                          ]}
+                        />
+                        <FilterChip
+                          label={b().filterModified}
+                          icon="ti ti-calendar"
+                          showValue
+                          value={current().modified ? [current().modified!] : []}
+                          onValueChange={(values) =>
+                            changeSearch({
+                              modified: (Object.keys(SEARCH_MODIFIED) as SearchModified[]).find((modified) => values.includes(modified)),
+                            })
+                          }
+                          options={[
+                            {
+                              options: (Object.keys(SEARCH_MODIFIED) as SearchModified[]).map((modified) => ({
+                                value: modified,
+                                label: modifiedLabel(modified),
+                              })),
+                            },
+                          ]}
+                        />
+                        <Show when={searchFiltered(current())}>
+                          <Button
+                            size="xs"
+                            variant="text"
+                            onClick={() => changeSearch({ kind: undefined, size: undefined, modified: undefined })}
+                          >
+                            {b().resetFilters}
+                          </Button>
+                        </Show>
+                      </div>
+                      <span class="flex-1" />
+                    </>
+                  )}
+                </Show>
+                <Show
+                  when={selecting()}
+                  fallback={
+                    <span class="grid min-h-6 items-center text-xs text-dimmed" role={searching() ? "status" : undefined}>
+                      {/* Both states reserve their space so the toolbar cannot rewrap when a search starts. */}
+                      <span class="col-start-1 row-start-1 flex items-center gap-2" classList={{ invisible: props.pendingSearch }}>
+                        {searching() ? !props.directory.failure && searchCount() : b().pageItems(props.directory.items.length)}
+                        <Show when={props.directory.items.length}>
+                          <span aria-hidden="true">·</span>
+                          <Button size="xs" variant="text" onClick={() => toggleSelecting(true)}>
+                            {b().select}
+                          </Button>
+                        </Show>
+                      </span>
+                      <Show when={searching()}>
+                        <span class="col-start-1 row-start-1" classList={{ invisible: !props.pendingSearch }}>
+                          {b().searching}
+                        </span>
                       </Show>
-                    </div>
+                    </span>
+                  }
+                >
+                  <span class="filesv2-selection-status text-xs font-medium" role="status">
+                    {b().selectedActions(selectedPaths().length)}
+                  </span>
+                  <Button size="xs" variant="text" onClick={() => toggleSelecting(false)}>
+                    {b().endSelect}
+                  </Button>
+                </Show>
+                <Show when={!searching()}>
+                  <span class="flex-1" />
+                </Show>
+                <span class="flex shrink-0 items-center gap-1" hidden={searching()}>
+                  <Show when={view().view === "grid"}>
+                    <SegmentedControl
+                      label={b().viewSize}
+                      size="sm"
+                      value={view().size}
+                      options={[
+                        { value: "sm", label: "S" },
+                        { value: "md", label: "M" },
+                        { value: "lg", label: "L" },
+                      ]}
+                      onValueChange={(value) => updateView({ size: value })}
+                    />
                   </Show>
-                  {/*
-                   * The selection's actions float at the bottom of the column; the list scrolls beneath and ends above.
-                   * The pill keeps its place while nothing is selected, only hidden, so showing or hiding it never moves a
-                   * row, also at the end of a long list.
-                   */}
-                  <Toolbar
-                    label={b().selectionActions}
-                    variant="floating"
-                    moreItems={selected().length ? pillMore() : undefined}
-                    class={selected().length ? "filesv2-selection-pill" : "filesv2-selection-pill filesv2-selection-pill--idle"}
-                  >
-                    <Show when={selected().length > 0}>
-                      <Toolbar.Action label={b().clear} icon="ti ti-x" onClick={() => toggleSelecting(false)} />
-                      <Toolbar.Label>{b().pillCount({ n: selected().length, kind: pillKind(selected()) })}</Toolbar.Label>
-                      <Toolbar.Separator />
-                      <For each={suggestions()}>
-                        {(suggestion, index) => (
-                          <Toolbar.Action
-                            label={suggestion.label}
-                            icon={suggestion.icon}
-                            text
-                            priority={2 + index()}
-                            disabled={busy()}
-                            onClick={suggestion.run}
+                  <SegmentedControl
+                    label={b().view}
+                    size="sm"
+                    value={view().view}
+                    disabled={searching()}
+                    options={[
+                      { value: "list", label: b().list, icon: "ti ti-list" },
+                      { value: "grid", label: b().grid, icon: "ti ti-layout-grid" },
+                    ]}
+                    onValueChange={(value) => updateView({ view: value })}
+                  />
+                </span>
+              </div>
+              <For each={props.issues}>
+                {(issue) => (
+                  <InlineGuidance tone="info">
+                    <strong>{t()[issue.area]}: </strong>
+                    {issueMessage(issue.code, t)}
+                  </InlineGuidance>
+                )}
+              </For>
+              <Show when={props.error && !loadingMore() && !moreError()}>
+                <InlineGuidance tone="danger" role="alert">
+                  {props.error}{" "}
+                  <Button size="xs" variant="text" onClick={props.onRetry}>
+                    {b().retry}
+                  </Button>
+                </InlineGuidance>
+              </Show>
+            </header>
+            <Show when={props.directory.readme}>
+              {(readme) => (
+                <section aria-label={b().folderReadme}>
+                  <FolderReadme baseId={baseId()} entry={readme()} onExpand={() => preview(readme())} />
+                </section>
+              )}
+            </Show>
+            <Show when={!props.pendingSearch && !(searching() && props.directory.failure)} fallback={searchStatus()}>
+              <Show
+                when={props.directory.items.length || !searching()}
+                fallback={
+                  <Show when={search()} fallback={folderState()}>
+                    {(current) => (
+                      <Show
+                        when={current().q ? props.onSearchHistory : undefined}
+                        fallback={
+                          <Placeholder
+                            class="flex-1"
+                            variant="panel"
+                            state="no-results"
+                            title={b().noResultsTitle}
+                            description={searchFiltered(current()) ? b().noResultsFiltered : b().noResultsDescription}
+                            illustration={<Illustration name={searchFiltered(current()) ? "filter" : "search"} />}
+                            inlineAction={
+                              searchFiltered(current())
+                                ? {
+                                    label: b().resetFilters,
+                                    onClick: () => changeSearch({ kind: undefined, size: undefined, modified: undefined }),
+                                  }
+                                : undefined
+                            }
+                          />
+                        }
+                      >
+                        {(searchHistory) => (
+                          <Placeholder
+                            state="no-results"
+                            title={h().emptySearchTitle(current().q)}
+                            description={h().emptySearchText}
+                            inlineAction={{ label: h().searchInHistory, onClick: () => searchHistory()(current().q) }}
+                            action={
+                              <div class="flex flex-wrap justify-center gap-2">
+                                <Show when={searchFiltered(current())}>
+                                  <Button
+                                    variant="secondary"
+                                    onClick={() => changeSearch({ kind: undefined, size: undefined, modified: undefined })}
+                                  >
+                                    {b().resetFilters}
+                                  </Button>
+                                </Show>
+                                <Button variant="text" onClick={() => props.onSearch?.(null)}>
+                                  <i class="ti ti-x" aria-hidden="true" />
+                                  {h().clearSearch}
+                                </Button>
+                              </div>
+                            }
+                            illustration={<Illustration name="search" />}
                           />
                         )}
-                      </For>
-                      <Toolbar.Separator />
-                      <Toolbar.Action
-                        label={selected().length === 1 && !selected()[0]!.directory ? t().download : b().downloadZip}
-                        icon="ti ti-download"
-                        priority={5}
-                        disabled={busy()}
-                        onClick={() => startDownload(selected())}
-                      />
-                      <Show when={props.onShare && shareable(selected())}>
-                        <Toolbar.Action
-                          label={b().shareSelection}
-                          icon="ti ti-world-share"
-                          priority={6}
-                          onClick={() => props.onShare?.(selected().map((item) => item.path))}
-                        />
                       </Show>
-                      <Show when={!searching()}>
-                        <Toolbar.Action
-                          label={b().moveTo}
-                          icon="ti ti-arrow-move-right"
-                          priority={7}
-                          disabled={busy() || !movable(selected())}
-                          onClick={() => void moveOrCopy(selected())}
-                        />
-                      </Show>
-                    </Show>
-                  </Toolbar>
-                </ScrollArea>
-              </ContextMenu>
-            </Show>
-          </Show>
-          <Show when={props.after}>
-            <div class="filesv2-browser__pagination">
-              <ButtonLink
-                href={filesUrl(baseId(), folder(), null, null, search(), activeBrowse())}
-                navigation="enhanced"
-                onNavigate={props.onNavigate}
-                size="sm"
-                variant="text"
+                    )}
+                  </Show>
+                }
               >
-                {t().first}
-              </ButtonLink>
-            </div>
-          </Show>
-        </div>
-      </AppWorkspace.Main>
+                <ContextMenu class="filesv2-browser__collection" tabIndex={-1} items={contextItems()} label={t().actions} disabled={busy()}>
+                  <ScrollArea
+                    class="filesv2-browser__scroll h-full"
+                    scrollPreserveKey={`filesv2:${folderKey(baseIdentity(), folder())}:${props.after ?? ""}:${view().view}`}
+                  >
+                    <Show
+                      when={view().view === "grid"}
+                      fallback={
+                        <>
+                          <FileList
+                            baseId={baseId()}
+                            rows={listRows()}
+                            selection={interactiveSelection}
+                            label={t().files}
+                            pathBase={searching() ? folder() : null}
+                            hereLabel={folderLabel(folder())}
+                            showModified
+                            timeZone={props.history?.env.timeZone}
+                            opening={opening()}
+                            selecting={selecting()}
+                            rowProps={(row) => ({ ...dragProps(row), ...folderDrop(row), ...hoverProps(row) })}
+                            messages={listMessages()}
+                            sort={listSort()}
+                            onSort={(key) => {
+                              const current = search();
+                              if (!current) {
+                                updateView(
+                                  view().sort === key
+                                    ? { direction: view().direction === "asc" ? "desc" : "asc" }
+                                    : { sort: key, direction: "asc" },
+                                );
+                                return;
+                              }
+                              const sorted = effectiveSort(current) === key;
+                              changeSearch({ sort: key, order: sorted && current.order === "asc" ? "desc" : "asc" });
+                            }}
+                            onOpen={open}
+                            onDetails={(row) => selection.select(row.path)}
+                            onContextMenu={focusContext}
+                            onRowClick={rowClick}
+                          />
+                          <Show when={!props.directory.items.length}>{folderState()}</Show>
+                        </>
+                      }
+                    >
+                      <div class="filesv2-grid-wrap">
+                        <FileGrid
+                          rows={listRows()}
+                          getRowId={(row) => row.path}
+                          selection={interactiveSelection}
+                          label={t().files}
+                          size={view().size}
+                          onOpen={(row) => {
+                            if (!row.operation) open(row);
+                          }}
+                          itemProps={(row): RowAttributes =>
+                            row.operation
+                              ? { "data-operation": row.operation.state }
+                              : { ...dragProps(row), ...folderDrop(row), ...hoverProps(row) }
+                          }
+                          onContextMenu={(row) => !row.operation && focusContext(row)}
+                          onRowClick={(row) => {
+                            if (!row.operation && !selecting() && row.directory) open(row);
+                          }}
+                          renderPreview={(row) => {
+                            // A file in the making shows its progress or failure in the tile's place.
+                            if (row.operation)
+                              return (
+                                <span
+                                  class="filesv2-thumbnail filesv2-thumbnail--large filesv2-thumbnail--virtual"
+                                  data-state={row.operation.state}
+                                >
+                                  <i
+                                    class={row.operation.state === "failed" ? "ti ti-alert-triangle" : "ti ti-loader-2 animate-spin"}
+                                    aria-hidden="true"
+                                  />
+                                </span>
+                              );
+                            return (
+                              <>
+                                {gridCheck(row)}
+                                {opening() === row.path ? (
+                                  <i class="ti ti-loader-2 animate-spin text-3xl text-dimmed" aria-hidden="true" />
+                                ) : (
+                                  <FileThumbnail baseId={baseId()} locationKey={props.directory.base.locationKey} entry={row} large />
+                                )}
+                              </>
+                            );
+                          }}
+                          renderLabel={(row) => <span title={row.name}>{row.name}</span>}
+                          renderMeta={(row) => {
+                            if (row.operation)
+                              return (
+                                <span class="filesv2-grid-operation" data-state={row.operation.state}>
+                                  <span
+                                    class="filesv2-grid-operation__text"
+                                    role={row.operation.state === "failed" ? "alert" : "status"}
+                                    title={row.operation.text}
+                                  >
+                                    {row.operation.text}
+                                  </span>
+                                  <span class="filesv2-grid-operation__actions">
+                                    <For each={row.operation.actions}>
+                                      {(action) => (
+                                        <Button size="xs" variant="link" onClick={action.onClick}>
+                                          {action.label}
+                                        </Button>
+                                      )}
+                                    </For>
+                                  </span>
+                                </span>
+                              );
+                            if (row.fresh)
+                              return (
+                                <span class="filesv2-list__fresh">
+                                  <i class="ti ti-circle-check" aria-hidden="true" />
+                                  {row.fresh}
+                                </span>
+                              );
+                            return row.directory ? b().folder : <Format.Bytes value={row.size} />;
+                          }}
+                        />
+                        <Show when={!props.directory.items.length}>{folderState()}</Show>
+                      </div>
+                    </Show>
+                    <Show when={props.directory.next}>
+                      <div class="filesv2-browser__pagination">
+                        <Button size="sm" variant="link" loading={loadingMore()} onClick={() => void loadMore()}>
+                          {moreError() ? b().retry : b().loadMore}
+                          <i class={moreError() ? "ti ti-refresh" : "ti ti-chevron-down"} aria-hidden="true" />
+                        </Button>
+                        <Show when={moreError()}>
+                          <InlineGuidance role="alert">{b().loadMoreFailed}</InlineGuidance>
+                        </Show>
+                      </div>
+                    </Show>
+                    {/*
+                     * The selection's actions float at the bottom of the column; the list scrolls beneath and ends above.
+                     * The pill keeps its place while nothing is selected, only hidden, so showing or hiding it never moves a
+                     * row, also at the end of a long list.
+                     */}
+                    <Toolbar
+                      label={b().selectionActions}
+                      variant="floating"
+                      moreItems={selected().length ? pillMore() : undefined}
+                      class={selected().length ? "filesv2-selection-pill" : "filesv2-selection-pill filesv2-selection-pill--idle"}
+                    >
+                      <Show when={selected().length > 0}>
+                        <Toolbar.Action label={b().clear} icon="ti ti-x" onClick={() => toggleSelecting(false)} />
+                        <Toolbar.Label>{b().pillCount({ n: selected().length, kind: pillKind(selected()) })}</Toolbar.Label>
+                        <Toolbar.Separator />
+                        <For each={suggestions()}>
+                          {(suggestion, index) => (
+                            <Toolbar.Action
+                              label={suggestion.label}
+                              icon={suggestion.icon}
+                              text
+                              priority={2 + index()}
+                              disabled={busy()}
+                              onClick={suggestion.run}
+                            />
+                          )}
+                        </For>
+                        <Toolbar.Separator />
+                        <Toolbar.Action
+                          label={selected().length === 1 && !selected()[0]!.directory ? t().download : b().downloadZip}
+                          icon="ti ti-download"
+                          priority={5}
+                          disabled={busy()}
+                          onClick={() => startDownload(selected())}
+                        />
+                        <Show when={props.onShare && shareable(selected())}>
+                          <Toolbar.Action
+                            label={b().shareSelection}
+                            icon="ti ti-world-share"
+                            priority={6}
+                            onClick={() => props.onShare?.(selected().map((item) => item.path))}
+                          />
+                        </Show>
+                        <Show when={!searching()}>
+                          <Toolbar.Action
+                            label={b().moveTo}
+                            icon="ti ti-arrow-move-right"
+                            priority={7}
+                            disabled={busy() || !movable(selected())}
+                            onClick={() => void moveOrCopy(selected())}
+                          />
+                        </Show>
+                      </Show>
+                    </Toolbar>
+                  </ScrollArea>
+                </ContextMenu>
+              </Show>
+            </Show>
+            <Show when={props.after}>
+              <div class="filesv2-browser__pagination">
+                <ButtonLink
+                  href={filesUrl(baseId(), folder(), null, null, search(), activeBrowse())}
+                  navigation="enhanced"
+                  onNavigate={props.onNavigate}
+                  size="sm"
+                  variant="text"
+                >
+                  {t().first}
+                </ButtonLink>
+              </div>
+            </Show>
+          </div>
+        </AppWorkspace.Main>
+      </FilesColumns>
       <Show when={choosingTemplate()}>
         <div class="k2-ui">
           <TemplatePicker close={createFromTemplate} />
@@ -2158,35 +2181,6 @@ export default function Browser(props: {
           />
         )}
       </Show>
-      <AppWorkspace.Detail id="filesv2-inspector" open={detailOpen()} onClose={closeInspector} width="md" phone="page">
-        <Show when={detailOpen()}>
-          <FileInspector
-            onNavigate={props.onNavigate}
-            base={props.directory.base}
-            paths={selectedPaths().length > 1 ? selected().map((row) => row.path) : selectedPaths()}
-            selected={selected()}
-            initial={props.detail}
-            busy={busy()}
-            onClose={closeInspector}
-            onOpen={open}
-            onPreview={preview}
-            editable={editable}
-            canCreate={parentPath(selectedPaths()[0] ?? "") === props.directory.path ? canCreate() : undefined}
-            canEdit={selected().length === 1 ? selected()[0]?.actions?.write : undefined}
-            onDownload={startDownload}
-            onRename={(item) => void rename(item)}
-            onDuplicate={duplicate}
-            onMove={(item) => void moveOrCopy([item])}
-            onCopy={(item) => void moveOrCopy([item], true)}
-            onTrash={(item) => void trashItems([item])}
-            onShare={props.onShare ? (item) => props.onShare?.([item.path]) : undefined}
-            onShareInbox={props.onShareInbox ? (item) => props.onShareInbox?.(item.path) : undefined}
-            onChanged={refresh}
-            onMarksChanged={props.onMarksChanged}
-            history={props.history}
-          />
-        </Show>
-      </AppWorkspace.Detail>
     </>
   );
 }

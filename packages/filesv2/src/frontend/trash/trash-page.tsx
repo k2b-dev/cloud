@@ -1,9 +1,10 @@
 import type { requestCall } from "../../files-call";
 import { filesService } from "../../service";
 import { personalBase } from "../v2/files-places";
+import { loadPlaces, type PlacesService } from "../v2/places-loader";
 import type { FilesTrashProps } from "./trash-model";
 
-type TrashService = Pick<typeof filesService, "bases" | "trash" | "activeShareCount">;
+type TrashService = Pick<typeof filesService, "bases" | "trash"> & PlacesService;
 
 /**
  * The trash of one storage the person reaches, as the v2 page shows it: the storage the address names, else their own,
@@ -20,12 +21,12 @@ export async function loadTrash(
   const existing = bases.items.filter((base) => base.status === "existing");
   const base = existing.find((item) => item.id === options.baseId) ?? personalBase(existing) ?? existing[0];
   if (!base) return null;
-  const [page, shareCount] = await Promise.all([
+  const [page, places] = await Promise.all([
     service
       .trash(call, { baseId: base.id })
       .then(({ entries, next }) => ({ entries, next }))
       .catch(() => null),
-    service.activeShareCount(call).catch(() => null),
+    loadPlaces(call, service),
   ]);
-  return { bases: bases.items, issues: bases.issues, base, page, shareCount, now: options.now, timeZone: options.timeZone };
+  return { bases: bases.items, issues: bases.issues, base, page, ...places, now: options.now, timeZone: options.timeZone };
 }

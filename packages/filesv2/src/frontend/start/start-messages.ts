@@ -15,7 +15,9 @@ export const startMessages = i18n.define({
       create: "New",
       storage: "Storage",
       personal: "Personal",
-      folders: "Folders",
+      quickAccess: "Quick access",
+      activityOfStorage: "Activity of this storage",
+      removeQuickAccess: "Remove from favorites",
       favorites: "Favorites",
       showAllFavorites: (count: number) => `Show all ${count}`,
       showAllFavoritesPlain: "Show all",
@@ -26,8 +28,8 @@ export const startMessages = i18n.define({
       noFavorites: "No favorites yet. Mark files or folders with the star in their details.",
       recentTitle: "Opened lately",
       noRecent: "Files you open or download appear here.",
-      recentFailed: "The files opened lately could not be loaded.",
       marksFailed: "Your favorites and the files opened lately could not be loaded.",
+      changesFailed: "Your own latest changes could not be loaded; they are missing below.",
       retry: "Try again",
       cloudUnavailable: "Your Cloud storage could not be reached; it is missing below.",
       freeipaUnavailable: "Your FreeIPA storage could not be reached; it is missing below.",
@@ -62,7 +64,9 @@ export const startMessages = i18n.define({
       create: "Neu",
       storage: "Ablagen",
       personal: "Persönlich",
-      folders: "Ordner",
+      quickAccess: "Schnellzugriff",
+      activityOfStorage: "Aktivität dieser Ablage",
+      removeQuickAccess: "Aus Favoriten entfernen",
       favorites: "Favoriten",
       showAllFavorites: (count: number) => `Alle ${count} anzeigen`,
       showAllFavoritesPlain: "Alle anzeigen",
@@ -73,8 +77,8 @@ export const startMessages = i18n.define({
       noFavorites: "Noch keine Favoriten. Markiere Dateien oder Ordner in ihren Details mit dem Stern.",
       recentTitle: "Zuletzt geöffnet",
       noRecent: "Dateien, die du öffnest oder herunterlädst, erscheinen hier.",
-      recentFailed: "Die zuletzt geöffneten Dateien ließen sich nicht laden.",
       marksFailed: "Deine Favoriten und die zuletzt geöffneten Dateien ließen sich nicht laden.",
+      changesFailed: "Deine letzten Änderungen ließen sich nicht laden; sie fehlen unten.",
       retry: "Erneut versuchen",
       cloudUnavailable: "Deine Cloud-Ablagen sind gerade nicht erreichbar und fehlen unten.",
       freeipaUnavailable: "Deine FreeIPA-Ablagen sind gerade nicht erreichbar und fehlen unten.",
@@ -103,6 +107,9 @@ export const startMessages = i18n.define({
 });
 
 export type StartMessages = ReturnType<typeof startMessages.resolve>["t"];
+
+/** What the start page is: "Zuletzt" with the first favorites above it, or every favorite (`?favorites=all`). */
+export const startName = (t: StartMessages, allFavorites: boolean) => (allFavorites ? t.favorites : t.recent);
 
 export const useStartMessages = () => {
   const locale = useLocale();

@@ -123,6 +123,8 @@ export type MarkedEntry = {
   /** Recent entries: whether the person last opened or downloaded it. */
   kind?: "opened" | "downloaded";
 };
+/** A folder the person marked as a favorite, as the sidebar's quick access names it. */
+export type QuickPlace = { baseId: string; path: string; name: string };
 export const FavoriteInputSchema = z.object({ path: z.string().min(1).max(4096), favorite: z.boolean() });
 /** A file ID: a stable `n:<baseId>:<fileId>` ref, an inline `filesv2.entry` ref, or a persisted `p:<sha256>` one. */
 export const EntryIdSchema = z.object({ id: z.string().min(1).max(512) });

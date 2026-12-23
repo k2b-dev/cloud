@@ -1,4 +1,5 @@
-import { AppWorkspace, LocaleProvider } from "@k2b/ui";
+import { LocaleProvider } from "@k2b/ui";
+import { Workspace } from "@k2b/ui/v2";
 import { createEffect, createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import type { BaseSummary } from "../contracts";
@@ -94,27 +95,25 @@ render(() => {
   });
   return (
     <LocaleProvider locale={document.documentElement.lang || "en"}>
-      <AppWorkspace mobileSurface="flush">
-        <AppWorkspace.Content>
-          <Browser
-            directory={shown().directory}
-            bases={[base]}
-            source={shown().source}
-            pending={current().state === "loading"}
-            pendingSearch={current().state === "loading"}
-            uploads={uploads}
-            onSearch={(next) => {
-              host.setAttribute("data-search", JSON.stringify(next));
-              settle?.();
-              return new Promise<void>((resolve) => {
-                settle = resolve;
-              });
-            }}
-            onRetry={() => host.setAttribute("data-retried", "true")}
-            onNavigate={async (event) => host.setAttribute("data-navigated", `${event.url.pathname}${event.url.search}`)}
-          />
-        </AppWorkspace.Content>
-      </AppWorkspace>
+      <Workspace>
+        <Browser
+          directory={shown().directory}
+          bases={[base]}
+          source={shown().source}
+          pending={current().state === "loading"}
+          pendingSearch={current().state === "loading"}
+          uploads={uploads}
+          onSearch={(next) => {
+            host.setAttribute("data-search", JSON.stringify(next));
+            settle?.();
+            return new Promise<void>((resolve) => {
+              settle = resolve;
+            });
+          }}
+          onRetry={() => host.setAttribute("data-retried", "true")}
+          onNavigate={async (event) => host.setAttribute("data-navigated", `${event.url.pathname}${event.url.search}`)}
+        />
+      </Workspace>
     </LocaleProvider>
   );
 }, host);

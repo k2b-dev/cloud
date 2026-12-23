@@ -1925,6 +1925,11 @@ suite("Files service and durable bindings", () => {
       const folder = await render({ path: "Projekte", pages: "3" });
       expect(folder).toContain("d-01");
       expect(folder).toContain("y-Lesbar");
+      // the start page carries the name of what it shows, in the browser's tab as well
+      const title = async (query: string) =>
+        (await (await pages.request(`/app/filesv2${query}`)).text()).match(/<title>([^<]*)<\/title>/)?.[1];
+      expect(await title("?favorites=all")).toContain("Favorites");
+      expect(await title("")).toContain("Recent");
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
@@ -2786,6 +2791,10 @@ suite("Files service and durable bindings", () => {
     expect(
       (await service.favorites(testCall(actor))).map((item) => `${item.base.name}:${item.entry.path}:${item.entry.directory}`),
     ).toEqual(["alice:Docs:true"]);
+    // the sidebar lists the marked folders alone, from the database: no look into the storage
+    await service.setFavorite(testCall(actor), { baseId, path: "Docs/notes.txt", favorite: true });
+    expect(await service.quickAccess(testCall(actor))).toEqual([{ baseId, path: "Docs", name: "Docs" }]);
+    await service.setFavorite(testCall(actor), { baseId, path: "Docs/notes.txt", favorite: false });
     await service.rename(testCall(actor), { baseId, path: "Docs/plan.odt", name: "plan2.odt" });
     expect(await service.recent(testCall(actor))).toEqual([]);
     expect((await service.setFavorite(testCall(actor), { baseId, path: "Docs", favorite: false })).favorite).toBe(false);
@@ -2793,9 +2802,24 @@ suite("Files service and durable bindings", () => {
     config.collabora = { url: "http://localhost:9980", internalUrl: "http://collabora:9980", wopiOrigin: "", documentFormat: "odf" };
     // Favorites of a base the user lost are hidden, not shown as reachable entries.
     await service.setFavorite(testCall(actor), { baseId, path: "Docs/notes.txt", favorite: true });
+    await service.setFavorite(testCall(actor), { baseId, path: "Docs", favorite: true });
     await sql`UPDATE filesv2.bases SET lifecycle='archived' WHERE root='freeipa' AND path='users/alice'`;
     directory("freeipa", "users/alice", 999, 999, "0700");
     expect(await service.favorites(testCall(actor))).toEqual([]);
+    expect(await service.quickAccess(testCall(actor))).toEqual([]);
+  });
+  test("marked folders of a storage that is gone never take the place of the reachable ones in the sidebar", async () => {
+    const actor = await user("alice", "ipa");
+    directory("freeipa", "users/alice");
+    directory("freeipa", "users/alice/Docs");
+    const baseId = (await service.bases(testCall(actor))).items[0]!.id;
+    await service.setFavorite(testCall(actor), { baseId, path: "Docs", favorite: true });
+    // as many as the sidebar shows, and every one before "Docs" by name
+    const [gone] = await sql<{ id: string }[]>`INSERT INTO filesv2.bases(area,kind,identity_id,identity_name,root,path,lifecycle)
+      VALUES('cloud','groups',gen_random_uuid(),'gone','cloud','groups/gone','archived') RETURNING id`;
+    await sql`INSERT INTO filesv2.favorites(user_id,base_id,path,name,directory,marked_at)
+      SELECT ${id(actor)}::uuid,${gone!.id}::uuid,'Attic ' || n,'Attic ' || n,true,now() FROM generate_series(1,12) AS n`;
+    expect(await service.quickAccess(testCall(actor))).toEqual([{ baseId, path: "Docs", name: "Docs" }]);
   });
   test("the start page reads each storage once, however many favorites and recent entries point at it", async () => {
     const actor = await user("alice", "ipa");

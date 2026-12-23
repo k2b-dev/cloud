@@ -35,12 +35,6 @@ export function hitParts(path: string, base: string, ranges: FileRow["highlight"
     folderRanges: slash < 0 ? [] : within(0, slash),
   };
 }
-export type VirtualRow = {
-  key: "trash";
-  label: string;
-  icon: string;
-  onClick: () => void;
-};
 export default function FileList(props: {
   baseId: string;
   rows: readonly FileRow[];
@@ -57,8 +51,6 @@ export default function FileList(props: {
   opening?: string | null;
   /** Checkboxes are shown only while the user is selecting. */
   selecting?: boolean;
-  /** The link to the trash at a storage root is not a selectable file. */
-  after?: readonly VirtualRow[];
   /** Host attributes per row, for example drag-and-drop handlers and the attributes their styling reads. */
   rowProps?: (row: FileRow) => RowAttributes;
   messages: {
@@ -103,34 +95,6 @@ export default function FileList(props: {
         </button>
       </Show>
     </span>
-  );
-  const virtual = (row: VirtualRow) => (
-    <div
-      role="row"
-      class={`filesv2-list__row filesv2-list__row--virtual filesv2-list__row--${row.key}`}
-      tabIndex={0}
-      aria-label={row.label}
-      onClick={row.onClick}
-      onKeyDown={(event) => (event.key === "Enter" || event.key === " ") && (event.preventDefault(), row.onClick())}
-    >
-      <Show when={props.selecting}>
-        <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--check" />
-      </Show>
-      <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--icon">
-        {/* The entries' icon slot, so the icon column lines up and keeps its size. */}
-        <span class="filesv2-thumbnail" aria-hidden="true">
-          <i class={props.opening === row.key ? "ti ti-loader-2 animate-spin" : row.icon} />
-        </span>
-      </span>
-      <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--name">
-        <span class="filesv2-list__name">{row.label}</span>
-      </span>
-      <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--size" />
-      <Show when={props.showModified}>
-        <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--modified" />
-      </Show>
-      <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--info" />
-    </div>
   );
   // Rows are keyed by path: a poll that brings new objects keeps the element of every row whose path stays, so the
   // list keeps its scroll position and the focus inside a row; the row's content follows the current object in place.
@@ -288,7 +252,6 @@ export default function FileList(props: {
           );
         }}
       </For>
-      <For each={props.after ?? []}>{virtual}</For>
     </div>
   );
 }
