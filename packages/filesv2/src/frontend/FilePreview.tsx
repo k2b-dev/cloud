@@ -171,35 +171,46 @@ function StoredPicture(props: { baseId: string; entry: FileEntry; video: boolean
 /** What a folder's README says, above its files: the whole text to read, with its links, in the frame of every small preview. */
 export function FolderReadme(props: { baseId: string; entry: FileEntry; onExpand: () => void }) {
   const b = useBrowserMessages();
-  const readme = query.create({
-    source: () => JSON.stringify([props.baseId, props.entry.path, previewRevision(props.entry)]),
-    load: async (_source, { abortSignal }) => (await readContent(props.baseId, props.entry.path, abortSignal, b().previewFailed)).text(),
-  });
   return (
     <PreviewFrame class="filesv2-folder-readme" label={b().expand} onExpand={props.onExpand}>
       <div class="filesv2-folder-readme__text">
-        <Show
-          keyed
-          when={readme.data() === undefined ? null : { text: readme.data()! }}
-          fallback={
-            <Show when={readme.error()}>
-              {(error) => (
-                <Placeholder
-                  state="error"
-                  title={error().message}
-                  action={
-                    <Button size="sm" variant="secondary" onClick={() => readme.refresh()}>
-                      {b().retry}
-                    </Button>
-                  }
-                />
-              )}
-            </Show>
-          }
-        >
-          {({ text }) => <MarkdownView markdown={withoutMetadata(text)} headingScale="compact" />}
+        {/* A query keeps what it last read; another folder's README must never stand above these files. */}
+        <Show keyed when={JSON.stringify([props.baseId, props.entry.path, previewRevision(props.entry)])}>
+          {(_key) => <ReadmeText baseId={props.baseId} entry={props.entry} />}
         </Show>
       </div>
     </PreviewFrame>
+  );
+}
+
+function ReadmeText(props: { baseId: string; entry: FileEntry }) {
+  const b = useBrowserMessages();
+  const { baseId, entry } = props;
+  const readme = query.create({
+    source: () => entry.path,
+    load: async (_source, { abortSignal }) => (await readContent(baseId, entry.path, abortSignal, b().previewFailed)).text(),
+  });
+  return (
+    <Show
+      keyed
+      when={readme.data() === undefined ? null : { text: readme.data()! }}
+      fallback={
+        <Show when={readme.error()}>
+          {(error) => (
+            <Placeholder
+              state="error"
+              title={error().message}
+              action={
+                <Button size="sm" variant="secondary" onClick={() => readme.refresh()}>
+                  {b().retry}
+                </Button>
+              }
+            />
+          )}
+        </Show>
+      }
+    >
+      {({ text }) => <MarkdownView markdown={withoutMetadata(text)} headingScale="compact" />}
+    </Show>
   );
 }

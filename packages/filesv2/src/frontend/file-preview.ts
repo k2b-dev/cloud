@@ -80,7 +80,13 @@ export const inlinePdfHref = (baseId: string, path: string) =>
  * lease: the storage usually has an origin of its own, and a browser refuses that read unless its operator set up CORS.
  */
 export async function readContent(baseId: string, path: string, signal: AbortSignal, fallback: string) {
-  const response = await apiClient.bases[":baseId"].content.$post({ param: { baseId }, json: { path } }, { init: { signal } });
+  // Offline, or cut off midway: what the browser says then is English and names no file.
+  const unread = (error: unknown): never => {
+    throw signal.aborted ? error : new Error(fallback);
+  };
+  const response = await apiClient.bases[":baseId"].content
+    .$post({ param: { baseId }, json: { path } }, { init: { signal } })
+    .catch(unread);
   if (!response.ok) return apiFailure(response, fallback);
-  return response;
+  return new Response(await response.blob().catch(unread), { headers: response.headers });
 }

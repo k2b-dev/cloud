@@ -513,12 +513,18 @@ describe("the small preview", () => {
     const { tab } = session;
     try {
       session.failing.add("README.md");
-      const readme = all.filter((file) => file.name === "README.md");
-      await tab.evaluate((files) => window.preview.small(files, true), readme);
+      await tab.evaluate(() => window.preview.readme({ name: "README.md", size: 700 }));
       await tab.getByText("Storage is unavailable").waitFor();
       await tab.getByRole("button", { name: "Try again" }).click();
-      await tab.getByRole("link", { name: "Riverside meadow" }).waitFor();
+      const words = tab.getByRole("link", { name: "Riverside meadow" });
+      await words.waitFor();
       if (shots) await tab.screenshot({ path: `${shots}/files-readme-light-1440.png` });
+
+      // Another folder: its own README, or its own failure, and never the words of the folder before.
+      await tab.route("**/content", (route) => route.abort("connectionreset"));
+      await tab.evaluate(() => window.preview.readme({ name: "Programme.md", size: 900 }));
+      await tab.getByText("The preview could not be loaded").waitFor();
+      expect(await words.count()).toBe(0);
     } finally {
       await tab.context().close();
     }

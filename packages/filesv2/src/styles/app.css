@@ -346,6 +346,7 @@
   place-items: center;
   width: 2rem;
   height: 2rem;
+  border: 1px solid var(--k2b-border);
   border-radius: 999px;
   background: var(--k2b-surface);
   color: var(--k2b-text-secondary);

@@ -11,8 +11,10 @@ declare global {
   interface Window {
     preview: {
       open: (names: { name: string; size: number }[], start: string, options?: { editable?: boolean; readOnly?: boolean }) => void;
-      /** Shows the small previews of these files, as their details do; `readme` shows one as its folder's description. */
-      small: (files: { name: string; size: number }[], readme?: boolean) => void;
+      /** Shows the small previews of these files, as their details do. */
+      small: (files: { name: string; size: number }[]) => void;
+      /** Shows this file as its folder's description; a second call is the change to another folder. */
+      readme: (file: { name: string; size: number }) => void;
       downloads: string[];
       edits: string[];
       shares: string[];
@@ -29,7 +31,8 @@ const file = (name: string, size: number, readOnly?: boolean): FileEntry => ({
   revision: `r-${name}`,
   actions: { write: !readOnly, move: true, share: true },
 });
-const [small, setSmall] = createSignal<{ files: readonly FileEntry[]; readme?: boolean }>({ files: [] });
+const [small, setSmall] = createSignal<readonly FileEntry[]>([]);
+const [readme, setReadme] = createSignal<FileEntry | null>(null);
 const [files, setFiles] = createSignal<readonly FileEntry[] | null>(null);
 const [index, setIndex] = createSignal(0);
 const [options, setOptions] = createSignal<{ editable?: boolean; readOnly?: boolean }>({});
@@ -49,7 +52,8 @@ window.preview = {
   downloads: [],
   edits: [],
   shares: [],
-  small: (names, readme) => setSmall({ files: names.map(({ name, size }) => file(name, size)), readme }),
+  small: (names) => setSmall(names.map(({ name, size }) => file(name, size))),
+  readme: ({ name, size }) => setReadme(file(name, size)),
   open: (names, start, next = {}) => {
     const entries = names.map(({ name, size }) => file(name, size, next.readOnly));
     setOptions(next);
@@ -83,15 +87,20 @@ render(() => {
     <LocaleProvider locale={document.documentElement.lang || "en"}>
       <button type="button">Open</button>
       <div style={{ display: "flex", "flex-wrap": "wrap", gap: "24px", padding: "24px" }}>
-        <For each={small().files}>
+        <For each={small()}>
           {(entry) => (
-            <section aria-label={entry.name} style={{ width: small().readme ? "100%" : "377px" }}>
-              <Show when={small().readme} fallback={<FilePreview baseId="personal" entry={entry} onExpand={() => setFiles([entry])} />}>
-                <FolderReadme baseId="personal" entry={entry} onExpand={() => setFiles([entry])} />
-              </Show>
+            <section aria-label={entry.name} style={{ width: "377px" }}>
+              <FilePreview baseId="personal" entry={entry} onExpand={() => setFiles([entry])} />
             </section>
           )}
         </For>
+        <Show when={readme()}>
+          {(entry) => (
+            <section aria-label={entry().name} style={{ width: "100%" }}>
+              <FolderReadme baseId="personal" entry={entry()} onExpand={() => setFiles([entry()])} />
+            </section>
+          )}
+        </Show>
       </div>
       <Show when={files()}>
         <Lightbox renderers={lightboxRenderers} items={items()} index={index()} onIndexChange={setIndex} onClose={() => setFiles(null)} />
