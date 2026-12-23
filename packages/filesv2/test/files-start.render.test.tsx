@@ -13,6 +13,7 @@ const { default: FilesStart } = await import("../src/frontend/start/FilesStart.i
 const { entrySign } = await import("../src/frontend/v2/entry-sign");
 const { FAVORITES_ROW } = await import("../src/frontend/start/start-model");
 const { loadStart, recentRows } = await import("../src/frontend/start/start-page");
+const { startMessages, startName } = await import("../src/frontend/start/start-messages");
 const { leavesWorkspace, showsStart, startRedirect } = await import("../src/frontend/urls");
 
 const base = (id: string, name: string, kind: BaseSummary["kind"] = "groups"): BaseSummary => ({
@@ -50,6 +51,7 @@ const render = (props: Partial<Parameters<typeof FilesStart>[0]> = {}) =>
           allFavorites: false,
           recent: [],
           shareCount: null,
+          quick: [],
           now: "2026-12-02T15:00:00.000Z",
           timeZone: "Europe/Berlin",
           ...props,
@@ -86,6 +88,7 @@ const service = (
       asked.push(parsed);
       return patch.own ?? page([]);
     },
+    quickAccess: async () => [{ baseId: "b", path: "Projekte/Halle", name: "Halle" }],
     activeShareCount: async () => {
       if (patch.failShares) throw new Error("unavailable");
       return 12;
@@ -124,7 +127,7 @@ describe("Zuletzt, the start of Files", () => {
     // all of them fit the row: the number is exact, and no link is needed
     const few = render({ favorites: favorites.slice(0, 4), favoriteCount: 4 });
     expect(bare(few)).toMatch(/Favoriten\s*<em>4<\/em>/);
-    expect(few).not.toContain("favorites=all");
+    expect(bare(few)).not.toContain(">Alle anzeigen<");
     // a PDF shows its first page from the preview service, versioned; a file the service does not draw keeps its sign
     expect(html).toContain(
       'src="/api/filesv2/bases/b-werk/preview?path=Projekte%2FDatei+0.pdf&amp;rev=fs%3A2026-12-01T10%3A00%3A00Z%3A1024&amp;size=large"',
@@ -137,6 +140,25 @@ describe("Zuletzt, the start of Files", () => {
     // only the first row beside "Alle n anzeigen" may give way on the phone; the list of all never hides a favorite
     expect(html).toContain("data-first-row");
     expect(all).not.toContain("data-first-row");
+  });
+
+  test("the page of every favorite is called so: in the sidebar, for assistive technology and in the browser's tab", () => {
+    const current = (html: string) =>
+      bare(html)
+        .match(/<a[^>]*aria-current="page"[^>]*>[\s\S]*?<\/a>/g)
+        ?.map((link) => link.replace(/<[^>]*>/g, ""));
+    const areas = (html: string) =>
+      [...html.matchAll(/data-k2-part="(?:Pane|Canvas)"[^>]*aria-label="([^"]*)"/g)].map(([, label]) => label);
+    const { t } = startMessages.resolve(["de"]);
+    for (const [allFavorites, name] of [
+      [true, "Favoriten"],
+      [false, "Zuletzt"],
+    ] as const) {
+      const html = render({ allFavorites });
+      expect(new Set(current(html))).toEqual(new Set([name]));
+      expect(areas(html)).toEqual([name, name]);
+      expect(startName(t, allFavorites)).toBe(name);
+    }
   });
 
   test("what was opened or changed stands by day in the person's zone with what was done; a file opens beside its folder", () => {

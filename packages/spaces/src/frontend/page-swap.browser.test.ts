@@ -243,7 +243,8 @@ test("the hydrated administration table continues a filtered Space list and pres
       return route.fulfill({ json: { page: 2, total: 121, hasMore: false, items: makeRows(99, 22) } });
     });
     await page.goto(app.origin + "/admin/spaces?view=noaccess&search=Workshop");
-    // Only the mounted body has row indices. The initial server markup can already scroll.
+    // The server's rows already scroll and carry indices, so only the mounted island says that its own table stands.
+    await columnMounted(page);
     const rows = page.locator("tbody tr[data-virtual-index]:has(a)");
     await rows.first().waitFor();
     /** Scrolls the surface that holds the table and says how high it is. The table stays; its rows change while it scrolls. */

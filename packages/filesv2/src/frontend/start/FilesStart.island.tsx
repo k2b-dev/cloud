@@ -1,16 +1,15 @@
 import { startOfDay } from "@k2b/stdlib";
-import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, Canvas, Icon, Notice, Pane, useToast, Workspace } from "@k2b/ui/v2";
-import { createSignal, For, type JSX, Show } from "solid-js";
-import { apiClient } from "../../api/client";
+import { Button, Canvas, Icon, Notice, navRail, Pane, Workspace } from "@k2b/ui/v2";
+import { For, type JSX, Show } from "solid-js";
 import type { BaseSummary, FileEntry, MarkedEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
 import { filesUrl } from "../urls";
 import { entrySign, pictureOf } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
 import { storageIcon } from "../v2/files-places";
-import { type StartMessages, useStartMessages } from "./start-messages";
+import { createQuickAccess } from "../v2/quick-access";
+import { type StartMessages, startName, useStartMessages } from "./start-messages";
 import { FAVORITES_ROW, type FilesStartProps, type StartRow } from "./start-model";
 
 const parentOf = (path: string) => path.split("/").slice(0, -1).join("/");
@@ -33,7 +32,6 @@ const dayOf = (iso: string, timeZone: string) =>
 export default function FilesStart(props: FilesStartProps) {
   const t = useStartMessages();
   const locale = useLocale();
-  const toast = useToast();
   const label = (base: { name: string; kind?: BaseSummary["kind"]; owner?: BaseSummary["owner"] }) =>
     baseLabel(base, { personal: t().personal }, locale());
   const time = (iso: string) =>
@@ -50,30 +48,10 @@ export default function FilesStart(props: FilesStartProps) {
     );
   };
 
-  // ── favorites: the star is the one deed; a removed tile leaves at once and comes back when the server refuses ──
-  const [removed, setRemoved] = createSignal<ReadonlySet<string>>(new Set());
-  const favoriteKey = (item: MarkedEntry) => `${item.base.id}\u0000${item.entry.path}`;
-  const unfavorite = mutation.create<unknown, MarkedEntry>({
-    mutation: async (item, { abortSignal }) => {
-      const response = await apiClient.bases[":baseId"].favorite.$post(
-        { param: { baseId: item.base.id }, json: { path: item.entry.path, favorite: false } },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(t().favoriteFailed);
-      return response.json();
-    },
-    onSuccess: () => toast(t().favoriteRemoved),
-  });
-  const removeFavorite = async (item: MarkedEntry) => {
-    const key = favoriteKey(item);
-    setRemoved((current) => new Set([...current, key]));
-    const outcome = await unfavorite.mutate(item);
-    if (outcome !== "success") {
-      setRemoved((current) => new Set([...current].filter((value) => value !== key)));
-      toast(t().favoriteFailed);
-    }
-  };
-  const favorites = () => props.favorites.filter((item) => !removed().has(favoriteKey(item)));
+  // ── favorites: the star is the one deed; a tile and its folder in the sidebar are one mark and leave together ──
+  const quick = createQuickAccess(() => props.quick);
+  const placeOfMark = (item: MarkedEntry) => ({ baseId: item.base.id, path: item.entry.path });
+  const favorites = () => props.favorites.filter((item) => !quick.gone(placeOfMark(item)));
   const shownFavorites = () => (props.allFavorites ? favorites() : favorites().slice(0, FAVORITES_ROW));
   // the server sent one more than the row holds when more exist; removing one keeps the way to all of them
   const moreFavorites = !props.allFavorites && props.favorites.length > FAVORITES_ROW;
@@ -92,11 +70,14 @@ export default function FilesStart(props: FilesStartProps) {
 
   return (
     <Workspace
-      sidebar={<FilesNav bases={props.bases} shareCount={props.shareCount} current="recent" />}
+      sidebar={
+        <FilesNav bases={props.bases} shareCount={props.shareCount} quick={quick} current={props.allFavorites ? "favorites" : "recent"} />
+      }
+      collapsible={navRail}
       primary={createAction(props.bases, t().create)}
     >
-      <Pane label={t().recent}>
-        <Canvas label={t().recent}>
+      <Pane label={startName(t(), props.allFavorites)}>
+        <Canvas label={startName(t(), props.allFavorites)}>
           <div class="fz">
             <For each={props.issues}>
               {(issue) => <Notice tone="warn">{issue.area === "freeipa" ? t().freeipaUnavailable : t().cloudUnavailable}</Notice>}
@@ -105,10 +86,10 @@ export default function FilesStart(props: FilesStartProps) {
               t={t()}
               items={shownFavorites()}
               more={moreFavorites}
-              count={props.favoriteCount === null ? null : props.favoriteCount - removed().size}
+              count={props.favoriteCount === null ? null : props.favoriteCount - (props.favorites.length - favorites().length)}
               all={props.allFavorites}
               label={label}
-              onRemove={removeFavorite}
+              onRemove={(item) => void quick.remove(placeOfMark(item))}
             />
             <Show when={props.recent} fallback={<p class="fz-note">{t().recentFailed}</p>}>
               <Show when={recentDays().length > 0} fallback={<p class="fz-note">{t().noRecent}</p>}>

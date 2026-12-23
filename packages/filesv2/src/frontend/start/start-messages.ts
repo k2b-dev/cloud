@@ -15,7 +15,9 @@ export const startMessages = i18n.define({
       create: "New",
       storage: "Storage",
       personal: "Personal",
-      folders: "Folders",
+      quickAccess: "Quick access",
+      activityOfStorage: "Activity of this storage",
+      removeQuickAccess: "Remove from favorites",
       favorites: "Favorites",
       showAllFavorites: (count: number) => `Show all ${count}`,
       showAllFavoritesPlain: "Show all",
@@ -60,7 +62,9 @@ export const startMessages = i18n.define({
       create: "Neu",
       storage: "Ablagen",
       personal: "Persönlich",
-      folders: "Ordner",
+      quickAccess: "Schnellzugriff",
+      activityOfStorage: "Aktivität dieser Ablage",
+      removeQuickAccess: "Aus Favoriten entfernen",
       favorites: "Favoriten",
       showAllFavorites: (count: number) => `Alle ${count} anzeigen`,
       showAllFavoritesPlain: "Alle anzeigen",
@@ -99,6 +103,9 @@ export const startMessages = i18n.define({
 });
 
 export type StartMessages = ReturnType<typeof startMessages.resolve>["t"];
+
+/** What the start page is: "Zuletzt" with the first favorites above it, or every favorite (`?favorites=all`). */
+export const startName = (t: StartMessages, allFavorites: boolean) => (allFavorites ? t.favorites : t.recent);
 
 export const useStartMessages = () => {
   const locale = useLocale();

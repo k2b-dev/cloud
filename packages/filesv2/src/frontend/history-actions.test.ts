@@ -94,7 +94,7 @@ describe("history rows", () => {
   test("days follow the person's time zone, not UTC", () => {
     const lateEvening = entry({ action: "folder.create", time: "2026-10-19T22:30:00.000Z", after: current("vertrieb/Neu") });
     const groups = dayGroups(historyRows([lateEvening], { batches: false }), "de", de, env);
-    expect(groups[0]).toMatchObject({ label: "Heute", detail: "Dienstag, 20.10." });
+    expect(groups[0]).toMatchObject({ label: "Heute", detail: "Dienstag, 20. Oktober" });
   });
 
   test("an unclear or running entry says so in words and offers a check, never a jump", () => {

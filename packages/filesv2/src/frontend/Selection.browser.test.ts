@@ -125,8 +125,8 @@ afterAll(async () => {
 
 const html = (lang: string) =>
   `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-  `<link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
-  `<body class="k2b-ui" data-theme="light" style="margin:0;height:100vh"><div id="root" style="height:100vh;display:flex"></div>` +
+  `<link rel="stylesheet" href="/tabler.css"><style>${css}</style><link rel="stylesheet" href="/v2.css"></head>` +
+  `<body class="k2b-ui" data-theme="light" style="margin:0;height:100vh"><div id="root" class="k2-ui" style="height:100vh"></div>` +
   `<script type="module" src="/harness.js"></script></body></html>`;
 
 type PdfAnswer = { hold?: Promise<void>; fail?: { code: string; message: string; path?: string } };
@@ -155,6 +155,7 @@ const open = async (options: BrowserContextOptions, query = "", lang = "en", ite
     if (path === "/app/filesv2") return route.fulfill({ contentType: "text/html", body: html(lang) });
     if (path === "/harness/items") return route.fulfill({ json: session.items.map(entry) });
     if (path === "/tabler.css") return route.fulfill({ contentType: "text/css", body: readFileSync(`${ui}dist/tabler.css`, "utf8") });
+    if (path === "/v2.css") return route.fulfill({ contentType: "text/css", body: readFileSync(`${ui}dist/v2.css`, "utf8") });
     if (path.endsWith(".woff2")) return route.fulfill({ contentType: "font/woff2", body: readFileSync(`${ui}dist${path}`) });
     const asset = assets.get(path);
     if (asset) return route.fulfill({ contentType: asset[0], body: asset[1] });

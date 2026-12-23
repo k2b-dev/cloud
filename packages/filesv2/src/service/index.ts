@@ -1,7 +1,6 @@
-import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import { type CloudResourceReaderView, DISCUSSION_PAGE_LIMIT } from "@k2b/cloud/contracts";
-import { type Principal, type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
+import { type Principal, REQUEST_IDLE_TIMEOUT_SECONDS, type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import {
   AccountIdentityError,
   type AccountIdentityGroup,
@@ -17,7 +16,7 @@ import {
   serviceAccounts,
 } from "@k2b/cloud/services";
 import { publicCloudOrigin } from "@k2b/cloud/shared";
-import { type ExecutionContext, type ExecutionIdentity, FilegateError, type Node, type RootInfo } from "@k2b/filegate";
+import { type ExecutionContext, type ExecutionIdentity, FilegateError, type Node, type Page, type RootInfo } from "@k2b/filegate";
 import { z } from "zod";
 import type { ActivityInput, ActivityPage } from "../activity-contracts";
 import { filegateErrorCode } from "../api/filegate-error";
@@ -46,6 +45,7 @@ import type {
   InventoryState,
   MaintenanceResult,
   MarkedEntry,
+  QuickPlace,
   SearchHit,
   SearchQuery,
   SearchResult,
@@ -99,7 +99,7 @@ import { FilesError } from "./errors";
 import { fileEntry } from "./file-entry";
 import { connectFilegate, type FilesRoot } from "./filegate-facade";
 import { createHomeProvisioning } from "./home-provisioning";
-import { createDirectoryLifecycle } from "./lifecycle";
+import { createDirectoryLifecycle, shownEntry } from "./lifecycle";
 import { createListingFactsReader } from "./listing-facts";
 import {
   checkStorage,
@@ -131,7 +131,8 @@ import { createPdfOperation, FilesPdfError } from "./pdf";
 import { permits, type UnixIdentity } from "./posix";
 import { enqueueFilePreview, filePreviewSource } from "./previews";
 import { rootSummary } from "./root-summary";
-import { resolveS3Nodes, S3_ROOT } from "./s3-root";
+import { S3_ARCHIVE_TICKET, s3ArchiveLease, s3ArchiveTransfer } from "./s3-archive";
+import { newLocalRoot, resolveS3Nodes, S3_ROOT, s3FileLimit, storageLocationKey, storageServer } from "./s3-root";
 import { highlight, searchPage, trashHits } from "./search";
 import { createSharingService } from "./sharing";
 import { uploadStreamChunks } from "./stream-chunks";
@@ -142,11 +143,18 @@ export { FilesError } from "./errors";
 type Config = Awaited<ReturnType<typeof readConfiguration>>;
 type Group = Awaited<ReturnType<typeof accountIdentities.groups>>["items"][number];
 type Identity = { id: string; name: string; uid: number | null; gid: number | null };
-type Candidate = NewBinding & { name: string; storage?: Binding; owner?: MachineOwner };
-type Inspection = { summary: BaseSummary; candidate: Candidate; binding: Binding | null };
+/** `otherRoot` is the backend this storage does not use: a claim or an archive under its path there refuses it. */
+type Candidate = NewBinding & { name: string; storage?: Binding; owner?: MachineOwner; otherRoot?: string };
+type Inspection = { summary: BaseSummary; candidate: Candidate; binding: Binding | null; resumableCreation?: boolean };
 const PAGE_SIZE = 50;
 const maintenanceLog = logger("filesv2:maintenance");
 const basesLog = logger("filesv2:bases");
+const listingLog = logger("filesv2:listing");
+/**
+ * How long a folder or a search waits for its authors and links: a fifth of a request's idle time, so a slow history
+ * leaves the listing its own.
+ */
+const LISTING_FACTS_MS = (REQUEST_IDLE_TIMEOUT_SECONDS * 1000) / 5;
 /** Covers a tab left open overnight; every WOPI call re-checks permissions, the token only names user and file. */
 const EDITOR_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
 /** Collabora hands over whole documents; Cloud holds one in memory while forwarding it to Filegate. */
@@ -165,15 +173,15 @@ const filesystemCursor = z.tuple([
     .max(PAGE_SIZE - 1),
 ]);
 function readFilesystemCursor(value: string): [string | null, number] {
-  if (value === "fs:") return [null, 0];
+  if (value === "fs:" || value === "s3:") return [null, 0];
   try {
     return filesystemCursor.parse(JSON.parse(Buffer.from(value.slice(3), "base64url").toString()));
   } catch {
     throw new FilesError("invalid_cursor");
   }
 }
-const writeFilesystemCursor = (after: string | null, offset = 0) =>
-  `fs:${Buffer.from(JSON.stringify([after, offset])).toString("base64url")}`;
+const writeFilesystemCursor = (after: string | null, offset = 0, source = "fs:") =>
+  `${source}${Buffer.from(JSON.stringify([after, offset])).toString("base64url")}`;
 const areaProvider = (area: Area) => (area === "cloud" ? ("local" as const) : ("ipa" as const));
 const sameBinding = (binding: Binding, candidate: Candidate) =>
   binding.identity_id === candidate.identity_id &&
@@ -183,18 +191,20 @@ const sameBinding = (binding: Binding, candidate: Candidate) =>
   binding.path === candidate.path &&
   binding.uid_number === candidate.uid_number &&
   binding.gid_number === candidate.gid_number;
-const issueFor = (config: Config, area: Area, availability: Availability) =>
+const issueFor = (config: Config, area: Area, availability: Availability, root = config[area].root) =>
   config.unreadable
     ? "configuration_unreadable"
     : !config[area].enabled
       ? "area_disabled"
-      : area === "cloud" && !availability.localLinuxEnabled
-        ? "local_linux_disabled"
-        : area === "freeipa" && !availability.freeipaEnabled
-          ? "freeipa_disabled"
-          : !config.url || !config.token
-            ? "not_configured"
-            : null;
+      : root === S3_ROOT
+        ? null
+        : area === "cloud" && config.url && !availability.localLinuxEnabled
+          ? "local_linux_disabled"
+          : area === "freeipa" && !availability.freeipaEnabled
+            ? "freeipa_disabled"
+            : !config.url || !config.token
+              ? "not_configured"
+              : null;
 
 /** One service for API and SSR. Every operation resolves the acting identity again. */
 export function createFilesService(
@@ -212,12 +222,14 @@ export function createFilesService(
     connect: (config: Config, signal?: AbortSignal) => connectFilegate(config, undefined, signal),
   },
 ) {
-  const { provisionCandidate, ...lifecycle } = createDirectoryLifecycle(deps);
+  const { provisionCandidate, provisionLocalCandidate, ...lifecycle } = createDirectoryLifecycle(deps);
   const homes = createHomeProvisioning({
     identities: deps.identities,
     store: homeProvisioning,
     readConfiguration: deps.readConfiguration,
-    provision: provisionCandidate,
+    localRoot: async (config, userId) =>
+      (await deps.bindings.rootOf("cloud", "users", userId)) === S3_ROOT ? S3_ROOT : newLocalRoot(config),
+    provision: provisionLocalCandidate,
     lock: (run) => withRootLock("filesv2:home-reconciliation", run),
   });
   const observations = createActivityObservations(deps);
@@ -230,7 +242,13 @@ export function createFilesService(
     if (!binding || binding.area !== "cloud") return;
     try {
       await observations.check(
-        { serverUrl: current.state.config.url, root: current.root.name, baseId: binding.id, path, stableId: options.stableId },
+        {
+          serverUrl: storageServer(current.state.config, current.root.name),
+          root: current.root.name,
+          baseId: binding.id,
+          path,
+          stableId: options.stableId,
+        },
         options,
       );
     } catch (error) {
@@ -344,6 +362,7 @@ export function createFilesService(
     budget?: ActivityReadBudget,
     facts?: BindingInspection,
   ): Promise<Inspection> {
+    const server = storageServer({ url: serverUrl }, item.root);
     const summary: BaseSummary = {
       id: `${item.area}:${item.kind}:${item.identity_id}`,
       area: item.area,
@@ -365,21 +384,36 @@ export function createFilesService(
         ...summary,
         status,
         reason,
-        locationKey: createHash("sha256")
-          .update(JSON.stringify([serverUrl, item.root, item.path, binding?.id]))
-          .digest("hex"),
+        locationKey: storageLocationKey({ url: serverUrl }, item.root, item.path, binding?.id),
       },
       binding,
     });
     if (item.area === "freeipa" && !info.execution) return result("unknown", "execution_disabled");
     let existing = facts ? facts.bindings : await readStep(budget, () => deps.bindings.find(item));
+    if (adopt && !existing.length && item.area === "cloud" && (await deps.bindings.nameTaken(item)))
+      return result("conflict", "binding_conflict");
+    if (!existing.length && item.otherRoot && (await readStep(budget, () => deps.bindings.path(item.otherRoot!, item.path))))
+      return result("conflict", "binding_conflict");
+    if (!existing.length && item.otherRoot && (await readStep(budget, () => operations.retiredPath(item.otherRoot!, item.path))))
+      return result("retired", "retired");
     if (!existing.length && (facts ? facts.retired : await readStep(budget, () => operations.retiredPath(item.root, item.path))))
       return result("retired", "retired");
     if (existing.some((binding) => !sameBinding(binding, item))) return result("conflict", "binding_conflict");
     if (existing.some((binding) => ["retired", "archived", "deleted"].includes(binding.lifecycle)))
       return result("retired", "retired", existing[0] ?? null);
-    if (facts ? facts.pending : await readStep(budget, () => operations.pending(item.root, item.path)))
-      return result("unknown", "operation_pending", existing[0] ?? null);
+    const pending = facts ? facts.pending : await readStep(budget, () => operations.pending(item.root, item.path));
+    if (pending) {
+      const binding = existing[0];
+      return {
+        ...result("unknown", "operation_pending", binding ?? null),
+        resumableCreation:
+          typeof pending !== "boolean" &&
+          pending.action === "create" &&
+          pending.server_url === server &&
+          binding?.lifecycle === "provisioning" &&
+          pending.base_id === binding.id,
+      };
+    }
     let node: Node;
     try {
       node = await readStep(budget, () => root.stat(item.path));
@@ -448,7 +482,7 @@ export function createFilesService(
         }),
       );
     for (const group of groups)
-      if (group.gidNumber !== null)
+      if (group.gidNumber !== null || (group.provider === "local" && !group.personal))
         candidates.push(
           candidate(config, group.provider === "ipa" ? "freeipa" : "cloud", "groups", {
             id: group.id,
@@ -468,21 +502,51 @@ export function createFilesService(
       lookupBaseIds,
       cloud.map((item) => item.identity_id),
     );
-    for (const item of cloud) if (granted.s3.has(`${item.kind}:${item.identity_id}`)) item.root = S3_ROOT;
+    const own = new Map(granted.own.map((row) => [`${row.kind}:${row.identity_id}`, row]));
+    const boundTo = (item: Candidate) => own.get(`${item.kind}:${item.identity_id}`);
+    const fresh = cloud.filter((item) => !boundTo(item) && !(item.kind === "groups" && personalGroupIds.has(item.identity_id)));
+    // With creation off, a reachable Filegate keeps showing unbound folders, so an administrator can adopt them.
+    const discovers = !config.cloud.autoCreate && config.url && self.availability.localLinuxEnabled;
+    const freshRoot =
+      fresh.length && !config.unreadable && config.cloud.enabled && !discovers
+        ? await readStep(budget, () => newLocalRoot(config))
+        : config.cloud.root;
+    if (freshRoot === S3_ROOT)
+      for (const item of fresh) {
+        item.root = S3_ROOT;
+        item.otherRoot = config.cloud.root;
+      }
+    for (const item of cloud) {
+      const bound = boundTo(item);
+      if (bound?.root !== S3_ROOT) continue;
+      item.root = S3_ROOT;
+      // Linux identities do not determine access to S3. Retain the binding's old metadata without requiring it.
+      item.uid_number = bound.uid_number;
+      item.gid_number = bound.gid_number;
+    }
     candidates.push(...granted.candidates);
-    return { actor, self, config, unix, candidates, personalGroupIds, machine: null };
+    return {
+      actor,
+      self,
+      config,
+      unix,
+      // A Filegate folder of a group needs the group's Linux number.
+      candidates: candidates.filter((item) => item.kind !== "groups" || item.root === S3_ROOT || item.gid_number !== null),
+      personalGroupIds,
+      machine: null,
+    };
   }
-  /** Storage bases granted to the actor, and which of the actor's own Cloud bases live in S3, read together. */
+  /** Granted storage and the actor's existing Cloud bindings, read together. */
   async function grantedStorage(
     actor: RequestActor,
     config: Config,
     lookupBaseIds?: string[],
     ownIdentityIds: readonly string[] = [],
-  ): Promise<{ candidates: Candidate[]; s3: Set<string> }> {
-    if (config.unreadable || !config.cloud.enabled) return { candidates: [], s3: new Set() };
+  ): Promise<{ candidates: Candidate[]; own: Binding[] }> {
+    if (config.unreadable || !config.cloud.enabled) return { candidates: [], own: [] };
     if (lookupBaseIds) {
-      if (!lookupBaseIds.some((id) => id.startsWith("cloud:"))) return { candidates: [], s3: new Set() };
-      const { rows, s3 } = await lookupStorageCandidates(actor, lookupBaseIds, ownIdentityIds);
+      if (!lookupBaseIds.some((id) => id.startsWith("cloud:"))) return { candidates: [], own: [] };
+      const { rows, own } = await lookupStorageCandidates(actor, lookupBaseIds, ownIdentityIds);
       const candidates = rows
         .filter(
           (row) =>
@@ -492,9 +556,9 @@ export function createFilesService(
             row.path === joinPath(config.cloud.prefix, config.cloud.homes, row.identity_name),
         )
         .map((row) => ({ ...row, name: row.identity_name, storage: row }));
-      return { candidates, s3 };
+      return { candidates, own };
     }
-    const { rows, s3 } = await storageCandidates(actor, ownIdentityIds);
+    const { rows, own } = await storageCandidates(actor, ownIdentityIds);
     const result: Candidate[] = [];
     for (const row of rows) {
       if ((await machineStorage.server(row.id)) !== config.url) continue;
@@ -506,7 +570,7 @@ export function createFilesService(
         continue;
       result.push({ ...row, name: row.identity_name, storage: row, owner: (await machineOwner(row.id))! });
     }
-    return { candidates: result, s3 };
+    return { candidates: result, own };
   }
   function guardedRoot(
     root: FilesRoot,
@@ -613,14 +677,21 @@ export function createFilesService(
       state.config,
       item.area,
       item.storage ? { ...state.self.availability, localLinuxEnabled: true } : state.self.availability,
+      item.root,
     );
     if (issue) throw new FilesError(issue, 403);
     signal?.throwIfAborted();
     const service = deps.connect(state.config, signal ?? budget?.signal).root(item.root);
     const info = await readStep(budget, () => service.info());
     let inspection = await inspect(service, item, info, state.config.url, actor, false, undefined, readOnly, budget, facts);
-    if (!readOnly && !item.storage && inspection.summary.status === "missing" && item.area === "cloud" && state.config.cloud.autoCreate) {
-      await provisionCandidate(state.config, item, state.self.user.id, state.self.user.username);
+    if (
+      !readOnly &&
+      !item.storage &&
+      (inspection.summary.status === "missing" || inspection.resumableCreation) &&
+      item.area === "cloud" &&
+      state.config.cloud.autoCreate
+    ) {
+      await provisionLocalCandidate(state.config, item, state.self.user.id, state.self.user.username);
       inspection = await inspect(service, item, info, state.config.url, actor);
     }
     if (inspection.summary.status !== "existing") throw new FilesError(inspection.summary.reason ?? "forbidden", 403);
@@ -946,7 +1017,7 @@ export function createFilesService(
   ): Promise<Node> {
     if (onConflict === "overwrite") await observeContact(current, current.target, { underRootLock: true });
     if (current.info.managed && onConflict === "overwrite" && !current.node.revision) throw new FilesError("write_conflict", 409);
-    if (body.size > current.info.available) throw new FilesError("insufficient_space", 409);
+    await checkFileSize(current, body.size);
     const writeOptions = {
       onConflict,
       ownership: onConflict !== "overwrite" ? ownershipFor(current, false) : undefined,
@@ -961,7 +1032,7 @@ export function createFilesService(
       call,
       {
         action: onConflict === "overwrite" ? "file.edit" : "file.create",
-        serverUrl: current.state.config.url,
+        serverUrl: storageServer(current.state.config, current.root.name),
         root: current.root.name,
         baseId: current.inspection.binding!.id,
         directory: false,
@@ -1016,7 +1087,7 @@ export function createFilesService(
   ): Intent {
     return {
       action,
-      serverUrl: current.state.config.url,
+      serverUrl: storageServer(current.state.config, current.root.name),
       root: current.root.name,
       baseId: current.inspection.binding!.id,
       itemId: current.info.stableIds ? current.node.id : null,
@@ -1036,7 +1107,7 @@ export function createFilesService(
       call,
       {
         action: "folder.create",
-        serverUrl: current.state.config.url,
+        serverUrl: storageServer(current.state.config, current.inspection.candidate.root),
         root: current.inspection.candidate.root,
         baseId: current.inspection.binding!.id,
         directory: true,
@@ -1061,7 +1132,7 @@ export function createFilesService(
       call,
       {
         action,
-        serverUrl: source.state.config.url,
+        serverUrl: storageServer(source.state.config, source.root.name),
         root: source.root.name,
         rootAfter: destination.root.name,
         baseId: source.inspection.binding!.id,
@@ -1337,6 +1408,11 @@ export function createFilesService(
       favorites.remove(current.state.self.user.id, binding.id, relative),
     ]).catch(() => {});
   };
+  /** Say why a file does not fit before anything is reserved or sent. */
+  async function checkFileSize(current: { root: FilesRoot; info: RootInfo }, size: number) {
+    if (size > current.info.available) throw new FilesError("insufficient_space", 409);
+    if (current.root.s3 && size > (await s3FileLimit())) throw new FilesError("file_too_large", 409);
+  }
   const UPLOAD_LEASE_SECONDS = 300;
   const UPLOAD_RECOVERY_MS = 7 * 24 * 60 * 60 * 1000;
   function uploadResult(
@@ -1400,6 +1476,7 @@ export function createFilesService(
       if (markdownRevision(node) !== row.expected_revision) throw new FilesError("write_conflict", 409);
     }
     if (session.received !== session.size) throw new FilesError("upload_incomplete");
+    if (root.s3 && row.size > (await s3FileLimit())) throw new FilesError("file_too_large", 409);
     signal?.throwIfAborted();
     await uploads.bindEventScope(row.id, await uploadEventScope(current.inspection.summary, current.node, current.relative));
     const node = await uploadAction(row.id, () => root.commitSession(sessionId));
@@ -1415,7 +1492,7 @@ export function createFilesService(
     if (!row || row.share_id) throw new FilesError("not_found", 404);
     const current = await writableParent(actor, baseId, row.path);
     if (current.inspection.binding?.id !== row.base_id || current.root.name !== row.root) throw new FilesError("not_found", 404);
-    if (row.server_url !== current.state.config.url) throw new FilesError("configuration_changed", 409);
+    if (row.server_url !== storageServer(current.state.config, row.root)) throw new FilesError("configuration_changed", 409);
     if (!sameUploadExecution(row.execution, executionFor(current))) throw new FilesError("upload_changed", 409);
     await checkUploadTarget(current);
     await uploads.history(row.id);
@@ -1565,7 +1642,7 @@ export function createFilesService(
     const allowedBindingIds: string[] = [];
     for (const item of page ? [page.inspection.candidate] : state.candidates) {
       if (item.area !== "cloud") continue;
-      if (issueFor(state.config, item.area, state.self.availability)) continue;
+      if (issueFor(state.config, item.area, state.self.availability, item.root)) continue;
       const found = page ? (page.inspection.binding ? [page.inspection.binding] : []) : await budget.run(() => deps.bindings.find(item));
       for (const binding of found)
         if (found.length === 1 && binding.lifecycle === "active" && sameBinding(binding, item) && !allowedBindingIds.includes(binding.id))
@@ -1590,7 +1667,10 @@ export function createFilesService(
       },
     };
   }
-  /** The listing facts of one page of a folder: one read of the history and the links, one of the authors' names. */
+  /**
+   * The listing facts of one page of a folder: one read of the history and the links, one of the authors' names. They
+   * only add to a listing: a history that fails or takes too long leaves its entries without them.
+   */
   async function listingFacts(current: Awaited<ReturnType<typeof authorized>>, items: FileEntry[], nodes: Node[], signal?: AbortSignal) {
     const binding = current.inspection.binding;
     if (!binding || !items.length) return;
@@ -1599,8 +1679,9 @@ export function createFilesService(
       requestContext: (actor, budget) => historyRequestContext(actor, budget, current),
       displayNames: deps.displayNames,
     });
+    const late = AbortSignal.timeout(LISTING_FACTS_MS);
     const facts = await reader(
-      { actor: current.state.actor, requestAbort: signal },
+      { actor: current.state.actor, requestAbort: signal ? AbortSignal.any([signal, late]) : late },
       {
         binding,
         baseId: current.inspection.summary.id,
@@ -1615,8 +1696,15 @@ export function createFilesService(
           };
         }),
       },
-    );
-    for (const item of items) item.facts = facts.get(item.path);
+    ).catch((error: unknown) => {
+      signal?.throwIfAborted();
+      listingLog.warn("The authors and links of a listing could not be read; it shows without them", {
+        baseId: current.inspection.summary.id,
+        error: String(error),
+      });
+      return null;
+    });
+    if (facts) for (const item of items) item.facts = facts.get(item.path);
   }
   const activityReader = createActivityReader({
     recordAdminRead: recordAdminHistoryRead,
@@ -1737,7 +1825,7 @@ export function createFilesService(
       return {
         root: trashRoot,
         rootName: candidate.root,
-        serverUrl: current.state.config.url,
+        serverUrl: storageServer(current.state.config, candidate.root),
         basePath: candidate.path,
         bindingId: binding!.id,
         userId: current.state.self.user.id,
@@ -1792,7 +1880,11 @@ export function createFilesService(
     oldLocation: async (call, record, binding, path) => {
       const baseId = `${binding.area}:${binding.kind}:${binding.identity_id}`;
       const base = await authorizedBase(call.actor, baseId, undefined, true);
-      if (base.inspection.binding?.id !== binding.id || base.state.config.url !== record.server_url || base.root.name !== record.root)
+      if (
+        base.inspection.binding?.id !== binding.id ||
+        storageServer(base.state.config, record.root) !== record.server_url ||
+        base.root.name !== record.root
+      )
         throw new FilesError("binding_changed", 409);
       await authorizedPath(base, path, true);
     },
@@ -1811,7 +1903,7 @@ export function createFilesService(
           const base = await authorizedBase(call.actor, endpoint.baseId, undefined, true);
           if (
             base.inspection.binding?.id !== record.base_id ||
-            base.state.config.url !== record.server_url ||
+            storageServer(base.state.config, record.root) !== record.server_url ||
             base.root.name !== record.root
           )
             throw new FilesError("binding_changed", 409);
@@ -2096,6 +2188,26 @@ export function createFilesService(
       return { deleted: true };
     },
     async transfer(token: string, request: Request): Promise<Response> {
+      if (token === S3_ARCHIVE_TICKET) {
+        return s3ArchiveTransfer(request, deps.userById, async (actor, claims) => {
+          const base = await authorizedBase(actor, claims.baseId, undefined, true, undefined, request.signal);
+          const { binding, candidate } = base.inspection;
+          if (
+            candidate.storage ||
+            binding?.id !== claims.bindingId ||
+            binding.root !== S3_ROOT ||
+            binding.path !== claims.basePath ||
+            binding.lifecycle !== "active"
+          )
+            throw new FilesError("forbidden", 403);
+          if (claims.shareId)
+            await sharing.authorizeTransfer(
+              claims.shareId,
+              actor,
+              claims.items.map((item) => item.path),
+            );
+        });
+      }
       const { ticket, actor, payload } = await readTransferTicket(token);
       const binding = await deps.bindings.byId(ticket.base_id);
       if (!binding || !(await machineStorage.owner(binding.id))) throw new FilesError("forbidden", 403);
@@ -2175,16 +2287,12 @@ export function createFilesService(
       for (const area of ["cloud", "freeipa"] as const) {
         // Disabled areas stay silent unless unreadable configuration is hiding their stored state.
         if (!state.config[area].enabled && !state.config.unreadable) continue;
-        // Candidates follow the account provider; an area without any is not this user's storage and stays silent.
+        // Homes and groups follow their own providers; an area without candidates stays silent.
         const items = state.candidates.filter(
           (item) => item.area === area && !(item.kind === "groups" && state.personalGroupIds.has(item.identity_id)),
         );
         if (!items.length) continue;
-        const issue = issueFor(state.config, area, state.self.availability);
-        if (issue) {
-          output.issues.push({ area, code: issue });
-          if (issue !== "local_linux_disabled") continue;
-        }
+        const issues = new Set<string>();
         // Bases of one area may live in its Filegate root or in S3; each root is asked once. The first failure in a root
         // hides that root's remaining bases without asking it again, so a hanging root costs one timeout, not one per
         // base; the bases in other roots stay listed.
@@ -2201,14 +2309,32 @@ export function createFilesService(
         };
         let unavailable = false;
         for (const item of items) {
-          if (issue === "local_linux_disabled" && !item.storage) continue;
-          if (failed.has(item.root)) continue;
+          const issue = issueFor(state.config, area, state.self.availability, item.root);
+          if (issue && !(issue === "local_linux_disabled" && item.storage)) {
+            if (!issues.has(issue)) output.issues.push({ area, code: issue });
+            issues.add(issue);
+            continue;
+          }
+          // A new S3 base also depends on the legacy absence check; its failure must not hide bound S3 bases.
+          const failureKey = item.otherRoot ? `${item.root}:${item.otherRoot}` : item.root;
+          if (failed.has(failureKey) || failed.has(item.root)) continue;
           try {
             const { root, info } = await rootOf(item.root);
             let entry = await inspect(root, item, info, state.config.url, actor, false, call);
-            if (!item.storage && entry.summary.status === "missing" && area === "cloud" && state.config.cloud.autoCreate) {
-              await provisionCandidate(state.config, item, state.self.user.id, state.self.user.username);
-              entry = await inspect(root, item, info, state.config.url, actor, false, call);
+            if (
+              !item.storage &&
+              (entry.summary.status === "missing" || entry.resumableCreation) &&
+              area === "cloud" &&
+              state.config.cloud.autoCreate
+            ) {
+              try {
+                await provisionLocalCandidate(state.config, item, state.self.user.id, state.self.user.username);
+                entry = await inspect(root, item, info, state.config.url, actor, false, call);
+              } catch (error) {
+                if (!(error instanceof FilesError) || error.status >= 500) throw error;
+                entry.summary.status = error.code === "retired" ? "retired" : error.code.endsWith("conflict") ? "conflict" : "unknown";
+                entry.summary.reason = error.code;
+              }
             }
             if (entry.summary.status === "existing" && area === "freeipa") {
               try {
@@ -2227,7 +2353,7 @@ export function createFilesService(
               root: item.root,
               error: String(error),
             });
-            failed.add(item.root);
+            failed.add(failureKey);
             if (!unavailable) output.issues.push({ area, code: "unavailable" });
             unavailable = true;
           }
@@ -2490,7 +2616,7 @@ export function createFilesService(
           previous.share_id ||
           previous.base_id !== current.inspection.binding!.id ||
           previous.root !== current.root.name ||
-          previous.server_url !== current.state.config.url ||
+          previous.server_url !== storageServer(current.state.config, previous.root) ||
           previous.path !== current.relative ||
           previous.size !== input.size ||
           previous.write_options?.onConflict !== onConflict ||
@@ -2512,7 +2638,7 @@ export function createFilesService(
       if (existing && input.onConflict === "error") throw new FilesError("path_conflict", 409);
       if (existing?.directory) throw new FilesError("not_file", 409);
       if (existing && current.inspection.candidate.area === "freeipa") await checkUnix(current.root, target, current.state.unix, 2);
-      if (input.size > current.info.available) throw new FilesError("insufficient_space", 409);
+      await checkFileSize(current, input.size);
       if (current.info.managed && existing && !existing.revision) throw new FilesError("upload_changed", 409);
       const writeOptions = {
         onConflict: current.info.managed && !existing ? ("error" as const) : input.onConflict,
@@ -2526,7 +2652,7 @@ export function createFilesService(
           base_id: current.inspection.binding!.id,
           user_id: current.state.self.user.id,
           root: current.inspection.candidate.root,
-          server_url: current.state.config.url,
+          server_url: storageServer(current.state.config, current.inspection.candidate.root),
           path: current.relative,
           size: input.size,
           write_options: writeOptions,
@@ -2643,6 +2769,8 @@ export function createFilesService(
         )
           throw new FilesError("configuration_changed", 409);
         if (source.state.config.url !== destination.state.config.url) throw new FilesError("configuration_changed", 409);
+        // A copy runs inside one store. Object storage and Filegate share none.
+        if (Boolean(source.root.s3) !== Boolean(destination.root.s3)) throw new FilesError("different_storage", 409);
         if (
           source.root.name === destination.root.name &&
           (destination.target === source.target || destination.target.startsWith(`${source.target}/`))
@@ -2694,9 +2822,17 @@ export function createFilesService(
     async bundle(call: UserFilesCall, input: { baseId: string; paths: string[] }): Promise<ArchiveDownload> {
       const actor = call.actor;
       const state = await context(actor);
+      const paths = normalizeSelection(input.paths);
+      const candidate = state.candidates.find((item) => `${item.area}:${item.kind}:${item.identity_id}` === input.baseId);
+      if (candidate?.root === S3_ROOT && !candidate.storage) {
+        const base = await authorizedBase(actor, input.baseId, state);
+        const binding = base.inspection.binding;
+        if (!binding) throw new FilesError("not_found", 404);
+        return s3ArchiveLease(await deps.publicOrigin(), actor, binding, paths);
+      }
       let client = deps.connect(state.config);
       const items: { root: string; path: string; archivePath: string }[] = [];
-      for (const path of normalizeSelection(input.paths)) {
+      for (const path of paths) {
         const current = await authorized(actor, input.baseId, path, undefined, state);
         const execution = executionFor(current);
         if (execution) client = deps.connect(state.config).as(execution);
@@ -3308,6 +3444,21 @@ export function createFilesService(
       const { self } = await context(actor);
       return markedEntries(actor, await favorites.list(self.user.id), options.limit);
     },
+    /**
+     * The folders the person marked, for the sidebar of every page: their own pointers in the storages they belong to
+     * now, read from the database alone. Opening one checks its access, and one that is gone says where it went.
+     */
+    async quickAccess(call: UserFilesCall): Promise<QuickPlace[]> {
+      const state = await context(call.actor);
+      const rows = await favorites.folders(state.self.user.id);
+      if (!rows.length) return [];
+      const bindings = new Map((await deps.bindings.byIds([...new Set(rows.map((row) => row.base_id))])).map((item) => [item.id, item]));
+      return rows.flatMap((row) => {
+        const binding = bindings.get(row.base_id);
+        const item = binding?.lifecycle === "active" && state.candidates.find((candidate) => sameBinding(binding, candidate));
+        return item ? [{ baseId: `${item.area}:${item.kind}:${item.identity_id}`, path: row.path, name: row.name }] : [];
+      });
+    },
     async setFavorite(call: UserFilesCall, input: { baseId: string; path: string; favorite: boolean }): Promise<{ favorite: boolean }> {
       const actor = call.actor;
       const { self } = await context(actor);
@@ -3429,17 +3580,25 @@ export function createFilesService(
           return { base: current.inspection.summary, entry: uploadResult(current, row, committed) };
         }
         if (!session.url) throw new FilesError("receipt_unknown", 409);
-        const transportUrl = current.inspection.candidate.storage
-          ? (await readTransferTicket(new URL(session.url).pathname.split("/").at(-1)!)).payload.url
-          : session.url;
-        const direct = deps
-          .connect(current.state.config)
-          .directSession({ url: transportUrl, expires: session.expires, operations: ["write"] });
-        await uploadStreamChunks(body, row.size, session.chunkSize, async (index, chunk) => {
-          if (current.inspection.candidate.storage)
-            await checkStorage(actor, current.inspection.candidate.storage, row.path, "write", call.requestId);
-          return direct.put(index, new Blob([chunk]), signal);
-        });
+        const sessionId = uploadSessionId(row);
+        if (current.root.s3 && sessionId) {
+          // S3 sessions belong to this process, so their segments need neither the browser's lease nor a Filegate client.
+          await uploadStreamChunks(body, row.size, session.chunkSize, (index, chunk) =>
+            current.root.writeSegment(sessionId, index, chunk, signal),
+          );
+        } else {
+          const transportUrl = current.inspection.candidate.storage
+            ? (await readTransferTicket(new URL(session.url).pathname.split("/").at(-1)!)).payload.url
+            : session.url;
+          const direct = deps
+            .connect(current.state.config)
+            .directSession({ url: transportUrl, expires: session.expires, operations: ["write"] });
+          await uploadStreamChunks(body, row.size, session.chunkSize, async (index, chunk) => {
+            if (current.inspection.candidate.storage)
+              await checkStorage(actor, current.inspection.candidate.storage, row.path, "write", call.requestId);
+            return direct.put(index, new Blob([chunk]), signal);
+          });
+        }
         signal.throwIfAborted();
         // A disconnected client stops waiting at once and frees its upload slot.
         return publish(
@@ -3517,10 +3676,12 @@ export function createFilesService(
         unreadable: false,
       };
       if (input.cloud.enabled || input.freeipa.enabled) {
-        if (!next.url || !next.token) throw new FilesError("not_configured");
+        if ((input.freeipa.enabled || next.url || next.token) && (!next.url || !next.token)) throw new FilesError("not_configured");
+        if (input.cloud.enabled && (!next.url || input.cloud.newStorage === "s3") && (await newLocalRoot(next)) !== S3_ROOT)
+          throw new FilesError("not_configured");
         const client = deps.connect(next);
         for (const area of ["cloud", "freeipa"] as const)
-          if (input[area].enabled) {
+          if (input[area].enabled && (area === "freeipa" || next.url)) {
             const root = client.root(input[area].root);
             const info = await root.info();
             if (area === "freeipa" && !info.execution) throw new FilesError("execution_disabled");
@@ -3556,24 +3717,35 @@ export function createFilesService(
         const progress = await homeProvisioning.page({ area: input.area, pendingOnly: true });
         output.provisioning = HomeProvisioningOverviewSchema.parse({ ...progress, area: input.area, counts: progress.counts[input.area] });
       }
-      const issue = issueFor(config, input.area, self.availability);
-      if (issue) {
+      const freshRoot = input.area === "cloud" && config.cloud.enabled ? await newLocalRoot(config) : config[input.area].root;
+      const issue = issueFor(config, input.area, self.availability, freshRoot);
+      // Without local Linux accounts Filegate takes no new storage; what is already in the bucket stays manageable.
+      if (issue && !(issue === "local_linux_disabled" && (await deps.bindings.anyOn(S3_ROOT)))) {
         output.issue = issue;
         return output;
       }
-      const root = deps.connect(config).root(config[input.area].root);
-      let info: RootInfo;
-      try {
-        info = await root.info();
-        output.root = rootSummary(info);
-      } catch {
-        output.issue = "unavailable";
-        return output;
-      }
-      if (input.includeEntries === "false") return output;
-      // Leave response time within the HTTP idle window even when FreeIPA is slow.
+      // Share the existing HTTP scan budget across every backend request.
       const deadline = Date.now() + 5_000;
       const signal = AbortSignal.timeout(5_000);
+      const expired = () => signal.aborted || Date.now() >= deadline;
+      const connection = deps.connect(config, signal);
+      const root = connection.root(input.area === "cloud" && !config.url ? S3_ROOT : config[input.area].root);
+      const rootInfos = new Map<string, RootInfo>();
+      const rootInfo = async (target: FilesRoot) => {
+        const cached = rootInfos.get(target.name);
+        if (cached) return cached;
+        const value = await target.info();
+        rootInfos.set(target.name, value);
+        return value;
+      };
+      try {
+        // Defer a configured legacy root's summary until after the S3 scan. A bucket has no capacity or index to report.
+        if (!root.s3 && (input.area !== "cloud" || input.includeEntries === "false")) output.root = rootSummary(await rootInfo(root));
+      } catch {
+        if (!signal.aborted) output.issue = "unavailable";
+        if (input.area !== "cloud" && !signal.aborted) return output;
+      }
+      if (input.includeEntries === "false") return output;
       // Display names are presentation only; one batched lookup per identity page keeps search on them cheap.
       const names = new Map<string, string | undefined>();
       const resolveNames = async (ids: string[]) => {
@@ -3592,13 +3764,47 @@ export function createFilesService(
         if (!matchesSearch(item.name, item.path, item.identityId)) return;
         output.items.push(item);
       };
-      const entry = async (name: string, identityId: string | null, knownCandidate: Candidate | null): Promise<InventoryEntry> => {
+      const entry = async (
+        name: string,
+        identityId: string | null,
+        knownCandidate: Candidate | null,
+        scan?: { root: FilesRoot; conflict: boolean },
+        location?: Pick<InventoryEntry, "backend">,
+      ): Promise<InventoryEntry> => {
+        const filesystemRoot = scan?.root;
         const path = joinPath(
           config[input.area].prefix,
           input.kind === "users" ? config[input.area].homes : config[input.area].groups,
           name,
         );
-        const binding = await deps.bindings.path(root.name, path);
+        const candidates = knownCandidate
+          ? await deps.bindings.find(knownCandidate)
+          : await sql<Binding[]>`SELECT * FROM filesv2.bases
+              WHERE area=${input.area} AND kind=${input.kind} AND identity_name=${name} LIMIT 2`;
+        const bound =
+          candidates.find((binding) => (filesystemRoot ? binding.root === filesystemRoot.name : binding.identity_id === identityId)) ??
+          candidates[0];
+        const legacyNode =
+          input.area === "cloud" && knownCandidate && !bound && config.url
+            ? await root.stat(path).catch((error: unknown) => {
+                if (error instanceof FilegateError && error.status === 404) return null;
+                throw error;
+              })
+            : null;
+        const entryRoot =
+          filesystemRoot ??
+          (bound?.root === S3_ROOT || (freshRoot === S3_ROOT && !bound && knownCandidate && !legacyNode) ? connection.root(S3_ROOT) : root);
+        const backend = entryRoot.s3 ? "s3" : "filegate";
+        if (location) location.backend = backend;
+        if (knownCandidate && entryRoot.s3) {
+          knownCandidate.root = S3_ROOT;
+          if (bound) {
+            knownCandidate.uid_number = bound.uid_number;
+            knownCandidate.gid_number = bound.gid_number;
+          }
+        }
+        const binding = await deps.bindings.path(entryRoot.name, path);
+        const entryInfo = await rootInfo(entryRoot);
         const proof = await deps.identities.reconcile(actor, {
           kind: input.kind,
           provider: areaProvider(input.area),
@@ -3606,10 +3812,17 @@ export function createFilesService(
           identityId: binding?.identity_id,
           signal,
         });
-        const node = await root.stat(path).catch((error) => {
-          if (error instanceof FilegateError && error.status === 404) return null;
-          throw error;
-        });
+        // Reconciliation can return unknown after cancellation; that row still needs inspection on the next page.
+        signal.throwIfAborted();
+        const node =
+          legacyNode ??
+          (await entryRoot.stat(path).catch((error) => {
+            if (error instanceof FilegateError && error.status === 404) return null;
+            throw error;
+          }));
+        const identityEligible =
+          proof.state === "present" &&
+          (entryRoot.s3 && input.kind === "groups" ? proof.identity.id === identityId && !proof.personal : proof.eligible);
         let status: InventoryState = node ? "unassigned" : "missing";
         let reason: string | null = null;
         if (proof.state === "unknown") {
@@ -3621,7 +3834,7 @@ export function createFilesService(
         } else if (binding && proof.identity.id !== null && binding.identity_id !== proof.identity.id) {
           status = "conflict";
           reason = "binding_conflict";
-        } else if (!proof.eligible) {
+        } else if (!identityEligible) {
           status = input.area === "freeipa" ? "unknown" : node ? "orphaned" : "missing";
           reason = "identity_ineligible";
         } else if (node && !node.directory) {
@@ -3635,7 +3848,7 @@ export function createFilesService(
           status = "conflict";
           reason = "ownership_mismatch";
         } else if (knownCandidate) {
-          const checked = await inspect(root, knownCandidate, info, config.url, actor, false, call);
+          const checked = await inspect(entryRoot, knownCandidate, entryInfo, config.url, actor, false, call);
           status = checked.summary.status;
           reason = checked.summary.reason;
         } else if (node && proof.state === "present") {
@@ -3646,7 +3859,7 @@ export function createFilesService(
           status = "retired";
           reason = "retired";
         }
-        if (!binding && status !== "conflict" && (await operations.retiredPath(root.name, path))) {
+        if (!binding && status !== "conflict" && (await operations.retiredPath(entryRoot.name, path))) {
           status = "retired";
           reason = "retired";
         }
@@ -3654,7 +3867,14 @@ export function createFilesService(
           status = "legacy";
           reason = "legacy_personal_group";
         }
-        const pending = await operations.pendingWithin(root.name, path);
+        const pending = await operations.pendingWithin(entryRoot.name, path);
+        // An interrupted deletion that never began refuses a changed directory; confirming the one of now takes its place.
+        const renewable =
+          status !== "conflict" &&
+          pending?.action === "delete" &&
+          pending.source === path &&
+          pending.receipt === null &&
+          (entryRoot.s3 || !pending.effect_started);
         if (pending) {
           if (status === "legacy") reason = pending.action === "archive" ? "legacy_personal_group_pending" : "operation_pending";
           else {
@@ -3662,9 +3882,23 @@ export function createFilesService(
             reason = "operation_pending";
           }
         }
-        const safe = !pending && proof.state !== "unknown" && status !== "conflict";
+        // A scan describes this backend's path; its own binding is never a backend conflict.
+        const backendConflict = Boolean(
+          scan?.conflict || (filesystemRoot && candidates.some((binding) => binding.root !== entryRoot.name)),
+        );
+        if (backendConflict) {
+          status = "conflict";
+          reason = "binding_conflict";
+        }
+        // The current admin targets resolve S3 through a binding. An unbound S3 scan row
+        // has no unambiguous action target, so expose it for inspection only.
+        const actionTarget = !backendConflict && (!filesystemRoot?.s3 || binding !== null);
+        const manageable = actionTarget && (entryRoot.s3 || input.area !== "cloud" || self.availability.localLinuxEnabled);
+        const safe = manageable && !pending && proof.state !== "unknown" && status !== "conflict";
         const adopt = input.area === "cloud" && status === "unassigned" && identityId !== null;
+        signal.throwIfAborted();
         return {
+          backend,
           area: input.area,
           kind: input.kind,
           identityId,
@@ -3674,15 +3908,17 @@ export function createFilesService(
           status,
           reason,
           baseId: binding?.id ?? null,
-          operationId: pending?.id ?? null,
+          operationId: actionTarget ? (pending?.id ?? null) : null,
           uid: node?.uid ?? null,
           gid: node?.gid ?? null,
+          locationKey: storageLocationKey(config, entryRoot.name, path, binding?.id),
+          ...(node ? shownEntry(node) : {}),
           actions: {
-            create: status === "missing" && identityId !== null && proof.state === "present" && proof.eligible,
-            adopt,
+            create: manageable && status === "missing" && identityId !== null && proof.state === "present" && identityEligible,
+            adopt: manageable && adopt,
             archive: Boolean(node?.directory && safe && binding?.lifecycle !== "archived" && binding?.lifecycle !== "deleted"),
-            browse: Boolean(node?.directory),
-            delete: Boolean(node && safe),
+            browse: manageable && Boolean(node?.directory),
+            delete: Boolean(node && (safe || (renewable && manageable && proof.state !== "unknown"))),
             retire: binding !== null && binding.lifecycle === "active" && safe,
           },
         };
@@ -3690,21 +3926,28 @@ export function createFilesService(
       // Fill a filtered page across both sources within the scan budget.
       // The cursor records every consumed row,
       // including filtered rows, so empty partial scans still make progress.
-      let cursor: string | null | undefined = input.after;
-      while (cursor !== null && output.items.length < PAGE_SIZE && Date.now() < deadline) {
-        if (!cursor?.startsWith("fs:")) {
+      let cursor: string | null = input.after ?? "";
+      const firstFilesystem = input.area === "cloud" ? "s3:" : "fs:";
+      while (cursor !== null && output.items.length < PAGE_SIZE && !expired()) {
+        if (!cursor?.startsWith("fs:") && !cursor?.startsWith("s3:")) {
           const page: AccountIdentityPage<AccountIdentityUser | AccountIdentityGroup> =
             input.kind === "users"
-              ? await deps.identities.inventory(actor, { kind: "users", provider: areaProvider(input.area), after: cursor })
-              : await deps.identities.inventory(actor, { kind: "groups", provider: areaProvider(input.area), after: cursor });
-          if (page.items.length === 0) cursor = page.nextCursor ?? "fs:";
+              ? await deps.identities.inventory(actor, { kind: "users", provider: areaProvider(input.area), after: cursor || undefined })
+              : await deps.identities.inventory(actor, { kind: "groups", provider: areaProvider(input.area), after: cursor || undefined });
+          if (page.items.length === 0) cursor = page.nextCursor ?? firstFilesystem;
           const eligible = (identity: AccountIdentityUser | AccountIdentityGroup) =>
-            !(("gidNumber" in identity && identity.gidNumber === null) || ("profile" in identity && identity.profile !== "user"));
+            !(
+              ("gidNumber" in identity && freshRoot !== S3_ROOT && identity.gidNumber === null) ||
+              ("profile" in identity && identity.profile !== "user")
+            );
           await resolveNames(page.items.filter(eligible).map((identity) => identity.id));
           for (const [index, identity] of page.items.entries()) {
-            if (Date.now() >= deadline || output.items.length >= PAGE_SIZE) break;
-            cursor = index === page.items.length - 1 ? (page.nextCursor ?? "fs:") : identity.id;
-            if (!eligible(identity)) continue;
+            if (expired() || output.items.length >= PAGE_SIZE) break;
+            const nextCursor = index === page.items.length - 1 ? (page.nextCursor ?? firstFilesystem) : identity.id;
+            if (!eligible(identity)) {
+              cursor = nextCursor;
+              continue;
+            }
             const item = candidate(
               config,
               input.area,
@@ -3718,11 +3961,17 @@ export function createFilesService(
                   }
                 : { id: identity.id, name: identity.name, uid: null, gid: identity.gidNumber },
             );
-            if (!matchesSearch(item.name, item.path, item.identity_id)) continue;
+            if (!matchesSearch(item.name, item.path, item.identity_id)) {
+              cursor = nextCursor;
+              continue;
+            }
+            const location: Pick<InventoryEntry, "backend"> = { backend: null };
             try {
-              include(await entry(item.name, item.identity_id, item));
+              include(await entry(item.name, item.identity_id, item, undefined, location));
             } catch {
+              if (signal.aborted) break;
               include({
+                backend: location.backend,
                 area: input.area,
                 kind: input.kind,
                 identityId: item.identity_id,
@@ -3738,31 +3987,38 @@ export function createFilesService(
                 actions: { create: false, adopt: false, archive: false, browse: false, delete: false, retire: false },
               });
             }
+            cursor = nextCursor;
           }
           continue;
         }
+        const source: "s3:" | "fs:" = cursor!.startsWith("s3:") ? "s3:" : "fs:";
+        if (source === "s3:" && input.area !== "cloud") throw new FilesError("invalid_cursor");
+        const scanRoot: FilesRoot = source === "s3:" ? connection.root(S3_ROOT) : root;
+        const nextSource: "fs:" | null = source === "s3:" && config.url ? "fs:" : null;
         const [after, offset] = readFilesystemCursor(cursor);
         const parent = joinPath(config[input.area].prefix, input.kind === "users" ? config[input.area].homes : config[input.area].groups);
         try {
-          const page = await root.list(parent, { limit: PAGE_SIZE, after: after ?? undefined });
-          if (page.items.length <= offset) cursor = page.next ? writeFilesystemCursor(page.next) : null;
+          const page: Page = await scanRoot.list(parent, { limit: PAGE_SIZE, after: after ?? undefined });
+          if (page.items.length <= offset) cursor = page.next ? writeFilesystemCursor(page.next, 0, source) : nextSource;
           for (let index = offset; index < page.items.length; index++) {
-            if (Date.now() >= deadline || output.items.length >= PAGE_SIZE) break;
+            if (expired() || output.items.length >= PAGE_SIZE) break;
             const node = page.items[index]!;
             if (!node.path.startsWith(`${parent}/`) || node.path.slice(parent.length + 1).includes("/"))
               throw new FilesError("unavailable", 503);
             const name = node.path.slice(parent.length + 1);
-            const nextCursor =
+            const nextCursor: string | null =
               index === page.items.length - 1
                 ? page.next
-                  ? writeFilesystemCursor(page.next)
-                  : null
-                : writeFilesystemCursor(after, index + 1);
-            const bound = await deps.bindings.path(root.name, node.path);
+                  ? writeFilesystemCursor(page.next, 0, source)
+                  : nextSource
+                : writeFilesystemCursor(after, index + 1, source);
+            const bound = await deps.bindings.path(scanRoot.name, node.path);
             if (bound && (await machineStorage.owner(bound.id))) {
+              if (expired()) break;
               cursor = nextCursor;
               continue;
             }
+            if (expired()) break;
             if (!matchesSearch(name, node.path, null)) {
               cursor = nextCursor;
               continue;
@@ -3771,27 +4027,61 @@ export function createFilesService(
               input.kind === "users"
                 ? await deps.identities.inventory(actor, { kind: "users", provider: areaProvider(input.area), name })
                 : await deps.identities.inventory(actor, { kind: "groups", provider: areaProvider(input.area), name });
+            if (expired()) break;
             const identity = known.items[0];
-            // Eligible Cloud identities were already inspected in the first phase.
+            // Identity rows already inspected their selected backend; a second backend's
+            // path must remain visible, including an S3 path beside a Filegate binding.
+            const otherBackend =
+              identity && input.area === "cloud"
+                ? await deps.bindings.find(
+                    candidate(config, input.area, input.kind, {
+                      id: identity.id,
+                      name,
+                      uid: null,
+                      gid: "gidNumber" in identity ? identity.gidNumber : null,
+                    }),
+                  )
+                : [];
+            const selectedBinding = otherBackend.find((binding) => binding.identity_id === identity?.id) ?? otherBackend[0];
+            const legacyNode =
+              identity && scanRoot.s3 && !otherBackend.length && config.url
+                ? await root.stat(node.path).catch((error: unknown) => {
+                    if (error instanceof FilegateError && error.status === 404) return null;
+                    throw error;
+                  })
+                : null;
+            if (expired()) break;
             if (
+              (selectedBinding && selectedBinding.root !== scanRoot.name) ||
+              legacyNode ||
               !identity ||
-              !(("profile" in identity && identity.profile === "user") || ("gidNumber" in identity && identity.gidNumber !== null))
+              !(
+                ("profile" in identity && identity.profile === "user") ||
+                ("gidNumber" in identity && (freshRoot === S3_ROOT || identity.gidNumber !== null))
+              )
             )
-              include(await entry(name, identity?.id ?? null, null));
+              include(await entry(name, identity?.id ?? null, null, { root: scanRoot, conflict: Boolean(legacyNode) }));
             cursor = nextCursor;
           }
         } catch (error) {
-          if (error instanceof FilegateError && error.status === 404) cursor = null;
-          else output.issue = "unavailable";
-          break;
+          if (signal.aborted) break;
+          if (error instanceof FilegateError && error.status === 404) cursor = nextSource;
+          else {
+            output.issue = "unavailable";
+            break;
+          }
         }
       }
-      // Nothing consumed before the deadline: hand the same position back instead of failing the page.
-      if (cursor === undefined) {
-        output.issue ??= "unavailable";
-        cursor = input.after ?? "";
-      }
       output.next = cursor;
+      const cachedRootInfo = root.s3 ? undefined : rootInfos.get(root.name);
+      if (!output.root && cachedRootInfo) output.root = rootSummary(cachedRootInfo);
+      if (!root.s3 && !output.root && !output.issue && !expired()) {
+        try {
+          output.root = rootSummary(await rootInfo(root));
+        } catch {
+          if (!signal.aborted) output.issue = "unavailable";
+        }
+      }
       // Filesystem-only rows with an ineligible identity were not part of an identity page.
       await resolveNames(output.items.flatMap((item) => (item.identityId ? [item.identityId] : [])));
       for (const item of output.items) item.displayName = (item.identityId && names.get(item.identityId)) || null;
@@ -3824,10 +4114,13 @@ export function createFilesService(
             }
           : { id: identity.id, name: identity.name, uid: null, gid: identity.gidNumber },
       );
+      if (input.area === "cloud") item.otherRoot = S3_ROOT;
       const root = deps.connect(config).root(item.root);
-      const result = await inspect(root, item, await root.info(), config.url, actor, true, call);
-      if (result.summary.status !== "existing") throw new FilesError(result.summary.reason ?? "binding_conflict", 409);
-      return result.summary;
+      return publish(item.root, async () => {
+        const result = await inspect(root, item, await root.info(), config.url, actor, true, call);
+        if (result.summary.status !== "existing") throw new FilesError(result.summary.reason ?? "binding_conflict", 409);
+        return result.summary;
+      });
     },
   };
 }

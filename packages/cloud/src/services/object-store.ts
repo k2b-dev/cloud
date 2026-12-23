@@ -27,6 +27,7 @@ import { DEFAULT_STORAGE_BUCKET_ID, parseStorageBucketId, type StorageBucketId }
 import { publicCloudOrigin } from "../shared/app-url";
 import { awaitNetworkOperation } from "./network-transport";
 import { get } from "./settings";
+import { bulkRead, SettingUnreadableError } from "./settings/store";
 import { listStorageBuckets } from "./storage-buckets/rows";
 
 export type {
@@ -40,7 +41,7 @@ export type ObjectVisibility = "private" | "public";
 export type ObjectWriteData = string | ArrayBuffer | ArrayBufferView | Blob | Request | Response | ReadableStream<Uint8Array>;
 /**
  * `maxBytes` lowers the budget of this call below `storage.max_object_bytes`, the operator's ceiling for every path;
- * it never raises it. Streamed data holds at most one part and one chunk in memory, whatever its size. `signal` reaches
+ * it never raises it. Streamed data holds at most two parts and one chunk in memory, whatever its size. `signal` reaches
  * the source and the store.
  */
 export type ObjectWriteOptions = { type?: string; signal?: AbortSignal; maxBytes?: number };
@@ -86,11 +87,14 @@ export interface ObjectStoreFile {
 export type ObjectUpload = {
   start(options?: { type?: string; signal?: AbortSignal }): Promise<string>;
   part(uploadId: string, partNumber: number, bytes: Uint8Array, options?: { signal?: AbortSignal }): Promise<string>;
-  /** Deletes the object and fails with `storage_write_too_large` when it exceeds `maxBytes` (at most the installation budget). */
+  /**
+   * Deletes the object and fails with `storage_write_too_large` when it exceeds `maxBytes` (at most the installation
+   * budget). A known total `size` above that budget is refused before the store joins the parts, and nothing is deleted.
+   */
   complete(
     uploadId: string,
     parts: readonly { partNumber: number; etag: string }[],
-    options?: { signal?: AbortSignal; maxBytes?: number },
+    options?: { signal?: AbortSignal; maxBytes?: number; size?: number },
   ): Promise<number>;
   /**
    * `aborted` and `absent` prove that the upload takes no more parts and no `complete`; `unknown` does not. An object
@@ -330,7 +334,7 @@ const file = (
       async complete(
         uploadId: string,
         parts: readonly { partNumber: number; etag: string }[],
-        options: { signal?: AbortSignal; maxBytes?: number } = {},
+        options: { signal?: AbortSignal; maxBytes?: number; size?: number } = {},
       ) {
         if (
           parts.length < 1 ||
@@ -340,6 +344,7 @@ const file = (
           throw new RangeError("Parts must be 1–10000 in ascending order.");
         const { config, limit } = await backend();
         const maxBytes = callBudget(options.maxBytes, limit);
+        if (options.size !== undefined) assertWriteSize(options.size, maxBytes);
         await writeStep(options.signal, () => completeUpload(config, path, uploadId, parts, options.signal ?? never));
         const written = await headObject(config, path, options.signal ?? never);
         if (!written) throw new ObjectWriteError("unknown", "storage_write_failed", {});
@@ -429,6 +434,16 @@ const bucketStore = (id: StorageBucketId) =>
     }),
   });
 const defaultStore = bucketStore(DEFAULT_STORAGE_BUCKET_ID);
+/** An address that this process cannot read still means that the operator chose a bucket. */
+const configured = async (): Promise<boolean> => {
+  try {
+    const values = await bulkRead(["storage.endpoint", "storage.bucket"], { strict: true });
+    return [...values.values()].every(Boolean);
+  } catch (error) {
+    if (error instanceof SettingUnreadableError) return true;
+    throw error;
+  }
+};
 export const storage = Object.freeze({
   ...defaultStore,
   bucket(id: StorageBucketId) {
@@ -437,4 +452,9 @@ export const storage = Object.freeze({
     return parsed === DEFAULT_STORAGE_BUCKET_ID ? defaultStore : bucketStore(parsed);
   },
   buckets: listStorageBuckets,
+  /**
+   * Whether the operator connected the default bucket. Reads the cached settings and sends no request to the store, so
+   * `true` does not mean that the store answers.
+   */
+  configured,
 });

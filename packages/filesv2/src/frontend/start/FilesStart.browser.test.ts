@@ -11,8 +11,8 @@ import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser"
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
 
 // "Zuletzt", the start of Files, as the server sends it: the real `Layout ui="v2"` with the Cloud shell around the
-// page (cloud-dev/files-v2-mockup v4, image 14). Every state keeps the v2 layout rules at 1440 and 390 px; the tree of
-// the sidebar opens with the page's island running. With CLOUD_FILES_START_SHOTS set to a folder, the pictures stay there.
+// page (cloud-dev/files-v2-mockup v4, image 14). Every state keeps the v2 layout rules at 1440 and 390 px. With
+// CLOUD_FILES_START_SHOTS set to a folder, the pictures stay there.
 const shots = process.env.CLOUD_FILES_START_SHOTS;
 registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../../.."), componentRoots: [] });
 
@@ -114,7 +114,7 @@ beforeAll(async () => {
   fonts =
     (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "https://files.test/fonts/") +
     (await Bun.file(resolve(uiDist, "tabler.css")).text()).replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "https://files.test/$1");
-  // the island in the browser, for the tree that loads its folders when a storage opens
+  // the shares with their island running, for what a click does
   const ui = resolve(import.meta.dir, "../../../../ui");
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
@@ -171,11 +171,6 @@ const open = async (state: string, width: number, height: number) => {
     if (path.startsWith("/harness/")) {
       const asset = harness.get(path.slice("/harness/".length));
       return asset ? route.fulfill({ contentType: "application/javascript", body: Buffer.from(asset) }) : route.fulfill({ status: 404 });
-    }
-    const entries = path.match(/^\/api\/filesv2\/bases\/([^/]+)\/entries$/);
-    if (entries) {
-      const items = fixtures.folders[`${decodeURIComponent(entries[1]!)}\u0000${url.searchParams.get("path") ?? ""}`] ?? [];
-      return route.fulfill({ contentType: "application/json", body: JSON.stringify({ items, next: null }) });
     }
     // the preview service draws stand-ins: a photo as a soft gradient, a page as lines on white
     const preview = path.match(/^\/api\/filesv2\/bases\/[^/]+\/preview$/);
@@ -453,30 +448,6 @@ for (const [width, height] of [
       await context.close();
     }
   }, 60_000);
-
-test("a storage of the sidebar opens its folders, and a folder its own, with the island running", async () => {
-  const { page, context, errors } = await open("zuletzt", 1440, 900);
-  try {
-    await page.addScriptTag({ url: "https://files.test/harness/entry.js", type: "module" });
-    await page.waitForFunction(() => typeof window.mountFilesStart === "function");
-    await page.evaluate(() => {
-      const workspace = document.querySelector<HTMLElement>("[data-k2-workspace]")!;
-      window.mountFilesStart(workspace.parentElement!, "zuletzt");
-    });
-    const tree = page.getByRole("tree");
-    await tree.getByRole("treeitem", { name: "Werkstatt" }).focus();
-    await page.keyboard.press("ArrowRight");
-    await tree.getByRole("treeitem", { name: "Projekte" }).waitFor({ state: "visible" });
-    await tree.getByRole("treeitem", { name: "Projekte" }).focus();
-    await page.keyboard.press("ArrowRight");
-    await tree.getByRole("treeitem", { name: "Küche Lindqvist" }).waitFor({ state: "visible" });
-    await settled(page);
-    await shoot(page, "start-baum", 1440);
-    expect(errors).toEqual([]);
-  } finally {
-    await context.close();
-  }
-}, 60_000);
 
 test("the search of Files stands beside Neu at the top of the sidebar", async () => {
   const { page, context, errors } = await open(Object.keys(expectations)[0]!, 1440, 900);

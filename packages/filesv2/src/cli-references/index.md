@@ -186,13 +186,18 @@ cld filesv2 cat me:/Notes/todo.md
 ```
 
 Downloads obtain a short-lived lease through the authenticated Cloud API, then
-stream directly from Filegate. The Filegate public URL must be reachable from the
+stream directly from the storage. Its public URL must be reachable from the
 machine running the CLI. The CLI never sends Cloud credentials to Filegate and
 never prints the lease. It writes to a new file only: existing files and
 symlinks are never overwritten, and a failed, truncated, or interrupted transfer
 leaves no output file. Retry by running the command again. Without `<local>`,
 `get` uses the remote name (`<folder>.zip` for a folder) in the working
-directory.
+directory. For an S3 folder or a `zip` selection, the CLI sends the encrypted
+`manifest` as a form field to the Cloud transfer URL returned by Files.
+The request expires after five minutes. Run the command again if it expires.
+Cloud checks access when the transfer starts and streams the ZIP from S3.
+Select up to 100 paths. Split archives above 10,000 entries or 100 GiB of
+file data, including folder contents.
 
 `cat` prints UTF-8 text up to 50 MiB, the same budget as the `content.read`
 capability. It refuses binary content and larger files before printing
@@ -702,14 +707,16 @@ uncertain bytes reserved. Do not clear reservations manually.
 ### Permanently delete data
 
 Only run these after an explicit user request to permanently delete the exact
-target. They bypass the trash and require both `--yes` and `--confirm-path`:
+target. They bypass the trash and require both `--yes` and `--confirm-path`.
+`--location-key` is required when the storage is in object storage; pass it always:
 
 ```bash
-cld filesv2 admin files rm cloud/groups/team:/trash/old.pdf --confirm-path '<basePath>/trash/old.pdf' --yes --json
-cld filesv2 admin directories delete freeipa/groups/alumni --confirm-path '<inventory-path>' --yes --json
+cld filesv2 admin files ls cloud/groups/team:/trash --json
+cld filesv2 admin files rm cloud/groups/team:/trash/old.pdf --confirm-path '<basePath>/trash/old.pdf' --location-key '<locationKey>' --entry-id '<entryId>' --revision '<revision>' --yes --json
+cld filesv2 admin directories delete freeipa/groups/alumni --confirm-path '<inventory-path>' --location-key '<locationKey>' --entry-id '<entryId>' --yes --json
 cld filesv2 admin archives delete <archive-uuid> --confirm-path '<archive-path>' --yes --json
 cld filesv2 admin versions list cloud/groups/team:/Documents/report.pdf --json
-cld filesv2 admin versions delete cloud/groups/team:/Documents/report.pdf <version-id> --confirm-path '<basePath>/Documents/report.pdf' --yes --json
+cld filesv2 admin versions delete cloud/groups/team:/Documents/report.pdf <version-id> --confirm-path '<basePath>/Documents/report.pdf' --location-key '<locationKey>' --yes --json
 ```
 
 Use the exact root-relative path, including any configured prefix. For an entry
@@ -717,6 +724,30 @@ in the admin browser, combine its `basePath` with the entry's relative `path`.
 Whole-directory deletion uses the inventory `path`; archive deletion uses the
 archive entry's current `path`, not `originalPath`. Never guess a path from a
 display name. The server validates the confirmation again.
+
+The same path can belong to another storage later, for example after an operator
+connected another storage server. Inventory entries and the JSON of
+`admin files ls` therefore contain `locationKey`, an opaque value for exactly the
+storage that was shown. Pass it unchanged with `--location-key` to
+`admin directories archive`, `retire`, and `delete`, to `admin files rm`, and to
+`admin versions delete`. The server then refuses with `binding_changed` when the
+name means another storage by now. When the name leads to a storage in object
+storage (`backend` is `s3` in the inventory), the three permanent deletions
+require the key, and the server refuses with `location_key_required` without it.
+Storage on Filegate and targets under `archive/<archive-uuid>` work without the
+key. Read the inventory again before you decide.
+
+Inventory entries and the entries of `admin files ls` also contain `entryId` and
+`revision`, where the storage has them. Pass both unchanged with `--entry-id` and
+`--revision` to delete exactly the entry that was shown. The server refuses with
+`source_changed` when the entry is another one or was edited since.
+
+A deletion that was interrupted stays pending for the entry it was confirmed for.
+Repeating the command continues it, but never deletes an entry that was edited in
+the meantime. To delete the edited entry, list it again and pass its new
+`entryId` and `revision`: the new deletion takes the place of the pending one.
+When the interrupted removal may already have begun, the server refuses with
+`operation_unresolved`. Check the current files first.
 
 ### Root metadata
 
@@ -736,7 +767,12 @@ backend token. The optional `collabora` block holds `url` (empty disables
 editing), `internalUrl`, `wopiOrigin`, and `documentFormat` (`odf` or `ooxml`). Each storage block
 contains `enabled`, `root`, `prefix`, `homes`, `groups`, and `archive`; the
 top-level `url` is the Filegate backend URL. The Cloud block also contains
-`autoCreate` (default `false`) and `autoArchive` (default `true`).
+`autoCreate` (default `false`), `autoArchive` (default `true`), and the optional
+`newStorage`: `filegate` (the default) or `s3`. It decides where new Cloud storage
+goes while a Filegate `url` is set; `s3` needs the installation's default object
+storage bucket. Without a `url`, new storage always goes to that bucket, and `url`
+and `token` can stay empty when only the Cloud storage is enabled. Existing
+storage never moves.
 Top-level `activityRetentionDays` retains folder history for 365 days by
 default and accepts integers from 30 to 3650. Preserve it when editing
 other settings.
