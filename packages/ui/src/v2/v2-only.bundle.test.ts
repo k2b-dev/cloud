@@ -491,8 +491,9 @@ const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n
 // Minified with Bun 1.4.4. The shell keeps its original allowance. The frame now includes embedded
 // controls, a bounded file reader, file navigation and printing. The table and PDF engines load separately. Measured
 // 23.12.2026 for the flat viewer: shell 14,280 B, frame 70,423 B (type signs, the picture surface with its own scale
-// menu, the file list, tools in the head or on a strip of their own).
-const lightboxShellBudget = Math.ceil(14_735 * 1.1);
+// menu, the file list, tools in the head or on a strip of their own). With the motif of a frame that failed to load
+// (1.8 KB) and the tip of its button (715 B) the shell measured 16,817 B the same day.
+const lightboxShellBudget = Math.ceil(16_817 * 1.1);
 const lightboxFrameBudget = Math.ceil(70_423 * 1.05);
 /** The shared modules a lightbox can use, including the sentence in a failed preview. */
 const frameHelpers = [

@@ -4,9 +4,10 @@
    (SearchDialog, Seam with useGrip, Button, Menu); the search itself is `createResourceSearch`. */
 import { dates } from "@k2b/stdlib";
 import { formatShortcut, toast } from "@k2b/ui";
-import { Button, Empty, Failed, Illustration, Menu, Seam, usePhone } from "@k2b/ui/v2";
+import { Button, Menu, Seam, usePhone } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { Empty, Failed, Illustration } from "@k2b/ui/v2";
 import { isOwnAppPath } from "../_internal/app-path";
 import { SEARCH_LIST_MIN_PX } from "../_internal/app-workspace-state";
 import { SEARCH_APP_RESULT_LIMIT, type SearchItem } from "../api/search/schemas";
