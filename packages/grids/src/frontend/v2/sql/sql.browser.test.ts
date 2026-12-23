@@ -794,11 +794,17 @@ describe("Grids v2 SQL console", () => {
         const edge = view === phone ? 16 : 20;
         const at = await tab.evaluate(() => {
           const place = document.querySelector(".sq-side")!.getBoundingClientRect();
+          // WebKit draws a scrollbar that takes room; the edges count from where the scrolled place ends
+          const body = document.querySelector<HTMLElement>(".sq-side-body")!;
+          const bar = body.offsetWidth - body.clientWidth;
           const of = (part: string) => {
-            const box = document.querySelector(`.sq-side ${part}`)!.getBoundingClientRect();
-            return [box.left - place.left, box.top - place.top, place.right - box.right, box.height].map(Math.round);
+            const found = document.querySelector(`.sq-side ${part}`)!;
+            const box = found.getBoundingClientRect();
+            const right = place.right - (body.contains(found) ? bar : 0);
+            return [box.left - place.left, box.top - place.top, right - box.right, box.height].map(Math.round);
           };
           return {
+            bar,
             width: place.width,
             head: of(".sq-seg"),
             search: of(".sq-find > *"),
@@ -812,13 +818,16 @@ describe("Grids v2 SQL console", () => {
         });
         const field = view === phone ? 44 : 36;
         const first = 48 + edge + field + edge;
+        // where the sign and the chevron end, counted from the other side
+        const across = (view === phone ? 390 : 300) - at.bar - edge - 17;
         expect(at).toEqual({
+          bar: at.bar,
           width: view === phone ? 390 : 300,
           head: [0, 0, 0, 48],
           search: [edge, 48 + edge, edge, field],
           table: [0, first, 0, 36],
-          sign: [edge, first + 10, (view === phone ? 390 : 300) - edge - 17, 17],
-          chevron: [(view === phone ? 390 : 300) - edge - 17, first + 10, edge, 17],
+          sign: [edge, first + 10, across, 17],
+          chevron: [across, first + 10, edge, 17],
           column: [0, first + 36, 0, 32],
           name: [44],
           type: [edge],
