@@ -179,7 +179,7 @@ export const confirmDangerFindings = (file: string, source: string, messages: Me
     if (isCatalog(node)) return;
     if (ts.isCallExpression(node)) {
       const asked = node.expression.getText(sourceFile);
-      if (asked === "prompts.confirm") questionV1(node);
+      if (/prompts\.confirm$/i.test(asked)) questionV1(node);
       else if (/(?:^|\.)confirm$/.test(asked)) questionOfSettings(node);
     }
     // a question is told by its shape, so one that a helper builds or a call spreads is seen where it is written

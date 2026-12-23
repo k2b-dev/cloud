@@ -58,6 +58,9 @@ test("a v1 question needs its danger variant", () => {
   expect(check(`await prompts.confirm(t().body, { title: t().deleteNote, confirmText: t().delete });`)).toHaveLength(1);
   expect(check(`await prompts.confirm(t().discardUnsaved);`)).toHaveLength(1);
   expect(check(`await prompts.confirm(t().body, { title: t().deleteNote, variant: "danger" });`)).toEqual([]);
+  expect(check(`await sharedPrompts.confirm(t().body, { title: t().discardTitle, variant: "danger", confirmText: t().discard });`)).toEqual(
+    [],
+  );
   expect(check(`await prompts.confirm(t().body, { title: t().rename, confirmText: t().save });`)).toEqual([]);
 });
 
