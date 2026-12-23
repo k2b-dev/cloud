@@ -49,8 +49,9 @@ import {
 import { spaceCommandMessages } from "../../../../commands";
 import { useSpaceMessages } from "../../messages";
 import { templateIcon } from "./create-menu";
+import { assigneeChoice } from "./item-form/assignee-choice";
 import { allDayEnd, allDayStart, DEADLINE_DEFAULT_TIME, dateOnlyRange, datePart, instantFromLocalDateTime } from "./item-form/date";
-import { assigneeChoice, priorityChoices, priorityOptions, tagChoices } from "./item-form/options";
+import { priorityChoices, priorityOptions, tagChoices } from "./item-form/options";
 import { BLANK_TEMPLATE, browserTimeZone, MAX_TEMPLATE_CHIPS, NO_DATE, OTHER_DATE, templateDraftSource } from "./item-form/templates";
 import type { ItemFormData, ItemFormProps, ItemType, Priority } from "./item-form/types";
 

@@ -37,7 +37,8 @@ import { describeTemplateDateRule, formatTemplateDate, proposeTemplateDates } fr
 import { weekdayOptions } from "@/presentation/recurrence";
 import { useSpaceMessages } from "../../messages";
 import { templateIcon } from "../shared/create-menu";
-import { assigneeChoice, priorityChoices, tagChoices } from "../shared/item-form/options";
+import { assigneeChoice } from "../shared/item-form/assignee-choice";
+import { priorityChoices, tagChoices } from "../shared/item-form/options";
 import { browserTimeZone } from "../shared/item-form/templates";
 import { PortSection } from "./settings-port";
 import { readErrorMessage } from "./utils";

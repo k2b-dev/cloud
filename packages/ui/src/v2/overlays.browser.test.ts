@@ -496,8 +496,8 @@ test("sheet on a touch screen: a scroll of its host that a touch began closes it
   );
 });
 
-// The open list of a selection (Bausteine 09): exactly as wide as its field, an option per row of 32 px, a check at the
-// chosen option; the keyboard and the form work.
+// The open list of a selection (Bausteine 09): exactly as wide as its field, an option per row of 32 px (44 px on the
+// phone, for a finger), a check at the chosen option; the keyboard and the form work.
 for (const width of [1440, 390]) {
   test(`select at ${width}: the list is as wide as its field, the chosen option has the check, the choice reaches the form`, async () => {
     await withPage(
@@ -514,8 +514,11 @@ for (const width of [1440, 390]) {
         await settled(page);
         const [field, popup] = [await box(trigger), await box(list)];
         expect([popup.x, popup.width]).toEqual([field.x, field.width]);
+        const row = width < 1024 ? 44 : heights.dense;
         expect(await list.locator(".k2-mi").evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height))).toEqual([
-          32, 32, 32,
+          row,
+          row,
+          row,
         ]);
         // the check stands only at the chosen option, at the end of its row
         const checks = await list.locator(".k2-mi").evaluateAll((items) =>
