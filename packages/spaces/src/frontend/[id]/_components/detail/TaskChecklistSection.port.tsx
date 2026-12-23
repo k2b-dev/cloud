@@ -144,28 +144,14 @@ export default function TaskChecklistSection(props: Props) {
                     label={t.checklistEntryLabel}
                     title={t.checklistEntryLabel}
                     content={
-                      <>
-                        <Field label={t.checklistEntryLabel} name={`checklist-${entry.id}`}>
-                          <Input
-                            value={draft()[entry.id] ?? entry.label}
-                            disabled={busy()}
-                            onInput={(value) => setDraft((current) => ({ ...current, [entry.id]: value }))}
-                            onKeyDown={(event) => {
-                              if (event.key === "Enter" && !isComposingKey(event)) commitLabel(entry, draft()[entry.id] ?? entry.label);
-                            }}
-                          />
-                        </Field>
-                        <Bar
-                          end={
-                            <>
-                              <Button icon="trash" danger disabled={busy()} onClick={() => deleteEntry.mutate(entry.id)}>
-                                {t.deleteChecklistEntry({ label: entry.label })}
-                              </Button>
-                              <Button busy={updateEntry.loading()} onClick={() => commitLabel(entry, draft()[entry.id] ?? entry.label)}>
-                                {t.save}
-                              </Button>
-                            </>
-                          }
+                      <Field label={t.checklistEntryLabel} name={`checklist-${entry.id}`}>
+                        <Input
+                          value={draft()[entry.id] ?? entry.label}
+                          disabled={busy()}
+                          onInput={(value) => setDraft((current) => ({ ...current, [entry.id]: value }))}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" && !isComposingKey(event)) commitLabel(entry, draft()[entry.id] ?? entry.label);
+                          }}
                         />
                       </Field>
                     }

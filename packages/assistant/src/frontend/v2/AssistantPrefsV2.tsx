@@ -492,7 +492,7 @@ export default function AssistantPrefsV2(props: {
                                                   label: v2().prefsDelete,
                                                   icon: "trash",
                                                   danger: true,
-                                                  onClick: () => void memory.removeMemory(item),
+                                                  onClick: () => void memory.removeMemory(item()),
                                                 },
                                               ]}
                                             />
