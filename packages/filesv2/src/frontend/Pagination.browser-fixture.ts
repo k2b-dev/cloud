@@ -108,14 +108,13 @@ const markdown: MarkdownLaunch = {
   kind: "markdown",
   managed: true,
   canWrite: true,
-  url: "/besprechung.md",
   base,
   entry: { ...demoDirectory().items[1]!, revision: "one" },
 };
 export const fixture = (request: Request): Response => {
   const url = new URL(request.url);
   if (url.pathname === "/api/filesv2/bases/demo/editor") return Response.json(markdown);
-  if (url.pathname === markdown.url) return new Response("Besprechung am Montag", { headers: { etag: '"one"' } });
+  if (url.pathname === "/api/filesv2/bases/demo/content") return new Response("Besprechung am Montag", { headers: { etag: '"one"' } });
   if (url.pathname === "/api/filesv2/bases") return Response.json({ items: [base], issues: [], editor: null });
   if (url.pathname === "/api/filesv2/bases/demo/entries") {
     const page = demoDirectory(url.searchParams.get("after") ?? undefined);

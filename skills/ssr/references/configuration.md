@@ -1,80 +1,67 @@
-# Configuration and Adapters
+# Configuration and adapters
 
-## `createConfig()` Options
+Import `createConfig<T extends object = object>(options?: SsrOptions<T>): SsrResult<T>`
+from `@k2b/ssr`. The result contains three members.
 
-```ts
-createConfig({
-  dev?: boolean;
-  verbose?: boolean;
-  rootDir?: string;
-  componentRoots?: readonly string[];
-  basePath?: string;
-  external?: string[];
-  devSourcemap?: "none" | "linked" | "inline";
-  errorFallback?: string;
-  variants?: {
-    names: readonly string[]; // lowercase; the first is the default build
-    select: (options) => string | undefined; // per html() call, from the template options
-    transform: (source, path, variant) => string | Promise<string>; // one browser module for one variant
-  };
-  template?: ({ body, scripts, ...custom }) => string | Promise<string>;
-})
-```
+- `config: SsrConfig` has `dev: boolean`, `verbose?: boolean`, `rootDir?: string`,
+  `basePath: string` and `ssrPath: string`.
+- `plugin(): BunPlugin` provides the server transform and browser build.
+- `html: HtmlFn<T>` takes `(render: RenderFn, options?: T) => Promise<Response>`.
+  `RenderFn` is `() => JSX.Element`. Options default to an empty object.
 
-Notes:
+## `SsrOptions<T>`
 
-- keep `rootDir` as the stable ID and asset base; use `componentRoots` to select app and shared framework source directories without scanning sibling apps
-- explicit `componentRoots` replace the default scan; relative paths resolve against `rootDir`, absolute package paths are supported, `[]` selects nothing, and missing paths fail
-- ordinary UI libraries with browser/SSR exports are bundled through imports and need no discovery root; explicitly select only packages that ship island/client source files
-- `basePath` moves SSR asset URLs and dev endpoints under that public prefix
-- `errorFallback` optionally points to a fallback module relative to `rootDir`; islands are protected without it
-- development builds use linked source maps by default; use `devSourcemap: "inline"` only for tools that require embedded maps
-- stable development entries and source maps revalidate; content-hashed chunks and all production assets use immutable caching
-- production module URLs use one content-hashed directory under `config.ssrPath`, stable across restarts and identical builds from the same build path; relative imports retain the same version, and adapters reject other versions. Deploy the whole `_ssr` directory, including `_ssr/manifest.json`, next to the server bundle
-- the production inline loader preloads rendered islands' shared static imports after the page's stylesheets; dynamic imports stay lazy. It creates modulepreload links at runtime so the HTML preload scanner does not compete with first paint
-- `variants` builds production islands once per name, for example per language, and `select` picks the build each page loads; an unknown or missing name loads the default. `transform` rewrites every reachable browser module (packages included) before the Solid transform and never runs on the server, so a variant must render what the full module renders for the pages that select it. The default build keeps `_ssr/`; other variants build into `_ssr/<name>/` with their own content version and URL directory, listed under `variants` in `_ssr/manifest.json`. A short Babel-free discovery build lists the modules first; rewritten modules enter the build as in-memory files, so `with { type: "file" }` imports keep their loader. Development ignores `variants` and builds once without `transform`
-- `html()` accepts a synchronous render function: `html(() => <Page />)`
-- `html()` always injects framework assets, including the SSR loader and wrapper styling
+| Optional property | Meaning and default |
+|---|---|
+| `dev: boolean` | False. Enables development assets and tools when true. |
+| `verbose: boolean` | Build logging defaults to `!dev`. |
+| `rootDir: string` | Defaults to `process.cwd()`. Use a stable project root for IDs and development assets. |
+| `componentRoots: readonly string[]` | Replaces the root scan. Paths can be absolute or relative to `rootDir`. Missing paths fail. An empty list selects nothing. Include shared packages only when they ship entries. |
+| `basePath: string` | Empty by default. Start nonempty paths with `/`. Trailing slashes are removed. `ssrPath` appends `/_ssr`. |
+| `external: string[]` | Exclude these modules from the browser bundle. |
+| `devSourcemap: "none" \| "linked" \| "inline"` | Defaults to `"linked"`. |
+| `errorFallback: string` | Absolute or root-relative module path. See [Island errors](island-errors.md). |
+| `template: (ctx: { body: string; scripts: string } & T) => string \| Promise<string>` | The default HTML places body before scripts. Keep both in the body and reserve both option names. Escape custom values. |
+| `variants: IslandVariants<T>` | Optional production builds. Development ignores this option. |
 
-## Hono and `basePath`
+Provide all three members of `IslandVariants<T>`.
 
-For ordinary apps at the site root:
+- `names: readonly string[]` must be nonempty and unique. Use lowercase letters
+  and digits in groups separated by single hyphens.
+- `select: (options: T) => string | undefined` chooses a build per render.
+  Missing or unknown selections use the first build.
+- `transform: (source: string, path: string, variant: string) => string | Promise<string>`
+  rewrites browser sources including dependencies before the Solid transform.
+  Return unrelated source unchanged. The server still uses the original code.
 
-```ts
-new Hono().route("/_ssr", routes(config));
-```
+## Routes
 
-For a feature app mounted under `/docs`:
+Each adapter exports `routes(config: SsrConfig)`.
 
-```ts
-const { config } = createConfig({ basePath: "/docs" });
+- `@k2b/ssr/hono` returns a Hono router. Mount it at `/_ssr` inside the app.
+  For `basePath: "/docs"` mount that app at `/docs`.
+  `createSSRHandler<T extends object>(html: HtmlFn<T>)` returns
+  `ssr<E extends Env = Env>(...args: [...MiddlewareHandler<E>[], SsrHandler<E, T>])`.
+  Spread its tuple `[MiddlewareHandler, ...MiddlewareHandler[], Handler]` into the route.
+  The local `SsrHandler<E, T>` takes a Hono context of type
+  `Context<E & { Variables: { page: Partial<T> } }>`. Set metadata on `c.get("page")`.
+  It may return `RenderFn | Response | TypedResponse` or a promise of that union.
+  Use an actual `Response` for pass-through.
+- `@k2b/ssr/bun` returns `Record<string, (req: Request) => Response | Promise<Response>>`.
+  Spread into `Bun.serve` routes. It uses `config.ssrPath` directly.
+- `@k2b/ssr/elysia` returns an Elysia plugin. Use `new Elysia().use(routes(config))`.
+  It also uses `config.ssrPath` directly.
 
-const docsApp = new Hono()
-  .route("/_ssr", routes(config))
-  .get("/", ...Home);
+## Assets and reload
 
-export default new Hono().route("/docs", docsApp);
-```
+Ship `_ssr/manifest.json` and the entire `_ssr` directory next to the server bundle.
+The default build uses that directory. Other variants use `_ssr/<name>/`.
+Adapters check the production asset version in the URL. The loader preloads
+shared static imports for rendered entries and leaves dynamic imports lazy.
+Production assets and hashed development chunks use immutable caching.
+Stable development entries and their maps revalidate.
 
-The important invariant is that `config.basePath` must match the host mount path of the feature app.
-
-## Other Adapters
-
-- Hono: `@k2b/ssr/hono`
-- Bun: `@k2b/ssr/bun`
-- Elysia: `@k2b/ssr/elysia`
-
-For Bun and Elysia, the adapter uses `config.ssrPath` internally, so `basePath` does not require extra manual route wiring.
-
-## Development Reload
-
-With `dev: true`, the framework injects its development overlay and watches the
-adapter's `_reload` endpoint for server restarts. No additional setup is needed
-beyond mounting the adapter routes.
-
-- hidden tabs and page-cached documents close their reload stream and retry work
-- browsers with Web Locks keep one visible SSE owner per origin and SSR path
-- leadership transfers when the owner becomes hidden or leaves the page
-- `pageshow` restores participation after a back-forward cache restore
-- browsers without Web Locks use visibility-scoped per-tab streams as a compatibility fallback
-- disabling **Auto reload** in the overlay closes the stream for that tab
+Development exposes `_ping` and `_reload` below `ssrPath`. The overlay uses a
+reload stream while visible with auto reload enabled. Web Locks coordinate a
+single visible owner per origin and SSR path. Without them each visible tab
+can connect. A restored page can rejoin on `pageshow`.

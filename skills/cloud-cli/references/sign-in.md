@@ -1,75 +1,60 @@
 # Sign-in and profiles
 
-`cld login` signs in with the account of the Cloud user and stores a refreshable OAuth login in a profile.
+Use `cld login NAME --server URL --no-plugins` for a personal OAuth login. A successful login selects that profile. Without a name, login uses the global profile flag, the selected profile or `default`. Check the destination first. A new login can replace its credentials.
 
-After a sign-in, `cld` offers the served plugins and, the first time, asks where to write this skill. `--no-plugins` skips the offer.
+`--no-plugins` skips the plugin offer. The separate skill target prompt can still appear. Avoid `login --yes` unless the user approved both plugin installation and the default skill target.
 
 ## Sign-in forms
 
-| Situation | Command |
+| Situation | Option to add |
 | --- | --- |
-| Desktop with a browser | `cld login --server <url>` |
-| No browser, the Cloud user has paired Cloud Login | `cld login --server <url> --user <username or email>` |
-| No browser, no Cloud Login | `cld login --server <url> --device` |
-| An approved action needs the `admin` scope | Browser or `--device` with `--scope`; see [Administrator operations](administration.md) |
+| Local browser | None, or `--no-open` to print the URL |
+| Paired Cloud Login | `--user USERNAME_OR_EMAIL` |
+| Browser on another device | `--device` |
+| Approved action requiring `admin` | Browser or device with `--scope`. See [Administrator operations](administration.md). |
 
-- `cld login <profile> --server <url>` names the profile. Without a name, `cld` uses the current profile, or `default`. A login makes its profile the selected profile.
-- The agent MUST tell the Cloud user to approve only the code that the terminal shows.
-- The agent MUST trust the output and the exit code of `cld`, not the browser tab.
-- `--scope` replaces the requested scopes. It can request fewer rights, or the `admin` scope for an approved action. `cld login --help` lists every option.
+Ask the person to approve only the matching code. Check the terminal result. A browser page alone cannot confirm the exchange.
+
+`--scope` replaces the default `openid profile email offline_access read write`. Keep `offline_access` because login requires a refresh token. Keep `read` for served plugins.
 
 ## Browser sign-in
 
-- `--no-open` prints the URL instead of opening the browser.
-- If the browser sign-in is older than ten minutes, Cloud asks for a new sign-in first.
-- If the code exchange fails with `invalid_grant`, the agent MUST run `cld login` again and MUST NOT retry the old code.
-- A password reset by link, or an administrator who signs the account out everywhere, ends the sign-in.
+- Cloud requires a confirmed browser sign-in within the last ten minutes. Follow the confirmation prompt if it is older.
+- If the exchange fails with `invalid_grant`, start a fresh login. Never reuse the code.
+- A password reset by link or an administrator signing the account out everywhere ends the login.
 
 ## Device sign-in
 
 - `cld` prints a URL and a code. The Cloud user opens the URL in a browser on another device, signs in, compares the code, and approves.
-- The code expires after ten minutes. A denied or expired code exits with status `1` and stores nothing.
+- The code expires after ten minutes. On denial or expiry, `cld` exits with status `1` and stores no new login.
 
 ## Cloud Login sign-in
 
-- `--user` takes the username or the email of the Cloud user. Cloud sends the sign-in to the paired phone.
-- `cld` prints six digits. The Cloud user compares them in Cloud Login, checks the listed rights and the lifetime, and approves.
-- Cloud Login does not approve the `admin` scope.
-- The request expires after 5 minutes. A denied request exits with status `1` and stores nothing.
-- Without an approval in time, and on a Cloud without Cloud Login, `cld` prints the matching `--device` command.
+- Do not combine `--user` with `--device` or `--no-open`. Cloud Login cannot approve `admin`.
+- Compare all six digits and review the scopes and lifetime. The request expires after five minutes. A denial stores no new login.
+- If pairing is unavailable or the request expires, check the suggested device command against the intended profile and scopes.
 
 ## Lifetime
 
-- `--ttl` works with every sign-in form and can only shorten a login. The Cloud caps it at its session length. A Cloud without this feature refuses `--ttl`.
-- A refresh never extends the end. After the end, a command fails before it sends a request and prints the `cld login` command to use.
-- `cld login --help` lists the duration formats and the default lifetimes.
+- Browser and device logins default to 90 days. Cloud Login defaults to the session length, up to 90 days.
+- `--ttl` can shorten any flow. Cloud caps it at the shorter of the session length and 90 days. Use positive seconds or a duration such as `30m`, `8h` or `2d`.
+- Refresh does not extend the end. Check `auth status --json` for `loginExpiresAt`. After expiry sign in again.
 
-## Personal API keys
+## Personal credentials
 
-- A personal key is created in the browser at `<server>/me/security`, within ten minutes after a sign-in.
-- `cld account api-keys create` cannot create one with an OAuth login or with another API key. Cloud answers `BROWSER_SIGN_IN_REQUIRED` and the command prints the browser URL.
-- On `REAUTHENTICATE`, the Cloud user signs in again in the browser first. The agent MUST NOT retry automatically.
+- Creating personal API keys and changing SSH keys require a confirmed browser sign-in. Create personal API keys at `/me/security` within ten minutes of sign-in. `cld account api-keys create` cannot create one using an OAuth login or another API key.
+- On `BROWSER_SIGN_IN_REQUIRED` use the browser. On `REAUTHENTICATE` sign in again there. Never retry automatically.
 
 ## Profiles
 
-```bash
-cld profile use portal
-cld logout --profile staging
-cld profile rm staging
-cld login --server https://cloud.example --fd0 my-cloud-refresh --fd0-scope work
-```
-
-- An OAuth profile stays bound to the server of its sign-in. `cld login <profile> --server <url>` moves it.
-- A new login and `cld logout` revoke the previous refresh grant.
-- `cld profile rm <name>` signs the profile out, deletes it with its installed plugins, and rewrites the module table of this skill.
-- `cld profile rm` refuses the current profile while other profiles exist.
-- Without a terminal, `cld profile rm` requires `--yes`. The agent MUST pass `--yes` only when the Cloud user asked to remove that exact profile.
-- `--fd0` keeps the refresh token in fd0 instead of the configuration file.
+- Use a separate profile for each Cloud and account. OAuth credentials are bound to their server. Logging in to another server under an existing name can retain its plugin choices.
+- Use `--fd0 NAME --fd0-scope SCOPE` at login to store the refresh token in fd0.
+- Use `cld logout --profile NAME`. Login and logout attempt to revoke the previous OAuth refresh grant. Check warnings. Logout can remove local credentials despite failed revocation. Logout preserves tokens configured with `profile set`. A successful OAuth login removes the profile's token, token file, token command and fd0 token configuration.
+- `cld profile rm NAME` signs out and removes the profile and its plugin lock. Select another profile first if others exist and this one is current. Without a terminal, removal requires `--yes`. Use it only for the exact removal requested.
 
 ## Agent profiles
 
-- An administrator creates an agent account with `cld admin agents create`; see [Administrator operations](administration.md). The destination profile holds the OAuth client ID and secret of the agent.
-- `cld` gets its access token through the client-credentials grant. No browser step and no refresh token exist.
-- `cld --profile <profile> auth status` reports `client-credentials` and the place of the secret (`config` or `fd0:<name>`).
-- `logout` removes the credentials locally only. The administrator revokes the agent with `cld admin agents revoke` or rotates its secret with `cld admin agents rotate-secret`.
-- A rejected credential means that the agent was disabled or its secret was rotated. `cld` reports this and does not retry.
+- An administrator provisions client credentials with [Administrator operations](administration.md). The profile uses the client-credentials grant without a browser or refresh token.
+- `cld --profile NAME auth status --json` shows `kind: "client-credentials"` and `clientSecretStorage` (`config` or `fd0:NAME`).
+- Verify the actor through `GET /api/identity`. A standalone agent has `kind: "service_account"` and `serviceAccountKind: "agent"`. The user-backed `account whoami` route can reject it.
+- Logout removes agent credentials locally. An administrator can disable the account with `admin agents revoke` or rotate the secret with `admin agents rotate-secret`. Report rejected credentials and check both possibilities.

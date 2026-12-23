@@ -120,7 +120,7 @@ describe("Spaces Kanban pagination", () => {
       dom.root,
     );
     const cards = () => dom.root.querySelectorAll("[data-spaces-kanban-card]").length;
-    const more = () => dom.root.querySelector<HTMLButtonElement>(".sp-colmore");
+    const more = () => dom.root.querySelector<HTMLButtonElement>(".sp-colmore button");
     expect(cards()).toBe(5);
     expect(more()?.textContent?.trim()).toBe("Show 3 more");
     // its name starts with what it shows, then names its column (axe label-content-name-mismatch)
@@ -128,7 +128,17 @@ describe("Spaces Kanban pagination", () => {
     more()!.click();
     await flush();
     expect(requests.map(({ page, pageSize }) => ({ page, pageSize }))).toEqual([{ page: 2, pageSize: KANBAN_PAGE_SIZE }]);
-    requests[0]!.response.resolve(response({ items: [6, 7, 8].map(card), page: 2, pageSize: KANBAN_PAGE_SIZE, totalPages: 2, total: 8 }));
+    requests[0]!.response.resolve(Response.json({ message: "Page unavailable" }, { status: 503 }));
+    await flush();
+    await flush();
+    expect(cards()).toBe(5);
+    expect(more()).toBeNull();
+    const retry = dom.root.querySelectorAll<HTMLButtonElement>('[data-k2-part="Notice"] button');
+    expect(retry).toHaveLength(1);
+    retry[0]!.click();
+    await flush();
+    expect(requests.map((request) => request.page)).toEqual([2, 2]);
+    requests[1]!.response.resolve(response({ items: [6, 7, 8].map(card), page: 2, pageSize: KANBAN_PAGE_SIZE, totalPages: 2, total: 8 }));
     await flush();
     await flush();
     expect(cards()).toBe(8);

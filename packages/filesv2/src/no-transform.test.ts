@@ -9,6 +9,8 @@ const { publicApi } = await import("./public");
 
 describe("compression boundaries", () => {
   for (const path of [
+    // The version of the bytes travels as a strong ETag, which a compressing proxy would weaken.
+    "/bases/base/content",
     "/bases/base/editor",
     "/bases/base/editor/__new_route__",
     "/bases/base/shares",
