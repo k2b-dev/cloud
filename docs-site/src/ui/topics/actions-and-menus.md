@@ -199,14 +199,16 @@ Use it to repeat the actions of a row or card on a right-click. It is only a sho
 
 ### Popover
 
-Use it to show a little more about one thing without leaving the page, such as details or a short preview. For a list of actions use a [`Menu`](/en/ui/v2/actions-and-menus/menu); for a form or a decision use a [`Dialog`](/en/ui/v2/dialogs-and-overlays/dialog).
+Use it to show a little more about one thing without leaving the page, such as details or a short preview. For a list of actions use a [`Menu`](/en/ui/v2/actions-and-menus/menu); for a longer form or a decision use a [`Dialog`](/en/ui/v2/dialogs-and-overlays/dialog).
+
+A panel with one or two fields ends in its `foot`: “Clear” and “Save”, the main button last and `primary`. Never build that row from a `Bar`, which draws a line.
 
 With `tip` it is a short hint on one element. Never put information there that people need: a touch screen shows no hover.
 
 #### Details
 
 - **Closing:** Escape and a press outside close the panel, and the focus returns to the button. To close it yourself, for example after a choice, control it with `open` and `onOpenChange`.
-- **Long content** scrolls inside the panel.
+- **Long content** scrolls inside the panel. The buttons of a `foot` stay in view under it.
 - **Phone:** the panel is a sheet from the bottom.
 - **Icon buttons** already show their `label` as a hint and need no `tip`.
 - **Outside Cloud:** add `<script>${popupPropertiesScript}</script>` to the page's `<head>`. Without it everything works, but Safari recalculates the whole page once when the first menu, popover or drawer is used. Cloud pages already contain the script.
