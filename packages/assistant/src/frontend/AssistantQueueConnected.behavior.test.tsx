@@ -163,6 +163,42 @@ test("Edit returns to its original chat and preserves edits made during removal"
   expect(put).toHaveBeenCalledWith("chat01", content, true);
 });
 
+test("Edit keeps the text when the removal gets no answer: in the queue while it is listed, else in the field", async () => {
+  const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockRejectedValue(new TypeError("Failed to fetch"));
+  cleanup.push(() => cancel.mockRestore());
+  const listed = mount();
+  listed.button("q1", "Bearbeiten").click();
+  await flush();
+  expect(listed.calls).toEqual(["reload", "fail:Failed to fetch"]);
+
+  const gone = mount();
+  gone.host.reload = async () => {
+    gone.calls.push("reload");
+    gone.host.content = () => undefined;
+  };
+  gone.button("q1", "Bearbeiten").click();
+  await flush();
+  expect(gone.calls).toEqual(["reload", `field:chat01:${own.text}`, "reload"]);
+  expect(gone.busy()).toBe(false);
+});
+
+test("Edit keeps words that came into the field while its question was open", async () => {
+  const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockResolvedValue(undefined);
+  const { host, button } = mount({ draft: true });
+  const confirm = spyOn(prompts, "confirm").mockImplementation(async () => {
+    host.generation = () => 1;
+    return true;
+  });
+  cleanup.push(
+    () => cancel.mockRestore(),
+    () => confirm.mockRestore(),
+  );
+  const put = spyOn(host, "putIntoField");
+  button("q1", "Bearbeiten").click();
+  await flush();
+  expect(put).toHaveBeenCalledWith("chat01", content, true);
+});
+
 test("Edit returns checked quotes together with the person's words to the composer", async () => {
   const cancel = spyOn(assistantApi, "cancelQueuedMessage").mockResolvedValue(undefined);
   cleanup.push(() => cancel.mockRestore());

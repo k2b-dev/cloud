@@ -88,10 +88,10 @@ test("the list keeps the order of arrival and gives every entry its buttons in f
   expect(rows().map((row) => row.dataset.entry)).toEqual(["q1", "q2", "q3", "q4"]);
   // Edit only on one's own entries; elsewhere its place stays, empty and without a tab stop.
   expect(rows().map(labels)).toEqual([
-    ["Bearbeiten", "Jetzt senden", "Entfernen"],
-    ["slot", "Jetzt senden", "Entfernen"],
-    ["slot", "Jetzt senden", "Entfernen"],
-    ["Bearbeiten", "Jetzt senden", "Entfernen"],
+    ["Bearbeiten", "Entfernen", "Jetzt senden"],
+    ["slot", "Entfernen", "Jetzt senden"],
+    ["slot", "Entfernen", "Jetzt senden"],
+    ["Bearbeiten", "Entfernen", "Jetzt senden"],
   ]);
   expect(rows()[1]!.querySelector(".assistant-queue__slot")!.matches("button, [tabindex]")).toBe(false);
   // No reordering: nothing to drag, nothing to move up or down.
@@ -170,12 +170,12 @@ test("Send now shows a ring in its place and locks every other button until Clou
 test("an entry that was not sent says so in the list and in the row, and its send sign reads Send again", () => {
   const { rows, labels, setFailedIds, dom } = mount();
   setFailedIds(new Set(["q1"]));
-  expect(labels(rows()[0]!)).toEqual(["Bearbeiten", "Erneut senden", "Entfernen"]);
+  expect(labels(rows()[0]!)).toEqual(["Bearbeiten", "Entfernen", "Erneut senden"]);
   expect(rows()[0]!.querySelector(".assistant-queue__state")!.textContent).toBe("Nicht gesendet");
   expect(dom.root.querySelector(".assistant-queue__next + .assistant-queue__state")!.textContent).toBe("Nicht gesendet");
   // The server's own state reads the same.
   const second = mount({ entries: [{ ...ENTRIES[2]!, state: "failed" }] });
-  expect(second.labels(second.rows()[0]!)).toEqual(["slot", "Erneut senden", "Entfernen"]);
+  expect(second.labels(second.rows()[0]!)).toEqual(["slot", "Entfernen", "Erneut senden"]);
 });
 
 test("a new entry is announced once, the first list is not", async () => {

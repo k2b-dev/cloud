@@ -104,9 +104,17 @@ export default function AssistantQueueConnected(props: {
       !(await prompts.confirm(texts().replaceDraft, { title: texts().edit, confirmText: texts().edit }))
     )
       return;
-    if (ready() !== conversationId || generation !== host().generation(conversationId)) return;
+    if (ready() !== conversationId) return;
     await change(async () => {
-      await assistantApi.cancelQueuedMessage(conversationId, entry.id);
+      try {
+        await assistantApi.cancelQueuedMessage(conversationId, entry.id);
+      } catch (error) {
+        // Without an answer (`fetch` rejects with a TypeError) Cloud may have taken the entry out, and its text with it.
+        // Only the queue knows: while it still lists the entry nothing is lost, otherwise the field takes the text.
+        if (!(error instanceof TypeError)) throw error;
+        await host().reload();
+        if (host().content(entry.id)) throw error;
+      }
       host().putIntoField(conversationId, content, generation !== host().generation(conversationId));
       await host().reload();
     });

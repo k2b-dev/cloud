@@ -114,9 +114,9 @@ describe("queued messages", () => {
     const markup = html();
     expect([...markup.matchAll(/data-entry="([^"]+)"/g)].map((match) => match[1])).toEqual(["q1", "q2", "q3"]);
     expect(places(markup)).toEqual([
-      ["Bearbeiten", "Jetzt senden", "Entfernen"],
-      ["slot", "Jetzt senden", "Entfernen"],
-      ["slot", "Jetzt senden", "Entfernen"],
+      ["Bearbeiten", "Entfernen", "Jetzt senden"],
+      ["slot", "Entfernen", "Jetzt senden"],
+      ["slot", "Entfernen", "Jetzt senden"],
     ]);
   });
 
@@ -148,7 +148,7 @@ describe("queued messages", () => {
       [...sending.matchAll(/<button[^>]*class="[^"]*k2b-icon-button[^"]*"[^>]*>/g)].every((match) => match[0].includes("disabled")),
     ).toBe(true);
     const failed = html({ failedIds: new Set(["q1"]) });
-    expect(places(failed)[0]).toEqual(["Bearbeiten", "Erneut senden", "Entfernen"]);
+    expect(places(failed)[0]).toEqual(["Bearbeiten", "Entfernen", "Erneut senden"]);
     expect(visibleText(failed)).toContain("Nicht gesendet");
   });
 
@@ -158,8 +158,8 @@ describe("queued messages", () => {
     expect(visibleText(markup).replace(/\s+/g, " ")).toContain("Vorgemerkt · 3");
   });
 
-  test("the list's head says that the entries go in order, in German and English", () => {
-    expect(html()).toContain('<span class="assistant-queue__hint">Der Reihe nach.</span>');
-    expect(html({}, "en")).toContain('<span class="assistant-queue__hint">In order.</span>');
+  test("the order speaks for itself: no line explains it", () => {
+    expect(html()).not.toContain("Der Reihe nach");
+    expect(html({}, "en")).not.toContain("In order");
   });
 });

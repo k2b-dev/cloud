@@ -42,7 +42,8 @@ export type OpenAiApiAccess = { baseUrl: string; models: AiPeopleModels["options
 /** What Gustav's settings page shows first: the person's settings and, when it is on, the OpenAI-compatible API. */
 export type AssistantPrefsSeed = {
   prefs: AiUserPrefs;
-  access: OpenAiApiAccess | null;
+  /** `null` while the operator offers no API access; `undefined` when that could not be read. */
+  access?: OpenAiApiAccess | null;
   /** The list behind the Skills count, shared by every settings tab. */
   skills?: AiSkillSummary[];
   /** The Skill whose editor the page opens on. */
@@ -569,6 +570,9 @@ function MemoryDialog(props: { memory?: AiMemory; close: (value?: MemoryDraft) =
   );
 }
 
+/** Memories a screen holds before the list gets its search. */
+const MEMORY_SEARCH_FROM = 10;
+
 /**
  * Gustav's saved personalization for the settings page: the list with its search, and adding, editing, pinning and
  * deleting an entry, each asking in a v2 dialog and saying a failure as a toast that offers to try again.
@@ -580,11 +584,11 @@ export const createPersonalization = () => {
   const toast = useToast();
   const [query, setQuery] = createSignal("");
   const limit = 50;
-  let paging = false;
+  let loadsNext = false;
   const memories = solidQuery.createInfinite<string, { rows: AiMemory[]; next?: number }, number>({
     source: () => query().trim(),
     loadPage: async (q, { cursor = 0, abortSignal, cause }) => {
-      paging = cause.type === "load-more";
+      loadsNext = cause.type === "load-more";
       const rows = await assistantApi.listMemories({ q: q || undefined, limit, offset: cursor, signal: abortSignal });
       return { rows, next: rows.length === limit ? cursor + limit : undefined };
     },
@@ -610,10 +614,12 @@ export const createPersonalization = () => {
     await Promise.resolve(refetch()).catch(() => undefined);
     setBusyId(null);
   };
-  // Keep the previous rows while the next search is in flight, then replace them together.
+  // Keep the previous rows while the next search is in flight, then replace them together. A failed search or re-read
+  // has no rows to show: the previous ones answer another question.
   const items = createMemo<AiMemory[] | undefined>((previous) => {
     const pages = memories.pages();
-    if (!pages.length) return memories.error() ? undefined : previous;
+    if (memories.error() && !loadsNext) return undefined;
+    if (!pages.length) return previous;
     return [...new Map(pages.flatMap((page) => page.rows).map((row) => [row.id, row])).values()];
   });
   const addMemory = async () => {
@@ -659,6 +665,21 @@ export const createPersonalization = () => {
       text("Failed to delete personalization"),
     );
   };
-  const retry = () => (paging ? memories.loadMore() : refetch());
-  return { query, setQuery, memories, items, refetch, retry, busyId, busy, addMemory, editMemory, togglePinned, removeMemory };
+  /** The list's own paging: only a failed next page is its error; a failed read of the whole list takes its place. */
+  const paging = {
+    hasMore: memories.hasMore,
+    loadingMore: memories.loadingMore,
+    loadMore: memories.loadMore,
+    error: () => {
+      const error = memories.error();
+      return loadsNext ? error : null;
+    },
+  };
+  /** The search shows where the list is longer than a screen, and it stays while a search or its clearing loads. */
+  const searchable = createMemo<boolean>((before) => {
+    if (query().trim()) return true;
+    if (memories.loading() || memories.refreshing()) return before;
+    return (items()?.length ?? 0) > MEMORY_SEARCH_FROM;
+  }, false);
+  return { query, setQuery, searchable, memories, paging, items, refetch, busyId, busy, addMemory, editMemory, togglePinned, removeMemory };
 };

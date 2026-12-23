@@ -74,7 +74,8 @@ const mount = (start: {
   tab: AssistantPrefsTab;
   /** The Skill the address names (`?skill=`), changed by the page as an address would be. */
   skill?: string;
-  access?: OpenAiApiAccess | null;
+  /** `unknown`: the server could not read whether the operator offers it. */
+  access?: OpenAiApiAccess | null | "unknown";
   skills?: AiSkillSummary[];
   answer?: (url: URL, init?: RequestInit) => Response | Promise<Response>;
 }) => {
@@ -100,7 +101,11 @@ const mount = (start: {
           onTab={setTab}
           skill={skillId()}
           onSkill={(id) => setSkillId(id)}
-          initial={{ prefs, access: start.access ?? null, ...(start.skills ? { skills: start.skills } : {}) }}
+          initial={{
+            prefs,
+            access: start.access === "unknown" ? undefined : (start.access ?? null),
+            ...(start.skills ? { skills: start.skills } : {}),
+          }}
         />
       </LocaleProvider>
     ),
@@ -179,29 +184,15 @@ test("saving one personalization switch does not record a choice for learning", 
   expect(updatePrefs.mock.calls[1]).toEqual([{ memoryLearningEnabled: false }]);
 });
 
-test("a full memory page is not a total and the next page remains reachable", async () => {
-  let fail = true;
-  const list = spyOn(assistantApi, "listMemories").mockImplementation(async (input) => {
-    if (!input?.offset) return Array.from({ length: 50 }, (_, i) => memory(String(i), "Fact " + i));
-    if (fail) throw new Error("offline");
-    return [memory("last", "Last memory")];
-  });
+test("a full memory page is not shown as a total", async () => {
+  const list = spyOn(assistantApi, "listMemories").mockImplementation(async (input) =>
+    input?.offset ? [memory("last", "Last memory")] : Array.from({ length: 50 }, (_, i) => memory(String(i), "Fact " + i)),
+  );
   cleanups.push(() => list.mockRestore());
   const h = mount({ tab: "personalization" });
-  const more = () => [...h.root.querySelectorAll("button")].find((button) => button.textContent?.includes("Show more"));
-  await waitFor(() => Boolean(more()));
+  await waitFor(() => h.text().includes("Fact 0"));
   expect(h.root.querySelector(".gp-facts")?.textContent).not.toContain("50");
   expect(h.root.querySelector(".gp-tabs em")).toBeNull();
-  more()!.click();
-  const retry = () => h.root.querySelector<HTMLButtonElement>('[role="alert"] button');
-  await waitFor(() => Boolean(retry()));
-  expect(h.root.querySelectorAll(".gs-memories > .gs-r")).toHaveLength(50);
-  fail = false;
-  retry()!.click();
-  await waitFor(() => h.text().includes("Last memory"));
-  expect(list.mock.calls.map(([input]) => input?.offset)).toEqual([0, 50, 50]);
-  expect(h.root.querySelectorAll(".gs-memories > .gs-r")).toHaveLength(51);
-  expect(more()).toBeUndefined();
 });
 
 test("searching personalization keeps the field, its focus and the previous results while the next results load", async () => {
@@ -211,12 +202,14 @@ test("searching personalization keeps the field, its focus and the previous resu
   );
   cleanups.push(() => listMemories.mockRestore());
   const h = mount({ tab: "personalization" });
-  const rows = () => [...h.root.querySelectorAll(".gs-memories > .gs-r")].map((row) => row.textContent ?? "");
+  const rows = () => [...h.root.querySelectorAll(".gs-memories .gs-r")].map((row) => row.textContent ?? "");
+  // The list draws only the rows in view and says its size to assistive technology.
+  const size = () => h.root.querySelector(".gs-memories [aria-setsize]")?.getAttribute("aria-setsize");
   await waitFor(() => pending.has(""));
   expect(h.root.querySelector('[data-k2-part="Loading"]')).not.toBeNull();
   // More than ten memories give the list its search.
   pending.get("")!(Array.from({ length: 11 }, (_, index) => memory(`m${index}`, index === 3 ? "Prefer short answers" : `Answer ${index}`)));
-  await waitFor(() => rows().length === 11);
+  await waitFor(() => size() === "11");
 
   const search = h.root.querySelector<HTMLInputElement>('input[type="search"]')!;
   search.focus();
@@ -228,12 +221,58 @@ test("searching personalization keeps the field, its focus and the previous resu
   expect(h.root.querySelector('input[type="search"]')).toBe(search);
   expect(h.document.activeElement).toBe(search);
   expect(h.root.querySelector('[data-k2-part="Loading"]')).toBeNull();
-  expect(rows()).toHaveLength(11);
+  expect(size()).toBe("11");
 
   pending.get("short")!([memory("m3", "Prefer short answers")]);
   await waitFor(() => rows().length === 1);
   expect(rows()[0]).toContain("Prefer short answers");
   expect(h.document.activeElement).toBe(search);
+});
+
+test("a failed personalization search takes the rows' place, and its field stays while the whole list comes back", async () => {
+  let back = Promise.withResolvers<void>();
+  const listMemories = spyOn(assistantApi, "listMemories").mockImplementation(async (input) => {
+    if (input?.q) throw new Error("offline");
+    if (listMemories.mock.calls.length > 1) await back.promise;
+    return Array.from({ length: 11 }, (_, index) => memory(`m${index}`, `Answer ${index}`));
+  });
+  cleanups.push(() => listMemories.mockRestore());
+  const h = mount({ tab: "personalization" });
+  const field = () => h.root.querySelector<HTMLInputElement>('input[type="search"]');
+  await waitFor(() => field() !== null);
+  const search = field()!;
+  search.focus();
+  search.value = "granite";
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  // Rows of the whole list would look like hits of this search.
+  await waitFor(() => h.root.querySelector('.gs [data-k2-part="Failed"]') !== null);
+  expect(h.root.querySelector(".gs-memories")).toBeNull();
+  search.value = "";
+  search.dispatchEvent(new Event("input", { bubbles: true }));
+  await waitFor(() => listMemories.mock.calls.length === 3);
+  expect(field()).toBe(search);
+  expect(h.document.activeElement).toBe(search);
+  back.resolve();
+  await waitFor(() => h.root.querySelector(".gs-memories") !== null);
+  expect(field()).toBe(search);
+  back = Promise.withResolvers<void>();
+});
+
+test("API access that could not be read keeps its tab and is read again when it opens", async () => {
+  spyOn(assistantApi, "listMemories").mockResolvedValue([]);
+  const readPrefs = spyOn(assistantApi, "getPrefs").mockResolvedValue(prefs);
+  const status = spyOn(assistantApi, "getAiStatus").mockResolvedValue({ openaiApi: { enabled: true }, options: [] } as never);
+  cleanups.push(
+    () => readPrefs.mockRestore(),
+    () => status.mockRestore(),
+  );
+  const h = mount({ tab: "personalization", access: "unknown" });
+  await waitFor(() => h.text().includes("API access"));
+  expect(status).not.toHaveBeenCalled();
+  h.setTab("api-access");
+  await waitFor(() => h.text().includes("/api/ai/openai/v1"));
+  expect(h.tab()).toBe("api-access");
+  expect(status).toHaveBeenCalledTimes(1);
 });
 
 test("adding a personalization asks in a v2 dialog and saves it pinned", async () => {
@@ -434,7 +473,7 @@ test("an entry that is added is never added again: a failed read after it says s
   await waitFor(() => alert()?.textContent?.includes("Could not load personalization") === true);
   expect(h.text()).not.toContain("Failed to add personalization");
   alert()!.querySelector("button")!.click();
-  await waitFor(() => [...h.root.querySelectorAll(".gs-memories > .gs-r")].some((row) => row.textContent?.includes("Answer in German")));
+  await waitFor(() => [...h.root.querySelectorAll(".gs-memories .gs-r")].some((row) => row.textContent?.includes("Answer in German")));
   expect(createMemory).toHaveBeenCalledTimes(1);
   expect(reads).toBe(3);
 });

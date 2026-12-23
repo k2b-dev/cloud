@@ -128,8 +128,17 @@
 .gp .gp-body--settings:not([data-dirty]) {
   padding-bottom: 0;
 }
-.gs .gs-rows > .gs-r:is(:hover, :focus-within) {
+.gs :is(.gs-rows > .gs-r, .gs-memories .gs-r):is(:hover, :focus-within) {
   background: var(--k2-n50);
+}
+/* a memory's row fills its slot of the list that draws only the rows in view */
+.gs .gs-memories .gs-r {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 100%;
+}
+.gs .gs-memories .gs-r[data-first] {
+  border-top: 0;
 }
 .gs .gs-skill-line + .gs-sec {
   border-top: 0;

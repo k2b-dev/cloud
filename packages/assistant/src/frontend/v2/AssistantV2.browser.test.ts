@@ -7,7 +7,7 @@ import { appAccentStyle, appV2InkStyle } from "@k2b/cloud/ssr/app-appearance";
 import { type CodePageFixtureState, codePageFixture } from "@k2b/cloud/ssr/code-page/code-page.fixture";
 import { sourceTabFixture } from "@k2b/cloud/ssr/code-page/source-tab.fixture";
 import { codeRunsFixture, codeRunsPage, RUNS_NOW, type RunsFixtureVariant } from "@k2b/cloud/ssr/code-page/v2/runs.fixture";
-import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
 import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
 import { FIXTURE_NOW as APPS_NOW, myAppsFixture } from "../code-overview.fixture";
@@ -1756,8 +1756,8 @@ describe("Assistant on v2", () => {
         expect(await sign.getAttribute("title")).toBe("Wecker „Belege der Woche zählen“");
         expect(await sign.textContent()).toBe("Wecker „Belege der Woche zählen“");
         expect(await queue.locator(".gq-item").first().locator(".gq-sign").count()).toBe(0);
-        expect(await queue.locator(".gq-item small").count()).toBe(0);
-        expect(await queue.getByRole("button", { name: "Bearbeiten" }).count()).toBe(1);
+        expect(await visibleCount(queue.locator(".gq-item small"))).toBe(0);
+        expect(await visibleCount(queue.getByRole("button", { name: "Bearbeiten" }))).toBe(1);
         // The order speaks for itself: no closing line under the list.
         expect(await queue.getByText("Der Reihe nach.").count()).toBe(0);
         // A symbol shows its name under the pointer, and the rows' buttons are told apart by their message.
@@ -4607,6 +4607,85 @@ describe("Assistant on v2", () => {
       }
     }
   }, 60_000);
+
+  for (const view of [wide, phone])
+    test(`${view.name}: older memories load at the list's end, only the rows in view are drawn, and a failed page keeps them and offers a retry`, async () => {
+      const { context, page, errors, unanswered } = await open(view, "/app/assistant", { open: false });
+      try {
+        const offsets: number[] = [];
+        let fail = true;
+        await page.route("**/api/ai/memories?*", (route) => {
+          const offset = Number(new URL(route.request().url()).searchParams.get("offset") ?? 0);
+          offsets.push(offset);
+          if (offset === 50 && fail) return route.fulfill({ status: 503, json: { message: "Unavailable" } });
+          return route.fulfill({
+            json: Array.from({ length: offset === 0 ? 50 : 5 }, (_, index) => ({
+              id: `mem-${offset + index + 1}`,
+              shortId: `mem${offset + index + 1}`,
+              userId: "user-mira",
+              kind: "fact",
+              content: `Merksatz ${offset + index + 1}`,
+              priority: "normal",
+              source: "user",
+              sourceConversationId: null,
+              sourceMessageId: null,
+              resourceRef: null,
+              createdAt: FIXTURE_NOW,
+              updatedAt: FIXTURE_NOW,
+            })),
+          });
+        });
+        await page.goto(new URL("/app/assistant?prefs=personalization", page.url()).href);
+        const list = page.locator(".gs-memories");
+        await list.getByText("Merksatz 1", { exact: true }).waitFor();
+        await settled(page);
+        const shape = await list.evaluate((element) => {
+          const items = [...element.querySelectorAll<HTMLElement>(".k2-virtual-item")];
+          return {
+            // More pages follow, so no number stands as the total.
+            total: items[0]!.getAttribute("aria-setsize"),
+            drawn: items.length,
+            slots: [...new Set(items.map((item) => Math.round(item.getBoundingClientRect().height)))].length,
+            filled: items.every((item) => {
+              const row = item.querySelector(".gs-r")!.getBoundingClientRect();
+              return Math.abs(row.height - item.getBoundingClientRect().height) <= 1;
+            }),
+          };
+        });
+        expect(shape.total).toBe("-1");
+        expect(shape.drawn).toBeLessThan(50);
+        expect(shape.slots).toBe(1);
+        expect(shape.filled).toBe(true);
+        // The next page is read before the end; it fails, the list keeps its rows and says so at its end.
+        const failed = list.locator('.k2-virtual-end [data-k2-part="Failed"]');
+        const readTo = async (seen: () => Promise<number>) => {
+          for (let step = 0; step < 40 && (await seen()) === 0; step++) {
+            await list.evaluate((element) => {
+              const items = element.querySelectorAll("[data-virtual-index]");
+              (element.querySelector(".k2-virtual-end") ?? items[items.length - 1])?.scrollIntoView({ block: "end" });
+            });
+            await settled(page);
+          }
+        };
+        await readTo(() => failed.count());
+        await failed.waitFor();
+        expect(await visibleCount(list.getByText("Merksatz 50", { exact: true }))).toBe(1);
+        expect(await page.locator('[data-k2-part="Pane"] [data-k2-part="Notice"]').count()).toBe(0);
+        fail = false;
+        await failed.getByRole("button").click();
+        await readTo(() => list.getByText("Merksatz 55", { exact: true }).count());
+        expect(await visibleCount(list.getByText("Merksatz 55", { exact: true }))).toBe(1);
+        expect(offsets).toEqual([0, 50, 50]);
+        // No button grows the list, and adding stays reachable below it.
+        expect(await page.getByRole("button", { name: "Mehr anzeigen" }).count()).toBe(0);
+        await page.getByRole("button", { name: "Erinnerung hinzufügen" }).scrollIntoViewIfNeeded();
+        expect(await layoutProblems(page)).toEqual([]);
+        expect(errors).toEqual([]);
+        expect(unanswered).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 
   for (const view of [wide, phone])
     test(`${view.name}: in dark, Gustav's settings keep the platform's colours for their switches and marks`, async () => {
