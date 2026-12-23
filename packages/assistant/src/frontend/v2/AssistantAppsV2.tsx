@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { type Action, Button, Canvas, Failed, Illustration, Loading, Mark, Pane, VirtualTableBody } from "@k2b/ui/v2";
+import { type Action, Button, Canvas, Empty, Failed, Illustration, Loading, Mark, Pane, VirtualTableBody } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, onMount, Show } from "solid-js";
 import {
   type CodeListDay,
@@ -214,11 +214,7 @@ export default function AssistantAppsV2(
               fallback={
                 // The first project: two example sentences that start a chat, so it is clear how to begin without an IDE.
                 <div class="cp-empty">
-                  <span class="cp-ic" aria-hidden="true">
-                    <i class="ti ti-code" />
-                  </span>
-                  <p class="cp-t1">{v2().codeEmptyTitle}</p>
-                  <p class="cp-t2">{v2().codeEmptyText}</p>
+                  <Empty illustration={<Illustration name="welcome" />} title={v2().codeEmptyTitle} text={v2().codeEmptyText} />
                   <div class="cp-sugg">
                     <For each={[v2().codeExample1, v2().codeExample2]}>
                       {(example) => (

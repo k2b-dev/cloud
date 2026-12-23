@@ -1,11 +1,12 @@
 import { createMemo, type JSX } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { MotifFrame } from "../internal/motif-frame";
+import { errorDrawing } from "../internal/state-drawings";
 import { StateSentence } from "../internal/state-sentence";
 import { useUiMessages } from "../intl/messages";
-import { Icon } from "./icon";
 
-// The error fallback of every island is this state, so its module loads only what it draws: the sign, the sentence and
-// the button, without the button module, the marks and the other states. A module that every island shares is in
+// The error fallback of every island is this state, so its module loads only what it draws: its one motif, the sentence
+// and the button, without the button module, the marks and the other states. A module that every island shares is in
 // the common chunk of an app, and Bun keeps there what any island uses of it (#4292): `Loading`, a mark or a chip of
 // one app would land in every island.
 
@@ -20,13 +21,12 @@ export type FailedProps = {
   /** Translated words that fit the optional `{action}` in text. Defaults to the usual retry label. */
   retryLabel?: string;
   /**
-   * An `Illustration` (`error`) in place of the sign, for a main page whose data could not be loaded: the state then
-   * stands in the middle of the place with a title above its sentence. Never in a dense list, a toolbar or a dialog.
+   * Another `Illustration` than `error`, which stands there when not set, such as `offline` without a connection. In a
+   * menu, a list of suggestions or at the end of a list the state is one quiet line without a motif.
    */
   illustration?: JSX.Element;
   /**
-   * With an illustration, a few words above the sentence, such as "Konnte nicht geladen werden"; a heading for assistive
-   * technology.
+   * A few words above the sentence, such as "Konnte nicht geladen werden"; a heading for assistive technology.
    */
   title?: string;
   /**
@@ -37,7 +37,7 @@ export type FailedProps = {
 };
 
 /**
- * Loading failed: the shape of `Empty` with a sign in the tone of wrong, the sentence, and "Erneut versuchen". It
+ * Loading failed: the shape of `Empty` with the motif `error`, the sentence, and "Erneut versuchen" in it. It
  * replaces only the data; the selection and the view around it stay. (A connection that retries on its own shows in
  * the status row instead, without a button; something a person must fix is a `Notice` that names the deed.)
  */
@@ -51,9 +51,9 @@ export const Failed = (props: FailedProps) => {
   return (
     <div ref={root} class="k2-state" data-k2-part="Failed" role="alert">
       {props.illustration ?? (
-        <span class="k2-sign" data-tone="bad">
-          <Icon name="alert-circle" />
-        </span>
+        <MotifFrame name="error" auto>
+          <g innerHTML={errorDrawing} />
+        </MotifFrame>
       )}
       {props.title && (
         <Dynamic component={`h${props.titleLevel ?? 2}`} class="k2-state-title">

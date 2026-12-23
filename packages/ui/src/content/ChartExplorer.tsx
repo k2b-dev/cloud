@@ -372,7 +372,7 @@ export function ChartExplorer<T extends ChartExplorerRow>(props: ChartExplorerPr
             <Show
               when={state() === "loading"}
               fallback={
-                <Show when={props.request} fallback={<div class="k2b-chart__empty">{props.empty ?? messages().noData}</div>}>
+                <Show when={props.request} fallback={<ChartState failed={false} empty={props.empty} />}>
                   <ChartState
                     failed={state() === "error"}
                     reason={props.request?.reason ?? chartMessages().chartLoadFailedKept}

@@ -101,9 +101,9 @@ The working surface of an app: one per screen.
   of the theme).
 - `detail` (`true` or the detail's minimum, default 400) when a detail opens
   beside the columns; while none is open the workspace shows the same
-  placeholder in every app in its place (the `click` sign in a grey circle
-  over "Nothing selected", in the middle of the column), so nothing moves
-  when it opens. Pass no `detailEmpty` `icon` or `text`; only a column
+  placeholder in every app in its place (the motif `preview` over "Nothing
+  selected", in the middle of the column), so nothing moves
+  when it opens. Pass no `detailEmpty` `text`; only a column
   that holds no choice of an entry may, with a comment why. Keep the list's
   `width`. `detailEmpty.hero` stands above its sentence: a picture of the
   place as a whole, such as a `Heat` with a line that sums it up.
@@ -293,7 +293,7 @@ A column that scrolls, with no padding: everything in it reaches both edges.
   and in reading order below that.
 - `wideOnly`: a task for a wide screen only, such as setting up a table,
   which is done on a computer: on the phone the column shows this one
-  sentence (an `Empty` with a screen's sign) in place of its content, under
+  sentence (an `Empty` with the motif `preview`) in place of its content, under
   its head and its way back. Server and phone draw the same; the stylesheet
   chooses, so nothing moves when the page comes alive. The deed that opens
   such a task takes `Button wideOnly`.
@@ -2652,18 +2652,20 @@ puts the action at the end. `Failed` uses the same marker and accepts
   that could not open: the code large as an outline, alone, centred, no head;
   stand it alone in a `Pane`. `compact` for a narrow column of words (the
   Reception frame): at its start, smaller, the ways out at full width.
-- `Empty`: `icon`, `text` (one sentence that says what is the matter: "No
-  delivery yet." is not "No results with this filter."), `action`
-  (the way out), `secondary` (a second, quieter way out after it, as a
-  text button, such as "Reset filters" and "Show the whole
-  notebook"; the first stays the one a focus that comes to the state reaches),
-  `tone` (`bad` or `warn` for a place empty because something went wrong or
-  waits and cannot be retried there, such as an error page; data to load
-  again is `Failed`). With `illustration` (an `Illustration`) in place of
-  `icon` and `tone`, it stands in the middle of its place: the picture, a
-  `title` of a few words, the sentence and the way out. `fill` for a state
-  that is all its place holds, such as a panel page whose content it
-  replaced: sign, sentence and ways out stand in the middle of the whole
+- `Empty`: a motif, one sentence and at most one underlined way out, in the
+  middle of its place. `text` says what is the matter ("No delivery yet." is
+  not "No results with this filter."), `illustration` (an `Illustration`)
+  names the situation; without it the motif is `welcome`, the first entry of a
+  place. `title` for a few words above the sentence, `inlineAction` for the
+  way out in the sentence. `action` (a button) and `secondary` (a quieter text
+  button after it, such as "Reset filters" and "Show the whole notebook")
+  only where the way out is the page's main deed; the first stays the one a
+  focus that comes to the state reaches. There is no icon and no coloured
+  circle: `icon` and `tone` are deprecated and only choose the motif. In a
+  menu, a list of suggestions, a lookup or the sidebar the same `Empty` is one
+  quiet line without a motif. Never draw an empty line of your own. `fill` for
+  a state that is all its place holds, such as a panel page whose content it
+  replaced: motif, sentence and ways out stand in the middle of the whole
   free place, in a column of full height. `action.floats`
   marks the way out that `Workspace primary` repeats: on the phone it
   leaves the state, as `Button floats` leaves a head.
@@ -2709,15 +2711,17 @@ puts the action at the end. `Failed` uses the same marker and accepts
   loaded, in its place; beside content that stays, a `Notice` strip with a
   retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
   retries on its own says so in the `StatusRow` without a button, and
-  something a person must fix is a `Notice` that names the deed. With
-  `illustration` (`<Illustration name="error" />`) and `title`, it stands
-  in the middle of its place like `Empty`.
+  something a person must fix is a `Notice` that names the deed. It stands
+  in the middle of its place like `Empty`, with the motif `error`; `title`
+  adds a few words above the sentence, `<Illustration name="offline" />`
+  says that the connection is gone.
 - `Illustration` takes `name`. Choose `welcome`, `folder`, `calendar`,
   `preview` or `upload` for the kind of space. Use `search` and `filter`
   when no result matches. Choose `missing`, `lock`, `offline` or `error`
   for a missing item, missing access, lost connection or failed load.
   `done` is the general check. Reserve `inbox` for messages. The frame
-  stays at 160 × 120 px in the inherited theme. The words supply the
+  stays at 160 × 120 px in the inherited theme, and at most 96 × 72 px in a
+  drawing (`Canvas`) or a board's column. The words supply the
   accessible description. Keep menus, individual rows and autocomplete
   results to their built-in compact status lines. See
   `illustrated-states.tsx`.

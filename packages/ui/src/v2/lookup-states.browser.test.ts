@@ -8,8 +8,8 @@ import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-lookup-states.client";
 
 // A Lookup's list in every state is a list for assistive technology (axe `aria-required-children`): a listbox stands
-// only while it holds options. Failed and empty, the matches' head stays where it stands with matches, and the state
-// under it says what is the matter (K1's dialogs: a failed search showed a listbox of a lone empty group).
+// only while it holds options. Failed and empty, one quiet line in the middle says what is the matter: no head over
+// nothing, no motif and no circle.
 
 declare global {
   interface Window {
@@ -68,19 +68,8 @@ test("in a field the search and checkboxes start at the label edge", async () =>
   });
 });
 
-const head = (page: import("playwright").Page) =>
-  page.evaluate(() => {
-    const heads = [...document.querySelectorAll(".k2-lookup-list .k2-opt-head")];
-    const last = heads.at(-1)!;
-    return {
-      text: last.textContent,
-      top: Math.round(last.getBoundingClientRect().top - document.querySelector(".k2-lookup")!.getBoundingClientRect().top),
-    };
-  });
-
-let found: { text: string | null; top: number } | undefined;
 for (const mode of ["found", "failed", "empty", "chosen"])
-  test(`${mode}: the list passes axe, and the matches' head stands in its place`, async () => {
+  test(`${mode}: the list passes axe, and a list without matches is one quiet line in the middle`, async () => {
     await open(mode, async (page) => {
       await page.addScriptTag({ content: axeSource });
       const violations = await page.evaluate(async () => {
@@ -90,9 +79,22 @@ for (const mode of ["found", "failed", "empty", "chosen"])
         return result.violations.map((violation) => violation.id);
       });
       expect(violations).toEqual([]);
-      const now = await head(page);
-      if (mode === "found") found = now;
-      else if (mode !== "chosen") expect(now.top).toBe(found!.top);
+      const state = page.locator(".k2-lookup-state > .k2-state");
+      if (mode === "failed" || mode === "empty") {
+        expect(await page.locator(".k2-lookup .k2-opt-head").count()).toBe(0);
+        const line = await state.evaluate((element) => {
+          const text = element.querySelector(".k2-state-text")!;
+          const [box, words] = [element.getBoundingClientRect(), text.getBoundingClientRect()];
+          return {
+            lines: Math.round(words.height / Number.parseFloat(getComputedStyle(text).lineHeight)),
+            off: Math.abs(words.left + words.width / 2 - box.left - box.width / 2),
+            drawn: [...element.querySelectorAll("svg, .k2-icon")].filter((part) => part.getClientRects().length > 0).length,
+          };
+        });
+        expect(line.lines).toBe(1);
+        expect(line.off).toBeLessThanOrEqual(1);
+        expect(line.drawn).toBe(0);
+      } else expect(await state.count()).toBe(0);
       // the field names the list it controls only while that list is there
       const controls = await page.getByRole("searchbox").getAttribute("aria-controls");
       expect(controls === null).toBe(mode === "failed" || mode === "empty");

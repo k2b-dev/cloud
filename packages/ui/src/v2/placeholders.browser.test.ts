@@ -6,9 +6,9 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-placeholders.client";
 
-// The placeholders every app shares (approved 06.12., test/v2-placeholders.client.tsx): nothing selected is the
-// workspace's own `click` sign in a grey circle over "Nichts ausgewählt", nothing to do is `Done`, a check in a green
-// circle without words, both in the middle of the whole free place. A dialog keeps its content off the head's line,
+// The placeholders every app shares (approved 20.12., test/v2-placeholders.client.tsx): nothing selected is the motif
+// `preview` over "Nichts ausgewählt", nothing to do is `Done`, a check in a continuous circle without words, both in the
+// middle of the whole free place. A dialog keeps its content off the head's line,
 // as much room under it as on its sides, and no words in it larger than its title.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
@@ -91,11 +91,11 @@ const tone = (page: Page, value: string) =>
   }, value);
 
 for (const width of [1440, 1024])
-  test(`at ${width}: an empty detail is the click sign in a grey circle over "Nichts ausgewählt", in the middle of the whole column`, async () => {
+  test(`at ${width}: an empty detail is the motif preview over "Nichts ausgewählt", in the middle of the whole column`, async () => {
     await withPage("detail", width, async (page) => {
       const found = await page.evaluate(() => {
         const pane = document.querySelector<HTMLElement>("[data-detail-empty]")!;
-        const sign = pane.querySelector<HTMLElement>(".k2-sign")!;
+        const sign = pane.querySelector<SVGSVGElement>(".k2-ill")!;
         const text = pane.querySelector<HTMLElement>(".k2-state-text")!;
         const box = (element: Element) => element.getBoundingClientRect();
         const centre = (rect: DOMRect) => ({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 });
@@ -103,9 +103,8 @@ for (const width of [1440, 1024])
         const block = { top: box(sign).top, bottom: box(text).bottom };
         return {
           label: pane.getAttribute("aria-label"),
-          icon: sign.querySelector(".ti")?.className,
+          motif: sign.dataset.name,
           size: [Math.round(box(sign).width), Math.round(box(sign).height)],
-          background: getComputedStyle(sign).backgroundColor,
           text: text.textContent,
           textColour: getComputedStyle(text).color,
           across: [centre(box(sign)).x - centre(room).x, centre(box(text)).x - centre(room).x],
@@ -115,10 +114,9 @@ for (const width of [1440, 1024])
       });
       expect(found.label).toBe("Nichts ausgewählt");
       expect(found.text).toBe("Nichts ausgewählt");
-      expect(found.icon).toContain("ti-click");
-      expect(found.size).toEqual([40, 40]);
-      expect(found.background).toBe(await tone(page, "var(--k2-n100)"));
-      expect(found.textColour).toBe(await tone(page, "var(--k2-text)"));
+      expect(found.motif).toBe("preview");
+      expect(found.size).toEqual([160, 120]);
+      expect(found.textColour).toBe(await tone(page, "var(--k2-muted)"));
       for (const offset of found.across) expect(Math.abs(offset)).toBeLessThanOrEqual(1);
       expect(Math.abs(found.height)).toBeLessThanOrEqual(1);
       expect(found.buttons).toBe(0);

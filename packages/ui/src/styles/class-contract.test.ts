@@ -236,9 +236,13 @@ const styledV2Classes = classesIn("v2.css");
 const styledElementClasses = classesIn("elements.css");
 // Placeholder shares its illustration and inline action with v2. Both entry points must style every part.
 const sharedSources = new Set(
-  ["illustration.tsx", "state-drawings.ts", "state-action.tsx"].map((file) => resolve(packageRoot, "src/internal", file)),
+  ["illustration.tsx", "motif-frame.tsx", "state-drawings.ts", "state-action.tsx"].map((file) =>
+    resolve(packageRoot, "src/internal", file),
+  ),
 );
 const sharedParts = new Set([...sharedSources].flatMap((file) => literalClassTokens(readFileSync(file, "utf8"))));
+// …under the two v1 parts that show them: Placeholder and a chart without data.
+const sharedPlaces = /\.k2b-(?:placeholder|chart__empty)\b/;
 const classesFor = (file: string) => {
   const path = relative(packageRoot, file);
   if (path.startsWith("src/elements/")) return styledElementClasses;
@@ -296,7 +300,7 @@ describe("@k2b/ui package class contract", () => {
             if (!unprefixed.length) continue;
             if (classes.some((name) => name.startsWith("k2b-") && name !== "k2b-ui")) continue;
             for (const name of unprefixed) {
-              if (part.startsWith(".k2b-ui .k2b-placeholder ") && sharedParts.has(name)) continue;
+              if (sharedParts.has(name) && sharedPlaces.test(part)) continue;
               if (!isForeignContract(name)) owned.add(`${file}: .${name}`);
             }
           }

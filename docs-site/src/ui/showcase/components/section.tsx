@@ -1,4 +1,4 @@
-import { Empty, Loading, Row, Section } from "@k2b/ui/v2";
+import { Empty, Illustration, Loading, Row, Section } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { showcase } from "../showcase";
 
@@ -51,7 +51,11 @@ export default showcase(Section, {
         {p.content === "loading" ? (
           <Loading rows={3} lines={2} />
         ) : p.content === "empty" ? (
-          <Empty icon="receipt" text="No open invoices." action={{ label: "New invoice", icon: "plus", onClick: () => {} }} />
+          <Empty
+            illustration={<Illustration name="welcome" />}
+            text="No open invoices."
+            action={{ label: "New invoice", icon: "plus", onClick: () => {} }}
+          />
         ) : (
           <>
             <Row icon="receipt" lines={["Falk & Sons", "IN-1840 · due 12 Dec"]} time="€1,240.00" href="/invoices/IN-1840" />
