@@ -285,7 +285,8 @@
 .mail-write .mail-post > :not(.mail-reply-box-status) {flex:none}
 .mail-write .mail-post > .mail-reply-box-status {flex:1 1 0;width:0;margin-inline:8px;justify-content:flex-end}
 @container conversation (max-width:440px) {
-  .mail-write .mail-reply-box-status-text {display:none}
+  /* the words stay for a screen reader */
+  .mail-write .mail-reply-box-status-text {display:block;position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
 .mail-rp[data-chat] .mail-write .mail-address-toggle {flex:1}
 .mail-rp.thread .mail-write .mail-reply-frame-body .mail-inline-draft-signature {margin-top:0;font:400 13px/20px var(--k2-font)}

@@ -473,9 +473,9 @@ describe("Mail on the v2", () => {
         });
         expect(bar.column).toBeGreaterThan(0);
         expect(bar.grew).toBe(0);
-        // a column up to 440 px keeps the symbol alone
+        // a column up to 440 px shows the symbol alone; the words stay for a screen reader
         if (bar.column > 440) expect([bar.cut, bar.shown > 40]).toEqual([true, true]);
-        else expect(bar.shown).toBe(0);
+        else expect(bar.shown).toBe(1);
         expect(bar.statusStart).toBeGreaterThanOrEqual(bar.toolsEnd - 0.5);
         expect(bar.statusEnd).toBeLessThanOrEqual(bar.first + 0.5);
         expect(bar.last).toBeLessThanOrEqual(bar.card + 0.5);
