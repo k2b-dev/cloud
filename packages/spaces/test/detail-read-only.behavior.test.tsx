@@ -128,7 +128,7 @@ const writes = [
   "Link Cloud resource",
   "Remove link “Release notes”",
   "Add image or video",
-  // deleting an attachment is in the Lightbox's pill (task-attachments.behavior.test.tsx), not on its tile
+  // deleting an attachment is in the Lightbox's menu (task-attachments.behavior.test.tsx), not on its tile
   "More actions for Robin Example",
   "Add comment",
   "Post comment",

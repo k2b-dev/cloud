@@ -37,7 +37,7 @@ const before = (a: Entry, b: Entry) => {
   return x.compareDocumentPosition(y) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
 };
 
-/** Copies with feedback: a check for 1.5 s at the same place and "Copied" for a screen reader; a failure says so. */
+/** Copies, then `done` answers where the copy was asked for; a failure says so in a toast. */
 const copyWithFeedback = (copy: Entry["copy"], words: ReturnType<typeof blockWords>, done?: () => void) => {
   const run = (): Promise<void> =>
     writeBlockCopy(copy())
@@ -58,10 +58,6 @@ export function AnswerBlocks(props: { children: JSX.Element }) {
   const [entries, setEntries] = createSignal<Entry[]>([]);
   const [shown, setShown] = createSignal<Entry | null>(null);
   const [raw, setRaw] = createSignal(false);
-  // Copy in the Lightbox answers as in the block's head: a check for 1.5 s in the same place, "Copied" for a screen reader.
-  const [copied, setCopied] = createSignal(false);
-  let copiedTimer: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(copiedTimer));
   // The order the blocks stand in, read when the Lightbox opens: a block registers while it is built, before its anchor
   // is in the page, so an order read then is the order the blocks happened to load (in WebKit a late table came last).
   const ordered = createMemo(() => (shown() ? entries().toSorted(before) : []));
@@ -93,37 +89,26 @@ export function AnswerBlocks(props: { children: JSX.Element }) {
         return [entry.frame.origin, kindWord(entry.kind), entry.frame.asOf].filter(Boolean).join(" · ");
       },
       content: () => (
-        <>
-          <span class="sr-only" role="status">
-            {copied() && entry === shown() ? words().copied : ""}
-          </span>
-          <Show when={raw() && entry === shown()} fallback={<LargeContext.Provider value={true}>{entry.content()}</LargeContext.Provider>}>
-            <section class="cloud-block-raw" aria-label={words().rawData}>
-              <header class="cloud-block-raw__head">
-                <strong>{words().rawData}</strong>
-                <span>{words().readOnly}</span>
-              </header>
-              <pre>{JSON.stringify(entry.frame.data ?? null, null, 2)}</pre>
-            </section>
-          </Show>
-        </>
+        <Show when={raw() && entry === shown()} fallback={<LargeContext.Provider value={true}>{entry.content()}</LargeContext.Provider>}>
+          <section class="cloud-block-raw" aria-label={words().rawData}>
+            <header class="cloud-block-raw__head">
+              <strong>{words().rawData}</strong>
+              <span>{words().readOnly}</span>
+            </header>
+            <pre>{JSON.stringify(entry.frame.data ?? null, null, 2)}</pre>
+          </section>
+        </Show>
       ),
       get actions() {
         return [
           { label: words().rawData, icon: "ti ti-braces", onClick: () => setRaw(!raw()) },
           {
-            // The label stays, so the pill keeps its width; the sign turns into a check.
             label: words().copy,
-            icon: copied() && entry === shown() ? "ti ti-check" : "ti ti-copy",
+            icon: "ti ti-copy",
+            // the menu is closed when the copy is done, so a toast answers
             onClick: () =>
-              void copyWithFeedback(
-                raw() ? () => ({ text: JSON.stringify(entry.frame.data ?? null, null, 2) }) : entry.copy,
-                words(),
-                () => {
-                  setCopied(true);
-                  clearTimeout(copiedTimer);
-                  copiedTimer = setTimeout(() => setCopied(false), 1_500);
-                },
+              void copyWithFeedback(raw() ? () => ({ text: JSON.stringify(entry.frame.data ?? null, null, 2) }) : entry.copy, words(), () =>
+                toast.success(words().copied),
               ),
           },
         ];
@@ -145,7 +130,6 @@ export function AnswerBlocks(props: { children: JSX.Element }) {
           index={index()}
           onIndexChange={(next) => {
             setRaw(false);
-            setCopied(false);
             setShown(() => ordered()[next] ?? null);
           }}
           onClose={() => setShown(null)}
