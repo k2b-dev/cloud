@@ -51,7 +51,7 @@ export function onDemandView<Module>(load: () => Promise<Module>) {
           const next = fields[index];
           if (!next || field.value === field.defaultValue) return;
           next.value = field.value;
-          next.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText" }));
+          next.dispatchEvent(new Event("input", { bubbles: true }));
         });
         fields[focused]?.focus({ preventScroll: true });
       });

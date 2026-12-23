@@ -55,7 +55,7 @@ domTest("the server's form stays until its code is there and hands over what the
     expect(loads).toBe(1);
   } finally {
     dispose();
-    dom.cleanup();
+    await dom.cleanup();
   }
 });
 
@@ -91,6 +91,6 @@ domTest("without a drawing the place is kept, a failed load says so and the next
     expect(part.failed()).toBe(false);
   } finally {
     dispose();
-    dom.cleanup();
+    await dom.cleanup();
   }
 });
