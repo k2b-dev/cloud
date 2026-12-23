@@ -131,7 +131,7 @@
 .fh-select-other {
   overflow: hidden;
   height: 0;
-  padding-inline: 8px;
+  padding-inline: 9px; /* the button's 8 px and its edge */
   font: var(--k2-t-meta);
   font-weight: 500;
   visibility: hidden;

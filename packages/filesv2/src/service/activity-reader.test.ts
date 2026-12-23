@@ -926,6 +926,25 @@ test("display paths are base-relative only on independently approved sides, incl
   expect(restricted.after).toMatchObject({ visibility: "full", source: "snapshot", relativePath: "new" });
 });
 
+test("an administrator's row in a storage of their own leads to the item that is still there", async () => {
+  for (const actor_user_id of [actorId, otherId]) {
+    const f = historyFixture([candidate(1, { actor_user_id })]);
+    f.setAdmin(true);
+    f.setMember(true);
+    const row = (await f.reader.activity(call)).items[0]!;
+    expect(row.after).toMatchObject({ visibility: "full", source: "current", publicBaseId, relativePath: "new" });
+    // the place it left is recorded in full; nothing is there any more
+    expect(row.before).toMatchObject({ visibility: "full", source: "snapshot", publicBaseId, relativePath: "old" });
+    f.statFailures.set(`${home}/new`, 500);
+    expect((await f.reader.activity(call)).items[0]?.after).toMatchObject({ source: "snapshot", publicBaseId });
+    // a storage they are no member of is not looked into
+    f.requests.length = 0;
+    f.setMember(false);
+    expect((await f.reader.activity(call)).items[0]?.after).toMatchObject({ source: "snapshot", publicBaseId: null });
+    expect(f.requests).toEqual([]);
+  }
+});
+
 test("own snapshots may name a current binding without acquiring current item authority", async () => {
   const f = historyFixture([candidate(1, { actor_user_id: actorId })]);
   const row = (await f.reader.activity(call)).items[0]!;
