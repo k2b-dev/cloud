@@ -1,5 +1,5 @@
 import { mutation } from "@k2b/stdlib/solid";
-import { Button, Dialog, Lookup, type LookupLoad, Notice, useLocale } from "@k2b/ui/v2";
+import { Button, Dialog, Field, type LookupLoad, Notice, Select, useLocale } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
 import { mailMailboxViewMessages } from "../mail-mailbox-view-messages";
@@ -17,7 +17,7 @@ export function MailLinkItemDialogV2(props: {
   const locale = useLocale();
   const t = mailMailboxViewMessages.resolve([locale()]).t;
   const cancel = mailConversationUiMessages.resolve([locale()]).t.cancel;
-  const [chosen, setChosen] = createSignal<string>();
+  const [chosen, setChosen] = createSignal("");
   const linking = mutation.create<void, string>({
     mutation: (itemId, { abortSignal }) => props.link(itemId, abortSignal),
     onSuccess: () => {
@@ -41,8 +41,7 @@ export function MailLinkItemDialogV2(props: {
             failed={false}
             disabled={!chosen()}
             action={() => {
-              const itemId = chosen();
-              if (itemId) return linking.mutate(itemId);
+              if (chosen()) return linking.mutate(chosen());
             }}
           >
             {t.linkSpaceItem}
@@ -51,13 +50,15 @@ export function MailLinkItemDialogV2(props: {
       }
     >
       <Show when={linking.error()}>{(error) => <Notice tone="bad">{error().message}</Notice>}</Show>
-      <Lookup
-        label={t.searchTasksAndEvents}
-        value={chosen() ? [chosen()!] : []}
-        // one item: the latest tick counts
-        onChange={(value) => setChosen(value.at(-1))}
-        load={async (query, { signal }) => ({ items: await props.search(query, signal) })}
-      />
+      <Field label={t.taskOrEvent}>
+        <Select
+          placeholder={t.searchTasksAndEvents}
+          value={chosen()}
+          onChange={setChosen}
+          load={async (query, { signal }) => ({ items: await props.search(query, signal) })}
+          disabled={linking.loading()}
+        />
+      </Field>
     </Dialog>
   );
 }

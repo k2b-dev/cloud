@@ -49,7 +49,7 @@ In this file browser, search opens from a button in the header. The second row c
 - **View choices** go in `display`. Each section declares its available options, current value and change handler.
 - **Calendar days.** A `dateRange` opens a period panel with presets, a calendar and two editable dates. Apply confirms the draft. The phone shows one month in a sheet.
 - **Points in time.** A `timeRange` keeps a separate `DatePicker` for each bound, with an hour and a minute. ArrowRight opens it, Escape closes it. A time that the clocks skip shows an error under the calendar.
-- **Values that load.** A `lookup` field opens `Lookup`: a search that waits 200 ms, aborts an older search, shows placeholder rows while it loads, and says "Try again" when it fails. `Lookup` also works in a form.
+- **Values that load.** A `lookup` field opens `Lookup`: a search that waits 200 ms, aborts an older search, shows placeholder rows while it loads, and says "Try again" when it fails.
 
 The field kinds: `choice` (a listbox with ticks, counts with `counts: true`), `lookup`, `numberRange` ("Price from €500"), `dateRange` and `timeRange` ("Received last 30 days", read in the `timeZone` you pass, "UTC" by default), `bool` and `text`.
 
@@ -247,7 +247,9 @@ Use `ListOrder` to sort and group a list or tiles. A table is sorted by its colu
 
 ### Lookup
 
-Use a `Lookup` to choose from values that are too many to send at once, such as people or customers. It loads matches while people type. For a list that is already there, use a [`Combobox`](/en/ui/v2/forms-and-input/combobox) or a [`Select`](/en/ui/v2/forms-and-input/select). In a `FilterBar`, declare a `field.lookup` and the bar opens it for you.
+Use a `Lookup` where a surface opens for one choice alone: in a filter, in a `Popover`, or in a dialog that only asks “Which one?”. Its list is open all the time and loads matches while people type. In a `FilterBar`, declare a `field.lookup` and the bar opens it for you.
+
+In a form or beside other fields, use a [`Select`](/en/ui/v2/forms-and-input/select) with `load`. It is one line high, and its matches appear when people type.
 
 - `load(text, { signal, limit })` returns `{ items }`, the best match first. Pass `signal` to your request, so an old search stops.
 - `value` always holds the codes, also with `single`. Each choice applies at once.

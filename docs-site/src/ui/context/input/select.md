@@ -1,5 +1,18 @@
 # Select inputs
 
+In `@k2b/ui/v2`, `SelectOption.description` adds quiet words under the option
+label and `meta` adds short supporting words at its end. Assistive technology
+reads them as the option’s description; the selected value and typeahead
+still use only its label. `Select id` addresses the visible trigger before
+and after its list code loads. `Choice id` addresses the visible radio or
+checkbox group. Names used for form submission stay separate.
+
+The v2 `Select` also replaces the searching inputs below, for one value or
+for several as chips. With `load` its field is a search for people, groups,
+and records: nothing opens before the first letter. With `search` it lists
+the `options` the page has and typing narrows them. See
+[Select in v2](/en/ui/v2/forms-and-input/select).
+
 `Select`, `MultiSelectInput`, `SelectChip`, and `RichSelect` cover different
 selection tasks. The parent owns every selected value.
 

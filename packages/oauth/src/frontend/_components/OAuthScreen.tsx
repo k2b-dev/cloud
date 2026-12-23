@@ -24,7 +24,6 @@ import {
   Illustration,
   Inline,
   Input,
-  Lookup,
   Mark,
   Menu,
   type NavProps,
@@ -33,6 +32,7 @@ import {
   RecordHead,
   Row,
   Section,
+  Select,
   Spark,
   Table,
   Tabs,
@@ -254,6 +254,8 @@ export default function OAuthScreen(props: OAuthScreenProps) {
   const unusedMark = (words: string) => <Text tone="warn">{`● ${words}`}</Text>;
 
   // ── Directory: people and groups for "only these" ─────────────────────────────────────────────────────────────
+  /** The names of the people and groups found so far: the field goes when "Everybody" is chosen and comes back with them. */
+  const found = new Map<string, LookupItem>();
   const loadPrincipals = async (text: string, context: { signal: AbortSignal; limit: number }) => {
     const url = new URL("/api/accounts/entities", location.origin);
     url.searchParams.set("search", text);
@@ -264,23 +266,25 @@ export default function OAuthScreen(props: OAuthScreenProps) {
     const data: {
       items?: { kind: string; user?: { id: string; uid: string; displayName: string | null }; group?: { id: string; name: string } }[];
     } = await response.json();
-    return {
-      items: (data.items ?? []).flatMap((item): LookupItem[] =>
-        item.kind === "user" && item.user
-          ? [{ value: `user:${item.user.id}`, label: item.user.displayName || item.user.uid, meta: t().user }]
-          : item.kind === "group" && item.group
-            ? [{ value: `group:${item.group.id}`, label: groupDisplayName(item.group.name, locale()), meta: t().group }]
-            : [],
-      ),
-    };
+    const items = (data.items ?? []).flatMap((item): LookupItem[] =>
+      item.kind === "user" && item.user ? [personItem(item.user)] : item.kind === "group" && item.group ? [groupItem(item.group)] : [],
+    );
+    for (const item of items) found.set(item.value, item);
+    return { items };
   };
+  const personItem = (user: { id: string; uid: string; displayName: string | null }): LookupItem => {
+    const name = user.displayName || user.uid;
+    return { value: `user:${user.id}`, label: name, meta: t().user, face: { avatar: { name } } };
+  };
+  const groupItem = (group: { id: string; name: string }): LookupItem => ({
+    value: `group:${group.id}`,
+    label: groupDisplayName(group.name, locale()),
+    meta: t().group,
+    face: { mark: { icon: "users" } },
+  });
   const knownPrincipals = (client: OAuthClient | null): LookupItem[] => [
-    ...(client?.accessUsers ?? []).map((user) => ({ value: `user:${user.id}`, label: user.displayName || user.uid, meta: t().user })),
-    ...(client?.accessGroups ?? []).map((group) => ({
-      value: `group:${group.id}`,
-      label: groupDisplayName(group.name, locale()),
-      meta: t().group,
-    })),
+    ...(client?.accessUsers ?? []).map(personItem),
+    ...(client?.accessGroups ?? []).map(groupItem),
   ];
 
   // ── Create and edit: one dialog ───────────────────────────────────────────────────────────────────────────────
@@ -1035,13 +1039,14 @@ export default function OAuthScreen(props: OAuthScreenProps) {
             hint={t().nestedGroups}
             error={draft().principals.length === 0 ? t().selectPrincipal : undefined}
           >
-            <Lookup
-              label={t().usersAndGroups}
+            <Select
+              multiple
+              placeholder={t().findPrincipal}
+              noResults={t().nobodyFound}
               value={draft().principals}
               onChange={(principals) => change({ principals })}
               load={loadPrincipals}
-              known={knownPrincipals(editingClient())}
-              minChars={1}
+              known={[...knownPrincipals(editingClient()), ...found.values()]}
             />
           </Field>
         </Show>

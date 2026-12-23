@@ -13,7 +13,6 @@ import {
   Illustration,
   Inline,
   Input,
-  Lookup,
   Menu,
   Notice,
   Row,
@@ -38,7 +37,8 @@ import { describeTemplateDateRule, formatTemplateDate, proposeTemplateDates } fr
 import { weekdayOptions } from "@/presentation/recurrence";
 import { useSpaceMessages } from "../../messages";
 import { templateIcon } from "../shared/create-menu";
-import { priorityOptions } from "../shared/item-form/options";
+import { assigneeChoice } from "../shared/item-form/assignee-choice";
+import { priorityChoices, tagChoices } from "../shared/item-form/options";
 import { browserTimeZone } from "../shared/item-form/templates";
 import { PortSection } from "./settings-port";
 import { readErrorMessage } from "./utils";
@@ -221,7 +221,7 @@ export function TemplateForm(props: {
     if (!response.ok) throw new Error(await readErrorMessage(response, t.loadAssigneesFailed));
     const users = await response.json();
     peopleSeen.push(...users);
-    return { items: users.slice(0, context.limit).map((user) => ({ value: user.id, label: user.displayName })) };
+    return { items: users.slice(0, context.limit).map(assigneeChoice) };
   };
   /** People the lookup offered, so a pick keeps the name and kind the template stores. */
   const peopleSeen: SpaceItemAssignee[] = [];
@@ -232,11 +232,6 @@ export function TemplateForm(props: {
         return known ? [known] : [];
       }),
     );
-  const tagNames = () =>
-    tagIds()
-      .map((id) => props.tags.find((tag) => tag.id === id)?.name)
-      .filter(Boolean)
-      .join(", ");
 
   return (
     <Dialog
@@ -440,36 +435,28 @@ export function TemplateForm(props: {
         </Field>
       </Show>
       <Field label={t.priority} name="template-priority" optional={t.optional}>
-        <Select
-          value={priority()}
-          placeholder={t.selectPriority}
-          options={[
-            { value: "", label: t.noPriority },
-            ...priorityOptions(locale()).map((option) => ({ value: option.id, label: option.label })),
-          ]}
-          onChange={setPriority}
-        />
+        <Select value={priority()} options={priorityChoices(locale())} onChange={setPriority} />
       </Field>
       <Show when={props.tags.length > 0}>
         <Field label={t.tags} name="template-tags" optional={t.optional}>
-          {/* k2b-ui gap: no tags input in v2 yet (#4191); the tags are ticked in a menu. */}
-          <Menu
-            items={props.tags.map((tag) => ({
-              label: tag.name,
-              checked: tagIds().includes(tag.id),
-              onClick: () =>
-                setTagIds((current) => (current.includes(tag.id) ? current.filter((id) => id !== tag.id) : [...current, tag.id])),
-            }))}
-          >
-            {tagNames() || t.selectTags}
-          </Menu>
+          <Select
+            multiple
+            search
+            placeholder={t.findTag}
+            noResults={t.noTagFound}
+            value={tagIds()}
+            options={tagChoices(props.tags)}
+            onChange={setTagIds}
+          />
         </Field>
       </Show>
       <Field label={t.assignees} name="template-assignees" optional={t.optional}>
-        <Lookup
-          label={t.searchPeople}
+        <Select
+          multiple
+          placeholder={t.findPerson}
+          noResults={t.nobodyFound}
           value={assignees().map((person) => person.id)}
-          known={assignees().map((person) => ({ value: person.id, label: person.displayName }))}
+          known={assignees().map(assigneeChoice)}
           load={loadPeople}
           onChange={pickPeople}
         />

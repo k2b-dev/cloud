@@ -496,8 +496,8 @@ describe("the activity page on v2", () => {
       const form = tab.locator("[data-k2-part=Pane]").filter({ hasText: "Neuer Benachrichtigungslauf" }).last();
       await form.getByRole("textbox", { name: /Betreff/ }).fill("Inventur am Samstag");
       await form.getByRole("textbox", { name: /Inhalt/ }).fill("Bitte bis 10 Uhr da sein.");
-      await form.getByRole("searchbox").first().fill("mi");
-      await form.getByRole("option", { name: /Milan Horvat/ }).click();
+      await form.getByRole("combobox").first().fill("mi");
+      await tab.getByRole("option", { name: /Milan Horvat/ }).click();
       await tab.waitForFunction(() => document.body.textContent?.includes("11"));
       expect(seen.previews.at(-1)).toEqual({ selection: { userIds: [RECIPIENTS[0]!.userId], groupIds: [] } });
       await shoot(tab, "new-batch-filled-light-1440");

@@ -2,7 +2,7 @@
 // blocks saving. The form state lives in the app; the primitives only show it. This form has a page of its own; a
 // form over the page is a `Dialog`. Its buttons are the pane's `foot`: a bar at its end on a wide screen, fixed at the
 // bottom of the phone's window, so "Save" stays in reach from every field.
-import { Band, Bar, Button, Check, Choice, Combobox, Field, Input, Lookup, Notice, Pane, Select, Text, Workspace } from "@k2b/ui/v2";
+import { Band, Bar, Button, Check, Choice, Combobox, Field, Input, Notice, Pane, Select, Text, Workspace } from "@k2b/ui/v2";
 import type { LookupItem } from "@k2b/ui/v2/list-query";
 
 type Values = { name: string; kind: string; interval: string; url: string };
@@ -90,7 +90,15 @@ export default function SourceForm(props: Props) {
         {props.people && (
           <Band>
             <Field name="owners" label="Responsible" hint="They are told when the source fails.">
-              <Lookup label="Responsible" value={["u-ada"]} onChange={() => {}} known={PEOPLE} load={async () => ({ items: PEOPLE })} />
+              <Select
+                multiple
+                placeholder="Search people and groups"
+                noResults="Nobody found"
+                value={["u-ada", "g-ops"]}
+                onChange={() => {}}
+                known={PEOPLE}
+                load={async (query) => ({ items: PEOPLE.filter((item) => item.label.toLowerCase().includes(query.toLowerCase())) })}
+              />
             </Field>
           </Band>
         )}

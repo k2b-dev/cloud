@@ -1,4 +1,4 @@
-import { Button, Dialog, Field, Input, Lookup, type LookupLoad, Notice } from "@k2b/ui/v2";
+import { Button, Dialog, Field, Input, type LookupLoad, Notice, Select } from "@k2b/ui/v2";
 import { createMemo, createSignal, Show } from "solid-js";
 import { useAccountsMessages } from "../../messages";
 import type { DeedResult } from "./group-deeds";
@@ -8,15 +8,17 @@ import { useGroupDetailMessages } from "./messages";
 const DESCRIPTION_MAX = 4000;
 
 /**
- * Adds one or several entries found in the directory: tick them in the lookup, then "Add". Each one is added in
+ * Adds one or several entries found in the directory: choose them in the field, then "Add". Each one is added in
  * turn. Whoever is in the group already (the service refuses them, `already`) is named as such and leaves the choice;
- * any other refusal names its reason and stays ticked, so "Add" again tries those once more. While nothing went
+ * any other refusal names its reason and stays chosen, so "Add" again tries those once more. While nothing went
  * wrong the dialog closes; otherwise it stays and says what happened, until "Done".
  */
 export function AddEntriesDialog(props: {
   title: string;
   /** What the lookup searches, such as "Users and groups". */
   lookup: string;
+  /** The words in the empty field, such as "Search people and groups". */
+  placeholder: string;
   load: LookupLoad;
   add: (key: string) => Promise<DeedResult>;
   /** Whether a refusal means "is in the group already". */
@@ -96,7 +98,17 @@ export function AddEntriesDialog(props: {
         </>
       }
     >
-      <Lookup label={props.lookup} value={chosen()} onChange={setChosen} load={load} />
+      <Field name="entries" label={props.lookup}>
+        <Select
+          multiple
+          placeholder={props.placeholder}
+          noResults={props.role === "parents" ? t().noGroupFound : t().nobodyFound}
+          value={chosen()}
+          onChange={setChosen}
+          load={load}
+          disabled={busy()}
+        />
+      </Field>
       <Show when={report()}>
         {(shown) => (
           <Notice tone={shown().tone} icon={shown().tone === "bad" ? "alert-circle" : "info-circle"}>

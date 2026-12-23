@@ -234,7 +234,9 @@ phone's window.
 - A long form stands in its own pane or route; a short task above the page
   is a `Dialog` (see `dialogs.tsx`).
 - States: `fresh` (nothing sent yet), `errors` ("Required." and the
-  server's errors at their fields), `saving` (`Button busy`).
+  server's errors at their fields), `saving` (`Button busy`), `people`
+  (people and groups chosen from a search in the field, `Select multiple
+  load={…}`), `maker` (free text with suggestions, `Combobox`).
 
 ## form-detail.tsx: a form beside a list
 

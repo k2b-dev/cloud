@@ -267,6 +267,7 @@ export default function PersonRecordPane(props: {
                   t={groupsMessages.resolve([locale()]).t}
                   title={t().addToGroups({ name: record().name })}
                   lookup={t().groups}
+                  placeholder={t().findGroup}
                   load={searchEntries(["group"], groupsMessages.resolve([locale()]).t, locale())}
                   add={(group) => addEntry(group.id, "members", { type: agent() ? "service_account" : "user", id: record().id })}
                   close={changed}

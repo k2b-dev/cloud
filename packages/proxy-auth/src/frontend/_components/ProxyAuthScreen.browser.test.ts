@@ -265,7 +265,8 @@ describe("Proxy Auth on v2", () => {
       await dialog.getByRole("textbox", { name: "Clientname" }).fill("Wiki");
       await dialog.getByRole("button", { name: "Erstellen" }).click();
       expect(await dialog.innerText()).toContain("Wähle mindestens eine Gruppe");
-      await dialog.getByRole("option", { name: "Betrieb" }).click();
+      await dialog.getByRole("combobox", { name: /Zulässige Gruppen/ }).fill("be");
+      await tab.getByRole("option", { name: "Betrieb" }).click();
       await shoot(tab, "neuer-client-dialog-1440");
       await dialog.getByRole("button", { name: "Erstellen" }).click();
       await tab.getByText("https://cloud.example.test/proxy-auth/verify/pa_new", { exact: true }).waitFor();
@@ -295,7 +296,8 @@ describe("Proxy Auth on v2", () => {
       await tab.getByRole("button", { name: "Neuer Client" }).click();
       const dialog = tab.getByRole("dialog");
       await dialog.getByRole("textbox", { name: "Clientname" }).fill("Wiki");
-      await dialog.getByRole("option", { name: "Betrieb" }).click();
+      await dialog.getByRole("combobox", { name: /Zulässige Gruppen/ }).fill("be");
+      await tab.getByRole("option", { name: "Betrieb" }).click();
       const create = dialog.getByRole("button", { name: "Erstellen" });
       await create.click();
       await dialog.locator("button[aria-busy=true]").waitFor();
@@ -346,7 +348,8 @@ describe("Proxy Auth on v2", () => {
       const dialog = tab.getByRole("dialog");
       expect(await dialog.getByRole("textbox", { name: "Clientname" }).count()).toBe(0);
       await dialog.getByRole("textbox", { name: "Beschreibung" }).fill("Belege und Rechnungen");
-      await dialog.getByRole("option", { name: "Betrieb" }).click();
+      await dialog.getByRole("combobox", { name: /Zulässige Gruppen/ }).fill("be");
+      await tab.getByRole("option", { name: "Betrieb" }).click();
       await dialog.getByRole("button", { name: "Speichern" }).click();
       await tab.waitForFunction(() => !window.document.querySelector('[role="dialog"]'));
       expect(calls).toEqual(["PUT /api/proxy-auth/00000000-0000-4000-8000-000000000002"]);
@@ -398,8 +401,9 @@ describe("Proxy Auth on v2", () => {
     try {
       await tab.getByRole("button", { name: "Neuer Client" }).first().click();
       const dialog = tab.getByRole("dialog");
-      await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
-      await dialog.getByRole("option", { name: "Betrieb" }).waitFor();
+      await dialog.getByRole("combobox", { name: /Zulässige Gruppen/ }).fill("be");
+      await tab.getByRole("button", { name: "Erneut versuchen" }).click();
+      await tab.getByRole("option", { name: "Betrieb" }).waitFor();
       expect(errors).toEqual([]);
     } finally {
       await context.close();
