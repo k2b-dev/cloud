@@ -19,10 +19,11 @@ import {
   phoneQuery,
   Select,
   Text,
+  TimeInput,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
-import { ESTIMATE_STEP_MINUTES, type SpaceItemAssignee } from "@/contracts";
+import type { SpaceItemAssignee } from "@/contracts";
 import { isDateOnlyDeadline } from "@/presentation/deadline";
 import {
   defaultTemplateDate,
@@ -398,6 +399,12 @@ export default function ItemForm(props: ItemFormProps) {
   const handleSubmit = async (e: Event) => {
     e.preventDefault();
     if (submitting() || confirmingSubmit) return;
+    // The dialog footer submits outside a native form. Respect the date and time controls' custom validity.
+    const invalid = titleInput?.closest('[role="dialog"]')?.querySelector<HTMLInputElement>("input:invalid");
+    if (invalid) {
+      invalid.reportValidity();
+      return;
+    }
     setError("");
 
     if (!title().trim()) {
@@ -520,12 +527,10 @@ export default function ItemForm(props: ItemFormProps) {
   /** The day and the time of a value the form keeps (a date key or an instant), as the person reads them. */
   const dayOf = (value: string) => (value ? datePart(value, props.dateConfig) : "");
   const timeOf = (value: string) => (value && !isDateOnlyDeadline(value) ? dates.formatTime(value, props.dateConfig) : "");
-  const validTime = (time: string) => /^\d{1,2}:\d{2}$/.test(time.trim());
   /** A deadline is a day, or a day and a time; the time is optional. */
   const setDeadlineParts = (day: string, time: string) => {
     if (!day) return changeDeadline(null);
-    if (time.trim() && !validTime(time)) return setError(t.invalidTime);
-    changeDeadline(time.trim() ? instantFromLocalDateTime(day, time.trim().padStart(5, "0"), props.dateConfig) : day);
+    changeDeadline(time ? instantFromLocalDateTime(day, time, props.dateConfig) : day);
   };
   /** An event's start or end from its day and time; an all-day event counts whole days. */
   const setEventPart = (edge: "start" | "end", day: string, time: string) => {
@@ -534,19 +539,17 @@ export default function ItemForm(props: ItemFormProps) {
       changeEventRange(edge === "start" ? { start: day || null, end: range.end } : { start: range.start, end: day || null });
       return;
     }
-    if (day && !validTime(time)) return setError(t.invalidTime);
-    const instant = day ? instantFromLocalDateTime(day, time.trim().padStart(5, "0"), props.dateConfig) : null;
+    if (day && !time) return;
+    const instant = day ? instantFromLocalDateTime(day, time, props.dateConfig) : null;
     changeEventRange(edge === "start" ? { start: instant, end: range.end } : { start: range.start, end: instant });
   };
   const deadlineFields = () => (
     <Field.Row>
       <Field label={t.deadline} name="deadline" optional={t.optional}>
-        {/* k2b-ui gap: the v2 date picker is not out yet (#4159); until then a day is typed as 2026-11-27. */}
         <DateInput value={dayOf(deadline())} onInput={(day) => setDeadlineParts(day, timeOf(deadline()))} />
       </Field>
       <Field label={t.time} name="deadline-time" optional={t.optional}>
-        {/* k2b-ui gap: no time field in v2 yet; a time is typed as hours and minutes. */}
-        <Input
+        <TimeInput
           value={timeOf(deadline())}
           placeholder={DEADLINE_DEFAULT_TIME}
           onInput={(time) => setDeadlineParts(dayOf(deadline()) || dayOf(new Date().toISOString()), time)}
@@ -561,8 +564,8 @@ export default function ItemForm(props: ItemFormProps) {
           <DateInput value={dayOf(startsAt())} onInput={(day) => setEventPart("start", day, timeOf(startsAt()) || "09:00")} />
         </Field>
         <Show when={!allDay()}>
-          <Field label={t.time} name="starts-time">
-            <Input value={timeOf(startsAt())} placeholder="09:00" onInput={(time) => setEventPart("start", dayOf(startsAt()), time)} />
+          <Field label={t.time} name="starts-time" required>
+            <TimeInput value={timeOf(startsAt())} placeholder="09:00" onInput={(time) => setEventPart("start", dayOf(startsAt()), time)} />
           </Field>
         </Show>
       </Field.Row>
@@ -574,8 +577,8 @@ export default function ItemForm(props: ItemFormProps) {
           />
         </Field>
         <Show when={!allDay()}>
-          <Field label={t.time} name="ends-time">
-            <Input
+          <Field label={t.time} name="ends-time" required>
+            <TimeInput
               value={timeOf(endsAt())}
               placeholder="10:00"
               onInput={(time) => setEventPart("end", dayOf(endsAt()) || dayOf(startsAt()), time)}
@@ -722,7 +725,7 @@ export default function ItemForm(props: ItemFormProps) {
           >
             <Input
               type="number"
-              min={ESTIMATE_STEP_MINUTES}
+              min={1}
               value={estimatedDurationMinutes() === null ? "" : String(estimatedDurationMinutes())}
               onInput={(value) => {
                 const parsed = Number.parseInt(value, 10);
