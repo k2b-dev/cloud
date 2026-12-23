@@ -360,7 +360,7 @@ checked against the same rules as a submission.
 | --- | --- |
 | `text` | `pattern?`, `minLength?`, `maxLength?` (at most 200), `placeholder?`; string value |
 | `multiline`, `markdown` | `maxLength?` (at most 10,000); string value |
-| `number` | `min?`, `max?`, positive `step?`, short `unit?`; JSON number value. Steps start at `min`, or zero when omitted |
+| `number` | `min?`, `max?`, positive `step?`, short `unit?`; JSON number value. Steps start at `min`, or zero when omitted; the field rounds to the declared step. Without `step` any decimal is accepted and stays as entered |
 | `choice` | `mode: "one" \| "many"`, 1–200 `options: { value, label }` with unique values; a string value for one, a list of distinct strings for many |
 
 Two number fields that follow each other share a row where the place is wide

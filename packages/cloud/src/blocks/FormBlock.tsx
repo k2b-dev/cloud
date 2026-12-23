@@ -48,6 +48,15 @@ const paired = (fields: readonly ViewFormField[]) => {
   return names;
 };
 
+/** The number the field keeps: what the person entered, inside the field's bounds. */
+const within = (field: Extract<ViewFormField, { kind: "number" }>, value: FormValues[string] | undefined) =>
+  typeof value === "number" ? Math.max(field.min ?? -Infinity, Math.min(field.max ?? Infinity, value)) : 0;
+/** The fraction digits of a number's shortest decimal form, at most the 20 every browser can write. */
+const fractionDigits = (value: number) => {
+  const [digits = "", exponent = "0"] = String(value).split("e");
+  return Math.min(20, Math.max(0, (digits.split(".")[1]?.length ?? 0) - Number(exponent)));
+};
+
 /** The rows a multiline field shows: its text where it fits, from 3 to 10 lines. */
 const lines = (value: string) =>
   Math.min(
@@ -319,7 +328,10 @@ export function FormBlock(props: { block: ViewForm; locale: string; timeZone: st
                 value={typeof value() === "number" ? (value() as number) : null}
                 min={numeric().min}
                 max={numeric().max}
-                step={numeric().step}
+                // Without a step every decimal counts as typed: no grid, and as many digits as the number has.
+                step={numeric().step ?? 0}
+                decimalPlaces={numeric().step === undefined ? fractionDigits(within(numeric(), value())) : undefined}
+                inputmode={numeric().step === undefined ? "decimal" : undefined}
                 locale={props.locale}
                 showSteppers={false}
                 suffix={numeric().unit}

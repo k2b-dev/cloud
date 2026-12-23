@@ -135,6 +135,44 @@ describe("FormBlock", () => {
     expect(view.button("Save note")?.querySelector(".ti-arrow-right")).not.toBeNull();
   });
 
+  test("a number without a step stays as entered; a declared step rounds it", async () => {
+    const sent: FormValues[] = [];
+    const number = (name: string, value: number, step?: number) => ({
+      kind: "number" as const,
+      name,
+      label: name,
+      value,
+      ...(step ? { step } : {}),
+    });
+    const view = await mount(
+      {
+        submit: async (values) => {
+          sent.push(values);
+          return { status: "failed" };
+        },
+      },
+      { ...form, fields: [number("hours", 1.5), number("rate", 80), number("pieces", 2, 1)] },
+    );
+    const visit = (name: string, text?: string) => {
+      view.control(name).dispatchEvent(new FocusEvent("focus"));
+      if (text !== undefined) view.type(name, text);
+      view.control(name).dispatchEvent(new FocusEvent("blur"));
+    };
+    expect(view.control("hours").value).toBe("1.5");
+    expect(view.control("rate").value).toBe("80");
+    // a phone offers a decimal key although the number has no decimals yet
+    expect(view.control("rate").getAttribute("inputmode")).toBe("decimal");
+    expect(view.control("pieces").getAttribute("inputmode")).toBe("numeric");
+
+    visit("hours");
+    visit("rate", "3.25");
+    visit("pieces", "3.25");
+    expect([view.control("hours").value, view.control("rate").value, view.control("pieces").value]).toEqual(["1.5", "3.25", "3"]);
+    view.submit();
+    await waitFor(() => sent.length === 1, "the submission");
+    expect(sent[0]).toEqual({ hours: 1.5, rate: 3.25, pieces: 3 });
+  });
+
   test("checks in the browser first: nothing is sent, the field says why and takes the focus", async () => {
     const submit = mock(async (): Promise<ViewFormReply> => ({ status: "failed" }));
     const view = await mount({ submit });
