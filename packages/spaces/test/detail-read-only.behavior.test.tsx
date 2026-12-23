@@ -115,7 +115,7 @@ const controls = (dom: DomTestHarness) =>
 const writes = [
   "Mark complete",
   // The facts a writer changes in place: the due day, the people, the tags, the priority and the estimate.
-  "Wed, Aug 12 in 3 days",
+  "Wed, Aug 12 in\u00a03\u00a0days",
   // the picture's initials stand before the name
   "RERobin Example",
   "Release",

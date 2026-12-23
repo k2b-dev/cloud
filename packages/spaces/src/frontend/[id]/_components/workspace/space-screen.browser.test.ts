@@ -601,7 +601,7 @@ describe("a Space on v2", () => {
         });
         expect([box.width, box.height]).toEqual([22, 22]);
         expect(Math.abs(box.middle - middle)).toBeLessThanOrEqual(0.75);
-        expect(await facts.nth(2).locator("dd").textContent()).toBe("Today, 16:00 in 7 h");
+        expect(await facts.nth(2).locator("dd").textContent()).toBe("Today, 16:00 in\u00a07\u00a0h");
         const bar = head.locator(".it-barrow");
         await bar.waitFor({ state: view.width >= 1024 ? "visible" : "hidden" });
         const top = await head.evaluate((el) => el.getBoundingClientRect().top - el.parentElement!.getBoundingClientRect().top);

@@ -262,8 +262,12 @@
 .it-dfacts dd > button:is(:hover, :focus-visible, [aria-expanded="true"]) > [data-name="chevron-down"] {
   opacity: 1;
 }
+/* the chips are 24 px, the words beside them 20: their row stays as high as every fact's */
+.it-fv:has(.it-tags) {
+  margin-block: -2px;
+}
 .it-fv:has(.it-tags) > .it-fi {
-  height: 22px;
+  height: 24px;
 }
 .it-tags {
   display: flex;
@@ -573,10 +577,20 @@
   display: flex;
   align-items: center;
   min-width: 0;
-  min-height: max(34px, var(--k2-h-control));
+  min-height: 32px;
 }
 .it-reacts:not(:has(> .it-react-add)) {
   padding-inline: var(--it-inset);
+}
+/* a chip for a finger is 36 px */
+@media (hover: none), (pointer: coarse) {
+  .it-reacts {
+    min-height: 36px;
+    margin-block: -2px;
+  }
+  .it-react-add {
+    margin-block-start: 2px;
+  }
 }
 .it-nm {
   font-weight: 500;

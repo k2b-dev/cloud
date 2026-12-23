@@ -126,7 +126,7 @@ for (const view of [wide, phone, { ...phone, width: 360, name: "360" }]) {
                 pane.locator(".it-tags > *").first().boundingBox(),
                 pane.locator("[data-reaction-key]").first().boundingBox(),
               ]);
-              expect(Math.abs(tag!.y + tag!.height / 2 - (reaction!.y + reaction!.height / 2))).toBeLessThanOrEqual(1.5);
+              expect(Math.abs(tag!.y + tag!.height / 2 - (reaction!.y + reaction!.height / 2))).toBeLessThanOrEqual(0.5);
             }
             expect(await pane.locator(".it-rows").textContent()).toContain("Einladung an Kim Example und 3 weitere");
           }

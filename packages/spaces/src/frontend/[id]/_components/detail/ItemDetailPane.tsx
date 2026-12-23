@@ -800,7 +800,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           {(far) => (
             <>
               {" "}
-              <Text muted>{far()}</Text>
+              {/* it wraps as a whole, never within "in 3 weeks" */}
+              <Text muted>{far().replaceAll(" ", "\u00a0")}</Text>
             </>
           )}
         </Show>

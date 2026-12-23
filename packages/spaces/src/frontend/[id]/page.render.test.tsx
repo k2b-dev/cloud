@@ -194,7 +194,7 @@ test.each([now, "2026-10-18T20:00:00.000Z"])(
     );
     const html = await (await request("/app/spaces/Space1?item=Item01")).text();
     expect(html).toContain("Publish release");
-    expect(html).toContain("in 2 days");
+    expect(html).toContain("in\u00a02\u00a0days");
     expect(html).not.toContain("Overdue");
   },
 );
