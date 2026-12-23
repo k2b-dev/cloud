@@ -2728,12 +2728,14 @@ puts the action at the end. `Failed` uses the same marker and accepts
   that could not open: the code large as an outline, alone, centred, no head;
   stand it alone in a `Pane`. `compact` for a narrow column of words (the
   Reception frame): at its start, smaller, the ways out at full width.
-- `Empty`: a motif, one sentence and at most one underlined way out, in the
-  middle of its place. `text` says what is the matter ("No delivery yet." is
-  not "No results with this filter."), `illustration` (an `Illustration`)
+- `Empty`: a motif, a title, one sentence and at most one underlined way out,
+  in the middle of its place. `title` says what is the matter in two to five
+  words without a full stop ("No delivery yet" is not "No matching
+  deliveries"), `text` what a person can do or expect, without repeating the
+  title. `titleLevel` (2 when not set) is the heading level of the place.
+  `illustration` (an `Illustration`)
   names the situation; without it the motif is `welcome`, the first entry of a
-  place. `title` for a few words above the sentence, `inlineAction` for the
-  way out in the sentence. `action` (a button) and `secondary` (a quieter text
+  place. `inlineAction` is the way out in the sentence. `action` (a button) and `secondary` (a quieter text
   button after it, such as "Reset filters" and "Show the whole notebook")
   only where the way out is the page's main deed; the first stays the one a
   focus that comes to the state reaches. There is no icon and no coloured
@@ -2785,14 +2787,15 @@ puts the action at the end. `Failed` uses the same marker and accepts
   "loading" once. Rows of `Row` load with `Loading`, a `Table` with its own
   `loading`.
 - `Failed`: `quiet?` (one line without a drawing, where content stays in
-  sight), `fill?` (all a page-high `Canvas` holds), `text` (what could not be loaded and what stays as it is),
+  sight), `fill?` (all a page-high `Canvas` holds), `title` (what did not
+  load, such as "Notes not loaded"), `text` (what stays as it is and that one
+  can try again),
   `onRetry`; the button says "Try again". Only for data that never
   loaded, in its place; beside content that stays, a `Notice` strip with a
   retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
   retries on its own says so in the `StatusRow` without a button, and
   something a person must fix is a `Notice` that names the deed. It stands
-  in the middle of its place like `Empty`, with the motif `error`; `title`
-  adds a few words above the sentence, `<Illustration name="offline" />`
+  in the middle of its place like `Empty`, with the motif `error`; `<Illustration name="offline" />`
   says that the connection is gone.
 - `Illustration` takes `name`. Choose `welcome`, `folder`, `calendar`,
   `preview` or `upload` for the kind of space. Use `search` and `filter`
