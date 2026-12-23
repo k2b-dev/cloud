@@ -27,9 +27,10 @@ import {
 } from "../server";
 import { dispatchCapability } from "./capabilities";
 import { waitWithin } from "./fanout";
+import { issueViewForm } from "./issued-forms";
 
 export const SearchPreviewQuerySchema = CloudResourceRefSchema;
-export const SearchPreviewResponseSchema = z.object({ view: PresentedViewSchema.nullable() });
+export const SearchPreviewResponseSchema = z.object({ view: PresentedViewSchema.nullable(), formId: z.uuid().optional() });
 
 export type SearchPreviewDependencies = {
   getCapability?: typeof getCapability;
@@ -131,10 +132,17 @@ export function createSearchPreviewRoutes(
           ),
           signal,
         );
+        const formId =
+          view &&
+          (await waitWithin(
+            issueViewForm(auth.getAuthority(c), cloudResourceRefAppId(c.req.valid("query")), { host: "preview" }, view.blocks),
+            signal,
+          ));
+        return c.json({ view, ...(formId ? { formId } : {}) });
       } catch {
-        // Reader errors and existence remain opaque; the browser retains its search facts.
+        // An unavailable reader or form store leaves the ordinary search facts usable.
+        return c.json({ view: null });
       }
-      return c.json({ view });
     },
   );
 }

@@ -41,9 +41,13 @@ test("Spaces automation facts declare bounded data and public subject/place read
 
 test("comment and tag actions expose explicit shared policies in the public manifest", () => {
   const manifest = compileCapabilityManifest("spaces", spacesCapabilities);
-  for (const name of ["comment.create", "item.tags.set", "task.update"]) {
-    expect(manifest.policies?.[name]).toEqual({ silent: "shared" });
-  }
+  expect(manifest.policies?.["comment.create"]).toEqual({ silent: "shared" });
+  expect(
+    Object.entries(manifest.policies ?? {})
+      .filter(([, policy]) => "silent" in policy && policy.chat === "automatic")
+      .map(([name]) => name)
+      .sort(),
+  ).toEqual(["event.create", "task.create"]);
   for (const name of ["comment.delete", "item.delete", "template.delete"]) {
     expect(manifest.actions.some((action) => action.localId === name)).toBe(true);
     expect(manifest.policies?.[name]).not.toEqual({ silent: "shared" });

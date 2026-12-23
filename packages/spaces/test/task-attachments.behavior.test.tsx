@@ -23,17 +23,19 @@ const mount = async (attachments: SpaceItemAttachment[], canWrite: boolean) => {
   );
   return {
     dom,
-    done: () => {
+    done: async () => {
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     },
   };
 };
-/** The names of the Lightbox pill's deeds. */
-const deeds = (dialog: HTMLElement | null | undefined) =>
-  [...(dialog?.querySelectorAll<HTMLElement>(".k2-lightbox-actions :is(a, button)") ?? [])].map(
-    (deed) => deed.getAttribute("aria-label") ?? deed.textContent?.trim() ?? "",
-  );
+/** The entries of the Lightbox's "…" menu, which lists every command of the shown file. */
+const deeds = async (dialog: HTMLElement | null | undefined) => {
+  dialog?.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')?.click();
+  await new Promise((done) => setTimeout(done, 40));
+  return [...(dialog?.ownerDocument.querySelectorAll('[role="menuitem"]') ?? [])].map((deed) => deed.textContent?.trim());
+};
 
 const board = {
   id: "File01",
@@ -64,17 +66,18 @@ describe("Spaces task attachments", () => {
     expect(dialog?.querySelector<HTMLImageElement>('img[alt="broken-dialog.webp"]')?.src).toContain(
       "/api/spaces/Space1/items/Item01/attachments/File01/content",
     );
-    // the Lightbox repeats the same kind and size
-    expect(dialog?.textContent).toContain("Image · 41");
+    // the Lightbox repeats the same kind and size in the hint of the name
+    expect(dialog?.querySelector(".k2-lightbox-name")?.getAttribute("title")).toContain("Image · 41");
     expect(dialog?.querySelector<HTMLAnchorElement>('a[aria-label="Download"]')?.href).toContain(
       "/attachments/File01/content?download=true",
     );
-    expect(deeds(dialog).some((deed) => deed.startsWith("Save"))).toBe(true);
-    expect(deeds(dialog)).not.toContain("Delete attachment");
+    const commands = await deeds(dialog);
+    expect(commands.some((deed) => deed?.startsWith("Save"))).toBe(true);
+    expect(commands).not.toContain("Delete attachment");
 
     dialog?.querySelector<HTMLButtonElement>('button[aria-label="Close"]')?.click();
     expect(dom.document.querySelector("dialog.k2-lightbox")).toBeNull();
-    done();
+    await done();
   });
 
   test("a writer finds Delete in the Lightbox and on the attachment row", async () => {
@@ -83,8 +86,12 @@ describe("Spaces task attachments", () => {
     expect(image.querySelector('button[aria-label="Delete broken-dialog.webp"]')).not.toBeNull();
     image.querySelector<HTMLButtonElement>("button.k2-row-open")!.click();
     await settle();
-    expect(deeds(dom.document.querySelector("dialog.k2-lightbox"))).toContain("Delete attachment");
-    done();
+    // the one command that destroys stands last, in red
+    expect((await deeds(dom.document.querySelector("dialog.k2-lightbox"))).at(-1)).toBe("Delete attachment");
+    expect([...dom.document.querySelectorAll('[role="menuitem"][data-danger]')].map((deed) => deed.textContent?.trim())).toEqual([
+      "Delete attachment",
+    ]);
+    await done();
   });
 
   test("shows a video's first frame and plays it in the Lightbox, which steps on to the images", async () => {
@@ -146,6 +153,6 @@ describe("Spaces task attachments", () => {
     await settle();
     expect(dialog?.getAttribute("aria-label")).toBe("Board.webp");
     expect(dialog?.querySelector<HTMLImageElement>('img[alt="Board.webp"]')).not.toBeNull();
-    done();
+    await done();
   });
 });

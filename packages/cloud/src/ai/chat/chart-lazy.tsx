@@ -257,6 +257,7 @@ export function CloudChartBlock(props: ComponentProps<Drawing["CloudChartBlock"]
                   subtitle={value.subtitle}
                   kind={value.kind}
                   chart={null}
+                  input={value}
                   height={height}
                   empty={<Status failed={failed()} />}
                 />

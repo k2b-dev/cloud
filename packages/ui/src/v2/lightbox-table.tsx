@@ -11,6 +11,11 @@ const storageKey = "cloud.csv.v1";
 const auto = "auto";
 const encodings = [auto, "utf-8", "windows-1252", "utf-16le", "utf-16be"];
 const separators = [auto, ";", ",", "\t", "|"];
+/** The least and the most a column takes, the padding of its cells included; a longer value ends in "…". */
+const COLUMN = { least: 120, most: 480, padding: 28, letter: 9 };
+const ROW = 31;
+/** A number as a CSV file writes one, such as 1204, 12,5 or 3.612,00; never a date. */
+const NUMERIC = /^-?(?:\d+(?:[.,]\d+)?|\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d{1,3}(?:,\d{3})+(?:\.\d+)?)$/;
 const column = (n: number): string => (n < 26 ? "" : column(Math.floor(n / 26) - 1)) + String.fromCharCode(65 + (n % 26));
 
 function preferences() {
@@ -39,6 +44,40 @@ function detect(data: Uint8Array) {
   }
 }
 
+/** The width each column needs: of its longest values and its heading row, measured with the page's own type. */
+function measureColumns(data: Sheet["data"], count: number, display: (value: unknown, column: number) => string) {
+  const context = document.createElement("canvas").getContext("2d");
+  const family = getComputedStyle(document.querySelector(".k2-lightbox") ?? document.body).fontFamily;
+  const text = (value: string, weight: number) => {
+    if (!context) return value.length * COLUMN.letter;
+    context.font = `${weight} 13px ${family}`;
+    return context.measureText(value).width;
+  };
+  return Array.from({ length: count }, (_, i) => {
+    // The widest value is among the longest ones, and for numbers among the least and the greatest; measuring every
+    // value of a large file would hold the page.
+    const longest: { size: number; value: unknown }[] = [];
+    let least = 0;
+    let greatest = 0;
+    for (let index = 1; index < data.length; index++) {
+      const value = data[index]?.[i];
+      if (value === undefined || value === null) continue;
+      if (typeof value === "number") {
+        least = Math.min(least, value);
+        greatest = Math.max(greatest, value);
+      }
+      const size = String(value).length;
+      if (longest.length === 3 && size <= (longest[2]?.size ?? 0)) continue;
+      longest.push({ size, value });
+      longest.sort((a, b) => b.size - a.size);
+      longest.length = Math.min(longest.length, 3);
+    }
+    const values = [...longest.map((entry) => entry.value), ...(least || greatest ? [least, greatest] : [])];
+    const widest = Math.max(text(display(data[0]?.[i], i), 600), ...values.map((value) => text(display(value, i), 400)));
+    return Math.min(COLUMN.most, Math.max(COLUMN.least, Math.ceil(widest) + COLUMN.padding));
+  });
+}
+
 export default function TablePreview(props: {
   menu: typeof Menu;
   workbook: boolean;
@@ -51,10 +90,20 @@ export default function TablePreview(props: {
     locale = useLocale();
   const [format, setFormat] = createSignal(preferences());
   const [status, setStatus] = createSignal("");
+  let noted: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(noted));
+  /** Says for a moment what became of a changed setting. */
+  const note = (text: string) => {
+    clearTimeout(noted);
+    setStatus(text);
+    noted = setTimeout(() => setStatus(""), 3200);
+  };
   const [file, setFile] = createSignal<Uint8Array>();
   const [sheets, setSheets] = createSignal<readonly Sheet[]>([]);
   const [active, setActive] = createSignal(0);
-  const [selected, setSelected] = createSignal("");
+  /** The marked cell, counted from the first; its column and row are marked with it. */
+  const [selected, setSelected] = createSignal({ column: 0, row: 0 });
+  const first = () => setSelected({ column: 0, row: 0 });
   const csv = createMemo(() => {
     const data = file();
     if (!data) return;
@@ -106,18 +155,25 @@ export default function TablePreview(props: {
   const change = (key: "separator" | "charset", value: string) => {
     const next = { ...format(), [key]: value };
     setFormat(next);
-    setSelected("");
+    first();
     try {
       localStorage.setItem(storageKey, JSON.stringify(next));
-      setStatus(t().saved);
+      note(t().saved);
     } catch {
-      setStatus(t().onlyHere);
+      note(t().onlyHere);
     }
   };
   const dates = createMemo(() => new Intl.DateTimeFormat(locale(), { timeZone: "UTC" }));
   const number = createMemo(() => new Intl.NumberFormat(locale(), { maximumFractionDigits: 15 }));
-  const display = (value: unknown) =>
-    value instanceof Date ? dates().format(value) : typeof value === "number" ? number().format(value) : String(value ?? "");
+  // an amount has at least two decimals and never fewer than the file: copying takes what stands in the cell
+  const money = createMemo(() => new Intl.NumberFormat(locale(), { minimumFractionDigits: 2, maximumFractionDigits: 15 }));
+  const display = (value: unknown, amount: boolean) =>
+    value instanceof Date
+      ? dates().format(value)
+      : typeof value === "number"
+        ? (amount ? money() : number()).format(value)
+        : String(value ?? "");
+  const numeric = (value: unknown) => typeof value === "number" || (typeof value === "string" && NUMERIC.test(value));
   const label = (key: string) =>
     key === auto
       ? t().auto
@@ -131,13 +187,24 @@ export default function TablePreview(props: {
               ? t().pipe
               : key.toUpperCase();
   const selector = (key: "separator" | "charset", options: string[], detected: string) => (
-    <props.menu
-      variant="ghost"
-      items={options.map((value) => ({ label: label(value), checked: value === format()[key], onClick: () => change(key, value) }))}
-    >
-      {key === "separator" ? t().delimiter : t().encoding} · {label(format()[key] === auto ? detected : format()[key])}
-    </props.menu>
+    <div class="k2-lightbox-field">
+      <span aria-hidden="true">{key === "separator" ? t().delimiter : t().encoding}</span>
+      <props.menu
+        name={key === "separator" ? t().delimiter : t().encoding}
+        items={[
+          {
+            title: "",
+            choice: format()[key],
+            onChoose: (value) => change(key, value),
+            items: options.map((value) => ({ label: label(value), value })),
+          },
+        ]}
+      >
+        {format()[key] === auto ? t().detected({ value: label(detected) }) : label(format()[key])}
+      </props.menu>
+    </div>
   );
+  const rowCount = () => <span class="k2-lightbox-rows">{t().rows({ count: sheet()?.data.length ?? 0 })}</span>;
   return (
     <div class="k2-lightbox-table">
       <Show when={csv()}>
@@ -145,23 +212,39 @@ export default function TablePreview(props: {
           <div class="k2-lightbox-format">
             {selector("separator", separators, result().delimiter)}
             {selector("charset", encodings, result().encoding)}
-            <small role="status">{result().warning ? t().formatProblem : status()}</small>
+            <Show when={result().warning} fallback={rowCount()}>
+              <span class="k2-lightbox-rows" role="status">
+                {t().formatProblem}
+              </span>
+            </Show>
           </div>
         )}
       </Show>
       <Show keyed when={sheet()}>
         {(current) => {
           const count = current.data.reduce<number>((max, row) => Math.max(max, row.length), 0);
+          const amounts = (current.data[0] ?? []).map((cell) => typeof cell === "string" && /[€$£]/.test(cell));
+          const amount = (i: number) => amounts[i] ?? false;
+          // The widths come from the longest values once, so a column keeps its place while the rows scroll.
+          const widths = measureColumns(current.data, count, (value, i) => display(value, amount(i)));
+          const lefts = [0];
+          for (const width of widths) lefts.push((lefts[lefts.length - 1] ?? 0) + width);
+          const rowHead = Math.max(48, String(current.data.length).length * 8 + 28);
           // Keep only the columns in view and a neighbour on either side for arrow-key navigation.
-          const cellWidth = 158;
           const [width, setWidth] = createSignal(0);
-          const [offset, setOffset] = createSignal(0);
-          const start = () => Math.max(0, offset() - 1);
-          const end = () => Math.min(count, offset() + Math.ceil(width() / cellWidth) + 2);
+          const [left, setLeft] = createSignal(0);
+          /** The column at `x`, counted from the start of the first one. */
+          const at = (x: number) => {
+            const next = lefts.findIndex((edge) => edge > x);
+            return next === -1 ? count : Math.max(0, next - 1);
+          };
+          const start = createMemo(() => Math.max(0, at(left()) - 1));
+          const end = createMemo(() => Math.min(count, at(left() + width()) + 2));
           const columns = createMemo(() => Array.from({ length: Math.max(0, end() - start()) }, (_, i) => i + start()));
-          const spacer = (n: number) => (
-            <Show when={n > 0}>
-              <td aria-hidden="true" style={{ width: `${n * cellWidth}px` }} />
+          const between = (from: number, to: number) => (lefts[to] ?? 0) - (lefts[from] ?? 0);
+          const spacer = (width: number) => (
+            <Show when={width > 0}>
+              <td aria-hidden="true" style={{ width: `${width}px` }} />
             </Show>
           );
           const measure = (grid: HTMLDivElement) => {
@@ -171,53 +254,71 @@ export default function TablePreview(props: {
             resize.observe(grid);
             onCleanup(() => resize.disconnect());
           };
-          const rows = current.data.map((cells, index) => ({ id: String(index + 1), cells }));
+          /** Marks the neighbour cell and brings it fully into view, clear of the headings. */
+          const go = (grid: Element | null, column: number, row: number) => {
+            if (column < 0 || column >= count || row < 0 || row >= current.data.length) return;
+            const cell = grid?.querySelector<HTMLButtonElement>(`[data-cell="${column}:${row}"]`);
+            cell?.focus({ preventScroll: true });
+            cell?.scrollIntoView({ block: "nearest", inline: "nearest" });
+          };
+          const rows = current.data.map((cells, index) => ({ id: String(index + 1), index, cells }));
           return (
-            <Show when={rows.length} fallback={<p>{t().blank}</p>}>
-              <div ref={measure} class="k2-lightbox-grid" onScroll={(e) => setOffset(Math.floor(e.currentTarget.scrollLeft / cellWidth))}>
+            <Show when={rows.length} fallback={<p class="k2-lightbox-blank">{t().blank}</p>}>
+              <div ref={measure} class="k2-lightbox-grid" onScroll={(e) => setLeft(e.currentTarget.scrollLeft)}>
                 <table
                   aria-label={current.sheet}
                   aria-rowcount={rows.length + 1}
                   aria-colcount={count + 1}
-                  style={{ width: `${54 + count * cellWidth}px` }}
+                  style={{ width: `${rowHead + between(0, count)}px` }}
                 >
                   <thead>
                     <tr>
-                      <th />
-                      {spacer(start())}
+                      <th style={{ width: `${rowHead}px` }} />
+                      {spacer(between(0, start()))}
                       <For each={columns()}>
                         {(i) => (
-                          <th scope="col" aria-colindex={i + 2}>
+                          <th
+                            scope="col"
+                            aria-colindex={i + 2}
+                            data-axis={selected().column === i ? "" : undefined}
+                            style={{ width: `${widths[i]}px` }}
+                          >
                             {column(i)}
                           </th>
                         )}
                       </For>
-                      {spacer(count - end())}
+                      {spacer(between(end(), count))}
                     </tr>
                   </thead>
                   <VirtualTableBody
                     items={rows}
                     columns={columns().length + 1 + Number(start() > 0) + Number(end() < count)}
                     rowKey={(row) => row.id}
-                    estimate={() => 32}
+                    estimate={() => ROW}
                     row={(get) => (
-                      <tr class="k2-lightbox-row">
-                        <th scope="row">{get().id}</th>
-                        {spacer(start())}
+                      <tr class="k2-lightbox-row" data-first={get().index === 0 ? "" : undefined}>
+                        <th scope="row" data-axis={selected().row === get().index ? "" : undefined}>
+                          {get().id}
+                        </th>
+                        {spacer(between(0, start()))}
                         <For each={columns()}>
                           {(i) => {
                             const row = get();
-                            const value = display(row.cells[i]),
-                              key = column(i) + row.id;
+                            const value = display(row.cells[i], amount(i));
+                            const marked = () => selected().column === i && selected().row === row.index;
                             return (
                               <td aria-colindex={i + 2}>
                                 <button
                                   type="button"
-                                  aria-label={key + " " + value}
-                                  aria-pressed={selected() === key}
+                                  data-cell={`${i}:${row.index}`}
+                                  data-numeric={numeric(row.cells[i]) ? "" : undefined}
+                                  aria-label={`${column(i)}${row.id} ${value}`}
+                                  aria-pressed={marked()}
                                   title={value}
-                                  tabIndex={selected() === key || (!selected() && key === "A1") ? 0 : -1}
-                                  onFocus={() => setSelected(key)}
+                                  tabIndex={marked() ? 0 : -1}
+                                  onFocus={() => setSelected({ column: i, row: row.index })}
+                                  // Safari gives a pressed button no focus
+                                  onClick={() => setSelected({ column: i, row: row.index })}
                                   onKeyDown={(e) => {
                                     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "c") {
                                       e.preventDefault();
@@ -230,22 +331,16 @@ export default function TablePreview(props: {
                                       if (navigator.clipboard) void navigator.clipboard.writeText(value).catch(highlight);
                                       else highlight();
                                     }
-                                    if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-                                      e.preventDefault();
-                                      e.stopPropagation();
-                                      const tr = e.currentTarget.closest("tr");
-                                      const next = e.key === "ArrowDown" ? tr?.nextElementSibling : tr?.previousElementSibling;
-                                      next?.querySelector<HTMLButtonElement>(`td[aria-colindex="${i + 2}"] button`)?.focus();
-                                    }
-                                    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
-                                      e.preventDefault();
-                                      e.stopPropagation();
-                                      const el =
-                                        e.key === "ArrowRight"
-                                          ? e.currentTarget.parentElement?.nextElementSibling?.firstChild
-                                          : e.currentTarget.parentElement?.previousElementSibling?.firstChild;
-                                      if (el instanceof HTMLButtonElement) el.focus();
-                                    }
+                                    const [across, down] = {
+                                      ArrowLeft: [-1, 0],
+                                      ArrowRight: [1, 0],
+                                      ArrowUp: [0, -1],
+                                      ArrowDown: [0, 1],
+                                    }[e.key] ?? [0, 0];
+                                    if (!across && !down) return;
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    go(e.currentTarget.closest("table"), i + (across ?? 0), row.index + (down ?? 0));
                                   }}
                                 >
                                   {value}
@@ -254,7 +349,7 @@ export default function TablePreview(props: {
                             );
                           }}
                         </For>
-                        {spacer(count - end())}
+                        {spacer(between(end(), count))}
                       </tr>
                     )}
                   />
@@ -273,14 +368,20 @@ export default function TablePreview(props: {
                 aria-pressed={index() === active()}
                 onClick={() => {
                   setActive(index());
-                  setSelected("");
+                  first();
                 }}
               >
                 {entry.sheet}
               </button>
             )}
           </For>
+          {rowCount()}
         </div>
+      </Show>
+      <Show when={status()}>
+        <span class="k2-lightbox-status" role="status">
+          {status()}
+        </span>
       </Show>
     </div>
   );

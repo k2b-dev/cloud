@@ -154,6 +154,10 @@ const requests = (() => {
     },
   };
 })();
+/** What the page sent to Cloud's form route, and how that route answers. */
+type SentForm = { id: string; values: Record<string, unknown>; confirmation?: string };
+const forms: SentForm[] = [];
+let formAnswer: (sent: SentForm) => unknown | Promise<unknown> = () => ({ status: "failed" });
 const saved: DashboardSettings[] = [];
 const scripts: string[] = [];
 /** Holds the answer to a save until the test opens it. */
@@ -242,6 +246,11 @@ beforeAll(async () => {
         saved.push(await request.json());
         await saveGate;
         return Response.json({ ok: saveStatus === 200 }, { status: saveStatus });
+      }
+      if (url.pathname === "/api/capabilities/v1/forms" && request.method === "POST") {
+        const sent = (await request.json()) as SentForm;
+        forms.push(sent);
+        return Response.json(await formAnswer(sent));
       }
       if (url.pathname !== "/api/widgets/v1" || request.method !== "POST") return new Response(null, { status: 404 });
       const asked = ((await request.json()) as { widgets: Asked[] }).widgets;
@@ -379,6 +388,238 @@ describe("the dashboard on v2 in a browser", () => {
       }
     }
   });
+  test("a widget's form checks, keeps its view while in use, and its answer replaces the view", async () => {
+    const formId = "8a1f0d2e-6b9c-4d3a-9f1e-2c4b5a6d7e8f";
+    let reloaded = false;
+    answer = async (asked, write) => {
+      for (const entry of asked)
+        write({
+          type: "widget",
+          id: entry.id,
+          key: entry.key,
+          status: "ok",
+          ms: 1,
+          widget: {
+            title: "Today",
+            blocks: [],
+            ...(reloaded
+              ? { view: { version: 1, blocks: [{ kind: "Text", text: "A newer answer" }] } }
+              : {
+                  formId,
+                  view: {
+                    version: 1,
+                    blocks: [
+                      {
+                        kind: "Form",
+                        id: "quick",
+                        title: "Quick note",
+                        fields: [{ kind: "text", name: "text", label: "Note", required: true }],
+                        submit: "Save",
+                        then: { action: "spaces.action.note" },
+                      },
+                    ],
+                  },
+                }),
+          },
+        });
+    };
+    const capabilityProps: DashboardHomeProps = {
+      ...baseProps,
+      catalog: [{ ...catalog[0]!, capability: true }],
+      board: [board[0]],
+      kept: [],
+    };
+    const { page, close } = await open(desktop, { props: capabilityProps });
+    try {
+      await answered(page, "spaces/today");
+      const note = tile(page, "spaces/today").getByRole("textbox", { name: "Note" });
+      // an empty required field is checked in the browser: nothing is sent, the field says why and takes the focus
+      await tile(page, "spaces/today").getByRole("button", { name: "Save" }).click();
+      await tile(page, "spaces/today").getByText("Fill in this field.").waitFor();
+      expect(await note.evaluate((input) => input === document.activeElement)).toBeTrue();
+      expect(forms).toHaveLength(0);
+
+      // a changed form keeps its view: a newer answer, here from a new size, waits until the form is left
+      await note.fill("Milk");
+      reloaded = true;
+      await page.getByRole("button", { name: "Arrange dashboard" }).click();
+      const asked = requests.count;
+      await tile(page, "spaces/today").getByRole("radio", { name: "Medium" }).click();
+      await requests.next(asked);
+      await page.getByRole("button", { name: "Done" }).first().click();
+      await page.locator(".k2-board-tools").first().waitFor({ state: "detached" });
+      await settled(page);
+      expect(await note.inputValue()).toBe("Milk");
+      expect(await tile(page, "spaces/today").textContent()).not.toContain("A newer answer");
+      await note.fill("");
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await tile(page, "spaces/today").getByText("A newer answer").waitFor();
+    } finally {
+      await close();
+    }
+
+    // sent, the form's answer replaces the widget's view in its tile
+    reloaded = false;
+    formAnswer = () => ({ status: "done", view: { version: 1, blocks: [{ kind: "Text", text: "Saved: Milk" }] }, summary: "Saved" });
+    const second = await open(desktop, { props: capabilityProps });
+    try {
+      await answered(second.page, "spaces/today");
+      await tile(second.page, "spaces/today").getByRole("textbox", { name: "Note" }).fill("Milk");
+      await tile(second.page, "spaces/today").getByRole("button", { name: "Save" }).click();
+      await tile(second.page, "spaces/today").getByText("Saved: Milk").waitFor();
+      expect(forms).toEqual([{ id: formId, values: { text: "Milk" } }]);
+    } finally {
+      answer = answerAll;
+      formAnswer = () => ({ status: "failed" });
+      await second.close();
+    }
+  }, 60_000);
+
+  test("other settings end a widget's form: its entry is asked about, and a late answer never shows in the new view", async () => {
+    // the widget is about the item its settings name; every answer issues a form of its own for it
+    const issued = new Map<string, string>();
+    let ready: Promise<void> | undefined;
+    answer = async (asked, write) => {
+      await ready;
+      for (const entry of asked) {
+        const item = String(entry.settings?.item ?? "first");
+        const formId = crypto.randomUUID();
+        issued.set(formId, item);
+        write({
+          type: "widget",
+          id: entry.id,
+          key: entry.key,
+          status: "ok",
+          ms: 1,
+          widget: {
+            title: "Today",
+            blocks: [],
+            formId,
+            view: {
+              version: 1,
+              blocks: [
+                {
+                  kind: "Form",
+                  id: "quick",
+                  title: `Note for ${item}`,
+                  fields: [{ kind: "text", name: "text", label: "Entry", required: true }],
+                  submit: "Save",
+                  then: { action: "spaces.action.note" },
+                },
+              ],
+            },
+          },
+        });
+      }
+    };
+    forms.length = 0;
+    const { page, close } = await open(desktop, {
+      props: {
+        ...baseProps,
+        catalog: [
+          {
+            ...catalog[0]!,
+            capability: true,
+            settings: {
+              item: {
+                kind: "choice",
+                label: "Item",
+                options: ["first", "second", "third"].map((value) => ({ label: value, value })),
+                default: "first",
+              },
+            },
+          },
+        ],
+        board: [{ ...board[0], settings: { item: "first" } }],
+        kept: [],
+      },
+    });
+    const widget = tile(page, "spaces/today");
+    // by its place: a widget's content rests while the board is arranged
+    const field = widget.locator('[data-field="text"] input');
+    const choose = async (item: string) => {
+      await widget.getByRole("button", { name: /^Settings: / }).click();
+      const dialog = page.getByRole("dialog", { name: /^Customize / });
+      await dialog.waitFor();
+      await dialog.getByRole("radio", { name: item }).click();
+      await dialog.getByRole("button", { name: "Apply" }).click();
+      return dialog;
+    };
+    const question = page.locator("[data-k2-part='Dialog'][data-alert]", { hasText: "Discard your entry?" });
+    try {
+      await widget.getByText("Note for first").waitFor();
+      await field.fill("Milk");
+      await page.getByRole("button", { name: "Arrange dashboard" }).click();
+
+      // keeping the entry keeps the settings as they were chosen, still open
+      const dialog = await choose("second");
+      await question.getByRole("button", { name: "Cancel" }).click();
+      await question.waitFor({ state: "detached" });
+      await dialog.waitFor();
+      expect(await field.inputValue()).toBe("Milk");
+
+      // discarding it takes the old form away before the new answer is there
+      const slow = gate();
+      ready = slow.opened;
+      const asked = requests.count;
+      await dialog.getByRole("button", { name: "Apply" }).click();
+      await question.getByRole("button", { name: "Discard" }).click();
+      await dialog.waitFor({ state: "detached" });
+      expect((await requests.next(asked))[0]!.settings).toEqual({ item: "second" });
+      expect(await widget.locator("form").count()).toBe(0);
+      slow.open();
+      await widget.getByText("Note for second").waitFor();
+      expect(await field.inputValue()).toBe("");
+      await page.getByRole("button", { name: "Done" }).first().click();
+      await page.locator(".k2-board-tools").first().waitFor({ state: "detached" });
+
+      // what is entered now belongs to the new settings; its answer arrives after they changed once more
+      const running = gate();
+      formAnswer = async () => {
+        await running.opened;
+        return { status: "done", summary: "Saved for second", view: { version: 1, blocks: [{ kind: "Text", text: "Second is saved" }] } };
+      };
+      await field.fill("Bread");
+      await widget.getByRole("button", { name: "Save" }).click();
+      await widget.getByText("Sending…").waitFor();
+      await page.getByRole("button", { name: "Arrange dashboard" }).click();
+      const again = await choose("third");
+      await question.getByRole("button", { name: "Discard" }).click();
+      await again.waitFor({ state: "detached" });
+      await widget.getByText("Note for third").waitFor();
+      running.open();
+      await page.locator(".k2-toast", { hasText: "Saved for second" }).waitFor();
+      expect(await widget.textContent()).toContain("Note for third");
+      expect(await widget.textContent()).not.toContain("Second is saved");
+      expect(forms.map(({ id, values }) => ({ item: issued.get(id), values }))).toEqual([{ item: "second", values: { text: "Bread" } }]);
+
+      // an entry whose outcome stays unclear names what it was sent for, not what the widget is about by then
+      await page.getByRole("button", { name: "Done" }).first().click();
+      await page.locator(".k2-board-tools").first().waitFor({ state: "detached" });
+      const lost = gate();
+      formAnswer = async () => {
+        await lost.opened;
+        return { status: "unknown" };
+      };
+      await field.fill("Eggs");
+      await widget.getByRole("button", { name: "Save" }).click();
+      await widget.getByText("Sending…").waitFor();
+      await page.getByRole("button", { name: "Arrange dashboard" }).click();
+      const last = await choose("first");
+      await question.getByRole("button", { name: "Discard" }).click();
+      await last.waitFor({ state: "detached" });
+      await widget.getByText("Note for first").waitFor();
+      lost.open();
+      const unclear = page.locator(".k2-toast", { hasText: "Check in the app whether your entry in" });
+      await unclear.waitFor();
+      expect(await unclear.textContent()).toContain("· third went through");
+    } finally {
+      answer = answerAll;
+      formAnswer = () => ({ status: "failed" });
+      await close();
+    }
+  }, 60_000);
+
   test("streams every widget into its tile in its size; a failing app says so in its tile and retries alone", async () => {
     for (const view of [desktop, phone]) {
       const retried = gate();

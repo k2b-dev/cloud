@@ -1,4 +1,5 @@
 import type { Block, BoundBlockView } from "../blocks/schema";
+import { reconcileProjectedAiForms } from "./form-state";
 import { GUSTAV_VIEW_APP, GUSTAV_VIEW_TOOLS } from "./gustav-view-app";
 import type { AiStoredMessage } from "./types";
 
@@ -79,10 +80,12 @@ export function reconcileProjectedAiChoices(messages: readonly AiStoredMessage[]
   const states = new Map(
     choiceEntries(messages, (stored) => stored.meta?.resultView ?? null).map((entry) => [entry.stored.id, entry.state]),
   );
-  return messages.map((stored) => {
-    const current = stored.meta?.resultChoice;
-    const next = states.get(stored.id);
-    if (!next || (current && current.state !== "open" && next.state !== "answered")) return stored;
-    return { ...stored, meta: { ...stored.meta, resultChoice: next } };
-  });
+  return reconcileProjectedAiForms(
+    messages.map((stored) => {
+      const current = stored.meta?.resultChoice;
+      const next = states.get(stored.id);
+      if (!next || (current && current.state !== "open" && next.state !== "answered")) return stored;
+      return { ...stored, meta: { ...stored.meta, resultChoice: next } };
+    }),
+  );
 }

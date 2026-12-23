@@ -133,7 +133,9 @@ describe("Spaces Kanban pagination", () => {
     await flush();
     expect(cards()).toBe(5);
     expect(more()).toBeNull();
-    const retry = dom.root.querySelectorAll<HTMLButtonElement>('[data-k2-part="Notice"] button');
+    const failed = dom.root.querySelector('[data-k2-part="Failed"]');
+    expect(failed?.textContent).toContain("The items could not be loaded.");
+    const retry = failed!.querySelectorAll<HTMLButtonElement>("button");
     expect(retry).toHaveLength(1);
     retry[0]!.click();
     await flush();

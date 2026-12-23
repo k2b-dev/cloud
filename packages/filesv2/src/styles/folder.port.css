@@ -347,6 +347,11 @@
   border-bottom: var(--k2-hairline-subtle);
   cursor: pointer;
 }
+/* The browser holds the list at a row, never at something inside one: a fresh listing draws the inside anew, and WebKit
+   then moved the list by a whole row. */
+.filesv2-list__row > * {
+  overflow-anchor: none;
+}
 .filesv2-list__row:hover {
   background: var(--k2-n50);
 }

@@ -81,6 +81,24 @@ describe("Spaces overview schedule", () => {
 // with "Dec 2"; the days after the next seven stand in "Later", which names no one date. Monday 30 November 2026 in UTC.
 describe("schedule group heads", () => {
   afterEach(() => setSystemTime());
+  test("an event that began yesterday stands under today while it runs, and is past once its last day is over", () => {
+    const dateConfig = { timeZone: "Europe/Berlin", locale: "en" };
+    const night = item({ title: "Night", startsAt: "2026-12-22T21:00:00Z", endsAt: "2026-12-23T08:00:00Z" });
+    const fair = item({ title: "Fair", startsAt: "2026-12-21T23:00:00Z", endsAt: "2026-12-23T23:00:00Z", allDay: true });
+    // over at midnight: it never reached the 23rd
+    const evening = item({ title: "Evening", startsAt: "2026-12-22T18:00:00Z", endsAt: "2026-12-22T23:00:00Z" });
+    const titlesAt = (now: string) => {
+      setSystemTime(new Date(now));
+      const { groups, itemsByGroup } = groupItems([night, fair, evening], "deadline", [], [], dateConfig);
+      return groups.map((group) => [group.label, itemsByGroup[group.key]!.map((entry) => entry.title)]);
+    };
+    expect(titlesAt("2026-12-23T02:30:00Z")).toEqual([
+      ["Past events", ["Evening"]],
+      ["Today", ["Night", "Fair"]],
+    ]);
+    expect(titlesAt("2026-12-24T02:30:00Z")).toEqual([["Past events", ["Night", "Fair", "Evening"]]]);
+  });
+
   test("an instant and a calendar day share a single local heading across the spring clock change", () => {
     setSystemTime(new Date("2026-03-27T13:00:00Z"));
     const instant = item({ startsAt: "2026-03-29T22:15:00Z", endsAt: "2026-03-29T23:15:00Z" });

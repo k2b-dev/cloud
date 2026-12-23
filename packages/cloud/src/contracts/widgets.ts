@@ -390,6 +390,7 @@ export type WidgetResponse = z.infer<typeof WidgetResponseSchema>;
  */
 export type WidgetViewResponse = Pick<WidgetResponse, "title" | "icon" | "href" | "meta" | "headline" | "blocks"> & {
   view: BoundBlockView;
+  formId?: string;
 };
 /** The two widget providers share one stream while older handlers remain supported. */
 export type WidgetAnswerResponse = (WidgetResponse & { view?: undefined }) | WidgetViewResponse;

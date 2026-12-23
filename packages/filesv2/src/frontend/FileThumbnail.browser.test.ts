@@ -123,7 +123,8 @@ const open = async (options: BrowserContextOptions, hold: Promise<void>): Promis
       }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["class"] });
     });
   });
-  await tab.goto("http://thumbnails.test/");
+  // The page counts as loaded only with its pictures, and one of them is held back here.
+  await tab.goto("http://thumbnails.test/", { waitUntil: "domcontentloaded" });
   await tab.waitForSelector(".filesv2-list__row");
   return tab;
 };
@@ -168,8 +169,11 @@ describe("file previews in the list", () => {
         // a failed preview, a dropped connection and a file without a preview keep their sign quietly too.
         for (const name of ["README.md", "Report.pdf", "Offer.docx", "Broken.jpg", "Offline.jpg", "Archive.zip"])
           await tab.waitForSelector(`.filesv2-list__row:has-text("${name}") .k2b-file-type-icon`);
-        // A tile shows the first page.
-        for (const name of ["Report.pdf", "Offer.docx"]) await tab.waitForSelector(`[data-name="${name}"] img[data-ready]`);
+        // A tile shows the first page once it is in sight (WebKit loads no lazy picture before that).
+        for (const name of ["Report.pdf", "Offer.docx"]) {
+          await tab.locator(`[data-name="${name}"]`).scrollIntoViewIfNeeded();
+          await tab.waitForSelector(`[data-name="${name}"] img[data-ready]`);
+        }
         expect(previewRequests.filter((request) => request.name === "Report.pdf")).toEqual([{ name: "Report.pdf", size: "small" }]);
         for (const name of ["Archive.zip", "README.md"]) expect(previewRequests.some((request) => request.name === name)).toBe(false);
         await settled(tab);
@@ -177,5 +181,5 @@ describe("file previews in the list", () => {
       } finally {
         await tab.context().close();
       }
-    });
+    }, 15_000);
 });

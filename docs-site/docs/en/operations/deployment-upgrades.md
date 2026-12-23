@@ -12,6 +12,15 @@ updated: 2026-12-12
 
 Continue from [Deployment requirements](/en/docs/operations/deployment-requirements).
 
+## Upgrade Assistant Action policies
+
+Upgrade Core and the services that read capability manifests before deploying
+Spaces, Notebooks, or another app that declares `chat: "automatic"`. Older readers omit
+Actions with an unknown policy field. When rolling back, restore the provider
+first so that older readers can discover its Actions. The setting affects
+signed-in personal Assistant turns only. It needs no database migration or
+change to background grants.
+
 ## Coordinate an existing installation's identity upgrade
 
 Use one maintenance window for the gateway, Core, OAuth, applications, and

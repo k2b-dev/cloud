@@ -117,11 +117,28 @@ describe("the day starts at 06:00", () => {
     });
   });
 
-  test("an evening event past six on the next calendar date becomes an all-day bar", () => {
-    expect(placeEntry(entry("Night", "2026-10-12T22:00", "2026-10-13T07:00"), hours, berlin)).toEqual({
-      kind: "span",
-      span: { item: "Night", firstKey: "2026-10-12", lastKey: "2026-10-13", marker: false },
+  test("a night that runs past six keeps its hours in both days instead of looking all-day", () => {
+    const night = entry("Night", "2026-10-12T22:00", "2026-10-13T09:00");
+    expect(placeEntry(night, hours, berlin)).toEqual({
+      kind: "band",
+      bands: [
+        { key: "2026-10-12", band: { item: "Night", start: 960, end: 1620 } },
+        { key: "2026-10-13", band: { item: "Night", start: -480, end: 180 } },
+      ],
     });
+    const days = buildDays("2026-10-12", "2026-10-13", [night], hours, berlin);
+    expect([...days.values()].map((day) => [day.bands.length, day.spans.length, day.night])).toEqual([
+      [1, 0, true],
+      [1, 0, false],
+    ]);
+  });
+
+  test("only a timed event of a whole day or longer becomes a bar, also over a clock change", () => {
+    const kind = (start: string, end: string) => placeEntry(entry("Trip", start, end), hours, berlin).kind;
+    expect(kind("2026-10-12T09:00", "2026-10-13T08:59")).toBe("band");
+    expect(kind("2026-10-12T09:00", "2026-10-13T09:00")).toBe("span");
+    // 23 real hours on the day summer time starts
+    expect(kind("2026-03-28T09:00", "2026-03-29T09:00")).toBe("span");
   });
 
   test("a bar starting before six starts on its calendar date", () => {
@@ -131,7 +148,7 @@ describe("the day starts at 06:00", () => {
     });
   });
 
-  test("an event that runs past six into the next day is a bar of the all-day row", () => {
+  test("an event over several days is a bar of the all-day row", () => {
     const placed = placeEntry(entry("Trip", "2026-10-20T09:00", "2026-10-22T17:00"), hours, berlin);
     expect(placed).toEqual({ kind: "span", span: { item: "Trip", firstKey: "2026-10-20", lastKey: "2026-10-22", marker: false } });
   });

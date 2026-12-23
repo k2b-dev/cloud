@@ -269,7 +269,7 @@ import { CAPABILITY_MAX_REVIEW_BYTES, CAPABILITY_MAX_REVIEW_CONTENT_BYTES } from
 
 export const CAPABILITY_MAX_REVIEW_RESPONSE_BYTES = CAPABILITY_MAX_REVIEW_CONTENT_BYTES + CAPABILITY_MAX_REVIEW_BYTES + 11;
 export const CapabilityActionPolicySchema = z.union([
-  z.object({ silent: z.enum(CAPABILITY_REACHES), routines: z.literal(false).optional() }).strict(),
+  z.object({ silent: z.enum(CAPABILITY_REACHES), chat: z.literal("automatic").optional(), routines: z.literal(false).optional() }).strict(),
   z.object({ ask: z.enum(CAPABILITY_ASK_REASONS) }).strict(),
 ]);
 export type CapabilityActionPolicy = z.infer<typeof CapabilityActionPolicySchema>;

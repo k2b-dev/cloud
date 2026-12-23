@@ -1,5 +1,6 @@
 import { PayloadTooLargeError } from "@k2b/sync";
 import { lazySync } from "../_internal/process-sync";
+import { viewForm } from "../blocks/view-form";
 import { watchAppAccess, watchCredentialExpiry } from "../server/middleware/app-access";
 import { logger } from "../services/logging";
 import { latestTopicCursor } from "../services/topic-cursor";
@@ -235,19 +236,19 @@ const loadStreamSnapshot = async (
   const snapshot = active ? turnSnapshotFromActive(active) : null;
   // The choice history is read at most once, and only when the page or the running turn shows a choice.
   const choiceContext = messagesNeedChoiceContext(page.messages, snapshot?.blocks)
-    ? await aiConversations.listChoiceMessages({ conversationId: conversation.id })
+    ? await aiConversations.listChoiceMessages({ conversationId: conversation.id, fromSeq: page.messages[0]?.seq })
     : [];
   if (snapshot && choiceContext.length) {
     const choices = projectAiChoices(choiceContext);
     const byCall = new Map(
       choices.flatMap((stored) =>
-        stored.loopId === active!.turn.id && stored.message.role === "tool_result" && stored.meta?.resultChoice
-          ? [[stored.message.callId, stored.meta.resultChoice] as const]
+        stored.loopId === active!.turn.id && stored.message.role === "tool_result" && (stored.meta?.resultChoice || stored.meta?.resultForm)
+          ? [[stored.message.callId, { choice: stored.meta.resultChoice, form: stored.meta.resultForm }] as const]
           : [],
       ),
     );
     snapshot.blocks = snapshot.blocks.map((block) =>
-      block.kind === "tool" && byCall.has(block.callId) ? { ...block, choice: byCall.get(block.callId) } : block,
+      block.kind === "tool" && byCall.has(block.callId) ? { ...block, ...byCall.get(block.callId) } : block,
     );
   }
   if (snapshot) {
@@ -416,7 +417,12 @@ export async function* streamAiConversationEvents(input: {
     const choiceChanged =
       event.type === "message_saved" &&
       (event.message.meta?.choice ||
-        (event.message.message.role === "tool_result" && viewChoice(capabilityResultView(event.message.message.result))));
+        event.message.meta?.form ||
+        (event.message.message.role === "tool_result" &&
+          (() => {
+            const view = capabilityResultView(event.message.message.result);
+            return view && (viewChoice(view) || viewForm(view.blocks));
+          })()));
     if (choiceChanged || needsSavedState(event, current, reloadedTurns)) {
       reloadedTurns.add(event.turnId);
       const snapshot = await loadStreamSnapshotWith(input.conversation, event, input.signal, input.viewerUserId, input.originViewer);

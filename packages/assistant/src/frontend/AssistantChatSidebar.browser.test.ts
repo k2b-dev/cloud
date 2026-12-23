@@ -320,11 +320,11 @@ describe(`Tab "In this chat" in ${browserName}`, () => {
       const lightbox = page.locator("dialog.k2-lightbox[open]");
       await lightbox.waitFor();
       expect(await lightbox.getAttribute("aria-label")).toBe("Umsatzbericht Q1-Q3.pdf");
-      // The blue Open pill leads the actions; the strip holds the other file results to step to.
-      const actions = lightbox.locator(".k2-lightbox-actions");
-      expect(await actions.locator("button").first().textContent()).toContain("Öffnen");
+      // Open stands in the head; the strip holds the other file results to step to.
+      const open = lightbox.locator(".k2-lightbox-actions").getByRole("button", { name: "Öffnen", exact: true });
+      expect(await open.count()).toBe(1);
       expect(await lightbox.locator(".k2-lightbox-thumb").count()).toBeGreaterThan(1);
-      await actions.getByRole("button", { name: "Öffnen" }).click();
+      await open.click();
       await lightbox.waitFor({ state: "detached" });
       expect(await page.evaluate(() => (window as unknown as { sidebar: { opened: string[] } }).sidebar.opened)).toEqual([
         "/Umsatzbericht Q1-Q3.pdf",

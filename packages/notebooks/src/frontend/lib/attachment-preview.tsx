@@ -36,7 +36,7 @@ export const attachmentPreviewKind = (attachment: PreviewAttachment): FileViewPr
   return kind === "audio" || kind === "video" ? null : kind;
 };
 
-/** Plain text and JSON show no code box with its own Copy, so copying sits in the action pill, as in Files. */
+/** Plain text and JSON show no code box with its own Copy, so copying sits in the viewer's menu, as in Files. */
 const COPY = new Set<FileViewPreviewKind>(["text", "json"]);
 
 const messages = () => notebookWorkspaceMessages.resolve([document.documentElement.lang]).t;

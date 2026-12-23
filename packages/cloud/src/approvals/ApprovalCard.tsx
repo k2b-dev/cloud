@@ -3,14 +3,13 @@ import { createEffect, createSignal, type JSX, on, onCleanup, onMount, Show } fr
 import { type ActionCard, type ActionText, actionPlainText } from "../ai/chat/action-card";
 import { actionMessages } from "../ai/chat/action-messages";
 import type { ActionLine } from "../ai/chat/action-question";
+import type { BlockDraftState } from "../blocks/BlockTree";
 import type { Block } from "../blocks/schema";
 import { ApprovalFrame, type ApprovalFrameStatus } from "./ApprovalFrame";
+import { type ChatProposal, ChatProposalContext } from "./chat-proposal";
 
 /**
- * The one approval of Cloud. Every place shows it the same way: the Assistant chat, the side panel, the approvals
- * page, Code pages, other apps, and phones. Only its width follows the place. Cloud draws the head, the sentence, the
- * reason, the answers, and every outcome; the app supplies only its details and its sentence templates. There are no
- * look props: a place passes data and answers, never a class, a style, or a variant (`scripts/checks/approval-card-calls.ts`).
+ * Shared decision and draft state. Chat tools also show the bound proposal in the conversation.
  */
 export type ApprovalCardProps = {
   card: ActionCard;
@@ -34,7 +33,12 @@ export type ApprovalCardProps = {
   unavailable?: string;
   /** Turns every answer off until it clears, such as without a connection. */
   waiting?: string;
-  anchorId?: string | number;
+  chat?: {
+    anchorId: string;
+    proposal: (props: ChatProposal) => JSX.Element;
+    /** The proposal's code could not load; the shared row then asks. */
+    failed?: () => boolean;
+  };
 };
 
 let ActionDetails: typeof import("../ai/chat/action-details")["ActionDetails"];
@@ -75,8 +79,8 @@ export function ApprovalCard(props: ApprovalCardProps): JSX.Element {
   const t = () => actionMessages(props.card.locale);
   const timeLeft = useTimeLeft(() => props.expiresAt);
   const editable = () => Boolean(props.card.draft?.editable && props.onEditDraft);
-  // A draft the person may change starts in edit mode; "Change" returns to it, "Send …" moves on to approving.
-  const [editing, setEditing] = createSignal(editable());
+  // Chat starts with the reviewed content. An edit must go through review again before it can be approved.
+  const [editing, setEditing] = createSignal(!props.chat && editable());
   const [values, setValues] = createSignal(draftValues(props.card.view));
   const [sending, setSending] = createSignal(false);
   // A new review, such as the one Cloud returns for the edited draft, brings its own values.
@@ -130,13 +134,31 @@ export function ApprovalCard(props: ApprovalCardProps): JSX.Element {
     const accepted = await props.onEditDraft(values()).catch(() => false);
     setSending(false);
     if (accepted) setEditing(false);
+    else if (props.chat && open()) throw new Error("Draft review failed");
   };
-  return (
+  const draft: BlockDraftState = {
+    get editable() {
+      return editing();
+    },
+    get values() {
+      return values();
+    },
+    onChange: (name, value) => setValues((current) => ({ ...current, [name]: value })),
+  };
+  const cancel = () => {
+    setValues(draftValues(props.card.view));
+    setEditing(false);
+  };
+  // A decision elsewhere can arrive while a local edit is still open. Receipts show only the stored review.
+  createEffect(() => {
+    if (props.chat && !open() && editing()) cancel();
+  });
+  const frame = () => (
     <ApprovalFrame
       locale={props.card.locale}
       state={props.state}
       mode={editing() ? "edit" : "approve"}
-      anchorId={props.anchorId}
+      anchorId={props.chat?.anchorId}
       source={props.card.app}
       status={status()}
       own={props.outcome.own}
@@ -183,15 +205,7 @@ export function ApprovalCard(props: ApprovalCardProps): JSX.Element {
               content: () => (
                 <>
                   {!open() ? currentLine()?.actions : undefined}
-                  <ActionDetails
-                    card={props.card}
-                    onContentLoaded={setLoadedContent}
-                    draft={{
-                      editable: editing(),
-                      values: values(),
-                      onChange: (name, value) => setValues((current) => ({ ...current, [name]: value })),
-                    }}
-                  />
+                  <ActionDetails card={props.card} onContentLoaded={setLoadedContent} draft={draft} />
                 </>
               ),
             }
@@ -229,5 +243,16 @@ export function ApprovalCard(props: ApprovalCardProps): JSX.Element {
           : undefined
       }
     />
+  );
+  const chat = props.chat;
+  if (!chat) return frame();
+  const proposal = (controls: ChatProposal["controls"]) => (
+    <chat.proposal card={props.card} draft={draft} cancel={cancel} controls={controls} />
+  );
+  // Older reviews may contain raw tool input. Keep it behind the existing detail control.
+  return (
+    <ChatProposalContext.Provider value={() => (props.card.slotValues && !chat.failed?.() ? proposal : undefined)}>
+      {frame()}
+    </ChatProposalContext.Provider>
   );
 }

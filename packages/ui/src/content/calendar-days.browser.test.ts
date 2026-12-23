@@ -1571,6 +1571,52 @@ describe(`Calendar day and week views in ${browserName}`, () => {
     }
   }, 30_000);
 
+  // An entry that crosses the start of a day is a band in both days. Taken at either of them it keeps its time and its
+  // length, and only its real start and end have a grip.
+  test("the week moves an entry over the night by a day from either of its bands, and a click's jitter leaves it", async () => {
+    const page = await open(
+      { viewport: { width: 1280, height: 2400 } },
+      {
+        view: "week",
+        movable: true,
+        resizable: true,
+        events: [
+          { id: "watch", title: "Night watch", start: "2026-10-07T22:00:00+02:00", end: "2026-10-08T09:00:00+02:00", colorHex: "#0ea5e9" },
+        ],
+      },
+    );
+    try {
+      const bandOf = (day: string) => page.locator(`[data-calendar-body="${day}"] [data-calendar-entry="watch"]`);
+      const column = (await page.locator('[data-calendar-body="2026-10-07"]').boundingBox())!.width;
+      const drag = async (day: string, columns: number, down = 0) => {
+        const box = (await bandOf(day).boundingBox())!;
+        const [x, y] = [box.x + 20, box.y + Math.min(20, box.height / 2)];
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + (column * columns) / 2 + 8, y + 8, { steps: 4 });
+        await page.mouse.move(x + column * columns, y + down, { steps: 4 });
+        await page.mouse.up();
+        await settled(page);
+      };
+      const moves = () => page.evaluate(() => (window as unknown as Fixture).moves.splice(0));
+
+      for (const day of ["2026-10-07", "2026-10-08"]) {
+        await drag(day, 0);
+        expect(await moves()).toEqual([]);
+        await drag(day, 1);
+        expect(await moves()).toEqual([["watch", "2026-10-08T20:00:00.000Z", "2026-10-09T07:00:00.000Z", false]]);
+      }
+      const grips = (day: string) =>
+        bandOf(day)
+          .locator(".k2b-calendar-band__grip")
+          .evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.edge));
+      expect(await grips("2026-10-07")).toEqual(["start"]);
+      expect(await grips("2026-10-08")).toEqual(["end"]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   // #1436: an entry of the all-day row moves by whole days and stays all-day, as in the month; nothing else moves while
   // it does. A finger scrolls, as on every other entry of the calendar.
   test("the week moves an all-day bar and an all-day deadline by the days the pointer crosses", async () => {

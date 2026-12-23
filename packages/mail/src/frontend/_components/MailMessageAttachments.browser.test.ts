@@ -147,7 +147,7 @@ describe("Mail attachment tiles", () => {
 });
 
 describe("Mail attachment preview in the Lightbox", () => {
-  test("a document shows a placeholder while it loads, then its title in the name pill", async () => {
+  test("a document shows a placeholder while it loads, then its text under its own name", async () => {
     delay = 400;
     const page = await (await browser.newContext(desktop)).newPage();
     try {
@@ -156,7 +156,8 @@ describe("Mail attachment preview in the Lightbox", () => {
       await page.locator(".mail-attachment-tile__open").first().click();
       await page.locator('dialog.k2-lightbox[open] .k2-lightbox-placeholder[role="status"]').waitFor();
       await page.locator("dialog.k2-lightbox[open] .k2b-content-markdown").waitFor();
-      expect(await page.locator("dialog.k2-lightbox[open]").getAttribute("aria-label")).toBe("Summer party 2026");
+      expect(await page.locator("dialog.k2-lightbox[open]").getAttribute("aria-label")).toBe("Summer_party.md");
+      expect(await page.locator(".k2b-content-markdown h1").textContent()).toBe("Summer party 2026");
     } finally {
       delay = 0;
       await page.context().close();
@@ -170,22 +171,25 @@ describe("Mail attachment preview in the Lightbox", () => {
     test(`a long name stays on one line and nothing scrolls sideways on ${name}`, async () => {
       const page = await openPreview(context, 1);
       try {
-        // A long title stays on one line beside the commands, inside the fixed header.
+        // A long name stays on one line beside the commands, inside the fixed header.
         const layout = await page.evaluate(() => {
           const dialog = document.querySelector<HTMLElement>("dialog.k2-lightbox")!;
-          const pill = dialog.querySelector<HTMLElement>(".k2-lightbox-name")!.getBoundingClientRect();
+          const name = dialog.querySelector<HTMLElement>(".k2-lightbox-name")!.getBoundingClientRect();
           const title = dialog.querySelector<HTMLElement>(".k2-lightbox-name b")!;
           const actions = dialog.querySelector<HTMLElement>(".k2-lightbox-actions")!.getBoundingClientRect();
           const head = dialog.querySelector<HTMLElement>(".k2-lightbox-head")!.getBoundingClientRect();
           return {
-            pillHeight: pill.height === 44 && title.offsetHeight <= 24 && pill.top >= head.top && pill.bottom <= head.bottom,
-            actionsHeight: actions.height === pill.height,
-            clear: pill.right <= actions.left,
+            nameHeight: name.height === 34 && title.offsetHeight <= 24 && name.top >= head.top && name.bottom <= head.bottom,
+            actionsHeight: actions.height === name.height,
+            clear: name.right <= actions.left,
             overflow: document.documentElement.scrollWidth > window.innerWidth,
           };
         });
-        expect(await page.locator("dialog.k2-lightbox[open]").getAttribute("aria-label")).toBe("Planning");
-        expect(layout).toEqual({ pillHeight: true, actionsHeight: true, clear: true, overflow: false });
+        // the file's own name, not the first heading of its text
+        expect(await page.locator("dialog.k2-lightbox[open]").getAttribute("aria-label")).toBe(
+          "Quarterly planning notes for the summer party organising committee 2026 final version.md",
+        );
+        expect(layout).toEqual({ nameHeight: true, actionsHeight: true, clear: true, overflow: false });
       } finally {
         await page.context().close();
       }
