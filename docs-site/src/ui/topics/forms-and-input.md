@@ -231,7 +231,7 @@ Fields choose their size by the width of the window. You set nothing.
 Use an input for text people type. Put it in a [Field](/en/ui/v2/forms-and-input/field), which adds the label, the hint and the error. A search in a toolbar stands alone and takes its name from `label`.
 
 - Several lines: [Textarea](/en/ui/v2/forms-and-input/textarea). Quantities and money: [Number input](/en/ui/v2/forms-and-input/number-input).
-- Values from a known list: [Select](/en/ui/v2/forms-and-input/select), or [Combobox](/en/ui/v2/forms-and-input/combobox) when people search for them.
+- Values from a known list, also one people search: [Select](/en/ui/v2/forms-and-input/select).
 - The search in the head of a page: [HeadSearch](/en/ui/v2/frame/head-search).
 
 A placeholder is an example, never the label: it disappears as soon as someone types.
@@ -256,27 +256,57 @@ A placeholder is an example, never the label: it disappears as soon as someone t
 
 ### Select
 
-Use a select when there are about five options or more, or when the options come from data.
+Use a select when there are about five options or more, or when the options come from data. For a list people have to search, such as people, groups or products, give it `search` or `load`: the field then is the search.
 
 - Two to four options people should compare: [Choice](/en/ui/v2/forms-and-input/choice). Two to five short values: [SegmentedControl](/en/ui/v2/forms-and-input/segmented-control).
-- A long list people search, or one the server searches: [Combobox](/en/ui/v2/forms-and-input/combobox).
+- Text that may also be a new value, such as a brand: [Combobox](/en/ui/v2/forms-and-input/combobox). Several values people type, such as domains: [TagsInput](/en/ui/v2/forms-and-input/tags-input).
+- A search in a filter or a popover, where the list is open all the time: [Lookup](/en/ui/v2/filter-sort-group/lookup). In a form it takes the room of ten rows, so use a select there.
 - Actions behind a button: [Menu](/en/ui/v2/actions-and-menus/menu). A select chooses a value and never runs an action.
 
-Give it a `placeholder` such as “Choose a customer” when nothing is chosen at first.
+Give it a `placeholder` such as “Choose a customer” when nothing is chosen at first. With a search the placeholder is required and says what people search: “Search people”.
+
+#### Choose from a search
+
+```tsx
+<Field label="Assignees">
+  <Select
+    multiple
+    placeholder="Search people"
+    noResults="Nobody found"
+    value={people()}
+    onChange={setPeople}
+    known={task.assignees}
+    load={async (query, { signal, limit }) => {
+      const response = await api.people.$get({ query: { query, limit: String(limit) } }, { init: { signal } });
+      const { people } = await response.json();
+      return { items: people.map((person) => ({ value: person.id, label: person.name, meta: person.email, face: { avatar: person } })) };
+    }}
+  />
+</Field>
+```
+
+- **Where the options come from.** `search` with `options` searches a list the page already has. `load` asks the server. It gets the typed text, a `signal` that ends an older request, and a `limit`. Filter and limit on the server and never load all people. An empty text brings the first values, so people see something before they type.
+- **Names of chosen values.** Pass `known` with the names the page already has, so the server-rendered field shows them. `resolve` finds the names that are missing.
+- **How many.** The list shows 8 matches; `limit` changes that, up to 50. `load` is asked for one more, so the list can say that there are others.
+- **One value.** `""` means none. Typing replaces the shown name; Escape or leaving the field puts it back. A field that is not `required` has a button that clears it.
+- **Several.** Each value is a chip in the field, and the list stays open. Backspace in the empty text removes the last chip. The field grows downward, never wider.
 
 #### Details
 
 - **Value.** With `onChange` you hold the value; without it, the select keeps the choice itself. Values are strings. When the text and the value differ, pass `{ value, label }`.
-- **Several.** With `multiple`, `value` and `onChange` use arrays and the list stays open while people choose. The field shows the chosen labels in the order of the options, on one line. A form gets one entry for each value.
+- **Icons and faces.** An option takes an `icon`, a `color` or a `face` with an avatar or a mark. The list and the closed field show it before the words. If only some options have an icon, the others keep its place.
+- **More words.** `description` is a quiet line under the label and `meta` a few quiet words at the end. The closed field shows only the label.
+- **Several without a search.** With `multiple`, `value` and `onChange` use arrays and the list stays open while people choose. The field shows the chosen labels in the order of the options, on one line. A form gets one entry for each value.
 - **Unavailable options.** Set `disabled` on the option and say why in the hint of the `Field`.
-- **Keyboard.** Enter, Space and the arrow keys open the list. Typing the first letters jumps to an option.
-- **Long labels.** One chosen label wraps. An email address keeps its start and its domain and is shortened in the middle.
+- **Keyboard.** Enter, Space and the arrow keys open the list. Typing the first letters jumps to an option. In a search, typing opens the list and Enter takes the marked match.
+- **Long labels.** One chosen label wraps. An email address keeps its start and its domain and is shortened in the middle. A chip ends a long name with “…”.
+- **Your own label.** `id` stays on the visible control while its list code loads, so a separate label can point at it. `DateInput` and `Choice` take an `id` as well.
 
 <Props of="Select SelectOption" />
 
 ### Combobox
 
-Use a combobox when people find a value by typing part of it, such as a customer among thousands. For a short list that fits on the screen, use a [Select](/en/ui/v2/forms-and-input/select). For several values, use [TagsInput](/en/ui/v2/forms-and-input/tags-input).
+Use a combobox when the typed text is the value and suggestions help with it, such as a brand. To choose one or several entries of a known list, such as a customer among thousands, use a [Select](/en/ui/v2/forms-and-input/select) with `load`. For several values people type, use [TagsInput](/en/ui/v2/forms-and-input/tags-input).
 
 Decide first what counts as a value:
 

@@ -1,0 +1,407 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, launchHookMs, pageErrors, settled, touchTargetMin } from "../../test/browser";
+import { bundleV2Entry } from "../../test/v2-bundle";
+import type { Scene } from "../../test/v2-select-search.fixture";
+import { measureV2Layout } from "./testing";
+
+// A Select that searches (select-search.tsx, test/v2-select-search.fixture.tsx): the field itself is the search. It
+// loads a few of a hundred people, keeps each chosen one as a chip or as its text, and is a form control like any
+// other. The server's picture is the woken one.
+
+const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const fonts = ["onest.css", "tabler.css"]
+  .map((name) =>
+    readFileSync(resolve(import.meta.dir, "../../dist", name), "utf8").replace(
+      /url\((["']?)(\.\/[^"')]+)\1\)/g,
+      (_, _quote: string, file: string) =>
+        `url(data:font/woff2;base64,${readFileSync(resolve(import.meta.dir, "../../dist", file)).toString("base64")})`,
+    ),
+  )
+  .join("\n");
+const temp = mkdtempSync(resolve(tmpdir(), "ui-select-search-"));
+const shots = process.env.UI_FEATURE_SHOTS;
+let browser: Browser;
+let client: string;
+let server: (scene: Scene) => { html: string; script: string };
+beforeAll(async () => {
+  const file = resolve(temp, "server.js");
+  await Bun.write(file, await bundleV2Entry("v2-select-search.server.tsx", "ssr"));
+  ({ render: server } = await import(file));
+  [client, browser] = await Promise.all([bundleV2Entry("v2-select-search.client.tsx", "dom"), launchBrowser()]);
+}, launchHookMs);
+afterAll(async () => {
+  await browser?.close();
+  rmSync(temp, { recursive: true, force: true });
+});
+
+type Options = { scene?: Scene; width?: number; dark?: boolean; asleep?: (page: Page) => Promise<void>; touch?: boolean };
+const withPage = async ({ scene = "form", width = 1440, dark, asleep, touch }: Options, run: (page: Page) => Promise<void>) => {
+  const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 2, hasTouch: touch });
+  page.setDefaultTimeout(3000);
+  const errors = pageErrors(page);
+  try {
+    const { html, script } = server(scene);
+    await page.setContent(
+      `<!doctype html><html lang="de"${dark ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${fonts}\n${css}</style><style>body{margin:0}#root{display:flex;height:100vh}</style></head><body class="k2-ui"><div id="root" data-scene="${scene}">${html}</div></body></html>`,
+    );
+    await settled(page);
+    await asleep?.(page);
+    await page.addScriptTag({ content: client });
+    // the behaviour takes over once the browser is idle
+    await page.waitForFunction(() => document.querySelectorAll("[data-search-select] input[id^=ui-sdk]").length >= 7);
+    await settled(page);
+    await run(page);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+};
+
+const shot = async (page: Page, name: string) => {
+  if (!shots) return;
+  mkdirSync(shots, { recursive: true });
+  await settled(page);
+  await page.screenshot({ path: resolve(shots, `${name}.png`) });
+};
+const field = (page: Page, name: string) => page.getByRole("combobox", { name, exact: true });
+const box = (page: Page, name: string) => field(page, name).locator("xpath=ancestor::*[@data-search-select]");
+const chips = (page: Page, name: string) => box(page, name).locator(".k2-chip-text").allTextContents();
+const rows = (page: Page) => page.getByRole("option").locator(".k2-mi-label").allTextContents();
+const list = (page: Page) => page.locator("[data-k2-part='Select.list']");
+const opened = async (page: Page) => {
+  await list(page).waitFor({ state: "visible" });
+  await settled(page);
+};
+/** Types and waits until the list answers this very text. */
+const search = async (page: Page, name: string, text: string, first: string) => {
+  await field(page, name).pressSequentially(text);
+  await page.getByRole("option", { name: first, exact: true }).waitFor();
+  await page.waitForFunction((words) => window.__k2Loads!.at(-1)!.startsWith(`${words}|`), text);
+  await settled(page);
+};
+const data = (page: Page, name: string) => page.evaluate((key) => new FormData(document.querySelector("form")!).getAll(key), name);
+const places = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll(".k2-field, .k2-input, .k2-chip, .k2-chip-text, .k2-av, .k2-input-end, .k2-input > input")].map(
+      (element) => {
+        const { x, y, width, height } = element.getBoundingClientRect();
+        return `${element.className || element.tagName}: ${[x, y, width, height].map((side) => side.toFixed(2)).join(" ")}`;
+      },
+    ),
+  );
+
+for (const scene of ["form", "empty", "many"] as const)
+  for (const width of [1440, 390])
+    test(`${scene}, ${width} px: the server draws the chosen people with their names, and waking moves nothing`, async () => {
+      let before: string[] = [];
+      let picture: Buffer | undefined;
+      const still = async (page: Page) => {
+        before = await places(page);
+        picture = await page.screenshot();
+        if (scene === "form") {
+          expect(await page.locator(".k2-chip-text").first().textContent()).toBe("Ada Brandt");
+          expect(await page.getByRole("combobox", { name: "Vertretung" }).inputValue()).toBe("Ben Conrad");
+        }
+      };
+      await withPage({ scene, width, asleep: still }, async (page) => {
+        expect(await places(page)).toEqual(before);
+        expect((await page.screenshot()).equals(picture!)).toBe(true);
+        // an empty searching field is exactly as high as an Input
+        const height = async (locator: ReturnType<Page["locator"]>) => (await locator.boundingBox())!.height;
+        expect(await height(box(page, "Ansprechperson"))).toBe(await height(page.locator("[data-k2-part='Input']").first()));
+        if (scene !== "many") expect(await height(box(page, "Themen"))).toBe(await height(page.locator("[data-k2-part='Input']").first()));
+        expect((await measureV2Layout(page)).map((finding) => JSON.stringify(finding))).toEqual([]);
+      });
+    }, 30_000);
+
+test("several people: a press shows the first of a hundred, a choice is a chip, the list stays and starts over", async () => {
+  await withPage({ scene: "empty" }, async (page) => {
+    const height = (await box(page, "Zuständig").boundingBox())!.height;
+    await field(page, "Zuständig").click();
+    await opened(page);
+    // eight at once, and one more asked for, so the list knows of others
+    expect(await page.evaluate(() => window.__k2Loads)).toEqual(["|9"]);
+    expect(await rows(page)).toEqual([
+      "Ada Alt",
+      "Ada Brandt",
+      "Ada Conrad",
+      "Ada Dörr",
+      "Ada Engel",
+      "Ada Falk",
+      "Ada Gruber",
+      "Ada Haas",
+    ]);
+    expect(await list(page).locator(".k2-select-note").textContent()).toBe("Nur die ersten 8. Genauer suchen zeigt andere.");
+    const own = (await box(page, "Zuständig").boundingBox())!;
+    const popup = (await list(page).boundingBox())!;
+    expect(Math.abs(popup.width - own.width)).toBeLessThan(1);
+    await shot(page, "people-open");
+    await search(page, "Zuständig", "clara h", "Clara Haas");
+    expect(await rows(page)).toEqual(["Clara Haas"]);
+    expect(await list(page).locator(".k2-select-note").count()).toBe(0);
+    await page.keyboard.press("Enter");
+    // the text is empty again, the list open with the first values, and nothing is marked: Enter changes nothing
+    await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
+    expect(await field(page, "Zuständig").inputValue()).toBe("");
+    await page.keyboard.press("Enter");
+    expect(await chips(page, "Zuständig")).toEqual(["Clara Haas"]);
+    // a chip in the same row leaves the field its height
+    expect((await box(page, "Zuständig").boundingBox())!.height).toBe(height);
+    await page.getByRole("option", { name: "Ada Conrad", exact: true }).click();
+    expect(await chips(page, "Zuständig")).toEqual(["Clara Haas", "Ada Conrad"]);
+    expect(await page.getByRole("option", { name: "Ada Conrad", exact: true }).getAttribute("aria-selected")).toBe("true");
+    expect(await data(page, "assignees")).toEqual(["p27", "p02"]);
+    expect(await list(page).isVisible()).toBe(true);
+    // a second press takes it back
+    await page.getByRole("option", { name: "Ada Conrad", exact: true }).click();
+    expect(await chips(page, "Zuständig")).toEqual(["Clara Haas"]);
+    await page.keyboard.press("Escape");
+    await list(page).waitFor({ state: "detached" });
+    expect(await page.evaluate(() => window.__k2Changes)).toEqual(["assignees", "assignees", "assignees"]);
+  });
+}, 30_000);
+
+test("the keys: arrows, Home and End move, Backspace takes the last chip, the arrow left reaches a chip, Tab leaves", async () => {
+  await withPage({}, async (page) => {
+    const people = field(page, "Zuständig");
+    const marked = () =>
+      people.evaluate(
+        (input) => document.getElementById(input.getAttribute("aria-activedescendant") ?? "")?.getAttribute("aria-label") ?? null,
+      );
+    await people.focus();
+    await page.keyboard.press("ArrowDown");
+    await opened(page);
+    await page.keyboard.press("End");
+    expect(await marked()).toBe("Ada Haas");
+    await page.keyboard.press("Home");
+    expect(await marked()).toBe("Ada Alt");
+    await page.keyboard.press("ArrowDown");
+    expect(await marked()).toBe("Ada Brandt");
+    await page.keyboard.press("Escape");
+    await list(page).waitFor({ state: "detached" });
+    await page.keyboard.press("Backspace");
+    expect(await chips(page, "Zuständig")).toEqual(["Ada Brandt"]);
+    await page.keyboard.press("ArrowLeft");
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Ada Brandt");
+    await page.keyboard.press("Delete");
+    expect(await chips(page, "Zuständig")).toEqual([]);
+    expect(await people.evaluate((input) => input === document.activeElement)).toBe(true);
+    await people.pressSequentially("ben");
+    await opened(page);
+    await page.keyboard.press("Tab");
+    await list(page).waitFor({ state: "detached" });
+    // leaving takes nothing and leaves no text behind
+    expect(await people.inputValue()).toBe("");
+    expect(await chips(page, "Zuständig")).toEqual([]);
+    expect(await field(page, "Team").evaluate((input) => input === document.activeElement)).toBe(true);
+    // keys of an input method's composition choose nothing
+    await field(page, "Team").pressSequentially("ben");
+    await page.getByRole("option", { name: "Ben Alt", exact: true }).waitFor();
+    await field(page, "Team").dispatchEvent("keydown", { key: "Enter", isComposing: true, bubbles: true });
+    expect(await chips(page, "Team")).toEqual(["Ada Alt"]);
+  });
+}, 30_000);
+
+test("one person: typing takes the name's place, Escape puts it back, a choice closes, and it can be cleared", async () => {
+  await withPage({}, async (page) => {
+    const deputy = field(page, "Vertretung");
+    expect(await deputy.inputValue()).toBe("Ben Conrad");
+    await deputy.click();
+    await opened(page);
+    await page.keyboard.type("greta");
+    await page.getByRole("option", { name: "Greta Alt", exact: true }).waitFor();
+    expect(await deputy.inputValue()).toBe("greta");
+    await page.keyboard.press("Escape");
+    await list(page).waitFor({ state: "detached" });
+    expect(await deputy.inputValue()).toBe("Ben Conrad");
+    await deputy.click();
+    await opened(page);
+    await page.keyboard.type("greta");
+    await page.getByRole("option", { name: "Greta Alt", exact: true }).waitFor();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await list(page).waitFor({ state: "detached" });
+    expect(await deputy.inputValue()).toBe("Greta Brandt");
+    expect(await data(page, "deputy")).toEqual(["p61"]);
+    await box(page, "Vertretung").getByRole("button", { name: "Leeren" }).click();
+    expect(await deputy.inputValue()).toBe("");
+    expect(await data(page, "deputy")).toEqual([""]);
+    // a required person has no way to none
+    await field(page, "Ansprechperson").click();
+    await page.getByRole("option", { name: "Ada Alt", exact: true }).click();
+    expect(await field(page, "Ansprechperson").inputValue()).toBe("Ada Alt");
+    expect(await box(page, "Ansprechperson").getByRole("button", { name: "Leeren" }).count()).toBe(0);
+  });
+}, 30_000);
+
+test("nothing found is one line, a failure says so once and can be tried again, a slow load shows its rows", async () => {
+  await withPage({}, async (page) => {
+    await field(page, "Zuständig").pressSequentially("xyz");
+    await list(page).getByText("Niemand gefunden").waitFor();
+    await settled(page);
+    expect(await list(page).textContent()).toBe("Niemand gefunden");
+    expect((await list(page).boundingBox())!.height).toBeLessThan(48);
+    await shot(page, "people-none");
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => {
+      window.__k2LoadFails = true;
+    });
+    await field(page, "Zuständig").pressSequentially("ben");
+    await list(page).getByText("Laden fehlgeschlagen.").waitFor();
+    expect(await list(page).textContent()).toBe("Laden fehlgeschlagen. Erneut versuchen");
+    await shot(page, "people-failed");
+    await page.evaluate(() => {
+      window.__k2LoadFails = false;
+    });
+    await page.getByRole("button", { name: "Erneut versuchen" }).click();
+    await page.getByRole("option", { name: "Ben Alt", exact: true }).waitFor();
+    expect(await field(page, "Zuständig").inputValue()).toBe("ben");
+    await page.evaluate(() => {
+      window.__k2LoadMs = 600;
+    });
+    await field(page, "Zuständig").pressSequentially(" c");
+    await list(page).locator(".k2-lookup-skel").waitFor();
+    // Enter asks for the typed text and never takes a match of the earlier one
+    await page.keyboard.press("Enter");
+    expect(await chips(page, "Zuständig")).toEqual(["Ada Brandt", "Maximiliane-Henriette von Hohenstein-Wittgenau zu Lauterbach"]);
+    await field(page, "Zuständig").pressSequentially("o");
+    await page.getByRole("option", { name: "Ben Conrad", exact: true }).waitFor();
+    expect(await page.evaluate(() => window.__k2Aborted)).toContain("ben c");
+    expect(await rows(page)).toEqual(["Ben Conrad"]);
+  });
+}, 30_000);
+
+test("a form checks, sends and resets it like any other control", async () => {
+  await withPage({}, async (page) => {
+    await page.getByRole("button", { name: "Speichern" }).click();
+    // the required person is missing: nothing is sent, and the focus is in that field
+    expect(await page.evaluate(() => window.__k2Sent)).toBeUndefined();
+    expect(await field(page, "Ansprechperson").evaluate((input) => input === document.activeElement)).toBe(true);
+    await search(page, "Ansprechperson", "ida", "Ida Alt");
+    await page.keyboard.press("Enter");
+    await field(page, "Zuständig").press("Backspace");
+    await field(page, "Themen").pressSequentially("cafe");
+    await page.getByRole("option", { name: "Café im Erdgeschoss", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await list(page).waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Speichern" }).click();
+    expect(await page.evaluate(() => window.__k2Sent)).toEqual([
+      ["title", "Messestand planen"],
+      ["assignees", "p01"],
+      ["team", "p00"],
+      ["contact", "p80"],
+      ["deputy", "p12"],
+      ["topics", "launch"],
+      ["topics", "cafe"],
+      ["priority", "urgent"],
+    ]);
+    await box(page, "Vertretung").getByRole("button", { name: "Leeren" }).click();
+    await field(page, "Zuständig").pressSequentially("ada");
+    await page.getByRole("button", { name: "Zurücksetzen" }).click();
+    await settled(page);
+    expect(await chips(page, "Zuständig")).toEqual(["Ada Brandt", "Maximiliane-Henriette von Hohenstein-Wittgenau zu Lauterbach"]);
+    expect(await field(page, "Zuständig").inputValue()).toBe("");
+    expect(await field(page, "Vertretung").inputValue()).toBe("Ben Conrad");
+    expect(await field(page, "Ansprechperson").inputValue()).toBe("");
+    expect(await data(page, "assignees")).toEqual(["p01", "long"]);
+    expect(await data(page, "deputy")).toEqual(["p12"]);
+    expect(await data(page, "topics")).toEqual(["launch"]);
+    // the caller holds the team: a reset leaves its value as it is
+    expect(await data(page, "team")).toEqual(["p00"]);
+  });
+}, 30_000);
+
+test("in a dialog Escape closes the list first and the dialog after it; a chip's button removes it and says so", async () => {
+  await withPage({}, async (page) => {
+    await page.getByRole("button", { name: "Personen hinzufügen" }).click();
+    const dialog = page.getByRole("dialog", { name: "Personen hinzufügen" });
+    await dialog.waitFor();
+    await field(page, "Personen").click();
+    await page.getByRole("option", { name: "Ada Alt", exact: true }).click();
+    await settled(page);
+    await shot(page, "people-dialog");
+    await page.keyboard.press("Escape");
+    await list(page).waitFor({ state: "detached" });
+    expect(await dialog.isVisible()).toBe(true);
+    await dialog.getByRole("button", { name: "Entfernen: Ada Alt" }).click();
+    expect(await chips(page, "Personen")).toEqual([]);
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("[data-k2-news]")].some((news) => news.textContent?.includes("Ada Alt entfernt")),
+    );
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+  });
+}, 30_000);
+
+test("long names end inside their chip, many chips make the field taller and never wider", async () => {
+  await withPage({ scene: "many" }, async (page) => {
+    const team = (await box(page, "Team").boundingBox())!;
+    const title = (await page.locator("[data-k2-part='Input']").first().boundingBox())!;
+    expect(team.width).toBe(title.width);
+    expect(team.height).toBeGreaterThan(title.height);
+    const long = box(page, "Team").locator(".k2-chip", { hasText: "Maximiliane" });
+    expect((await long.boundingBox())!.width).toBeLessThanOrEqual(260);
+    expect((await long.boundingBox())!.height).toBe(24);
+    expect(await long.locator(".k2-chip-text").evaluate((text) => text.scrollWidth > text.clientWidth)).toBe(true);
+    await field(page, "Team").click();
+    await opened(page);
+    await shot(page, "people-many");
+  });
+}, 30_000);
+
+for (const dark of [false, true])
+  test(`390 px${dark ? ", dark" : ""}: every target takes a finger, the text is 16 px, the list keeps inside the screen`, async () => {
+    await withPage({ scene: "many", width: 390, dark, touch: true }, async (page) => {
+      expect(await field(page, "Team").evaluate((input) => getComputedStyle(input).fontSize)).toBe("16px");
+      const remove = box(page, "Team").locator(".k2-chip-x").first();
+      // the button's own box and what its ::after adds around it
+      const target = await remove.evaluate((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        const hits = (dx: number, dy: number) => document.elementFromPoint(x + width / 2 + dx, y + height / 2 + dy) === button;
+        return [hits(-21, 0), hits(21, 0), hits(0, -21), hits(0, 21)];
+      });
+      expect(target).toEqual([true, true, true, true]);
+      await field(page, "Team").tap();
+      await opened(page);
+      for (const row of await page.getByRole("option").all())
+        expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(touchTargetMin);
+      const popup = (await list(page).boundingBox())!;
+      expect(popup.x).toBeGreaterThanOrEqual(0);
+      expect(popup.x + popup.width).toBeLessThanOrEqual(390);
+      expect(popup.y + popup.height).toBeLessThanOrEqual(900);
+      await shot(page, `people-390${dark ? "-dark" : ""}`);
+      expect((await measureV2Layout(page)).map((finding) => JSON.stringify(finding))).toEqual([]);
+    });
+  }, 30_000);
+
+test("a plain Select shows an option's icon in its list and in the closed field, without a search", async () => {
+  await withPage({}, async (page) => {
+    const priority = page.locator("[data-select]");
+    expect(await priority.locator(".k2-mi-lead > .ti-alert-circle").count()).toBe(1);
+    const before = await priority.boundingBox();
+    await priority.click();
+    await page.getByRole("option", { name: "Niedrig", exact: true }).waitFor();
+    await settled(page);
+    expect(await page.getByRole("option").locator(".k2-mi-lead").count()).toBe(4);
+    await shot(page, "priority-open");
+    await page.getByRole("option", { name: "Niedrig", exact: true }).click();
+    expect(await priority.locator(".k2-mi-lead > .ti-arrow-down").count()).toBe(1);
+    expect(await priority.innerText()).toBe("Niedrig");
+    expect(await priority.boundingBox()).toEqual(before);
+  });
+}, 30_000);
+
+test("what a person types before the page wakes is kept and searched", async () => {
+  await withPage(
+    { scene: "empty", asleep: (page) => page.locator("[data-search-select] input").first().pressSequentially("edda") },
+    async (page) => {
+      await page.getByRole("option", { name: "Edda Alt", exact: true }).waitFor();
+      expect(await field(page, "Zuständig").inputValue()).toBe("edda");
+      expect(await field(page, "Zuständig").evaluate((input) => input === document.activeElement)).toBe(true);
+    },
+  );
+}, 30_000);

@@ -1,4 +1,4 @@
-import { createSignal, onCleanup } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js";
 import type { LookupItem } from "./list-query";
 
 /**
@@ -9,6 +9,9 @@ export type LookupLoad = (
   query: string,
   context: { signal: AbortSignal; limit: number },
 ) => Promise<{ items: readonly LookupItem[]; counts?: Readonly<Record<string, number>> }>;
+
+/** Names the given codes, such as those a link carries; a code it does not name stays a code with a warning. */
+export type LookupResolve = (values: readonly string[], context: { signal: AbortSignal }) => Promise<readonly LookupItem[]>;
 
 /** How long typing must pause before a search loads, and how long a load may run before its placeholders show. */
 export const lookupTiming = { debounce: 200, placeholder: 150 } as const;
@@ -97,4 +100,58 @@ export const useLookupSearch = (options: {
     setPhase("idle");
   };
   return { query, phase, slow, items, counts, loadedFor, answered, run, search, stop, reset };
+};
+
+/**
+ * The names of the chosen codes of a `Lookup` and a searching `Select`: those the page knows, those a search brought and
+ * those `resolve` finds. A code is asked for once; one that `resolve` does not name is `missing`.
+ */
+export const useLookupNames = (options: {
+  values: () => readonly string[];
+  known: () => readonly LookupItem[] | undefined;
+  resolve: () => LookupResolve | undefined;
+}) => {
+  const [found, setFound] = createSignal<readonly LookupItem[]>([]);
+  const names = createMemo<ReadonlyMap<string, LookupItem>>(
+    () => new Map([...(options.known() ?? []), ...found()].map((item) => [item.value, item])),
+  );
+  const [missing, setMissing] = createSignal<ReadonlySet<string>>(new Set());
+  const [answered, setAnswered] = createSignal<ReadonlySet<string>>(new Set());
+  const remember = (list: readonly LookupItem[]) => {
+    if (list.length === 0) return;
+    setFound((before) => {
+      const fresh = new Set(list.map((item) => item.value));
+      return [...before.filter((item) => !fresh.has(item.value)), ...list];
+    });
+  };
+  const asked = new Set<string>();
+  const closing = new AbortController();
+  onCleanup(() => closing.abort());
+  createEffect(
+    on(
+      () => options.values().filter((value) => !untrack(names).has(value) && !asked.has(value)),
+      (unknown) => {
+        const resolve = options.resolve();
+        if (unknown.length === 0 || !resolve) return;
+        for (const value of unknown) asked.add(value);
+        const settle = (missed: readonly string[]) => {
+          if (closing.signal.aborted) return;
+          setMissing((before) => new Set([...before, ...missed]));
+          setAnswered((before) => new Set([...before, ...unknown]));
+        };
+        resolve(unknown, { signal: closing.signal }).then(
+          (list) => {
+            if (closing.signal.aborted) return;
+            remember(list);
+            const named = new Set(list.map((item) => item.value));
+            settle(unknown.filter((value) => !named.has(value)));
+          },
+          () => settle([]),
+        );
+      },
+    ),
+  );
+  /** The name of this code is still on its way. */
+  const waiting = (value: string) => options.resolve() !== undefined && !names().has(value) && !answered().has(value);
+  return { names, missing, waiting, remember };
 };

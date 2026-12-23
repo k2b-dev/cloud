@@ -10174,6 +10174,105 @@
 .k2-ui .k2-input[data-tags][data-disabled] > .k2-chip {
   color: var(--k2-subtle);
 }
+/* Select with a search (select-search.tsx): the field is its own search. One value stands in it as its text, with its
+   face before it; several are chips before the text. The sign at the end keeps its place on the first line. */
+.k2-ui .k2-input[data-search-select] {
+  position: relative;
+}
+.k2-ui .k2-input[data-search-select] > input::placeholder {
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-input[data-search-select] > input {
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-select-open {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+}
+.k2-ui .k2-select-open::after {
+  content: "";
+  position: absolute;
+  inset: calc((20px - var(--k2-h-control)) / 2) -12px;
+}
+.k2-ui .k2-select-face {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 11px;
+  min-width: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.k2-ui .k2-select-face > .k2-skel {
+  width: 96px;
+}
+.k2-ui .k2-input[data-search-select][data-face] > input {
+  padding-inline-start: 41px;
+}
+.k2-ui :is(.k2-select-face, .k2-input[data-select]) > :is(.k2-av, .k2-mk) {
+  width: 20px;
+  height: 20px;
+  font-size: 9px;
+}
+.k2-ui .k2-input[data-search-select][data-tags] {
+  padding-inline-end: 36px;
+}
+.k2-ui .k2-input[data-search-select][data-tags] > .k2-input-end {
+  inset-block: 0 auto;
+  inset-inline-end: 11px;
+  height: calc(var(--k2-h-control) - 2px);
+}
+/* The text takes what the chips leave of their line and only as much of a new one as it needs, so a chip that fits
+   moves nothing. */
+.k2-ui .k2-input[data-search-select][data-tags] > input {
+  flex: 1 1 24px;
+  min-width: min(100%, calc(var(--k2-typed, 0) * 1ch + 24px));
+}
+.k2-ui .k2-input[data-search-select][data-filled] > input {
+  padding-inline-start: 4px;
+}
+/* A chip is one line: a long name ends inside it, before its remove button. */
+.k2-ui .k2-input[data-search-select] > .k2-chip {
+  max-width: min(100%, 260px);
+  height: 24px;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.k2-ui .k2-input[data-search-select] > .k2-chip:has(> :is(.k2-av, .k2-mk):first-child) {
+  padding-inline-start: 3px;
+}
+.k2-ui .k2-input[data-search-select] > .k2-chip > :is(.k2-av, .k2-mk) {
+  width: 18px;
+  height: 18px;
+  font-size: 8px;
+}
+.k2-ui .k2-input[data-search-select] > .k2-chip > .k2-mk {
+  border-radius: 5px;
+}
+.k2-ui .k2-input[data-search-select] > .k2-chip > .k2-skel {
+  width: 72px;
+}
+.k2-ui .k2-input[data-search-select] > .k2-chip:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--k2-blue);
+}
+.k2-ui .k2-input[data-search-select][data-disabled] > .k2-chip {
+  background: var(--k2-surface);
+}
+.k2-ui .k2-input[data-search-select][data-disabled] :is(.k2-chip-x, .k2-select-open) {
+  opacity: 0.5;
+}
+.k2-ui .k2-input[data-search-select][data-variant="subtle"][data-filled]:not(:hover, :focus-within, [data-invalid], [data-disabled]) {
+  border-color: transparent;
+}
 /* an image: its preview, then its buttons; the preview takes dropped and pasted files */
 .k2-ui .k2-image {
   display: grid;
@@ -10776,6 +10875,43 @@
   max-height: min(320px, var(--available-height, 320px));
   overflow-y: auto;
   scrollbar-width: none;
+}
+/* The list of a searching Select: as wide as its field, 240 px at least. A name keeps its words before the quiet ones
+   after it; what the list has to say of itself is one quiet line. */
+.k2-ui .k2-menu[data-listbox][data-search-select] {
+  width: max(240px, var(--anchor-width, 240px));
+  min-width: 0;
+  max-width: calc(100vw - 16px);
+}
+.k2-ui .k2-select-list:empty {
+  display: none;
+}
+.k2-ui .k2-menu[data-search-select] .k2-mi > .k2-mi-label {
+  flex: 1 1 auto;
+}
+.k2-ui .k2-menu[data-search-select] .k2-mi-meta {
+  flex: 0 999999 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-select-note {
+  margin: 0;
+  padding: 7px 8px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  text-align: center;
+  text-wrap: balance;
+}
+.k2-ui .k2-select-retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--k2-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 /* the copy button beside a value: quiet, 28 px, its icon on the text edge */
 .k2-ui .k2-fact-pair > dd > .k2-fact-main > .k2-btn {
@@ -21570,6 +21706,55 @@
   .k2-ui .k2-code > input,
   .k2-ui .k2-code-box {
     font-size: 16px;
+  }
+  /* A searching Select on a phone: chips of 36 px on a pitch of 44 px, so each remove button takes a finger without
+     reaching into the next line, and rows of 44 px in every list of a selection. */
+  .k2-ui .k2-input[data-search-select][data-tags] {
+    gap: 8px 6px;
+    padding: 3px 40px 3px 3px;
+  }
+  .k2-ui .k2-input[data-search-select][data-tags] > :is(input, .k2-chip) {
+    height: 36px;
+  }
+  .k2-ui .k2-input[data-search-select][data-tags]:not([data-filled]) > input {
+    padding-inline-start: 9px;
+  }
+  .k2-ui .k2-input[data-search-select] > .k2-chip {
+    border-radius: 18px;
+    padding-inline-start: 12px;
+  }
+  .k2-ui .k2-input[data-search-select] > .k2-chip:has(> :is(.k2-av, .k2-mk):first-child) {
+    padding-inline-start: 6px;
+  }
+  .k2-ui .k2-input[data-search-select] > .k2-chip > :is(.k2-av, .k2-mk) {
+    width: 24px;
+    height: 24px;
+    font-size: 10px;
+  }
+  .k2-ui .k2-input[data-search-select] > .k2-chip > .k2-chip-x {
+    position: relative;
+    width: 32px;
+    height: 32px;
+  }
+  .k2-ui .k2-input[data-search-select] > .k2-chip > .k2-chip-x::after {
+    content: "";
+    position: absolute;
+    inset: -6px;
+  }
+  .k2-ui .k2-input[data-search-select][data-combobox] > .k2-input-end > .k2-btn[data-icon-only] {
+    position: relative;
+  }
+  .k2-ui .k2-input[data-search-select][data-combobox] > .k2-input-end > .k2-btn[data-icon-only]::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
+  }
+  .k2-ui .k2-menu[data-listbox] .k2-mi {
+    min-height: 44px;
+  }
+  .k2-ui .k2-select-retry {
+    padding: 12px 8px;
+    margin: -12px -4px;
   }
   /* Only flow bars grow around a field. Head/status/foot slots keep their frame and collapse contracts. */
   .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-bar:has(.k2-input) {

@@ -170,6 +170,12 @@ export type ComboboxParts = SelectParts & {
   Chips: SlotComponent;
   Chip: SlotComponent;
   ChipRemove: SlotComponent;
+  /** The popup alone, for a popup that holds more than the options: a `List` with the options, and lines beside it. */
+  Surface: SlotComponent;
+  /** The options inside a `Surface`; `option` renders each item core lists. */
+  List: SelectParts["Popup"];
+  /** Marks the first or last option of the open list, or none. */
+  highlight: (to: "first" | "last" | null) => void;
 };
 
 /** A combobox: a search field that filters its list. Several values show as chips. */
@@ -185,11 +191,16 @@ export function useCombobox(
     filter?: false;
     /** Matches on their way or failed: the list is `aria-busy` while loading, and the announcement says so. */
     status?: "idle" | "loading" | "error";
+    /** The name of a value whose item is not in the list now, such as a chip's. The same function every time. */
+    itemToLabel?: (value: string) => string;
+    /** Marks the first match while a person types; `selected` marks the chosen option when the list opens, too. */
+    autoHighlight?: boolean | "selected";
   },
 ): ComboboxParts {
   const announcement = listAnnouncement(useBehaviorMessages(), useCoreBehaviorMessages());
   const handle = usePrimitive(comboboxPrimitive, () => ({ ...options(), announcement }));
-  prepareLabels(handle);
+  // names given by the owner need no items in the page
+  if (!options().itemToLabel) prepareLabels(handle);
   // Chips are a feature core adds to an instance on demand, as `@ui-sdk/solid` does when it renders them.
   handle.instance.use(comboboxChips);
   return {
@@ -206,6 +217,13 @@ export function useCombobox(
     Chips: slotComponent(handle, "chips", "div"),
     Chip: chipComponent(handle, "chip", "div"),
     ChipRemove: chipComponent(handle, "chip-remove", "button"),
+    Surface: popupComponent(handle, "content"),
+    List: listPopup(slotComponent(handle, "list", "div"), () => options().items),
+    highlight: (to) => {
+      const { listbox } = handle.api.internal;
+      if (to === null) listbox.highlight(null);
+      else listbox.move(to);
+    },
   };
 }
 

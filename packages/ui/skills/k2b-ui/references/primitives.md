@@ -1587,20 +1587,37 @@ screens. Compact buttons keep 28 px.
   phone keyboard, such as `numeric` for a code), `spellcheck` and
   `autocapitalize` (`false` and `off` for names, codes and keys). Never set
   them through `ref` after hydration.
-- `Select`: `options` (strings or `{ value, label, disabled }`), `value`,
+- `Select`: `options` (strings or `{ value, label, disabled, description?, meta? }`), `value`,
   `onChange`, `placeholder`, `disabled` (a grey well, the value still
   shown, while it cannot be changed). A single chosen label wraps. Addresses keep their start and domain.
   Use `variant="subtle"` to underline a settled choice until hover, focus or opening.
+  An option leads with an `icon`, the dot of a `color` or a `face` (an avatar
+  or a mark), in the list and in the closed field. It can show a quiet
+  `description` under its label and short `meta` at the end, like a menu
+  entry; both are announced as its description. The chosen value and
+  typeahead use only the label. `id` addresses the visible trigger and
+  survives lazy loading. `DateInput id` addresses its text input, and
+  `Choice id` its visible radio or checkbox group. Field labels and
+  feedback keep naming them.
   The page carries its trigger and
   form input; the list's code loads when someone first reaches for it,
   and their first press or key is carried out then. With `multiple`,
   `value` and `onChange` hold a list: the field is one line of the chosen
   words in the options' order, the list stays open while someone picks,
   and a form gets one entry per value.
-- For a remote selection, use `Combobox` with `load` and
-  `allowCustom={false}`. Set `variant="plain"` when another surface
-  already frames the input. The popup keeps its own surface and handles
-  loading, empty results and failure in a compact line.
+- `Select` with a search: the one way to choose people, groups or any
+  other entry of a long list in a form. The field is the search; with
+  `multiple` each chosen value is a chip in it, with its face and its
+  remove button, and the list stays open. `search` with `options` searches
+  a list the page has; `load(query, { signal, limit })` asks the server,
+  which filters and limits (`limit` is one more than the list shows).
+  `placeholder` is required and says what is searched ("Search people").
+  `known` names the chosen values for the first picture, `resolve` finds
+  missing names, `limit` (8, at most 50) and `minChars` (0) shape the
+  search, and `noResults` is the one line of an empty list ("Nobody
+  found"). One value uses `""` for none and has a clear button unless its
+  `Field` is `required`. Never put a `Lookup` into a `Field` or a dialog's
+  form: its open list takes the room of ten rows.
 - `Combobox`: a free text with suggestions while typing (a maker, a
   brand): `value` (the text), `onChange(text, item?)` (on typing, on a
   chosen suggestion with its item, `""` on "Clear"), `load` (the
@@ -2210,12 +2227,14 @@ screens. Compact buttons keep 28 px.
   presentations share one state. See `list-queries.md`.
 - `Lookup`: `label`, `value`, `onChange`, `load`, `resolve?`, `known?`,
   `limit?`, `minChars?`, `placeholder?` (words in the empty search field;
-  its name stays `label`); values that load while the person types, in a
-  filter (the bar opens it) or in a form. Directly in a `Dialog` it stands
+  its name stays `label`); values that load while the person types, with
+  the list open all the time: in a filter (the bar opens it), in a
+  `Popover`, or in a `Dialog` that asks for this choice alone. In a form
+  use `Select load={…}`. Directly in a `Dialog` it stands
   on the dialog's text edge, as the title and the buttons do. An item may carry its `face`
   (`{ avatar }` or `{ mark }`), then it is a row of two lines; with
   `unavailable` it stays in the list, dimmed, with the reason as its line.
-  `single` makes it one choice (one person a form adds, one owner): no box
+  `single` makes it one choice (the Space a task goes to): no box
   before a value, a tick at its end, and only Enter, Space or a press
   choose; moving or extending the highlight never does. `disabled` locks the
   search field and every entry, such as while its form sends. While it is
