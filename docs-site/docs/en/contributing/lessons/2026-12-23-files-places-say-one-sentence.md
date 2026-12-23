@@ -1,0 +1,6 @@
+### Empty and failed places in Files each had their own look
+
+- **What happened:** Files drew its empty, failed, and closed places in several ways. There was a red or gray circle with a paragraph, a gray line at the top of a list, and a warning strip above an empty page. Some said the same thing twice, and most did not stand in the middle.
+- **Root cause:** The shared `Empty`, `Failed` and `Placeholder` parts were in use, but apps could still give them an icon, a tone and a second sentence, or put a private line of text in the same place. The tests looked for the words only, so nothing measured the motif, the number of sentences or the position.
+- **Error class:** A shared part is used, but its place, its motif and its words are decided again on each page.
+- **Guard:** `statePlaces` in `packages/filesv2/test/state-place.ts` reads what a person sees in a browser: one motif, a heading with one sentence or one line alone, in the middle of the free place. The browser tests of the Files start page, trash, shares, administration and folder picker compare it for every empty and failed state at both widths. The administration test also fails when a filled page shows such a place. The solved lines left `state-motifs.baseline`, so the check rejects a private empty state in these files.

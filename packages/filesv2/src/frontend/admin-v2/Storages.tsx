@@ -8,10 +8,12 @@ import {
   Canvas,
   confirm,
   Dialog,
+  Empty,
   Facts,
   Failed,
   HeadSearch,
   Icon,
+  Illustration,
   Input,
   Menu,
   type MenuEntry,
@@ -28,6 +30,8 @@ import type { AdminBrowseResult, AdminResult, ArchiveEntry, ArchivePage, FileEnt
 import AdminIssue from "../AdminIssue";
 import { type AdminLocation, adminHref } from "../admin-location";
 import { useAdminMessages } from "../admin-messages";
+import { useFilesMessages } from "../messages";
+import { useStateMessages } from "../state-messages";
 import { downloadEntry, fullPath, storageActions } from "./actions";
 import { fileMark, State } from "./drawing";
 import { type AdminClock, initials, useAdminFormat } from "./format";
@@ -67,6 +71,8 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
   const locale = useLocale();
   const t = () => filesAdminMessages.resolve([locale()]).t;
   const am = useAdminMessages();
+  const fm = useFilesMessages();
+  const s = useStateMessages();
   const f = useAdminFormat(() => props.clock);
   const toast = useToast();
   const actions = storageActions("");
@@ -400,6 +406,60 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
   const detailOpen = () => view() === "directories" && (!!open() || location().pane === "homes");
   // an open thing on the phone is a page of its own: the root's head gives way (CSS by data-det)
   const somethingOpen = () => detailOpen() || (view() === "machines" && !!location().open);
+  const hasStorages = () => rows().length > 0 || !!directories()?.paging.hasMore();
+  const settingsHref = () => adminHref({ ...location(), view: "settings" }, { open: undefined, q: undefined, status: undefined });
+  /** The area answers nothing: it is off, it has no connection yet, or Filegate is away. */
+  const Unavailable = () => (
+    <Switch fallback={<Failed title={t().unreachable} text={s().againText} retryLabel={s().again} onRetry={refreshCurrentPath} />}>
+      <Match when={issue() === "area_disabled"}>
+        <Empty
+          illustration={<Illustration name="offline" />}
+          title={t().areaOff}
+          text={t().areaOffText}
+          inlineAction={{ label: t().areaOffAction, href: settingsHref() }}
+        />
+      </Match>
+      <Match when={areaOff()}>
+        <Empty
+          illustration={<Illustration name="offline" />}
+          title={t().areaOff}
+          text={issue() === "freeipa_disabled" ? fm().freeipaDisabled : fm().linuxDisabled}
+          inlineAction={{ label: t().openSettings, href: settingsHref() }}
+        />
+      </Match>
+      <Match when={issue() === "not_configured" || issue() === "configuration_unreadable"}>
+        <Empty
+          illustration={<Illustration name="offline" />}
+          title={t().noConnection}
+          text={s().can}
+          inlineAction={{ label: t().noConnectionAction, href: settingsHref() }}
+        />
+      </Match>
+    </Switch>
+  );
+  /** No directory: the state filter goes first, the search stays; without either there is none yet. */
+  const NoStorage = () => (
+    <Switch fallback={<Empty illustration={<Illustration name="welcome" />} text={t().storagesEmpty} />}>
+      <Match when={location().status}>
+        <Empty
+          illustration={<Illustration name="filter" />}
+          title={t().noEntries}
+          text={location().q ? s().resetKeepsSearch : s().can}
+          inlineAction={{ label: s().resetFilters, href: href({ status: undefined, after: undefined, open: undefined }) }}
+        />
+      </Match>
+      <Match when={location().q}>
+        {(q) => (
+          <Empty
+            illustration={<Illustration name="search" />}
+            title={t().noEntriesSearch({ search: q() })}
+            text={s().can}
+            inlineAction={{ label: s().clearSearch, href: href({ q: undefined, after: undefined, open: undefined }) }}
+          />
+        )}
+      </Match>
+    </Switch>
+  );
   const workspace = () => (
     <AdminWorkspace
       nav={props.nav}
@@ -472,14 +532,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                     </div>
                     <Show
                       when={entries().length > 0 || entryPages()?.paging.hasMore()}
-                      fallback={
-                        <div class="fa-empty">
-                          <span class="fa-ic">
-                            <Icon name="folder" />
-                          </span>
-                          <div class="fa-t2">{t().emptyFolder}</div>
-                        </div>
-                      }
+                      fallback={<Empty illustration={<Illustration name="folder" />} text={t().emptyFolder} />}
                     >
                       <div>
                         <Table
@@ -529,28 +582,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                 )}
               </Match>
               <Match when={issue()}>
-                <div class="fa-empty">
-                  <span class="fa-ic" data-tone={areaOff() ? undefined : "bad"}>
-                    <Icon name={areaOff() ? "plug-off" : "plug-connected-x"} />
-                  </span>
-                  <div class="fa-t1">{areaOff() ? t().areaOff : t().unreachable}</div>
-                  <div class="fa-t2">
-                    <AdminIssue code={issue()} /> {areaOff() ? "" : t().unreachableText}
-                  </div>
-                  <div class="fa-acts">
-                    <Button
-                      variant="primary"
-                      href={adminHref({ ...location(), view: "settings" }, { open: undefined, q: undefined, status: undefined })}
-                    >
-                      {t().openSettings}
-                    </Button>
-                    <Show when={!areaOff()}>
-                      <Button icon="refresh" href={href({})}>
-                        {t().tryAgain}
-                      </Button>
-                    </Show>
-                  </div>
-                </div>
+                <Unavailable />
               </Match>
               <Match when={true}>
                 <>
@@ -678,13 +710,12 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                       <Show
                         when={machineRows().length > 0 || machinePages()?.paging.hasMore()}
                         fallback={
-                          <div class="fa-empty">
-                            <span class="fa-ic">
-                              <Icon name="robot" />
-                            </span>
-                            <div class="fa-t1">{t().machinesEmpty}</div>
-                            <div class="fa-t2">{t().machinesEmptyText}</div>
-                          </div>
+                          <Empty
+                            illustration={<Illustration name="welcome" />}
+                            title={t().machinesEmpty}
+                            text={t().machinesEmptyText}
+                            inlineAction={{ label: t().machinesEmptyAction, onClick: () => setCreatingMachine(true) }}
+                          />
                         }
                       >
                         <div class="fa-split" data-single={machines.open() ? undefined : ""}>
@@ -754,7 +785,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                                       </Button>
                                     </span>
                                   </h2>
-                                  <Show when={(machineGrants()?.items.length ?? 0) > 0} fallback={<p class="fa-hint">{t().noGrants}</p>}>
+                                  <Show when={(machineGrants()?.items.length ?? 0) > 0} fallback={<Empty quiet text={t().noGrants} />}>
                                     <For each={machineGrants()?.items ?? []}>
                                       {(entry) => (
                                         <div class="fa-grow">
@@ -809,15 +840,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                     <>
                       <Show
                         when={archived().length > 0 || archivePages()?.paging.hasMore()}
-                        fallback={
-                          <div class="fa-empty">
-                            <span class="fa-ic">
-                              <Icon name="archive" />
-                            </span>
-                            <div class="fa-t1">{t().archiveEmpty}</div>
-                            <div class="fa-t2">{t().archiveEmptyText}</div>
-                          </div>
-                        }
+                        fallback={<Empty illustration={<Illustration name="folder" />} text={t().archiveEmpty} />}
                       >
                         <div>
                           <Table
@@ -884,20 +907,14 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                       </Show>
                     </>
                   </Match>
+                  {/* alone the empty list has the whole place; beside open details it has its column */}
+                  <Match when={!detailOpen() && !hasStorages()}>
+                    <NoStorage />
+                  </Match>
                   <Match when={true}>
                     <div class="fa-split" data-single={detailOpen() ? undefined : ""}>
-                      <div class="fa-lst">
-                        <Show
-                          when={rows().length > 0 || directories()?.paging.hasMore()}
-                          fallback={
-                            <div class="fa-empty">
-                              <span class="fa-ic">
-                                <Icon name="folders" />
-                              </span>
-                              <div class="fa-t2">{location().q ? t().noEntriesSearch({ search: location().q! }) : t().noEntries}</div>
-                            </div>
-                          }
-                        >
+                      <div class="fa-lst" data-empty={hasStorages() ? undefined : ""}>
+                        <Show when={hasStorages()} fallback={<NoStorage />}>
                           <Show when={location().after}>
                             <div class="fa-lfoot">
                               <Button href={href({ after: undefined, open: undefined })}>{t().first}</Button>
@@ -999,7 +1016,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                                   <h2>
                                     {t().homesStillMissing} <span class="fa-c">{f.count(pendingHomes().length)}</span>
                                   </h2>
-                                  <Show when={pendingHomes().length > 0} fallback={<p class="fa-hint">{t().homesNone}</p>}>
+                                  <Show when={pendingHomes().length > 0} fallback={<Empty quiet text={t().homesNone} />}>
                                     <For each={pendingHomes()}>
                                       {(item) => (
                                         <div class="fa-pv">
@@ -1245,7 +1262,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
       fallback={
         <AdminWorkspace nav={props.nav}>
           <Pane label={t().storages}>
-            <Failed text={t().storageAccessDenied} onRetry={refreshCurrentPath} />
+            <Failed illustration={<Illustration name="lock" />} text={t().storageAccessDenied} onRetry={refreshCurrentPath} />
           </Pane>
         </AdminWorkspace>
       }

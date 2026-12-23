@@ -56,6 +56,17 @@
   overflow: auto;
   padding: 0.25rem var(--filesv2-history-edge) 1.25rem;
 }
+/* A state stands in the middle of what the head leaves free. */
+.filesv2-history-body:has(> .filesv2-history-list > .filesv2-history-state),
+.filesv2-history-list:has(> .filesv2-history-state) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.filesv2-history-state {
+  flex: 1 0 auto;
+  justify-content: center;
+}
 .filesv2-history-body:has(> .filesv2-history-list--feed),
 .filesv2-history-list--feed {
   display: flex;

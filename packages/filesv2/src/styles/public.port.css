@@ -60,10 +60,6 @@
   color: color-mix(in srgb, var(--fp-c) 86%, var(--k2-ink-mix));
   background: color-mix(in srgb, var(--fp-c) 14%, var(--k2-surface));
 }
-.fp-mark[data-tone="quiet"] {
-  color: var(--k2-text-2);
-  background: var(--k2-n100);
-}
 /* a picture that does not come (alt="") leaves the sign beneath it in view */
 .fp-mark > img {
   position: absolute;
@@ -285,8 +281,12 @@ button.fp-row-face:focus-visible {
   display: grid;
   margin-top: 20px;
 }
-.fp-stop-title {
-  margin-top: 16px;
+/* a link that ended: the motif over its words, in the middle of the column like every empty place */
+.fp-stop {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  text-wrap: balance;
 }
 
 /* ── an upload inbox: one place to choose files, which also shows when files are dragged over the page ── */

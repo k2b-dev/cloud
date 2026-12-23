@@ -206,16 +206,14 @@ export function PublicPasswordForm(props: {
 }
 
 /** A link that no longer opens its share: what happened and what the visitor can do, without a button into nothing. */
-export function PublicGone(props: { title: string; text: string }) {
+export function PublicGone(props: { picture: JSX.Element; title: string; text: string }) {
   return (
     <PublicTask>
-      <span class="fp-mark" data-size="l" data-tone="quiet" aria-hidden="true">
-        <i class="ti ti-link-off" />
-      </span>
-      <h1 id="fp-task-title" class="fp-stop-title">
-        {props.title}
-      </h1>
-      <p class="fp-lede">{props.text}</p>
+      <div class="fp-stop">
+        {props.picture}
+        <h1 id="fp-task-title">{props.title}</h1>
+        <p class="fp-lede">{props.text}</p>
+      </div>
     </PublicTask>
   );
 }

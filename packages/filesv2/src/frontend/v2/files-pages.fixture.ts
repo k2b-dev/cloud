@@ -209,4 +209,6 @@ export const sharesStates: Record<string, () => FilesSharesProps> = {
     }),
   "freigaben-suche": () => sharesProps({ q: "Angebot" }),
   "freigaben-beendet": () => sharesProps({ tab: "ended" }),
+  "freigaben-leer": () => sharesProps({ page: { items: [], next: null }, shareCount: 0 }),
+  "freigaben-kein-treffer": () => sharesProps({ q: "Lagerhalle" }),
 };

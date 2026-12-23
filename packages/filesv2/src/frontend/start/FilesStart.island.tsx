@@ -1,10 +1,11 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { startOfDay } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Button, Canvas, Icon, Notice, navRail, Pane, Workspace } from "@k2b/ui/v2";
-import { For, type JSX, Show } from "solid-js";
+import { Button, Canvas, Empty, Failed, Icon, Illustration, Notice, navRail, Pane, Workspace } from "@k2b/ui/v2";
+import { For, type JSX, Match, Show, Switch } from "solid-js";
 import type { BaseSummary, FileEntry, MarkedEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
+import { useStateMessages } from "../state-messages";
 import { filesUrl } from "../urls";
 import { entrySign, pictureOf } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
@@ -32,6 +33,7 @@ const dayOf = (iso: string, timeZone: string) =>
 /** Favorites followed by files this person recently opened or changed. */
 export default function FilesStart(props: FilesStartProps) {
   const t = useStartMessages();
+  const s = useStateMessages();
   const locale = useLocale();
   const label = (base: { name: string; kind?: BaseSummary["kind"]; owner?: BaseSummary["owner"] }) =>
     baseLabel(base, { personal: t().personal }, locale());
@@ -69,11 +71,7 @@ export default function FilesStart(props: FilesStartProps) {
     return days;
   };
 
-  const Failure = (failure: { text: string }) => (
-    <Notice tone="bad" actions={[{ label: t().retry, onClick: () => void refreshCurrentPath() }]}>
-      {failure.text}
-    </Notice>
-  );
+  const retry = () => void refreshCurrentPath();
 
   return (
     <Workspace
@@ -89,8 +87,7 @@ export default function FilesStart(props: FilesStartProps) {
             <For each={props.issues}>
               {(issue) => <Notice tone="warn">{issue.area === "freeipa" ? t().freeipaUnavailable : t().cloudUnavailable}</Notice>}
             </For>
-            {/* one read brings both lists: when it fails, neither of them looks empty */}
-            <Show when={props.favorites} fallback={<Failure text={t().marksFailed} />}>
+            <Show when={props.favorites}>
               {(all) => (
                 <Favorites
                   t={t()}
@@ -103,51 +100,64 @@ export default function FilesStart(props: FilesStartProps) {
                 />
               )}
             </Show>
-            {/* own changes come from a read of their own; the opened files stay when it fails */}
-            <Show when={props.recent && props.changesFailed}>
-              <Failure text={t().changesFailed} />
-            </Show>
-            <Show when={props.recent && (props.recent.length > 0 || !props.changesFailed)}>
-              <Show when={recentDays().length > 0} fallback={<p class="fz-note">{t().noRecent}</p>}>
-                <For each={recentDays()}>
-                  {(group) => (
-                    <section class="fz-group" aria-label={dayName(group.day)}>
-                      <h2 class="fz-gh" data-v2="ListGroup">
-                        {dayName(group.day)} <em>{group.items.length}</em>
-                      </h2>
-                      <ul class="fz-rows">
-                        <For each={group.items}>
-                          {(item) => (
-                            <li class="fz-row" data-v2="Row">
-                              <a class="fz-open" href={entryHref(item.base.id, item.entry)}>
-                                <Thumb baseId={item.base.id} entry={item.entry} />
-                                <span class="fz-tx">
-                                  <span class="fz-name">{item.entry.name}</span>
-                                  {/* the phone says the row in one line under the name */}
-                                  <span class="fz-meta">
-                                    {t().what(item.what)} · {time(item.time)} · {folderOf(label(item.base), item.entry.path)}
-                                  </span>
-                                </span>
-                              </a>
-                              <span class="fz-place">
-                                <Icon name={storageIcon(item.base)} />
-                                <span>{placeOf(label(item.base), item.entry.path)}</span>
-                              </span>
-                              <span class="fz-what">{t().what(item.what)}</span>
-                              <time class="fz-time" datetime={item.time}>
-                                {time(item.time)}
-                              </time>
-                            </li>
-                          )}
-                        </For>
-                      </ul>
-                    </section>
-                  )}
-                </For>
+            <Show when={recentDays().length > 0}>
+              {/* own changes come from a read of their own; the opened files stay when it fails */}
+              <Show when={props.changesFailed}>
+                <div class="fz-quiet">
+                  <Failed quiet text={t().changesFailed} onRetry={retry} />
+                </div>
               </Show>
+              <For each={recentDays()}>
+                {(group) => (
+                  <section class="fz-group" aria-label={dayName(group.day)}>
+                    <h2 class="fz-gh" data-v2="ListGroup">
+                      {dayName(group.day)} <em>{group.items.length}</em>
+                    </h2>
+                    <ul class="fz-rows">
+                      <For each={group.items}>
+                        {(item) => (
+                          <li class="fz-row" data-v2="Row">
+                            <a class="fz-open" href={entryHref(item.base.id, item.entry)}>
+                              <Thumb baseId={item.base.id} entry={item.entry} />
+                              <span class="fz-tx">
+                                <span class="fz-name">{item.entry.name}</span>
+                                {/* the phone says the row in one line under the name */}
+                                <span class="fz-meta">
+                                  {t().what(item.what)} · {time(item.time)} · {folderOf(label(item.base), item.entry.path)}
+                                </span>
+                              </span>
+                            </a>
+                            <span class="fz-place">
+                              <Icon name={storageIcon(item.base)} />
+                              <span>{placeOf(label(item.base), item.entry.path)}</span>
+                            </span>
+                            <span class="fz-what">{t().what(item.what)}</span>
+                            <time class="fz-time" datetime={item.time}>
+                              {time(item.time)}
+                            </time>
+                          </li>
+                        )}
+                      </For>
+                    </ul>
+                  </section>
+                )}
+              </For>
             </Show>
           </div>
         </Canvas>
+        {/* what has nothing to show stands in the middle of the place its rows leave free */}
+        <Switch>
+          {/* one read brings both lists: when it fails, neither of them looks empty */}
+          <Match when={!props.favorites}>
+            <Failed title={t().marksFailed} text={s().againText} retryLabel={s().again} onRetry={retry} />
+          </Match>
+          <Match when={props.recent?.length === 0 && props.changesFailed}>
+            <Failed title={t().changesNotLoaded} text={s().againText} retryLabel={s().again} onRetry={retry} />
+          </Match>
+          <Match when={props.recent?.length === 0}>
+            <Empty illustration={<Illustration name="folder" />} text={t().noRecent} />
+          </Match>
+        </Switch>
       </Pane>
     </Workspace>
   );
@@ -179,7 +189,14 @@ function Favorites(props: {
           </a>
         </Show>
       </h2>
-      <Show when={props.items.length > 0} fallback={<p class="fz-note">{props.t.noFavorites}</p>}>
+      <Show
+        when={props.items.length > 0}
+        fallback={
+          <div class="fz-quiet">
+            <Empty quiet text={props.t.noFavorites} />
+          </div>
+        }
+      >
         {/* the row beside "Alle n anzeigen" is a preview: on the phone it shows two rows of two; all favorites show every one */}
         <ul class="fz-tiles" data-first-row={props.more ? "" : undefined}>
           <For each={props.items}>

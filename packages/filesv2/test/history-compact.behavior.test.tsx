@@ -268,7 +268,9 @@ describe("compact activity rows", () => {
     const changes: ActivityFilters[] = [];
     await view([], { filters: { actor: "me" }, opened: [], onFiltersChange: (filters) => changes.push(filters) });
     expect(dom.root.textContent).toContain("Noch keine Aktivität von dir");
-    [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Alle anzeigen"))!.click();
+    [...dom.root.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "die Änderungen aller anzeigen")!
+      .click();
     expect(changes).toEqual([{}]);
   });
 });

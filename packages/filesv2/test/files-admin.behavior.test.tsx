@@ -294,9 +294,9 @@ describe("Files administration on UI v2", () => {
     const dom = await storages({ issue: "area_disabled", root: null, location: { view: "archive" } });
     expect(requests).toHaveLength(0);
     expect(text(dom)).toContain("This area is switched off");
-    expect(text(dom)).toContain("Enable this area in Settings");
+    expect(text(dom)).toContain("You can switch it on in the settings.");
     expect(text(dom)).not.toContain("Filegate cannot be reached");
-    expect(buttonNamed(dom.root, "Try again")).toBeUndefined();
+    expect(buttonNamed(dom.root, "try again")).toBeUndefined();
     expect(dom.root.querySelector('a[href*="view=settings"]')).not.toBeNull();
   });
 

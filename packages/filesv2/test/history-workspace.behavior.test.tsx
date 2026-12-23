@@ -304,16 +304,16 @@ describe("Files history in the workspace", () => {
     expect(query(pending("activity")).from).toBe("2026-10-13T12:30:00.000Z");
     pending("activity").resolve(Response.json({ code: "unavailable", message: "Storage unavailable" }, { status: 503 }));
     await flush();
-    expect(main().textContent).toContain("The activity could not be loaded");
+    expect(main().textContent).toContain("Activity not loaded");
     expect(dom.window.location.search).toContain("when=7");
-    button(main(), "Try again")!.click();
+    button(main(), "try again")!.click();
     await flush();
     pending("activity").resolve(Response.json(page([], "cursor-2")));
     await flush();
     // Nothing visible on this page proves nothing about older pages.
     expect(main().textContent).not.toContain("No entries for these filters");
     expect(main().textContent).toContain("Nothing matching so far");
-    button(main(), "Load older entries")!.click();
+    button(main(), "load older entries")!.click();
     await flush();
     expect(query(pending("activity")).cursor).toBe("cursor-2");
   });

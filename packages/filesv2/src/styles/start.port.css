@@ -47,9 +47,11 @@
 .fz-gh a:hover {
   text-decoration: underline;
 }
-.fz-note {
-  padding: 8px var(--k2-edge) 16px;
-  color: var(--k2-subtle);
+
+/* a quiet line ends where the headings and the rows end; 8px of it are its own */
+.fz-quiet {
+  padding: 0 calc(var(--k2-edge) - 8px);
+  text-wrap: balance;
 }
 
 /* favorites: tiles with the kind's face, the name on two lines at most, the place quiet under it */

@@ -87,10 +87,10 @@ describe("Files history components", () => {
       locale,
     );
     await flush();
-    expect(dom.root.textContent).toContain(historyMessages(locale).historyUnavailable);
+    const place = dom.root.querySelector(".k2b-placeholder");
+    expect(place?.textContent).toBe(historyMessages(locale).historyLocalOnly);
+    expect(place?.querySelector("button")).toBeNull();
     expect(dom.root.textContent).not.toContain("Transport text");
-    expect(buttonNamed(dom.root, historyMessages(locale).retry)).toBeUndefined();
-    expect(dom.root.querySelector('[role="status"]')).not.toBeNull();
     setItem(true);
     await flush();
     expect(dom.root.textContent).toContain(historyMessages(locale).historyUnavailable);
@@ -120,9 +120,11 @@ describe("Files history components", () => {
       locale,
     );
     await flush();
-    expect(dom.root.textContent).toContain(historyMessages(locale).historyUnavailable);
+    const places = dom.root.querySelectorAll(".k2b-placeholder");
+    expect(places).toHaveLength(1);
+    expect(places[0]!.textContent).toBe(historyMessages(locale).historyLocalOnly);
+    expect(places[0]!.querySelectorAll('[data-k2-part="Illustration"]')).toHaveLength(1);
     expect(dom.root.textContent).not.toContain(historyMessages(locale).historyOverviewUnavailable);
-    expect(dom.root.querySelectorAll('[role="status"]')).toHaveLength(1);
   });
 
   test.each(["de", "en"])("mixed-area overview keeps POSIX guidance through loading, data, search and errors in %s", async (locale) => {
@@ -306,15 +308,17 @@ describe("Files history components", () => {
     expect(dom.root.querySelector("[aria-busy='true']")).not.toBeNull();
     replies[0]!.reject(new Error("down"));
     await flush();
-    expect(dom.root.textContent).toContain("Die Aktivität konnte nicht geladen werden");
-    buttonNamed(dom.root, "Erneut versuchen")!.click();
+    expect(dom.root.textContent).toContain("Aktivität nicht geladen");
+    expect(dom.root.querySelectorAll('.k2b-placeholder [data-k2-part="Illustration"]')).toHaveLength(1);
+    buttonNamed(dom.root, "erneut versuchen")!.click();
     await flush();
     replies.at(-1)!.resolve(page([]));
     await flush();
     expect(dom.root.textContent).toContain("Keine Einträge für diese Filter");
-    expect(dom.root.textContent).toContain("In Team Vertrieb gab es in den letzten 7 Tagen nichts dazu.");
+    expect(dom.root.textContent).toContain("Du kannst die Filter zurücksetzen.");
+    expect(dom.root.querySelectorAll('.k2b-placeholder [data-k2-part="Illustration"]')).toHaveLength(1);
     expect(changes).toEqual([]);
-    buttonNamed(dom.root, "Filter zurücksetzen")!.click();
+    buttonNamed(dom.root, "die Filter zurücksetzen")!.click();
     // Reset leads back to where Activity starts: "Me".
     expect(changes).toEqual([{}]);
   });

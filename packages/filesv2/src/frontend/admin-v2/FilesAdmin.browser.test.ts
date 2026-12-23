@@ -9,6 +9,7 @@ import { createComponent } from "solid-js";
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
 import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { statePlaces } from "../../../test/state-place";
 
 // `/admin/filesv2` on v2 as the server sends it: the real `AdminLayout ui="v2"` with the Files administration, the
 // admin bar with its five views beside it on a desk and in the shell's menu on the phone. Every state of the approved
@@ -158,7 +159,7 @@ const expectations: Record<string, (page: import("playwright").Page, phone: bool
     await page.getByText("Entwurf alt.docx").filter({ visible: true }).first().waitFor({ state: "visible" });
   },
   "aktivitaet-leer": async (page) => {
-    await page.getByText("Nichts gefunden").waitFor({ state: "visible" });
+    await page.getByText("Keine Einträge für diese Filter", { exact: true }).waitFor({ state: "visible" });
   },
   maschinen: async (page) => {
     await page.getByRole("heading", { name: "Ablage von Rechnungs-Agent" }).waitFor({ state: "visible" });
@@ -166,6 +167,28 @@ const expectations: Record<string, (page: import("playwright").Page, phone: bool
   fehler: async (page) => {
     await page.getByText("Filegate ist nicht erreichbar").waitFor({ state: "visible" });
   },
+};
+
+/** An empty, failed or closed place is one motif in the middle with a heading and one sentence, or one line alone. */
+const places: Record<string, [motif: string, ...words: string[]]> = {
+  leer: ["search", "Keine Ablage passt zu „Lagerhalle“", "Du kannst die Suche leeren."],
+  "ablagen-gefiltert": ["filter", "Keine Ablage mit diesem Zustand", "Du kannst die Filter zurücksetzen."],
+  "archiv-leer": ["folder", "Das Archiv ist leer."],
+  "ordner-leer": ["folder", "Dieser Ordner ist leer."],
+  "bereich-aus": ["offline", "Dieser Bereich ist ausgeschaltet", "Du kannst ihn in den Einstellungen einschalten."],
+  fehler: ["error", "Filegate ist nicht erreichbar", "Du kannst es erneut versuchen."],
+  "freigaben-leer": ["welcome", "Noch keine öffentlichen Links."],
+  "uploads-leer": ["done", "Keine ungeklärten Uploads."],
+  "vorlagen-leer": ["welcome", "Noch keine Vorlagen", "Für neue Dateien kannst du eine Vorlage anlegen."],
+  "vorlagen-kein-treffer": ["search", "Keine Vorlage passt zu „Lieferschein“", "Du kannst die Suche leeren."],
+  "maschinen-leer": [
+    "welcome",
+    "Noch keine Maschinenablage",
+    "Für einen Agenten oder ein Dienstkonto kannst du eine eigene Ablage erstellen.",
+  ],
+  "aktivitaet-leer": ["filter", "Keine Einträge für diese Filter", "Du kannst die Filter zurücksetzen."],
+  "aktivitaet-weiter": ["search", "Bisher nichts Passendes", "Du kannst ältere Einträge laden."],
+  "aktivitaet-fehler": ["error", "Aktivität nicht geladen", "Du kannst es mit denselben Filtern erneut versuchen."],
 };
 
 for (const state of Object.keys(states))
@@ -234,6 +257,8 @@ for (const state of Object.keys(states))
           );
         expect({ width, wide }).toEqual({ width, wide: [] });
         await expectations[state]?.(page, phone);
+        const [motif, ...words] = places[state] ?? [];
+        expect(await statePlaces(page)).toEqual(motif ? [{ motifs: 1, motif, words, centred: true }] : []);
         expect(errors).toEqual([]);
       } finally {
         await context.close();

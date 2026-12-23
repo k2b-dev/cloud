@@ -159,24 +159,8 @@ packages/dashboard/src/frontend/widget-body.tsx | line | fallback Text
 packages/filesv2/src/frontend/FileInspector.tsx | line | fallback p
 packages/filesv2/src/frontend/FileInspector.tsx | state | filesv2-details-none
 packages/filesv2/src/frontend/FileTags.tsx | line | fallback Text
-packages/filesv2/src/frontend/MoveDialog.tsx | line | fallback p
 packages/filesv2/src/frontend/StorageOverview.tsx | icon | Placeholder icon
 packages/filesv2/src/frontend/StorageOverview.tsx | icon | Placeholder icon
-packages/filesv2/src/frontend/Templates.tsx | icon | Empty icon
-packages/filesv2/src/frontend/Templates.tsx | icon | Empty icon
-packages/filesv2/src/frontend/admin-v2/Activity.tsx | state | fa-empty
-packages/filesv2/src/frontend/admin-v2/Shares.tsx | line | fallback div
-packages/filesv2/src/frontend/admin-v2/Shares.tsx | line | fallback div
-packages/filesv2/src/frontend/admin-v2/Storages.tsx | line | fallback div
-packages/filesv2/src/frontend/admin-v2/Storages.tsx | line | fallback div
-packages/filesv2/src/frontend/admin-v2/Storages.tsx | line | fallback div
-packages/filesv2/src/frontend/admin-v2/Storages.tsx | line | fallback div
-packages/filesv2/src/frontend/admin-v2/Storages.tsx | line | fallback p
-packages/filesv2/src/frontend/admin-v2/Storages.tsx | line | fallback p
-packages/filesv2/src/frontend/admin-v2/Storages.tsx | state | fa-empty
-packages/filesv2/src/frontend/admin-v2/Templates.tsx | line | fallback div
-packages/filesv2/src/frontend/start/FilesStart.island.tsx | line | fallback p
-packages/filesv2/src/frontend/start/FilesStart.island.tsx | line | fallback p
 packages/gateway-ops/src/observability/_components/OpsChartSection.tsx | icon | Empty icon
 packages/gateway-ops/src/observability/_components/OverviewScreen.tsx | line | fallback li
 packages/gateway-ops/src/observability/_components/OverviewScreen.tsx | line | fallback p

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { launchBrowser, settled } from "../../../ui/test/browser";
+import { statePlaces } from "../../test/state-place";
 
 // Where the folder picker sits and how high it opens are layout; only a real engine shows them.
 const ui = new URL("../../../ui/", import.meta.url).pathname;
@@ -88,7 +89,7 @@ const open = async (options: BrowserContextOptions, answer?: (after: string | nu
   await tab.goto("http://move.test/");
   await tab.waitForFunction(() => typeof window.openPicker === "function");
   await tab.evaluate(() => window.openPicker());
-  await tab.locator(".filesv2-picker__tile").first().waitFor();
+  await tab.locator('.filesv2-picker__tile, .filesv2-picker__state:not([data-state="loading"])').first().waitFor();
   await settled(tab);
   return tab;
 };
@@ -113,6 +114,31 @@ test("a further page that fails keeps the folders already listed and is asked fo
     await tab.context().close();
   }
 });
+
+for (const [device, options] of [
+  ["desk", { viewport: { width: 1280, height: 844 } }],
+  ["phone", { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }],
+] as const)
+  test(`a folder without subfolders and one that fails are one motif with its words in the middle (${device})`, async () => {
+    let fails = true;
+    const tab = await open(options, () =>
+      fails
+        ? Response.json({ code: "unavailable", message: "Busy" }, { status: 503 })
+        : Response.json({ items: folders.items.slice(0, 0), next: null }),
+    );
+    try {
+      // the dialog's place has a fixed height; the half-high sheet shows the state from the top of its place
+      const centred = device === "desk" ? true : expect.any(Boolean);
+      expect(await statePlaces(tab)).toEqual([{ motifs: 1, motif: "error", words: ["Folder not loaded", "You can try again."], centred }]);
+      fails = false;
+      // the click fails when the sheet's actions cover the words
+      await tab.getByRole("button", { name: "try again" }).click();
+      await tab.getByText("No subfolders.").waitFor();
+      expect(await statePlaces(tab)).toEqual([{ motifs: 1, motif: "folder", words: ["No subfolders."], centred }]);
+    } finally {
+      await tab.context().close();
+    }
+  });
 
 test("on a phone the folder picker is a bottom sheet that opens at half height and grows to full", async () => {
   const tab = await open({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });

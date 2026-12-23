@@ -661,6 +661,19 @@
   height: auto;
   overflow: visible;
 }
+/* A state takes the whole width; alone it stands in the middle of the place. A dialog is lower than a page, so its
+   motif is the smaller one. */
+.filesv2-picker__state {
+  --k2b-ill-width: 96px;
+  grid-column: 1 / -1;
+}
+.filesv2-picker:has(> .filesv2-picker__state:only-child) {
+  align-content: center;
+}
+/* Half a sheet is low: less room around the state keeps the sentence and its retry above the actions. */
+.k2b-ui .k2b-bottom-sheet-frame .filesv2-picker__state:not([data-variant="inline"]) {
+  padding-block: 0.75rem;
+}
 .filesv2-picker__tile {
   display: flex;
   flex-direction: column;

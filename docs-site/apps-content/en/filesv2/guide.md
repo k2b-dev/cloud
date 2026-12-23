@@ -205,8 +205,8 @@ metadata; this cannot prevent simultaneous writes outside Cloud. Avoid editing
 the same file through another filesystem client at the same time.
 
 **Add → Template** lists the templates you may use. Search by name and press
-Enter. A new search starts on the first page. **Clear search** brings back
-the catalog when nothing matches. If a page fails to load, **Try again**
+Enter. A new search starts on the first page. When nothing matches, **clear the
+search** brings back the catalog. If a page fails to load, **Try again**
 requests that page with the same search.
 
 Choose a row or use the arrow keys and press Enter. Confirm the file name
@@ -365,8 +365,8 @@ storage location, open the menu of that location in the sidebar and choose
 words in names and old paths. When an administrator opens a storage location or
 reads its history, that entry stands under **All** and under the action filter,
 but not among the administrator's own changes. Filters stay in the
-URL. **Today** starts at midnight in your time zone. **Try again** keeps your
-filters after a failed read; an empty page may still offer older entries.
+URL. **Today** starts at midnight in your time zone. After a failed read, **try
+again** keeps your filters; an empty page may still offer older entries.
 
 An empty file search offers **Search in history**. History can show an item's
 current location and **Go there**. Stable identity confirms a move; path-only

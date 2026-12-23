@@ -30,11 +30,11 @@ import {
   sameActor,
 } from "./history-actions";
 import { type HistoryMessages, useHistoryMessages } from "./history-messages";
-import { MoreFooter } from "./history-pages";
 import { type ActivityFilters, type ActivityRequest, type ActivityWhen, activityRequest } from "./history-requests";
 import { HistoryRow, HistoryRunRow, OpenedRow, SkeletonRows } from "./history-rows";
 import MissingItemView from "./MissingItemView";
 import { useStartMessages } from "./start/start-messages";
+import { useStateMessages } from "./state-messages";
 import { ActivityScope } from "./v2/activity-scope";
 
 /* ------------------------------------------------------------------ activity view */
@@ -153,6 +153,7 @@ export type ActivityViewProps = {
 
 export default function ActivityView(props: ActivityViewProps) {
   const h = useHistoryMessages();
+  const s = useStateMessages();
   const start = useStartMessages();
   const locale = useLocale();
   const source = () => filterKey(props.filters);
@@ -291,17 +292,6 @@ export default function ActivityView(props: ActivityViewProps) {
       when: pick(values, when) as ActivityWhen | undefined,
       actor: chosenPerson ?? (mine() ? "me" : undefined),
     });
-  };
-  const placeLabel = () => props.bases.find((base) => base.id === props.filters.baseId)?.label;
-  const emptyText = () => {
-    const place = placeLabel();
-    const range = props.filters.when
-      ? h()[({ today: "rangeToday", "7": "range7", "30": "range30", "365": "range365" } as const)[props.filters.when]]
-      : null;
-    if (place && range) return h().emptyIn.replace("{place}", place).replace("{range}", range);
-    if (range) return h().emptyRange.replace("{range}", range);
-    if (place) return h().emptyPlace.replace("{place}", place);
-    return h().emptyAny;
   };
   const loadedOnce = () => visiblePages().length > 0;
   const actionLabel = (action: HistoryAction) => {
@@ -491,15 +481,20 @@ export default function ActivityView(props: ActivityViewProps) {
             </Show>
             <Switch>
               <Match when={props.filters.baseId?.startsWith("freeipa:") || isHistoryUnavailable(pages.error())}>
-                <HistoryUnavailable />
+                <Placeholder
+                  class="filesv2-history-state"
+                  description={h().historyLocalOnly}
+                  illustration={<Illustration name="missing" />}
+                />
               </Match>
               <Match when={!loadedOnce() && pages.error()}>
                 <Placeholder
                   state="error"
+                  class="filesv2-history-state"
                   title={h().errorTitle}
-                  description={h().errorText}
+                  description={s().againFilters}
                   illustration={<Illustration name="error" />}
-                  inlineAction={{ label: h().retry, onClick: () => void pages.refresh() }}
+                  inlineAction={{ label: s().again, onClick: () => void pages.refresh() }}
                 />
               </Match>
               <Match when={!loadedOnce()}>
@@ -516,35 +511,46 @@ export default function ActivityView(props: ActivityViewProps) {
                 </div>
               </Match>
               <Match when={groups().length === 0 && (pages.hasMore() || pages.error())}>
-                <p class="filesv2-history-scanned">{h().nothingVisibleYet}</p>
-                <MoreFooter
-                  hasMore={pages.hasMore()}
-                  loadingMore={pages.loadingMore()}
-                  failed={!!pages.error()}
-                  limitReached={limited()}
-                  onMore={() => void (pages.hasMore() ? pages.loadMore() : pages.refresh())}
+                {/* one element through loading and a failure, so the underlined words keep the focus */}
+                <Placeholder
+                  class="filesv2-history-state"
+                  title={pages.error() ? h().olderNotLoaded : h().nothingYet}
+                  description={pages.error() ? s().againText : s().can}
+                  illustration={<Illustration name={pages.error() ? "error" : "search"} />}
+                  inlineAction={{
+                    label: pages.error() ? s().again : h().loadOlderInline,
+                    busy: pages.loadingMore(),
+                    onClick: () => void (pages.hasMore() ? pages.loadMore() : pages.refresh()),
+                  }}
                 />
+                <Show when={limited()}>
+                  <InlineGuidance tone="info">{h().searchLimit}</InlineGuidance>
+                </Show>
               </Match>
               {/* opened files that are not read yet may still fill the list */}
               <Match when={groups().length === 0 && mine() && !narrowed() && (recentFailed() || recent.loading())}>{null}</Match>
               <Match when={groups().length === 0 && mine() && !narrowed()}>
                 {/* Nothing of their own yet: the way to everyone else's changes is one click. */}
                 <Placeholder
-                  state="empty"
+                  class="filesv2-history-state"
                   title={h().noMineTitle}
-                  description={h().noMineText}
-                  illustration={<Illustration name="done" />}
-                  inlineAction={{ label: h().showAll, onClick: () => change({ actor: undefined }) }}
+                  description={s().can}
+                  illustration={<Illustration name="welcome" />}
+                  inlineAction={{ label: h().showEveryone, onClick: () => change({ actor: undefined }) }}
+                />
+              </Match>
+              <Match when={groups().length === 0 && filtered()}>
+                <Placeholder
+                  state="no-results"
+                  class="filesv2-history-state"
+                  title={h().emptyTitle}
+                  description={s().can}
+                  illustration={<Illustration name="filter" />}
+                  inlineAction={{ label: s().resetFilters, onClick: resetFilters }}
                 />
               </Match>
               <Match when={groups().length === 0}>
-                <Placeholder
-                  state={filtered() ? "no-results" : "empty"}
-                  title={filtered() ? h().emptyTitle : h().noActivityTitle}
-                  description={filtered() ? emptyText() : h().noActivityText}
-                  illustration={<Illustration name={filtered() ? "filter" : "welcome"} />}
-                  inlineAction={filtered() ? { label: h().resetFilters, onClick: resetFilters } : undefined}
-                />
+                <Placeholder class="filesv2-history-state" description={h().noActivity} illustration={<Illustration name="welcome" />} />
               </Match>
               <Match when={groups().length > 0}>
                 <Show when={pages.error() && pages.error() === refreshError()}>

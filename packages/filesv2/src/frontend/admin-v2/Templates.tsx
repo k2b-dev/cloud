@@ -10,10 +10,11 @@ import {
   Canvas,
   confirm,
   Dialog,
+  Empty,
   Failed,
   Field,
   HeadSearch,
-  Icon,
+  Illustration,
   Input,
   type NavProps,
   Pane,
@@ -27,6 +28,7 @@ import { apiClient } from "../../api/client";
 import { TEMPLATE_LIMIT } from "../../document-assets";
 import type { FileTemplate, TemplatePage } from "../../template-contracts";
 import { type AdminLocation, adminHref } from "../admin-location";
+import { useStateMessages } from "../state-messages";
 import { read } from "./actions";
 import { createAdminPages, lostAdminAccess } from "./admin-pages";
 import { fileMark, State } from "./drawing";
@@ -51,6 +53,7 @@ const filePayload = async (file: File) => {
 export default function Templates(props: TemplatesData & { nav: NavProps; clock: AdminClock }) {
   const locale = useLocale();
   const t = () => filesAdminMessages.resolve([locale()]).t;
+  const s = useStateMessages();
   const f = useAdminFormat(() => props.clock);
   const toast = useToast();
   const location = () => props.location;
@@ -210,7 +213,7 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
       fallback={
         <AdminWorkspace nav={props.nav}>
           <Pane label={t().templates}>
-            <Failed text={t().templateAccessDenied} onRetry={refreshCurrentPath} />
+            <Failed illustration={<Illustration name="lock" />} text={t().templateAccessDenied} onRetry={refreshCurrentPath} />
           </Pane>
         </AdminWorkspace>
       }
@@ -261,22 +264,26 @@ export default function Templates(props: TemplatesData & { nav: NavProps; clock:
               <Show
                 when={items().length > 0}
                 fallback={
-                  <div class="fa-empty">
-                    <span class="fa-ic">
-                      <Icon name="file-description" />
-                    </span>
-                    <Show when={location().q} fallback={<div class="fa-t1">{t().templatesEmpty}</div>}>
-                      <div class="fa-t2">{t().noTemplatesSearch({ search: location().q! })}</div>
-                    </Show>
-                    <Show when={!location().q}>
-                      <div class="fa-t2">{t().templatesEmptyText}</div>
-                      <div class="fa-acts">
-                        <Button variant="primary" icon="plus" onClick={() => startEdit("new")}>
-                          {t().newTemplate}
-                        </Button>
-                      </div>
-                    </Show>
-                  </div>
+                  <Show
+                    when={location().q}
+                    fallback={
+                      <Empty
+                        illustration={<Illustration name="welcome" />}
+                        title={t().templatesEmpty}
+                        text={t().templatesEmptyText}
+                        inlineAction={{ label: t().templatesEmptyAction, onClick: () => startEdit("new") }}
+                      />
+                    }
+                  >
+                    {(q) => (
+                      <Empty
+                        illustration={<Illustration name="search" />}
+                        title={t().noTemplatesSearch({ search: q() })}
+                        text={s().can}
+                        inlineAction={{ label: s().clearSearch, href: href({ q: undefined, after: undefined }) }}
+                      />
+                    )}
+                  </Show>
                 }
               >
                 <div>
