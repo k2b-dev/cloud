@@ -300,6 +300,15 @@
   zoom: 0.62;
   padding: 1.5rem;
 }
+.filesv2-glance__sheet > pre {
+  margin: 0;
+  color: var(--k2b-text);
+  font-family: var(--k2b-font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .filesv2-glance__sheet > table {
   width: 100%;
   padding: 0;
@@ -366,6 +375,9 @@
   height: min(20rem, 40svh);
   overflow: auto;
   padding: 1rem 3.5rem 1rem 1.25rem;
+}
+.filesv2-folder-readme__text > .k2b-content-markdown {
+  max-width: 72ch;
 }
 .filesv2-search {
   flex: 1 1 12rem;

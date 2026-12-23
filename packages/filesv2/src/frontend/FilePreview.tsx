@@ -1,56 +1,11 @@
 import { query } from "@k2b/stdlib/solid";
-import { Button, FileTypeIcon, FileView, lightboxRenderers, Placeholder, useLocale } from "@k2b/ui";
-import { Lightbox } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { Button, FileTypeIcon, MarkdownView, Placeholder } from "@k2b/ui";
+import { createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { FileEntry } from "../contracts";
 import { useBrowserMessages } from "./browser-messages";
 import FileThumbnail from "./FileThumbnail";
-import { type FileLightboxActions, fileLightboxItem } from "./file-lightbox";
-import { contentLease, previewFile, previewKind, readContent } from "./file-preview";
+import { contentLease, previewKind, readContent } from "./file-preview";
 import { loadPreview, previewRevision, previewSource, previewUrl } from "./preview-client";
-
-function useFileItem() {
-  const b = useBrowserMessages();
-  const locale = useLocale();
-  return (baseId: string, entry: FileEntry, actions: FileLightboxActions) =>
-    fileLightboxItem(
-      baseId,
-      entry,
-      actions,
-      {
-        open: b().open,
-        openReadOnly: b().openReadOnly,
-        openInTab: b().openInTab,
-        copyText: b().copyText,
-        copied: b().copiedText,
-        share: b().shareSelection,
-        failed: b().previewFailed,
-      },
-      locale(),
-    );
-}
-
-/** Hold the folder's items steady while the browser follows the current file. */
-export function FolderPreview(props: {
-  baseId: string;
-  files: readonly FileEntry[];
-  index: number;
-  onIndexChange: (index: number) => void;
-  onClose: () => void;
-  actions: (file: FileEntry) => FileLightboxActions;
-}) {
-  const fileItem = useFileItem();
-  const items = createMemo(() => props.files.map((file) => fileItem(props.baseId, file, props.actions(file))));
-  return (
-    <Lightbox
-      renderers={lightboxRenderers}
-      items={items()}
-      index={props.index}
-      onIndexChange={props.onIndexChange}
-      onClose={props.onClose}
-    />
-  );
-}
 
 /** A file whose details or folder can show something of it; everything else keeps its type sign in the list. */
 export const hasPreview = (entry: FileEntry) => !entry.directory && Boolean(previewSource(entry) || previewKind(entry));
@@ -104,6 +59,9 @@ export default function FilePreview(props: { baseId: string; locationKey?: strin
 
 const TypeSign = (props: { entry: FileEntry }) => <FileTypeIcon name={props.entry.name} size="lg" />;
 
+/** A leading YAML block describes the document to other programs; it is not part of what it says. */
+const withoutMetadata = (text: string) => text.replace(/^\s*---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+
 /** The first rows of a table for its miniature; the heading's most frequent separator divides it. */
 const firstRows = (text: string) => {
   const lines = text.split(/\r?\n/).filter((line) => line.trim());
@@ -127,12 +85,6 @@ function TextBeginning(props: { baseId: string; entry: FileEntry }) {
       return result.state === "ready" ? await result.blob.text() : null;
     },
   });
-  const table = previewKind(props.entry) === "delimited-text";
-  // JSON stays the lines it is: its beginning is no document, and the outline has controls of its own.
-  const file =
-    previewKind(props.entry) === "json"
-      ? { path: "beginning.txt", mediaType: "text/plain" }
-      : { path: props.entry.name, mediaType: previewFile(props.entry).mediaType ?? "text/plain" };
   return (
     <Show
       keyed
@@ -145,24 +97,24 @@ function TextBeginning(props: { baseId: string; entry: FileEntry }) {
     >
       {(text) => (
         <div class="filesv2-glance__sheet">
-          <Show
-            when={table}
-            fallback={
-              <FileView variant="plain" file={file} load={async () => ({ encoding: "utf8", content: text, mediaType: file.mediaType })} />
-            }
-          >
-            <table>
-              <tbody>
-                <For each={firstRows(text)}>
-                  {(row) => (
-                    <tr>
-                      <For each={row}>{(cell) => <td>{cell}</td>}</For>
-                    </tr>
-                  )}
-                </For>
-              </tbody>
-            </table>
-          </Show>
+          <Switch fallback={<pre>{text}</pre>}>
+            <Match when={previewKind(props.entry) === "markdown"}>
+              <MarkdownView markdown={withoutMetadata(text)} headingScale="compact" />
+            </Match>
+            <Match when={previewKind(props.entry) === "delimited-text"}>
+              <table>
+                <tbody>
+                  <For each={firstRows(text)}>
+                    {(row) => (
+                      <tr>
+                        <For each={row}>{(cell) => <td>{cell}</td>}</For>
+                      </tr>
+                    )}
+                  </For>
+                </tbody>
+              </table>
+            </Match>
+          </Switch>
         </div>
       )}
     </Show>
@@ -245,13 +197,7 @@ export function FolderReadme(props: { baseId: string; entry: FileEntry; onExpand
             </Show>
           }
         >
-          {({ text }) => (
-            <FileView
-              variant="plain"
-              file={previewFile(props.entry)}
-              load={async () => ({ encoding: "utf8", content: text, mediaType: "text/markdown" })}
-            />
-          )}
+          {({ text }) => <MarkdownView markdown={withoutMetadata(text)} headingScale="compact" />}
         </Show>
       </div>
     </PreviewFrame>
