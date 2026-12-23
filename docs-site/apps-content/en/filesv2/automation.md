@@ -329,11 +329,19 @@ prefix, and home, group, and archive paths. Connection changes stay drafts
 until saved. Disabling an area preserves its files and assignments. The
 Filegate token stays server-side and is never returned to the browser.
 
-Cloud personal and group storage requires enabled local Linux identities;
-FreeIPA needs enabled FreeIPA and valid POSIX identities. Only groups with a
-GID have file storage. Nested group membership is considered. Machine storage
-uses independent ownership and explicit grants without local Unix provisioning;
-see [machine storage](/en/docs/identity/files-machine-storage).
+New Cloud personal and group storage goes to the named Filegate root while
+Filegate is connected, and to the default bucket of object storage otherwise. If
+you have both, choose the store under **New storage**. Existing storage stays
+where it is. Object storage needs no Linux identity. On Filegate, Cloud
+storage requires enabled local Linux identities, and only groups with a GID have
+storage. The inventory marks each directory with its backend. See
+[Files storage for local accounts](/en/docs/operations/object-store#files-storage-for-local-accounts)
+for the rules and the size limit.
+
+FreeIPA storage always uses Filegate and needs enabled FreeIPA and valid POSIX
+identities. Nested group membership is considered in both areas. Machine storage
+uses Filegate with independent ownership and explicit grants, without local Unix
+provisioning; see [machine storage](/en/docs/identity/files-machine-storage).
 
 ### Check root capabilities and transfers
 
@@ -401,7 +409,7 @@ configuration and disables both areas without deleting Filegate files.
 
 ## Create and reconcile directories
 
-Choose **Create** for a missing home or POSIX group directory. Optional automatic
+Choose **Create** for a missing home or group directory. Optional automatic
 creation covers missing eligible Cloud storage; it never adopts an existing
 unassigned directory or recreates retired or archived storage. Existing Cloud
 directories need explicit administrator assignment. Durable bindings prevent a
@@ -421,7 +429,7 @@ assignment. Inspect inventory before using `admin adopt`.
 
 ## Archive, restore, and delete
 
-Archiving moves a directory within its Filegate root to a unique entry under
+Archiving moves a directory within its storage to a unique entry under
 the configured archive path. That path stays inside the area prefix and outside
 active home and group trees. A private container restricts Unix traversal while
 preserving the subtree's original ownership and ACLs.
@@ -430,7 +438,8 @@ Administrators may inspect, download, restore to the original path, or delete
 archives. Restore requires a matching eligible identity and never overwrites
 an occupied destination. Archived data remains inspectable after its identity
 is gone. Permanent deletion requires confirmation of the exact target path
-and removes its Filegate history. Ordinary users cannot perform it.
+and removes its versions. In object storage, the contents leave the bucket after
+the delay for deleted objects. Ordinary users cannot perform it.
 
 `admin directories retire` stops Files access and automatic recreation while
 leaving files and Unix permissions unchanged. Use archival when filesystem
@@ -440,12 +449,27 @@ access must also be restricted. Administrative file addresses are
 
 Permanent CLI deletion needs `--yes` and `--confirm-path` matching the complete
 path returned by inventory or the administrator browser. Never derive it from
-an unverified name. A pending result is unfinished; investigate before
-`admin operations retry <operation-id> --yes`. Rebuild and statistics commands
-affect the entire Filegate root, including paths outside a configured prefix.
+an unverified name. `--location-key` takes the `locationKey` from the current
+inventory or `admin files ls`. It is required when the storage is in object
+storage, and optional for storage on Filegate. The same name can mean another
+storage after a change of the storage server, so the server refuses an old key
+(`binding_changed`) and, for storage in object storage, a request without the key
+(`location_key_required`). The API routes for permanent deletion have the same
+rule. Read the inventory again, then confirm the deletion again.
+
+A pending result is unfinished; investigate before
+`admin operations retry <operation-id> --yes`. A pending deletion takes only the
+entry it was confirmed for. If the entry was edited in the meantime, the retry
+is refused with `source_changed`. To delete the edited entry, confirm it again
+with its current `entryId` and `revision`; the administration page does this for
+you. The new deletion replaces the pending one only when no removal has begun.
+
+Rebuild and statistics commands affect the entire Filegate root, including paths
+outside a configured prefix.
 
 Automatic archival covers previously assigned Cloud directories after confirmed
-local identity deletion or loss of a group's POSIX status. It never archives
+local identity deletion. On Filegate, it also covers a group that loses its POSIX
+status; in object storage, that group keeps its storage. It never archives
 FreeIPA storage. Disabled categories, expiration, and failed lookups do not prove
 deletion. Bounded maintenance resumes incomplete operations; ambiguous states
 remain visible instead of overwriting other data. Disabling automatic archival
@@ -453,8 +477,9 @@ is respected even when automatic creation is enabled.
 
 ## Understand the source of truth
 
-The filesystem decides which files exist. Filegate's index is derived metadata,
-not proof of ownership or identity deletion. Cloud identities and assignments
+On Filegate, the filesystem decides which files exist, and the index is derived
+metadata, not proof of ownership or identity deletion. In object storage, the
+Files tables in PostgreSQL decide; the bucket holds only contents. Cloud identities and assignments
 decide storage access; FreeIPA Unix permissions also apply to traversal, reads,
 changes, historical versions, and ZIP streaming.
 

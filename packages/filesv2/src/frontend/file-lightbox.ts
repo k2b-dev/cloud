@@ -8,7 +8,7 @@ import { loadPreview, previewSource, previewUrl } from "./preview-client";
 /** What a file in the Lightbox can do in Files; each command keeps the place it had in the preview dialog. */
 export type FileLightboxActions = {
   onDownload: (entry: FileEntry) => void;
-  /** Opens the file in its editor, such as Markdown; the blue Open pill leads to it. */
+  /** Opens the file in its editor, such as Markdown; the Open button leads to it. */
   onOpen?: (entry: FileEntry) => void;
   /** The editor opens read-only, so Open says so. */
   readOnly?: (entry: FileEntry) => boolean;

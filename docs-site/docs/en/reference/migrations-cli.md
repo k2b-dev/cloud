@@ -276,7 +276,7 @@ lists every candidate. Administrator commands use `--storage` instead of
 | `admin … --area <cloud\|freeipa>` | `admin … --storage <cloud\|freeipa>` |
 | `admin files list --area --kind --name\|--archive-id --path` | `admin files ls <directory>[:/<path>]` |
 | `admin files download <path> … --out <local>` | `admin files get <directory>:/<path> <local>` |
-| `admin files delete <path> …` | `admin files rm <directory>:/<path> --confirm-path … --yes` |
+| `admin files delete <path> …` | `admin files rm <directory>:/<path> --confirm-path … [--location-key …] --yes` |
 | `admin versions list\|delete <path> …` | `admin versions list\|delete <directory>:/<path> …` |
 | `admin directories archive\|retire\|delete <name> --area --kind` | `admin directories archive\|retire\|delete <storage>/<kind>/<name>` |
 | `admin shares revoke <id>` | `admin shares revoke <id> --yes` (unchanged name) |

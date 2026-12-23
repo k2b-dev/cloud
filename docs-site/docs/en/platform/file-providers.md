@@ -216,8 +216,9 @@ The provider checks access each time it serves the file.
 
 For a receipt beside a form, give the containing pane a height and use
 `embedded`. Set `initialPages="closed"` to hide the page thumbnails at
-first and `initialFit="page"` to show the whole page. The reader can
-expand the preview and return to the form without reopening the file.
+first and `initialFit="page"` to show the whole page. The tools of the
+file stand on a strip below it, and the button in the head expands the
+preview. The reader returns to the form without reopening the file.
 
 For an overlay, mount the viewer when the reader opens a file and remove
 it in `onClose`. Use `renderers={lightboxRenderers}` from `@k2b/ui` on

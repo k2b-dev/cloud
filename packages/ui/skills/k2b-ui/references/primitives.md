@@ -951,9 +951,15 @@ column gives back its width even on the first server paint. To open a
 preview separately from the row link, use
 `rowAction={row => ({ icon: "info-circle", label: row.title, pressed: current() === row.id, onClick: () => preview(row) })}`.
 The button keeps the primary ink and gains a background while pressed.
-An `href` instead of `onClick` gives a separate link. The shortcut takes 36 px
-ahead of the row menu. The phone form keeps this shortcut and the
-picture beside the selection box. Pass the same action to a media tile.
+An `href` instead of `onClick` gives a separate link. For several shortcuts, such as
+open and delete, pass one function each:
+`rowAction={[row => ({ icon: "arrow-right", label: "Open: " + row.title, href: href(row) }), row => canDelete(row) ? { icon: "trash", label: "Delete: " + row.title, danger: true, onClick: () => remove(row) } : undefined]}`.
+They stand side by side in one cell and show while the pointer or the focus is in
+the row; a touch screen keeps them in sight. The symbols draw no box in the row's
+tint: what opens is blue, `danger` is red. Never build an "open" column beside a
+delete shortcut. Each takes 28 px, and the last symbol ends on the table's edge. The
+phone form keeps the shortcuts and the picture beside the selection box, but leaves
+out a link to the row's own target. Pass the same action to a media tile.
 A changed `Workspace sidebarCollapsed` updates the mounted rail without
 writing the preference. Keep the list pane mounted when adding a detail.
 
@@ -1854,6 +1860,15 @@ screens. Compact buttons keep 28 px.
   Swipe, use the arrows or tap the counter to pick a picture. Zooming in
   changes a drag to panning. A single picture has no paging controls.
   Metadata, file actions and embedded viewers keep the full file header.
+  The head is one flat line: the page column of a PDF, the type icon and
+  the file name (it opens the file list and carries `meta` as its hint),
+  the tools in the middle and the commands as icon buttons at the end.
+  On a phone and in a pane the tools stand on a strip of their own below.
+  The "…" menu lists `item.actions` with their labels at any width and
+  closes when one is chosen, so confirm its result with a toast. Set
+  `danger: true` on an action that destroys something: red, last, after a
+  line. An action with the icon `ti ti-external-link` replaces Open in new
+  tab. Set `newTab: false` on an item its server only offers as a download.
   In a pane with a height, pass `embedded`, `items`
   and `renderers`. Use `initialPages="closed"` for a collapsed PDF page
   list or `initialFit="page"` for the whole page. A pane expands and
@@ -2585,10 +2600,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   its column, no position of its own): it sticks 22 px above the column's
   bottom in the middle (16 px and the safe area on the phone), and scrolled
   to the end the last row stands whole above it, as with the other bars.
-  The floating controls of `Lightbox` and of the PDF viewer carry the
-  class too (actions, zoom, pages and paging arrows), so
-  on a v2 page they wear this look and their v1 buttons its colours; on a
-  v1 page they keep their glass.
+  The floating controls of the v1 PDF viewer carry the class too (zoom,
+  pages and paging arrows), so on a v2 page they wear this look and their
+  v1 buttons its colours; on a v1 page they keep their glass. `Lightbox`
+  has no floating controls.
 - `ProgressTray`: `title`, `icon`, `summary`, `progress` (0 to 1), `rows:
   { key, label, mark?, state: "waiting" | "running" | "done" | "failed",
   detail?, error?, onRetry? }[]`, `foot?`, `action?`, `onClose?`, `open`,

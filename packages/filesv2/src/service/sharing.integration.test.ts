@@ -493,6 +493,17 @@ suite("share authority, public privacy and durable inbox budgets", () => {
     admin = true;
     expect((await service.adminUploadReservations(testCall(actor))).items[0]?.error).toBe("receipt_unknown");
   });
+  test("a legacy Filegate reservation without a server address stays unresolved even when the configuration is empty", async () => {
+    const share = await create();
+    const opened = await service.publicInboxUpload(token(share), { idempotencyKey: randomUUID(), name: "a", size: 10 });
+    await sql`UPDATE filesv2.uploads SET server_url='' WHERE id=${opened.id}`;
+    config.url = "";
+    sessions.values().next().value!.state = "expired";
+    expect(await service.reconcileInboxUploads()).toEqual({ processed: 1, unresolved: 1 });
+    expect(await uploads.getForShare(opened.id, share.id)).toMatchObject({ state: "open", error_code: "storage_changed" });
+    await expect(service.publicInboxCommit(token(share), opened.id)).rejects.toMatchObject({ code: "upload_uncertain" });
+    expect(commitCalls).toBe(0);
+  });
   test("expired receipts release their reservation even after link revocation", async () => {
     const share = await create();
     const opened = await service.publicInboxUpload(token(share), { idempotencyKey: randomUUID(), name: "a", size: 10 });

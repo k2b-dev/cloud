@@ -1473,7 +1473,7 @@ describe("spaces capabilities", () => {
   test("task policies allow unattended shared changes and retain per-call confirmation", async () => {
     spyOn(spacesService.item, "listAssignableUsers").mockResolvedValue([]);
     const manifest = compileCapabilityManifest("spaces", spacesCapabilities);
-    expect(manifest.policies?.["task.create"]).toEqual({ silent: "shared" });
+    expect(manifest.policies?.["task.create"]).toEqual({ silent: "shared", chat: "automatic" });
     expect(manifest.policies?.["task.update"]).toEqual({ silent: "shared" });
     expect(manifest.actions.find((action) => action.localId === "task.create")?.approval).toBe("rememberable");
     expect(manifest.actions.find((action) => action.localId === "task.update")?.approval).toBe("rememberable");
@@ -1538,7 +1538,10 @@ describe("spaces capabilities", () => {
     spyOn(spacesService.space, "get").mockResolvedValue(space);
     spyOn(grants, "loadSpaceGrants").mockResolvedValue(["write", "write"]);
     spyOn(spacesService.item, "get").mockResolvedValue(task);
-    for (const name of ["task.create", "event.create", "task.update", "item.reference.add"] as const) {
+    for (const name of ["task.create", "event.create"] as const) {
+      expect(spacesCapabilities.actions[name].policy).toEqual({ silent: "shared", chat: "automatic" });
+    }
+    for (const name of ["task.update", "item.tags.set", "item.reference.add"] as const) {
       expect(spacesCapabilities.actions[name].policy).toEqual({ silent: "shared" });
     }
     spyOn(spacesService.item, "listAssignableUsers").mockResolvedValue([]);
@@ -1573,6 +1576,11 @@ describe("spaces capabilities", () => {
     };
     const event = await spacesCapabilities.actions["event.create"].review!(eventInput, { ...userContext, locale: "de" });
     expect(event).toMatchObject({ ok: true, data: { locale: "de", scope: `space:${spaceId}` } });
+    expect(event.ok && "ask" in event.data).toBeFalse();
+    expect(await spacesCapabilities.actions["event.create"].review!({ ...eventInput, templateId }, userContext)).toMatchObject({
+      ok: true,
+      data: { ask: "app_asks" },
+    });
     expect(await spacesCapabilities.actions["event.create"].review!({ ...eventInput, assigneeIds: [userId] }, userContext)).toMatchObject({
       ok: true,
       data: { ask: "involves_people" },

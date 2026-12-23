@@ -355,6 +355,13 @@ export type AiStoredMessage = {
     resultView?: BoundBlockView;
     resultChoice?: import("./choice-state").AiChoiceState;
     choice?: import("./choice-state").AiChoiceProvenance;
+    resultForm?: import("./form-state").AiFormState;
+    form?: import("./form-state").AiFormProvenance;
+    /**
+     * The person's answer to the form in this stored result. It stays with the form, so a retry that removes the later
+     * messages never opens the form again. Readers get `resultForm` instead.
+     */
+    formAnswer?: import("./form-state").AiFormProvenance;
     /** Server-authored writer attribution, with links projected for the viewer. */
     origin?: import("./queue-contracts").AiMessageOrigin;
     /** This turn was interrupted by Send now; its history has no resume action. */
@@ -789,6 +796,8 @@ export type AiChatTurnRunConfig = {
   kind?: "chat";
   /** Server-authored first Query, admitted atomically with a person’s choice. */
   choiceCall?: import("./choices").AiChoiceCall;
+  /** First app call from an issued form, committed with its human submission. Uses normal Action approval. */
+  formCall?: import("./forms").AiFormCall;
   input: Input;
   /** Stable public ID exposed as runtime context, not instructions. */
   chatId?: string;
@@ -1056,8 +1065,8 @@ export type AiConversationService = {
   getEnrichmentOverview(): Promise<AiEnrichmentOverview>;
   /** Chat history for humans: includes compacted messages, hides superseded summaries. */
   listMessages(input: { conversationId: string }): Promise<AiStoredMessage[]>;
-  /** Minimal full-history context for choices, independent of pagination and compaction. */
-  listChoiceMessages(input: { conversationId: string }): Promise<AiStoredMessage[]>;
+  /** Minimal full-history context for issued Choices and Forms, independent of pagination and compaction. */
+  listChoiceMessages(input: { conversationId: string; fromSeq?: number }): Promise<AiStoredMessage[]>;
   /**
    * Newest window of the human view for infinite scroll. `beforeSeq` pages
    * older history (exclusive). Whole seq groups are always returned together
@@ -1118,6 +1127,7 @@ export type AiConversationService = {
   submitChatTurn(
     input: {
       choice?: import("./choices").AiChoiceSubmission;
+      form?: import("./forms").AiFormSubmission;
       queuedMessageId?: string;
       /** Revision observed under the conversation lock by the queue dispatcher. */
       queuedMessageRevision?: string;

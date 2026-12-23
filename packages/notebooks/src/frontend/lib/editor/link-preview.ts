@@ -81,16 +81,29 @@ export function followNoteLinks(root: HTMLElement, id: string, locale: string) {
     active = link;
     display({ noteId: match[2]!, anchor: url.hash.slice(1) }, link.getBoundingClientRect());
   };
-  const display = (target: Target, box: { top: number; left: number; bottom: number }) => {
+  type Box = { top: number; left: number; bottom: number };
+  const place = (dom: HTMLElement, box: Box) => {
+    dom.style.left = Math.max(8, Math.min(box.left, document.documentElement.clientWidth - dom.offsetWidth - 8)) + "px";
+    const above = box.bottom + 180 > window.innerHeight && box.top > 180;
+    dom.style.bottom = above ? window.innerHeight - box.top + 6 + "px" : "";
+    dom.style.top = above ? "" : box.bottom + 6 + "px";
+  };
+  const display = (target: Target, box: Box) => {
     card = notePreview(id, target, locale);
     const { dom } = card;
     dom.classList.add("notebook-link-preview--floating");
     dom.onpointerenter = () => clearTimeout(delay);
     dom.onpointerleave = leave;
     document.body.append(dom);
-    dom.style.left = Math.max(8, Math.min(box.left, document.documentElement.clientWidth - dom.offsetWidth - 8)) + "px";
-    if (box.bottom + 180 > window.innerHeight && box.top > 180) dom.style.bottom = window.innerHeight - box.top + 6 + "px";
-    else dom.style.top = box.bottom + 6 + "px";
+    place(dom, box);
+  };
+  // The browser scrolls a link into view as it takes the focus, at once or a little later, so the card of a focused link
+  // goes with it while the link shows. The pointer's card closes: the link has left it.
+  const scrolled = () => {
+    if (!card || !active || active !== document.activeElement) return close();
+    const box = active.getBoundingClientRect();
+    if (box.bottom < 0 || box.top > window.innerHeight) close();
+    else place(card.dom, box);
   };
   const out = (event: Event) => {
     if (active && event.target instanceof Node && active.contains(event.target)) leave();
@@ -105,7 +118,7 @@ export function followNoteLinks(root: HTMLElement, id: string, locale: string) {
   document.addEventListener("keydown", key, { signal });
   document.addEventListener("pointerdown", close, { signal });
   window.addEventListener("resize", close, { signal });
-  window.addEventListener("scroll", close, { signal, capture: true });
+  window.addEventListener("scroll", scrolled, { signal, capture: true });
   return {
     display,
     close,

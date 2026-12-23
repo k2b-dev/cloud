@@ -418,6 +418,159 @@ describe("global search v2 (mockup port)", () => {
     }
   }, 30_000);
 
+  test("a preview keeps its own draft across hits, a failed submit and dismissal of the search", async () => {
+    const { page, close } = await open(desktop, "q=rechnung%202026-118");
+    try {
+      const id = "3446bb69-4a2c-4a96-b238-9fb54ef61387";
+      const form = {
+        kind: "Form",
+        id: "note",
+        title: "Notiz",
+        fields: [{ kind: "multiline", name: "note", label: "Meine Notiz" }],
+        submit: "Speichern",
+        then: { query: "mail.query.show" },
+      };
+      await page.route("**/api/search/preview?*", (route) =>
+        new URL(route.request().url()).searchParams.get("id") === "message1"
+          ? route.fulfill({ json: { formId: id, view: { version: 1, blocks: [form] } } })
+          : route.continue(),
+      );
+      const endpoint = "**/api/capabilities/v1/forms";
+      await page.route(endpoint, (route) => route.fulfill({ json: { status: "failed" } }));
+      await page.reload();
+      await waitForRows(page, 6);
+      const field = page.locator(".cloud-blocks__form textarea");
+      await field.fill("Bitte nachfragen");
+      actionCalls.length = 0;
+      const submitted = page.waitForRequest(endpoint);
+      await field.press("ControlOrMeta+Enter");
+      expect((await submitted).postDataJSON()).toEqual({ id, values: { note: "Bitte nachfragen" } });
+      await port(page).locator(".cloud-blocks__form [role=alert]").waitFor();
+      expect(actionCalls).toEqual([]);
+      expect(await opened(page)).toEqual([]);
+      await rows(page).nth(1).click();
+      await field.waitFor({ state: "detached" });
+      await rows(page).first().click();
+      expect(await field.inputValue()).toBe("Bitte nachfragen");
+      const input = port(page).locator("input[role=combobox]");
+      await field.press("Escape");
+      const discard = page.getByRole("button", { name: "Verwerfen", exact: true });
+      await discard.waitFor();
+      await page.keyboard.press("Escape");
+      await discard.waitFor({ state: "detached" });
+      expect(await field.inputValue()).toBe("Bitte nachfragen");
+      await page.mouse.click(5, 5);
+      await discard.waitFor();
+      await page.keyboard.press("Escape");
+      await discard.waitFor({ state: "detached" });
+      expect(await field.inputValue()).toBe("Bitte nachfragen");
+      await input.press("Escape");
+      await discard.click();
+      await port(page).waitFor({ state: "detached" });
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
+  test("a hit keeps what became of its form's entry while the person looks at another hit", async () => {
+    const { page, close } = await open(desktop, "q=rechnung%202026-118");
+    try {
+      const form = {
+        kind: "Form",
+        id: "note",
+        title: "Notiz",
+        fields: [{ kind: "text", name: "note", label: "Meine Notiz" }],
+        submit: "Speichern",
+        then: { action: "mail.message.note" },
+      };
+      let issued = 0;
+      await page.route("**/api/search/preview?*", (route) => {
+        if (new URL(route.request().url()).searchParams.get("id") !== "message1") return route.continue();
+        issued += 1;
+        return route.fulfill({ json: { formId: crypto.randomUUID(), view: { version: 1, blocks: [form] } } });
+      });
+      const endpoint = "**/api/capabilities/v1/forms";
+      const replies: (() => Promise<{ status?: number; json: unknown }>)[] = [];
+      let sent = 0;
+      await page.route(endpoint, async (route) => {
+        const reply = replies[sent]!;
+        sent += 1;
+        await route.fulfill(await reply());
+      });
+      const held = (reply: { status?: number; json: unknown }) => {
+        const gate = Promise.withResolvers<void>();
+        replies.push(() => gate.promise.then(() => reply));
+        return gate.resolve;
+      };
+      const lost = held({ status: 502, json: {} });
+      const saved = held({
+        json: { status: "done", summary: "Notiz gespeichert", view: { version: 1, blocks: [{ kind: "Text", text: "Neue Ansicht" }] } },
+      });
+      await page.reload();
+      await waitForRows(page, 6);
+      const shown = page.locator(".cloud-blocks__form");
+      const field = shown.getByRole("textbox", { name: "Meine Notiz" });
+      const send = shown.getByRole("button", { name: "Speichern" });
+      const visit = async (row: number) => {
+        await rows(page).nth(row).click();
+        if (row !== 0) await shown.waitFor({ state: "detached" });
+      };
+      const submit = async (text: string) => {
+        await field.fill(text);
+        const submitted = page.waitForRequest(endpoint);
+        await send.click();
+        await submitted;
+      };
+
+      // away and back while the request runs: it still runs, and nothing can be sent a second time
+      await submit("Bitte nachfragen");
+      await visit(1);
+      await visit(0);
+      await shown.getByText("Wird gesendet …").waitFor();
+      expect(await send.isDisabled()).toBeTrue();
+      expect(await field.inputValue()).toBe("Bitte nachfragen");
+
+      // the response is lost while another hit is shown: the entry's hit says so, for as long as the person wants
+      await visit(1);
+      const answered = page.waitForResponse(endpoint);
+      lost();
+      await answered;
+      const unclear = shown.getByText("Unklar, ob die Eingabe angekommen ist.");
+      for (const _visit of [1, 2]) {
+        await visit(0);
+        await unclear.waitFor();
+        expect(await field.inputValue()).toBe("Bitte nachfragen");
+        expect(await send.count()).toBe(0);
+        await visit(1);
+      }
+      expect([sent, issued]).toEqual([1, 1]);
+
+      // only the person asks for a new form
+      await visit(0);
+      await shown.getByRole("button", { name: "Neu laden" }).click();
+      await send.waitFor();
+      expect(await field.inputValue()).toBe("");
+      expect(issued).toBe(2);
+
+      // an answer that arrives meanwhile waits with its confirmation, once
+      await submit("Zweite Notiz");
+      await visit(1);
+      const done = page.waitForResponse(endpoint);
+      saved();
+      await done;
+      await visit(0);
+      await port(page).getByText("Neue Ansicht").waitFor();
+      await port(page).getByText("Notiz gespeichert").waitFor();
+      await visit(1);
+      await visit(0);
+      await port(page).getByText("Neue Ansicht").waitFor();
+      expect(await port(page).getByText("Notiz gespeichert").count()).toBe(0);
+      expect([sent, issued]).toEqual([2, 2]);
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
   test("a reply opens the new editor in the same app, never another app or a late result", async () => {
     const { page, close } = await open(desktop, "q=reply");
     try {
@@ -484,6 +637,55 @@ describe("global search v2 (mockup port)", () => {
       await close();
     }
   }, 30000);
+
+  test("an Action's editor never drops an entry the person has not sent, and says what happened when they stay", async () => {
+    const { page, close } = await open(desktop, "q=reply");
+    try {
+      const form = {
+        kind: "Form",
+        id: "note",
+        title: "Notiz",
+        fields: [{ kind: "text", name: "note", label: "Meine Notiz" }],
+        submit: "Speichern",
+        then: { action: "mail.message.note" },
+      };
+      await page.route("**/api/search/preview?*", (route) =>
+        new URL(route.request().url()).searchParams.get("id") === "message1"
+          ? route.fulfill({ json: { formId: crypto.randomUUID(), view: { version: 1, blocks: [form] } } })
+          : route.continue(),
+      );
+      await page.reload();
+      await waitForRows(page, 2);
+      const field = page.locator(".cloud-blocks__form").getByRole("textbox", { name: "Meine Notiz" });
+      await field.fill("Noch nicht gesendet");
+      const api = "**/api/capabilities/v1/actions/mail/message.reply";
+      await page.route(api, (route) =>
+        route.fulfill({ json: { data: {}, summary: "Entwurf angelegt", links: [{ rel: "edit", href: "/app/mail/box/compose/new" }] } }),
+      );
+      const discard = page.getByRole("button", { name: "Verwerfen", exact: true });
+      const press = async () => {
+        const request = page.waitForRequest(api);
+        await page.locator(".gs-actions").getByRole("button", { name: "Antworten" }).click();
+        await discard.waitFor();
+        return (await request).headers()["idempotency-key"];
+      };
+
+      const first = await press();
+      await page.keyboard.press("Escape");
+      await discard.waitFor({ state: "detached" });
+      await page.locator("[data-k2b-toast]", { hasText: "Entwurf angelegt" }).first().waitFor();
+      expect(await field.inputValue()).toBe("Noch nicht gesendet");
+      expect(await opened(page)).toEqual([]);
+
+      // the next press is the same request, and leaving is the person's word
+      expect(await press()).toBe(first!);
+      await discard.click();
+      await port(page).waitFor({ state: "detached" });
+      expect(await opened(page)).toEqual(["/app/mail/box/compose/new"]);
+    } finally {
+      await close();
+    }
+  }, 30_000);
 
   test("a hit's Actions run as the person; one whose policy asks shows Cloud's approval, which only a click answers", async () => {
     const { page, close } = await open(desktop, "q=rechnung%202026-118");

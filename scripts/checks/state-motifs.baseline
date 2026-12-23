@@ -16,7 +16,42 @@ packages/accounts/src/frontend/users/detail/UserScreen.tsx | line | fallback p
 packages/accounts/src/frontend/users/detail/UserScreen.tsx | state | ar-quiet
 packages/accounts/src/frontend/users/detail/record-port.tsx | state | ar-empty
 packages/accounts/src/frontend/users/new/NewUserScreen.tsx | state | nu-quiet
+packages/assistant/src/chat-code/SecretsDialog.tsx | icon | Placeholder icon
+packages/assistant/src/chat-code/SecretsDialog.tsx | line | fallback p
+packages/assistant/src/frontend/AssistantChatContextBox.tsx | line | fallback p
+packages/assistant/src/frontend/AssistantChatContextBox.tsx | state | assistant-context-box__empty
+packages/assistant/src/frontend/AssistantChatSidebar.tsx | line | fallback p
+packages/assistant/src/frontend/AssistantChatSidebar.tsx | state | assistant-sidebar-empty
 packages/assistant/src/frontend/AssistantCodeBlock.tsx | line | fallback li
+packages/assistant/src/frontend/AssistantEmptyChat.tsx | state | assistant-empty-project
+packages/assistant/src/frontend/v2/AssistantAllChatsDialogV2.tsx | icon | Empty icon
+packages/assistant/src/frontend/v2/AssistantChatSettingsV2.tsx | icon | Empty icon
+packages/assistant/src/frontend/v2/AssistantLearningActivityV2.tsx | icon | Empty icon
+packages/assistant/src/frontend/v2/AssistantLearningActivityV2.tsx | icon | Empty icon
+packages/assistant/src/frontend/v2/AssistantPrefsV2.tsx | line | fallback p
+packages/assistant/src/frontend/v2/AssistantPrefsV2.tsx | state | gs-none
+packages/assistant/src/frontend/v2/AssistantPrefsV2.tsx | state | gs-none
+packages/assistant/src/frontend/v2/AssistantProjectV2.tsx | line | fallback p
+packages/assistant/src/frontend/v2/AssistantProjectV2.tsx | state | gp-none
+packages/assistant/src/frontend/v2/AssistantProjectV2.tsx | state | gp-none
+packages/assistant/src/frontend/v2/assistant-prefs-tabs.port.tsx | line | fallback p
+packages/assistant/src/frontend/v2/assistant-prefs-tabs.port.tsx | line | fallback p
+packages/assistant/src/frontend/v2/assistant-prefs-tabs.port.tsx | line | fallback p
+packages/assistant/src/frontend/v2/assistant-prefs-tabs.port.tsx | state | gs-none
+packages/assistant/src/frontend/v2/assistant-prefs-tabs.port.tsx | state | gs-none
+packages/assistant/src/frontend/v2/assistant-skill-editor.port.tsx | state | gs-none
+packages/assistant/src/frontend/v2/assistant-skill-editor.port.tsx | state | gs-none
+packages/assistant/src/pwa/AllChats.tsx | icon | Placeholder icon
+packages/assistant/src/pwa/AllChats.tsx | state | assistant-pwa-empty
+packages/assistant/src/pwa/AssistantPwa.island.tsx | icon | Placeholder icon
+packages/assistant/src/pwa/AssistantPwa.island.tsx | icon | Placeholder icon
+packages/assistant/src/pwa/AssistantPwa.island.tsx | state | assistant-pwa-empty
+packages/chat/src/frontend/ChannelCatalog.tsx | state | chat-channel-catalog__empty
+packages/chat/src/frontend/ChatInfoPanel.tsx | state | chat-info__none
+packages/chat/src/frontend/ChatSearch.tsx | state | chat-search__empty
+packages/chat/src/frontend/ChatThreadColumn.tsx | state | chat-threads-page__empty
+packages/chat/src/frontend/ChatThreadsPage.tsx | state | chat-threads-page__empty
+packages/chat/src/frontend/SystemThreadDirectory.tsx | state | chat-threads-page__empty
 packages/cloud/src/access/AccessDialog.tsx | line | fallback p
 packages/cloud/src/access/AccessDialogV2.tsx | icon | Empty icon
 packages/cloud/src/access/AccessDialogV2.tsx | line | fallback Text
@@ -196,7 +231,52 @@ packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | line | fallback p
 packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | line | fallback p
 packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | state | ih-empty
 packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | state | ih-quiet
+packages/mail/src/frontend/MailCodeTools.tsx | state | mail-code-catchup__quiet
+packages/mail/src/frontend/_components/MailActivityDialog.tsx | icon | Empty icon
+packages/mail/src/frontend/_components/MailAttachmentLinksSettings.tsx | line | fallback Text
+packages/mail/src/frontend/_components/MailBulkTagDialog.tsx | icon | Placeholder icon
+packages/mail/src/frontend/_components/MailBulkTagDialog.tsx | icon | Placeholder icon
+packages/mail/src/frontend/_components/MailCalendarInvitation.tsx | icon | Placeholder icon
+packages/mail/src/frontend/_components/MailCalendarSettings.tsx | line | fallback Text
+packages/mail/src/frontend/_components/MailComposer.tsx | icon | Placeholder icon
+packages/mail/src/frontend/_components/MailComposerCalendarDialog.tsx | icon | Placeholder icon
+packages/mail/src/frontend/_components/MailComposerCalendarDialog.tsx | icon | Placeholder icon
+packages/mail/src/frontend/_components/MailComposerHistory.tsx | icon | Placeholder icon
+packages/mail/src/frontend/_components/MailConnectionSettings.tsx | icon | Placeholder icon
+packages/mail/src/frontend/_components/MailConnectionSettings.tsx | icon | Placeholder icon
+packages/mail/src/frontend/_components/MailConversationQuickLook.tsx | state | mail-quick-look__quiet
+packages/mail/src/frontend/_components/MailFolderSettings.tsx | icon | Placeholder icon
+packages/mail/src/frontend/_components/MailMessageCard.tsx | icon | Placeholder icon
+packages/mail/src/frontend/_components/MailOperationalSettings.tsx | icon | Empty icon
+packages/mail/src/frontend/_components/MailRemoteContentRulesDialog.tsx | line | fallback Text
+packages/mail/src/frontend/_components/MailSubscriptionDialog.tsx | line | fallback Text
+packages/mail/src/frontend/_components/MailboxDetails.tsx | line | fallback p
+packages/mail/src/frontend/_components/MailboxLogoSettings.tsx | icon | Placeholder icon
+packages/mail/src/frontend/_components/v2/MailAdminSecurity.island.tsx | icon | empty icon
+packages/mail/src/frontend/_components/v2/MailAdminSecurity.island.tsx | icon | empty icon
+packages/mail/src/frontend/_components/v2/MailAdminSecurity.island.tsx | icon | empty icon
+packages/mail/src/frontend/_components/v2/MailAdminSecurity.island.tsx | icon | empty icon
+packages/mail/src/frontend/_components/v2/MailAdminSecurity.island.tsx | icon | empty icon
+packages/mail/src/frontend/_components/v2/MailAdminSecurity.island.tsx | icon | empty icon
 packages/mail/src/frontend/_components/v2/MailAdminSecurityDetail.tsx | line | fallback Text
+packages/mail/src/frontend/_components/v2/mail-code.port.tsx | line | fallback p
+packages/mail/src/frontend/_components/v2/mail-code.port.tsx | state | quiet
+packages/notebooks/src/frontend/[id]/_components/book/BookNavigatorBody.tsx | icon | Placeholder icon
+packages/notebooks/src/frontend/[id]/_components/book/BookReader.tsx | icon | Placeholder icon
+packages/notebooks/src/frontend/[id]/_components/comments/CommentMargin.tsx | state | nb-empty-margin
+packages/notebooks/src/frontend/[id]/_components/comments/comment-controls.tsx | icon | Empty icon
+packages/notebooks/src/frontend/[id]/_components/detail/NoteDetails.tsx | state | nb-quiet
+packages/notebooks/src/frontend/[id]/_components/editor/EmptyNoteTemplates.tsx | state | notebook-empty-templates
+packages/notebooks/src/frontend/[id]/_components/editor/EmptyNoteTemplates.tsx | state | notebook-empty-templates__label
+packages/notebooks/src/frontend/[id]/_components/editor/EmptyNoteTemplates.tsx | state | notebook-empty-templates__list
+packages/notebooks/src/frontend/[id]/_components/editor/EmptyNoteTemplates.tsx | state | notebook-empty-templates__status
+packages/notebooks/src/frontend/[id]/_components/editor/EmptyNoteTemplates.tsx | state | notebook-empty-templates__status
+packages/notebooks/src/frontend/[id]/_components/look/NoteLookPickers.tsx | line | fallback p
+packages/notebooks/src/frontend/[id]/_components/sidebar/NoteTree.tsx | icon | Placeholder icon
+packages/notebooks/src/frontend/_components/AdminNotebooksScreen.tsx | line | fallback div
+packages/notebooks/src/frontend/_components/AdminNotebooksScreen.tsx | line | fallback p
+packages/notebooks/src/frontend/_components/AdminNotebooksScreen.tsx | line | fallback p
+packages/notebooks/src/frontend/lib/notebook-maps.tsx | state | notebook-map__empty
 packages/oauth/src/frontend/_components/OAuthScreen.tsx | line | fallback Text
 packages/oauth/src/frontend/_components/authorize.port.tsx | state | ov-quiet
 packages/oauth/src/frontend/_components/authorize.port.tsx | state | ov-quiet

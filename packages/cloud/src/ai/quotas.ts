@@ -135,13 +135,15 @@ export const aiQuotas = {
   },
   async prune() {
     // Preserve every supported quota window, including rules added while limits were off.
-    // One bounded batch per runtime sweep avoids long deletes on busy installations.
-    await sql`DELETE FROM ai.inference_calls WHERE id IN (
+    // One bounded batch per runtime sweep avoids long deletes on busy installations. MATERIALIZED picks the batch once:
+    // in `IN (SELECT … LIMIT …)` a plan may run the subquery again and take a further batch each time.
+    await sql`WITH batch AS MATERIALIZED (
       SELECT c.id FROM ai.inference_calls c WHERE c.started_at < now() - interval '8760 hours'
       AND (c.turn_id IS NOT NULL OR c.finished_at IS NOT NULL OR c.lease_expires_at<=now())
       AND NOT EXISTS(SELECT 1 FROM ai.turns t WHERE t.id=c.turn_id AND t.attempt=c.turn_attempt
         AND t.status='running' AND t.lease_expires_at>now())
-      ORDER BY c.started_at LIMIT 1000 FOR UPDATE SKIP LOCKED)`;
+      ORDER BY c.started_at LIMIT 1000 FOR UPDATE SKIP LOCKED)
+      DELETE FROM ai.inference_calls USING batch WHERE ai.inference_calls.id=batch.id`;
   },
   async reset(subject: AccessSubject, scope: string, requestId: string, actorId: string) {
     const identity = ids(subject);

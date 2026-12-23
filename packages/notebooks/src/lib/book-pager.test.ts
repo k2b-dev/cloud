@@ -28,10 +28,8 @@ const top = level(
 const inbound = level("we0002", [note("ra0004", "we0002", "Rampe 2"), note("li0005", "we0002", "Lieferanten")]);
 const state = (levels: SidebarLevel[]) => levels;
 
-test("a chapter with sub-pages: back to the page before it, on to its first sub-page, chapter 2 of 7", () => {
+test("a chapter with sub-pages: back to the page before it, on to its first sub-page", () => {
   expect(bookPager(state([top, inbound]), "we0002")).toEqual({
-    chapter: 2,
-    chapters: 7,
     previous: { id: "ov0001", title: "Überblick" },
     next: { id: "ra0004", title: "Rampe 2" },
   });
@@ -39,22 +37,20 @@ test("a chapter with sub-pages: back to the page before it, on to its first sub-
 
 test("a sub-page: back to its parent when it is the first, on past the parent's sub-pages to the next chapter", () => {
   expect(bookPager(state([top, inbound]), "ra0004")).toMatchObject({
-    chapter: 2,
     previous: { id: "we0002" },
     next: { id: "li0005" },
   });
   expect(bookPager(state([top, inbound]), "li0005")).toMatchObject({
-    chapter: 2,
     previous: { id: "ra0004" },
     next: { id: "tp0003", title: "Tourenplanung" },
   });
 });
 
 test("the first page has no way back; a page whose neighbour lies outside the loaded window offers none", () => {
-  expect(bookPager(state([top]), "ov0001")).toMatchObject({ chapter: 1, previous: null, next: { id: "we0002" } });
+  expect(bookPager(state([top]), "ov0001")).toMatchObject({ previous: null, next: { id: "we0002" } });
   // the window shows rows 40-41 of 60: the page before row 40 is not loaded, so Back stays out
   const window = level(null, [note("a00040", null, "A"), note("b00041", null, "B")], 40, 60);
-  expect(bookPager(state([window]), "a00040")).toEqual({ chapter: 41, chapters: 60, previous: null, next: { id: "b00041", title: "B" } });
+  expect(bookPager(state([window]), "a00040")).toEqual({ previous: null, next: { id: "b00041", title: "B" } });
 });
 
 test("sub-pages not loaded yet, or a level that goes on past its window, leave the way on unknown", () => {
@@ -92,6 +88,6 @@ test("Back can cross a window boundary and a folded chapter without moving the o
     return level(parent, [source.items[offset]!], offset, source.total);
   });
   expect(extra).toHaveLength(2);
-  expect(bookPager([visible], "tp0003", extra)).toMatchObject({ chapter: 3, previous: { id: "li0005" } });
+  expect(bookPager([visible], "tp0003", extra)).toMatchObject({ previous: { id: "li0005" } });
   expect(visible.items).toHaveLength(1);
 });

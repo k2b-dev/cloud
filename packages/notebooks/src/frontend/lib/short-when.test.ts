@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { shortWhen } from "./short-when";
+import { dayAndTime, shortWhen } from "./short-when";
 
 describe("shortWhen", () => {
   const berlin = { locale: "de", timeZone: "Europe/Berlin", base: "2026-11-30T09:00:00.000Z" };
@@ -21,4 +21,13 @@ describe("shortWhen", () => {
     expect(shortWhen("2026-11-30T07:00:00.000Z", context)).toBe("2 hr. ago");
     expect(shortWhen("2026-11-27T10:00:00.000Z", context)).toBe("Nov 27");
   });
+});
+
+test("dayAndTime names the day and the time in the reader's zone, and the year only in another one", () => {
+  const berlin = { locale: "de", timeZone: "Europe/Berlin", base: "2026-11-30T09:00:00.000Z" };
+  expect(dayAndTime("2026-11-20T11:00:00.000Z", berlin)).toBe("20. Nov., 12:00");
+  // the first minutes of 2026 in Berlin are still 2025 in UTC
+  expect(dayAndTime("2025-12-31T23:30:00.000Z", berlin)).toBe("1. Jan., 00:30");
+  expect(dayAndTime("2025-11-20T11:00:00.000Z", berlin)).toBe("20. Nov. 2025, 12:00");
+  expect(dayAndTime("2026-11-20T11:00:00.000Z", { ...berlin, locale: "en" })).toBe("Nov 20, 12:00");
 });

@@ -26,16 +26,19 @@ import {
   sharedConfig,
   useContext,
 } from "solid-js";
+import { unwrap } from "solid-js/store";
 import { CloudChartBlock, CloudExplorerView } from "#chat-charts";
+import { FormBlock } from "#view-form";
 import { importOnDemand } from "../browser/reload";
 import { type DescriptionObject, descriptionTable } from "../descriptions/description-table";
 import { formatDescriptionChange, formatDescriptionNumber } from "../descriptions/format";
 import { isV2Block, V2Block } from "./BlockKinds";
 import { DetailPanel, StatsPanel } from "./BlockPanels";
-import { BlockActions, useBlockFrame } from "./block-actions";
-import { blockFileName, figuresCopy, saveBlob, tableCopy, tableCsv, wholeTable } from "./block-copy";
+import { BlockActions, TableDownloads, useBlockFrame } from "./block-actions";
+import { blockFileName, figuresCopy, saveBlob, tableCopy, tableCsv, tableExport, wholeTable } from "./block-copy";
 import { BLOCK_PANEL_HEIGHTS, blockChartHeight, blockDescription, blockJson, filledRows } from "./description";
 import { externalHost } from "./external";
+import type { ViewFormHost } from "./forms";
 import { blockWords } from "./messages";
 import { blockDataAtPath } from "./path";
 import { failedBeforeHydration, retrySource } from "./picture";
@@ -44,9 +47,8 @@ import { SearchToggle } from "./search-toggle";
 
 /**
  * Draws checked, bound blocks with shared components: a capability result in the conversation, the details of an
- * approval, and the search preview. The renderer, never the app, decides depth: frames with a chart or table and cards
- * with an image are islands; key figures, text lists and the options of a choice stay flat. No app code, markup or
- * expression runs here; values come from bound paths.
+ * approval, and the search preview. The host chooses the surface. Chat lays results directly in the answer.
+ * Only bound paths supply values. No app code, markup or expression runs here.
  */
 
 /** A choice the person can answer once; Cloud owns its state and posts the chosen stable ids. */
@@ -75,6 +77,8 @@ export type BlockTreeProps = {
   timeZone: string;
   choice?: BlockChoiceState;
   draft?: BlockDraftState;
+  /** Where the view's one form is answered; without it the form only shows its fields. */
+  form?: ViewFormHost;
 };
 
 type Leaf<K extends Block["kind"]> = Extract<Block, { kind: K }>;
@@ -182,7 +186,7 @@ function DetailBlock(props: { block: Leaf<"Detail">; host: Host; locale: string 
     />
   );
   // In an approval the details already lie on their own surface, and the search dialog is flat inside: there a
-  // detail block is its title and its rows. Elsewhere it is a framed island.
+  // detail block is its title and its rows. Other hosts use the shared panel layout.
   return (
     <Switch
       fallback={
@@ -538,7 +542,7 @@ const onDemand = <T,>(importer: () => Promise<T>) => {
   };
 };
 const useTableCode = onDemand(() => import("../descriptions/description-blocks"));
-/** Key figures as one framed strip, with Copy beside them in a chat answer as the tiles had. */
+/** Key figures as one strip, with Copy beside them in a chat answer as the tiles had. */
 function FiguresPanel(props: { block: Leaf<"Stats">; locale: string }) {
   const frame = useBlockFrame();
   let strip: HTMLDivElement | undefined;
@@ -582,10 +586,7 @@ function TableLeaf(props: { block: Leaf<"Table">; spec: DescriptionObject; local
           const shown = wholeTable(root);
           return tableCopy(shown.columns, shown.rows);
         }}
-        download={(root) => {
-          const shown = wholeTable(root);
-          saveBlob(tableCsv(shown.columns, shown.rows), blockFileName(props.block.title, "csv"));
-        }}
+        download={() => saveBlob(tableCsv(exported()), blockFileName(props.block.title, "csv"))}
         content={() => <TableLeaf {...props} />}
       />
     ) : undefined;
@@ -602,69 +603,82 @@ function TableLeaf(props: { block: Leaf<"Table">; spec: DescriptionObject; local
     label: words().open,
   }));
   const table = createMemo(() => descriptionTable(props.spec, links()));
+  const exported = () => {
+    const value = table();
+    return tableExport(
+      props.block.columns.map(({ label }, i) => ({ label, id: value.columns[i]!.id })),
+      value.rows.map((row) => row.cells),
+      value.footer?.values,
+    );
+  };
   return (
-    <Show
-      when={code()}
-      fallback={
-        <DashboardFrame
-          title={props.block.title}
-          subtitle={props.block.subtitle}
-          headingLevel={4}
-          state={code() === null ? "error" : "loading"}
-          onRetry={code() === null ? load : undefined}
-          height={height() ? `${height()}px` : undefined}
-          footer={counted() ? footer({ query: "", shown: 0, total: items(props.block.rows).length }) : undefined}
-          class={counted() ? "cloud-table-frame" : undefined}
-          tools={
-            <>
-              <Show when={props.block.search}>
-                <Show when={counted()}>
-                  <SearchToggle label={words().searchTable} disabled />
-                </Show>
-                <TextInput
-                  class={counted() ? "cloud-table-search" : undefined}
-                  type="search"
-                  icon="ti ti-search"
-                  aria-label={props.block.title}
-                  placeholder={words().search}
-                  value=""
-                  disabled
-                />
-              </Show>
-              {actions()}
-            </>
-          }
-          reserve={
-            <DataTable
-              ariaLabel={props.block.title}
-              surface="plain"
-              rows={table().rows}
-              columns={table().columns}
-              renderCell={table().renderCell}
-              footer={table().footer}
-            />
-          }
-        />
-      }
-    >
-      {(loaded) => {
-        const Table = loaded().TableBlock;
-        return (
-          <Table
-            spec={props.spec}
-            state="ready"
+    <>
+      <Show
+        when={code()}
+        fallback={
+          <DashboardFrame
             title={props.block.title}
             subtitle={props.block.subtitle}
-            height={height()}
             headingLevel={4}
-            empty={props.block.empty}
-            rowLinks={links()}
-            actions={actions()}
-            {...(counted() ? { footer, compactSearch: true } : {})}
+            state={code() === null ? "error" : "loading"}
+            onRetry={code() === null ? load : undefined}
+            height={height() ? `${height()}px` : undefined}
+            footer={counted() ? footer({ query: "", shown: 0, total: items(props.block.rows).length }) : undefined}
+            class={counted() ? "cloud-table-frame" : undefined}
+            tools={
+              <>
+                <Show when={props.block.search}>
+                  <Show when={counted()}>
+                    <SearchToggle label={words().searchTable} disabled />
+                  </Show>
+                  <TextInput
+                    class={counted() ? "cloud-table-search" : undefined}
+                    type="search"
+                    icon="ti ti-search"
+                    aria-label={props.block.title}
+                    placeholder={words().search}
+                    value=""
+                    disabled
+                  />
+                </Show>
+                {actions()}
+              </>
+            }
+            reserve={
+              <DataTable
+                ariaLabel={props.block.title}
+                surface="plain"
+                rows={table().rows}
+                columns={table().columns}
+                renderCell={table().renderCell}
+                footer={table().footer}
+              />
+            }
           />
-        );
-      }}
-    </Show>
+        }
+      >
+        {(loaded) => {
+          const Table = loaded().TableBlock;
+          return (
+            <Table
+              spec={props.spec}
+              state="ready"
+              title={props.block.title}
+              subtitle={props.block.subtitle}
+              height={height()}
+              headingLevel={4}
+              empty={props.block.empty}
+              rowLinks={links()}
+              actions={actions()}
+              {...(counted() ? { footer, compactSearch: true } : {})}
+            />
+          );
+        }}
+      </Show>
+      <Show when={frame && items(props.block.rows).length}>
+        <TableDownloads title={props.block.title} read={code() ? exported : undefined} />
+      </Show>
+    </>
   );
 }
 
@@ -736,9 +750,11 @@ export function BlockLeaf(props: {
   timeZone: string;
   choice?: BlockChoiceState;
   draft?: BlockDraftState;
+  form?: ViewFormHost;
 }) {
   const words = () => blockWords(props.locale);
-  const block = props.block;
+  // Row paths read only own data properties. In live chat, read the bound JSON behind Solid's getter proxy.
+  const block = ["List", "Cards", "Choice", "Table"].includes(props.block.kind) ? unwrap(props.block) : props.block;
   // The v2 kinds stand in a v2 scope of their own: their parts read v2's tokens, which every Cloud page loads.
   if (isV2Block(block))
     return (
@@ -812,9 +828,12 @@ export function BlockLeaf(props: {
       return <ChoiceBlock block={block} locale={props.locale} choice={props.choice} />;
     case "Draft":
       return <DraftBlock block={block} draft={props.draft} />;
+    case "Form":
+      // A view's form; a Code page draws its own controls on its page. Inside an approval a form is only shown.
+      return "then" in block ? (
+        <FormBlock block={block} locale={props.locale} timeZone={props.timeZone} host={props.form} readOnly={props.host === "review"} />
+      ) : null;
     case "Stats":
-      // One framed strip in every place: the conversation and approvals (cloud-dev/v2-assistant-panel-tabs v24, which
-      // replaces the flat row of v12) and the search preview (cloud-dev/v2-global-search v9).
       return <FiguresPanel block={block} locale={props.locale} />;
     case "Table":
       return <TableLeaf block={block} spec={descriptionSpec(blockDescription(block, words(), props.timeZone))} locale={props.locale} />;
@@ -837,8 +856,7 @@ export function BlockLeaf(props: {
         />
       );
     case "Chart":
-      // A chart draws as Gustav's charts do: its code loads on demand, and the server's drawing holds its place. Like a
-      // table it stands in a frame, so the islands of one view match.
+      // The frame holds the server drawing's place while the chart code loads.
       return (
         <Show
           when={block.description}
@@ -860,7 +878,7 @@ export function BlockLeaf(props: {
         </Show>
       );
     default:
-      // Code controls render on their pages. View forms are a contract until their submission flow is available.
+      // Code controls render on their pages.
       return null;
   }
 }
@@ -876,6 +894,7 @@ function Blocks(props: {
   timeZone: string;
   choice?: BlockChoiceState;
   draft?: BlockDraftState;
+  form?: ViewFormHost;
 }) {
   const groups = createMemo(() => {
     const result: Block[][] = [];
@@ -907,6 +926,7 @@ function Blocks(props: {
                   timeZone={props.timeZone}
                   choice={props.choice}
                   draft={props.draft}
+                  form={props.form}
                 />
               )}
             </For>
@@ -932,6 +952,7 @@ export function BlockTree(props: BlockTreeProps): JSX.Element {
         timeZone={props.timeZone}
         choice={props.choice}
         draft={props.draft}
+        form={props.form}
       />
     </ChoiceContext.Provider>
   );

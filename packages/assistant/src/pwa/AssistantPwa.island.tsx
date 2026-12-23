@@ -1046,6 +1046,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
                     onCheckAction: (request) => chat.checkAction(request),
                     onEditDraft: (request, values, digest) => chat.editDraft(request, values, digest),
                     onChoice: (request, blockId, ids) => chat.submitChoice(request, blockId, ids),
+                    onForm: (request, blockId, values) => chat.submitForm(request, blockId, values),
                     onShowQuestion: (anchor) => {
                       const conversationId = chat.activeConversationId();
                       if (conversationId) jump({ conversationId, anchor });

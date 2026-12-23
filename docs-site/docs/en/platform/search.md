@@ -274,17 +274,20 @@ person through the normal Action pipeline, with the result as the Action's
 - The Action's policy decides whether Cloud asks first. A `silent` Action
   runs at once. An Action whose policy asks, and one without a policy that is
   `destructive` or `openWorld`, first shows Cloud's `ApprovalCard` with the
-  Action's review in the preview; only a click approves it, never a key. A
-  click on a button is no consent of its own; a form the person sends is
-  ([#4784](https://github.com/k2b-dev/cloud/issues/4784)).
+  Action's review in the preview; only a click approves it, never a key.
+  Neither a click on a button nor a submitted form replaces that approval; see
+  [Forms](/en/docs/platform/capability-views#forms).
 - After the Action runs, a message shows the result's `summary`, or the
-  Action's label without one, and the preview reads the result again. Pressing
-  the Action again sends the same idempotency key until the search answers
-  anew; a refusal (4xx) starts a new request. To continue in
-  an editor, return an `edit` link under `/app/<appId>/` in the Action result.
-  For example, a reply opens the new draft for editing. The search follows
-  this link only while the same hit is still in the preview. An `open` link
-  alone leaves the person in the search.
+  Action's label without one, and the preview reads the result again. A
+  preview whose form holds an entry stays as it is. Pressing the Action again
+  sends the same idempotency key until the search answers anew; a refusal
+  (4xx) starts a new request.
+- To continue in an editor, return an `edit` link under `/app/<appId>/` in
+  the Action result. For example, a reply opens the new draft for editing. The
+  search follows this link only while the same hit is still in the preview. An
+  `open` link alone leaves the person in the search. When a form in the search
+  holds an entry, Cloud asks before it follows the link; a person who stays
+  sees the message, and the next press sends the same request again.
 
 ## Authorize every result
 

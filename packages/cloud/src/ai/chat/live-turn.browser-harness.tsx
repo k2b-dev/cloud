@@ -54,6 +54,7 @@ render(
         onContinueTurn: (message) => void continued.push(message),
         onApproval: async (request, input) => void approvals.push({ callId: request.callId, ...input }),
         onRevokeWebsite: async (origin) => void revoked.push(origin),
+        onForm: async () => ({ status: "failed" }),
         fileUrl: (path) => `/files?path=${encodeURIComponent(path)}`,
         onOpenFile: (path) => void opened.push(path),
         // A host's decision line as Gustav draws it: sign, sentence, one small secondary action at the end.

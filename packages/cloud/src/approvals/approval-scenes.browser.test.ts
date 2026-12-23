@@ -333,7 +333,7 @@ describe("Approval scenes", () => {
       }, 60_000);
 
   for (const width of [1440, 390])
-    test(`Gustav's chart at ${width} px is an island with its own head: title, Copy and Maximize, no origin line`, async () => {
+    test(`Gustav's chart at ${width} px sits flush in the answer with its title, Copy and Maximize`, async () => {
       const page = await open("gustav", width);
       try {
         expect(await noOverflow(page)).toBe(0);
@@ -342,6 +342,7 @@ describe("Approval scenes", () => {
         const look = await page.evaluate(() => {
           const frame = document.querySelector<HTMLElement>('.cloud-blocks__cell[data-kind="Chart"] .k2b-dashboard-frame');
           const head = frame?.querySelector(".k2b-chart-explorer__header");
+          const surface = getComputedStyle(frame!);
           return {
             origin: document.querySelectorAll(".cloud-capability-view__head").length,
             title: head?.querySelector(".k2b-chart-explorer__title")?.textContent?.trim(),
@@ -351,7 +352,7 @@ describe("Approval scenes", () => {
             buttons: [...(head?.querySelectorAll(".cloud-block-actions button") ?? [])].map((button) =>
               Math.round(button.getBoundingClientRect().height),
             ),
-            island: frame ? getComputedStyle(frame).boxShadow !== "none" || getComputedStyle(frame).borderTopWidth !== "0px" : false,
+            surface: [surface.borderTopWidth, surface.borderRadius, surface.boxShadow, surface.padding, surface.backgroundColor],
           };
         });
         await shot(page, `06-gustav-diagramm-light-${width}`);
@@ -360,14 +361,14 @@ describe("Approval scenes", () => {
         // Feinschliff v3: Copy as a picture and Maximize, 30 px, no view switcher of the explorer's own.
         expect(look.tools).toEqual(["Diagramm als Bild kopieren", "Maximieren"]);
         for (const height of look.buttons) expect(height).toBe(30);
-        expect(look.island).toBe(true);
+        expect(look.surface).toEqual(["0px", "0px", "none", "0px", "rgba(0, 0, 0, 0)"]);
       } finally {
         await page.close();
       }
     });
 
   for (const width of [1440, 390])
-    test(`Gustav's key figures at ${width} px stand in one framed strip under one head, his chart as an island`, async () => {
+    test(`Gustav's key figures at ${width} px share the answer surface without an outer frame or cell dividers`, async () => {
       const page = await open("konten", width);
       try {
         expect(await noOverflow(page)).toBe(0);
@@ -422,10 +423,9 @@ describe("Approval scenes", () => {
         }
         // A negative figure reads red, given as text with its minus sign.
         expect(look.negative).not.toBe(look.positive);
-        // One framed strip (v24, which replaces the flat row of v12): a frame with the card's corners, a hairline between
-        // the figures, no tile shadow.
-        expect(look.strip).toEqual(["1px", "14px"]);
-        expect(look.cells.map(([, , divider]) => divider)).toEqual(["0px", "1px", "1px", "1px"]);
+        // Only spacing separates figures in the chat. The search preview keeps its own framed strip.
+        expect(look.strip).toEqual(["0px", "0px"]);
+        expect(look.cells.map(([, , divider]) => divider)).toEqual(["0px", "0px", "0px", "0px"]);
         for (const [, shadow] of look.cells) expect(["none", "rgba(0, 0, 0, 0) 0px 0px 0px 0px"]).toContain(shadow ?? "");
       } finally {
         await page.close();
@@ -433,7 +433,7 @@ describe("Approval scenes", () => {
     });
 
   for (const width of [1440, 390])
-    test(`key figures Gustav drew as stat charts or as cards stand as one framed strip under his head at ${width} px`, async () => {
+    test(`key figures Gustav drew as stat charts or as cards share the same layout in the answer at ${width} px`, async () => {
       const page = await open("kennzahlen", width);
       try {
         expect(await noOverflow(page)).toBe(0);
@@ -597,7 +597,7 @@ describe("Approval scenes", () => {
     }
   });
 
-  test("searching the table keeps its island's height", async () => {
+  test("searching the table keeps its height", async () => {
     const page = await open("baustein", 1440);
     try {
       await page.locator(".cloud-capability-view .k2b-dashboard-frame__content table").first().waitFor();
@@ -643,8 +643,7 @@ describe("Approval scenes", () => {
       expect(await search.evaluate((input) => input === document.activeElement)).toBe(true);
       await search.fill("Schrauben");
       await settled(page);
-      // The search lies over the title, which keeps its room and stays the island's heading: neither the head nor the
-      // island moves.
+      // The search lies over the title, which keeps its room and stays the table's heading without moving the rows.
       expect(await title.evaluate((node) => getComputedStyle(node.parentElement as Element).opacity)).toBe("0");
       expect(await head.boundingBox()).toEqual(before.head);
       expect(await frame.boundingBox()).toEqual(before.frame);
@@ -700,8 +699,10 @@ describe("Approval scenes", () => {
       const lightbox = page.locator(".k2-lightbox[open]");
       await lightbox.locator(".k2-lightbox-view .k2b-dashboard-frame__content table").first().waitFor();
       const name = () => lightbox.locator(".k2-lightbox-name").textContent();
+      // the origin is the hint of the name
+      const origin = () => lightbox.locator(".k2-lightbox-name").getAttribute("title");
       expect(await name()).toContain("PayPal-Buchungen im November");
-      expect(await name()).toContain("Mail · Tabelle · Stand");
+      expect(await origin()).toContain("Mail · Tabelle · Stand");
       // Only a picture needs the Lightbox at rest: under its blur a frame takes about two seconds in WebKit without a GPU.
       if (process.env.CAPBLOCKS_SHOTS) {
         await settled(page);
@@ -720,7 +721,7 @@ describe("Approval scenes", () => {
       const shows = (text: string) => lightbox.locator(".k2-lightbox-name", { hasText: text }).waitFor();
       await page.keyboard.press("ArrowRight");
       await shows("PayPal-Umsatz");
-      expect(await name()).toContain("Gustav · Diagramm");
+      expect(await origin()).toContain("Gustav · Diagramm");
       await page.keyboard.press("ArrowLeft");
       await shows("PayPal-Buchungen im November");
       await page.keyboard.press("ArrowLeft");
@@ -730,7 +731,7 @@ describe("Approval scenes", () => {
     }
   });
 
-  test("Copy in the Lightbox answers in place, there is no zoom pill, and Escape gives the focus back to Maximize", async () => {
+  test("Copy in the Lightbox answers with a toast, there are no tools, and Escape gives the focus back to Maximize", async () => {
     const page = await open("baustein", 1440);
     try {
       await page.locator(".cloud-capability-view .k2b-dashboard-frame__content table").first().waitFor();
@@ -738,17 +739,14 @@ describe("Approval scenes", () => {
       await opener.click();
       const lightbox = page.locator(".k2-lightbox[open]");
       await lightbox.locator(".k2-lightbox-name", { hasText: "PayPal-Buchungen im November" }).waitFor();
-      // As in the block's head: its sign turns into a check, its width stays.
       await useClipboard(page);
-      const copy = lightbox.locator(" .k2-lightbox-wide button", { hasText: "Kopieren" });
-      await settled(page);
-      const before = await copy.boundingBox();
-      await copy.click();
-      await copy.locator("i.ti-check").waitFor();
-      expect(await copy.boundingBox()).toEqual(before);
-      expect(await lightbox.locator(".k2-lightbox-view [role=status]").first().textContent()).toBe("Kopiert");
-      // No zoom pill for a block.
-      expect(await lightbox.locator(".k2-lightbox-bar").evaluate((bar) => getComputedStyle(bar).visibility)).toBe("hidden");
+      await lightbox.getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.getByRole("menuitem", { name: "Kopieren" }).click();
+      await page.getByText("Kopiert", { exact: true }).first().waitFor();
+      const text = await page.evaluate(() => navigator.clipboard.readText());
+      expect(text.split("\n")[0]).toBe("Datum\tEmpfänger\tVerwendung\tBetrag");
+      // A block has no scale, so it has no tools.
+      expect(await lightbox.locator(".k2-lightbox-tools").count()).toBe(0);
       await page.keyboard.press("Escape");
       await lightbox.waitFor({ state: "detached" });
       expect(await opener.evaluate((button) => button === document.activeElement)).toBe(true);

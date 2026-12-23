@@ -44,7 +44,10 @@ test("the Lightbox reads shown images, PDFs and video from the address, loads te
   expect(image).toMatchObject({ src: file({}).href, thumbnail: file({}).href, downloadUrl: file({}).href });
   expect(image.load).toBeUndefined();
   expect(item({})).toMatchObject({ name: "Raumplan-v3.pdf", meta: "PDF · 1.25 MB", src: file({}).href });
-  expect(item({ name: "clip.mp4", mimeType: "video/mp4" }).src).toBe(file({}).href);
+  // the server hands out media only as a download, so a tab would save the file; pictures and PDFs open there
+  for (const media of [item({ name: "clip.mp4", mimeType: "video/mp4" }), item({ name: "voice.mp3", mimeType: "audio/mpeg" })])
+    expect(media).toMatchObject({ src: file({}).href, newTab: false });
+  expect([image.newTab, item({}).newTab]).toEqual([undefined, undefined]);
   const log = item({ name: "wartung.log", mimeType: "text/plain", size: 14_000 });
   expect(log.src).toBeUndefined();
   expect(log.load).toBeFunction();

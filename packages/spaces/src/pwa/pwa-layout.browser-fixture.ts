@@ -1,3 +1,4 @@
+import type { SpaceItemTemplate } from "@/contracts";
 import type { PwaGroup, PwaRow, PwaSpace } from "./space";
 import type { PwaTask } from "./task";
 
@@ -63,4 +64,37 @@ export const task = (index: number): PwaTask => ({
   canWrite: true,
   statuses: summerFair().statuses,
   claim: null,
+});
+
+/** A colleague whom the Space's template assigns. */
+export const colleague = {
+  id: "22222222-2222-4222-8222-222222222222",
+  kind: "user" as const,
+  displayName: "Robin Beispiel",
+  avatarHash: null,
+};
+
+/** A task template of the Space that assigns the colleague. */
+export const stageTemplate = (): SpaceItemTemplate => ({
+  id: "Tem001",
+  spaceId: "Space1",
+  createdAt: "2026-01-01T00:00:00Z",
+  updatedAt: "2026-01-01T00:00:00Z",
+  kind: "task",
+  name: "Stage",
+  title: "Stage",
+  icon: null,
+  description: null,
+  priority: null,
+  tags: [],
+  assignees: [colleague],
+  assignCreator: false,
+  checklist: [],
+  estimatedDurationMinutes: null,
+  location: null,
+  url: null,
+  allDay: false,
+  durationMinutes: null,
+  timeOfDay: null,
+  dateRule: { type: "none" },
 });

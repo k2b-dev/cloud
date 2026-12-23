@@ -5,6 +5,8 @@ import { createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, 
 import type { SearchRecentItem } from "../api/search/recent-schemas";
 import { SEARCH_APP_RESULT_LIMIT, SEARCH_PAGE_SIZE, type SearchApp, type SearchItem } from "../api/search/schemas";
 import type { BlockTree } from "../blocks/BlockTree";
+import type { ViewFormHost } from "../blocks/forms";
+import { issuedFormHost } from "../blocks/issued-form-host";
 import type { CloudResourceRef } from "../contracts";
 import { matchNavigationSearchItems, type NavigationSearchItem } from "./navigation-search";
 import { importOnDemand } from "./reload";
@@ -567,10 +569,39 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
   const updateCaret = () => setCaret(refs.input?.selectionStart ?? input().length);
   const isApp = (item: SearchItem) => navigation().some((link) => link === item && link.kind === "app");
   // Only a hit the person may read asks its reader; the others keep the search facts.
-  const preview = createSearchPreview(() => {
+  const previewRef = () => {
     const item = showResults() ? previewItem() : undefined;
     return item && "ref" in item && item.readable ? item.ref : undefined;
+  };
+  const preview = createSearchPreview(previewRef);
+  /**
+   * The preview's form, answered as the person: a new view replaces the preview with a short confirmation; an answer
+   * without one keeps the view, and the next visit asks the reader again. An answer that arrives while the person looks
+   * at another hit waits there for them. The sending code loads with the first answer.
+   */
+  const previewForm = createMemo((): ViewFormHost | undefined => {
+    const state = preview();
+    const ref = previewRef();
+    if (state.state !== "view" || !state.form || !ref) return undefined;
+    const host = issuedFormHost(state.form, {
+      locale,
+      onDone: (reply, confirmation) => (reply.view ? preview.replace(ref, reply.view, reply.formId, confirmation) : preview.spend(ref)),
+      reload: () => preview.reload(ref, true),
+    });
+    return {
+      ...host,
+      draft: keys === "v2" ? state.draft : undefined,
+      submit: async (values, confirmation) => {
+        const reply = await host.submit(values, confirmation);
+        if (reply.status === "expired") preview.spend(ref);
+        return reply;
+      },
+    };
   });
+  const previewNote = () => {
+    const state = preview();
+    return state.state === "view" ? state.note : undefined;
+  };
   // A reader view draws with the block renderer, which pages using the search must not carry up front: the dialog
   // warms it silently, and a view that answers first keeps the held loading room until the renderer is there.
   const [blockTree, setBlockTree] = createSignal<typeof BlockTree>();
@@ -689,6 +720,8 @@ export function createResourceSearch(props: CloudResourceSearchProps, options: R
     blockTree,
     blockTreeFailed,
     previewView,
+    previewForm,
+    previewNote,
     previewMetadata,
   };
 }

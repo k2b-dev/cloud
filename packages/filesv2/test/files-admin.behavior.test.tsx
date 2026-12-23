@@ -70,6 +70,7 @@ const lastDialog = (dom: { document: Document }) =>
 const clock = { now: "2026-11-30T09:40:00.000Z", dateConfig: { locale: "en", timeZone: "Europe/Berlin" } };
 const row = (patch: Partial<InventoryEntry> & Pick<InventoryEntry, "name">): InventoryEntry => ({
   identityId: `${patch.name}-id`,
+  backend: "filegate",
   baseId: null,
   operationId: null,
   area: "cloud",
@@ -114,6 +115,7 @@ describe("Files administration on UI v2", () => {
   };
   const storages = async (options: {
     items?: InventoryEntry[];
+    next?: string;
     location?: Partial<AdminLocation>;
     root?: Partial<RootSummary> | null;
     issue?: string | null;
@@ -127,6 +129,7 @@ describe("Files administration on UI v2", () => {
     const data: AdminResult = {
       ...base,
       issue: options.issue ?? null,
+      next: options.next ?? null,
       root: options.root === null ? null : { ...base.root!, ...options.root },
     };
     const dom = mount(() =>
@@ -226,7 +229,7 @@ describe("Files administration on UI v2", () => {
     await settle();
     setData({ ...initial, location: { ...initial.location, open: undefined } });
     await settle();
-    expect(dom.root.querySelector(".fa-det")).toBeNull();
+    expect(dom.root.querySelectorAll(".fa-det")).toHaveLength(0);
     buttonNamed(dom.document, "Try again")!.click();
     await settle();
     expect(requests[1]!.input).toEqual({ param: { id: shares[0]!.id } });
@@ -308,6 +311,9 @@ describe("Files administration on UI v2", () => {
       displayName: null,
       identityId: null,
       status: "orphaned",
+      locationKey: "shown-storage",
+      entryId: "shown-directory",
+      revision: "shown-revision",
       actions: { create: false, adopt: false, browse: true, archive: true, delete: true, retire: false },
     });
     const dom = await storages({ items: [old], location: { open: "old-user" } });
@@ -327,7 +333,19 @@ describe("Files administration on UI v2", () => {
     expect(confirm().disabled).toBe(false);
     confirm().click();
     await flush();
-    expect(requests[0]!.input).toEqual({ json: { area: "cloud", kind: "users", name: "old-user", confirmPath: "users/old-user" } });
+    // The key names the storage of the shown row, so the deed cannot reach another one with the same name. The id and
+    // revision name the directory as it was shown, so it cannot take what changed since.
+    expect(requests[0]!.input).toEqual({
+      json: {
+        area: "cloud",
+        kind: "users",
+        name: "old-user",
+        locationKey: "shown-storage",
+        entryId: "shown-directory",
+        revision: "shown-revision",
+        confirmPath: "users/old-user",
+      },
+    });
     requests[0]!.resolve(Response.json({ ok: false, code: "binding_conflict", message: "Directory changed." }, { status: 409 }));
     await settle();
     expect(text(dom)).toContain("Directory changed.");
@@ -339,7 +357,10 @@ describe("Files administration on UI v2", () => {
     expect([...archive.querySelectorAll<HTMLInputElement>("input")].at(-1)!.value).toBe("archive");
     buttonNamed(archive, "Archive")!.click();
     await flush();
-    expect(requests[1]).toMatchObject({ kind: "archive", input: { json: { name: "old-user", archivePath: "archive" } } });
+    expect(requests[1]).toMatchObject({
+      kind: "archive",
+      input: { json: { name: "old-user", locationKey: "shown-storage", archivePath: "archive" } },
+    });
     requests[1]!.resolve(Response.json({ id: "op", state: "pending", path: "archive/old-user" }));
     await settle();
     expect(text(dom)).toContain("Started");
@@ -368,6 +389,44 @@ describe("Files administration on UI v2", () => {
     buttonNamed(lastDialog(dom), "Try again")!.click();
     await flush();
     expect(requests[0]).toMatchObject({ kind: "retry", input: { param: { id: "pending-restore" } } });
+  });
+
+  test.each(["s3:next", ""])("a filtered page without matches keeps its continuation %p instead of an empty answer", async (next) => {
+    const dom = await storages({ items: [], next, location: { status: "orphaned" } });
+    expect(text(dom)).not.toContain("No storages match.");
+    expect(dom.root.querySelectorAll('[aria-rowcount="-1"], [aria-setsize="-1"]').length).toBeGreaterThan(0);
+  });
+
+  test("a Filegate outage keeps the directories that object storage answered for", async () => {
+    const dom = await storages({ items: [row({ name: "alice", backend: "s3" })], next: "fs:", issue: "unavailable", root: null });
+    expect(text(dom)).toContain("Alice Example");
+  });
+
+  test("a Filegate outage keeps the archive, which the database lists", async () => {
+    const archived: ArchiveEntry = {
+      id: "archive-s3",
+      area: "cloud",
+      kind: "users",
+      operationId: null,
+      canRetry: false,
+      name: "former-user",
+      path: "archive/former-user",
+      originalPath: "users/former-user",
+      state: "archived",
+      createdAt: "2026-09-17T00:00:00Z",
+      canRestore: true,
+      canDelete: true,
+    };
+    const dom = await storages({ location: { view: "archive" }, archives: [archived], issue: "unavailable", root: null });
+    expect(text(dom)).toContain("former-user");
+    expect(text(dom)).not.toContain("Filegate cannot be reached");
+  });
+
+  test("an old name-only link never opens a different backend on a collision", async () => {
+    const items = [row({ name: "alice", backend: "s3" }), row({ name: "alice" })];
+    const dom = await storages({ items, location: { open: "alice" } });
+    expect(dom.root.querySelectorAll(".fa-det")).toHaveLength(0);
+    expect(dom.root.querySelectorAll("tr[data-sel]")).toHaveLength(0);
   });
 
   test("a row offers its permitted creation directly, asks first, and the open directory explains its state", async () => {
@@ -402,6 +461,7 @@ describe("Files administration on UI v2", () => {
 
   const report: FileEntry = { path: "report.txt", name: "report.txt", directory: false, size: 42, modified: "2026-09-19T12:00:00Z" };
   const browse: AdminBrowseResult = {
+    locationKey: "shown-storage",
     area: "cloud",
     kind: "users",
     name: "alice",
@@ -428,6 +488,27 @@ describe("Files administration on UI v2", () => {
     await flush();
     return { dom, close: () => setEntry(undefined), open: setEntry };
   };
+
+  test("a deletion sends the file as it was shown, and the page reads again when the file has changed since", async () => {
+    const { storageActions } = await import("../src/frontend/admin-v2/actions");
+    const remove = () => storageActions("Failed").deleteEntry(browse, { ...report, entryId: "shown-file", revision: "shown-revision" });
+    const refuse = async (code: string) => {
+      const refused = remove().catch((error: unknown) => error);
+      await flush();
+      requests.at(-1)!.resolve(Response.json({ ok: false, code, message: "Refused in the server's words." }, { status: 409 }));
+      expect(await refused).toMatchObject({ message: "Refused in the server's words.", code });
+    };
+    await refuse("operation_pending");
+    expect(requests[0]).toMatchObject({
+      kind: "delete-entry",
+      input: { json: { path: "report.txt", locationKey: "shown-storage", entryId: "shown-file", revision: "shown-revision" } },
+    });
+    expect(refreshes).toBe(0);
+    for (const [index, code] of ["source_changed", "binding_changed", "location_key_required"].entries()) {
+      await refuse(code);
+      expect(refreshes).toBe(index + 1);
+    }
+  });
 
   test("changing the version file removes every discarded row from the pending DOM", async () => {
     const { dom, open } = await versions();
@@ -472,7 +553,7 @@ describe("Files administration on UI v2", () => {
 
   test("a version is deleted for good only with the file's full path, and the list reads again after it", async () => {
     const { dom } = await versions();
-    const locator = { area: "cloud", kind: "users", name: "alice", path: "report.txt" };
+    const locator = { area: "cloud", kind: "users", name: "alice", path: "report.txt", locationKey: "shown-storage" };
     expect(requests[0]!.input).toEqual({ query: locator });
     expect(lastDialog(dom).querySelector('.fa-events[aria-busy="true"]')).not.toBeNull();
     // while the rows load only the version history waits; the path is known and stands whole, never as a loading placeholder

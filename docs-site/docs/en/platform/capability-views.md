@@ -98,7 +98,7 @@ locale.
 | `Cards`, `Image`, `Explorer` | yes | yes | yes | yes, no `Cards.choose` |
 | `Timeline`, `List`, `Figure`, `Ticks`, `Status`, `Links` (view level 2) | yes | no | yes | yes |
 | `Link` | Cloud paths of the app, resource links, `https:` | Cloud paths | Cloud paths | same as Result |
-| `Form` | yes | no | yes | contract only |
+| `Form` | yes | no | yes | yes |
 | `Choice` | yes | no | no | no |
 | `Draft` | no | yes | no | no |
 
@@ -125,16 +125,15 @@ New and changed blocks:
 A `color` is a data colour as `#rrggbb`, such as a calendar's. It never carries
 meaning; states keep their tones.
 
-Key figures (`Stats`) stand in one framed strip with a line between them, in
-every place: the figure in the lead type role, its sign on a chip tinted by
-`tone`, and one quiet line under it. Without a sign, `tone` colours the figure
-itself; a negative figure reads red. In a conversation a `Detail` is a framed
-panel with its title and a label column, its rows spaced by their height, and
-an earlier value named quietly after the new one.
+Key figures (`Stats`) share a strip. Each has a leading value, an optional
+sign tinted by `tone`, and one quiet line underneath. Without a sign, `tone`
+colours the figure itself. A negative figure reads red. A `Detail` shows its
+title and a label column, with earlier values after the new ones.
 
-The renderer, never the app, decides depth. A frame with a chart or table and a
-card with an image are islands; key figures, text lists, and the options of a
-choice stay flat. A view in the conversation has no hull of its own. Blocks
+The host chooses the surface. In Gustav, charts, tables, figures, details and
+images sit directly in the answer. Only an open approval has a tinted
+background. Tables use horizontal rules between rows. Search previews and
+dashboard widgets keep their own panels. Blocks
 take `width` (`third`, `half`, `twoThirds`, `full`) as a share of the row; a
 narrow place stacks them.
 
@@ -173,6 +172,9 @@ rejected:
 | has `units` | Filled places: a tick per place, open places outlined in amber, and the count beside them. Every row needs `units` | `meta`, `href` |
 | has `time` | An agenda: the time in front (empty for a row without one), a stroke in the row's colour, the people at the end | `subtitle`, `color`, `state`, `people`, `href` |
 | neither | Rows that lead with the person's face or the row's mark; a person who is not the title is named in the note | `subtitle`, `meta`, `icon`, `color`, `person`, `people`, `href`, `action` |
+
+In a chat agenda, the whole row opens its `href`. Hover or keyboard focus
+highlights the title and arrow. Rows without a link remain plain.
 
 An `action` is a link, never a button that changes something; a change stays a
 capability Action with its approval.
@@ -256,7 +258,7 @@ node, row, column and form field limits below:
 | `medium` | 8 | 3 | 4 | 3 |
 | `large` | 16 | 8 | 6 | 6 |
 
-A widget may declare one view Form; submission follows in a later release.
+A widget may include one form within its field budget.
 Choice, Draft, Button, page Forms and `Cards.choose` are forbidden. Links use
 the result place's rules. A limit violation throws `blocks_limit`.
 
@@ -344,7 +346,7 @@ must match the choice's option ids.
 
 ## Forms
 
-A view can carry one `Form` in a result or search preview. Approvals use
+A result, search preview or dashboard widget can carry one `Form`. Approvals use
 `Draft`; Code pages keep their own form contract. A view form names its next
 capability with `then: { query: "catalog.query.search" }` or
 `then: { action: "catalog.action.save" }`, always in the answering app.
@@ -358,8 +360,12 @@ checked against the same rules as a submission.
 | --- | --- |
 | `text` | `pattern?`, `minLength?`, `maxLength?` (at most 200), `placeholder?`; string value |
 | `multiline`, `markdown` | `maxLength?` (at most 10,000); string value |
-| `number` | `min?`, `max?`, positive `step?`, short `unit?`; JSON number value. Steps start at `min`, or zero when omitted |
+| `number` | `min?`, `max?`, positive `step?`, short `unit?`; JSON number value. Steps start at `min`, or zero when omitted; the field rounds to the declared step. Without `step` any decimal is accepted and stays as entered |
 | `choice` | `mode: "one" \| "many"`, 1–200 `options: { value, label }` with unique values; a string value for one, a list of distinct strings for many |
+
+Two number fields that follow each other share a row where the place is wide
+enough, when both or neither have a hint. Every other field takes the whole
+row. The button of a form that leads to a Query ends with an arrow.
 
 Text defaults to a maximum of 200 UTF-16 code units; multiline and Markdown
 default to 10,000. `minLength` and `maxLength` count UTF-16 code units, like
@@ -404,12 +410,67 @@ or `unknown_field`. An invalid whole payload reports `type` under the reserved
 `$form` key, exported as `FORM_ERROR_KEY`. `formInput` merges checked values
 with fixed `input`.
 
-Submitting runs `then` as the person. Cloud applies the Action's approval
-policy: a form the person submits counts as consent for `ask: "sends"`
-because its content was visible; `cannot_undo` always asks. Anything Gustav
-starts goes through the full policy. This change defines the contract and
-pure checks. Submission handling and the chat and preview flows arrive in a
-following change.
+Use a Query to look up data or an Action to change it. For example, a
+reader can offer a filter in its preview.
+
+```ts
+{
+  kind: "Form",
+  id: "available",
+  title: "Check availability",
+  fields: [{ kind: "number", name: "quantity", label: "Quantity", min: 1, step: 1, required: true }],
+  submit: "Check",
+  then: { query: "catalog.query.availability" },
+  input: { item: "item-42" },
+}
+```
+
+Here, `item` is the fixed resource ID for a Query with `target: "item"`.
+Cloud separates the target and references from the input using the operation's
+declaration. The receiving app must check access again.
+
+In search and on the dashboard, Core keeps the form for 15 minutes in the
+session that received it. The browser sends the issued ID and field values.
+A successful response replaces the preview or tile with the next view.
+A widget pauses live updates while someone edits a field or reviews a change.
+Its form belongs to the settings the widget was asked with. When the person
+applies other settings, the dashboard asks before it discards an entry and then
+removes the old form at once.
+In chat, the conversation holds the original form. The person can ignore it,
+or submit it once to add an entry and get the result in a new card. The form
+stays answered when the person has an earlier message answered again, and its
+answer cannot be edited or sent again.
+
+Submitting runs `then` as the person. In chat, in search and on the dashboard,
+the submission is the person's decision only for an Action that asks for nothing:
+
+| The form's Action | After submission |
+| --- | --- |
+| `approval: "none"` | Runs once |
+| A silent policy or `approval: "rememberable"` | Runs once when the form shows every value and the live review names a scope |
+| The same, with fixed `input` or a review without a scope | Shows the review and waits for confirmation |
+| An `ask` policy, or `ask` in the live review | Shows the review and waits for confirmation |
+| `destructive` or `openWorld` | Shows the review and waits for confirmation |
+| Neither a policy nor `approval` | Shows the review and waits for confirmation |
+
+Deleting and sending always wait for this separate confirmation. A form that
+shows every value, a remembered approval, or `chat: "automatic"` does not
+replace it. Return `review()` from an Action that asks: without a proposal
+to confirm, Cloud does not run it from a form. If the proposal changes
+before confirmation, Cloud asks again. Make a value a field, for example the
+target as a `choice`, when the submission should decide about it. In chat, an
+approval that the person remembered for the scope also covers fixed `input`.
+Actions that Gustav initiates follow the full approval policy.
+
+When the app refuses a submission with a `4xx` error, the form stays open with
+the error's `message` and the entered values. Core issues it again with a new ID
+and a new idempotency key. After a `5xx`, a cancelled request, or an uncertain
+idempotency error, Cloud says that the outcome is unclear and closes the form.
+That message stays until the person reloads the form.
+
+While the search is open, every hit keeps its own entry: a running request, an
+open review and an unclear outcome are still there when the person comes back
+from another hit. An answer that arrived meanwhile waits there too.
 
 ## Approvals
 
@@ -431,7 +492,13 @@ Cloud keeps an open approval's view as it was asked. When a later release
 cannot show that view in an approval, the approval says that it needs a new
 review: it can be declined, not approved, and its recorded digest stays.
 
-A `Draft` is a small form for any app. Its labels stand above the fields. Each
+Chat highlights only open approvals, including edits to their proposals. A
+`Form` stays on the normal chat background. If submitting it leads to an
+Action that requires approval, the new request gets the highlight.
+
+A `Draft` is a small form for any app. An inline send proposal with a
+`subject` text field and a `body` text area reads like a message. **Edit**
+shows the labeled fields when the draft allows changes. Each
 field `name` must be a top-level key of the Action's input. Things that need a
 picker, such as people, places, or files, stay read-only `context` rows; offer
 a review link with `rel: "edit"` to change them in your app. Mail never makes

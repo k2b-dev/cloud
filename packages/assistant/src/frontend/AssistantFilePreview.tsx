@@ -1,4 +1,4 @@
-import { type FileSource, lightboxRenderers } from "@k2b/ui";
+import { type FileSource, getFileViewPreviewKind, lightboxRenderers } from "@k2b/ui";
 import { Lightbox, type LightboxItem } from "@k2b/ui/v2";
 import { createMemo, Show } from "solid-js";
 
@@ -28,13 +28,16 @@ export function AssistantFileGallery(props: {
 export function AssistantFilePreview(
   props: { item: LightboxItem } | { path: string; name?: string; source: Pick<FileSource, "read" | "downloadHref"> },
 ) {
-  const item = createMemo(() => {
+  const item = createMemo((): LightboxItem => {
     if ("item" in props) return props.item;
     const { path, source } = props;
     const href = source.downloadHref?.(path) ?? undefined;
+    const file = { path };
     return {
       name: props.name ?? path.split("/").pop() ?? path,
-      file: { path },
+      file,
+      // the server hands out the file only as a download; a PDF opens in a tab from the viewer's own copy
+      newTab: getFileViewPreviewKind(file) === "pdf" ? undefined : false,
       src: href,
       load: () => source.read(path),
       downloadUrl: href,
