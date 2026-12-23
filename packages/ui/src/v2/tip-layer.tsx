@@ -203,18 +203,63 @@ const mounted = (): Layer | undefined => {
   return current?.layer;
 };
 
+/** Words a person sees on the control; text for assistive technology alone (a box of 1 px) is none. */
+const showsWords = (element: HTMLElement) => {
+  const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  while (texts.nextNode()) {
+    const box = texts.currentNode.textContent?.trim() && texts.currentNode.parentElement?.getBoundingClientRect();
+    if (box && box.width > 1 && box.height > 1) return true;
+  }
+  return false;
+};
+
+/** The controls whose name is only the hint they had: it follows the hint. */
+const namedByHint = new WeakSet<HTMLElement>();
+/** Turns the browser's hint of a symbol into its tip. */
+const takeHint = (element: HTMLElement) => {
+  const words = element.getAttribute("title");
+  if (!words) return;
+  element.removeAttribute("title");
+  if (namedByHint.has(element) || !(element.hasAttribute("aria-label") || element.hasAttribute("aria-labelledby"))) {
+    namedByHint.add(element);
+    element.setAttribute("aria-label", words);
+  }
+  element.dataset.k2Tip = nameOf(element) === words ? "" : words;
+};
+// a screen that changes the hint later ("Show details" to "Hide details") writes a `title` again
+let hints: MutationObserver | undefined;
+
+/** The control at or around `element` that has a tip; a symbol with only the browser's hint gets one. */
+const tipped = (element: HTMLElement): HTMLElement | null => {
+  if (!element.hasAttribute("data-k2-tip") && element.title && !showsWords(element)) {
+    takeHint(element);
+    hints ??= new MutationObserver((changes) => {
+      for (const { target } of changes) takeHint(target as HTMLElement);
+    });
+    hints.observe(element, { attributeFilter: ["title"] });
+  }
+  return element.closest<HTMLElement>("[data-k2-tip]");
+};
+
 /**
  * The pointer or the focus is about to enter this control. Untracked: `focus()` in an effect of a screen comes here
  * before it returns, and an effect that read the tip would take the focus back with the next hover.
  */
-export const aimTip = (element: HTMLElement) => untrack(() => mounted()?.aim(element));
+export const aimTip = (element: HTMLElement) =>
+  untrack(() => {
+    const control = element.closest<HTMLElement>("[data-k2-tip]");
+    if (control) mounted()?.aim(control);
+    // a control that brings its own tip drops its `title` as the pointer enters: only what is still there after that counts
+    if (control !== element) setTimeout(() => element.title && tipped(element) === element && wakeTip(element));
+  });
 
 /** The pointer or the focus entered this control while the tip was loading. */
 export const wakeTip = (element: HTMLElement) => {
-  const layer = mounted();
-  if (!layer || hasTip(element)) return;
-  layer.aim(element);
-  if (element.matches(":focus-visible")) layer.open(element);
+  const control = tipped(element);
+  const layer = control && mounted();
+  if (!layer || hasTip(control)) return;
+  layer.aim(control);
+  if (control.matches(":focus-visible")) layer.open(control);
   // the browser told it before the tip listened: say it again to the control alone, so the delay runs from here
-  else if (element.matches(":hover")) element.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+  else if (control.matches(":hover")) control.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
 };

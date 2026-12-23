@@ -2447,8 +2447,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `<button type="button" aria-label="Copy address" data-k2-tip={tipText()}>`.
   Without words the tip says the `aria-label`; with words, those. It costs one
   attribute, loads with the first hover and works in the server's markup. The
-  `icon-controls` check reports a `title` on such a symbol. A `title` stays right
-  only for the whole of words that a narrow place cuts.
+  `icon-controls` check reports a `title` on such a symbol. In older code the page
+  turns the `title` of a button or link without visible words into this tip. A `title`
+  stays right only for the whole of words that a narrow place cuts.
 
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). `hosted` marks the page's own "…" in its head:
