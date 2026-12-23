@@ -5,9 +5,10 @@ import { createDomTestHarness } from "../../../ui/test/dom";
 
 const domTest = isServer ? test.skip : test;
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+// `on:input` stands alone: a delegated handler would need a document when this module loads, before a test has one.
 const Field = () => (
   <form>
-    <input name="title" value="Old" onInput={(event) => event.currentTarget.setAttribute("data-heard", event.currentTarget.value)} />
+    <input name="title" value="Old" on:input={(event) => event.currentTarget.setAttribute("data-heard", event.currentTarget.value)} />
     <button type="submit">Save</button>
   </form>
 );

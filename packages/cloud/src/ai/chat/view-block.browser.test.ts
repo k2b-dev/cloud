@@ -2395,9 +2395,10 @@ for (const width of [390, 1440]) {
       await page.evaluate((block) => window.show([block]), result);
       const chart = page.locator(".cloud-capability-view .k2b-chart-explorer");
       const recent = chart.getByRole("radio", { name: "15 days" });
-      await recent.waitFor();
+      // The period control comes with the drawing's code; until then the chart holds its room.
+      await chart.locator(".cloud-chart-period").waitFor();
       await settled(page);
-      expect(await recent.isDisabled()).toBe(true);
+      expect(await recent.count()).toBe(0);
       const reserved = await chart.boundingBox();
       code();
       await chart.locator("svg .k2b-line-point").first().waitFor();
