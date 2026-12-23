@@ -1065,6 +1065,12 @@ for (const calendarView of ["month", "week"])
         expect(await dialog.getByRole("textbox", { name: /^Start/ }).inputValue()).toBe(start);
         await dialog.getByRole("button", { name: "Cancel" }).tap();
         await dialog.waitFor({ state: "detached" });
+        // the command for a task with a due date asks the same day
+        await tab.keyboard.press("Shift+N");
+        await dialog.waitFor();
+        expect(await dialog.getByRole("textbox", { name: /^Deadline/ }).inputValue()).toBe(start);
+        await dialog.getByRole("button", { name: "Cancel" }).tap();
+        await dialog.waitFor({ state: "detached" });
       }
       expect(errors).toEqual([]);
     } finally {

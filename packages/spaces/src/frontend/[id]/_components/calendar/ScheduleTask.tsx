@@ -50,12 +50,17 @@ export default function ScheduleTask(props: Props) {
       field?.reportValidity();
       return;
     }
+    // The form is inert while it saves and lets the focus go; after a refusal it returns to where the person was.
+    const focused = document.activeElement;
     setBusy(true);
+    let planned = false;
     try {
-      if (await props.save({ start, end })) props.close();
+      planned = await props.save({ start, end });
     } finally {
       setBusy(false);
     }
+    if (planned) props.close();
+    else if (focused instanceof HTMLElement && form.contains(focused)) queueMicrotask(() => focused.focus());
   };
   return (
     <Dialog

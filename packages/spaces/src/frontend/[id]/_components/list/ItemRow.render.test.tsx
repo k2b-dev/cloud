@@ -291,13 +291,16 @@ test("a running event names its end today, and a past one its day", () => {
   }
 });
 
-test("a day of the next year keeps its day in the narrow column, a far one its month and year", () => {
+test("a day of the next year keeps its day in the narrow column, a far one its month and year, and its day on request", () => {
   setSystemTime(new Date("2026-12-23T10:00:00Z"));
   try {
-    const whenOf = (deadline: string) =>
-      /class="sl-when[^"]*"[^>]*>([^<]*)</.exec(renderRow(task({ deadline, deadlineAllDay: true }), true, "de"))?.[1];
+    const rowOf = (deadline: string) => renderRow(task({ deadline, deadlineAllDay: true }), true, "de");
+    const whenOf = (deadline: string) => /class="sl-when[^"]*"[^>]*>([^<]*)</.exec(rowOf(deadline))?.[1];
     expect(whenOf("2027-01-09")).toBe("9. Jan.");
     expect(whenOf("2027-10-04")).toBe("Okt. 2027");
+    // the pointer and the phone's line, which has the room, say the whole date
+    expect(rowOf("2027-10-04")).toContain('title="04.10.2027"');
+    expect(rowOf("2027-10-04")).toMatch(/class="sl-show-p"[^>]*>04\.10\.2027/);
   } finally {
     setSystemTime();
   }

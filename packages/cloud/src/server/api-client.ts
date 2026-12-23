@@ -42,10 +42,12 @@ const connectionMessages = i18n.define({
 
 /**
  * Without a connection, `fetch` rejects with the browser's own English words, such as "Failed to fetch", and views show
- * an error's message as it is. The same `TypeError` says it in the page's language instead.
+ * an error's message as it is. The same `TypeError` says it in the page's language instead and keeps the browser's
+ * words as its `cause`.
  */
 const wordLostConnection = (error: unknown): void => {
   if (!(error instanceof TypeError) || typeof document === "undefined") return;
+  error.cause ??= error.message;
   error.message = connectionMessages.resolve([document.documentElement.lang || "en"]).t.unreachable;
 };
 

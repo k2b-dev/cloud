@@ -145,6 +145,14 @@ export default function ItemRow(props: ItemRowProps) {
     const number = (value: string) => Date.UTC(Number(value.slice(0, 4)), Number(value.slice(5, 7)) - 1, Number(value.slice(8, 10)));
     return Math.round((number(todayKey()) - number(key)) / 86_400_000);
   };
+  /** A day far away in another year, which the narrow column names by month and year only. */
+  const isFar = (key: string) =>
+    key.slice(0, 4) !== todayKey().slice(0, 4) && Math.abs(Date.parse(key) - Date.parse(todayKey())) > 180 * 86_400_000;
+  const farDay = () => {
+    const key = dayKey();
+    if (!key || inDayGroup() || !isFar(key)) return undefined;
+    return new Intl.DateTimeFormat(props.dateConfig?.locale ?? "en", { dateStyle: "medium", timeZone: "UTC" }).format(Date.parse(key));
+  };
   /** "Thu 26" for a day within two weeks, else "14 Dec", or "Jan 2028" far away in another year, as the mockup's column. */
   const shortDay = (key: string) => {
     const [year = 1970, month = 1, day = 1] = key.split("-").map(Number);
@@ -160,7 +168,7 @@ export default function ItemRow(props: ItemRowProps) {
       month: "short",
       timeZone: "UTC",
       // the column has room for two of the three; a day of the next months names its year by itself
-      ...(year !== ty && distance > 180 ? { year: "numeric" as const } : { day: "numeric" as const }),
+      ...(isFar(key) ? { year: "numeric" as const } : { day: "numeric" as const }),
     }).format(noon);
   };
   /** An event that began on an earlier day and still runs today. */
@@ -257,7 +265,7 @@ export default function ItemRow(props: ItemRowProps) {
   };
   return (
     <li class="sl-it" data-port="" classList={{ "sl-done": isCompleted(), "sl-sel": props.isSelected, "sl-past": isPast() }}>
-      <span class="sl-when" classList={{ "sl-bad": isLate() }}>
+      <span class="sl-when" classList={{ "sl-bad": isLate() }} title={farDay()}>
         {when()}
       </span>
       <Show
@@ -304,7 +312,7 @@ export default function ItemRow(props: ItemRowProps) {
         </Link>
         <span class="sl-meta">
           <Show when={when()}>
-            <span class="sl-show-p">{`${isLate() ? t.daysLate({ count: daysLate() }) : when()}${details() ? " · " : ""}`}</span>
+            <span class="sl-show-p">{`${isLate() ? t.daysLate({ count: daysLate() }) : (farDay() ?? when())}${details() ? " · " : ""}`}</span>
           </Show>
           {details()}
         </span>

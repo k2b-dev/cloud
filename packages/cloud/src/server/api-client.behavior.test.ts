@@ -91,6 +91,8 @@ else {
       const error = await client.items[":id"].done.$post({ param: { id: "7" }, json: { at: 1 } }).catch((reason: unknown) => reason);
       expect(error).toBeInstanceOf(TypeError);
       expect(String(error)).toContain(words);
+      // the browser's own words stay for a log
+      expect((error as TypeError).cause).toBeString();
       restore?.();
       dom?.cleanup();
     }
