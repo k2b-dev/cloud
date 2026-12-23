@@ -1024,7 +1024,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         sign={
           <Show when={people().length > 0} fallback={sign("user")}>
             <Show when={people().length > 1} fallback={<Avatar {...person(people()[0]!)} decorative />}>
-              <Avatar.Stack people={people().map(person)} max={3} label={names().join(", ")} />
+              {/* two faces at most: the words beside them count the rest */}
+              <Avatar.Stack people={people().slice(0, 2).map(person)} label={names().join(", ")} />
             </Show>
           </Show>
         }

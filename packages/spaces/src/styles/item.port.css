@@ -24,7 +24,7 @@
 }
 .it-top {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   column-gap: 10px;
 }
@@ -32,10 +32,11 @@
   grid-column: 3;
   grid-row: 1;
 }
+/* beside a sign the name starts where the words of the facts do; the box to tick is wider and keeps its distance */
 .it-mark {
   display: grid;
   place-items: center;
-  min-width: 22px;
+  min-width: 17px;
   height: 24px;
   flex: none;
 }
@@ -563,9 +564,10 @@
 .it-react-add > button > [data-name="chevron-down"] {
   display: none;
 }
+/* as high as its chips from the start; the words for the first one stand on the line of the fact beside them */
 .it-reacts {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   min-width: 0;
   min-height: max(34px, var(--k2-h-control));
 }

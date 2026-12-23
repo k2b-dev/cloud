@@ -61,6 +61,22 @@ for (const view of [wide, phone, { ...phone, width: 360, name: "360" }]) {
           expect(a[0]!).toBeLessThan(b[0]!);
         }
       }
+      // The name starts where the words of the facts do, and the words of two facts beside each other share one line.
+      const words = await tab.locator(".it-dhead").evaluate((head) =>
+        ["Team meeting", "In progress", "Add tags", "Reaction"].map((text) => {
+          const node = document.createTreeWalker(head, NodeFilter.SHOW_TEXT);
+          while (node.nextNode()) {
+            if (node.currentNode.textContent?.trim() !== text || node.currentNode.parentElement!.closest("dt")) continue;
+            const range = document.createRange();
+            range.selectNodeContents(node.currentNode);
+            const box = range.getBoundingClientRect();
+            return { x: box.x, y: box.y };
+          }
+          throw new Error(`no words ${text}`);
+        }),
+      );
+      expect(Math.abs(words[0]!.x - words[1]!.x)).toBeLessThanOrEqual(1);
+      if (view.width !== 360) expect(Math.abs(words[2]!.y - words[3]!.y)).toBeLessThanOrEqual(0.5);
       await tab.locator(".it-react-add button").click();
       await tab.getByRole("searchbox", { name: "Search emoji" }).fill("four_leaf_clover");
       await tab.getByRole("gridcell").first().click();
