@@ -183,6 +183,7 @@ export default function TaskChecklistSection(props: Props) {
                 </span>
                 <span class="it-rowx">
                   <Button
+                    danger
                     variant="ghost"
                     icon="x"
                     label={t.deleteChecklistEntry({ label: entry(id)?.label ?? "" })}
