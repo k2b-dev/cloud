@@ -575,7 +575,9 @@ export function TemplatesSection(props: {
       >
         <Show
           when={list().length > 0}
-          fallback={<Empty illustration={<Illustration name="folder" />} text={kind === "task" ? t.noTaskTemplates : t.noEventTemplates} />}
+          fallback={
+            <Empty illustration={<Illustration name="welcome" />} text={kind === "task" ? t.noTaskTemplates : t.noEventTemplates} />
+          }
         >
           <For each={list()}>
             {(template) => (

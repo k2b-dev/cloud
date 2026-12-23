@@ -1204,6 +1204,80 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     await small.context().close();
   }, 20_000);
 
+  test(`[${calendarDaysGroups.phoneWeek}] a free week on the phone is one motif in the free height; free days beside others are one line`, async () => {
+    const free = await open(phone, { href: hrefOf("2027-03-10", "week"), items: [], ready: ".k2b-calendar-header__today" });
+    try {
+      const state = free.locator('.sp-cal-phone [data-k2-part="Empty"]');
+      await state.waitFor();
+      expect(await state.count()).toBe(1);
+      expect(await state.textContent()).toBe("Nichts geplant für Mo 8 – So 14. März.");
+      const found = await state.evaluate((element) => {
+        const motif = element.querySelector<SVGElement>('[data-k2-part="Illustration"]')!;
+        const agenda = element.parentElement!.getBoundingClientRect();
+        const calendar = element.closest(".sp-cal-phone")!.getBoundingClientRect();
+        return {
+          motif: motif.dataset.name,
+          days: document.querySelectorAll(".sp-cal-phone .xp-gh").length,
+          gap: calendar.bottom - agenda.bottom,
+        };
+      });
+      // the agenda reaches the bottom, so the motif stands in the middle of the room under the days
+      expect({ motif: found.motif, days: found.days }).toEqual({ motif: "calendar", days: 0 });
+      expect(Math.abs(found.gap)).toBeLessThanOrEqual(1);
+      await free.screenshot({ path: join(shots, "week-free-phone-390.png") });
+    } finally {
+      await free.context().close();
+    }
+    const some = await open(phone, { href: hrefOf(TODAY, "week") });
+    try {
+      await some.locator(".sp-cal-phone .xp-gh").first().waitFor();
+      expect(await some.locator('.sp-cal-phone [data-k2-part="Illustration"]').count()).toBe(0);
+    } finally {
+      await some.context().close();
+    }
+  }, 30_000);
+
+  test(`[${calendarDaysGroups.phoneWeek}] days still being read claim nothing: another view loads before it says what is planned`, async () => {
+    const page = await open(phone, { href: hrefOf(TODAY, "month"), ready: ".sp-cal-phone .sp-cal-pd[href]" });
+    const answer = Promise.withResolvers<void>();
+    hold = () => answer.promise;
+    try {
+      const agenda = page.locator(".sp-cal-agenda");
+      await page.locator(".k2b-calendar-header").getByRole("button", { name: "Kalenderansicht: Monat" }).click();
+      await page.locator('[data-k2-part="Menu"]').getByText("Woche", { exact: true }).click();
+      // The week starts without any entry, although it has some: its place loads and does not call it free.
+      await agenda.locator('[data-k2-part="Loading"]').waitFor();
+      expect(await agenda.locator('[data-k2-part="Empty"]').count()).toBe(0);
+      answer.resolve();
+      await agenda.locator(".xp-gh").first().waitFor();
+      expect(await agenda.locator('[data-k2-part="Loading"], [data-k2-part="Illustration"]').count()).toBe(0);
+    } finally {
+      hold = async () => {};
+      answer.resolve();
+      await page.context().close();
+    }
+  }, 20_000);
+
+  test(`[${calendarDaysGroups.phoneWeek}] a week whose entries a filter may hide names the filter and clears it; the colours stay`, async () => {
+    const page = await open(phone, {
+      href: `${hrefOf("2027-03-10", "week")}&ctype=event&ccolor=person`,
+      items: [],
+      ready: ".k2b-calendar-header__today",
+    });
+    try {
+      const state = page.locator('.sp-cal-agenda [data-k2-part="Empty"]');
+      await state.getByText("Keine passenden Einträge.").waitFor();
+      expect(await state.locator('[data-k2-part="Illustration"]').getAttribute("data-name")).toBe("search");
+      await page.screenshot({ path: join(shots, "week-filtered-phone-390.png") });
+      await state.getByRole("button", { name: "Filter zurücksetzen" }).click();
+      await state.getByText("Nichts geplant für Mo 8 – So 14. März.").waitFor();
+      expect(await state.locator('[data-k2-part="Illustration"]').getAttribute("data-name")).toBe("calendar");
+      await page.waitForURL((url) => !url.searchParams.has("ctype") && url.searchParams.get("ccolor") === "person");
+    } finally {
+      await page.context().close();
+    }
+  }, 20_000);
+
   test(`[${calendarDaysGroups.phoneWeek}] the phone agenda's tick checks a task off as the grid's box does, with Undo; a reader's tick stays closed`, async () => {
     const page = await open(phone, { href: hrefOf(TODAY, "week") });
     try {

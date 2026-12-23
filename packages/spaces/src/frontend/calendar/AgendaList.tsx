@@ -12,6 +12,7 @@ import {
   type ShownCalendarItem,
   shiftDateKey,
 } from "./calendar-model";
+import FreeDays from "./FreeDays";
 import { useCalendarViewMessages } from "./messages";
 
 type Props = {
@@ -19,6 +20,8 @@ type Props = {
   items: readonly ShownCalendarItem[];
   lookup: CalendarLookup;
   today: string;
+  /** A calendar still loads: a day without rows makes no claim yet. */
+  loading?: boolean;
   selectedKey?: string;
   dateConfig?: DateContext;
   onOpen: (item: ShownCalendarItem, anchor: HTMLElement) => void;
@@ -76,7 +79,7 @@ export default function AgendaList(props: Props) {
               <small>{dayDate(entry.day)}</small>
             </h3>
             <div class="spaces-calendar-agenda__rows">
-              <Show when={entry.rows.length > 0} fallback={<p class="spaces-calendar-agenda__none">{t.nothing}</p>}>
+              <Show when={entry.rows.length > 0} fallback={<FreeDays quiet loading={props.loading} text={t.nothing} />}>
                 <For each={entry.rows}>
                   {(row) => {
                     const found = () => props.lookup.get(calendarKey(row.item.appId, row.item.calendarId));

@@ -3,7 +3,20 @@ import { i18n } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { ColorInput, confirm, createDraft, DangerZone, Disclosure, Facts, Input, Mark, Select, Text, useToast } from "@k2b/ui/v2";
+import {
+  ColorInput,
+  confirm,
+  createDraft,
+  DangerZone,
+  Disclosure,
+  Empty,
+  Facts,
+  Illustration,
+  Input,
+  Mark,
+  Select,
+  useToast,
+} from "@k2b/ui/v2";
 import { createEffect, createSignal, on, Show, untrack } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceDetail } from "@/contracts";
@@ -188,7 +201,7 @@ export function CalendarSection(props: { spaceId: string; icalToken: string | nu
           : undefined
       }
     >
-      <Show when={icalUrl()} fallback={<Text>{m.noCalendarUrl}</Text>}>
+      <Show when={icalUrl()} fallback={<Empty illustration={<Illustration name="missing" />} text={m.noCalendarUrl} />}>
         {(url) => <Facts items={[{ label: m.icalAddress, value: url(), mono: true, copy: url() }]} />}
       </Show>
       <Disclosure title={m.calendarApps}>

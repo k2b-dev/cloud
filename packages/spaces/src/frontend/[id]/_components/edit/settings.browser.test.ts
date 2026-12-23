@@ -9,7 +9,7 @@ const screen = createScreenBrowser(resolve(import.meta.dir, "settings.browser-ha
 beforeAll(screen.start, launchHookMs);
 afterAll(screen.stop);
 
-test("destinations stay unread on General and load with their rows when Integrations opens", async () => {
+test("destinations stay unread on General and load when Integrations opens, in one state that keeps its place", async () => {
   let answer!: (response: Response) => void;
   const pending = new Promise<Response>((resolve) => {
     answer = resolve;
@@ -26,11 +26,16 @@ test("destinations stay unread on General and load with their rows when Integrat
     expect(reads).toBe(0);
     await tab.getByRole("link", { name: "Integrations", exact: true }).click();
     const section = tab.locator("#wormholes");
-    await section.locator("[data-k2-part=Loading]").waitFor();
+    const motif = section.locator('[data-k2-part="Empty"] [data-k2-part="Illustration"]');
+    await section.getByText("No wormholes yet.", { exact: true }).waitFor();
+    const before = await motif.boundingBox();
     expect(reads).toBe(1);
     expect(await section.locator("[data-k2-part=Failed]").count()).toBe(0);
     answer(Response.json([]));
-    await section.locator("[data-k2-part=Loading]").waitFor({ state: "detached" });
+    // nowhere to lead to: the same place says why, with no second state or notice beside it
+    await section.getByText("You administer no other Space with a status.", { exact: true }).waitFor();
+    expect(await motif.boundingBox()).toEqual(before);
+    expect(await section.locator('[data-k2-part="Empty"], [data-k2-part="Notice"]').count()).toBe(1);
     expect(reads).toBe(1);
   } finally {
     answer(Response.json([]));
@@ -97,7 +102,7 @@ test("an open status editor asks before Back, Forward or a link closes it, and a
 
 for (const view of [wide, phone])
   test(`${view.name}: the Wormholes notice stands as a band across its column, its sign on the band's text edge`, async () => {
-    const { context, tab } = await open(view, "", "/app/spaces/Space1/settings?tab=integrations", (url) =>
+    const { context, tab } = await open(view, "last-wormhole", "/app/spaces/Space1/settings?tab=integrations", (url) =>
       url.pathname.endsWith("/wormhole-destinations") ? [] : undefined,
     );
     try {

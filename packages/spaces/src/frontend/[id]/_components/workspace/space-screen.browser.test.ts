@@ -23,7 +23,7 @@ describe("a Space on v2", () => {
     test(`${view}: empty search centres one inline reset in the available pane`, async () => {
       const { tab, context, errors } = await open(wide, `/app/spaces/Space1?view=${view}&q=missing`, "empty");
       try {
-        const action = tab.getByRole("button", { name: "reset the active filters" });
+        const action = tab.getByRole("button", { name: "Clear filters" });
         await action.waitFor();
         const result = await action.evaluate((button) => {
           const state = button.closest('[data-k2-part="Empty"]')!;
@@ -34,8 +34,12 @@ describe("a Space on v2", () => {
             x: (icon.left + icon.right - scroll.left - scroll.right) / 2,
             y: (icon.top + text.bottom - scroll.top - scroll.bottom) / 2,
             line: getComputedStyle(button).textDecorationLine,
+            motif: state.querySelector<SVGElement>(".k2-ill")!.dataset.name,
+            words: state.textContent,
           };
         });
+        // the search hides everything: the motif and the sentence say so, with the one way back
+        expect([result.motif, result.words]).toEqual(["search", "No matching items. Clear filters"]);
         expect(Math.abs(result.x)).toBeLessThan(2);
         expect(Math.abs(result.y)).toBeLessThan(2);
         expect(result.line).toBe("underline");
@@ -46,6 +50,25 @@ describe("a Space on v2", () => {
         await context.close();
       }
     }, 30_000);
+    // Another order, other groups or every status hide nothing: the Space is empty, not the search's result.
+    for (const [query, words] of [
+      ["", "No open items."],
+      ["&sort=priority.desc&groupBy=none", "No open items."],
+      ["&status=all", "No items yet."],
+    ] as const)
+      test(`${view}${query}: a Space without items says that nothing is there, without a filter to clear`, async () => {
+        const { tab, context, errors } = await open(wide, `/app/spaces/Space1?view=${view}${query}`, "empty");
+        try {
+          const state = tab.locator('[data-k2-part="Pane"] [data-k2-part="Empty"]');
+          await state.waitFor();
+          expect(await state.locator('[data-k2-part="Illustration"]').getAttribute("data-name")).toBe("welcome");
+          expect(await state.textContent()).toBe(words);
+          expect(await state.locator("button, a").count()).toBe(0);
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 30_000);
   }
   for (const view of [wide, narrow, phone])
     for (const [address, state] of [

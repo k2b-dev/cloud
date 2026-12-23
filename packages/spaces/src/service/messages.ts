@@ -224,7 +224,6 @@ const catalog = i18n.define({
       importUpdate: "Update",
 
       widgetEmptyTitle: "Nothing on today",
-      widgetEmptySubtitle: "No events scheduled and no open tasks",
       widgetOverdue: "overdue",
       widgetToday: "today",
       widgetUntil: ({ time }: { time: string }) => `until ${time}`,
@@ -459,7 +458,6 @@ const catalog = i18n.define({
       importUpdate: "aktualisieren",
 
       widgetEmptyTitle: "Heute steht nichts an",
-      widgetEmptySubtitle: "Keine Termine und keine offenen Aufgaben",
       widgetOverdue: "überfällig",
       widgetToday: "heute",
       widgetUntil: ({ time }) => `bis ${time}`,

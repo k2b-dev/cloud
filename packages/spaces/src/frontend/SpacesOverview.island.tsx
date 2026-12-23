@@ -12,7 +12,6 @@ import {
   Done,
   Failed,
   Icon,
-  Illustration,
   Loading,
   Menu,
   Notice,
@@ -528,13 +527,7 @@ export default function SpacesOverview(props: Props) {
                         </For>
                       }
                     >
-                      {(error) => (
-                        <Failed
-                          illustration={<Illustration name="error" />}
-                          text={`${t().workLoadFailed}: ${error().message}`}
-                          onRetry={retryWork}
-                        />
-                      )}
+                      <Failed text={`${t().workLoadFailed}.`} onRetry={retryWork} />
                     </Show>
                   }
                 >
@@ -742,13 +735,7 @@ export default function SpacesOverview(props: Props) {
                           </div>
                         }
                       >
-                        {(message) => (
-                          <Failed
-                            illustration={<Illustration name="error" />}
-                            text={`${t().couldNotLoadActivity}: ${message()}`}
-                            onRetry={reloadActivity}
-                          />
-                        )}
+                        <Failed text={`${t().couldNotLoadActivity}.`} onRetry={reloadActivity} />
                       </Show>
                     }
                   >

@@ -6,6 +6,7 @@ import { createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } fro
 import type { CalendarItem, SpaceColumn } from "@/contracts";
 import { isDateOnlyDeadline } from "@/presentation/deadline";
 import { agendaTime } from "../../../calendar/agenda-time";
+import FreeDays from "../../../calendar/FreeDays";
 import { useSpaceMessages } from "../../messages";
 import type { CalendarOverdue } from "../workspace/workspace-types";
 import { calendarItemColors, calendarMarkColor, isCalendarTask } from "./colors";
@@ -42,6 +43,10 @@ export default function PhoneAgenda(props: {
   view: "month" | "week";
   date: Date;
   items: readonly CalendarItem[];
+  /** The days on screen are still being read: without an entry they make no claim yet. */
+  loading?: boolean;
+  /** Set while a filter hides entries of these days: shows all of them again. */
+  onClearFilter?: () => void;
   columns: SpaceColumn[];
   colorBy: CalendarColorBy;
   dateConfig?: DateContext;
@@ -99,18 +104,20 @@ export default function PhoneAgenda(props: {
     for (let day = start; day <= weekEnd; day = addDays(day, 1)) list.push(day);
     return list;
   };
-  type Block = { kind: "day"; day: string; list: Entry[] } | { kind: "quiet"; first: string; last: string };
+  type Block = { kind: "day"; day: string; list: Entry[] } | { kind: "free"; first: string; last: string };
   const blocks = createMemo(() => {
     const result: Block[] = [];
     for (const day of agendaDays()) {
       const list = on(day);
       const previous = result.at(-1);
       if (list.length > 0 || day === chosen()) result.push({ kind: "day", day, list });
-      else if (previous?.kind === "quiet") previous.last = day;
-      else result.push({ kind: "quiet", first: day, last: day });
+      else if (previous?.kind === "free") previous.last = day;
+      else result.push({ kind: "free", first: day, last: day });
     }
     return result;
   });
+  /** No day of the agenda has an entry: the agenda is one state with its motif instead of a list of free days. */
+  const free = () => agendaDays().every((day) => on(day).length === 0);
   const dayName = (day: string) =>
     day === today()
       ? t.today
@@ -121,10 +128,12 @@ export default function PhoneAgenda(props: {
     day === today() || day === addDays(today(), 1)
       ? `${fmt({ weekday: "short" }, day)} ${fmt({ day: "numeric", month: "short" }, day)}`
       : fmt({ day: "numeric", month: "short" }, day);
-  const quietDays = (first: string, last: string) =>
+  const freeDays = (first: string, last: string) =>
     first === last
       ? `${fmt({ weekday: "short" }, first)} ${fmt({ day: "numeric", month: "short" }, first)}`
       : `${fmt({ weekday: "short" }, first)} ${fmt({ day: "numeric" }, first)} – ${fmt({ weekday: "short" }, last)} ${fmt({ day: "numeric", month: "short" }, last)}`;
+  const freeText = (first: string, last: string) =>
+    props.onClearFilter ? t.calendarFilteredDays({ days: freeDays(first, last) }) : t.calendarFreeDays({ days: freeDays(first, last) });
   const time = (value: string) => dates.formatTime(value, props.dateConfig);
   const status = (item: CalendarItem) => props.columns.find((column) => column.id === item.columnId)?.name;
   const meta = (entry: Entry, day: string) => {
@@ -235,12 +244,19 @@ export default function PhoneAgenda(props: {
         )}
       </Show>
       <div class="xp-mw sp-cal-agenda">
-        <For each={blocks()}>
+        <Show when={free()}>
+          <FreeDays
+            loading={props.loading}
+            text={props.onClearFilter ? `${t.noMatchingItems}.` : freeText(agendaDays()[0]!, agendaDays().at(-1)!)}
+            clear={props.onClearFilter ? { label: t.clearFiltersButton, onClick: props.onClearFilter } : undefined}
+          />
+        </Show>
+        <For each={free() ? [] : blocks()}>
           {(block) =>
-            block.kind === "quiet" ? (
-              <p class="sp-cal-quiet">
-                {quietDays(block.first, block.last)} · {t.calendarNothingPlanned}
-              </p>
+            block.kind === "free" ? (
+              <div class="sp-cal-rest">
+                <FreeDays quiet text={freeText(block.first, block.last)} />
+              </div>
             ) : (
               <section class="xp-grp" aria-labelledby={`sp-cal-gh-${block.day}`}>
                 <h2 class="xp-gh" id={`sp-cal-gh-${block.day}`}>
@@ -248,6 +264,9 @@ export default function PhoneAgenda(props: {
                   <em>{block.list.length}</em>
                   <span class="xp-d">{dayDate(block.day)}</span>
                 </h2>
+                <Show when={block.list.length === 0}>
+                  <FreeDays quiet text={props.onClearFilter ? t.noMatchingItems : t.emptyCalendarHint} />
+                </Show>
                 <ul class="xp-lst">
                   <For each={block.list}>
                     {(entry, index) => (
