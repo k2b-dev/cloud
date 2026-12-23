@@ -402,6 +402,7 @@ describe("a user's record on v2", () => {
         return tab.getByRole("menu");
       };
       let opened = await menu();
+      await opened.getByRole("group", { name: t.auditLog }).waitFor();
       for (const entry of [
         t.actionsByUser,
         t.changeAvatar,

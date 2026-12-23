@@ -630,6 +630,7 @@ describe("the notes list on v2", () => {
       await menu.focus();
       await tab.keyboard.press("Enter");
       await tab.getByRole("menuitem", { name: /Aus Favoriten entfernen/ }).waitFor();
+      await shoot(tab, "actions-light-1440");
       await tab.keyboard.press("Escape");
       await settled(tab);
       // a press beside the actions still opens the note; a press on them is theirs

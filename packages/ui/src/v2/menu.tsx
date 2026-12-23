@@ -15,6 +15,7 @@ import {
   untrack,
   useContext,
 } from "solid-js";
+import { watchMenuGroups } from "../internal/menu-groups";
 import { submenus } from "./bar-fold";
 import { BarFold } from "./bar-fold-context";
 import { type MenuLevelParts, useMenuLevels } from "./behavior/menu";
@@ -179,10 +180,10 @@ export type MenuChoiceSection = SectionHead & {
   onChoose: (value: string) => void;
 };
 
-/** Entries under a heading, or one choice. The menu draws a line between a section and what stands around it. */
+/** Entries under a heading, or one choice. The menu leaves air between a section and what stands around it. */
 export type MenuSection = MenuGroupSection | MenuChoiceSection;
 
-/** An entry, a section of entries under a heading, or a line between groups of entries. */
+/** An entry, a section of entries under a heading, or the air between groups of entries. */
 export type MenuEntry = MenuItem | MenuSection | "separator";
 
 const isSection = (entry: MenuEntry): entry is MenuSection => entry !== "separator" && "title" in entry;
@@ -386,6 +387,7 @@ const hasLead = (entries: readonly MenuEntry[]): boolean =>
   );
 
 const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; lead?: boolean; columns?: number }) => {
+  if (DEV && props.lead === undefined) watchMenuGroups(props.level, () => props.entries);
   const lead = () => props.lead ?? hasLead(props.entries);
   // Keyed by kind and by its `value` or its place among the entries of its kind, not by object or words: new data for
   // an open menu (a tick that flipped, an entry that turned disabled or got new words, "Favorit" to "Favorit
@@ -438,7 +440,7 @@ const columnsIn = (width: number) => Math.floor((width - 16 - 18 + 8) / 204);
 
 /**
  * A menu in columns holds only sections: entries that stand on their own (a bar's folded buttons, deeds between
- * lines) become a section without a heading, and the lines between sections give way to the rows' line.
+ * separators) become a section without a heading, and the air between sections gives way to the rows' line.
  */
 const inSections = (entries: readonly MenuEntry[]): MenuEntry[] => {
   const out: MenuEntry[] = [];

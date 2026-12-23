@@ -609,7 +609,7 @@ export default function ContactDetailPanel(props: Props) {
                               },
                             ]
                           : []),
-                        ...cloudId.section({ type: "contacts.contact", id: c().id }),
+                        ...cloudId.items({ type: "contacts.contact", id: c().id }),
                       ]}
                       menuLabel={t().moreContactActions}
                       actions={

@@ -106,6 +106,7 @@ import { createDraftWriters } from "./mail-draft-document-presence";
 import { mailDraftJournalKey, serializeMailDraftContent } from "./mail-draft-journal";
 import { removeMailDraftSeed } from "./mail-draft-seed-store";
 import { createMailDraftSession } from "./mail-draft-session";
+import { mailMenuGroups } from "./mail-menu-groups";
 import { quoteOriginalOf } from "./mail-quote-original";
 import { formatMailRecipients, parseMailRecipient, parseMailRecipients } from "./mail-recipient";
 import { mailSendLaterPresets } from "./mail-reply-box";
@@ -2096,6 +2097,7 @@ export default function MailComposer(props: {
     const retry = () => void client.retry().catch((error: unknown) => failed(error, sharedT().pending));
     return [
       {
+        sectionLabel: t().sharedGroup,
         items: [
           ...(saveStatus() !== "saved" ? [{ label: sharedT().retry, icon: "ti ti-refresh", action: retry }] : []),
           {
@@ -2206,40 +2208,41 @@ export default function MailComposer(props: {
         />
       </Show>
     );
-    const draftMenu = (): DropdownItem[] => [
-      {
-        items: [
-          { label: t().sendLater, icon: "ti ti-clock", disabled: sendHeld(), action: () => void schedule() },
-          {
-            label: t().messageOptions,
-            icon: "ti ti-adjustments-horizontal",
-            disabled: !editable(),
-            action: () => void editMessageOptions(),
-          },
-          ...(windowSlots ? [] : [{ label: t().inOwnWindow, icon: "ti ti-app-window", disabled: !editable(), action: openWindow }]),
-          ...(editable() && ((draft()?.recoveryCopyCount ?? 0) > 0 || draftSession.localRecoveryCopies().length > 0)
-            ? [{ label: t().recoverChanges, icon: "ti ti-history", action: () => void restoreRecoveryCopy() }]
-            : []),
-        ],
-      },
-      ...sharedDraftItems(),
-      // A window keeps Discard as the trash at the end of its bar.
-      ...(windowSlots
-        ? []
-        : [
+    const draftMenu = (): DropdownItem[] =>
+      mailMenuGroups([
+        {
+          items: [
+            { label: t().sendLater, icon: "ti ti-clock", disabled: sendHeld(), action: () => void schedule() },
             {
-              items: [
-                {
-                  label: t().discardDraft,
-                  icon: "ti ti-trash",
-                  variant: "danger" as const,
-                  disabled: !editable() || discard.loading(),
-                  action: () => void discardDraft(),
-                },
-              ],
+              label: t().messageOptions,
+              icon: "ti ti-adjustments-horizontal",
+              disabled: !editable(),
+              action: () => void editMessageOptions(),
             },
-          ]),
-    ];
+            ...(windowSlots ? [] : [{ label: t().inOwnWindow, icon: "ti ti-app-window", disabled: !editable(), action: openWindow }]),
+            ...(editable() && ((draft()?.recoveryCopyCount ?? 0) > 0 || draftSession.localRecoveryCopies().length > 0)
+              ? [{ label: t().recoverChanges, icon: "ti ti-history", action: () => void restoreRecoveryCopy() }]
+              : []),
+          ],
+        },
+        ...sharedDraftItems(),
+        // A window keeps Discard as the trash at the end of its bar.
+        ...(windowSlots
+          ? []
+          : [
+              {
+                items: [
+                  {
+                    label: t().discardDraft,
+                    icon: "ti ti-trash",
+                    variant: "danger" as const,
+                    disabled: !editable() || discard.loading(),
+                    action: () => void discardDraft(),
+                  },
+                ],
+              },
+            ]),
+      ]);
     /** Why the draft cannot be edited or sent right now, each with its way out; shared by both inline layouts. */
     const DraftNotices = () => (
       <>
@@ -2614,6 +2617,7 @@ export default function MailComposer(props: {
       };
       const moreItems = (): DropdownItem[] => [
         {
+          sectionLabel: t().messageOptions,
           items: [
             ...(format() === "markdown"
               ? [
@@ -2665,6 +2669,7 @@ export default function MailComposer(props: {
         },
         // On a phone the bar keeps one row; the tools that do not fit wait here.
         {
+          sectionLabel: t().insertGroup,
           items: [
             {
               label: r().insertLink,
@@ -2683,6 +2688,7 @@ export default function MailComposer(props: {
           ],
         },
         {
+          sectionLabel: t().draft,
           items: [
             { label: r().detach, icon: "ti ti-app-window", disabled: !editable(), action: () => void detachDraft() },
             ...(editable() && ((draft()?.recoveryCopyCount ?? 0) > 0 || draftSession.localRecoveryCopies().length > 0)
@@ -2941,25 +2947,32 @@ export default function MailComposer(props: {
                 more: {
                   label: () => r().moreTools,
                   items: () => [
-                    ...frameMenuEntries([
-                      {
-                        items: [
-                          { label: r().insertLink, icon: "ti ti-link", disabled: !editable(), action: () => void insertLink() },
+                    ...frameMenuEntries(
+                      mailMenuGroups(
+                        [
                           {
-                            label: r().emoji,
-                            icon: "ti ti-mood-smile",
-                            disabled: !editable(),
-                            action: () => setEmojiAnchor(composeBody() ?? null),
+                            sectionLabel: t().insertGroup,
+                            items: [
+                              { label: r().insertLink, icon: "ti ti-link", disabled: !editable(), action: () => void insertLink() },
+                              {
+                                label: r().emoji,
+                                icon: "ti ti-mood-smile",
+                                disabled: !editable(),
+                                action: () => setEmojiAnchor(composeBody() ?? null),
+                              },
+                              { label: r().image, icon: "ti ti-photo", disabled: !editable(), action: () => void chooseAttachments() },
+                            ],
                           },
-                          { label: r().image, icon: "ti ti-photo", disabled: !editable(), action: () => void chooseAttachments() },
+                          ...moreItems().map((section) =>
+                            "items" in section
+                              ? { ...section, items: section.items.filter((item) => !item.class?.includes("mail-reply-box-phone-only")) }
+                              : section,
+                          ),
                         ],
-                      },
-                      ...moreItems().map((section) =>
-                        "items" in section
-                          ? { ...section, items: section.items.filter((item) => !item.class?.includes("mail-reply-box-phone-only")) }
-                          : section,
+                        // the kind of answer stands before these
+                        { follows: true },
                       ),
-                    ]),
+                    ),
                   ],
                 },
               },
@@ -3333,7 +3346,7 @@ export default function MailComposer(props: {
                 <i class="ti ti-sparkles" aria-hidden="true" />
                 <span class="mail-reply-box-assistant-label">{r().assistant}</span>
               </Button>
-              <Dropdown.Root position="top-left" width="19rem" items={moreItems()}>
+              <Dropdown.Root position="top-left" width="19rem" items={mailMenuGroups(moreItems())}>
                 <Dropdown.Trigger iconOnly type="button" variant="ghost" size="sm" label={r().moreTools}>
                   <i class="ti ti-dots" aria-hidden="true" />
                 </Dropdown.Trigger>
@@ -3676,46 +3689,48 @@ export default function MailComposer(props: {
               label: () => r().moreTools,
               // v1's window tools beyond the mockup's bar wait here: the assistant, the preview, the message options.
               items: () =>
-                frameMenuEntries([
-                  {
-                    items: [
-                      {
-                        label: t().writeWithAi,
-                        icon: "ti ti-sparkles",
-                        disabled: !editable() || uploads().length > 0 || composeWithAi.loading(),
-                        action: () =>
-                          void composeWithAi
-                            .mutate()
-                            .catch((error: unknown) => prompts.error(error instanceof Error ? error.message : t().assistantFailed)),
-                      },
-                      ...(format() === "markdown" && !shownLarge()
-                        ? [
-                            {
-                              label: r().preview,
-                              icon: "ti ti-eye",
-                              choice: "checkbox" as const,
-                              checked: inlinePreview,
-                              action: () => setInlinePreview((value) => !value),
-                            },
-                          ]
-                        : []),
-                      {
-                        label: t().messageOptions,
-                        icon: "ti ti-adjustments-horizontal",
-                        disabled: !editable(),
-                        action: () => void editMessageOptions(),
-                      },
-                      // a draft outside a window (the Assistant's draft panel) still moves into its own window
-                      ...(windowSlots
-                        ? []
-                        : [{ label: t().inOwnWindow, icon: "ti ti-app-window", disabled: !editable(), action: openWindow }]),
-                      ...(editable() && ((draft()?.recoveryCopyCount ?? 0) > 0 || draftSession.localRecoveryCopies().length > 0)
-                        ? [{ label: t().recoverChanges, icon: "ti ti-history", action: () => void restoreRecoveryCopy() }]
-                        : []),
-                    ],
-                  },
-                  ...sharedDraftItems(),
-                ]),
+                frameMenuEntries(
+                  mailMenuGroups([
+                    {
+                      items: [
+                        {
+                          label: t().writeWithAi,
+                          icon: "ti ti-sparkles",
+                          disabled: !editable() || uploads().length > 0 || composeWithAi.loading(),
+                          action: () =>
+                            void composeWithAi
+                              .mutate()
+                              .catch((error: unknown) => prompts.error(error instanceof Error ? error.message : t().assistantFailed)),
+                        },
+                        ...(format() === "markdown" && !shownLarge()
+                          ? [
+                              {
+                                label: r().preview,
+                                icon: "ti ti-eye",
+                                choice: "checkbox" as const,
+                                checked: inlinePreview,
+                                action: () => setInlinePreview((value) => !value),
+                              },
+                            ]
+                          : []),
+                        {
+                          label: t().messageOptions,
+                          icon: "ti ti-adjustments-horizontal",
+                          disabled: !editable(),
+                          action: () => void editMessageOptions(),
+                        },
+                        // a draft outside a window (the Assistant's draft panel) still moves into its own window
+                        ...(windowSlots
+                          ? []
+                          : [{ label: t().inOwnWindow, icon: "ti ti-app-window", disabled: !editable(), action: openWindow }]),
+                        ...(editable() && ((draft()?.recoveryCopyCount ?? 0) > 0 || draftSession.localRecoveryCopies().length > 0)
+                          ? [{ label: t().recoverChanges, icon: "ti ti-history", action: () => void restoreRecoveryCopy() }]
+                          : []),
+                      ],
+                    },
+                    ...sharedDraftItems(),
+                  ]),
+                ),
             },
           },
           status: windowStatus(),
@@ -4668,7 +4683,7 @@ export default function MailComposer(props: {
         </Tooltip.Anchor>
         <span class="flex-1" />
         <Show when={isShared()}>
-          <Dropdown.Root position="top-right" width="16rem" items={sharedDraftItems()}>
+          <Dropdown.Root position="top-right" width="16rem" items={mailMenuGroups(sharedDraftItems())}>
             <Dropdown.Trigger iconOnly type="button" variant="ghost" size="sm" label={t().draftActions}>
               <i class="ti ti-dots" aria-hidden="true" />
             </Dropdown.Trigger>

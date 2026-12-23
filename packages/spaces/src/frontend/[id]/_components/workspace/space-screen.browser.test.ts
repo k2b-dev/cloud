@@ -1109,6 +1109,7 @@ describe("a Space on v2", () => {
       await head.getByRole("button", { name: "Space menu" }).click();
       const search = tab.getByRole("menuitem", { name: /Search in/ });
       await search.waitFor();
+      await shoot(tab, "space-menu-light-1440.png");
       // its shortcut as keycaps of the keyboard in use: Ctrl elsewhere, ⌘ on a Mac (`keyboardPlatformScript` names it)
       const caps = () =>
         search.locator(".k2-kbd-key").evaluateAll((keys) => keys.filter((key) => key.checkVisibility()).map((key) => key.textContent));
