@@ -1052,12 +1052,6 @@ dialog[open]:has(.filesv2-export-dialog) {
   width: min(460px, calc(100vw - 2rem));
 }
 /* A quiet note under the facts of a selection, and image thumbnails that fill the file list's preview slot. */
-.k2b-ui .filesv2-details-note {
-  margin: 0;
-  color: var(--k2b-text-muted);
-  font-size: 0.75rem;
-  line-height: 1.25rem;
-}
 .k2b-file-grid__preview > .filesv2-thumbnail {
   width: 100%;
   height: 100%;

@@ -33,7 +33,7 @@ import type { ShareView } from "../../contracts";
 import { apiFailure } from "../file-preview";
 import { useStartMessages } from "../start/start-messages";
 import { filesUrl } from "../urls";
-import { entrySign, pictureOf } from "../v2/entry-sign";
+import { entrySign, rowPicture } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
 import { createQuickAccess } from "../v2/quick-access";
 import { useSharesMessages } from "./shares-messages";
@@ -302,7 +302,7 @@ export default function FilesShares(props: FilesSharesProps) {
             const sign = entrySign({ name: nameOf(path, share.base.name), directory: isFolder(share, path) ?? false });
             return (
               <Row
-                mark={{ ...sign, image: found ? pictureOf(share.base.id, found, "small") : undefined }}
+                mark={{ ...sign, image: found ? rowPicture(share.base.id, found) : undefined }}
                 lines={[nameOf(path, share.base.name)]}
                 meta={found && !found.directory ? bytes(found.size) : undefined}
                 href={contentHref(share, path)}

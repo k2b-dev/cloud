@@ -124,6 +124,8 @@ export default function Browser(props: {
   unmarked?: (path: string) => boolean;
   /** These paths were renamed, moved or deleted: what pointed at them or below them leads nowhere. */
   onPathsLeft?: (baseId: string, paths: readonly string[]) => void;
+  /** Reads the open folder again in place: loaded pages, scroll, the selection and open details stay. */
+  onReread?: () => void;
   onRetry?: () => void;
   onOpenDirectory?: (path: string) => void;
   /** The complete next search, or null to show the folder again; settles when that navigation commits, fails or is replaced. */
@@ -459,7 +461,7 @@ export default function Browser(props: {
       if (!here(group)) return;
       next ??= setTimeout(() => {
         next = undefined;
-        if (here(group) && props.uploads.batch.phase === "running") void refresh();
+        if (here(group) && props.uploads.batch.phase === "running") props.onReread?.();
       }, UPLOAD_REFRESH_MS);
     });
     const settled = props.uploads.onSettled((group, last) => {
@@ -1355,16 +1357,8 @@ export default function Browser(props: {
       : props.directory.truncated
         ? b().searchTruncated(props.directory.total)
         : b().searchTotal(props.directory.total);
-  // On a phone the details are a page of their own; while choosing several entries, the list and its pill stay.
-  const [narrow, setNarrow] = createSignal(false);
-  onMount(() => {
-    const query = window.matchMedia("(max-width: 63.999rem)");
-    const update = () => setNarrow(query.matches);
-    update();
-    query.addEventListener("change", update);
-    onCleanup(() => query.removeEventListener("change", update));
-  });
-  const detailOpen = () => selectedPaths().length > 0 && !(narrow() && selecting());
+  // While choosing several entries the list keeps its width and its columns: the pill says what to do with them.
+  const detailOpen = () => selectedPaths().length > 0 && !selecting();
   const addItems = (): DropdownItem[] =>
     !canCreate()
       ? []
@@ -1769,6 +1763,18 @@ export default function Browser(props: {
       return target && { ...target, opening: opening() === "up" };
     },
     get count() {
+      if (selecting()) {
+        const files = selected().filter((entry) => !entry.directory);
+        return files.length
+          ? b().selectedSize({
+              size: formatFileViewSize(
+                files.reduce((sum, entry) => sum + entry.size, 0),
+                locale(),
+              ),
+              folders: files.length < selected().length,
+            })
+          : null;
+      }
       // An empty folder says so in its middle.
       return searching() || !props.directory.items.length
         ? null
@@ -1800,6 +1806,7 @@ export default function Browser(props: {
     get select() {
       return {
         label: selecting() ? b().endSelect : b().select,
+        other: selecting() ? b().select : b().endSelect,
         disabled: !visibleItems().length || !listShown(),
         onToggle: () => toggleSelecting(!selecting()),
       };

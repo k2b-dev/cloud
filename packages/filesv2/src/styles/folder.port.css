@@ -125,6 +125,18 @@
 .fh-select {
   display: none;
 }
+.fh-select {
+  justify-items: end;
+}
+.fh-select-other {
+  overflow: hidden;
+  height: 0;
+  padding-inline: 8px;
+  font: var(--k2-t-row);
+  font-weight: 500;
+  visibility: hidden;
+  white-space: nowrap;
+}
 @container files-head (max-width: 735px) {
   .fh-count,
   .fh-level--first {
@@ -152,9 +164,11 @@
   .fh-add {
     display: none;
   }
-  .fh-add-tight,
-  .fh-select {
+  .fh-add-tight {
     display: block;
+  }
+  .fh-select {
+    display: grid;
   }
   .fh-order {
     display: flex;

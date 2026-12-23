@@ -11,6 +11,11 @@ export type SelectionAllowance = { file: string; subject: string; reason: string
 /** CSS subjects match exactly; TS/TSX subjects match a substring of the trimmed source line. */
 export const SELECTION_ALLOWLIST: readonly SelectionAllowance[] = [
   {
+    file: "packages/filesv2/src/frontend/v2/details-controls.tsx",
+    subject: '<Button variant={index === 0 ? "primary" : "secondary"} icon={deed().icon}',
+    reason: "The deeds of an entry are actions: the first one, by its place, is the primary action and nothing is selected.",
+  },
+  {
     file: "packages/cloud/src/styles/blocks.css",
     subject: ".k2b-ui .cloud-blocks__card[data-selected] { background }",
     reason:

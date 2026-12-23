@@ -63,6 +63,13 @@
   color: var(--k2-subtle);
   font: var(--k2-t-meta);
 }
+.filesv2-inspector__locked {
+  margin-inline-start: 10px;
+  white-space: nowrap;
+}
+.filesv2-inspector__locked > i {
+  margin-inline-end: 4px;
+}
 .k2b-ui .k2b-file-type-icon.filesv2-inspector__sign {
   display: grid;
   width: 40px;

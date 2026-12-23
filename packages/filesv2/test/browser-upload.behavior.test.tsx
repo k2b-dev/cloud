@@ -258,7 +258,10 @@ const emptySession = (async () =>
     uploadedSegments: 0,
     received: 0,
   })) as unknown as typeof fetch;
-async function mountBrowser(directory: () => DirectoryResult = () => initial, onChanged: (path?: string | null) => void = () => {}) {
+async function mountBrowser(
+  directory: () => DirectoryResult = () => initial,
+  callbacks: Partial<Pick<BrowserProps, "onChanged" | "onReread">> = {},
+) {
   globalThis.fetch = emptySession;
   const dom = createDomTestHarness();
   Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
@@ -268,7 +271,8 @@ async function mountBrowser(directory: () => DirectoryResult = () => initial, on
     },
     bases: [initial.base],
     onNavigate: async () => {},
-    onChanged,
+    onChanged: () => {},
+    ...callbacks,
   });
   cleanup = () => {
     dispose();
@@ -817,8 +821,11 @@ test("a platform rate limit fails visibly after ten waits and keeps the upload k
 });
 
 test("files stored in the open folder appear while a later file still uploads", async () => {
-  const changes: (string | null | undefined)[] = [];
-  const dom = await mountBrowser(undefined, (path) => changes.push(path));
+  const changes: unknown[] = [];
+  const dom = await mountBrowser(undefined, {
+    onChanged: (path) => void changes.push(["moved to", path]),
+    onReread: () => void changes.push("read again in place"),
+  });
   // The large file never finishes; only the empty ones before it are stored.
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
     calls.includes("open Documents/large.bin 6 error")
@@ -833,9 +840,9 @@ test("files stored in the open folder appear while a later file still uploads", 
   await advance(1_999);
   expect(changes).toEqual([]);
   await advance(1);
-  // One refresh for both files, without moving the selection to either of them.
-  expect(changes).toEqual([undefined]);
+  // One read for both files, in place: what is chosen or open beside the list stays.
+  expect(changes).toEqual(["read again in place"]);
   expect(dom.document.querySelector(".filesv2-upload")?.getAttribute("data-phase")).toBe("running");
   await advance(10_000);
-  expect(changes).toEqual([undefined]);
+  expect(changes).toEqual(["read again in place"]);
 });

@@ -62,9 +62,10 @@ describe("Filesv2 ordering and drag-and-drop", () => {
   const mount = async (
     dom: ReturnType<typeof createDomTestHarness>,
     changed: string[],
-    options: { directory?: DirectoryResult; onOpenDirectory?: (path: string) => void } = {},
+    options: { directory?: DirectoryResult | (() => DirectoryResult); onOpenDirectory?: (path: string) => void } = {},
   ) => {
-    const listing = options.directory ?? directory;
+    const shown = () => (typeof options.directory === "function" ? options.directory() : (options.directory ?? directory));
+    const listing = shown();
     const Browser = await browserWithUploads();
     const [source, setSource] = createSignal(
       `/app/filesv2?base=${encodeURIComponent(listing.base.id)}&path=${encodeURIComponent(listing.path)}`,
@@ -72,7 +73,9 @@ describe("Filesv2 ordering and drag-and-drop", () => {
     const dispose = render(
       () =>
         createComponent(Browser, {
-          directory: listing,
+          get directory() {
+            return shown();
+          },
           onOpenDirectory: options.onOpenDirectory,
           get source() {
             return source();
@@ -303,6 +306,52 @@ describe("Filesv2 ordering and drag-and-drop", () => {
     drag(up, "drop");
     await flush();
     expect(requests[1]!.input).toEqual({ param: { baseId: directory.base.id }, json: { paths: ["Docs/alpha.png"], folder: "" } });
+  });
+  test("a drop on the way up goes into the folder the button names, also after moving to another folder", async () => {
+    const dom = createDomTestHarness();
+    const at = (path: string): DirectoryResult => ({
+      ...directory,
+      path,
+      items: directory.items.map((item) => ({ ...item, path: `${path}/${item.name}` })),
+    });
+    const [listing, setListing] = createSignal(at("Docs"));
+    await mount(dom, [], { directory: listing });
+    const up = dom.root.querySelector<HTMLElement>("button.filesv2-folder-path__target")!;
+    const transfer = { effectAllowed: "", dropEffect: "", setData: () => {}, setDragImage: () => {} };
+    const drag = (target: HTMLElement, type: string) => {
+      const event = new dom.window.Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", { value: transfer });
+      target.dispatchEvent(event);
+      return event;
+    };
+    const drop = async () => {
+      const row = [...dom.root.querySelectorAll<HTMLElement>(".filesv2-list__row")].find((node) =>
+        node.textContent?.includes("alpha.png"),
+      )!;
+      drag(row, "dragstart");
+      await flush();
+      const target = dom.root.querySelector<HTMLElement>("button.filesv2-folder-path__target")!;
+      expect(drag(target, "dragover").defaultPrevented).toBe(true);
+      drag(target, "drop");
+      await flush();
+    };
+    for (const [path, name, folder] of [
+      ["Docs/Plans/2026", "Plans", "Docs/Plans"],
+      ["Docs/Plans", "Docs", "Docs"],
+    ] as const) {
+      setListing(at(path));
+      await flush();
+      expect(up.getAttribute("aria-label")).toBe(`Up to the parent folder “${name}”`);
+      requests.length = 0;
+      await drop();
+      expect(requests.map((request) => request.input)).toEqual([
+        { param: { baseId: directory.base.id }, json: { paths: [`${path}/alpha.png`], folder } },
+      ]);
+      requests[0]!.resolve(
+        Response.json({ base: directory.base, entries: [], results: [{ path: `${path}/alpha.png`, ok: true, entry: directory.items[2] }] }),
+      );
+      await flush();
+    }
   });
   test("a partial batch refreshes successes and retries only the failed selection", async () => {
     const dom = createDomTestHarness();

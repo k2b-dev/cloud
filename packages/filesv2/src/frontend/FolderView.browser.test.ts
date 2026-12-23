@@ -278,3 +278,131 @@ test("on the phone the details are a page: the way back, the star and the rest s
     await context.close();
   }
 }, 60_000);
+
+/** Two files into the open folder: the first is stored, the second never gets its session, so the queue keeps running. */
+const uploadTwo = async (page: Page) => {
+  let sessions = 0;
+  const session = {
+    id: "s1",
+    root: "cloud",
+    url: "https://files.test/filegate/s1",
+    path: "a.txt",
+    size: 0,
+    chunkSize: 4,
+    expires: "2099-01-01T00:00:00Z",
+    state: "open",
+    uploadedSegments: 0,
+    received: 0,
+  };
+  const entry = { name: "a.txt", path: "Projekte/Küche Lindqvist/a.txt", directory: false, size: 0, modified: "2026-12-02T10:00:00Z" };
+  await page.route(/filegate\/s1/, (route) => route.fulfill({ json: session }));
+  await page.route(/\/uploads(\/|$)/, async (route) => {
+    if (/\/commit$/.test(route.request().url())) return route.fulfill({ json: { base: { id: "werkstatt" }, entry } });
+    sessions += 1;
+    if (sessions === 1) await route.fulfill({ json: session });
+  });
+  // The folder now holds the stored file: the page reads it while the second one waits.
+  await page.route(/\/entries\?/, async (route) => {
+    const folder = workspaceApi(new URL(route.request().url())) as { items: unknown[] };
+    await route.fulfill({ json: { ...folder, items: [...folder.items, entry] } });
+  });
+  await page
+    .locator('input[type="file"]')
+    .first()
+    .setInputFiles([
+      { name: "a.txt", mimeType: "text/plain", buffer: Buffer.from("") },
+      { name: "b.bin", mimeType: "application/octet-stream", buffer: Buffer.from("abcdef") },
+    ]);
+  await page.locator(".filesv2-list__row", { hasText: "a.txt" }).waitFor();
+};
+
+test("open details and chosen entries stay while uploaded files join the list", async () => {
+  const details = await open("ordner-detail", 1440, 900);
+  try {
+    await uploadTwo(details.page);
+    expect(await details.page.locator(".filesv2-inspector__name h3").textContent()).toBe("Ansicht Front Eiche.jpg");
+    expect(details.errors).toEqual([]);
+  } finally {
+    await details.context.close();
+  }
+  const chosen = await open("ordner", 1440, 900);
+  try {
+    const { page } = chosen;
+    await page.locator(".filesv2-list__head .filesv2-row-menu").click();
+    for (const name of ["Angebot 2026-118.pdf", "Ansicht Front Eiche.jpg"])
+      await page.locator(".filesv2-list__row", { hasText: name }).click();
+    await uploadTwo(page);
+    expect(await page.locator('.filesv2-list__row[aria-selected="true"]').count()).toBe(2);
+    expect(chosen.errors).toEqual([]);
+  } finally {
+    await chosen.context.close();
+  }
+}, 60_000);
+
+test("choosing several keeps the list as wide as it is and says how large the files are", async () => {
+  const { page, context, errors } = await open("ordner", 1440, 900);
+  try {
+    const list = page.locator(".filesv2-list");
+    const width = async () => Math.round((await list.boundingBox())!.width);
+    const before = await width();
+    const count = page.locator(".fh-count");
+    expect(await count.textContent()).toBe("13 Einträge");
+    await page.locator(".filesv2-list__head .filesv2-row-menu").click();
+    for (const name of ["Angebot 2026-118.pdf", "Ansicht Front Eiche.jpg"])
+      await page.locator(".filesv2-list__row", { hasText: name }).click();
+    await page.getByRole("toolbar").getByText("2 ausgewählt").waitFor();
+    expect(await width()).toBe(before);
+    expect(await page.locator(".filesv2-inspector").count()).toBe(0);
+    expect((await count.textContent())!.replace(/\s/g, " ")).toBe("4,5 MB ausgewählt");
+    await page.locator(".filesv2-list__row", { hasText: "Angebote" }).click();
+    await page.getByRole("toolbar").getByText("3 ausgewählt").waitFor();
+    expect((await count.textContent())!.replace(/\s/g, " ")).toBe("4,5 MB ohne Ordner");
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("on the phone starting to choose moves no other button", async () => {
+  const { page, context, errors } = await open("ordner", 390, 844);
+  try {
+    const places = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".fh-order button, .fh-deeds button")]
+          .filter((button) => button.getClientRects().length > 0)
+          .map((button) => button.getBoundingClientRect())
+          .slice(0, -1)
+          .map((box) => [Math.round(box.left), Math.round(box.top)]),
+      );
+    const before = await places();
+    await head(page).getByRole("button", { name: "Auswählen", exact: true }).click();
+    await head(page).getByRole("button", { name: "Fertig", exact: true }).waitFor();
+    expect(await places()).toEqual(before);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("an entry that may only be read says so beside its size, at every width", async () => {
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+  ] as const) {
+    const { page, context, errors } = await open("ordner", width, height);
+    try {
+      await page.route(/\/entry\?/, async (route) => {
+        const found = workspaceApi(new URL(route.request().url())) as { entry: object };
+        await route.fulfill({ json: { ...found, entry: { ...found.entry, actions: { write: false, move: false, share: false } } } });
+      });
+      await page.locator(".filesv2-list__row", { hasText: "Notizen Kundentermin.md" }).locator(".filesv2-list__name").click();
+      const line = page.locator(".filesv2-inspector__name p");
+      await line.getByText("Nur lesen").waitFor();
+      expect(await page.getByText("Nur lesen").count()).toBe(1);
+      expect(await page.locator(".filesv2-inspector__deeds button").first().textContent()).toBe("Öffnen");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }
+}, 60_000);

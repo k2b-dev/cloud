@@ -7,12 +7,10 @@ import {
   type DropdownItem,
   FileGrid,
   FileTypeIcon,
-  Format,
   fileKindLabel,
   formatFileViewSize,
   IconButton,
   Placeholder,
-  StatusBadge,
   Tooltip,
   toast,
   useLocale,
@@ -213,7 +211,7 @@ export function createInspector(props: InspectorProps): { tools: () => JSX.Eleme
         ? [
             {
               label: props.canEdit === false || readOnly(item) ? t().open : t().edit,
-              icon: "pencil",
+              icon: props.canEdit === false || readOnly(item) ? "eye" : "pencil",
               disabled,
               run: () => props.onOpen(item),
             },
@@ -254,10 +252,9 @@ export function createInspector(props: InspectorProps): { tools: () => JSX.Eleme
       )}
     </Show>
   );
-  const head = (title: () => string, state?: () => JSX.Element) => (
+  const head = (title: () => string) => (
     <header class="filesv2-inspector__head">
       <h2>{title()}</h2>
-      {state?.()}
       <div class="filesv2-inspector__tools k2-ui">
         {tools()}
         <DetailsClose label={t().close} onClose={props.onClose} />
@@ -267,162 +264,136 @@ export function createInspector(props: InspectorProps): { tools: () => JSX.Eleme
   const content = () => (
     <div id="filesv2-inspector" class="filesv2-inspector">
       <Show
-        when={paths().length > 1}
+        when={entry()}
         fallback={
-          <Show
-            when={entry()}
-            fallback={
-              <>
-                {head(() => t().details)}
-                <div class="filesv2-inspector__body">
-                  <Placeholder
-                    state={details.error() ? "error" : "loading"}
-                    description={details.error() ? t().detailsFailed : t().loadingDetails}
-                    action={details.error() ? <Button onClick={() => details.refresh()}>{t().retry}</Button> : undefined}
-                  />
-                </div>
-              </>
-            }
-          >
-            {(item) => {
-              const versions = createVersions(
-                () => props.base,
-                item,
-                () => details.refresh(),
-              );
-              const currentAuthor = () => {
-                const history = props.history?.initial;
-                const request = itemHistoryRequest(props.base, {
-                  ...item(),
-                  resourceId: item().resourceId ?? details.data()?.result.resourceId,
-                });
-                const change =
-                  item().revision && history?.source === itemHistorySource(request)
-                    ? history.page.items.find((change) => isCurrentChange(change, item()))
-                    : undefined;
-                return change?.actor.kind === "user" ? change.actor.name : (listed(item())?.author?.name ?? null);
-              };
-              return (
-                <>
-                  {head(
-                    () => (item().directory ? t().details : t().preview),
-                    () => (
-                      <Show when={readOnly(item())}>
-                        <StatusBadge tone="neutral" icon="ti ti-lock" label={t().readOnly} />
-                      </Show>
-                    ),
-                  )}
-                  <div class="filesv2-inspector__body" data-scroll-preserve={`filesv2-inspector:${props.base.id}:${item().path}`}>
-                    {/* The preview leads without a heading of its own; a press on it opens the file large. */}
-                    <Show when={!item().directory}>
-                      <FilePreview
-                        baseId={props.base.id}
-                        locationKey={props.base.locationKey}
-                        entry={item()}
-                        onExpand={() => props.onPreview(item())}
-                      />
-                    </Show>
-                    <div class="filesv2-inspector__name">
-                      <FileTypeIcon name={item().name} folder={item().directory} class="filesv2-inspector__sign" />
-                      <div>
-                        <h3>{item().name}</h3>
-                        <p>{metaLine(item())}</p>
-                      </div>
-                    </div>
-                    <div class="filesv2-inspector__deeds k2-ui">
-                      <DetailsDeeds deeds={deeds(item())} />
-                    </div>
-                    <dl class="filesv2-inspector-info">
-                      <dt>{f().modified}</dt>
-                      <dd>
-                        <time datetime={item().modified} title={dates()(item().modified).exact}>
-                          {dates()(item().modified).text}
-                        </time>
-                        <Show when={currentAuthor()}>{(name) => <span>{name()}</span>}</Show>
-                      </dd>
-                      <dt>{t().access}</dt>
-                      <dd>{access(item())}</dd>
-                      <dt>{t().location}</dt>
-                      <dd title={`${props.base.name} / ${item().path}`}>{place(item())}</dd>
-                      <Show when={props.base.area !== "cloud"}>
-                        <dt>{t().storageArea}</dt>
-                        <dd>{t().freeipaArea}</dd>
-                      </Show>
-                    </dl>
-                    <Show when={details.data()?.result.tags && item().resourceId} keyed>
-                      {(id) => (
-                        <div class="filesv2-inspector__tags k2-ui">
-                          <FileTags
-                            id={id}
-                            baseId={props.base.id}
-                            tags={details.data()?.result.tags ?? []}
-                            write={props.canEdit !== false && item().actions?.write === true}
-                            onNavigate={props.onNavigate}
-                            onRefresh={() => void details.refresh()}
-                          />
-                        </div>
-                      )}
-                    </Show>
-                    <Show when={item().directory}>
-                      <FolderContents
-                        base={props.base}
-                        folder={item()}
-                        busy={props.busy}
-                        onOpen={props.onOpen}
-                        onDownload={(file) => props.onDownload([file])}
-                      />
-                    </Show>
-                    <EntryHistory
-                      base={props.base}
-                      entry={item()}
-                      resourceId={details.data()?.result.resourceId}
-                      busy={props.busy}
-                      onChanged={props.onChanged}
-                      history={props.history}
-                      versions={versions}
-                      canCreate={props.canCreate}
-                      onDownload={() => props.onDownload([item()])}
-                      onRestored={async (restored) => {
-                        const previous = source();
-                        focusAfterRestore = { key: identity(item().path), revision: restored.revision };
-                        await props.onChanged(item().path);
-                        // A changed listing already reloads the detail. A coarse modification time may stay the same.
-                        if (alive && previous === source()) void details.refresh();
-                      }}
-                      onCurrent={(button) => {
-                        if (focusAfterRestore?.key !== identity(item().path) || focusAfterRestore.revision !== item().revision) return;
-                        focusAfterRestore = undefined;
-                        if (document.activeElement === document.body) button.focus();
-                      }}
-                    />
-                  </div>
-                </>
-              );
-            }}
-          </Show>
+          <>
+            {head(() => t().details)}
+            <div class="filesv2-inspector__body">
+              <Placeholder
+                state={details.error() ? "error" : "loading"}
+                description={details.error() ? t().detailsFailed : t().loadingDetails}
+                action={details.error() ? <Button onClick={() => details.refresh()}>{t().retry}</Button> : undefined}
+              />
+            </div>
+          </>
         }
       >
-        {head(() => t().selected(paths().length))}
-        <div class="filesv2-inspector__body">
-          <div class="filesv2-inspector__deeds k2-ui">
-            <DetailsDeeds
-              deeds={[{ label: t().downloadZip, icon: "download", disabled: props.busy, run: () => props.onDownload(props.selected) }]}
-            />
-          </div>
-          <dl class="filesv2-inspector-info">
-            <dt>{t().files}</dt>
-            <dd>{props.selected.filter((entry) => !entry.directory).length}</dd>
-            <dt>{t().folders}</dt>
-            <dd>{props.selected.filter((entry) => entry.directory).length}</dd>
-            <dt>{t().knownBytes}</dt>
-            <dd>
-              <Format.Bytes value={props.selected.filter((entry) => !entry.directory).reduce((sum, entry) => sum + entry.size, 0)} />
-            </dd>
-          </dl>
-          <Show when={props.selected.some((entry) => entry.directory)}>
-            <p class="filesv2-details-note">{t().unknownFolders}</p>
-          </Show>
-        </div>
+        {(item) => {
+          const versions = createVersions(
+            () => props.base,
+            item,
+            () => details.refresh(),
+          );
+          const currentAuthor = () => {
+            const history = props.history?.initial;
+            const request = itemHistoryRequest(props.base, {
+              ...item(),
+              resourceId: item().resourceId ?? details.data()?.result.resourceId,
+            });
+            const change =
+              item().revision && history?.source === itemHistorySource(request)
+                ? history.page.items.find((change) => isCurrentChange(change, item()))
+                : undefined;
+            return change?.actor.kind === "user" ? change.actor.name : (listed(item())?.author?.name ?? null);
+          };
+          return (
+            <>
+              {head(() => (item().directory ? t().details : t().preview))}
+              <div class="filesv2-inspector__body" data-scroll-preserve={`filesv2-inspector:${props.base.id}:${item().path}`}>
+                {/* The preview leads without a heading of its own; a press on it opens the file large. */}
+                <Show when={!item().directory}>
+                  <FilePreview
+                    baseId={props.base.id}
+                    locationKey={props.base.locationKey}
+                    entry={item()}
+                    onExpand={() => props.onPreview(item())}
+                  />
+                </Show>
+                <div class="filesv2-inspector__name">
+                  <FileTypeIcon name={item().name} folder={item().directory} class="filesv2-inspector__sign" />
+                  <div>
+                    <h3>{item().name}</h3>
+                    <p>
+                      {metaLine(item())}
+                      <Show when={readOnly(item())}>
+                        <span class="filesv2-inspector__locked">
+                          <i class="ti ti-lock" aria-hidden="true" />
+                          {t().readOnly}
+                        </span>
+                      </Show>
+                    </p>
+                  </div>
+                </div>
+                <div class="filesv2-inspector__deeds k2-ui">
+                  <DetailsDeeds deeds={deeds(item())} />
+                </div>
+                <dl class="filesv2-inspector-info">
+                  <dt>{f().modified}</dt>
+                  <dd>
+                    <time datetime={item().modified} title={dates()(item().modified).exact}>
+                      {dates()(item().modified).text}
+                    </time>
+                    <Show when={currentAuthor()}>{(name) => <span>{name()}</span>}</Show>
+                  </dd>
+                  <dt>{t().access}</dt>
+                  <dd>{access(item())}</dd>
+                  <dt>{t().location}</dt>
+                  <dd title={`${props.base.name} / ${item().path}`}>{place(item())}</dd>
+                  <Show when={props.base.area !== "cloud"}>
+                    <dt>{t().storageArea}</dt>
+                    <dd>{t().freeipaArea}</dd>
+                  </Show>
+                </dl>
+                <Show when={details.data()?.result.tags && item().resourceId} keyed>
+                  {(id) => (
+                    <div class="filesv2-inspector__tags k2-ui">
+                      <FileTags
+                        id={id}
+                        baseId={props.base.id}
+                        tags={details.data()?.result.tags ?? []}
+                        write={props.canEdit !== false && item().actions?.write === true}
+                        onNavigate={props.onNavigate}
+                        onRefresh={() => void details.refresh()}
+                      />
+                    </div>
+                  )}
+                </Show>
+                <Show when={item().directory}>
+                  <FolderContents
+                    base={props.base}
+                    folder={item()}
+                    busy={props.busy}
+                    onOpen={props.onOpen}
+                    onDownload={(file) => props.onDownload([file])}
+                  />
+                </Show>
+                <EntryHistory
+                  base={props.base}
+                  entry={item()}
+                  resourceId={details.data()?.result.resourceId}
+                  busy={props.busy}
+                  onChanged={props.onChanged}
+                  history={props.history}
+                  versions={versions}
+                  canCreate={props.canCreate}
+                  onDownload={() => props.onDownload([item()])}
+                  onRestored={async (restored) => {
+                    const previous = source();
+                    focusAfterRestore = { key: identity(item().path), revision: restored.revision };
+                    await props.onChanged(item().path);
+                    // A changed listing already reloads the detail. A coarse modification time may stay the same.
+                    if (alive && previous === source()) void details.refresh();
+                  }}
+                  onCurrent={(button) => {
+                    if (focusAfterRestore?.key !== identity(item().path) || focusAfterRestore.revision !== item().revision) return;
+                    focusAfterRestore = undefined;
+                    if (document.activeElement === document.body) button.focus();
+                  }}
+                />
+              </div>
+            </>
+          );
+        }}
       </Show>
     </div>
   );

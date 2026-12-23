@@ -19,7 +19,7 @@ export type FolderHeadProps = {
   levels: readonly FolderLevel[];
   /** One level up; absent at the top of a storage and while a search runs. */
   up: { label: string; opening: boolean; open: () => void; drop: () => DropZone; onKeyDown: (event: KeyboardEvent) => void } | null;
-  /** How many entries the folder holds, or how many are chosen. */
+  /** How many entries the folder holds, or how large the chosen files are. */
   count: string | null;
   search: { label: string; open: boolean; onToggle: () => void };
   /** The other view of the folder; absent while a search runs, which is always a list. */
@@ -29,8 +29,8 @@ export type FolderHeadProps = {
   /** The order alone, for the phone, where the list has no column heads. */
   order: { label: string; items: readonly MenuEntry[] };
   add: { label: string; items: readonly MenuEntry[]; disabled: boolean };
-  /** Choosing several, for the phone; a wide screen has it at the end of the column heads. */
-  select: { label: string; disabled: boolean; onToggle: () => void };
+  /** Choosing several, for the phone; a wide screen has it at the end of the column heads. `other` is its second word. */
+  select: { label: string; other: string; disabled: boolean; onToggle: () => void };
 };
 
 /** More folders than these between the storage and the open folder fold into "…". */
@@ -50,9 +50,10 @@ export function FolderHead(props: FolderHeadProps) {
       <a
         href={item.href}
         title={item.name}
-        onDragOver={item.drop().onDragOver}
-        onDragLeave={item.drop().onDragLeave}
-        onDrop={item.drop().onDrop}
+        // read when the event comes: the element outlives the folder it was drawn for
+        onDragOver={(event) => item.drop().onDragOver?.(event)}
+        onDragLeave={(event) => item.drop().onDragLeave?.(event)}
+        onDrop={(event) => item.drop().onDrop?.(event)}
         data-drop-target={item.drop()["data-drop-target"]}
         onClick={(event) => {
           if (!plainClick(event)) return;
@@ -76,9 +77,9 @@ export function FolderHead(props: FolderHeadProps) {
               aria-label={up().label}
               aria-keyshortcuts="Alt+ArrowUp Backspace"
               title={up().label}
-              onDragOver={up().drop().onDragOver}
-              onDragLeave={up().drop().onDragLeave}
-              onDrop={up().drop().onDrop}
+              onDragOver={(event) => up().drop().onDragOver?.(event)}
+              onDragLeave={(event) => up().drop().onDragLeave?.(event)}
+              onDrop={(event) => up().drop().onDrop?.(event)}
               data-drop-target={up().drop()["data-drop-target"]}
               onClick={() => up().open()}
               onKeyDown={(event) => up().onKeyDown(event)}
@@ -141,6 +142,10 @@ export function FolderHead(props: FolderHeadProps) {
             <Button variant="text" disabled={props.select.disabled} onClick={() => props.select.onToggle()}>
               {props.select.label}
             </Button>
+            {/* keeps the room of the longer word, so nothing beside it moves when the word changes */}
+            <span class="fh-select-other" aria-hidden="true">
+              {props.select.other}
+            </span>
           </span>
         </div>
       </div>

@@ -446,75 +446,77 @@ export default function Workspace(props: {
     ),
   );
 
-  // Poll the current page while it is on screen.
-  onMount(() => {
-    let polling = false;
-    const timer = setInterval(async () => {
-      const directory = snapshot().directory;
-      if (
-        polling ||
-        document.visibilityState !== "visible" ||
-        workspace.pending() ||
-        !directory ||
-        directory.query !== undefined ||
-        currentView()
-      )
-        return;
-      polling = true;
-      const request = new AbortController();
-      activePoll = request;
-      const timeout = setTimeout(() => request.abort(), LIVE_REFRESH_MS);
-      try {
-        const after = new URL(workspace.committedSource(), window.location.origin).searchParams.get("after") ?? undefined;
-        const page = await directoryPages(
-          directory.loadedPages ?? 1,
-          after,
-          async (cursor) => {
-            const response = await apiClient.bases[":baseId"].entries
-              .$get(
-                {
-                  param: { baseId: directory.base.id },
-                  query: { path: directory.path, after: cursor, facts: "1", ...browseQuery(currentBrowse()) },
-                },
-                { init: { signal: request.signal } },
-              )
-              .catch(() => null);
-            if (!response?.ok) {
-              const error = response ? ErrorSchema.safeParse(await response.json()) : null;
-              if ((cursor || (directory.loadedPages ?? 1) > 1) && error?.success && error.data.code === "cursor_invalid") {
-                invalidCursors.add(workspace.committedSource());
-                await resetCursor(workspace.committedSource());
-              }
-              throw new Error(t().unavailable);
+  /** Reads the open folder again in place: loaded pages, scroll, the selection and open details stay. */
+  let polling = false;
+  const reread = async () => {
+    const directory = snapshot().directory;
+    if (
+      polling ||
+      document.visibilityState !== "visible" ||
+      workspace.pending() ||
+      !directory ||
+      directory.query !== undefined ||
+      currentView()
+    )
+      return;
+    polling = true;
+    const request = new AbortController();
+    activePoll = request;
+    const timeout = setTimeout(() => request.abort(), LIVE_REFRESH_MS);
+    try {
+      const after = new URL(workspace.committedSource(), window.location.origin).searchParams.get("after") ?? undefined;
+      const page = await directoryPages(
+        directory.loadedPages ?? 1,
+        after,
+        async (cursor) => {
+          const response = await apiClient.bases[":baseId"].entries
+            .$get(
+              {
+                param: { baseId: directory.base.id },
+                query: { path: directory.path, after: cursor, facts: "1", ...browseQuery(currentBrowse()) },
+              },
+              { init: { signal: request.signal } },
+            )
+            .catch(() => null);
+          if (!response?.ok) {
+            const error = response ? ErrorSchema.safeParse(await response.json()) : null;
+            if ((cursor || (directory.loadedPages ?? 1) > 1) && error?.success && error.data.code === "cursor_invalid") {
+              invalidCursors.add(workspace.committedSource());
+              await resetCursor(workspace.committedSource());
             }
-            return await response.json();
-          },
-          request.signal,
-        );
-        if (snapshot().directory !== directory) return;
-        if (request.signal.aborted || workspace.pending() || snapshot().directory !== directory) return;
-        const unchanged =
-          fingerprint(page.items) === fingerprint(directory.items) &&
-          page.next === directory.next &&
-          page.base.locationKey === directory.base.locationKey &&
-          page.actions?.create === directory.actions?.create;
-        if (unchanged || request.signal.aborted || workspace.pending() || snapshot().directory !== directory) return;
-        setPreserveSelection(true);
-        polledDirectory = { source: workspace.committedSource(), value: page };
-        try {
-          await go(workspace.committedSource(), true);
-        } finally {
-          polledDirectory = null;
-          setPreserveSelection(false);
-        }
-      } catch {
-        // A failed background refresh leaves the current navigation intact; the next visible poll retries.
+            throw new Error(t().unavailable);
+          }
+          return await response.json();
+        },
+        request.signal,
+      );
+      if (snapshot().directory !== directory) return;
+      if (request.signal.aborted || workspace.pending() || snapshot().directory !== directory) return;
+      const unchanged =
+        fingerprint(page.items) === fingerprint(directory.items) &&
+        page.next === directory.next &&
+        page.base.locationKey === directory.base.locationKey &&
+        page.actions?.create === directory.actions?.create;
+      if (unchanged || request.signal.aborted || workspace.pending() || snapshot().directory !== directory) return;
+      setPreserveSelection(true);
+      polledDirectory = { source: workspace.committedSource(), value: page };
+      try {
+        await go(workspace.committedSource(), true);
       } finally {
-        clearTimeout(timeout);
-        if (activePoll === request) activePoll = undefined;
-        polling = false;
+        polledDirectory = null;
+        setPreserveSelection(false);
       }
-    }, LIVE_REFRESH_MS);
+    } catch {
+      // A failed background refresh leaves the current navigation intact; the next visible poll retries.
+    } finally {
+      clearTimeout(timeout);
+      if (activePoll === request) activePoll = undefined;
+      polling = false;
+    }
+  };
+  // The current page is read again while it is on screen.
+  onMount(() => {
+    const timer = setInterval(() => void reread(), LIVE_REFRESH_MS);
     onCleanup(() => {
       activePoll?.abort();
       clearInterval(timer);
@@ -768,6 +770,7 @@ export default function Workspace(props: {
       preserveSelection={preserveSelection()}
       error={workspace.failure()?.message}
       notice={cursorNotice() ? b().cursorReset : undefined}
+      onReread={() => void reread()}
       onRetry={() => void go(retryHref(), true)}
       onOpenDirectory={(path) => void go(filesUrl(directory().base.id, path, null, null, null, currentBrowse()))}
       pendingSearch={pendingSearch()}
