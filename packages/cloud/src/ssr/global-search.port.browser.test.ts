@@ -65,6 +65,22 @@ const answers = (url: URL): Record<string, SearchItem[]> => {
   const query = (url.searchParams.get("q") ?? "").toLowerCase();
   const appId = url.searchParams.get("app");
   // Mail searched as a whole for "berger": mails of three mailboxes
+  if (query === "reply") {
+    const [first, second] = invoiceRows.mail!;
+    return {
+      mail: [
+        {
+          ...first!,
+          actions: [
+            { action: "message.reply", input: { senderIdentityId: "sender" }, label: "Antworten", primary: true },
+            { action: "message.forward", input: { senderIdentityId: "sender" }, label: "Weiterleiten" },
+            { action: "message.archive", input: { sourceFolderId: "inbox" }, label: "Archivieren" },
+          ],
+        },
+        second!,
+      ],
+    };
+  }
   if (appId === "mail" && query.includes("berger")) return { mail: bergerMails };
   if (appId === "notebooks") return { notebooks: query.includes("mont") ? notesRows : [] };
   if (!query) return {};
@@ -401,6 +417,59 @@ describe("global search v2 (mockup port)", () => {
       await close();
     }
   }, 30_000);
+
+  test("a reply opens the new editor in the same app, never another app or a late result", async () => {
+    const { page, close } = await open(desktop, "q=reply");
+    try {
+      await waitForRows(page, 2);
+      const button = page.locator('[data-k2-part="ActionBar"]').getByRole("button", { name: "Antworten" });
+      const api = "**/api/capabilities/v1/actions/mail/message.reply";
+      const result = (href: string) => ({
+        data: {},
+        links: [
+          { rel: "open", href: "/app/mail/inbox" },
+          { rel: "edit", href },
+        ],
+      });
+      await page.route(
+        "**/api/capabilities/v1/actions/mail/message.archive",
+        (route) => route.fulfill({ json: result("/app/mail/../other/compose/bad") }),
+        { times: 1 },
+      );
+      await page.locator('[data-k2-part="ActionBar"]').getByRole("button", { name: "Archivieren" }).click();
+      await page.locator("[data-k2b-toast]", { hasText: "Ausgeführt" }).first().waitFor();
+      expect(await opened(page)).toEqual([]);
+      const late = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      await page.route(
+        api,
+        async (route) => {
+          started.resolve();
+          await late.promise;
+          await route.fulfill({ json: result("/app/mail/box/compose/old") });
+        },
+        { times: 1 },
+      );
+      await button.click();
+      await started.promise;
+      await rows(page).nth(1).click();
+      await port(page).locator(".gs-pvh h3").getByText("Rechnung 2026-118 für Ihre neue Küche").waitFor();
+      late.resolve();
+      await page.locator("[data-k2b-toast]", { hasText: "Antworten" }).first().waitFor();
+      await rows(page).nth(0).click();
+      await page.route(api, (route) => route.fulfill({ json: result("/app/mail/box/compose/new") }), { times: 1 });
+      const reply = page.waitForRequest(api);
+      await page.keyboard.press("ControlOrMeta+Enter");
+      expect((await reply).postDataJSON()).toEqual({
+        input: { senderIdentityId: "sender" },
+        target: { type: "mail.message", id: "message1" },
+      });
+      await page.locator('[data-k2-part="SearchDialog"]').waitFor({ state: "detached" });
+      expect(await opened(page)).toEqual(["/app/mail/box/compose/new"]);
+    } finally {
+      await close();
+    }
+  }, 30000);
 
   test("a hit's Actions run as the person; one whose policy asks shows Cloud's approval, which only a click answers", async () => {
     const { page, close } = await open(desktop, "q=rechnung%202026-118");

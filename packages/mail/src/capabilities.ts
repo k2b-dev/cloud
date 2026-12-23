@@ -113,10 +113,12 @@ import * as reviewReaders from "./service/capability-review-readers";
 import { previewMailCodeMessage, resolveMailCodeEvent, selectMailCodeMessages } from "./service/code-messages";
 import { keepError } from "./service/conversation-keep-rules";
 import { localizedRejection, localizeMailError } from "./service/error-messages";
+import { resolveMailExecution } from "./service/execution";
 import { mailLimitFailure } from "./service/limit-errors";
 import { isTerminalHydrationFailure } from "./service/message-hydration";
 import { waitForMessageHydration } from "./service/message-readiness";
 import type { ConversationSummary, MessageSummary } from "./service/messages";
+import { listMessageActionStates, type MessageActionState } from "./service/search-actions";
 import { sendContentChanged } from "./service/send-content";
 
 /**
@@ -1061,6 +1063,7 @@ const messageSearchView = (
     internalDate: string;
     folderPath: string | null;
     attachmentCount: number;
+    actions?: CloudResourceView["actions"];
     attachmentMatch?: { messageId: string; attachmentId: string; filename: string | null; snippet: string };
   },
 ): CloudResourceView => {
@@ -1075,6 +1078,7 @@ const messageSearchView = (
     location: truncateText(message.mailboxName.replace(/[\r\n]+/g, " "), 200).text,
     preview: truncateText(attachmentMatch?.snippet ?? message.snippet ?? sender, 320).text,
     icon: "ti ti-mail",
+    ...(message.actions?.length ? { actions: message.actions } : {}),
     priority: 8,
     metadata: [
       ...(sender ? [{ label: t.sender, value: sender }] : []),
@@ -1104,7 +1108,11 @@ const messageSearchView = (
 type MailboxHit = { mailbox: { id: string; name: string }; message: search.MessageSearchHit };
 
 /** Hits as search rows, with their public IDs: what a search and a lookup of known mails both answer. */
-const hitViews = async (t: ReturnType<typeof mailCapabilityMessages>, hits: readonly MailboxHit[]): Promise<CloudResourceView[]> => {
+const hitViews = async (
+  t: ReturnType<typeof mailCapabilityMessages>,
+  hits: readonly MailboxHit[],
+  context: CapabilityExecutionContext,
+): Promise<CloudResourceView[]> => {
   const [mailboxIds, messageIds, attachmentIds] = await Promise.all([
     publicResources.publicIds(
       "mailboxes",
@@ -1119,10 +1127,65 @@ const hitViews = async (t: ReturnType<typeof mailCapabilityMessages>, hits: read
       hits.flatMap(({ message }) => (message.attachmentMatch ? [message.attachmentMatch.attachmentId] : [])),
     ),
   ]);
+  const states = await listMessageActionStates(
+    requestContext(context),
+    hits.map(({ message }) => message.attachmentMatch?.messageId ?? message.id),
+  );
+  const stateByMessage = new Map(states.map((state) => [state.messageId, state]));
+  // Resolve each mailbox's archive once; a page of messages must never add one lookup per message.
+  const archives = new Map(
+    await Promise.all(
+      [
+        ...new Set(
+          states.filter((state) => state.canArchive && state.sourceFolderId && state.conversationId).map((state) => state.mailboxId),
+        ),
+      ].map(async (mailboxId) => {
+        const archive = await folderService.resolveRoleFolder(mailboxId, "archive");
+        if (!archive.ok) return [mailboxId, null] as const;
+        const execution = await resolveMailExecution({
+          context: requestContext(context),
+          mailboxId,
+          operation: "actorMutation",
+          conversationScoped: true,
+          folderRequirements: [{ folderId: archive.data.id, rights: ["insert"] }],
+        });
+        return [mailboxId, execution.ok ? archive.data.id : null] as const;
+      }),
+    ),
+  );
   return hits.map(({ mailbox, message }) => {
     const attachmentMatch = message.attachmentMatch;
+    const concreteMessageId = attachmentMatch?.messageId ?? message.id;
+    const state = stateByMessage.get(concreteMessageId);
+    const actions: NonNullable<CloudResourceView["actions"]> = [];
+    if (state?.canCompose && state.senderIdentityId) {
+      actions.push(
+        {
+          action: "message.reply",
+          input: { senderIdentityId: state.senderIdentityId },
+          label: t.searchReply,
+          icon: "ti ti-arrow-back-up",
+          primary: true,
+        },
+        {
+          action: "message.forward",
+          input: { senderIdentityId: state.senderIdentityId },
+          label: t.searchForward,
+          icon: "ti ti-arrow-forward-up",
+        },
+      );
+    }
+    const archive = state ? archives.get(state.mailboxId) : null;
+    if (state?.canArchive && state.sourceFolderId && state.conversationId && archive && state.sourceFolderInternalId !== archive) {
+      actions.push({
+        action: "message.archive",
+        input: { sourceFolderId: state.sourceFolderId },
+        label: t.searchArchive,
+        icon: "ti ti-archive",
+      });
+    }
     return messageSearchView(t, {
-      messageId: requirePublicId(messageIds, message.id),
+      messageId: requirePublicId(messageIds, concreteMessageId),
       mailboxId: requirePublicId(mailboxIds, mailbox.id),
       mailboxName: mailbox.name,
       subject: message.subject,
@@ -1132,6 +1195,7 @@ const hitViews = async (t: ReturnType<typeof mailCapabilityMessages>, hits: read
       internalDate: message.internalDate,
       folderPath: message.folderPath,
       attachmentCount: message.attachmentCount,
+      actions,
       ...(attachmentMatch
         ? {
             attachmentMatch: {
@@ -1176,7 +1240,7 @@ const lookupMessages = async (
     });
   });
   const hits = searched.flatMap(({ mailbox, page }) => (page.ok ? page.data.items.map((message) => ({ mailbox, message })) : []));
-  return ok({ data: await hitViews(mailCapabilityMessages(capabilityContext.locale), hits) });
+  return ok({ data: await hitViews(mailCapabilityMessages(capabilityContext.locale), hits, capabilityContext) });
 };
 
 const runSearch = async (
@@ -1227,7 +1291,7 @@ const runSearch = async (
   // and universal search shows only a failure, not a result's summary.
   const firstSkipped = skipped[0]?.page;
   if (resultItems.length === 0 && firstSkipped && !firstSkipped.ok) return firstSkipped;
-  const data = await hitViews(t, resultItems);
+  const data = await hitViews(t, resultItems, capabilityContext);
   if (skipped.length === 0) return ok({ data });
   const names = skipped.map(({ mailbox }) => mailbox.name);
   return ok({
@@ -3373,6 +3437,200 @@ const attachmentFileStream = {
       if ((await attachmentFile(stream, context)).upload.state === "attached") return;
       throw cancelled.error;
     }
+  },
+};
+
+const requireMessageActionState = async (context: CapabilityExecutionContext): Promise<Result<MessageActionState>> => {
+  if (context.target?.type !== "mail.message") return fail(err.badInput("A mail.message target is required"));
+  const resolved = await publicResources.resolveMessagesWithMailbox([context.target.id]);
+  const states = await listMessageActionStates(
+    requestContext(context),
+    resolved.map((message) => message.id),
+  );
+  const state = states[0];
+  return state?.conversationId && state.conversationShortId ? ok(state) : fail(err.notFound("Message"));
+};
+
+const prepareMessageDraft = async (
+  intent: "reply" | "forward",
+  input: z.output<typeof c.MessageDraftInputSchema>,
+  context: CapabilityExecutionContext,
+) => {
+  const state = await requireMessageActionState(context);
+  if (!state.ok) return state;
+  const sender = await resolveMailboxResource("senderIdentities", state.data.mailboxId, input.senderIdentityId);
+  if (!sender.ok) return sender;
+  const origin = {
+    kind: "compose" as const,
+    input: {
+      intent,
+      conversationId: state.data.conversationId,
+      sourceMessageId: state.data.messageId,
+      senderIdentityId: sender.data,
+      to: [],
+      cc: [],
+      bcc: [],
+      subject: "",
+      body: "",
+      quoteSource: {
+        locale: context.locale ?? "en",
+        timeZone: normalizeTimeZone(String((await settingsGet<string>("app.timezone")) || "").trim(), "UTC"),
+      },
+      includeSourceAttachments: intent === "forward",
+    },
+  };
+  const seed = await drafts.prepareDraftSeed({ context: requestContext(context), mailboxId: state.data.mailboxId, origin });
+  return seed.ok ? ok({ state: state.data, origin, seed: seed.data }) : seed;
+};
+
+const messageDraftAction = (intent: "reply" | "forward") => ({
+  title: intent === "reply" ? "Reply" : "Forward",
+  description:
+    intent === "reply"
+      ? "Create an editable reply draft for exactly this message. Never sends mail or replaces an existing draft."
+      : "Create an editable forwarding draft for exactly this message, with its source attachments. Never sends mail or replaces an existing draft.",
+  target: "message",
+  input: c.MessageDraftInputSchema,
+  data: c.DraftMutationDataSchema,
+  destructive: false,
+  openWorld: false,
+  idempotency: "required" as const,
+  policy: { silent: "shared" as const, routines: false as const },
+  review: async (input: z.output<typeof c.MessageDraftInputSchema>, context: CapabilityExecutionContext) => {
+    const prepared = await prepareMessageDraft(intent, input, context);
+    if (!prepared.ok) return prepared;
+    const { state, seed } = prepared.data;
+    return ok(
+      mailActionReviews[`message.${intent}`](
+        context.locale,
+        { message: reviewObject(state.subject || mailCapabilityMessages(context.locale).noSubject, context.target, "ti ti-mail") },
+        {
+          ...(await draftAudienceOptions(state.mailboxId, state.mailboxShortId, context)),
+          view: draftPreview({ ...seed.content, attachments: seed.attachments }, context.locale),
+          links: [openLink(messageHref(state.mailboxShortId, context.target!.id))],
+        },
+      ),
+    );
+  },
+  run: async (input: z.output<typeof c.MessageDraftInputSchema>, context: CapabilityExecutionContext) => {
+    const key = requireIdempotencyKey(context, `message.${intent}`);
+    if (!key.ok) return key;
+    const prepared = await prepareMessageDraft(intent, input, context);
+    if (!prepared.ok) return prepared;
+    const { state, seed, origin } = prepared.data;
+    const result = await drafts.materializeDraftSeed({
+      context: requestContext(context),
+      mailboxId: state.mailboxId,
+      input: { idempotencyKey: stableUuid(key.data), origin, draft: seed.content },
+      // The reply slot is locked by materialization. A concurrent writer never loses their draft.
+      rejectOccupiedContent: true,
+    });
+    if (!result.ok) return result;
+    const ids = await draftPublicIds([result.data]);
+    const draftId = requirePublicId(ids.drafts, result.data.id);
+    const href = draftHref(state.mailboxShortId, draftId);
+    return ok({
+      data: mapDraftMutation(result.data, ids),
+      summary: capabilitySummary(
+        mailCapabilityMessages(context.locale).createdDraft({ subject: reviewSubject(result.data.subject, context) }),
+      ),
+      receipt: mailReceipt(`message.${intent}`, context.locale, {
+        message: reviewObject(state.subject || mailCapabilityMessages(context.locale).noSubject, context.target, "ti ti-mail"),
+      }),
+      ...draftMetadata(state.mailboxShortId, draftId, result.data.subject, context.locale, result.data.revision),
+      links: [openLink(href), { rel: "edit" as const, href }],
+    });
+  },
+});
+
+const prepareMessageArchive = async (input: z.output<typeof c.MessageArchiveInputSchema>, context: CapabilityExecutionContext) => {
+  const state = await requireMessageActionState(context);
+  if (!state.ok) return state;
+  if (!state.data.sourceFolderInternalId || state.data.sourceFolderId !== input.sourceFolderId)
+    return fail(err.conflict(mailCapabilityMessages(context.locale).searchArchiveChanged));
+  const archive = await folderService.resolveRoleFolder(state.data.mailboxId, "archive");
+  if (!archive.ok) return archive;
+  if (archive.data.id === state.data.sourceFolderInternalId)
+    return fail(err.conflict(mailCapabilityMessages(context.locale).searchArchiveChanged));
+  const execution = await resolveMailExecution({
+    context: requestContext(context),
+    mailboxId: state.data.mailboxId,
+    operation: "actorMutation",
+    conversationScoped: true,
+    folderRequirements: [
+      { folderId: state.data.sourceFolderInternalId, rights: ["read", "move"] },
+      { folderId: archive.data.id, rights: ["insert"] },
+    ],
+  });
+  return execution.ok ? ok({ state: state.data, archive: archive.data }) : execution;
+};
+
+const messageActions = {
+  "message.reply": messageDraftAction("reply"),
+  "message.forward": messageDraftAction("forward"),
+  "message.archive": {
+    title: "Archive",
+    description: "Archive exactly this message from its current unambiguous source folder. Never archives the rest of its conversation.",
+    target: "message",
+    input: c.MessageArchiveInputSchema,
+    data: c.ConversationMutationDataSchema,
+    destructive: false,
+    openWorld: false,
+    idempotency: "required" as const,
+    policy: { silent: "shared" as const },
+    review: async (input: z.output<typeof c.MessageArchiveInputSchema>, context: CapabilityExecutionContext) => {
+      const prepared = await prepareMessageArchive(input, context);
+      if (!prepared.ok) return prepared;
+      return ok(
+        mailActionReviews["message.archive"](
+          context.locale,
+          {
+            message: reviewObject(
+              prepared.data.state.subject || mailCapabilityMessages(context.locale).noSubject,
+              context.target,
+              "ti ti-mail",
+            ),
+          },
+          { scope: `mailbox:${prepared.data.state.mailboxShortId}` },
+        ),
+      );
+    },
+    run: async (input: z.output<typeof c.MessageArchiveInputSchema>, context: CapabilityExecutionContext) => {
+      const key = requireIdempotencyKey(context, "message.archive");
+      if (!key.ok) return key;
+      const prepared = await prepareMessageArchive(input, context);
+      if (!prepared.ok) return prepared;
+      const { state, archive } = prepared.data;
+      const result = await triage.createConversationTriageCommands({
+        context: requestContext(context),
+        mailboxId: state.mailboxId,
+        conversationId: state.conversationId!,
+        input: {
+          kind: "move_to_folder",
+          sourceFolderId: state.sourceFolderInternalId!,
+          destinationFolderId: archive.id,
+          messageIds: [state.messageId],
+          idempotencyKey: key.data,
+        },
+      });
+      if (!result.ok) return result;
+      return ok({
+        data: {
+          conversationId: state.conversationShortId!,
+          messageId: context.target!.id,
+          correlationId: result.data.correlationId,
+          commands: result.data.commands.map(({ id, state }) => ({ id, state })),
+        },
+        summary: capabilitySummary(
+          mailCapabilityMessages(context.locale).searchArchiveQueued({ subject: reviewSubject(state.subject, context) }),
+        ),
+        receipt: mailReceipt("message.archive", context.locale, {
+          message: reviewObject(state.subject || mailCapabilityMessages(context.locale).noSubject, context.target, "ti ti-mail"),
+        }),
+        refs: [{ type: "mail.message", id: context.target!.id }],
+        links: [openLink(messageHref(state.mailboxShortId, context.target!.id))],
+      });
+    },
   },
 };
 
@@ -6159,7 +6417,7 @@ export const mailCapabilities = prepareCapabilities(
     },
     events: mailEvents,
     queries: { ...queryDefinitions, ...messageDraftQueries },
-    actions: { ...actionDefinitions, ...messageDraftActions },
+    actions: { ...actionDefinitions, ...messageDraftActions, ...messageActions },
     messageDrafts: { senders: "message-draft.senders", create: "message-draft.create" },
     // Read-only: attachments come from mail, so there is no save.
     fileProvider: { list: "attachment.files.list", read: "attachment.content.read" },

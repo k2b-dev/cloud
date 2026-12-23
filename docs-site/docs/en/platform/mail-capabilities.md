@@ -3,14 +3,14 @@ title: Mail capability targets
 navTitle: Mail capabilities
 section: Platform services
 order: 554
-description: Address Mail Actions at one mailbox, keep their contained resources in that mailbox, and offer attachments in the file chooser.
+description: Address Mail Actions at a mailbox or message, keep contained resources in that mailbox, and offer attachments in the file chooser.
 tags: [mail, capabilities, agents]
-updated: 2026-11-27
+updated: 2026-12-23
 ---
 
 # Mail capability targets
 
-Every Mail Action acts at one `mail.mailbox` target. Supply its public mailbox
+Mailbox-scoped Mail Actions act at one `mail.mailbox` target. Supply its public mailbox
 ID in `target`, and put the change in `input`. The input no longer accepts
 `mailboxId`:
 
@@ -30,6 +30,41 @@ review, CLI, digest and retry contracts, see
 Chat and MCP arguments stay flat: the target field is `mailbox`, followed by
 the domain fields such as `conversationId`, `status` and `expectedRevision`.
 Capability names, approval policies and idempotency requirements stay the same.
+
+## Act on a search result
+
+Mail search and recently opened messages offer **Reply**, **Forward**, and
+**Archive** on a concrete `mail.message`. Attachment matches act on the message
+containing the matched attachment. These three Actions use that message as
+their `target`; their input contains no mailbox ID:
+
+| Action | Input | Result |
+| --- | --- | --- |
+| `message.reply` | `senderIdentityId` | Editable reply draft |
+| `message.forward` | `senderIdentityId` | Editable forwarding draft with source attachments |
+| `message.archive` | `sourceFolderId` | Queued move of this message to the mailbox's archive |
+
+Every Action requires an idempotency key and current write access. Reply and
+Forward use Mail's normal recipient, subject, signature, and quotation logic.
+They send nothing; other members of a shared mailbox can see the draft. Their
+result includes `open` and `edit` links to the Mail composer. If the
+conversation already has an open reply or forwarding draft,
+search omits both draft Actions. A draft created after the search returns
+`DRAFT_REPLY_BOX_OCCUPIED` (409); its text and mode stay unchanged.
+
+Archive appears only when the message has one unambiguous active source
+folder, a resolved archive destination and the required provider rights.
+It moves every provider copy of **this message** in that source folder; other
+messages in the conversation stay where they are. Execution checks current
+access, message containment and source placement again. A changed or ambiguous
+source returns 409 and requires a fresh search. An already archived message
+does not offer Archive. Its result has an `open` link and keeps the search
+preview open.
+
+Search chooses a verified sender, preferring the mailbox's default. Without
+one, it omits Reply and Forward. Read-only results offer no mutation Actions.
+The provider loads availability for the result page in one batch and resolves
+archive execution once per mailbox, rather than once per message.
 
 ## Keep contained resources in the mailbox
 

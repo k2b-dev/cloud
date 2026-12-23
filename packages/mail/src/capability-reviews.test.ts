@@ -69,6 +69,7 @@ const askPolicies = {
   "mailing-list.unsubscribe": "sends",
 } as const;
 const silent = [
+  "message.archive",
   "draft.create",
   "draft.patch",
   "draft.update",
@@ -101,7 +102,7 @@ describe("Mail review contract", () => {
       capabilityActionPolicy(manifest, "draft.attachment.add"),
     );
   });
-  test("all 35 policies compile exactly as decided, without legacy approval declarations", () => {
+  test("all Mail policies compile exactly as decided, without legacy approval declarations", () => {
     const expected: Record<string, import("@k2b/cloud/contracts").CapabilityActionPolicy> = {
       ...Object.fromEntries(silent.map((id) => [id, { silent: "shared" }])),
       ...Object.fromEntries(Object.entries(askPolicies).map(([id, ask]) => [id, { ask }])),
@@ -110,8 +111,10 @@ describe("Mail review contract", () => {
       "folder.display.set": { silent: "shared", routines: false },
       // The mailbox is input, not a target: no unsupervised mandate without grants.
       "message-draft.create": { silent: "shared", routines: false },
+      "message.reply": { silent: "shared", routines: false },
+      "message.forward": { silent: "shared", routines: false },
     };
-    expect(Object.keys(expected)).toHaveLength(35);
+    expect(Object.keys(expected)).toHaveLength(38);
     expect(Object.keys(mailActionReviews).sort()).toEqual(Object.keys(expected).sort());
     expect(Object.keys(mailCapabilities.actions).sort()).toEqual(Object.keys(expected).sort());
     for (const [id, policy] of Object.entries(expected)) expect(capabilityActionPolicy(manifest, id)).toEqual(policy);
@@ -124,6 +127,7 @@ describe("Mail review contract", () => {
     draft: reviewObject("Update"),
     subject: reviewObject("Maintenance window Tuesday"),
     conversation: reviewObject("Release"),
+    message: reviewObject("Meeting", { type: "mail.message", id: "Msg123" }, "ti ti-mail"),
     file: reviewObject("plan.pdf"),
     tag: reviewObject("#kunde"),
     comment: reviewObject("Note"),

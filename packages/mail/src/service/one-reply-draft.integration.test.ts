@@ -79,6 +79,47 @@ suite("one reply draft per conversation", () => {
       sourceShortId: message!.short_id,
     };
   };
+  test.each(["reply", "forward"] as const)(
+    "search %s creates a draft for the exact mail and replays without another draft",
+    async (intent) => {
+      const source = await thread();
+      const action = mailCapabilities.actions[`message.${intent}`];
+      const context = { ...cap(), target: { type: "mail.message", id: source.sourceShortId } };
+      const created = unwrap(await action.run({ senderIdentityId: identityShortId }, context));
+      const repeated = unwrap(await action.run({ senderIdentityId: identityShortId }, context));
+      expect(repeated.data.id).toBe(created.data.id);
+      expect(created.links).toEqual([
+        { rel: "open", href: `/app/mail/${mailboxShortId}/compose/${created.data.id}` },
+        { rel: "edit", href: `/app/mail/${mailboxShortId}/compose/${created.data.id}` },
+      ]);
+      const [draft] = await sql<{ intent: string; state: string; source_message_id: string; body_markdown: string }[]>`
+      SELECT intent, state, source_message_id, body_markdown FROM mail.drafts WHERE short_id = ${created.data.id}
+    `;
+      expect(draft).toMatchObject({ intent, state: "draft", source_message_id: source.sourceMessageId, body_markdown: "" });
+      const [count] = await sql<{ drafts: number; sends: number }[]>`
+      SELECT (SELECT count(*)::int FROM mail.drafts WHERE conversation_id = ${source.conversationId}::uuid) AS drafts,
+        (SELECT count(*)::int FROM mail.outbox_submissions submission JOIN mail.drafts draft ON draft.id = submission.draft_id
+          WHERE draft.conversation_id = ${source.conversationId}::uuid) AS sends
+    `;
+      expect(count).toEqual({ drafts: 1, sends: 0 });
+    },
+  );
+
+  test("search forwarding never replaces an existing authored reply", async () => {
+    const source = await thread();
+    const original = unwrap(await drafts.createDraft({ context: owner, mailboxId, input: input(source) }));
+    const before = await sql`SELECT * FROM mail.drafts WHERE id = ${original.id}::uuid`;
+    const result = await mailCapabilities.actions["message.forward"].run(
+      { senderIdentityId: identityShortId },
+      {
+        ...cap(),
+        target: { type: "mail.message", id: source.sourceShortId },
+      },
+    );
+    expect(result).toMatchObject({ ok: false, error: { code: "DRAFT_REPLY_BOX_OCCUPIED", status: 409 } });
+    expect(await sql`SELECT * FROM mail.drafts WHERE id = ${original.id}::uuid`).toEqual(before);
+  });
+
   const input = (
     source: { conversationId: string; sourceMessageId: string },
     intent: "reply" | "reply_all" | "forward" = "reply",

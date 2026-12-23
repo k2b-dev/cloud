@@ -438,6 +438,11 @@ Selected conversations offer Reply, Reply all when applicable, and Forward.
 An open details panel also offers assignment and a personal reminder. These
 open the existing controls; sending still requires Send.
 
+A message found in the search offers **Reply**, **Forward**, and **Archive**
+beside its preview. Reply and Forward create a draft and open it for editing;
+nothing is sent. They are missing while the conversation already has an open
+reply. Archive moves only this message; the rest of its conversation stays.
+
 **Cmd/Ctrl+Shift+K** searches accessible mailboxes. **Cmd/Ctrl+Alt+N** opens a
 new message from the writable mailbox. Outside inputs, **R** opens a reply.
 Available shortcuts appear beside their actions.

@@ -6,6 +6,11 @@ const catalog = i18n.define({
     en: {
       mailboxSyncProblem: "Mailbox sync is unavailable; counts may be out of date.",
       noSubject: "(no subject)",
+      searchReply: "Reply",
+      searchForward: "Forward",
+      searchArchive: "Archive",
+      searchArchiveQueued: ({ subject }: { subject: string }) => `Queued archiving of “${subject}”.`,
+      searchArchiveChanged: "This message's folder has changed or is ambiguous. Search again before archiving it.",
       conversationNoun: "Conversation",
       none: "None",
       unknown: "Unknown",
@@ -247,6 +252,12 @@ const catalog = i18n.define({
     de: {
       mailboxSyncProblem: "Die Postfach-Synchronisierung ist nicht verfügbar; die Zähler können veraltet sein.",
       noSubject: "(kein Betreff)",
+      searchReply: "Antworten",
+      searchForward: "Weiterleiten",
+      searchArchive: "Archivieren",
+      searchArchiveQueued: ({ subject }: { subject: string }) => `Archivieren von „${subject}“ eingereiht.`,
+      searchArchiveChanged:
+        "Der Ordner dieser Nachricht hat sich geändert oder ist nicht eindeutig. Suchen Sie erneut, bevor Sie sie archivieren.",
       conversationNoun: "Unterhaltung",
       none: "Keine",
       unknown: "Unbekannt",

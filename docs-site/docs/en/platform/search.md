@@ -277,7 +277,11 @@ person through the normal Action pipeline, with the result as the Action's
   Action's review in the preview; only a click approves it, never a key. A
   click on a button is no consent of its own; a form the person sends is
   ([#4784](https://github.com/k2b-dev/cloud/issues/4784)).
-- After the Action ran, the preview reads the result again.
+- After the Action runs, the preview reads the result again. To continue in
+  an editor, return an `edit` link under `/app/<appId>/` in the Action result.
+  For example, a reply opens the new draft for editing. The search follows
+  this link only while the same hit is still in the preview. An `open` link
+  alone leaves the person in the search.
 
 ## Authorize every result
 
