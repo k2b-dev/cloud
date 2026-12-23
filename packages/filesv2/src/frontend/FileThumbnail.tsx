@@ -25,15 +25,18 @@ const contentCorner = (picture: HTMLImageElement) => {
   }
   return y === height ? { x: 0, y: 0 } : { x: x / width, y: y / height };
 };
-/** A printed table is small inside wide margins. Its first cells come to the sheet's corner, as large as those of a CSV. */
-const tableStart = (picture: HTMLImageElement) => {
+/**
+ * A printed table is small inside wide margins. Its first cells come to the sheet's corner, as large as those of a CSV: in
+ * a tile the page is drawn far wider than the sheet, so two or three columns stay in view.
+ */
+const tableStart = (picture: HTMLImageElement, tile: boolean) => {
   const ratio = picture.naturalHeight / picture.naturalWidth;
-  const zoom = ratio < 1 ? 240 : 170;
+  const zoom = (ratio < 1 ? 240 : 170) * (tile ? 2.5 : 1);
   const corner = contentCorner(picture);
   return {
     width: `${zoom}%`,
-    "margin-left": `calc(0.75rem - ${corner.x * zoom}%)`,
-    "margin-top": `calc(0.625rem - ${corner.y * ratio * zoom}%)`,
+    "margin-left": `calc(${tile ? "0.375rem" : "0.75rem"} - ${corner.x * zoom}%)`,
+    "margin-top": `calc(${tile ? "0.375rem" : "0.625rem"} - ${corner.y * ratio * zoom}%)`,
   };
 };
 const isSpreadsheet = (name: string) => /\.(xlsx?|ods)$/i.test(name);
@@ -65,7 +68,9 @@ function Thumbnail(props: ThumbnailProps) {
   const source = markdown ? null : previewSource(props.entry);
   const kind = tile || props.hero || source === "image" ? source : null;
   const sign = entrySign(props.entry);
-  const variant = kind === "text" ? "text" : props.hero ? "large" : "small";
+  // The cells of a table are cut out of its page, so the page has to be large enough for it.
+  const table = isSpreadsheet(props.entry.name);
+  const variant = kind === "text" ? "text" : props.hero || table ? "large" : "small";
   const url = kind ? previewUrl(props.baseId, props.entry, variant) : null;
   // The versioned address goes straight into the first HTML, so a cached preview stands in the first frame.
   const [src, setSrc] = createSignal<string | null>(kind && kind !== "text" ? url : null);
@@ -73,7 +78,7 @@ function Thumbnail(props: ThumbnailProps) {
   const [state, setState] = createSignal<"loading" | "ready" | "icon">(kind ? "loading" : "icon");
   const [place, setPlace] = createSignal<ReturnType<typeof tableStart>>();
   const shown = (picture: HTMLImageElement) => {
-    if (props.hero && isSpreadsheet(props.entry.name)) setPlace(tableStart(picture));
+    if (table) setPlace(tableStart(picture, !props.hero));
     setState("ready");
   };
   const placeholder = createDelayedLoading(() => state() === "loading");
@@ -145,23 +150,26 @@ function Thumbnail(props: ThumbnailProps) {
           </span>
         </Match>
         <Match when={src()}>
-          {(href) => (
-            <img
-              ref={image}
-              src={href()}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              draggable={false}
-              data-ready={state() === "ready" ? "" : undefined}
-              style={place()}
-              onLoad={(event) => shown(event.currentTarget)}
-              onError={() => {
-                if (src() === url) void fetchPreview();
-                else setState("icon");
-              }}
-            />
-          )}
+          {(href) => {
+            const picture = (
+              <img
+                ref={image}
+                src={href()}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                draggable={false}
+                data-ready={state() === "ready" ? "" : undefined}
+                style={place()}
+                onLoad={(event) => shown(event.currentTarget)}
+                onError={() => {
+                  if (src() === url) void fetchPreview();
+                  else setState("icon");
+                }}
+              />
+            );
+            return tile && table ? <span class="filesv2-thumbnail__page filesv2-thumbnail__page--table">{picture}</span> : picture;
+          }}
         </Match>
       </Switch>
     </span>

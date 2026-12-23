@@ -909,6 +909,23 @@
   border-radius: 4px;
   box-shadow: none;
 }
+/* The sheet of a table cuts the first cells out of the printed page. Until the page is drawn there is no sheet. */
+.filesv2-grid-wrap .filesv2-thumbnail__page--table {
+  padding: 0;
+  background: #fff;
+}
+.filesv2-grid-wrap .filesv2-thumbnail:not([data-state="ready"]) .filesv2-thumbnail__page--table {
+  border-color: transparent;
+  background: none;
+}
+.filesv2-grid-wrap .filesv2-thumbnail.filesv2-thumbnail--preview .filesv2-thumbnail__page--table img {
+  display: block;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  border-radius: 0;
+  box-shadow: none;
+}
 /* A file without a picture is a quiet sheet with the sign of its kind. */
 .filesv2-grid-wrap .filesv2-thumbnail__sign {
   display: grid;

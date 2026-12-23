@@ -151,6 +151,40 @@ test("an entry's details name it once, offer few deeds and say who can see it", 
   }
 }, 60_000);
 
+test("a workbook in a tile starts with its first cells, and only its page is asked for in full size", async () => {
+  const { page, context, errors } = await open("ordner", 1440, 900);
+  try {
+    // An A4 page with its print margins: the first cell starts 40 px in and 60 px down.
+    const sheet = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="566"><rect width="100%" height="100%" fill="#fff"/><rect x="40" y="60" width="50" height="8" fill="#111"/></svg>`;
+    const sizes: Record<string, string> = {};
+    await page.route(/\/preview\?/, async (route) => {
+      const url = new URL(route.request().url());
+      const name = url.searchParams.get("path")!.split("/").at(-1)!;
+      sizes[name] = url.searchParams.get("size")!;
+      await route.fulfill({ contentType: "image/svg+xml", body: sheet });
+    });
+    await page.locator(".fh-deeds button").nth(1).click();
+    const tile = page.locator(".filesv2-grid-wrap .filesv2-thumbnail__page--table");
+    await tile.locator("img[data-ready]").waitFor();
+    const seen = await tile.evaluate((frame) => {
+      const outer = frame.getBoundingClientRect();
+      const picture = frame.querySelector("img")!.getBoundingClientRect();
+      const scale = picture.width / 400;
+      return { width: outer.width, scale, left: picture.left + 40 * scale - outer.left, top: picture.top + 60 * scale - outer.top };
+    });
+    // The cell stands in the corner, and the page is drawn at least four times as wide as the sheet.
+    expect(seen.left).toBeGreaterThan(2);
+    expect(seen.left).toBeLessThan(12);
+    expect(seen.top).toBeGreaterThan(2);
+    expect(seen.top).toBeLessThan(12);
+    expect(seen.scale * 400).toBeGreaterThan(seen.width * 4);
+    expect({ workbook: sizes["Materialliste.xlsx"], pdf: sizes["Angebot 2026-118.pdf"] }).toEqual({ workbook: "large", pdf: "small" });
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
 test("three deeds stay in one row, the first tag starts on the edge, and the place breaks between folders", async () => {
   for (const [width, height] of [
     [1440, 900],
