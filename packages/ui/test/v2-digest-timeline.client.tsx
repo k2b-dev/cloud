@@ -1,13 +1,13 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { Button, Digest, Mark, Pane, Section, Text, VirtualList, Workspace } from "../src/v2";
+import { Bar, Button, Chip, Digest, Input, Mark, Pane, Section, Tabs, Text, VirtualList, Workspace } from "../src/v2";
 
 type Refresh = "same" | "changedLink" | "duplicates" | "noDetails";
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
-    virtualDigest?: boolean | "expand";
+    virtualDigest?: boolean | "expand" | "nested" | "days";
     refreshDigest: (state?: Refresh) => void;
   }
 }
@@ -69,6 +69,7 @@ const Stream = () => {
       rowKey={(id) => id}
       lines={2}
       rowHeight={expand ? "auto" : undefined}
+      loadingShape={{ lead: "timeline" }}
       row={(id, index) => (
         <Digest.Event
           virtual
@@ -94,6 +95,49 @@ const Stream = () => {
     />
   );
 };
+
+/** A run whose open detail is a timeline of its own, with a name that wraps. */
+const Nested = () => (
+  <VirtualList
+    label="Läufe"
+    items={["run", "last"]}
+    rowKey={(id) => id}
+    lines={2}
+    rowHeight="auto"
+    loadingShape={{ lead: "timeline" }}
+    row={(id, index) => (
+      <Digest.Event
+        virtual
+        timeline
+        connected={index() === 0}
+        entry={{
+          id: id(),
+          icon: "pencil",
+          actor: "Kim Beispiel ".repeat(12).trim(),
+          text: <strong>{id() === "run" ? "Zwei Dateien" : "Agenda"}</strong>,
+          time: "15:54",
+          at: "2026-03-02T15:54:00Z",
+          tag: <Chip yours>Web</Chip>,
+          open: id() === "run",
+          detail:
+            id() === "run"
+              ? () => (
+                  <Digest
+                    label="Dateien"
+                    timeline
+                    activity={["Umbau_der_Werkstatt_Entwurf_final_".repeat(9), "Kurz.pdf"].map((text) => ({
+                      icon: "file",
+                      text,
+                      time: "15:54",
+                    }))}
+                  />
+                )
+              : undefined,
+        }}
+      />
+    )}
+  />
+);
 
 const space = (color: string) => ({ icon: "layout-grid", color });
 // made per list: a sentence is nodes, and a node stands in one place
@@ -150,7 +194,7 @@ const Events = () => {
           </>
         ),
         count: 14,
-        tag: <span>Web</span>,
+        tag: <Chip yours>Web</Chip>,
         time: "15:54",
         end: state && (
           <button type="button" aria-label="Infos">
@@ -176,26 +220,73 @@ const Events = () => {
 
 const root = document.getElementById("root");
 if (!root) throw new Error("digest-timeline: #root is missing");
+const marks = (day: string) =>
+  ["file", "pencil", "folder"].map((icon) => ({
+    id: day + icon,
+    icon,
+    text: (
+      <>
+        <Text weight="strong">Standplan v3</Text> geändert
+      </>
+    ),
+    time: "15:54",
+  }));
+
+/** A history by days, under a head with a search and a choice at its end. */
+const Days = () => (
+  <Pane
+    label="Verlauf"
+    head={
+      <Bar
+        start={<Text weight="strong">Aktivität</Text>}
+        end={
+          <>
+            <Input type="search" label="Suchen" />
+            <Tabs
+              label="Wer"
+              items={[
+                { label: "Ich", href: "#ich", current: true },
+                { label: "Alle", href: "#alle" },
+              ]}
+            />
+          </>
+        }
+      />
+    }
+  >
+    <Digest day="Heute" timeline activity={marks("heute")} />
+    <Digest day="Gestern" timeline activity={marks("gestern")} />
+  </Pane>
+);
+
 render(
   () => (
     <Workspace>
-      <Pane label="Aktivität">
-        {window.virtualDigest ? (
-          <Stream />
-        ) : (
-          <>
-            <Section title="Aktivität">
-              <Digest label="Aktivität" timeline activity={timeline()} />
-            </Section>
-            <Section title="Ohne Linie">
-              <Digest label="Ohne Linie" activity={entries().slice(0, 2)} />
-            </Section>
-            <Section title="Verlauf">
-              <Events />
-            </Section>
-          </>
-        )}
-      </Pane>
+      {window.virtualDigest === "days" ? (
+        <Days />
+      ) : (
+        <Pane label="Aktivität">
+          {window.virtualDigest ? (
+            window.virtualDigest === "nested" ? (
+              <Nested />
+            ) : (
+              <Stream />
+            )
+          ) : (
+            <>
+              <Section title="Aktivität">
+                <Digest label="Aktivität" timeline activity={timeline()} />
+              </Section>
+              <Section title="Ohne Linie">
+                <Digest label="Ohne Linie" activity={entries().slice(0, 2)} />
+              </Section>
+              <Section title="Verlauf">
+                <Events />
+              </Section>
+            </>
+          )}
+        </Pane>
+      )}
     </Workspace>
   ),
   root,

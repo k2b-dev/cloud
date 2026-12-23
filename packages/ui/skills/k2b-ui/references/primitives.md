@@ -2156,9 +2156,15 @@ screens. Compact buttons keep 28 px.
   Use `<Digest timeline activity={events} />` for a history. A 1 px line
   joins the 17 px markers. The markers start on the text edge of their place,
   under the words of the head over them; add no padding of your own.
+  A history by days is one Digest per day with `day="Today"`: a quiet head
+  without a line, not a `Section` per day.
   Put the action in `text`, emphasizing the object with
   `<Text weight="strong">`. The line below shows `actor`, localized
-  `time` and `place` ("Kim · 8 min ago · Planning"). Give `at` the ISO
+  `time` and `place` ("Kim · 8 min ago · Planning"). An entry that is 700 px
+  wide or more is one line of 42 px (44 px on a touch screen): at its end stand
+  `count` with the arrow, `tag`, this text and `end`. Where the times should
+  stand under each other, say the origin with `tag: <Chip yours>Web</Chip>`
+  instead of `place`. Every entry with `detail` shows the arrow. Give `at` the ISO
   timestamp. Omit the place if the heading names it. Use `person` with
   the actor's name for a face or `icon: "code", actor: null` for a
   localized automatic event. A plain activity puts the actor first.
@@ -2168,10 +2174,11 @@ screens. Compact buttons keep 28 px.
   `end`. Give each action a distinct accessible name so focus can follow
   it when the event updates. If the action disappears or its link changes,
   focus returns to the disclosure button or the row. For a window of
-  two-line events use `<Digest.Event timeline entry={event} virtual
+  events use `<Digest.Event timeline entry={event} virtual
   connected={hasNextInGroup} />` in `VirtualList` with `lines={2}`.
-  Use `<Loading lines={2} lead="timeline" />` for the first page and
-  `loadingShape={{ lead: "timeline" }}` on the list for later pages.
+  Use `<Loading lines={2} lead="timeline" />` for the first page and always set
+  `loadingShape={{ lead: "timeline" }}` on the list: it draws later pages and lets
+  the list take the height of its events, one line or two.
   For expandable events set `rowHeight="auto"` on the list. It measures each row by key. Escape returns focus to
   the disclosure button in a timeline. Store `open`
   by event ID and update it in `onOpenChange` when rows can unmount.
@@ -2718,7 +2725,7 @@ puts the action at the end. `Failed` uses the same marker and accepts
   case"). A list empty for another reason, or behind a filter, is `Empty`.
 - `Loading`: `rows` (3 when not set; give as many as usually come),
   `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark`,
-  `avatar`, or `timeline` for a two-line virtual event), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
+  `avatar`, or `timeline` for a virtual event, two lines in a narrow list and one from 700 px), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
   slots, including the action's own line on the phone), `end` (`text` for
   words after the action, `button` for one icon button, such as "…"; words
   share the title's baseline, so leaving them out moves that line). Use

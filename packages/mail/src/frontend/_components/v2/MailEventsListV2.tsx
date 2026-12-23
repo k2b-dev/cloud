@@ -1,7 +1,7 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { type ActivityEntry, Band, Button, Digest, Empty, Failed, Icon, Illustration, Loading, Menu, Notice, Section } from "@k2b/ui/v2";
+import { type ActivityEntry, Band, Button, Digest, Empty, Failed, Icon, Illustration, Loading, Menu, Notice } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { isMailActivityKind, MAIL_ACTIVITY_KINDS, type MailActivityKind } from "../../../mail-activity-kinds";
 import { EMPTY_MAIL_EVENTS_FILTER, type MailEventsFilter, mailEventsFiltered, mailEventsHref } from "../../../mail-events-route";
@@ -247,11 +247,7 @@ export default function MailEventsListV2(props: {
         }
       >
         <For each={[...days().keys()]}>
-          {(day) => (
-            <Section title={day}>
-              <Digest label={`${t().feedLabel}, ${day}`} timeline activity={(days().get(day) ?? []).map(entry)} />
-            </Section>
-          )}
+          {(day) => <Digest label={`${t().feedLabel}, ${day}`} day={day} timeline activity={(days().get(day) ?? []).map(entry)} />}
         </For>
         <Show when={props.feed.loadMoreError()}>
           {(error) => (

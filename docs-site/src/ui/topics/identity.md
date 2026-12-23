@@ -179,7 +179,7 @@ Set `variant="card"` and pass the things as `items`. Without a variant you get s
 
 ### Digest activity
 
-Use it for a history: who changed what and when, or the versions of a file. Pass the newest entry first. With `timeline` the entries are connected and the person and time stand below the sentence. Use that in a side panel and for a full history; leave it out for a short plain list.
+Use it for a history: who changed what and when, or the versions of a file. Pass the newest entry first. With `timeline` the entries are connected and the person and time stand below the sentence. When the list is 700 px wide or more, each entry is one line: the person and the time stand at its end, before an optional place or button. Use that in a side panel and for a full history; leave it out for a short plain list.
 
 Write only the action in `text` and emphasise its object: `<>Added <Text weight="strong">{file.name}</Text></>`. Person, time and place have their own fields.
 
@@ -189,7 +189,7 @@ Write only the action in `text` and emphasise its object: `<>Added <Text weight=
 
 **When.** `time` is the finished text for the reader, such as “Yesterday, 16:20”. `at` is the original ISO value.
 
-**More about an entry.** `detail` makes an entry expandable. It is a function and runs only when the entry opens. Keep what everyone must know in `text` or `description`.
+**More about an entry.** `detail` makes an entry expandable and shows an arrow. It is a function and runs only when the entry opens. Keep what everyone must know in `text` or `description`.
 
 ```tsx
 <Digest
@@ -217,7 +217,7 @@ Write only the action in `text` and emphasise its object: `<>Added <Text weight=
 - **Keyboard:** Escape inside an open timeline entry closes it and returns the focus to its button.
 - **Day groups, filters and paging** belong to the app. Use one `Section` with a `Digest` per day.
 - **Very long histories:** draw single entries with `<Digest.Event timeline entry={…} connected />` in a [`VirtualList`](/en/ui/v2/lists-and-tables/virtual-list). `connected` draws the line to the next entry. Keep `open` in the app and update it in `onOpenChange`, because entries that leave the screen are removed. For rows of a fixed height set `lines={2}` on the list and `virtual` on the event; entries with details need a variable height.
-- **Loading:** show `<Loading lines={2} lead="timeline" />` for the first page and pass `loadingShape={{ lead: "timeline" }}` to the `VirtualList`.
+- **Loading:** show `<Loading lines={2} lead="timeline" />` for the first page and pass `loadingShape={{ lead: "timeline" }}` to the `VirtualList`. The list then also takes the height of its entries, one line or two.
 
 <Props of="Digest ActivityEntry" />
 

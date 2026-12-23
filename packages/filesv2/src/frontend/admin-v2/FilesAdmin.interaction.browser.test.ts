@@ -303,7 +303,7 @@ test.each([1440, 390])(
       expect(await notice.textContent()).toContain("Die Versionen konnten nicht geladen werden.");
       const version = dialog.getByRole("listitem").filter({ hasText: "Alte Fassung" });
       expect(await version.locator("time").count()).toBe(1);
-      expect(await version.locator(".k2-event-time").innerText()).toContain("Kommentar von Mira · ");
+      expect(await version.locator(".k2-event-time").textContent()).toContain("Kommentar von Mira · ");
       expect(await version.locator("[data-k2-part=Avatar]").count()).toBe(0);
       expect(await version.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
       const strip = await notice.elementHandle();
@@ -575,7 +575,7 @@ test.each([1440, 390])(
         await settled(page);
         expect(await table.getByRole("listitem").filter({ visible: true }).count()).toBe(1);
         expect(await table.locator("time").count()).toBe(1);
-        expect(await table.locator(".k2-event-time").innerText()).toContain("Kommentar von Mira · ");
+        expect(await table.locator(".k2-event-time").textContent()).toContain("Kommentar von Mira · ");
         expect((await table.locator(".k2-row-lead").boundingBox())!.x).toBe(reserved!.x);
         expect(await table.boundingBox()).toEqual(before);
         if (phase === "first") {
@@ -618,7 +618,7 @@ test.each([1440, 390])(
       await settled(page);
       const loaded = await row.boundingBox();
       expect(loaded!.height).toBeGreaterThan(40);
-      expect(await row.locator(".k2-event-time").innerText()).toContain(author);
+      expect(await row.locator(".k2-event-time").textContent()).toContain(author);
       expect(await row.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
       await dialog.getByRole("button", { name: "Schließen", exact: true }).last().click();
       await dialog.waitFor({ state: "hidden" });

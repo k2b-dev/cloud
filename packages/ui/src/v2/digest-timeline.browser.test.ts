@@ -28,7 +28,12 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, dark: boolean, run: (page: Page) => Promise<void>, virtual: boolean | "expand" = false) => {
+const withPage = async (
+  width: number,
+  dark: boolean,
+  run: (page: Page) => Promise<void>,
+  virtual: boolean | "expand" | "nested" | "days" = false,
+) => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -81,6 +86,10 @@ const timeline = (page: Page) =>
                 }
               : null,
           offset: meta.getBoundingClientRect().top - text.bottom,
+          // the end of the time, or of an action after it, from the list's own end
+          end: digest.getBoundingClientRect().right - row.querySelector(".k2-row-l2")!.getBoundingClientRect().right,
+          cue: row.querySelector(".k2-event-cue")?.textContent,
+          arrow: row.querySelectorAll(".k2-event-cue > .k2-icon").length,
           type: [style.fontSize, style.lineHeight],
           meta: meta.textContent,
           sentence: title.textContent,
@@ -91,9 +100,16 @@ const timeline = (page: Page) =>
 
 for (const width of [260, 300, 320, 390, 480, 1024, 1440])
   for (const dark of [false, true])
-    test(`at ${width}${dark ? " in dark" : ""} the timeline joins faces and symbols and puts the actor below the activity`, async () => {
+    test(`at ${width}${dark ? " in dark" : ""} the timeline joins faces and symbols, two lines in a narrow list and one line in a wide one`, async () => {
       await withPage(width, dark, async (page) => {
         const { joined, plain } = await timeline(page);
+        const wide = width >= 1024;
+        // every entry that opens says so, with or without a number before the arrow
+        expect(joined.map((entry) => [entry.cue, entry.arrow])).toEqual([
+          [undefined, 0],
+          ["", 1],
+          ["4", 1],
+        ]);
         expect(joined.map((entry) => entry.meta)).toEqual([
           "Kim Beispiel · vor 8 Min. · Messe 2026",
           "Automatisch · vor 25 Min.",
@@ -105,12 +121,18 @@ for (const width of [260, 300, 320, 390, 480, 1024, 1440])
           [15, 16],
           [17, 17],
         ]);
-        expect(joined[1]!.height).toBe(52);
+        expect(joined[1]!.height).toBe(wide ? 42 : 52);
         for (const [index, entry] of joined.entries()) {
           // the marker starts on the text edge of its place, as the head over it does
-          expect([entry.edge, entry.gap, entry.right]).toEqual([width < 1024 ? 16 : 20, 9, width < 1024 ? 16 : 20]);
-          expect(entry.type).toEqual(["12px", "16px"]);
-          expect(entry.offset).toBeGreaterThanOrEqual(1);
+          const edge = wide ? 20 : 16;
+          expect([entry.edge, entry.gap, entry.end]).toEqual([edge, 9, edge]);
+          expect(entry.type).toEqual(["12px", wide ? "20px" : "16px"]);
+          // on one line the time stands on the sentence's own line
+          if (wide) expect(entry.offset).toBe(-20);
+          else {
+            expect(entry.right).toBe(edge);
+            expect(entry.offset).toBeGreaterThanOrEqual(1);
+          }
           const next = joined[index + 1];
           if (!next) {
             expect(entry.line).toBeNull();
@@ -139,6 +161,68 @@ const accessible = async (page: Page) => {
   });
   expect(violations).toEqual([]);
 };
+
+for (const width of [390, 1200])
+  test(`at ${width} the days of a history stand quiet over their entries, without a line, and the tabs on the search's line`, async () => {
+    await withPage(
+      width,
+      false,
+      async (page) => {
+        const muted = "rgb(76, 80, 89)";
+        const days = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('[data-k2-part="Digest"]')].map((digest) => {
+            const head = digest.querySelector<HTMLElement>(":scope > .k2-list-group")!;
+            const style = getComputedStyle(head);
+            const colours = [...digest.querySelectorAll<HTMLElement>(".k2-row-lead > .k2-icon")].map(
+              (icon) => getComputedStyle(icon).color,
+            );
+            return {
+              name: digest.getAttribute("aria-label"),
+              words: head.textContent,
+              line: style.borderTopWidth,
+              air: style.paddingTop,
+              colour: style.color,
+              // only the newest entry of the day carries the app's colour
+              newest: colours.map((colour) => colour !== colours[2]),
+            };
+          }),
+        );
+        expect(days).toEqual([
+          { name: "Heute", words: "Heute", line: "0px", air: "24px", colour: muted, newest: [true, false, false] },
+          { name: "Gestern", words: "Gestern", line: "0px", air: "16px", colour: muted, newest: [true, false, false] },
+        ]);
+        const middle = async (locator: ReturnType<Page["getByRole"]>) => {
+          const box = (await locator.boundingBox())!;
+          return box.y + box.height / 2;
+        };
+        const words = await page.getByRole("link", { name: "Alle", exact: true }).evaluate((tab) => {
+          const range = document.createRange();
+          range.selectNodeContents(tab);
+          const box = range.getBoundingClientRect();
+          return box.top + box.height / 2;
+        });
+        expect(Math.abs(words - (await middle(page.getByRole("searchbox", { name: "Suchen" }))))).toBeLessThanOrEqual(1);
+        await accessible(page);
+        expect((await measureV2Layout(page)).problems).toEqual([]);
+      },
+      "days",
+    );
+  }, 30000);
+
+test("an entry is one line from 700 px of its own width, and with a chip its narrow second line has 4 px more air", async () => {
+  await withPage(1200, false, async (page) => {
+    const list = page.getByRole("list", { name: "Aktivität", exact: true });
+    const heights = async (width: number) => {
+      await list.evaluate((element, to) => {
+        element.style.width = `${to}px`;
+      }, width);
+      return list.locator(".k2-event > .k2-row").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+    };
+    // the last one has a tag and a button
+    expect(await heights(699)).toEqual([52, 52, 62]);
+    expect(await heights(700)).toEqual([42, 42, 42]);
+  });
+}, 30000);
 
 for (const width of [320, 1440]) {
   test(`at ${width} only the object takes the hover, and the link, disclosure and end action stay independent`, async () => {
@@ -198,7 +282,7 @@ for (const width of [320, 1440]) {
       expect(await details.getAttribute("aria-expanded")).toBe("true");
       await settled(page);
       expect((await measureV2Layout(page)).problems).toEqual([]);
-      expect((await combined.locator(".k2-event-detail").boundingBox())?.height).toBe(30);
+      expect((await combined.locator(".k2-event-detail").boundingBox())?.height).toBe(34);
       await combined.getByRole("button", { name: "Kopieren" }).click();
       await combined.getByRole("link", { name: "Ideenrunde verschoben" }).click();
       expect(page.url()).toContain("#ideen");
@@ -207,6 +291,43 @@ for (const width of [320, 1440]) {
       expect(await details.getAttribute("aria-expanded")).toBe("false");
       await accessible(page);
     });
+  }, 30000);
+
+  test(`at ${width} an open entry of a virtual timeline holds entries that wrap, and a long name never cuts the time`, async () => {
+    await withPage(
+      width,
+      false,
+      async (page) => {
+        const feed = page.getByRole("list", { name: "Läufe" });
+        await feed.getByText("Kurz.pdf").waitFor();
+        const seen = await feed.evaluate((list) => {
+          const box = (node: Element) => node.getBoundingClientRect();
+          const inner = [...list.querySelectorAll(".k2-event-detail .k2-event")];
+          const colour = (node: Element | undefined) => node && getComputedStyle(node.querySelector(".k2-row-lead > .k2-icon")!).color;
+          const [run, last] = [...list.querySelectorAll(".k2-virtual-item > .k2-event")];
+          return {
+            over: inner.map((event) => {
+              const row = event.querySelector(".k2-row")!;
+              return Math.max(...[...row.querySelectorAll(".k2-row-l1, .k2-row-l2")].map((part) => box(part).bottom)) - box(row).bottom;
+            }),
+            wraps: box(inner[0]!.querySelector(".k2-row-l1")!).height,
+            next: box(last!).top - box(run!).bottom,
+            times: [run!, last!].map((event) => {
+              const [time, line] = [box(event.querySelector("time")!), box(event.querySelector(".k2-event-time")!)];
+              return time.width > 0 && time.right <= line.right + 0.5 && line.right <= box(event).right;
+            }),
+            colours: [colour(run!) === colour(last!), colour(last!) === colour(inner[0]!), colour(inner[0]!) === colour(inner[1]!)],
+          };
+        });
+        for (const over of seen.over) expect(over).toBeLessThanOrEqual(0);
+        expect(seen.wraps).toBeGreaterThan(20);
+        expect(seen.next).toBe(0);
+        expect(seen.times).toEqual([true, true]);
+        // only the newest entry of the list itself has the app's colour
+        expect(seen.colours).toEqual([false, true, true]);
+      },
+      "nested",
+    );
   }, 30000);
 
   test(`at ${width} virtual timeline details resize only their own row and survive scrolling`, async () => {
@@ -257,7 +378,7 @@ for (const width of [320, 1440]) {
     );
   }, 30000);
 
-  test(`at ${width} virtual timeline rows keep the rail, actions and two-line slots across the window`, async () => {
+  test(`at ${width} virtual timeline rows keep the rail, actions and equal slots across the window`, async () => {
     await withPage(
       width,
       width === 320,
@@ -266,7 +387,8 @@ for (const width of [320, 1440]) {
         await feed.getByRole("link", { name: /^Vorgang 1 / }).waitFor();
         const windowState = () =>
           feed.evaluate((list) => {
-            const edge = innerWidth < 1024 ? 16 : 20;
+            const wide = innerWidth >= 1024;
+            const edge = wide ? 20 : 16;
             const rows = [...list.querySelectorAll<HTMLElement>(".k2-virtual-item")];
             const slots = rows.map((item) => {
               const row = item.querySelector(".k2-event")!;
@@ -284,8 +406,8 @@ for (const width of [320, 1440]) {
                 marker.left === box.left + edge &&
                 text.left === marker.right + 9 &&
                 text.height === 20 &&
-                meta.top === text.bottom + 1 &&
-                meta.height === 16 &&
+                box.height === (wide ? 42 : 53) &&
+                (wide ? meta.top === text.top && meta.height === 20 : meta.top === text.bottom + 1 && meta.height === 16) &&
                 (item.hasAttribute("data-last") ? rail.content === "none" : rail.width === "1px" && rail.left === `${edge + 8}px`) &&
                 row.scrollWidth <= row.clientWidth
               );
