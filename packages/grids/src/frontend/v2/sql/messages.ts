@@ -164,7 +164,7 @@ export const sqlMessages = i18n.define({
       historyEmpty: "No runs yet.",
       loadMore: "Load more",
       moreFailed: "The list could not be loaded.",
-      runsFailed: "The history could not be updated.",
+      runsFailed: "The history was not updated.",
       retry: "Try again",
       runRows: ({ rows, ms, cut }: { rows: number; ms: number; cut: "bytes" | "time" | null }) =>
         cut === "bytes"
@@ -252,7 +252,7 @@ export const sqlMessages = i18n.define({
       historyEmpty: "Noch keine Läufe.",
       loadMore: "Weitere laden",
       moreFailed: "Die Liste ließ sich nicht laden.",
-      runsFailed: "Der Verlauf ließ sich nicht aktualisieren.",
+      runsFailed: "Verlauf nicht aktualisiert.",
       retry: "Erneut versuchen",
       runRows: ({ rows, ms, cut }: { rows: number; ms: number; cut: "bytes" | "time" | null }) =>
         cut === "bytes"

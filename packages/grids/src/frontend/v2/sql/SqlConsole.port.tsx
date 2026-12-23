@@ -20,7 +20,7 @@ import {
   useToast,
   VirtualTableBody,
 } from "@k2b/ui/v2";
-import { batch, createMemo, createSignal, createUniqueId, For, type JSX, Match, onCleanup, Show, Switch, untrack } from "solid-js";
+import { batch, createMemo, createSignal, createUniqueId, For, type JSX, Match, onCleanup, Show, Switch } from "solid-js";
 import { v2Messages } from "../messages";
 import type { FieldType } from "../model";
 import { v2Paths } from "../paths";
@@ -123,7 +123,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
   // the run whose answer the console waits for; an answer to an older one is dropped
   let runId = 0;
   // the text as it came into the editor; what differs from it was typed here
-  let loaded = untrack(text);
+  let loaded = withLineFeeds(props.data.text);
 
   const open = createMemo(() => saved().find((item) => item.id === openId()) ?? (beyond()?.id === openId() ? beyond() : null));
   const changed = () => !!open() && withLineFeeds(open()!.sql) !== text();
@@ -832,7 +832,9 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
   const historyPane = () => (
     <div class="sq-hist">
       <Show when={runsStale()}>
-        <Notice tone="bad" title={t().runsFailed} actions={[{ label: t().retry, icon: "refresh", onClick: () => void refreshRuns() }]} />
+        <Notice tone="bad" actions={[{ label: t().retry, onClick: () => void refreshRuns() }]}>
+          {t().runsFailed}
+        </Notice>
       </Show>
       <Show
         when={runs().length > 0}

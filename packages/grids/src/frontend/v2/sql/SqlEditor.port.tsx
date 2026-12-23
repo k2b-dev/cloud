@@ -164,7 +164,7 @@ export default function SqlEditor(props: SqlEditorProps) {
       <CodeField
         value={props.text}
         label={props.label}
-        rows={8}
+        rows={9}
         markedLine={props.problem?.line}
         plain
         ref={(handle) => {

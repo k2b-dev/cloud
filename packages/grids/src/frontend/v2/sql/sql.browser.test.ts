@@ -725,7 +725,8 @@ describe("Grids v2 SQL console", () => {
         const question = tab.getByRole("alertdialog", { name: "Änderungen an der Abfrage verwerfen?" });
         await question.getByRole("button", { name: "Abbrechen", exact: true }).click();
         await question.waitFor({ state: "hidden" });
-        expect(await editor(tab).inputValue()).toBe("SELECT 2");
+        // on the phone the editor waits behind the side, so it is read without its role
+        expect(await tab.locator(".sq-ed textarea").inputValue()).toBe("SELECT 2");
         await last.click();
         await question.getByRole("button", { name: "Verwerfen und öffnen", exact: true }).click();
         await question.waitFor({ state: "hidden" });
@@ -800,11 +801,11 @@ describe("Grids v2 SQL console", () => {
       down = true;
       await runButton(tab).click();
       await showSide(tab, wide, "Verlauf");
-      await tab.getByText("Der Verlauf ließ sich nicht aktualisieren.").waitFor();
+      await tab.getByText("Verlauf nicht aktualisiert.").waitFor();
       await shoot(tab, "sql-runs-failed-1440");
       down = false;
       await tab.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
-      await tab.getByText("Der Verlauf ließ sich nicht aktualisieren.").waitFor({ state: "detached" });
+      await tab.getByText("Verlauf nicht aktualisiert.").waitFor({ state: "detached" });
     } finally {
       await context.close();
     }
