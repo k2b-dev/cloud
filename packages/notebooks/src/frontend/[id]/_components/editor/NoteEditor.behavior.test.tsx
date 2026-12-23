@@ -1,6 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { completionStatus } from "@codemirror/autocomplete";
-import { EditorView } from "@codemirror/view";
+import { EditorView, runScopeHandlers } from "@codemirror/view";
 import type { InferResponseType } from "hono/client";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import * as Y from "yjs";
@@ -31,7 +31,8 @@ type Annotations = InferResponseType<Api["notes"][":noteId"]["annotations"]["$ge
 type VersionBefore = InferResponseType<Api[":id"]["notes"][":noteId"]["version-before"]["$get"], 200>;
 type Preview = InferResponseType<Api[":id"]["notes"][":noteId"]["block-preview"]["$post"], 200>;
 /** The notebook API as the editor and its details read it for an empty notebook; each body has its route's response type. */
-const routes = (markdown: string): Array<[RegExp, () => Response]> => [
+type Answer = [RegExp, () => Response | Promise<Response>];
+const routes = (markdown: string): Answer[] => [
   [/\/api\/notebooks\/Book01\/tags$/, () => Response.json([] satisfies Tags)],
   [/\/api\/notebooks\/Book01\/attachments$/, () => Response.json([] satisfies Attachments)],
   [/\/api\/notebooks\/Book01\/page-templates$/, () => Response.json([] satisfies PageTemplates)],
@@ -50,7 +51,7 @@ const routes = (markdown: string): Array<[RegExp, () => Response]> => [
   [/\/api\/notebooks\/Book01\/notes\/Note01\/version-before$/, () => Response.json({ version: null } satisfies VersionBefore)],
 ];
 
-const mount = async (markdown: string, preview?: Preview) => {
+const mount = async (markdown: string, preview?: Preview, more: Answer[] = []) => {
   const dom = createDomTestHarness();
   delegateEvents(["click", "mousedown"], dom.document);
   const previousBindings = new Map<string, PropertyDescriptor | undefined>();
@@ -65,7 +66,7 @@ const mount = async (markdown: string, preview?: Preview) => {
   // The editor and its sources reach the notebook API through fetch: each answer has its route's response type, and a
   // request outside the table or an error the editor only logs (a completion source that throws) fails the test.
   const unexpected: string[] = [];
-  const answers = routes(markdown);
+  const answers = [...routes(markdown), ...more];
   if (preview) answers.push([/\/api\/notebooks\/Book01\/notes\/Note01\/block-preview$/, () => Response.json(preview)]);
   const network = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
@@ -331,6 +332,25 @@ describe("Notebook attachment and recovery surface integration", () => {
     }
   });
 
+  test("another note loads under the page's progress line; the open note keeps its text without a message over it", async () => {
+    const answer = Promise.withResolvers<Response>();
+    await using app = await mount("# Notes", undefined, [[/\/api\/notebooks\/Book01\/route-state$/, () => answer.promise]]);
+    const pending = () => document.documentElement.hasAttribute("data-nav-pending");
+    const anchor = document.createElement("a");
+    anchor.href = "/app/notebooks/Book01/notes/Note02";
+    app.dom.root.append(anchor);
+    expect(pending()).toBe(false);
+    anchor.click();
+    while (!pending()) await Bun.sleep(5);
+    // longer than the wait after which a message once covered the note
+    await Bun.sleep(200);
+    expect(app.dom.root.querySelector('[aria-busy="true"], .ti-loader-2')).toBeNull();
+    expect(app.view.state.doc.toString()).toBe("# Notes");
+    answer.resolve(new Response(null, { status: 503 }));
+    while (pending()) await Bun.sleep(5);
+    expect(app.dom.root.textContent).toContain("Could not open the note");
+  });
+
   test("the attachment picker remains available while a table cell has focus", async () => {
     await using app = await mount("| Item | Cost |\n| --- | ---: |\n| Paper | 4 |");
     const cell = app.view.contentDOM.querySelector<HTMLElement>(".k2b-ste-cell");
@@ -348,6 +368,30 @@ describe("Notebook attachment and recovery surface integration", () => {
     expect(item?.matches(":disabled, [aria-disabled=true]")).toBe(false);
     insert.click();
     await app.dom.settlePopupTimers();
+  });
+
+  test("a deleted passage that undo brings back takes the comment being written for it back", async () => {
+    await using app = await mount("Before the passage after it.");
+    // the live note is open, so every change below reaches the shared text at once
+    await Bun.sleep(20);
+    const marked = () => app.view.dom.querySelector(".cm-annotation-draft")?.textContent;
+    app.view.dispatch({ selection: { anchor: 11, head: 18 } });
+    const shortcut = new KeyboardEvent("keydown", { key: "m", ctrlKey: true, altKey: true, bubbles: true, cancelable: true });
+    expect(runScopeHandlers(app.view, shortcut, "editor")).toBe(true);
+    expect(marked()).toBe("passage");
+    app.view.dispatch({ changes: { from: 0, to: app.view.state.doc.length, insert: "Rest" } });
+    await Promise.resolve();
+    expect(marked()).toBeUndefined();
+    // Elsewhere the same words are another passage; between its old neighbours they are this one again.
+    app.view.dispatch({ changes: { from: 4, insert: " of a passage" } });
+    await Promise.resolve();
+    expect(marked()).toBeUndefined();
+    app.view.dispatch({ changes: { from: 0, to: app.view.state.doc.length, insert: "Now before the passage after it." } });
+    await Promise.resolve();
+    expect(marked()).toBeUndefined();
+    app.view.dispatch({ changes: { from: 0, to: app.view.state.doc.length, insert: "Before the passage after it." } });
+    await Promise.resolve();
+    expect(marked()).toBe("passage");
   });
 
   test("the actual blank surface handler leaves preserved input selectable and recovery controls operable", async () => {

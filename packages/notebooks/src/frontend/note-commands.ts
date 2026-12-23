@@ -67,7 +67,7 @@ export const createNoteCommands = (currentNotebookId?: () => string | undefined,
           const response = await apiClient[":id"].notes.$post({ param: { id: notebookId }, json: {} }, { init: { signal: abort.signal } });
           if (!response.ok) throw new Error(t().failed);
           const note = await response.json();
-          if (active) await navigateToNotebookNote(buildNoteUrl(notebookId, note.id), { selectInitialTitle: note.id });
+          if (active) await navigateToNotebookNote(buildNoteUrl(notebookId, note.id, "write"), { selectInitialTitle: note.id });
         } finally {
           pending = false;
         }

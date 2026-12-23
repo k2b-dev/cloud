@@ -90,7 +90,7 @@ export const SpaceCommentPageSchema = z.object({
 export const FIRST_HISTORY_ROWS = 4;
 /** What happened to the item: each change worded for the reader, with who did it. */
 export const SpaceItemHistoryPageSchema = z.object({
-  rows: z.array(SpaceActivityRowSchema.extend({ person: z.object({ name: z.string(), image: z.string().optional() }).optional() })),
+  rows: z.array(SpaceActivityRowSchema),
   nextCursor: z.string().nullable(),
 });
 export type SpaceItemHistoryPage = z.infer<typeof SpaceItemHistoryPageSchema>;

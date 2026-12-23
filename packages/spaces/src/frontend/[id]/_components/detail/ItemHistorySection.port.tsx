@@ -1,13 +1,12 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
-import { Button, Digest, Failed, Loading, Notice, useLocale } from "@k2b/ui/v2";
+import { Button, Digest, Failed, Loading, Notice, Text, useLocale } from "@k2b/ui/v2";
 import { createMemo, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 import { shouldInvalidateSpacesDetail, subscribeToSpacesDataInvalidation } from "../workspace/workspace-events";
 import { FIRST_HISTORY_ROWS, type SpaceItemHistoryPage } from "../workspace/workspace-types";
-import { historyRow } from "./history-row";
 
 /** Older entries come behind one click, one bounded page at a time. */
 const PAGE_SIZE = 20;
@@ -20,6 +19,18 @@ type Props = {
   /** The time "today" and "yesterday" are read against. */
   now: number;
   dateConfig?: DateContext;
+};
+
+/** One change as a sentence, with whoever did it in bold: "**Mara** moved the event to Monday." */
+const Sentence = (props: { text: string; by: string }) => {
+  const at = () => props.text.indexOf(props.by);
+  return (
+    <Show when={props.by && at() >= 0} fallback={`${props.text}.`}>
+      {props.text.slice(0, at())}
+      <Text weight="strong">{props.by}</Text>
+      {`${props.text.slice(at() + props.by.length)}.`}
+    </Show>
+  );
 };
 
 /** What happened to this item, and who or what did it. Mount it once per item, so no other item's rows show here. */
@@ -40,7 +51,7 @@ export default function ItemHistorySection(props: Props) {
       );
       if (!response.ok) throw new Error(await readResponseError(response, t.historyFailed));
       const page = await response.json();
-      return { rows: page.data.map(({ row, actor }) => historyRow(row, actor)), nextCursor: page.nextCursor };
+      return { rows: page.data.map(({ row }) => row), nextCursor: page.nextCursor };
     },
     getNextCursor: (page) => page.nextCursor,
     subscribe: ({ invalidate }) =>
@@ -74,11 +85,8 @@ export default function ItemHistorySection(props: Props) {
           activity={rows().map((row) => ({
             id: row.id,
             icon: row.origin ? "code" : row.icon.replace(/^ti ti-/, ""),
-            person: row.person,
-            actor: row.by,
-            text: row.summary,
+            text: <Sentence text={row.sentence} by={row.by} />,
             detail: row.details.length ? () => <For each={row.details}>{(line) => <div class="it-was">{line}</div>}</For> : undefined,
-            tag: row.count > 1 ? `×${row.count}` : undefined,
             at: row.at,
             time: when(row.at),
             href: row.origin?.href ?? undefined,

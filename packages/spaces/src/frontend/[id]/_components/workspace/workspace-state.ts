@@ -27,7 +27,6 @@ import { planFirstPicture } from "../calendar/first-picture";
 import { type CalendarRange, calendarItemsEnd, calendarWindow, isBlockLoadingCalendarView } from "../calendar/range";
 import { TASK_TRAY_SIZE, taskTrayFilters } from "../calendar/tray";
 import type { CalendarView } from "../calendar/types";
-import { historyRow } from "../detail/history-row";
 import { boardFilter, defaultFilter, type FilterState, hasActiveFilters, parseFilterFromUrl } from "../filter/types";
 import { KANBAN_PAGE_SIZE, kanbanBucketFilter } from "../kanban/bucket-filter";
 import type { KanbanBucketInitial } from "../kanban/types";
@@ -58,7 +57,7 @@ const loadHistory = async (params: HistoryReadRequest & { spaceId: string; userI
     locale: params.dateConfig?.locale ?? "en",
     timeZone: params.dateConfig?.timeZone ?? "UTC",
   });
-  return { rows: entries.map(({ event, row }) => historyRow(row, event.actor)), nextCursor };
+  return { rows: entries.map(({ row }) => row), nextCursor };
 };
 
 type InvitationReadRequest = {

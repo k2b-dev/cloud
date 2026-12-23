@@ -4,8 +4,8 @@ import type { SpaceActivityEvent, SpaceActivityIdentity } from "./activity";
 import { type ItemChanges, listDifference } from "./activity-metadata";
 import { activityOrigin, type SpaceActivityOriginView } from "./activity-origins";
 
-/** `value` is the new value a line words, `names` the tags or people it is about. */
-type Words = { actor: string; self: boolean; kind: "task" | "event"; value: string; names: readonly string[] };
+/** `value` is the new value a line words, `before` the one it replaced; `names` the tags, people or fields it is about. */
+type Words = { actor: string; self: boolean; kind: "task" | "event"; value: string; before?: string; names: readonly string[] };
 
 /** Two names fit a line; more are counted there and named below it. */
 const NAMED = 2;
@@ -18,6 +18,14 @@ const tagsDe = ({ names }: Words, article: boolean) =>
     : `${article ? (names.length === 1 ? "den " : "die ") : ""}${names.length === 1 ? "Tag" : "Tags"} ${quoted(names, "„", "“").join(" und ")}`;
 const peopleEn = ({ names }: Words) => (names.length > NAMED ? `${names.length} people` : names.join(" and "));
 const peopleDe = ({ names }: Words) => (names.length > NAMED ? `${names.length} Personen` : names.join(" und "));
+/** The fields a line of several changes names, then how many more: "status, priority, due date and 2 more". */
+const NAMED_FIELDS = 3;
+const listed = (names: readonly string[], locale: "en" | "de") =>
+  new Intl.ListFormat(locale, { type: "conjunction" }).format(
+    names.length > NAMED_FIELDS + 1
+      ? [...names.slice(0, NAMED_FIELDS), `${names.length - NAMED_FIELDS} ${locale === "de" ? "weitere Angaben" : "more"}`]
+      : names,
+  );
 export const activityTimelineMessages = i18n.define({
   baseLocale: "en",
   messages: {
@@ -30,19 +38,26 @@ export const activityTimelineMessages = i18n.define({
       system: "System",
       formerUser: "Former user",
       formerService: "Former agent or service account",
-      changed: ({ actor, kind }: Words) => `${actor} changed the ${kind}`,
+      changed: ({ actor, kind, names }: Words) => `${actor} changed the ${names.length ? listed(names, "en") : kind}`,
       created: ({ actor, kind }: Words) => `${actor} created the ${kind}`,
       completed: ({ actor, kind }: Words) => `${actor} completed the ${kind}`,
       reopened: ({ actor, kind }: Words) => `${actor} reopened the ${kind}`,
-      status: ({ actor, value }: Words) => `${actor} set the status to “${value}”`,
-      deadline: ({ actor, value }: Words) => `${actor} set the due date to ${value}`,
+      status: ({ actor, value, before }: Words) =>
+        before ? `${actor} changed the status from “${before}” to “${value}”` : `${actor} set the status to “${value}”`,
+      deadline: ({ actor, value, before }: Words) =>
+        before ? `${actor} moved the due date from ${before} to ${value}` : `${actor} set the due date to ${value}`,
       deadlineRemoved: ({ actor }: Words) => `${actor} removed the due date`,
       schedule: ({ actor, value }: Words) => `${actor} moved the event to ${value}`,
       scheduled: ({ actor, value }: Words) => `${actor} set the event to ${value}`,
       scheduleRemoved: ({ actor }: Words) => `${actor} removed the event's time`,
       description: ({ actor }: Words) => `${actor} changed the description`,
       title: ({ actor }: Words) => `${actor} changed the title`,
-      priority: ({ actor, value }: Words) => (value ? `${actor} set the priority to ${value}` : `${actor} changed the priority`),
+      priority: ({ actor, value, before }: Words) =>
+        before
+          ? `${actor} changed the priority from ${before} to ${value}`
+          : value
+            ? `${actor} set the priority to ${value}`
+            : `${actor} changed the priority`,
       priorityRemoved: ({ actor }: Words) => `${actor} removed the priority`,
       estimate: ({ actor, value }: Words) => (value ? `${actor} set the estimate to ${value}` : `${actor} changed the estimate`),
       estimateRemoved: ({ actor }: Words) => `${actor} removed the estimate`,
@@ -84,24 +99,26 @@ export const activityTimelineMessages = i18n.define({
       system: "System",
       formerUser: "Ehemaliger Benutzer",
       formerService: "Ehemaliger Agent oder ehemaliges Dienstkonto",
-      changed: ({ actor, self, kind }: Words) =>
-        `${actor} ${self ? "hast" : "hat"} ${kind === "task" ? "die Aufgabe" : "den Termin"} geändert`,
+      changed: ({ actor, self, kind, names }: Words) =>
+        `${actor} ${self ? "hast" : "hat"} ${names.length ? listed(names, "de") : kind === "task" ? "die Aufgabe" : "den Termin"} geändert`,
       created: ({ actor, self, kind }: Words) =>
         `${actor} ${self ? "hast" : "hat"} ${kind === "task" ? "die Aufgabe" : "den Termin"} erstellt`,
       completed: ({ actor, self, kind }: Words) =>
         `${actor} ${self ? "hast" : "hat"} ${kind === "task" ? "die Aufgabe erledigt" : "den Termin abgeschlossen"}`,
       reopened: ({ actor, self, kind }: Words) =>
         `${actor} ${self ? "hast" : "hat"} ${kind === "task" ? "die Aufgabe" : "den Termin"} wieder geöffnet`,
-      status: ({ actor, self, value }: Words) => `${actor} ${self ? "hast" : "hat"} den Status auf „${value}“ gesetzt`,
-      deadline: ({ actor, self, value }: Words) => `${actor} ${self ? "hast" : "hat"} die Fälligkeit auf ${value} gesetzt`,
+      status: ({ actor, self, value, before }: Words) =>
+        `${actor} ${self ? "hast" : "hat"} den Status ${before ? `von „${before}“ auf „${value}“ geändert` : `auf „${value}“ gesetzt`}`,
+      deadline: ({ actor, self, value, before }: Words) =>
+        `${actor} ${self ? "hast" : "hat"} die Fälligkeit ${before ? `von ${before} auf ${value} verschoben` : `auf ${value} gesetzt`}`,
       deadlineRemoved: ({ actor, self }: Words) => `${actor} ${self ? "hast" : "hat"} die Fälligkeit entfernt`,
       schedule: ({ actor, self, value }: Words) => `${actor} ${self ? "hast" : "hat"} den Termin auf ${value} verschoben`,
       scheduled: ({ actor, self, value }: Words) => `${actor} ${self ? "hast" : "hat"} den Termin auf ${value} gelegt`,
       scheduleRemoved: ({ actor, self }: Words) => `${actor} ${self ? "hast" : "hat"} die Zeit des Termins entfernt`,
       description: ({ actor, self }: Words) => `${actor} ${self ? "hast" : "hat"} die Beschreibung geändert`,
       title: ({ actor, self }: Words) => `${actor} ${self ? "hast" : "hat"} den Titel geändert`,
-      priority: ({ actor, self, value }: Words) =>
-        `${actor} ${self ? "hast" : "hat"} die Priorität ${value ? `auf ${value} gesetzt` : "geändert"}`,
+      priority: ({ actor, self, value, before }: Words) =>
+        `${actor} ${self ? "hast" : "hat"} die Priorität ${before ? `von ${before} auf ${value} geändert` : value ? `auf ${value} gesetzt` : "geändert"}`,
       priorityRemoved: ({ actor, self }: Words) => `${actor} ${self ? "hast" : "hat"} die Priorität entfernt`,
       estimate: ({ actor, self, value }: Words) =>
         `${actor} ${self ? "hast" : "hat"} die Schätzung ${value ? `auf ${value} gesetzt` : "geändert"}`,
@@ -154,20 +171,21 @@ const itemHeadings = i18n.define({
   baseLocale: "en",
   messages: {
     en: {
-      changed: ({ kind }: Words) => `Changed ${kind}`,
+      changed: ({ kind, names }: Words) => `Changed ${names.length ? listed(names, "en") : kind}`,
       created: ({ kind }: Words) => `Created ${kind}`,
       createdBy: ({ kind, value }: Words) => (value ? `Created ${kind} · ${value}` : `Created ${kind}`),
       completed: ({ kind }: Words) => `Completed ${kind}`,
       reopened: ({ kind }: Words) => `Reopened ${kind}`,
-      status: ({ value }: Words) => `Set status to “${value}”`,
-      deadline: ({ value }: Words) => `Set due date to ${value}`,
+      status: ({ value, before }: Words) => (before ? `Changed status from “${before}” to “${value}”` : `Set status to “${value}”`),
+      deadline: ({ value, before }: Words) => (before ? `Moved due date from ${before} to ${value}` : `Set due date to ${value}`),
       deadlineRemoved: () => "Removed due date",
       schedule: ({ value }: Words) => `Moved event to ${value}`,
       scheduled: ({ value }: Words) => `Set event to ${value}`,
       scheduleRemoved: () => "Removed event time",
       description: () => "Changed description",
       title: () => "Changed title",
-      priority: ({ value }: Words) => (value ? `Set priority to ${value}` : "Changed priority"),
+      priority: ({ value, before }: Words) =>
+        before ? `Changed priority from ${before} to ${value}` : value ? `Set priority to ${value}` : "Changed priority",
       priorityRemoved: () => "Removed priority",
       estimate: ({ value }: Words) => (value ? `Set estimate to ${value}` : "Changed estimate"),
       estimateRemoved: () => "Removed estimate",
@@ -201,20 +219,21 @@ const itemHeadings = i18n.define({
       progress: () => "Noted progress",
     },
     de: {
-      changed: ({ kind }) => (kind === "task" ? "Aufgabe geändert" : "Termin geändert"),
+      changed: ({ kind, names }) => `${names.length ? listed(names, "de") : kind === "task" ? "Aufgabe" : "Termin"} geändert`,
       created: ({ kind }) => (kind === "task" ? "Aufgabe erstellt" : "Termin erstellt"),
       createdBy: ({ kind, value }) => [kind === "task" ? "Aufgabe erstellt" : "Termin erstellt", value].filter(Boolean).join(" · "),
       completed: ({ kind }) => (kind === "task" ? "Aufgabe erledigt" : "Termin abgeschlossen"),
       reopened: ({ kind }) => (kind === "task" ? "Aufgabe wieder geöffnet" : "Termin wieder geöffnet"),
-      status: ({ value }) => `Status auf „${value}“ gesetzt`,
-      deadline: ({ value }) => `Fälligkeit auf ${value} gesetzt`,
+      status: ({ value, before }) => (before ? `Status von „${before}“ auf „${value}“ geändert` : `Status auf „${value}“ gesetzt`),
+      deadline: ({ value, before }) => (before ? `Fälligkeit von ${before} auf ${value} verschoben` : `Fälligkeit auf ${value} gesetzt`),
       deadlineRemoved: () => "Fälligkeit entfernt",
       schedule: ({ value }) => `Termin auf ${value} verschoben`,
       scheduled: ({ value }) => `Termin auf ${value} gelegt`,
       scheduleRemoved: () => "Zeit des Termins entfernt",
       description: () => "Beschreibung geändert",
       title: () => "Titel geändert",
-      priority: ({ value }) => (value ? `Priorität auf ${value} gesetzt` : "Priorität geändert"),
+      priority: ({ value, before }) =>
+        before ? `Priorität von ${before} auf ${value} geändert` : value ? `Priorität auf ${value} gesetzt` : "Priorität geändert",
       priorityRemoved: () => "Priorität entfernt",
       estimate: ({ value }) => (value ? `Schätzung auf ${value} gesetzt` : "Schätzung geändert"),
       estimateRemoved: () => "Schätzung entfernt",
@@ -302,6 +321,44 @@ const detailWords = i18n.define({
     },
   },
 });
+
+/** The fields as a sentence names them; `detailWords` heads their values below it. */
+const fieldNouns = i18n.define({
+  baseLocale: "en",
+  messages: {
+    en: {
+      title: "title",
+      status: "status",
+      priority: "priority",
+      deadline: "due date",
+      schedule: "time",
+      estimate: "estimate",
+      location: "place",
+      description: "description",
+      url: "link",
+      recurrence: "repetition",
+      tags: "tags",
+      assignees: "assignees",
+    },
+    de: {
+      title: "Titel",
+      status: "Status",
+      priority: "Priorität",
+      deadline: "Fälligkeit",
+      schedule: "Zeit",
+      estimate: "Schätzung",
+      location: "Ort",
+      description: "Beschreibung",
+      url: "Link",
+      recurrence: "Wiederholung",
+      tags: "Tags",
+      assignees: "Zuständigkeit",
+    },
+  },
+});
+
+/** Two values up to this many letters fit the line; longer ones leave the one before to the detail. */
+const BOTH_VALUES = 48;
 
 type Options = {
   viewer: SpaceActivityIdentity;
@@ -421,7 +478,7 @@ const describeActivity = (event: SpaceActivityEvent, options: Options) => {
   const nameOf = (id: string) => options.names?.get(id) ?? t.formerUser;
   const tags = changes.tags && listDifference(changes.tags, (tag) => tag.id);
   // One row can stand for several changes of an hour. When they are of different kinds, no single one of them may
-  // speak for the row: it says that the item changed, and names each of them below.
+  // speak for the row: it names the fields, and the detail gives each its values.
   const kinds = new Set([
     ...changed.map(kindOf),
     ...(event.action === "item.moved" ? ["status"] : []),
@@ -430,7 +487,8 @@ const describeActivity = (event: SpaceActivityEvent, options: Options) => {
   const updated = event.action === "task.updated" || event.action === "event.updated" || event.action === "item.moved";
   const several = updated && kinds.size > 1;
   if (several) {
-    // The generic sentence and pencil already stand.
+    const nouns = fieldNouns.resolve([options.locale]).t;
+    words.names = FIELDS.filter((kind) => kinds.has(kind)).map((kind) => nouns[kind]);
   } else if ((event.action === "task.created" || event.action === "event.created") && workLabel) {
     action = "createdBy";
     words.value = options.origin?.detail ?? "";
@@ -537,6 +595,16 @@ const describeActivity = (event: SpaceActivityEvent, options: Options) => {
     icon = "ti ti-repeat";
   }
 
+  const before =
+    action === "status"
+      ? changes.status?.from?.name
+      : action === "deadline"
+        ? date(changes.deadline?.from)
+        : action === "priority" && changes.priority?.from
+          ? d[changes.priority.from]
+          : null;
+  if (before && words.value && before.length + words.value.length <= BOTH_VALUES) words.before = before;
+
   /** What the line leaves out: the value before, or, for several changes, every field with both values. */
   const details = (): string[] => {
     const pair = <T>(label: string, change: { from: T; to: T } | undefined, word: (value: T) => string | null | undefined) =>
@@ -572,7 +640,7 @@ const describeActivity = (event: SpaceActivityEvent, options: Options) => {
         ? [both(entry)]
         : action === "completed" || action === "reopened"
           ? [`${entry.label}: ${both(entry)}`]
-          : entry.from !== null
+          : entry.from !== null && words.before === undefined
             ? [`${d.before} ${entry.from}`]
             : [],
     );

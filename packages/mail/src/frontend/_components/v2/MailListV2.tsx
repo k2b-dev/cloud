@@ -256,13 +256,15 @@ export default function MailListV2(props: {
               };
             };
             const preview = () => {
-              const text = marked(item().preview || " ", props.hits ?? []);
+              // a hit in an attachment names the file, which is what the search found
+              const words = item().attachmentMatch?.filename?.trim() || item().preview;
+              const text = marked(words || " ", props.hits ?? []);
               const extra = notes().extra;
               if (!extra) return text;
               return (
                 <>
                   <Text title={extra}>{extra}</Text>
-                  {item().preview ? <> · {text}</> : null}
+                  {words ? <> · {text}</> : null}
                 </>
               );
             };
