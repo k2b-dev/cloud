@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        One problem per issue, four short sections, no analysis or plan (that belongs in Dex).
+        Describe one problem in four short sections. Use issue comments for progress.
         Redact secrets and machine-specific paths.
   - type: textarea
     id: problem
