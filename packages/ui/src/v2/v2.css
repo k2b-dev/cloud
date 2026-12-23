@@ -6247,7 +6247,8 @@
   grid-column-end: auto;
 }
 /* a tap on a shortcut draws no box, as the pointer draws none in the table; the symbol alone stands there */
-.k2-ui .k2-table-phone .k2-row-end > .k2-btn[data-icon-only]:not([aria-pressed="true"], :focus-visible):is(:hover, :active) {
+.k2-ui .k2-table-phone .k2-row-end > .k2-btn[data-icon-only]:not([aria-pressed="true"], :focus-visible):is(:hover, :active),
+.k2-ui .k2-table-phone .k2-row-end > .k2-row-edit > .k2-btn[data-icon-only]:not(:focus-visible):is(:hover, :active) {
   background: transparent;
   border-color: transparent;
 }

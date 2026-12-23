@@ -220,15 +220,22 @@ test("on a touch screen both stay in reach; the phone's row is the link, so only
       expect(await line.locator(".k2-row-end button").count()).toBe(2);
       const bin = line.getByRole("button", { name: "Löschen: Scharnier 90°" });
       expect(await style(bin, "color")).toBe(await token(page, "--k2-button-danger", ".k2-table-phone"));
-      await bin.tap();
-      expect(await page.evaluate(() => window.__deeds)).toEqual(["delete:scharnier"]);
-      // a tap leaves the pointer on the button: neither of them draws a box
-      for (const action of await line.locator(".k2-row-end button").all()) {
-        await hoverInPlace(action);
+      // a tap leaves the pointer on the button: neither of them draws a box (the pencil last, it opens the editor)
+      const plain = async (action: Locator) => {
         await settled(page);
         expect(await style(action, "background-color")).toBe("rgba(0, 0, 0, 0)");
         expect(await style(action, "border-top-color")).toBe("rgba(0, 0, 0, 0)");
+      };
+      const pencil = line.locator(".k2-row-edit button");
+      for (const action of [pencil, bin]) {
+        await hoverInPlace(action);
+        await plain(action);
       }
+      await bin.tap();
+      expect(await page.evaluate(() => window.__deeds)).toEqual(["delete:scharnier"]);
+      await plain(bin);
+      await pencil.tap();
+      await plain(pencil);
     },
     true,
   );
