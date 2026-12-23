@@ -171,7 +171,7 @@ test("an entry is one line from 700 px of its own width, and with a chip its nar
       }, width);
       return list.locator(".k2-event > .k2-row").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
     };
-    // the last one has a tag
+    // the last one has a tag and a button
     expect(await heights(699)).toEqual([52, 52, 62]);
     expect(await heights(700)).toEqual([42, 42, 42]);
   });

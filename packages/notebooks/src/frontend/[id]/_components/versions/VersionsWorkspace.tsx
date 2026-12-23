@@ -20,7 +20,6 @@ import {
   type MenuEntry,
   Pane,
   type Person,
-  type RowsHandle,
   Tabs,
   Text,
   useToast,
@@ -179,12 +178,9 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
 
   // ── The open version, in the address ──
 
-  const list: { current?: RowsHandle } = {};
   const open = (versionId: string | null) => {
     if (versionId && comparisonTarget().id === versionId) setComparisonTarget(currentTarget());
     setSelectedVersionId(versionId);
-    // the open version takes the wide list's room, and its entries get two lines: keep the chosen one in sight
-    if (versionId) requestAnimationFrame(() => list.current?.reveal(versionId));
   };
   onMount(() => {
     // Back and forward move between open versions; the address says which.
@@ -457,7 +453,6 @@ export default function VersionsWorkspace(props: VersionsWorkspaceProps) {
                     items={versions()}
                     rowKey={(version) => version.id}
                     label={t().savedVersions}
-                    ref={(handle) => (list.current = handle)}
                     restoreKey={`notebook-versions:${notebookId()}:${props.noteId}`}
                     lines={2}
                     loadingShape={{ lead: "timeline" }}

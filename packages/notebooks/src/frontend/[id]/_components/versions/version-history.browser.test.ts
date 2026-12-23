@@ -168,7 +168,6 @@ const versionRowShapes = (rows: Locator) =>
         face: { x: face.x, width: face.width, height: face.height },
         textStart: name.x,
         timeStart: time.x,
-        timeEnd: time.right,
       };
     }),
   );
@@ -200,13 +199,11 @@ for (const width of [1440, 390])
       await loaded.nth(1).waitFor();
       await settled(page);
       const reference = (await versionRowShapes(loaded.nth(1)))[0]!;
-      expect(reference.height).toBe(width === 390 ? 53 : 42);
+      expect(reference.height).toBe(53);
       expect(reference.face.width).toBe(17);
       expect(reference.face.height).toBe(17);
       expect(reference.textStart - reference.face.x).toBe(26);
-      // narrow: under the sentence; wide: at the end of its line
-      if (width === 390) expect(reference.timeStart).toBe(reference.textStart);
-      else expect(reference.timeStart).toBeGreaterThan(reference.textStart);
+      expect(reference.timeStart).toBe(reference.textStart);
       expect(await loaded.nth(1).locator("time[datetime]").count()).toBe(1);
       // all-forms: a version must never nest a second list item, including in an off-screen row.
       expect(await page.locator('.nb-versions [role="listitem"] [role="listitem"]').count()).toBe(0);
@@ -221,9 +218,7 @@ for (const width of [1440, 390])
       await pending.first().waitFor();
       await settled(page);
       expect(await pending.count()).toBe(3);
-      // a wide time starts where its own words begin, so only its end is the same
-      const start = width === 390 ? {} : { timeStart: reference.timeStart };
-      for (const shape of await versionRowShapes(pending)) expect({ ...shape, ...start }).toEqual(reference);
+      for (const shape of await versionRowShapes(pending)) expect(shape).toEqual(reference);
       expect(await page.locator(".nb-versions .k2-virtual-end a, .nb-versions .k2-virtual-end button").count()).toBe(0);
       expect(await page.getByRole("button", { name: "Mehr laden" }).count()).toBe(0);
       release();

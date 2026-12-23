@@ -12839,13 +12839,14 @@
   font-weight: 400;
 }
 /* with a chip the second line is 20 px high and stands 4 px under the sentence */
-.k2-ui .k2-event[data-timeline][data-tagged]:not([data-virtual-event]) {
-  --k2-event-pad: 8px;
-}
 @container k2-event not (min-width: 700px) {
   .k2-ui .k2-event[data-timeline][data-tagged]:not([data-virtual-event]) > .k2-row[data-activity] {
     row-gap: 4px;
-    padding-block-end: 10px;
+    padding-block-end: 11px;
+  }
+  /* a button in it does not grow the line either */
+  .k2-ui .k2-event[data-timeline][data-tagged]:not([data-virtual-event]) > .k2-row > .k2-row-l2 > .k2-event-end {
+    margin-block: -4px;
   }
 }
 /* In the fixed slot of a virtual list a long name or place is cut, never the time. */
@@ -12872,7 +12873,7 @@
   }
   .k2-ui .k2-event[data-timeline] > .k2-row[data-activity] {
     grid-template-areas: "lead l1 l2";
-    grid-template-columns: var(--k2-event-mark) minmax(0, 1fr) fit-content(50%);
+    grid-template-columns: var(--k2-event-mark) minmax(0, 1fr) fit-content(60%);
     grid-template-rows: auto;
     padding-block: calc((var(--k2-event-slot) - 20px) / 2);
     min-height: var(--k2-event-slot);
