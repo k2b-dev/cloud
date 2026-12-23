@@ -1,7 +1,7 @@
 import { CopyButton, DataTable, type DataTableSort, DataTableTools, filterRows, useLocale } from "@k2b/ui";
 import { createMemo, createSignal, Show } from "solid-js";
-import { BlockActions, BlockFoot, useBlockFrame } from "../../blocks/block-actions";
-import { blockFileName, saveBlob, tableCopy, tableCsv } from "../../blocks/block-copy";
+import { BlockActions, BlockFoot, TableDownloads, useBlockFrame } from "../../blocks/block-actions";
+import { blockFileName, saveBlob, tableCopy, tableCsv, tableExport } from "../../blocks/block-copy";
 import { blockWords } from "../../blocks/messages";
 import { SearchToggle } from "../../blocks/search-toggle";
 import type { CloudAiChartRow } from "../chart-block";
@@ -60,6 +60,14 @@ export function CloudTableView(props: {
         )
       : [];
   });
+  const exported = () => {
+    const value = table()!;
+    return tableExport(
+      value.columns,
+      rows().map((row) => row.values),
+      value.footer?.values,
+    );
+  };
   const copyText = createMemo(() => {
     const value = table();
     return value ? cloudAiTableTsv({ ...value, rows: rows() }) : "";
@@ -129,15 +137,8 @@ export function CloudTableView(props: {
                   );
                 }}
                 download={() => {
-                  const value = table();
-                  if (!value) return;
-                  saveBlob(
-                    tableCsv(
-                      value.columns.map((column) => column.label),
-                      value.rows.map((row) => value.columns.map((column) => row.cells[column.id] ?? "")),
-                    ),
-                    blockFileName(props.input?.title ?? props.summary.title, "csv"),
-                  );
+                  if (!table()) return;
+                  saveBlob(tableCsv(exported()), blockFileName(props.input?.title ?? props.summary.title, "csv"));
                 }}
                 content={() => <CloudTableView {...props} />}
               />
@@ -233,6 +234,9 @@ export function CloudTableView(props: {
               : undefined
           }
         />
+      </Show>
+      <Show when={props.summary.rows}>
+        <TableDownloads title={props.input?.title ?? props.summary.title} read={table() ? exported : undefined} />
       </Show>
     </section>
   );

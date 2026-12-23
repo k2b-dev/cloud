@@ -42,6 +42,7 @@ import { logger } from "../services/logging";
 import { LOCALE_HEADER } from "../shared/locale";
 import { dispatchCapability } from "./capabilities";
 import { ndjsonStream, startBounded, waitWithin } from "./fanout";
+import { issueViewForm } from "./issued-forms";
 
 type WidgetRouteDependencies = {
   dispatch?: typeof dispatchCapability;
@@ -179,6 +180,7 @@ const callProvider = async (options: {
         envelope: result.data,
       });
       if (!blocks.length) return { status: "empty" };
+      const formId = await waitWithin(issueViewForm(auth.getAuthority(c), widget.appId, { host: "widget", size }, blocks), signal);
       const open = result.data.links?.find(({ rel }) => rel === "open");
       return {
         status: "ok",
@@ -189,6 +191,7 @@ const callProvider = async (options: {
           ...(open ? { href: open.href } : {}),
           ...(result.data.summary ? { headline: result.data.summary.trim().slice(0, 80).trimEnd() } : {}),
           view: { version: 1, blocks },
+          ...(formId ? { formId } : {}),
           blocks: reloadForView(preferredLocale(c.req.raw.headers)),
         },
       };

@@ -1,9 +1,12 @@
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { createMemo, type JSX, Show } from "solid-js";
+import { createMemo, type JSX, onCleanup, Show } from "solid-js";
 import { type BlockChoiceState, BlockTree } from "../../blocks/BlockTree";
 import { BlockFrameProvider } from "../../blocks/block-actions";
 import { blockWords } from "../../blocks/messages";
+import { viewForm } from "../../blocks/view-form";
+import { beginAppAction } from "../../browser/app-actions";
+import { answeredFormBlocks } from "../form-state";
 import { cardToolBlocks, chartToolBlocks } from "../gustav-view-blocks";
 import type { AiTurnBlock } from "../protocol";
 import { useReaderTimeZone } from "./action-sentences";
@@ -141,6 +144,27 @@ export function CapabilityViewBlock(props: {
       submit: submit ? (blockId, ids) => submit({ turnId: props.turnId, toolCallId: props.block.callId }, blockId, ids) : undefined,
     };
   });
+  let finishEditing: (() => void) | undefined;
+  const onEditing = (editing: boolean) => {
+    if (editing && !finishEditing) finishEditing = beginAppAction();
+    if (!editing) {
+      finishEditing?.();
+      finishEditing = undefined;
+    }
+  };
+  onCleanup(() => onEditing(false));
+  const form = createMemo(() => {
+    const stored = props.block.form;
+    const submit = actions.onForm;
+    const issued = props.block.view && viewForm(props.block.view.blocks);
+    if (!stored || !issued || !submit) return undefined;
+    return {
+      state: stored.state,
+      onEditing,
+      submit: (values: import("../../blocks/forms").FormValues) =>
+        submit({ turnId: props.turnId, toolCallId: props.block.callId }, issued.id, values),
+    };
+  });
   return (
     <Show when={capabilityView(props.block)}>
       {(view) => (
@@ -150,7 +174,14 @@ export function CapabilityViewBlock(props: {
           at={props.block.at}
           data={props.data ?? props.block.result}
         >
-          <BlockTree blocks={view().blocks} host="result" locale={locale()} timeZone={timeZone} choice={choice()} />
+          <BlockTree
+            blocks={answeredFormBlocks(view().blocks, props.block.form)}
+            host="result"
+            locale={locale()}
+            timeZone={timeZone}
+            choice={choice()}
+            form={form()}
+          />
         </ViewFrame>
       )}
     </Show>

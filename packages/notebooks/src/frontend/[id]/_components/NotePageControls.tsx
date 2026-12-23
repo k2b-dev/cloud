@@ -101,6 +101,7 @@ export function NotePagePill(props: NotePageProps) {
             {
               label: props.favorite?.() ? t().removeFavorite : t().addFavorite,
               icon: props.favorite?.() ? "star-off" : "star",
+              danger: undefined, // not red: the same entry marks it again
               onClick: () => props.toggleFavorite?.(),
             },
           ]

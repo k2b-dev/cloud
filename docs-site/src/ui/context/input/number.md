@@ -62,6 +62,7 @@ thousands. In German `2.977,17` commits `2977.17`; in English `2,977.17` does.
 - `min` and `max` clamp committed values.
 - `step` defaults to `1` and snaps committed values to its grid.
 - The default stepper buttons are integrated into the left and right edges of the input.
+- Phones show their number pad, with a decimal key when `decimalPlaces` is above zero. `inputmode` sets another one, such as `decimal` for a field whose `decimalPlaces` follow its value.
 - `showSteppers={false}` hides the buttons without disabling typed input.
 - `disableSteppers` disables only the buttons.
 - The placeholder and numeric value are both right-aligned; the placeholder is visually quieter than entered values.

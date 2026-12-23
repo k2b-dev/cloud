@@ -353,6 +353,8 @@ beforeAll(async () => {
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
+    // A test holds a font back for as long as it needs. Bun's own 10 seconds would end that request on a slow runner.
+    idleTimeout: 0,
     fetch(request) {
       const url = new URL(request.url);
       if (url.pathname === "/harness.js")

@@ -33,6 +33,10 @@ const messages = /* @__PURE__ */ i18n.define({
       chartReload: "Reload",
       statsPoints: "pts",
       viewLoading: "Loading…",
+      chartPeriod: "Period",
+      chartAll: "All",
+      chartRecent: "15 days",
+      chartChange: ({ change, date }: { change: string; date: string }) => `${change} since ${date}`,
       viewUnavailable: "This view is no longer available. Its file was changed or deleted.",
       viewCopyData: "Copy data",
       viewRowsCapped: ({ shown, total }: { shown: string; total: string }) =>
@@ -503,6 +507,10 @@ const messages = /* @__PURE__ */ i18n.define({
       chartReload: "Neu laden",
       statsPoints: "Pkt.",
       viewLoading: "Wird geladen …",
+      chartPeriod: "Zeitraum",
+      chartAll: "Gesamt",
+      chartRecent: "15 Tage",
+      chartChange: ({ change, date }) => `${change} seit ${date}`,
       viewUnavailable: "Diese Ansicht ist nicht mehr verfügbar. Ihre Datei wurde geändert oder gelöscht.",
       viewCopyData: "Daten kopieren",
       viewRowsCapped: ({ shown, total }: { shown: string; total: string }) =>

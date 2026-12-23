@@ -110,6 +110,7 @@ MUST, MUST NOT, SHOULD and MAY have their RFC 2119 meanings.
 - Record `context.requestId` for audit. Persist and show `context.via` for visible content changes. Never authorize by origin. Declare `openWorld` on Queries.
 - Name the `target` of each resource Action. Additional `refs` grant nothing. Authorize every affected resource at review and execution.
 - Destructive or open-world Actions require `review()` and `idempotency: "required"`. Set `code: false` for effects in another application.
+- An Action that deletes or sends asks for every call. No `approval`, silent policy, remembered approval or submitted form replaces that.
 - Return `data` for Queries and Actions. Optional views use declarative blocks. See `/en/docs/platform/capabilities`, `/en/docs/platform/capability-invocation`, `/en/docs/platform/capability-views` and `/en/docs/platform/app-events`.
 
 ## 8. Identity and access
