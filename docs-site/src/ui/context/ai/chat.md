@@ -129,6 +129,33 @@ differently; see [Conversations between people](#conversations-between-people).
 
 Use `scrollToAnchorRef` to receive a function that scrolls to a rendered `anchorId` and pauses following. It returns `false` if the anchor is not rendered yet; load the relevant history first. This also works behind an open dialog where browser focus is blocked. Following resumes when the reader returns to the bottom.
 
+### Chapters of a long conversation
+
+Put `Chat.Chapters` into the timeline's `navigation` slot to give a long
+conversation one mark per question. Pass every question of the conversation,
+also those whose messages are not loaded yet; from five on, the marks appear at
+the start edge.
+
+- The marks take at most half the height of the timeline and stand in its
+  middle. They sit 10 px apart and share one click area without gaps, so the
+  mark nearest to the pointer always answers.
+- When more marks exist than fit, they scroll on their own: the wheel or a
+  finger over the marks never moves the conversation. A fade shows only on the
+  side where more marks follow, and the mark of the chapter being read stays in
+  view.
+- In a narrow timeline (a phone or a side panel) the text starts beside the
+  marks, so they never cover it.
+- Pointing at a mark, or moving the focus to it, shows its question, the
+  beginning of the answer, and its `details`.
+
+`anchorId` is the `anchorId` of the question's timeline item. Pass the function
+from `scrollToAnchorRef` as `scrollToAnchor`: a jump then also holds while an
+answer is still being written. If it returns `false`, `onLoad` loads the history
+up to that question, and the mark pulses meanwhile. Return `false` from `onLoad`
+when that fails and show the failure in the conversation; the marks only stop
+pulsing. Set `minor` for a message sent while an answer was still running: its
+mark is shorter.
+
 On hover-capable fine pointers, the timeline keeps its scrollbar thumb hidden
 until the timeline is hovered or contains keyboard focus. Its stable scrollbar
 gutter prevents the conversation from shifting when the thumb appears. Touch,
@@ -665,6 +692,15 @@ type ChatTimelineProps = {
   label?: string; followThreshold?: number; scrollFade?: boolean; class?: string;
 };
 
+type ChatChapter = {
+  anchorId: string | number; title: string; kind?: string; text?: string;
+  details?: readonly { icon: string; label: string }[]; minor?: boolean;
+};
+
+type ChatChaptersProps = {
+  chapters: readonly ChatChapter[]; scrollToAnchor: (anchorId: string | number) => boolean;
+  onLoad?: (anchorId: string | number) => boolean | Promise<boolean>; label?: string;
+};
 ```
 
 ### Composer
@@ -752,7 +788,7 @@ type ChatActivityWordsProps = { first: string; words: readonly string[]; elapsed
 
 `Chat.Activity.Words` takes `ChatActivityWordsProps`.
 
-`ChatRootProps` belongs to `Chat`, the other component props to `.Timeline`, `.Composer`, `.Message`, and `.Activity`. `ChatActionBase` is the common shape shown here; consumers import `ChatAction`. For usage data see [Context usage](/en/ui/ai/context-usage#api-reference).
+`ChatRootProps` belongs to `Chat`, the other component props to `.Timeline`, `.Chapters`, `.Composer`, `.Message`, and `.Activity`. `ChatActionBase` is the common shape shown here; consumers import `ChatAction`. For usage data see [Context usage](/en/ui/ai/context-usage#api-reference).
 
 Defaults: composer `state="idle"`, `runningSubmitIntent="steer"`; timeline `followThreshold=96` CSS pixels. Set `runningSubmitIntent="queue"` to submit queued messages while running. `submitting` and `stopping` block submission. `onLoadOlder` can return false to report that no page was loaded; rejected loads become retryable history errors. `onStop` may be async and failures reach `onError`.
 
@@ -763,6 +799,11 @@ Defaults: composer `state="idle"`, `runningSubmitIntent="steer"`; timeline `foll
 Pass a useful conversation `label` when more than one chat is visible. Visual role labels are intentionally omitted, while screen readers still receive the message role. Time, status, menus, attachments, model selection, context usage, and history loading remain keyboard reachable and named.
 
 User metadata appears on hover or keyboard focus and remains visible on devices without hover. Color and icons are supplementary.
+
+`Chat.Chapters` is a navigation landmark with one stop of the Tab key. The arrow
+keys, Page Up, Page Down, Home, and End move through all chapters, Enter jumps,
+and Escape closes the preview. The chapter being read has
+`aria-current="location"`.
 
 ## Runtime
 

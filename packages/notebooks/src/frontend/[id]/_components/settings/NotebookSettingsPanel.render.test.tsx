@@ -147,15 +147,9 @@ describe("Notebook settings", () => {
     expect(html).toContain("Book");
   });
 
-  test("the templates tab says it is loading until the list arrives, in English and German", () => {
+  test("the templates tab holds the rows' place until the list arrives", () => {
     const html = renderToString(() => <TemplatesSection settings={createSettings()} notebook={notebook} canWrite />);
-    expect(html).toContain("Loading templates…");
-    const german = renderToString(() => (
-      <LocaleProvider locale="de">
-        <TemplatesSection settings={createSettings()} notebook={notebook} canWrite={false} />
-      </LocaleProvider>
-    ));
-    expect(german).toContain("Vorlagen werden geladen …");
+    expect(html).toContain('data-k2-part="Loading"');
   });
 
   test("renders grouped admin navigation and the shared save footer", () => {
