@@ -325,6 +325,7 @@ export default function TrashScreen(props: TrashScreenProps) {
                                   }
                                 >
                                   <Button
+                                    danger
                                     icon="refresh"
                                     label={`${t().continueRemoval}: ${entry.name}`}
                                     variant="text"

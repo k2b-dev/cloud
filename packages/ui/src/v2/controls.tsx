@@ -1551,6 +1551,7 @@ export const ImageInput = (incoming: ImageInputProps) => {
         </pick.Trigger>
         <Show when={value()}>
           <Button
+            danger
             variant="ghost"
             icon="trash"
             label={t().removeImage}

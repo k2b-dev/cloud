@@ -375,6 +375,7 @@ export default function UserScreen(props: Props) {
         end={
           removable && group.direct ? (
             <Button
+              danger
               variant="ghost"
               icon="user-minus"
               label={r().removeFromGroup({ group: name })}
@@ -491,6 +492,7 @@ export default function UserScreen(props: Props) {
                         time={device.lastUsed ? r().usedOn({ date: device.lastUsed }) : t().notUsedYet}
                         end={
                           <Button
+                            danger
                             variant="ghost"
                             icon="device-mobile-off"
                             label={t().revokeDeviceLabel({ name: device.name })}
@@ -547,6 +549,7 @@ export default function UserScreen(props: Props) {
                         time={r().usedOn({ date: device.lastUsed })}
                         end={
                           <Button
+                            danger
                             variant="ghost"
                             icon="device-mobile-off"
                             label={t().removeAppDeviceLabel({ name: device.name })}

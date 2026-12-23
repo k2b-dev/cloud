@@ -850,7 +850,7 @@ export type RowAction = {
   icon: string;
   label: string;
   disabled?: boolean;
-  /** Deletes, removes or revokes: red in a table row, where every other shortcut is blue. */
+  /** Deletes, removes or revokes: red, in a table row and in the row of the phone. */
   danger?: boolean;
 } & ({ href: string; onNavigate?: OnNavigate; pressed?: never } | { onClick: () => void; href?: never; pressed?: boolean });
 
@@ -1881,8 +1881,7 @@ const PhoneRow = (props: RowProps & { shortcuts?: readonly RowAction[]; deeds?: 
           own.shortcuts?.length || own.deeds ? (
             <>
               {end()}
-              {/* always in sight on the phone, so none stands in red there */}
-              <Index each={own.shortcuts}>{(action) => <Button {...action()} danger={false} variant="ghost" />}</Index>
+              <Index each={own.shortcuts}>{(action) => <Button {...action()} variant="ghost" />}</Index>
               <Show when={own.deeds}>
                 <RowDeedsButton />
               </Show>

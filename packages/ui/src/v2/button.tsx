@@ -138,8 +138,8 @@ type ButtonBase = {
    */
   wideOnly?: boolean;
   /**
-   * For irreversible actions, use red ink with a subtle tint. A primary confirmation in a dialog stays solid red.
-   * Ask with `Dialog.confirm` before it acts.
+   * Deletes, removes or revokes: red ink with a subtle tint, also for a quiet button of a symbol alone. A primary
+   * confirmation in a dialog stays solid red. Ask with `Dialog.confirm` before it acts.
    */
   danger?: boolean;
   /**

@@ -1455,7 +1455,7 @@ const Editor = (props: EditorProps) => {
           <Show when={props.onRemove}>
             {(remove) => (
               <span class="k2-fed-end">
-                <Button variant="text" onClick={() => remove()()}>
+                <Button danger={false /* a filter goes, nothing is lost */} variant="text" onClick={() => remove()()}>
                   {props.definition.required === undefined ? t().remove : t().reset}
                 </Button>
               </span>

@@ -86,13 +86,15 @@ const valueOf = (entry: Property | undefined): ts.Expression | undefined =>
   entry && (ts.isPropertyAssignment(entry) ? entry.initializer : entry.name);
 
 /**
- * The questions, primary buttons, menu entries and actions as data of one file that make something go away and are not
+ * The questions, buttons, menu entries and actions as data of one file that make something go away and are not
  * red. What each is about comes from its words: their text, their message key, or the message's text in the catalogs.
  */
 export const confirmDangerFindings = (file: string, source: string, messages: Messages = new Map()): Finding[] => {
   if (!/\bconfirm\b|<Button\b|<Menu|\b(?:actions?|deeds|menu|rowAction)\b/.test(source) && !MENU_TYPE.test(source)) return [];
   const { sourceFile, findings } = parseSource(file, source);
   const v2 = /from "(?:@k2b\/ui\/v2|\.\/(?:button|menu|overlays))"/.test(source);
+  // v1's `Button` has no `danger`, its red look is a variant
+  const v2Button = v2 && !/import \{[^}]*\bButton\b[^}]*\} from "@k2b\/ui"/.test(source);
   // a file that asks, or that makes the questions of one that does
   const asks = /\b(?:confirm|ask)\(|Question\b|\bConfirmOptions\b/.test(source);
 
@@ -183,7 +185,20 @@ export const confirmDangerFindings = (file: string, source: string, messages: Me
     });
     const label = attributeOf(tag, "label")?.initializer;
     const name = label && (ts.isJsxExpression(label) ? deed(label.expression) : ts.isStringLiteral(label) ? deed(label) : undefined);
-    report(tag, "This button", words.find(Boolean) ?? name, "`danger`");
+    // a bin deletes, whatever its name is; as a link it leads to the trash
+    const icon = attributeOf(tag, "icon")?.initializer;
+    const bin =
+      !attributeOf(tag, "href") && icon && ts.isStringLiteral(icon) && /^trash(?:-x)?$/.test(icon.text)
+        ? `the symbol "${icon.text}"`
+        : undefined;
+    const about = words.find(Boolean) ?? name ?? bin;
+    // "Discard" beside Save throws typing away and stands on every page with a form: only as the main button is it red
+    const variant = attributeOf(tag, "variant")?.initializer;
+    const look = variant && ts.isStringLiteral(variant) ? variant.text : undefined;
+    // v1's red button
+    if (look === "danger") return;
+    if (look !== "primary" && about && /discard|verwerfen/i.test(about)) return;
+    report(tag, "This button", about, v2Button ? "`danger`" : '`variant="danger"`');
   };
   const seen = new Set<ts.Node>();
   /** The entries a menu takes and the actions a component takes: written in place, or in the constant or function named. */
@@ -270,7 +285,7 @@ export const confirmDangerFindings = (file: string, source: string, messages: Me
 export const rule: Rule = {
   name: "confirm-danger",
   description:
-    "Questions, primary buttons, menu entries and actions as data that delete, remove, revoke or discard something are red (a quiet `Button` is not read: it may only open such a question)",
+    'Questions, buttons, menu entries and actions as data that delete, remove, revoke or discard something are red (a quiet "Discard" beside Save, what only closes and a link to the trash are not)',
   run: async ({ workspaceRoot }) => {
     const roots = [join(workspaceRoot, "packages"), join(workspaceRoot, "pwas"), join(workspaceRoot, "docs-site", "src")];
     const files = roots

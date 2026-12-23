@@ -311,6 +311,7 @@ export function MailReplyFrameV2(props: {
           {parts().status}
           <Show when={!compactTools()}>
             <Button
+              danger
               variant="ghost"
               icon="trash"
               label={parts().discard.label()}

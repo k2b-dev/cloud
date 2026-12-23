@@ -288,7 +288,7 @@ function ReferenceDialog(props: {
       foot={
         <>
           <Show when={props.reference && !props.readOnly}>
-            <Button icon="trash" onClick={() => void remove()}>
+            <Button danger icon="trash" onClick={() => void remove()}>
               {text("Remove reference")}
             </Button>
           </Show>

@@ -86,6 +86,33 @@ test("a primary button and a menu entry that take something away are red too", (
   ).toEqual([]);
 });
 
+test("a quiet button, also one of a symbol alone, is red when it deletes, removes or revokes", () => {
+  expect(check(`const end = <Button variant="ghost" icon="x" label={t().revokeKey({ name })} onClick={go} />;`)).toHaveLength(1);
+  expect(check(`const end = <Button variant="ghost" icon="x" label="Remove the key" onClick={go} />;`)).toHaveLength(1);
+  expect(check(`const end = <Button variant="text" onClick={go}>{t().removePeriod}</Button>;`)).toHaveLength(1);
+  // a bin says it without its name
+  expect(check(`const end = <Button variant="ghost" icon="trash" label={props.label} onClick={go} />;`)).toHaveLength(1);
+  expect(check(`const end = <Button danger variant="ghost" icon="trash" label={t().deleteKey} onClick={go} />;`)).toEqual([]);
+  expect(check(`const end = <Button variant="danger" onClick={go}>{t().deletePhoto}</Button>;`)).toEqual([]);
+  // v1's button has no `danger`: the finding names its red variant
+  const [old] = confirmDangerFindings(
+    "page.tsx",
+    `import { Button } from "@k2b/ui";\nimport { Field } from "@k2b/ui/v2";\nconst end = <Button variant="ghost" onClick={go}>{t().removeLogo}</Button>;`,
+  );
+  expect(old?.message).toContain('`variant="danger"`');
+});
+
+test("what only closes, a link to the trash, a quiet Discard beside Save and a stated reason pass", () => {
+  expect(check(`const x = <Button variant="ghost" icon="x" closes label={t().close} onClick={go} />;`)).toEqual([]);
+  expect(check(`const x = <Button variant="ghost" icon="x" label={t().close} onClick={go} />;`)).toEqual([]);
+  expect(check(`const way = <Button icon="trash" href="/trash">{t().trash}</Button>;`)).toEqual([]);
+  expect(check(`const bar = <Button onClick={reset}>{t().discard}</Button>;`)).toEqual([]);
+  expect(check(`const bar = <Button variant="primary" onClick={reset}>{t().discard}</Button>;`)).toHaveLength(1);
+  expect(
+    check(`const chip = <Button danger={false /* a filter goes, nothing is lost */} icon="x" label={t().removeFilter} onClick={go} />;`),
+  ).toEqual([]);
+});
+
 test("a menu entry is found where it is made: in a constant, in a function and in a list of its own", () => {
   const entry = `{ label: t().delete, onClick: remove }`;
   expect(check(`const items = () => [${entry}]; const more = <Menu items={items()} />;`)).toHaveLength(1);

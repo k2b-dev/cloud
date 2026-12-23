@@ -649,6 +649,7 @@ export default function GroupScreen(props: GroupScreenProps) {
                                         <Show when={removable(member)}>
                                           <span class="gr-remove">
                                             <Button
+                                              danger
                                               variant="ghost"
                                               icon="x"
                                               label={removeLabel(member)}

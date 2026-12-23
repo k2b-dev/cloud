@@ -49,15 +49,18 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>, touch
 
 const style = (target: Locator, name: string) => target.evaluate((element, key) => getComputedStyle(element).getPropertyValue(key), name);
 /** The colour a token paints, as the browser writes it. */
-const token = (page: Page, name: string) =>
-  page.evaluate((key) => {
-    const probe = document.createElement("i");
-    probe.style.color = `var(${key})`;
-    document.querySelector("table")!.append(probe);
-    const color = getComputedStyle(probe).color;
-    probe.remove();
-    return color;
-  }, name);
+const token = (page: Page, name: string, place = "table") =>
+  page.evaluate(
+    ([key, at]) => {
+      const probe = document.createElement("i");
+      probe.style.color = `var(${key})`;
+      document.querySelector(at!)!.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    },
+    [name, place],
+  );
 const row = (page: Page, name: string) => page.locator("tbody tr").filter({ hasText: name });
 
 // without a search the filter line stands in the tabs' own line, which sized everything in it as a control
@@ -216,10 +219,16 @@ test("on a touch screen both stay in reach; the phone's row is the link, so only
       expect(await line.locator(".k2-row-end a").count()).toBe(0);
       expect(await line.locator(".k2-row-end button").count()).toBe(2);
       const bin = line.getByRole("button", { name: "Löschen: Scharnier 90°" });
-      // always in sight there, so it stays quiet: red on every row would shout
-      expect(await bin.getAttribute("data-danger")).toBeNull();
+      expect(await style(bin, "color")).toBe(await token(page, "--k2-button-danger", ".k2-table-phone"));
       await bin.tap();
       expect(await page.evaluate(() => window.__deeds)).toEqual(["delete:scharnier"]);
+      // a tap leaves the pointer on the button: neither of them draws a box
+      for (const action of await line.locator(".k2-row-end button").all()) {
+        await hoverInPlace(action);
+        await settled(page);
+        expect(await style(action, "background-color")).toBe("rgba(0, 0, 0, 0)");
+        expect(await style(action, "border-top-color")).toBe("rgba(0, 0, 0, 0)");
+      }
     },
     true,
   );

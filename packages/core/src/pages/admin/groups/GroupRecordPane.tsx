@@ -378,7 +378,7 @@ const GroupBody = (props: {
   const kindOf = (entry: { kind: string }): Entry["type"] =>
     entry.kind === "group" ? "group" : entry.kind === "agent" ? "service_account" : "user";
   const removeButton = (label: string, run: () => void) => (
-    <Button variant="ghost" icon="x" label={t().removeLabel({ name: label })} onClick={run} />
+    <Button danger variant="ghost" icon="x" label={t().removeLabel({ name: label })} onClick={run} />
   );
   const addButton = (label: string, which: Dialogs) => (
     <Button variant="text" icon="plus" onClick={() => props["open-dialog"](which)}>

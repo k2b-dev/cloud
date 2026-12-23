@@ -223,6 +223,7 @@ export default function TaskAttachmentsSection(props: {
                 end={
                   <Show when={props.canWrite}>
                     <Button
+                      danger
                       variant="ghost"
                       icon="x"
                       label={t.deleteAttachmentNamed({ filename: attachment.filename })}

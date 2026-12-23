@@ -30,7 +30,9 @@ Notice `actions` and `deeds`, StatusRow `selection`, Empty), and a red entry
 in the "…" of a bar that folded it. The box stays the same, so an action may turn red
 later (`danger: !done`). Ask with `Dialog.confirm` first. An action with
 `items` stays plain: each entry says it for itself. A `DangerZone` is red by its
-place. The `confirm-danger` check finds an action without it.
+place. A quiet `Button` with a bin or a removing × takes `danger` as well; closing, a
+filter's reset, a chip's × and "Discard" beside Save stay quiet. The `confirm-danger`
+check finds an action or a button without it.
 
 **Links that open in place.** Every `href` stays a real `<a href>`: it works
 before the page is live and opens in a new tab with a modifier key. Beside
@@ -965,7 +967,7 @@ open and delete, pass one function each:
 `rowAction={[row => ({ icon: "arrow-right", label: "Open: " + row.title, href: href(row) }), row => canDelete(row) ? { icon: "trash", label: "Delete: " + row.title, danger: true, onClick: () => remove(row) } : undefined]}`.
 They stand side by side in one cell and show while the pointer or the focus is in
 the row; a touch screen keeps them in sight. The symbols draw no box in the row's
-tint: what opens is blue, `danger` is red. Never build an "open" column beside a
+tint, on the phone neither: what opens is blue, `danger` is red. Never build an "open" column beside a
 delete shortcut. Each takes 28 px, and the last symbol ends on the table's edge. The
 phone form keeps the shortcuts and the picture beside the selection box, but leaves
 out a link to the row's own target. Pass the same action to a media tile.

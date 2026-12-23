@@ -514,6 +514,7 @@ export default function DashboardHome(props: DashboardHomeProps) {
               editing={editing()}
               remove={(place) => (
                 <Button
+                  danger
                   variant="ghost"
                   icon="x"
                   label={t().removeNamed({ name: place.title })}

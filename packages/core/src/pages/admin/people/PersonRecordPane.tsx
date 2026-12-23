@@ -342,6 +342,7 @@ const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: 
                 deed={
                   group.source === "core" ? (
                     <Button
+                      danger
                       variant="ghost"
                       icon="x"
                       label={t().removeLabel({ name: groupDisplayName(group, locale()) })}
@@ -400,6 +401,7 @@ const SignIn = (props: {
       when={seenWords(entry.lastUsedAt, t(), props.clock)}
       deed={
         <Button
+          danger
           variant="ghost"
           icon="x"
           label={t().removeLabel({ name: entry.name })}

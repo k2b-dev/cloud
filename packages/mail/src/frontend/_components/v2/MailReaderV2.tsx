@@ -729,7 +729,7 @@ export default function MailReaderV2(props: {
           <Button variant="ghost" icon="pencil" label={props.text.editNoteTitle} onClick={() => editNote(note)} />
         </Show>
         <Show when={note.canDelete}>
-          <Button variant="ghost" icon="trash" label={props.text.deleteNote} onClick={() => notes.remove(note)} />
+          <Button danger variant="ghost" icon="trash" label={props.text.deleteNote} onClick={() => notes.remove(note)} />
         </Show>
       </>
     ) : undefined;
@@ -1091,7 +1091,13 @@ export default function MailReaderV2(props: {
                     tools={
                       <Show when={c().canWrite()}>
                         <Button variant="ghost" icon="pencil" label={conversationText().editSummary} onClick={editSummary} />
-                        <Button variant="ghost" icon="trash" label={conversationText().removeSummary} onClick={menus.summary.remove} />
+                        <Button
+                          danger
+                          variant="ghost"
+                          icon="trash"
+                          label={conversationText().removeSummary}
+                          onClick={menus.summary.remove}
+                        />
                       </Show>
                     }
                   >
