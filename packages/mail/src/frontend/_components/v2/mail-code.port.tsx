@@ -1,4 +1,3 @@
-import { Empty, Illustration } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 
 /** Mail-specific sections and details inside the shared Code history. */
@@ -20,11 +19,12 @@ export const RulesPort = (props: {
   columns: { rule: string; until: string };
   rows: { name: string; until: string }[];
   more?: string | undefined;
-  none: string;
+  /** The shared empty state, from the page. */
+  none: JSX.Element;
 }) => (
   <section class="sec rules" aria-label={props.label}>
     <p class="lead">{props.lead}</p>
-    <Show when={props.rows.length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={props.none} />}>
+    <Show when={props.rows.length > 0} fallback={props.none}>
       <table class="tb">
         <thead>
           <tr>

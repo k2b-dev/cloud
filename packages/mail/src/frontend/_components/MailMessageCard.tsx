@@ -563,33 +563,30 @@ export default function MailMessageCard(props: {
                   props.message.hydrationStatus === "body" || props.message.hydrationStatus === "complete" ? (
                     <Placeholder state="empty" variant="inline" title={messages().noBody} />
                   ) : (
-                    // Every pending state has a motif or the turning icon, a title and one sentence with its action, in the
-                    // middle of a reserved height, so switching between them moves nothing below the body.
+                    // Every pending state has a motif or the turning icon and one sentence with its action, in the middle of
+                    // a reserved height, so switching between them moves nothing below the body.
                     <div class="flex min-h-52 flex-col justify-center" data-mail-body-state>
                       {props.message.hydrationStatus === "failed" ? (
                         <Placeholder
                           state="error"
-                          title={messages().bodySyncFailed}
-                          description={bodyUnavailable() ? messages().bodyUnavailable : messages().bodySyncFailedRetry}
+                          description={bodyUnavailable() ? messages().bodyUnavailable : messages().bodySyncFailed}
                           inlineAction={
                             bodyUnavailable()
                               ? undefined
-                              : { label: messages().requestBodyInline, busy: refreshing(), onClick: () => void retryFailedBody() }
+                              : { label: messages().retryBody, busy: refreshing(), onClick: () => void retryFailedBody() }
                           }
                         />
                       ) : waitingForMailbox() ? (
                         <div role="status" data-mail-body-waiting>
                           <Placeholder
                             icon="ti ti-hourglass"
-                            title={messages().bodyWaitsForMailbox}
-                            description={bodyUnavailable() ? messages().bodyUnavailable : messages().bodyWaitsForMailboxHint}
+                            description={bodyUnavailable() ? messages().bodyUnavailable : messages().bodyWaitsForMailbox}
                             inlineAction={{ label: messages().requestBodyAgain, busy: refreshing(), onClick: () => void refresh() }}
                           />
                         </div>
                       ) : (
                         <Placeholder
                           state="loading"
-                          title={messages().bodySyncing}
                           description={messages().bodyLoadsFirst}
                           inlineAction={{ label: messages().refreshMessage, busy: refreshing(), onClick: () => void refresh() }}
                         />

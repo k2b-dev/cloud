@@ -5,7 +5,7 @@ import { type CodePageData, codePageNeedsAttention } from "@k2b/cloud/ssr/code-p
 import CodeProject, { type CodeProjectMenu, type CodeProjectTab, codeProjectPane } from "@k2b/cloud/ssr/code-project";
 import V2WorkspaceNavigation from "@k2b/cloud/ssr/V2WorkspaceNavigation";
 import { useLocale } from "@k2b/ui";
-import { Canvas, Pane, Workspace } from "@k2b/ui/v2";
+import { Canvas, Empty, Illustration, Pane, Workspace } from "@k2b/ui/v2";
 import { createMemo } from "solid-js";
 import type { MailContactDirectory } from "../contact-directory-settings";
 import type { RetiredRules } from "../service/retired-rules";
@@ -162,7 +162,7 @@ export default function MailboxCodeV2(props: {
       columns={{ rule: v().ruleColumn, until: v().untilColumn }}
       rows={rules.items.map((rule) => ({ name: rule.name, until: until(rule.lastRunAt) }))}
       more={rules.total > rules.items.length ? v().rulesMore({ count: rules.total - rules.items.length }) : undefined}
-      none={v().rulesNone}
+      none={<Empty illustration={<Illustration name="welcome" />} text={v().rulesNone} />}
     />
   );
   const tabs = (): CodeProjectTab[] => [
