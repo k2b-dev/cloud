@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness, type DomTestHarness } from "../../../../../../ui/test/dom";
+import type { SidebarFilter } from "../../../../lib/sidebar-filter";
 import { buildNoteUrl, buildVersionsUrl } from "../../../params";
 import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
 
@@ -207,11 +208,11 @@ describe("version history restore", () => {
   });
 
   /** The version history, with Version01 open as the address says (`?version=Version01`), or none open. */
-  const mount = (isLocked = false, open: string | null = "Version01", initialComparison?: string) => {
+  const mount = (isLocked = false, open: string | null = "Version01", initialComparison?: string, sidebarFilter: SidebarFilter = {}) => {
     dispose = render(
       () =>
         createComponent(VersionsWorkspace, {
-          ctx,
+          ctx: { ...ctx, sidebarFilter },
           noteId: "Note01",
           noteTitle: "Runbook",
           isLocked,
@@ -398,6 +399,34 @@ describe("version history restore", () => {
       expect(dom.root.textContent).toContain("+1 −1");
       expect(dom.root.querySelector('[data-diff="removed"]')?.textContent).toContain("Old line");
       expect(dom.root.querySelector('[data-diff="added"]')?.textContent).toContain("Saved content");
+    });
+
+    test("the sidebar's filter stays in the address between the content, the changes and another comparison", async () => {
+      respond = async (request) => {
+        const url = new URL(request.url);
+        if (url.pathname.endsWith("/tree/list")) return Response.json({ total: 0, offset: 0, items: [] });
+        return url.pathname.endsWith("/versions") ? hundred() : content(url);
+      };
+      dom.window.history.replaceState(null, "", `${buildVersionsUrl("Book01", "Note01", "Version01")}&view=tag&tag=guide`);
+      mount(false, "Version01", undefined, { view: "tag", tag: "guide" });
+      await select();
+      const address = () => Object.fromEntries(new URLSearchParams(dom.window.location.search));
+      const open = { mode: "versions", version: "Version01", view: "tag", tag: "guide" };
+      button("Changes")!.click();
+      expect(address()).toEqual({ ...open, compare: "__current__" });
+      await waitFor(() => hundredRequests().length === 1);
+      await flush();
+      radios(await openMenu())[1]!.click();
+      expect(address()).toEqual({ ...open, compare: "Older01" });
+      button("Content")!.click();
+      expect(address()).toEqual(open);
+      const list = dom.root.querySelector<HTMLAnchorElement>('.nb-otabs a[aria-current="page"]')!;
+      expect(Object.fromEntries(new URL(list.href, "http://localhost").searchParams)).toEqual({
+        mode: "versions",
+        view: "tag",
+        tag: "guide",
+      });
+      await dom.settlePopupTimers();
     });
 
     test("a failed load says so in the menu, and Retry brings the versions", async () => {

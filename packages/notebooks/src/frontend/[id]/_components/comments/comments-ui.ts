@@ -3,7 +3,7 @@ import { announce, personColor, prompts } from "@k2b/ui";
 import type { ShowToast } from "@k2b/ui/v2";
 import { type Accessor, batch, createMemo, createSignal } from "solid-js";
 import type { Annotation } from "../../../../lib/annotation-contracts";
-import { type CommentDraft, CommentRequestError, type CommentsStore } from "./comments-store";
+import { type CommentDraft, type CommentRequest, CommentRequestError, type CommentsStore } from "./comments-store";
 import type { commentMessages } from "./messages";
 
 type Words = ReturnType<typeof commentMessages.resolve>["t"];
@@ -16,6 +16,10 @@ export const MUTATION_WINDOW_MS = 10 * 60 * 1000;
 export type CommentsUi = ReturnType<typeof createCommentsUi>;
 
 export const isOpen = (item: Annotation) => item.state === "open";
+
+/** Answers that say a comment was not stored. A server error, a lost answer or a missing sign-in leaves it open. */
+const REFUSED = new Set([400, 404, 409, 413, 422]);
+const refused = (error: unknown) => error instanceof CommentRequestError && REFUSED.has(error.status);
 
 /**
  * What the margin and the editor share: which comment is open or pointed at, the comment being written, the
@@ -45,9 +49,13 @@ export const createCommentsUi = (options: {
   const [pending, setDraft] = createSignal<CommentDraft | null>(null);
   const [hidden, setHidden] = createSignal(false);
   const draft = () => (hidden() ? null : pending());
-  const resumeDraft = () => {
+  /** A comment with words or a suggestion that is not saved yet, also while it is put aside. */
+  const unsavedDraft = () => {
     const current = pending();
-    if (!current || (!current.body && current.suggestion === null && !current.saving)) return false;
+    return !!current && (!!current.body || current.suggestion !== null || current.saving);
+  };
+  const resumeDraft = () => {
+    if (!unsavedDraft()) return false;
     batch(() => {
       setActive(null);
       setHidden(false);
@@ -99,6 +107,7 @@ export const createCommentsUi = (options: {
       setActive(null);
       setEditing(null);
       setDraft({
+        id: crypto.randomUUID(),
         from,
         to,
         quote: text.slice(from, to),
@@ -106,7 +115,7 @@ export const createCommentsUi = (options: {
         suffix: text.slice(to, to + CONTEXT_LENGTH),
         body: "",
         suggestion: null,
-        idempotencyKey: crypto.randomUUID(),
+        sent: null,
         saving: false,
         failed: false,
       });
@@ -119,21 +128,54 @@ export const createCommentsUi = (options: {
     if (!current || current.saving || current.to <= current.from) return;
     const suggestion = current.suggestion !== null && current.suggestion !== current.quote ? current.suggestion : null;
     if (!current.body.trim() && suggestion === null) return;
-    setDraft({ ...current, saving: true, failed: false });
+    const wanted: CommentRequest = {
+      quote: current.quote,
+      prefix: current.prefix,
+      suffix: current.suffix,
+      offsetHint: current.from,
+      body: current.body.trim(),
+      suggestion,
+      idempotencyKey: crypto.randomUUID(),
+    };
+    const patch = (values: Partial<CommentDraft>) => setDraft((latest) => (latest?.id === current.id ? { ...latest, ...values } : latest));
+    const send = async (request: CommentRequest) => {
+      patch({ sent: request });
+      try {
+        return (await store.create(request)).id;
+      } catch (error) {
+        if (refused(error)) patch({ sent: null });
+        throw error;
+      }
+    };
+    patch({ saving: true, failed: false });
+    let created: string;
     try {
-      const created = await store.create({ ...current, suggestion }, current.from);
-      await store.reload();
-      if (pending()?.idempotencyKey !== current.idempotencyKey) return;
-      batch(() => {
-        setDraft(null);
-        if (!hidden()) setActive(created.id);
-      });
+      // One draft makes one comment. A save without an answer may have arrived, so it goes out again unchanged, with
+      // its own passage and key, and words written since then change that comment. Only a refusal makes it a new save.
+      const { sent } = current;
+      const arrived = sent
+        ? await send(sent).catch((error) => {
+            if (refused(error)) return null;
+            throw error;
+          })
+        : null;
+      if (sent && arrived && (sent.body !== wanted.body || sent.suggestion !== wanted.suggestion))
+        await store.edit(arrived, wanted.body, wanted.suggestion);
+      created = arrived ?? (await send(wanted));
     } catch {
-      // The text stays in the composer; the button now says "Try again" with the same key.
-      if (pending()?.idempotencyKey !== current.idempotencyKey) return;
-      setDraft((latest) => latest && { ...latest, saving: false, failed: true });
+      // The text stays in the composer; the button now says "Try again".
+      if (pending()?.id !== current.id) return;
+      patch({ saving: false, failed: true });
       if (hidden()) toast(options.t().actionFailed, { status: "bad" });
+      return;
     }
+    // The comment is saved. A list that cannot load says so itself, with its own retry.
+    await store.reload().catch(() => undefined);
+    if (pending()?.id !== current.id) return;
+    batch(() => {
+      setDraft(null);
+      if (!hidden()) setActive(created);
+    });
   };
 
   const resolve = (item: Annotation, resolved: boolean) =>
@@ -292,6 +334,7 @@ export const createCommentsUi = (options: {
     draft,
     setDraft,
     hideDraft: () => setHidden(true),
+    unsavedDraft,
     showResolved,
     setShowResolved,
     editing,

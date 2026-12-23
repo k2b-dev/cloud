@@ -549,7 +549,7 @@ function EditorInstance(
   let leaving: Promise<boolean> | undefined;
   /** One wait and one question at a time, whether a note link or the page navigation asks. */
   const confirmLeave = (): Promise<boolean> => {
-    leaving ??= (holdsLeave() ? leaveAfterSent() : syncEnded.confirmLeave()).finally(() => {
+    leaving ??= (holdsLeave() || comments.ui.unsavedDraft() ? leaveAfterSent() : syncEnded.confirmLeave()).finally(() => {
       leaving = undefined;
     });
     return leaving;
@@ -665,12 +665,14 @@ function EditorInstance(
       }),
     );
   }
+  /** Edits get a moment to arrive; a comment nobody saved yet is asked about, with the edits or alone. */
   const leaveAfterSent = async (): Promise<boolean> => {
-    await Promise.race([
-      new Promise<void>((resolve) => sentWaiters.add(resolve)),
-      new Promise((resolve) => setTimeout(resolve, FIRST_EDITS_LEAVE_WAIT_MS)),
-    ]);
-    if (!holdsLeave()) return syncEnded.confirmLeave();
+    if (holdsLeave())
+      await Promise.race([
+        new Promise<void>((resolve) => sentWaiters.add(resolve)),
+        new Promise((resolve) => setTimeout(resolve, FIRST_EDITS_LEAVE_WAIT_MS)),
+      ]);
+    if (!holdsLeave() && !comments.ui.unsavedDraft()) return syncEnded.confirmLeave();
     const text = t();
     return (
       (await prompts.confirm(text.leaveUnsavedConfirm, {
@@ -1481,7 +1483,7 @@ function EditorInstance(
       savedTextRequest?.abort();
     });
     protectUnsavedInput({
-      dirty: () => holdsLeave() || syncEnded.shouldConfirmLeave(),
+      dirty: () => holdsLeave() || comments.ui.unsavedDraft() || syncEnded.shouldConfirmLeave(),
       leaves: props.leavesNote,
       confirm: confirmLeave,
     });

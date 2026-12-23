@@ -5,6 +5,7 @@ import { isComposingKey } from "@k2b/stdlib/browser";
 import { announce, Button, personColor, SelectionToolbar, Toolbar, useLocale } from "@k2b/ui";
 import { type Accessor, batch, createEffect, createMemo, createSignal, type JSX, on, onCleanup, untrack } from "solid-js";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
+import { locateAnnotation } from "../../../../lib/annotation-passage";
 import {
   type AnnotationMark,
   createAnnotations,
@@ -166,15 +167,14 @@ export const createEditorComments = (options: {
   });
   // CodeMirror maps visible marks itself. Dispatch only on opening, closing or replacing a draft,
   // never from inside an editor update that just moved its range.
-  const visibleDraft = createMemo(() => ui.draft()?.idempotencyKey);
-  createEffect(
-    on([options.view, visibleDraft], ([view]) => {
-      const draft = ui.draft();
-      view?.dispatch({
-        effects: setAnnotationDraft.of(draft && draft.to > draft.from ? { from: draft.from, to: draft.to, color: ui.myColor } : null),
-      });
-    }),
-  );
+  const visibleDraft = createMemo(() => ui.draft()?.id);
+  const markDraft = () => {
+    const draft = ui.draft();
+    options.view()?.dispatch({
+      effects: setAnnotationDraft.of(draft && draft.to > draft.from ? { from: draft.from, to: draft.to, color: ui.myColor } : null),
+    });
+  };
+  createEffect(on([options.view, visibleDraft], markDraft));
 
   const startFromSelection = (view: EditorView) => {
     const range = view.state.selection.main;
@@ -214,10 +214,17 @@ export const createEditorComments = (options: {
       if (update.docChanged)
         ui.setDraft((draft) => {
           if (!draft) return null;
-          const from = update.changes.mapPos(draft.from, 1);
-          const to = update.changes.mapPos(draft.to, -1);
-          if (to <= from) return { ...draft, from, to: from };
           const doc = update.state.doc;
+          let from = update.changes.mapPos(draft.from, 1);
+          let to = update.changes.mapPos(draft.to, -1);
+          if (to <= from) {
+            // Undo brings a deleted passage back: its words between the same neighbours are the draft's place again.
+            const found = locateAnnotation(doc.toString(), draft);
+            if (found === null) return { ...draft, from, to: from };
+            from = found;
+            to = found + draft.quote.length;
+            queueMicrotask(markDraft);
+          }
           return {
             ...draft,
             from,

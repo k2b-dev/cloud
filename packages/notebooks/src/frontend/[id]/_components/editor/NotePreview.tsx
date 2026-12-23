@@ -32,6 +32,8 @@ type Props = {
   /** The editor could not load: says so above the text and tries again. */
   onRetry?: () => void;
   retrying?: boolean;
+  /** Trying again did not help: the notice offers a fresh page in the retry's place. */
+  onReload?: () => void;
 };
 
 /** The open comments' passages in the preview's text, moved by any edit saved after the comments were read. */
@@ -80,7 +82,7 @@ const PreviewLine = (props: { line: NotePreviewLine }) => (
 /**
  * The note's first lines as the editor will show them, in the server HTML: the
  * same wrappers, column and type, so nothing moves when `NoteEditor` mounts and
- * removes this element. A failed import keeps the preview and offers a retry.
+ * removes this element. A failed import keeps the preview and offers a retry, then a fresh page.
  */
 export default function NotePreview(props: Props) {
   const locale = useLocale();
@@ -119,8 +121,13 @@ export default function NotePreview(props: Props) {
               <Show when={props.onRetry}>
                 <div class="nb-editor-error" role="alert">
                   <span>{t().editorLoadFailed}</span>
-                  <button type="button" aria-disabled={props.retrying} aria-busy={props.retrying} onClick={() => props.onRetry?.()}>
-                    {t().retry}
+                  <button
+                    type="button"
+                    aria-disabled={props.retrying}
+                    aria-busy={props.retrying}
+                    onClick={() => (props.onReload ?? props.onRetry)?.()}
+                  >
+                    {props.onReload ? t().reload : t().retry}
                   </button>
                 </div>
               </Show>

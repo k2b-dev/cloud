@@ -185,7 +185,8 @@ in the margin to read replies or resolve the thread. From Book, the comment
 count takes editors to the first unresolved passage in the protected editor.
 On a phone, closing the comment keeps your draft. Open the comments again to
 continue, or choose **Cancel** to discard it. The draft follows its passage
-while the note changes.
+while the note changes. If you open another note or leave the page, Cloud asks
+before the draft is lost.
 For older page discussions, see [comment tools](/en/apps/notebooks/automation#automate-comments-on-the-text).
 
 **Links** shows connections between pages. Above 500 notes it shows the

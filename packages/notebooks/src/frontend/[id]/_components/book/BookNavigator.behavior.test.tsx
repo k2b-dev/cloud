@@ -5,7 +5,14 @@ import { createDomTestHarness } from "../../../../../../ui/test/dom";
 import { answerTreeLevels, bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
 import { dispatchWorkspaceEvent } from "../sidebar/workspace-events";
 import type { BookNavigatorProps, BookTreeNode } from "./BookNavigator.island";
-import { BOOK_PAGER_EVENT, BOOK_SNAPSHOT_EVENT, type BookMetadata, type BookPagerDetail, type BookSnapshot } from "./book-state";
+import {
+  BOOK_PAGER_EVENT,
+  BOOK_SNAPSHOT_EVENT,
+  type BookMetadata,
+  type BookPagerDetail,
+  type BookSnapshot,
+  requestBookState,
+} from "./book-state";
 
 const tree: BookTreeNode[] = [
   { id: "note01", title: "Guide", children: [{ id: "note02", title: "Setup", children: [] }] },
@@ -35,7 +42,7 @@ describe("Book navigation tree", () => {
   // The reading shell as the page renders it: the tree and the controller share one document click path.
   const mount = async (
     selectedNoteId: string,
-    options: Partial<Pick<BookNavigatorProps, "canWrite" | "locked" | "currentHref" | "navigation">> = {},
+    options: Partial<Pick<BookNavigatorProps, "canWrite" | "locked" | "currentHref" | "navigation">> & { levelsFail?: boolean } = {},
   ) => {
     const dom = createDomTestHarness();
     // Solid binds delegated events to the document that existed at first import.
@@ -54,6 +61,7 @@ describe("Book navigation tree", () => {
       <article id="notebook-book-content" tabindex="-1"><h1>${selectedNoteId}</h1></article><div id="controller"></div></div></div>`;
     const requests: Array<{ href: string; resolve: (value: Response) => void }> = [];
     let currentTree = tree;
+    let levelsFail = options.levelsFail ?? false;
     const levelReads: string[] = [];
     const originalFetch = globalThis.fetch;
     globalThis.fetch = Object.assign(
@@ -62,6 +70,7 @@ describe("Book navigation tree", () => {
         // The navigation reads its levels at once; Book page loads wait for the test to answer them.
         if (url.pathname.endsWith("/tree/levels")) {
           levelReads.push(url.searchParams.get("levels") ?? "");
+          if (levelsFail) return Promise.resolve(Response.json({ message: "Unavailable" }, { status: 503 }));
           return Promise.resolve(Response.json(answerTreeLevels(currentTree, url)));
         }
         return new Promise<Response>((resolve) => requests.push({ href: url.searchParams.get("href")!, resolve }));
@@ -95,6 +104,10 @@ describe("Book navigation tree", () => {
     return {
       requests,
       levelReads,
+      answerLevels: () => {
+        levelsFail = false;
+      },
+      notice: () => dom.root.querySelector<HTMLElement>('#navigator [role="alert"]'),
       sidebarLinks: (label: string) =>
         Array.from(dom.root.querySelectorAll<HTMLAnchorElement>("#navigator a")).filter((link) => link.textContent?.trim() === label),
       mobileItems: () => window.__cloudWorkspaceNavigation!.navigation.items(),
@@ -345,6 +358,34 @@ describe("Book navigation tree", () => {
       expect(places.every((place) => place.pager?.previous?.id === "note02")).toBe(true);
       expect(app.levelReads).toHaveLength(2);
       expect(app.expanded("note01")).toBe("false");
+    } finally {
+      window.removeEventListener(BOOK_PAGER_EVENT, listen);
+      app.cleanup();
+    }
+  });
+
+  test("one Retry repairs a branch that could not load and the way back together", async () => {
+    const places: BookPagerDetail[] = [];
+    const listen = (event: Event) => places.push((event as CustomEvent<BookPagerDetail>).detail);
+    const arrived = bookNavigationState(tree, "note03");
+    const app = await mount("note03", {
+      navigation: { ...arrived, levels: arrived.levels.filter((level) => level.parentId !== "note01") },
+      levelsFail: true,
+    });
+    window.addEventListener(BOOK_PAGER_EVENT, listen);
+    try {
+      await flush();
+      click(app.chevron("note01"));
+      await flush();
+      requestBookState();
+      expect(app.notice()).not.toBeNull();
+      expect(places.at(-1)?.pager?.previous).toBeNull();
+      app.answerLevels();
+      click(app.notice()!.querySelector("button")!);
+      await flush();
+      expect(app.notice()).toBeNull();
+      expect(app.item("note02")).not.toBeNull();
+      expect(places.at(-1)?.pager?.previous?.id).toBe("note02");
     } finally {
       window.removeEventListener(BOOK_PAGER_EVENT, listen);
       app.cleanup();
