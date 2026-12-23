@@ -25,6 +25,8 @@ export type FailedProps = {
    * menu, a list of suggestions or at the end of a list the state is one quiet line without a motif.
    */
   illustration?: JSX.Element;
+  /** One quiet line without a motif, where content stays in sight: a deed beside it failed, or its next page. */
+  quiet?: boolean;
   /**
    * A few words above the sentence, such as "Konnte nicht geladen werden"; a heading for assistive technology.
    */
@@ -49,12 +51,13 @@ export const Failed = (props: FailedProps) => {
   let root: HTMLDivElement | undefined;
   // the illustration is read once, in one place (it is JSX); the stylesheet sees it through `:has(> .k2-ill)`
   return (
-    <div ref={root} class="k2-state" data-k2-part="Failed" role="alert">
-      {props.illustration ?? (
-        <MotifFrame name="error" auto>
-          <g innerHTML={errorDrawing} />
-        </MotifFrame>
-      )}
+    <div ref={root} class="k2-state" data-k2-part="Failed" data-quiet={props.quiet ? "" : undefined} role="alert">
+      {!props.quiet &&
+        (props.illustration ?? (
+          <MotifFrame name="error" auto>
+            <g innerHTML={errorDrawing} />
+          </MotifFrame>
+        ))}
       {props.title && (
         <Dynamic component={`h${props.titleLevel ?? 2}`} class="k2-state-title">
           {props.title}

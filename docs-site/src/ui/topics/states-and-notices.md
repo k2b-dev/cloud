@@ -108,7 +108,7 @@ Use `Empty` when the data has loaded and there is nothing to show. If loading fa
 - **Translations.** Keep the whole sentence with its `{action}` in the message catalogue, so each language can place it. Without `{action}` the link follows the sentence.
 - **Names in the sentence.** If the sentence quotes something a person typed, put it before `{action}`. Only the last `{action}` becomes the link.
 - **Link or button.** Pass `href` when the action leads to another page and `onClick` when it changes this one. Set `busy` on it while it runs.
-- **Place.** `fill` centres the state in the free space. Leave it out in a list, so the sentence stands where the rows would.
+- **Place.** The state stands in the middle of the free space of its page, pane or section. `fill` lets it take all of that space where nothing else stands.
 - **Old calls.** `icon` and `tone` still work and only choose the motif that fits them. Do not use them in new code.
 - **Heading.** `title` is a level 2 heading. Set `titleLevel` when the state stands below another heading.
 
@@ -198,6 +198,7 @@ If older content is still on screen, keep it and put a [`Notice`](/en/ui/v2/stat
 
 #### Details
 
+- **Beside content.** `quiet` leaves out the drawing: one line in the middle, for a deed that failed or a next page that did not load while the content stays in sight.
 - **While it retries.** `Failed` has no busy state. Show [`Loading`](/en/ui/v2/states-and-notices/loading) in its place until the answer arrives:
 
 ```tsx

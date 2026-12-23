@@ -566,7 +566,7 @@ export default function MailMessageCard(props: {
                 keyed
                 fallback={
                   props.message.hydrationStatus === "body" || props.message.hydrationStatus === "complete" ? (
-                    <Placeholder state="empty" variant="compact" title={messages().noBody} />
+                    <Placeholder state="empty" variant="inline" title={messages().noBody} />
                   ) : (
                     // Every pending state has an icon, a title, one hint and one action in a reserved
                     // height, so switching between them moves nothing below the body.

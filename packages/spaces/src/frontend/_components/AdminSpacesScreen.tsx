@@ -361,7 +361,7 @@ export default function AdminSpacesScreen(props: AdminSpacesScreenProps) {
                   />
                 </table>
                 <Show when={pages.error()}>
-                  <Failed text={t().moreFailed} onRetry={() => void pages.loadMore()} />
+                  <Failed quiet text={t().moreFailed} onRetry={() => void pages.loadMore()} />
                 </Show>
               </Show>
             </div>

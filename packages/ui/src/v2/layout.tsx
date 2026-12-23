@@ -2249,7 +2249,7 @@ const TileEnd = (props: Pick<TilesProps, "items" | "paging"> & { visible: readon
     <Show when={props.paging?.hasMore()}>
       <div class="k2-tile-end-page" role="listitem" ref={watch}>
         <Show when={paging.failed()} fallback={<LoadingRows rows={3} />}>
-          <Failed text={words().failed} onRetry={() => void paging.retry(end)} />
+          <Failed quiet text={words().failed} onRetry={() => void paging.retry(end)} />
         </Show>
       </div>
     </Show>

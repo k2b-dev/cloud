@@ -364,7 +364,7 @@ export default function AssistantAppsV2(
                         <Show when={codePaging.error()} fallback={<CodeRowsLoading />}>
                           <tr class="cp-gnote">
                             <td colSpan={5}>
-                              <Failed text={t().codeLoadMoreFailed} onRetry={() => void codePaging.loadMore()} />
+                              <Failed quiet text={t().codeLoadMoreFailed} onRetry={() => void codePaging.loadMore()} />
                             </td>
                           </tr>
                         </Show>

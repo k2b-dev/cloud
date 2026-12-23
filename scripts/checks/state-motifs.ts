@@ -11,7 +11,8 @@ import type { Finding, Rule } from "./rule";
  *
  * - `state`: an element of an app's own with a class that says "empty", "none" or "quiet", with no shared state in it;
  * - `line`: a `Show` over `….length` whose fallback is a line of the app's own instead of a shared state;
- * - `icon`: `icon` or `tone` on `Empty`, which draws no icon; `illustration` names the situation.
+ * - `icon`: `icon` or `tone` on `Empty`, on a `Placeholder` that does not load, or in the `empty` and `detailEmpty` of a
+ *   table and a workspace: none of them draws an icon; `illustration` names the situation.
  *
  * A menu, a list of suggestions and a lookup show one quiet line by themselves (`Combobox`, `Lookup`, `Select`), so an
  * app never writes one for them. The baseline lists the known places; a resolved line only warns, so work on two apps
@@ -27,7 +28,7 @@ const UTILITY =
   /^(?:[\w-]+:)*!?(?:[a-z]+-)*(?:flex|events|outline|select|leading|list|pl|pr|shadow|border|resize|touch|scroll|snap|max-w|max-h|float|clear|transition|animate|transform|appearance|decoration|underline|ring|bg|content|grow|shrink|rounded|blur)-none!?$/;
 
 const inScope = (file: string) =>
-  /^packages\/[^/]+\/src\//.test(file) &&
+  /^(?:packages|pwas)\/[^/]+\/src\//.test(file) &&
   file.endsWith(".tsx") &&
   !LIBRARIES.test(file) &&
   !isTestFile(file) &&
@@ -35,6 +36,10 @@ const inScope = (file: string) =>
 
 const openingOf = (node: ts.Node) => (ts.isJsxElement(node) ? node.openingElement : ts.isJsxSelfClosingElement(node) ? node : undefined);
 const nameOf = (node: ts.Node) => openingOf(node)?.tagName.getText();
+const ICON = (what: string, name: string) =>
+  `${what} draws no icon: name the situation with illustration={<Illustration name="…" />} instead of ${name}, or leave it out for the first entry of a place.`;
+/** Properties that hold the state of a table or a workspace as an object. */
+const STATE_OBJECT = /^(?:empty|detailEmpty)$/;
 const isOwnElement = (name: string | undefined) => !!name && /^[a-z][a-z0-9]*$/.test(name);
 /** What stands on a line of its own; a `span` or a `td` is a value inside a line ("none"), not the state of a place. */
 const LINE = /^(?:p|div|li|section|Text)$/;
@@ -80,17 +85,23 @@ export const checkStateMotifSource = (file: string, source: string): StateMotifF
   const visit = (node: ts.Node): void => {
     const opening = openingOf(node);
     const name = nameOf(node);
-    if (opening && name === "Empty") {
+    if (opening && (name === "Empty" || (name === "Placeholder" && !attribute(opening, "state")?.getText().includes("loading")))) {
       for (const old of ["icon", "tone"]) {
         const value = attribute(opening, old);
-        if (value)
-          add(
-            value,
-            "icon",
-            `Empty ${old}`,
-            `Empty draws no icon: name the situation with illustration={<Illustration name="…" />} instead of ${old}, or leave it out for the first entry of a place.`,
-          );
+        if (value) add(value, "icon", `${name} ${old}`, ICON(name, old));
       }
+    }
+    if (ts.isJsxAttribute(node) && STATE_OBJECT.test(node.name.getText())) {
+      const objects = (part: ts.Node): void => {
+        if (ts.isObjectLiteralExpression(part)) {
+          for (const entry of part.properties)
+            if (entry.name && /^(?:icon|tone)$/.test(entry.name.getText()))
+              add(entry, "icon", `${node.name.getText()} ${entry.name.getText()}`, ICON(node.name.getText(), entry.name.getText()));
+        } else if (ts.isJsxExpression(part) || ts.isParenthesizedExpression(part)) part.expression && objects(part.expression);
+        else if (ts.isConditionalExpression(part)) [part.whenTrue, part.whenFalse].forEach(objects);
+        else if (ts.isBinaryExpression(part)) objects(part.right);
+      };
+      if (node.initializer) objects(node.initializer);
     }
     if (opening && name === "Show") {
       const when = attribute(opening, "when")?.initializer?.getText() ?? "";
@@ -107,13 +118,15 @@ export const checkStateMotifSource = (file: string, source: string): StateMotifF
     if (opening && isOwnElement(name) && !seen.has(node)) {
       const own = attribute(opening, "class")?.initializer;
       const token =
-        own && ts.isStringLiteral(own) ? own.text.split(/\s+/).find((part) => PRIVATE.test(part) && !UTILITY.test(part)) : undefined;
+        own && ts.isStringLiteral(own)
+          ? own.text.split(/\s+/).find((part) => PRIVATE.test(part) && !UTILITY.test(part) && !part.startsWith("k2b-"))
+          : undefined;
       if (token && !holdsShared(node))
         add(
           node,
           "state",
           token,
-          `"${token}" draws an empty state of its own. Use Empty or Failed of @k2b/ui/v2: a motif that fits, one sentence, at most one underlined way on.`,
+          `"${token}" draws an empty state of its own. Use Empty or Failed of @k2b/ui/v2: a motif that fits, one sentence, at most one underlined way on. A class that means something else takes another name.`,
         );
     }
     ts.forEachChild(node, visit);
@@ -123,7 +136,10 @@ export const checkStateMotifSource = (file: string, source: string): StateMotifF
 };
 
 export const collectStateMotifFindings = (workspaceRoot: string): StateMotifFinding[] =>
-  listFiles(join(workspaceRoot, "packages"), /\.tsx$/)
+  ["packages", "pwas"]
+    .map((folder) => join(workspaceRoot, folder))
+    .filter((folder) => existsSync(folder))
+    .flatMap((folder) => listFiles(folder, /\.tsx$/))
     .sort()
     .flatMap((path) => {
       const file = relative(workspaceRoot, path);

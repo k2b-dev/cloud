@@ -1124,22 +1124,20 @@ describe("@k2b/ui Cloud-faithful surfaces", () => {
   });
 });
 
-test("empty, no results, and no access remain quiet, with chips only on stacked placeholders", () => {
-  for (const [state, icon] of [
-    ["empty", undefined],
-    ["no-results", "ti ti-search-off"],
-    ["no-access", "ti ti-lock"],
+test("empty, no results, and no access remain quiet, with a motif only on stacked placeholders", () => {
+  for (const [state, motif] of [
+    ["empty", "welcome"],
+    ["no-results", "search"],
+    ["no-access", "lock"],
   ] as const) {
     const html = renderToString(() => createComponent(Placeholder, { state }));
     expect(html).toContain(`data-state="${state}"`);
     expect(html).not.toContain("role=");
     expect(html).not.toContain("aria-live");
-    if (icon) {
-      expect(html).toContain(icon);
-      expect(html).toContain("k2b-icon-tile");
-    } else expect(html).not.toContain("k2b-placeholder__icon");
+    expect(html).toContain(`data-name="${motif}"`);
+    expect(html).not.toContain("k2b-placeholder__icon");
     const inline = renderToString(() => createComponent(Placeholder, { state, variant: "inline", icon: "ti ti-inbox" }));
-    expect(inline).not.toContain("k2b-icon-tile");
+    expect(inline).not.toContain("k2-ill");
   }
 });
 

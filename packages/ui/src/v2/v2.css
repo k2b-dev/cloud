@@ -5066,6 +5066,9 @@
 }
 .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state-text {
   min-width: 0;
+  max-width: none;
+  text-align: start;
+  text-wrap: wrap;
 }
 /* Retry belongs to the sentence. Keep its baseline and let the touch target fill the status row. */
 .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state-inline {
@@ -19171,6 +19174,9 @@
 .k2-ui .k2-detail-hero + .k2-state > .k2-ill {
   display: none;
 }
+.k2-ui .k2-detail-hero + .k2-state:has(> .k2-ill) > .k2-state-text {
+  font: inherit;
+}
 /* Nothing selected, nothing to do (`Done`) and `Empty fill` (the state is all its place holds): the motif, the
    sentence and the ways out stand in the middle of the whole free place, across and in the height (approved 06.12.,
    one placeholder in every app); the place grows with taller content, so nothing is cut away above. */
@@ -19268,6 +19274,8 @@
 }
 /* A drawing's place is lower than a page: the motif is smaller and gives its height to the words first. */
 .k2-ui :is(.k2-canvas, .k2-board-body) .k2-state:has(> .k2-ill) {
+  flex: 1 1 auto;
+  justify-content: safe center;
   min-height: 0;
   padding-block: 8px;
 }
@@ -19298,8 +19306,9 @@
   max-width: 100%;
 }
 @media not all and (min-width: 1024px) {
-  /* The scroll area's spacer already clears the floating button for full-page states. */
-  .k2-ui .k2-ws:has(> .k2-fab) .k2-state:has(> .k2-ill):not([data-done], [data-fill]) {
+  /* The scroll area's spacer already clears the floating button for full-page states. Rows at a list's end, a drawing, a
+     menu and a lookup are no free place: the button never stands over their middle. */
+  .k2-ui .k2-ws:has(> .k2-fab) .k2-state:has(> .k2-ill):not([data-done], [data-fill], :is(.k2-virtual-end, tr[data-more], .k2-table-phone[data-virtual], .k2-canvas, .k2-board-body, .k2-pop, .k2-menu, .k2-lookup-state, .k2-nav, .k2-rowbox) *) {
     padding-bottom: 80px;
   }
   /* the main action the floating button repeats (`Empty action floats`) leaves the state, as it leaves a head: one main
@@ -21261,7 +21270,7 @@
   cursor: default;
   opacity: 0.6;
 }
-/* nothing on the board: sign, title, one sentence and the way to add, inside the dashed room of two rows */
+/* nothing on the board: motif, title, one sentence and the way to add, inside the dashed room of two rows */
 .k2-ui .k2-board-empty {
   display: flex;
   flex-direction: column;

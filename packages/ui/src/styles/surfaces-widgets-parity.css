@@ -843,8 +843,13 @@
 .k2b-ui :is(.k2b-placeholder, .k2b-chart__empty) .k2-ill-dot { fill: var(--k2b-ill-line); }
 .k2b-ui :is(.k2b-placeholder, .k2b-chart__empty) .k2-ill-accent { stroke: var(--k2b-action); stroke-width: 4; }
 .k2b-ui :is(.k2b-placeholder, .k2b-chart__empty) .k2-ill-spark { fill: var(--k2b-action); }
+/* Loading holds the room of the motif that follows it, so the words stand where they stood when it ends. */
+.k2b-ui .k2b-placeholder[data-state="loading"]:not([data-variant="inline"], [data-align="left"]) { padding: 1rem; }
+.k2b-ui .k2b-placeholder[data-state="loading"]:not([data-variant="inline"], [data-align="left"]) > .k2b-placeholder__icon { width: 96px; height: 72px; }
+.k2b-ui .k2b-placeholder[data-state="loading"][data-variant="panel"]:not([data-align="left"]) { gap: 0; padding: 2rem 1rem; }
+.k2b-ui .k2b-placeholder[data-state="loading"][data-variant="panel"]:not([data-align="left"]) > .k2b-placeholder__icon { width: 160px; height: 120px; }
 @media (forced-colors: active) {
-  .k2b-ui .k2b-placeholder > .k2-ill { display: none; }
+  .k2b-ui :is(.k2b-placeholder, .k2b-chart__empty) > .k2-ill { display: none; }
 }
 
 /* ----------------------------------------------------------- ProgressBar -- */

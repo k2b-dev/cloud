@@ -34,6 +34,8 @@ Keep suggestions and other dense menus to one line, without a drawing.
 In a small place the drawing is 96 px wide and gives way to the words.
 Do not draw an empty line of your own: the `state-motifs` repository check
 reports a new one.
+While it loads, a stacked placeholder keeps the room of the drawing that
+follows it, so the text does not move.
 Reserve `state="loading"` for an initial read.
 
 Use `NotFoundState` when a requested page or resource cannot be shown. Display
@@ -74,7 +76,7 @@ import {
 | `icon` | `string` | none | Deprecated for a state: it only chooses the drawing that fits it. While `state="loading"` it is the icon beside the text. |
 | `action` | `JSX.Element` | none | Adds a recovery or creation action. |
 | `onRetry` | `() => void` | none | Appends a localized Try again button after `action` for errors. |
-| `state` | `"empty" \| "no-results" \| "no-access" \| "loading" \| "error"` | `"empty"` | Selects state semantics and default icon. |
+| `state` | `"empty" \| "no-results" \| "no-access" \| "loading" \| "error"` | `"empty"` | Selects state semantics and the drawing. |
 | `variant` | `"compact" \| "inline" \| "panel"` | `"compact"` | Chooses stacked section spacing, one list row, or a larger work-area treatment. |
 | `surface` | `"none" \| "paper"` | `"none"` | Adds the shared paper surface for a standalone page area. |
 | `align` | `"center" \| "left"` | `"center"` | Aligns the content. |

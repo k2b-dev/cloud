@@ -14,6 +14,7 @@ import {
   toast,
   useLocale,
 } from "@k2b/ui";
+import { Illustration } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { SpaceItemAssignee, SpaceItemTemplate } from "@/contracts";
@@ -762,7 +763,7 @@ export default function SpacesPwa(props: Props) {
           >
             <Switch>
               <Match when={!selection()}>
-                <Placeholder icon="ti ti-checkbox" title={t().noTask} description={t().noTaskHint} />
+                <Placeholder illustration={<Illustration name="preview" />} title={t().noTask} description={t().noTaskHint} />
               </Match>
               <Match when={detail()}>
                 {(state) => (
