@@ -175,7 +175,7 @@ export type ComboboxParts = SelectParts & {
   /** The options inside a `Surface`; `option` renders each item core lists. */
   List: SelectParts["Popup"];
   /** Marks the first or last option of the open list, or none. */
-  highlight: (to: "first" | "last" | null) => void;
+  highlight: (to: "first" | "last" | { value: string } | null) => void;
 };
 
 /** A combobox: a search field that filters its list. Several values show as chips. */
@@ -195,9 +195,17 @@ export function useCombobox(
     itemToLabel?: (value: string) => string;
     /** Marks the first match while a person types; `selected` marks the chosen option when the list opens, too. */
     autoHighlight?: boolean | "selected";
+    /** The mark moved to this value: with the `event` of a key or the pointer, without one by core itself. */
+    onHighlight?: (value: string | null, details: { event?: Event }) => void;
+    /** What is said while no option shows, in place of "No results"; `""` says nothing. */
+    empty?: string;
   },
 ): ComboboxParts {
-  const announcement = listAnnouncement(useBehaviorMessages(), useCoreBehaviorMessages());
+  const say = listAnnouncement(useBehaviorMessages(), useCoreBehaviorMessages());
+  const announcement = (change: ListChange) => {
+    const empty = change.type === "results" && !change.loading && !change.count ? options().empty : undefined;
+    return empty ?? say(change);
+  };
   const handle = usePrimitive(comboboxPrimitive, () => ({ ...options(), announcement }));
   // names given by the owner need no items in the page
   if (!options().itemToLabel) prepareLabels(handle);
@@ -222,6 +230,7 @@ export function useCombobox(
     highlight: (to) => {
       const { listbox } = handle.api.internal;
       if (to === null) listbox.highlight(null);
+      else if (typeof to === "object") handle.api.highlight(to.value);
       else listbox.move(to);
     },
   };

@@ -1616,7 +1616,8 @@ screens. Compact buttons keep 28 px.
   narrows it, with `multiple` it stays open.
   `placeholder` is required and says what is searched ("Search people").
   `known` names the chosen values for the first picture, `resolve` finds
-  missing names, `limit` (8, at most 50) and `minChars` (1) shape the
+  missing names, `limit` (8, with `options` 50, at most 50) and
+  `minChars` (1) shape the
   search, and `noResults` is the one line of an empty list ("Nobody
   found"). One value uses `""` for none and has a clear button unless its
   `Field` is `required`. Never put a `Lookup` into a `Field` or a dialog's

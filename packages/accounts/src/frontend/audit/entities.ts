@@ -74,9 +74,11 @@ export const audienceLookup = () => {
     values.filter((value) => value.startsWith(`${kind}:`)).map((value) => value.slice(kind.length + 1));
   return {
     load: async (text: string, context: { signal: AbortSignal; limit: number }): Promise<LookupLoadResult> => {
-      const half = { ...context, limit: Math.max(1, Math.ceil(context.limit / 2)) };
-      const [people, teams] = await Promise.all([users.load(text, half), groups.load(text, half)]);
-      return { items: [...tag("user", people.items), ...tag("group", teams.items)] };
+      const [people, teams] = await Promise.all([users.load(text, context), groups.load(text, context)]);
+      // half the room for each kind; what one leaves free the other takes, so the list says when there are more
+      const half = Math.ceil(context.limit / 2);
+      const persons = people.items.slice(0, Math.max(half, context.limit - teams.items.length));
+      return { items: [...tag("user", persons), ...tag("group", teams.items.slice(0, context.limit - persons.length))] };
     },
     resolve: async (values: readonly string[], context: { signal: AbortSignal }): Promise<readonly LookupItem[]> => {
       const [people, teams] = await Promise.all([
