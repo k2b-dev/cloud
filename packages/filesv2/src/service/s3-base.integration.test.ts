@@ -20,7 +20,7 @@ import { readConfiguration, resetConfiguration, writeConfiguration } from "./con
 import { connectFilegate } from "./filegate-facade";
 import { filePreviewSource, readFilePreview } from "./previews";
 import { S3_ROOT, S3RootClient } from "./s3-root";
-import { handleS3SessionRequest } from "./s3-sessions";
+import { handleS3SessionRequest, S3_SEGMENT_BYTES } from "./s3-sessions";
 
 /** The browser's requests, delivered to the session route as the gateway would. */
 const browser: typeof fetch = Object.assign(
@@ -331,6 +331,44 @@ suite("A Cloud base on S3, from upload to preview", () => {
     const inline = await service.inlinePdf(testCall(actor), { baseId, path: "report.pdf" }, AbortSignal.timeout(10_000));
     expect(await new Response(inline.body).text()).toBe(await pdf.text());
 
+    expect(filegateRequests).toEqual([]);
+  });
+
+  test("a capability stream writes a file of several segments into the person's own S3 base only", async () => {
+    filegateRequests.length = 0;
+    const alice = await s3Person();
+    const bob = await s3Person();
+    const bytes = new Uint8Array(S3_SEGMENT_BYTES + 5).map((_, index) => index % 251);
+    const opened = await service.upload(testCall(alice.actor), {
+      baseId: alice.baseId,
+      path: "saved.bin",
+      size: bytes.byteLength,
+      onConflict: "error",
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const write = (who: typeof alice, body: Uint8Array<ArrayBuffer>) =>
+      service.capabilityUpload(
+        testCall(who.actor),
+        { baseId: alice.baseId, id: opened.id },
+        new Blob([body]).stream(),
+        AbortSignal.timeout(20_000),
+      );
+    // The reservation belongs to Alice, and a short body publishes nothing.
+    await expect(write(bob, bytes)).rejects.toMatchObject({ code: "not_found" });
+    await expect(write(alice, bytes.slice(0, 9))).rejects.toThrow("Incomplete upload");
+    const root = new S3RootClient(S3_ROOT);
+    const path = `users/${self(alice.actor).uid}/saved.bin`;
+    await expect(root.stat(path)).rejects.toMatchObject({ status: 404 });
+
+    const saved = await write(alice, bytes);
+    expect(saved.entry).toMatchObject({ path: "saved.bin", size: bytes.byteLength });
+    expect(new Uint8Array(await (await root.contentRaw(path)).arrayBuffer())).toEqual(bytes);
+    expect(await service.capabilityUploadStatus(testCall(alice.actor), { baseId: alice.baseId, id: opened.id })).toMatchObject({
+      state: "completed",
+      entry: { path: "saved.bin" },
+    });
+    // A repeat after a lost answer returns the same file.
+    expect((await write(alice, bytes)).entry).toEqual(saved.entry);
     expect(filegateRequests).toEqual([]);
   });
 

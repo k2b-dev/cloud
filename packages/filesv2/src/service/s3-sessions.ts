@@ -208,13 +208,68 @@ let bufferedBytes = 0;
 const errorResponse = (error: FilegateError, headers?: HeadersInit) =>
   Response.json({ error: error.code, message: error.message }, { status: error.status, headers });
 
-/** One segment: exactly its size, hashed, sent to S3 as part `index + 1`, then recorded. */
-async function receiveSegment(row: SessionRow, index: number, request: Request, objects: S3Objects): Promise<SessionStatus> {
+/** The size segment `index` must have; only an open session takes one. */
+function expectedSegment(row: SessionRow, index: number): number {
   if (stateOf(row) !== "open") throw fail(409, "session_closed", "Upload session is closed.");
-  const size = Number(row.size);
-  if (!Number.isInteger(index) || index < 0 || index >= segmentCount(size, row.chunk_size))
+  if (!Number.isInteger(index) || index < 0 || index >= segmentCount(Number(row.size), row.chunk_size))
     throw fail(400, "invalid_argument", "Invalid segment.");
-  const expected = segmentSize(row, index);
+  return segmentSize(row, index);
+}
+
+/** One whole segment: hashed, sent to S3 as part `index + 1`, then recorded. */
+async function storeSegment(
+  row: SessionRow,
+  index: number,
+  bytes: Uint8Array,
+  objects: S3Objects,
+  signal: AbortSignal,
+): Promise<SessionStatus> {
+  const size = bytes.byteLength;
+  const hash = `sha256:${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}`;
+  const etag = await objects.file(row.object_key).upload.part(row.upload_id!, index + 1, bytes, { signal });
+  const [updated] = await sql<{ received: string; uploaded: number; expires_at: Date }[]>`
+    WITH segment AS (
+      INSERT INTO filesv2.s3_upload_segments (session_id, index, size, hash, etag)
+      VALUES (${row.id}, ${index}, ${size}, ${hash}, ${etag})
+      ON CONFLICT (session_id, index) DO UPDATE SET hash = EXCLUDED.hash, etag = EXCLUDED.etag
+    ), touched AS (
+      UPDATE filesv2.s3_upload_sessions SET expires_at = now() + make_interval(secs => ${SESSION_IDLE_SECONDS})
+      WHERE id = ${row.id} AND state = 'open' RETURNING expires_at
+    )
+    SELECT
+      (SELECT coalesce(sum(size), 0) FROM filesv2.s3_upload_segments WHERE session_id = ${row.id} AND index <> ${index}) + ${size} AS received,
+      (SELECT count(*)::int FROM filesv2.s3_upload_segments WHERE session_id = ${row.id} AND index <> ${index}) + 1 AS uploaded,
+      (SELECT expires_at FROM touched) AS expires_at`;
+  if (!updated?.expires_at) throw fail(409, "session_closed", "Upload session is closed.");
+  return status({ ...row, received: updated.received, uploaded: updated.uploaded, expires_at: updated.expires_at });
+}
+
+/**
+ * One segment that Cloud itself holds, such as a piece of a capability's stream. The caller has authorized the upload, so
+ * the bytes go to the session without a lease and without a request to Cloud's own address.
+ */
+export async function writeS3Segment(
+  root: string,
+  id: string,
+  index: number,
+  bytes: Uint8Array,
+  objects: S3Objects,
+  signal: AbortSignal,
+): Promise<SessionStatus> {
+  const row = await read(root, id);
+  const expected = expectedSegment(row, index);
+  if (bytes.byteLength !== expected) throw fail(400, "invalid_argument", `Segment ${index} must hold ${expected} bytes.`);
+  try {
+    return await storeSegment(row, index, bytes, objects, signal);
+  } catch (error) {
+    if (error instanceof ObjectWriteError) throw fail(503, "busy", "The object store did not take the segment.");
+    throw error;
+  }
+}
+
+/** One segment from the upload link, read whole before it goes to S3. */
+async function receiveSegment(row: SessionRow, index: number, request: Request, objects: S3Objects): Promise<SessionStatus> {
+  const expected = expectedSegment(row, index);
   const declared = request.headers.get("content-length");
   if (declared === null || !/^\d+$/.test(declared) || Number(declared) !== expected)
     throw fail(400, "invalid_argument", `Segment ${index} must hold ${expected} bytes.`);
@@ -237,23 +292,7 @@ async function receiveSegment(row: SessionRow, index: number, request: Request, 
       await reader.cancel().catch(() => {});
     }
     if (offset !== expected) throw fail(400, "invalid_argument", "Segment is shorter than declared.");
-    const hash = `sha256:${new Bun.CryptoHasher("sha256").update(bytes).digest("hex")}`;
-    const etag = await objects.file(row.object_key).upload.part(row.upload_id!, index + 1, bytes, { signal: request.signal });
-    const [updated] = await sql<{ received: string; uploaded: number; expires_at: Date }[]>`
-      WITH segment AS (
-        INSERT INTO filesv2.s3_upload_segments (session_id, index, size, hash, etag)
-        VALUES (${row.id}, ${index}, ${expected}, ${hash}, ${etag})
-        ON CONFLICT (session_id, index) DO UPDATE SET hash = EXCLUDED.hash, etag = EXCLUDED.etag
-      ), touched AS (
-        UPDATE filesv2.s3_upload_sessions SET expires_at = now() + make_interval(secs => ${SESSION_IDLE_SECONDS})
-        WHERE id = ${row.id} AND state = 'open' RETURNING expires_at
-      )
-      SELECT
-        (SELECT coalesce(sum(size), 0) FROM filesv2.s3_upload_segments WHERE session_id = ${row.id} AND index <> ${index}) + ${expected} AS received,
-        (SELECT count(*)::int FROM filesv2.s3_upload_segments WHERE session_id = ${row.id} AND index <> ${index}) + 1 AS uploaded,
-        (SELECT expires_at FROM touched) AS expires_at`;
-    if (!updated?.expires_at) throw fail(409, "session_closed", "Upload session is closed.");
-    return status({ ...row, received: updated.received, uploaded: updated.uploaded, expires_at: updated.expires_at });
+    return await storeSegment(row, index, bytes, objects, request.signal);
   } finally {
     bufferedBytes -= expected;
   }

@@ -3540,17 +3540,25 @@ export function createFilesService(
           return { base: current.inspection.summary, entry: uploadResult(current, row, committed) };
         }
         if (!session.url) throw new FilesError("receipt_unknown", 409);
-        const transportUrl = current.inspection.candidate.storage
-          ? (await readTransferTicket(new URL(session.url).pathname.split("/").at(-1)!)).payload.url
-          : session.url;
-        const direct = deps
-          .connect(current.state.config)
-          .directSession({ url: transportUrl, expires: session.expires, operations: ["write"] });
-        await uploadStreamChunks(body, row.size, session.chunkSize, async (index, chunk) => {
-          if (current.inspection.candidate.storage)
-            await checkStorage(actor, current.inspection.candidate.storage, row.path, "write", call.requestId);
-          return direct.put(index, new Blob([chunk]), signal);
-        });
+        const sessionId = uploadSessionId(row);
+        if (current.root.s3 && sessionId) {
+          // S3 sessions belong to this process, so their segments need neither the browser's lease nor a Filegate client.
+          await uploadStreamChunks(body, row.size, session.chunkSize, (index, chunk) =>
+            current.root.writeSegment(sessionId, index, chunk, signal),
+          );
+        } else {
+          const transportUrl = current.inspection.candidate.storage
+            ? (await readTransferTicket(new URL(session.url).pathname.split("/").at(-1)!)).payload.url
+            : session.url;
+          const direct = deps
+            .connect(current.state.config)
+            .directSession({ url: transportUrl, expires: session.expires, operations: ["write"] });
+          await uploadStreamChunks(body, row.size, session.chunkSize, async (index, chunk) => {
+            if (current.inspection.candidate.storage)
+              await checkStorage(actor, current.inspection.candidate.storage, row.path, "write", call.requestId);
+            return direct.put(index, new Blob([chunk]), signal);
+          });
+        }
         signal.throwIfAborted();
         // A disconnected client stops waiting at once and frees its upload slot.
         return publish(

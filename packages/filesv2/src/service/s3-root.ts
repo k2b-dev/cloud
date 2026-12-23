@@ -39,7 +39,15 @@ import {
   relevance,
   searchExtensions,
 } from "./s3-search";
-import { abortS3Session, commitS3Session, createS3Session, s3Session, s3SessionLease, s3SessionSegments } from "./s3-sessions";
+import {
+  abortS3Session,
+  commitS3Session,
+  createS3Session,
+  s3Session,
+  s3SessionLease,
+  s3SessionSegments,
+  writeS3Segment,
+} from "./s3-sessions";
 
 /**
  * The root name of every S3 base. Filegate root names allow only letters, digits, `_` and `-`, so this name never names a
@@ -904,6 +912,11 @@ export class S3RootClient {
 
   sessionLease(id: string, options?: SessionLeaseRequest): Promise<SessionLease> {
     return s3SessionLease(this.name, id, options);
+  }
+
+  /** A segment from this process; the browser's segments arrive through the session route with their lease. */
+  async writeSegment(id: string, index: number, bytes: Uint8Array, signal: AbortSignal): Promise<void> {
+    await writeS3Segment(this.name, id, index, bytes, this.objects, signal);
   }
 
   async commitSession(id: string): Promise<Node> {

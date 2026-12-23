@@ -219,6 +219,12 @@ export class FilesRoot {
       ? { ...created, lease: { ...created.lease, ...(await this.guard.lease("upload", args[0], created.lease)) } }
       : created;
   }
+  /** One segment of an open S3 upload, from this process. Filegate takes its segments through `directSession` instead. */
+  async writeSegment(...args: Parameters<S3RootClient["writeSegment"]>) {
+    await this.guard?.check("write", args[0], true);
+    if (!(this.#client instanceof S3RootClient)) throw new Error("Only S3 storage takes segments in this process.");
+    return this.#client.writeSegment(...args);
+  }
   commitSession(...args: Parameters<RootClient["commitSession"]>) {
     return this.#mutate("commitSession", args[0], () => this.#client.commitSession(...args));
   }
