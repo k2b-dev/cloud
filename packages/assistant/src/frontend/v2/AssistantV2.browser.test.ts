@@ -312,6 +312,7 @@ type Scene = {
   archived?: boolean;
   /** The chats at places could not be listed (null), until the test lets them come back. */
   placesFailed?: boolean;
+  prefsFailed?: boolean;
   /** The page's clock, when the scene's data has its own day (My apps & automations). */
   now?: string;
   /** The open chat delivered a result and holds files, so its context stands beside the timeline. */
@@ -657,7 +658,7 @@ const propsOf = (scene: Scene, url: URL) => {
     initialProjectSettings: url.searchParams.get("settings") === "1",
     // What the settings pages show first, read on the server (no OpenAI-compatible API here).
     initialPrefs:
-      url.searchParams.get("prefs") || url.searchParams.get("skill")
+      !scene.prefsFailed && (url.searchParams.get("prefs") || url.searchParams.get("skill"))
         ? { prefs: PREFS, access: { baseUrl: `${ORIGIN}/api/ai/openai/v1`, models: [] } }
         : null,
     initialProjectSettingsSeed: url.searchParams.get("settings") === "1" ? { models: PEOPLE_MODELS, access: [] } : null,
@@ -4003,6 +4004,53 @@ describe("Assistant on v2", () => {
 
   // The chat's settings are a v2 dialog: its name, description and pin, how search finds it. A failed save keeps the
   // dialog with the reason; the saved chat says so, and the focus goes back to the chat's menu.
+  test("API access retries an unreadable status and replaces the address when disabled", async () => {
+    const { page, context } = await open(wide, "/app/assistant?prefs=api-access", { open: false, prefsFailed: true });
+    try {
+      let available = false;
+      await page.route("**/api/ai/status", (route) =>
+        available ? route.fulfill({ json: { openaiApi: { enabled: false }, options: [] } }) : route.fulfill({ status: 503, json: {} }),
+      );
+      await page.reload();
+      const retry = page.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor();
+      expect(new URL(page.url()).search).toBe("?prefs=api-access");
+      const length = await page.evaluate(() => history.length);
+      available = true;
+      await retry.click();
+      await page.waitForURL(/prefs=personalization$/);
+      await page.getByRole("heading", { name: "Über dich" }).waitFor();
+      expect(await page.evaluate(() => history.length)).toBe(length);
+    } finally {
+      await context.close();
+    }
+  }, 60000);
+  test("chat index retry reads status without requesting a new run", async () => {
+    const { page, context } = await open(wide, "/app/assistant");
+    try {
+      let reads = 0;
+      let writes = 0;
+      await page.route("**/enrichment", (route) =>
+        ++reads === 1
+          ? route.fulfill({ status: 503, json: {} })
+          : route.fulfill({ json: { status: { enrichedAt: FIXTURE_NOW, dirty: false, keywords: ["Montage"] }, runs: [] } }),
+      );
+      await page.route("**/reindex", (route) => {
+        writes++;
+        return route.fulfill({ json: {} });
+      });
+      await openChatMenu(page);
+      await page.getByRole("menuitem", { name: "Chat bearbeiten …" }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: "Status erneut laden" }).click();
+      await dialog.getByText("Montage", { exact: true }).waitFor();
+      expect(reads).toBe(2);
+      expect(writes).toBe(0);
+    } finally {
+      await context.close();
+    }
+  }, 60000);
+
   test("a chat is renamed in its v2 settings from its row's menu, a failed save stays with its reason", async () => {
     const { context, page, errors } = await open(wide, "/app/assistant");
     try {
@@ -4451,12 +4499,12 @@ describe("Assistant on v2", () => {
         await activity.waitFor();
         await settled(page);
         const switches = await pane
-          .getByRole("switch")
-          .evaluateAll((buttons) => buttons.map((button) => button.getBoundingClientRect().right));
+          .locator('[data-k2-part="Check"][data-switch]')
+          .evaluateAll((marks) => marks.map((mark) => mark.getBoundingClientRect().right));
         expect(switches).toHaveLength(2);
         expect(switches[0]).toBeCloseTo(switches[1]!, 0);
         const gap = await activity.evaluate((button) => {
-          const toggle = button.closest("li")!.querySelector('[role="switch"]')!.getBoundingClientRect();
+          const toggle = button.closest("li")!.querySelector('[data-k2-part="Check"]')!.getBoundingClientRect();
           return toggle.left - button.getBoundingClientRect().right;
         });
         expect(gap).toBeGreaterThanOrEqual(0);
@@ -4475,8 +4523,11 @@ describe("Assistant on v2", () => {
         expect(await pane.getByRole("combobox", { name: "So soll Gustav antworten" }).textContent()).toContain("Kurz und direkt");
         // Personalization's switches save with Cloud's bar: a change brings it, Verwerfen takes it back.
         const use = pane.getByRole("switch", { name: "In Gustav-Chats verwenden" });
-        expect(await use.getAttribute("aria-checked")).toBe("true");
-        await use.click();
+        expect(await use.isChecked()).toBe(true);
+        await pane
+          .locator('[data-k2-part="Check"]')
+          .filter({ has: page.getByRole("switch", { name: "In Gustav-Chats verwenden" }) })
+          .click();
         const bar = pane.locator('[data-k2-part="UnsavedBar"]');
         await bar.waitFor();
         await shoot(page, `${view.name}-prefs-unsaved`);
@@ -4485,14 +4536,14 @@ describe("Assistant on v2", () => {
         await bar.waitFor();
         expect(await page.getByRole("dialog").count()).toBe(0);
         await pane.getByRole("link", { name: "Personalisierung" }).click();
-        expect(await use.getAttribute("aria-checked")).toBe("false");
+        expect(await use.isChecked()).toBe(false);
         await bar.getByRole("button", { name: "Verwerfen" }).click();
         await bar.waitFor({ state: "detached" });
-        expect(await use.getAttribute("aria-checked")).toBe("true");
+        expect(await use.isChecked()).toBe(true);
         await pane.getByRole("link", { name: "Chat" }).click();
         await until(() => page.url().includes("?prefs=chat"));
         expect(new URL(page.url()).search).toBe("?prefs=chat");
-        await pane.getByText("Nächste Nachricht vorschlagen").waitFor();
+        await pane.getByRole("switch", { name: "Nächste Nachricht vorschlagen" }).waitFor();
         // Every tab draws its parts on the page, none of them only a dialog could hold.
         for (const tab of ["Skills", "System-Prompt", "Freigaben", "API-Zugang", "Personalisierung"]) {
           await pane.getByRole("link", { name: tab }).click();
@@ -4557,6 +4608,49 @@ describe("Assistant on v2", () => {
     }
   }, 60_000);
 
+  for (const view of [wide, phone])
+    test(`${view.name}: in dark, Gustav's settings keep the platform's colours for their switches and marks`, async () => {
+      for (const [name, address, heading] of [
+        ["prefs", "/app/assistant?prefs=personalization", "Gustav-Einstellungen"],
+        ["project-settings", "/app/assistant?project=Prj03&settings=1", "Buchhaltung 2026"],
+      ] as const) {
+        const { context, page, errors, unanswered } = await open(view, address, { open: false, theme: "dark" });
+        try {
+          await page.getByRole("heading", { level: 1, name: heading }).waitFor();
+          await settled(page);
+          await shoot(page, `${view.name}-${name}-dark`);
+          const seen = await page.evaluate(() => {
+            const roots = [...document.querySelectorAll<HTMLElement>(".gs")];
+            // the platform's blue where the settings stand, read outside any settings root
+            const probe = document.createElement("i");
+            probe.style.background = "var(--k2-blue)";
+            roots[0]?.parentElement?.append(probe);
+            const platform = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            return {
+              // no settings root re-points the platform's blue (the colour of every other mark and focus ring)
+              blue: roots.every(
+                (root) =>
+                  getComputedStyle(root).getPropertyValue("--k2-blue") ===
+                  getComputedStyle(root.parentElement!).getPropertyValue("--k2-blue"),
+              ),
+              platform,
+              fills: [...document.querySelectorAll<HTMLElement>(".gs .k2-switch[data-checked]")].map(
+                (mark) => getComputedStyle(mark).backgroundColor,
+              ),
+            };
+          });
+          expect(seen.blue).toBe(true);
+          // the memories' switch is on, and filled as every v2 switch is
+          if (name === "prefs") expect(seen.fills.length).toBeGreaterThan(0);
+          expect(seen.fills.every((fill) => fill === seen.platform)).toBe(true);
+          expect(errors).toEqual([]);
+          expect(unanswered).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }
+    }, 60_000);
   test("changing project views respects dirty settings and New chat focuses the mounted field", async () => {
     const { page, context } = await open(wide, "/app/assistant?project=Prj03&settings=1", { open: false });
     try {
