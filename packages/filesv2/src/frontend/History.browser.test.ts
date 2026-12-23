@@ -54,7 +54,7 @@ const inspectorHistory = historyPage(
 const ui = new URL("../../../ui/", import.meta.url).pathname;
 const appCss =
   readFileSync(new URL("../styles/app.css", import.meta.url), "utf8").replace(/^@(import|source|custom-variant)[^\n]*\n/gm, "") +
-  ["history.css", "folder.port.css", "details.css"]
+  ["history.css", "folder.port.css", "details.port.css"]
     .map((sheet) => readFileSync(new URL(`../styles/${sheet}`, import.meta.url), "utf8"))
     .join("");
 const buildHarness = async (server = false): Promise<string> => {

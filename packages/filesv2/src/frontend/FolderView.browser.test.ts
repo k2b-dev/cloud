@@ -258,7 +258,7 @@ test("on the phone the details are a page: the way back, the star and the rest s
   try {
     await page.locator(".filesv2-inspector__name").waitFor();
     // The head of the details would repeat that row.
-    expect(await page.locator(".filesv2-inspector__head").isVisible()).toBe(false);
+    await page.locator(".filesv2-inspector__head").waitFor({ state: "hidden" });
     const row = await page.evaluate(() => {
       const visible = (element: Element) => element.getClientRects().length > 0;
       const star = [...document.querySelectorAll('button[aria-label="Zu Favoriten hinzufügen"]')].find(visible)!;

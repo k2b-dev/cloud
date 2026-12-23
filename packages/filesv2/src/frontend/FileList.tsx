@@ -222,7 +222,7 @@ export default function FileList(props: {
                   }
                 }}
               >
-                <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--icon">
+                <span role="gridcell" class="filesv2-list__cell filesv2-list__cell--icon" data-pick={props.selecting ? undefined : ""}>
                   <Show
                     when={props.selecting}
                     fallback={
