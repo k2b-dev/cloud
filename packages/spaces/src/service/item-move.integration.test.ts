@@ -260,20 +260,24 @@ suite("Spaces item moves", () => {
   });
 
   test("records a move that completes or reopens a task as that change, and other moves as a move", async () => {
-    const { column, item } = await createBoard({ Open: [["T", 1024]], Done: [] });
+    const { column, item } = await createBoard({ Open: [["T", 1024]], Review: [], Done: [] });
     await sql`UPDATE spaces.columns SET is_done = true WHERE id = ${column.Done!}::uuid`;
-    // A drag into a done status completes the task; Undo puts it back where it was, open; then it only moves.
+    // A drag into a done status completes the task; Undo puts it back where it was, open; then it only moves. A new place
+    // in the same status is no change of the task.
     expect(await move({ id: item.T!, columnId: column.Done! })).toMatchObject({ ok: true });
     expect(await move({ id: item.T!, columnId: column.Open!, rank: "1024", completed: false })).toMatchObject({ ok: true });
     expect(await move({ id: item.T!, columnId: column.Open!, rank: "2048" })).toMatchObject({ ok: true });
-    const events = await sql<{ action: string; bucketed: boolean }[]>`
-      SELECT action, bucket_started_at IS NOT NULL AS bucketed FROM spaces.activity_events
+    expect(await move({ id: item.T!, columnId: column.Review! })).toMatchObject({ ok: true });
+    const events = await sql<{ action: string; bucketed: boolean; from: string; to: string }[]>`
+      SELECT action, bucket_started_at IS NOT NULL AS bucketed,
+        metadata #>> '{changes,status,from,name}' AS from, metadata #>> '{changes,status,to,name}' AS to
+      FROM spaces.activity_events
       WHERE item_id = ${item.T!}::uuid ORDER BY id
     `;
     expect(events.map((event) => ({ ...event }))).toEqual([
-      { action: "task.completed", bucketed: false },
-      { action: "task.reopened", bucketed: false },
-      { action: "item.moved", bucketed: true },
+      { action: "task.completed", bucketed: false, from: "Open", to: "Done" },
+      { action: "task.reopened", bucketed: false, from: "Done", to: "Open" },
+      { action: "item.moved", bucketed: true, from: "Open", to: "Review" },
     ]);
   });
 

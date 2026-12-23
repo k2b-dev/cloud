@@ -25,8 +25,7 @@ import WorkspaceEventBridge from "../_components/sidebar/WorkspaceEventBridge.is
 import ListingWorkspace from "../ListingWorkspace.island";
 import { notebookWorkspaceMessages } from "../messages";
 import { listingFavorites, loadSidebarWithoutNote, projectNotebook } from "../page-data";
-
-const PER_PAGE = 200;
+import { ATTACHMENTS_PER_PAGE } from "./attachment-figures";
 
 const parsePage = (raw: string | undefined): number => {
   const n = Number.parseInt(raw ?? "1", 10);
@@ -69,7 +68,7 @@ export default ssr<AuthContext>(async (c) => {
   const [paginatedResult, figures, shell] = await Promise.all([
     notebooksService.attachment.listPaginated({
       notebookId,
-      pagination: { page, perPage: PER_PAGE },
+      pagination: { page, perPage: ATTACHMENTS_PER_PAGE },
       filter: { query: search || undefined, type: fileType },
     }),
     notebooksService.figures.attachments({ notebookId, timeZone: getTimeZone(c), now }),
@@ -82,6 +81,13 @@ export default ssr<AuthContext>(async (c) => {
         ]),
   ]);
   const totalPages = Math.max(1, Math.ceil(paginatedResult.total / paginatedResult.perPage));
+  if (page > totalPages) {
+    // A deletion or an old link can leave the requested page past the end; open the last page instead.
+    const url = new URL(c.req.url);
+    if (totalPages === 1) url.searchParams.delete("page");
+    else url.searchParams.set("page", String(totalPages));
+    return c.redirect(url.pathname + url.search);
+  }
   const presentationMode = requestedPresentationMode(new URL(c.req.url).searchParams);
   const baseHref = buildAttachmentsUrl(notebook.shortId, presentationMode);
 
@@ -96,7 +102,6 @@ export default ssr<AuthContext>(async (c) => {
     fileType,
     search,
     page: paginatedResult.page,
-    pages: totalPages,
     baseHref,
     graphBack: c.req.path + new URL(c.req.url).search,
     now: now.toISOString(),

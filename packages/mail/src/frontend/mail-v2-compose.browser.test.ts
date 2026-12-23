@@ -229,6 +229,37 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
+  test("Send later checks the chosen time again when it is confirmed", async () => {
+    const page = await open(`${MAIL_V2_PATH}?compose=choose&calendar`, 1440, 900, async (page) => void (await answerReplyApi(page)));
+    try {
+      const window = page.locator('[data-mail-compose-window="DrfNew"]');
+      await window.locator('.k2-composer-foot [data-mail-save-status="saved"]').waitFor({ state: "attached" });
+      await window.getByRole("button", { name: "Weitere Sendeoptionen", exact: true }).click();
+      await page.getByRole("menuitem", { name: /Zeitpunkt wählen/ }).click();
+      const schedule = page.getByRole("button", { name: "Planen", exact: true });
+      await schedule.waitFor();
+      // the dialog stood open for two days: the time it offered is over
+      await page.evaluate(pinPageClock, Date.parse(MAIL_V2_NOW) + 2 * 86_400_000);
+      await schedule.click();
+      await page.getByRole("alert").filter({ hasText: "mindestens eine Minute" }).waitFor();
+      expect(await schedule.isDisabled()).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test("Bcc of a new message opens its field and puts the caret there", async () => {
+    const page = await open(`${MAIL_V2_PATH}?compose=choose&calendar`, 1440, 900, async (page) => void (await answerReplyApi(page)));
+    try {
+      const window = page.locator('[data-mail-compose-window="DrfNew"]');
+      await window.locator('.k2-composer-foot [data-mail-save-status="saved"]').waitFor({ state: "attached" });
+      await window.getByRole("button", { name: "Bcc", exact: true }).click();
+      await page.waitForFunction(() => document.activeElement?.getAttribute("aria-label")?.includes("Bcc"));
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
   // At 390 px the window is a sheet: its head holds the title and Send above the keyboard, the From row offers the
   // sender (also one not chosen yet, "Absender auswählen"), and the bar keeps its tools, the save state and Send later
   // within the screen.

@@ -565,6 +565,24 @@ export const mailCapabilityPresentation: CapabilityPresentationCatalog = {
         },
       },
       actions: {
+        "message.reply": {
+          title: "Antworten",
+          description:
+            "Erstellt einen bearbeitbaren Antwortentwurf für genau diese Nachricht. Sendet nichts und ersetzt keinen vorhandenen Entwurf.",
+          input: { senderIdentityId: "Verifizierter Absender im Postfach der Nachricht." },
+        },
+        "message.forward": {
+          title: "Weiterleiten",
+          description:
+            "Erstellt einen bearbeitbaren Weiterleitungsentwurf für genau diese Nachricht mit ihren Anhängen. Sendet nichts und ersetzt keinen vorhandenen Entwurf.",
+          input: { senderIdentityId: "Verifizierter Absender im Postfach der Nachricht." },
+        },
+        "message.archive": {
+          title: "Archivieren",
+          description:
+            "Archiviert genau diese Nachricht aus ihrem aktuellen eindeutigen Quellordner. Die übrige Unterhaltung bleibt bestehen.",
+          input: { sourceFolderId: "Aktueller eindeutiger Quellordner der Nachricht." },
+        },
         "draft.patch": {
           title: "Einzelne Entwurfsfelder ändern",
           description:

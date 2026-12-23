@@ -6,10 +6,10 @@ import {
   annotationContext,
   annotationHeadingPath,
   annotationPositions,
-  locateAnnotation,
   locateAnnotationPassage,
   resolveAnnotation,
 } from "./annotation-anchors";
+import { locateAnnotation } from "./annotation-passage";
 
 const fixture = (source = "Before target after") => {
   const doc = new Y.Doc();

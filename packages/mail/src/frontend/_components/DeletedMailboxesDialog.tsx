@@ -1,5 +1,5 @@
 import { query as queries } from "@k2b/stdlib/solid";
-import { Button, dialogCore, PanelDialog, Placeholder, panelDialogOptions, SettingsCollection, useLocale } from "@k2b/ui";
+import { Button, dialogCore, NoticeCard, PanelDialog, Placeholder, panelDialogOptions, SettingsCollection, useLocale } from "@k2b/ui";
 import { createMemo, For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { DeletedMailbox, DeletedMailboxPage } from "../../contracts";
@@ -33,7 +33,7 @@ function DeletedMailboxesDialog(props: { close: (mailboxId?: string) => void }) 
       <PanelDialog.Header title={text().deletedMailboxes} icon="ti ti-trash" close={() => props.close()} />
       <PanelDialog.Body>
         <Show
-          when={!results.error() && !(results.loading() && mailboxes().length === 0)}
+          when={results.pages().length > 0 || (!results.error() && !results.loading())}
           fallback={
             <Show when={results.error()} fallback={<Placeholder state="loading" variant="panel" title={text().loadingDeletedMailboxes} />}>
               {(error) => (
@@ -79,7 +79,22 @@ function DeletedMailboxesDialog(props: { close: (mailboxId?: string) => void }) 
               )}
             </For>
           </SettingsCollection>
-          <Show when={results.hasMore()}>
+          <Show when={results.error()}>
+            {(error) => (
+              <NoticeCard
+                tone="danger"
+                role="alert"
+                actions={
+                  <Button variant="secondary" size="sm" type="button" onClick={() => void results.loadMore()}>
+                    {text().retry}
+                  </Button>
+                }
+              >
+                {error().message}
+              </NoticeCard>
+            )}
+          </Show>
+          <Show when={results.hasMore() && !results.error()}>
             <Button variant="secondary" size="sm" type="button" loading={results.loadingMore()} onClick={() => void results.loadMore()}>
               {text().loadMore}
             </Button>

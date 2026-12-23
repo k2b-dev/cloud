@@ -1,7 +1,7 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import type { DateContext } from "@k2b/stdlib";
-import { hotkeys } from "@k2b/stdlib/solid";
-import { toast, useLocale } from "@k2b/ui";
+import { hotkeys, mutation } from "@k2b/stdlib/solid";
+import { useLocale } from "@k2b/ui";
 import {
   Avatar,
   Button,
@@ -43,6 +43,7 @@ import { createMailConversationNotes } from "../mail-conversation-notes";
 import { buildMailConversationTimeline } from "../mail-conversation-timeline";
 import { mailConversationUiMessages } from "../mail-conversation-ui-messages";
 import { createMailMessageDerive } from "../mail-derive-message";
+import { describeUnavailableMailDetails } from "../mail-detail-availability";
 import { mailMailboxViewMessages } from "../mail-mailbox-view-messages";
 import { mailMessageMessages } from "../mail-message-messages";
 import { attachmentPreviewKind, resolveMessageBodyFormat, resolveMessageColors } from "../mail-message-presentation";
@@ -92,6 +93,9 @@ const MAIL_V2_FRAME_STYLE =
   'body { font-family: "Onest", "Onest Fallback", system-ui, sans-serif; font-size: 14px; line-height: 23.1px; color: #1b1e24; } ' +
   "p { margin: 0 0 8px; } p:last-child { margin-bottom: 0; }";
 
+/** How long a missing text may take before the message says that the mailbox is slow. */
+const BODY_WAIT_MS = 30_000;
+
 /** One message of the open conversation: who wrote it, its text in its own sandboxed frame, its attachments. */
 function MessageV2(props: {
   message: MailWorkspaceMessage;
@@ -117,6 +121,7 @@ function MessageV2(props: {
   onOpenDraft?: ((draftId: string) => void) | undefined;
 }) {
   const locale = useLocale();
+  const showToast = useToast();
   const t = createMemo(() => mailMessageMessages.resolve([locale()]).t);
   const outgoing = () => isOutgoingMessage(props.message, props.identities);
   // A message the security check flags says so above its text; one whose links a policy disables shows no attachments.
@@ -169,7 +174,7 @@ function MessageV2(props: {
           new AbortController().signal,
         );
     } catch {
-      toast.error(props.text.retry);
+      showToast(props.text.downloadFailed, { status: "bad", retry: downloadAll });
     }
   };
   const menu = createMailMessageMenu({
@@ -243,6 +248,79 @@ function MessageV2(props: {
       Boolean(props.message.sanitizedHtml),
       Boolean(props.message.plainText?.trim()),
     );
+  const textMissing = () => !format() && !["complete", "body"].includes(props.message.hydrationStatus);
+  const [waiting, setWaiting] = createSignal(false);
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  onCleanup(() => clearTimeout(deadline));
+  // The envelope came before the text. Ask the mailbox for this text first; `retry` asks again after a failure.
+  const bodyRequest = mutation.create<"unavailable" | void, boolean>({
+    abortOnCleanup: true,
+    mutation: async (retry, { abortSignal }) => {
+      clearTimeout(deadline);
+      const started = performance.now();
+      const response = await apiClient.mailboxes[":mailboxId"].messages[":messageId"]["body-request"].$post(
+        { param: { mailboxId: props.mailboxId, messageId: props.message.id }, json: retry ? { retry: true } : {} },
+        { init: { signal: AbortSignal.any([abortSignal, AbortSignal.timeout(BODY_WAIT_MS)]) } },
+      );
+      if (!response.ok) throw new Error(t().bodyRequestFailed);
+      const result = await response.json();
+      if (abortSignal.aborted) return;
+      if (result.state === "unavailable") return "unavailable";
+      if (result.state === "loaded" || retry) await c().requireWorkspaceReconcile();
+      if (abortSignal.aborted) return;
+      setWaiting(false);
+      if (result.state !== "loaded") {
+        const waited = Math.max(result.waitedMs, performance.now() - started);
+        deadline = setTimeout(() => setWaiting(true), Math.max(0, BODY_WAIT_MS - waited));
+      }
+    },
+  });
+  let textPlace: HTMLDivElement | undefined;
+  onMount(() => {
+    if (!textPlace || !textMissing() || props.message.hydrationStatus === "failed") return;
+    // Only a message in view asks, so a long conversation does not request every text at once.
+    const seen = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      seen.disconnect();
+      if (textMissing()) void bodyRequest.mutate(false);
+    });
+    seen.observe(textPlace);
+    onCleanup(() => seen.disconnect());
+  });
+  /** What stands where the text would be: nothing beside attachments, why it is missing, or that it still comes. */
+  const withoutText = () => {
+    const ask = (label: string) => [{ label, busy: bodyRequest.loading(), onClick: () => void bodyRequest.mutate(true) }] as const;
+    const failure = () =>
+      bodyRequest.error()
+        ? t().bodyRequestFailed
+        : bodyRequest.data() === "unavailable"
+          ? t().bodyUnavailable
+          : props.message.hydrationStatus === "failed"
+            ? t().bodySyncFailed
+            : null;
+    return (
+      <Show when={textMissing()} fallback={attachments().length ? null : <Text muted>{t().noBody}</Text>}>
+        <Show
+          when={failure()}
+          fallback={
+            <div ref={textPlace}>
+              <Show when={waiting()} fallback={<Loading rows={1} lines={2} />}>
+                <Notice tone="warn" actions={ask(t().requestBodyAgain)}>
+                  {t().bodyWaitsForMailbox}
+                </Notice>
+              </Show>
+            </div>
+          }
+        >
+          {(reason) => (
+            <Notice tone="bad" actions={ask(props.text.retry)}>
+              {reason()}
+            </Notice>
+          )}
+        </Show>
+      </Show>
+    );
+  };
   // what its delivery or the security check says about it, above its text
   const notices = () =>
     props.message.delivery || flagged() ? (
@@ -321,7 +399,7 @@ function MessageV2(props: {
       }
       notices={notices()}
       body={
-        <Show when={format()} fallback={<Text muted>{props.text.bodyLoading}</Text>}>
+        <Show when={format()} fallback={withoutText()}>
           {(bodyFormat) => (
             // the message's own document draws in its sandboxed frame
             <MailMessageBody
@@ -410,6 +488,57 @@ export default function MailReaderV2(props: {
     mark(message.id);
     highlight = setTimeout(() => mark(undefined), 1800);
   };
+  /** The older message a search hit or a link names. The newest one is in view from the start, in both views. */
+  const olderMessage = () => {
+    const id = data().selectedMessageId;
+    return id && ordered().findLast((entry) => entry.kind === "message")?.id !== `message:${id}` ? id : undefined;
+  };
+  // It comes into view, and it stays there while the frames above it take their height, until the person scrolls. The
+  // focus stays where it was, such as in the list.
+  createEffect(
+    on(
+      () => data().selectedMessageId,
+      () => {
+        const place = entries;
+        const id = olderMessage();
+        if (!id || !place) return;
+        const find = () =>
+          Array.from(place.querySelectorAll<HTMLElement>("[data-letter]")).find((element) => element.dataset.letter === id);
+        if (!find()) return;
+        clearTimeout(highlight);
+        mark(id);
+        highlight = setTimeout(() => mark(undefined), 1800);
+        let top = 0;
+        let height = 0;
+        const resize = new ResizeObserver(() => {
+          const node = find();
+          if (!node) return;
+          node.scrollIntoView({ block: "start" });
+          top = node.getBoundingClientRect().top;
+          height = place.offsetHeight;
+        });
+        resize.observe(place);
+        const release = new AbortController();
+        const stop = () => {
+          resize.disconnect();
+          release.abort();
+        };
+        for (const event of ["wheel", "touchstart", "pointerdown", "keydown"] as const)
+          window.addEventListener(event, stop, { passive: true, signal: release.signal });
+        // A wheel or a finger over a mail reaches only its frame. The scroll it causes moves the message while every
+        // height stayed the same.
+        window.addEventListener(
+          "scroll",
+          () => {
+            const node = find();
+            if (!node || (place.offsetHeight === height && Math.abs(node.getBoundingClientRect().top - top) > 2)) stop();
+          },
+          { capture: true, passive: true, signal: release.signal },
+        );
+        onCleanup(stop);
+      },
+    ),
+  );
   const showHistory = () => {
     if (!outline) return;
     outline.open = !outline.open;
@@ -429,10 +558,11 @@ export default function MailReaderV2(props: {
   // A chat follows its end while the reader is there. A change to a mail frame or the composer
   // must not pull someone reading an older message back down.
   createEffect(
-    on([chat, selection], () => {
+    on([chat, selection], ([, selected], before) => {
       if (!stream || !entries || !chat()) return;
       const scroller = stream;
-      let pinned = true;
+      // An older message that was just opened comes into view instead.
+      let pinned = before?.[1] === selected || !olderMessage();
       const track = () => {
         pinned = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 4;
       };
@@ -527,8 +657,21 @@ export default function MailReaderV2(props: {
           : null,
     ),
   );
-  // Change only the order of the existing entries. Frames and interactive details stay mounted.
-  const ordered = createMemo(() => buildMailConversationTimeline(data().detailMessages, notes.notes()));
+  // Change only the order of the existing entries. Frames and interactive details stay mounted: a new note or a refresh
+  // wraps the same records again, so each record keeps its first entry.
+  const wrapped = new WeakMap<
+    object,
+    ReturnType<typeof buildMailConversationTimeline<MailWorkspaceMessage, ConversationComment>>[number]
+  >();
+  const ordered = createMemo(() =>
+    buildMailConversationTimeline(data().detailMessages, notes.notes()).map((entry) => {
+      const record = entry.kind === "message" ? entry.message : entry.note;
+      const known = wrapped.get(record);
+      if (known) return known;
+      wrapped.set(record, entry);
+      return entry;
+    }),
+  );
   const timeline = createMemo(() => (chat() ? ordered() : ordered().toReversed()));
   // The chat groups messages and notes by the mailbox reader's local day. Keep
   // the timeline keyed by entry so changing the view leaves message frames alive.
@@ -550,19 +693,35 @@ export default function MailReaderV2(props: {
     });
   });
   const mine = (note: ConversationComment) => note.author.kind === "user" && note.author.id === props.session.currentUserId;
-  // A note is edited in a dialog over the reader; the save runs after it closes, a failure offers Retry (v1's).
+  // A note is edited in a dialog over the reader. The text stays until the server has it, also while the person
+  // compares it with a version someone saved meanwhile.
   const [editing, setEditing] = createSignal<ConversationComment | null>(null);
   const [noteDraft, setNoteDraft] = createSignal("");
+  const [noteError, setNoteError] = createSignal<string>();
+  const changedNote = () => {
+    const note = editing();
+    return note ? notes.notes().find((current) => current.id === note.id && current.revision > note.revision) : undefined;
+  };
+  const noteGone = () => changedNote()?.canEdit === false;
   const editNote = (note: ConversationComment) => {
+    setNoteError(undefined);
     setNoteDraft(note.body ?? "");
     setEditing(note);
   };
-  const saveNote = () => {
-    const note = editing();
+  const closeNote = () => {
+    if (!notes.saving()) setEditing(null);
+  };
+  const saveNote = async () => {
+    const original = editing();
+    const note = changedNote() ?? original;
     const body = noteDraft().trim();
-    if (!note || !body) return;
-    setEditing(null);
-    if (body !== (note.body ?? "").trim()) void notes.save(note, body);
+    if (!note || !body || !note.canEdit || notes.saving()) return;
+    setNoteError(undefined);
+    const saved = body === (note.body ?? "").trim() || (await notes.saveInline(note, body, () => editing() === original));
+    if (editing() !== original) return;
+    if (saved) setEditing(null);
+    // a version saved meanwhile stands in the dialog and says why, a failure says its reason
+    else if (!changedNote()) setNoteError(notes.editError()?.message ?? conversationText().updateCommentFailed);
   };
   const noteActions = (note: ConversationComment) =>
     note.canEdit || note.canDelete ? (
@@ -889,7 +1048,13 @@ export default function MailReaderV2(props: {
           <Show when={reply()?.shown() && reply()?.senderMissing()}>
             <div class="mail-sender-notice">{reply()?.senderNotice()}</div>
           </Show>
-          <Show when={data().detailError}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
+          <Show when={data().detailError ?? describeUnavailableMailDetails(data().detailErrors, locale())}>
+            {(error) => (
+              <Notice tone="bad" actions={[{ label: props.text.retry, onClick: () => void c().reconcileWorkspace() }]}>
+                {error()}
+              </Notice>
+            )}
+          </Show>
           <Show when={reply()?.shown() ? reply() : null}>
             {(open) => {
               const start = () => (
@@ -1098,19 +1263,30 @@ export default function MailReaderV2(props: {
         title={props.text.editNoteTitle}
         open={editing() !== null}
         onOpenChange={(open) => {
-          if (!open) setEditing(null);
+          if (!open) closeNote();
         }}
         foot={
           <>
-            <Button onClick={() => setEditing(null)}>{readerText().cancel}</Button>
-            <Button variant="primary" disabled={!noteDraft().trim()} busy={notes.saving()} onClick={saveNote}>
-              {readerText().saveNote}
+            <Button disabled={notes.saving()} onClick={closeNote}>
+              {readerText().cancel}
+            </Button>
+            <Button variant="primary" disabled={!noteDraft().trim() || noteGone()} busy={notes.saving()} onClick={() => void saveNote()}>
+              {changedNote() && !noteGone() ? props.text.useOwnNote : readerText().saveNote}
             </Button>
           </>
         }
       >
+        <Show when={noteError()}>{(error) => <Notice tone="bad">{error()}</Notice>}</Show>
+        <Show when={changedNote()}>
+          {(current) => (
+            <Notice tone="warn" title={props.text.currentNote}>
+              {current().body ?? props.text.noteDeleted}
+            </Notice>
+          )}
+        </Show>
         <Input
           multiline
+          disabled={notes.saving()}
           rows={6}
           label={editing() ? props.text.noteBy({ name: editing()!.author.displayName }) : readerText().editNote}
           value={noteDraft()}

@@ -4,6 +4,7 @@ import {
   findMailFocusAfterRemoval,
   MAX_MAIL_CONVERSATION_SELECTION,
   pruneMailConversationSelection,
+  selectAllMailConversations,
   toggleMailConversationSelection,
 } from "./mail-conversation-selection";
 
@@ -27,6 +28,10 @@ describe("Mail conversation selection", () => {
     expect(ranged.anchorId).toBe(ids[2]!);
   });
 
+  test("select all counts distinct conversations before applying the limit", () => {
+    const rows = ids.flatMap((id) => [id, id]);
+    expect([...selectAllMailConversations(rows).ids]).toEqual(ids.slice(0, MAX_MAIL_CONVERSATION_SELECTION));
+  });
   test("caps shift ranges", () => {
     const started = toggleMailConversationSelection({
       selection: emptyMailConversationSelection(),
