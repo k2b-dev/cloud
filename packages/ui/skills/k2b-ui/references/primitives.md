@@ -2131,6 +2131,8 @@ screens. Compact buttons keep 28 px.
   Use `<Digest timeline activity={events} />` for a history. A 1 px line
   joins the 17 px markers. The markers start on the text edge of their place,
   under the words of the head over them; add no padding of your own.
+  A history by days is one Digest per day with `day="Today"`: a quiet head
+  without a line, not a `Section` per day.
   Put the action in `text`, emphasizing the object with
   `<Text weight="strong">`. The line below shows `actor`, localized
   `time` and `place` ("Kim · 8 min ago · Planning"). An entry that is 700 px

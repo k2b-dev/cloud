@@ -1,13 +1,13 @@
 import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
-import { Button, Chip, Digest, Mark, Pane, Section, Text, VirtualList, Workspace } from "../src/v2";
+import { Bar, Button, Chip, Digest, Input, Mark, Pane, Section, Tabs, Text, VirtualList, Workspace } from "../src/v2";
 
 type Refresh = "same" | "changedLink" | "duplicates" | "noDetails";
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
-    virtualDigest?: boolean | "expand" | "nested";
+    virtualDigest?: boolean | "expand" | "nested" | "days";
     refreshDigest: (state?: Refresh) => void;
   }
 }
@@ -220,30 +220,73 @@ const Events = () => {
 
 const root = document.getElementById("root");
 if (!root) throw new Error("digest-timeline: #root is missing");
+const marks = (day: string) =>
+  ["file", "pencil", "folder"].map((icon) => ({
+    id: day + icon,
+    icon,
+    text: (
+      <>
+        <Text weight="strong">Standplan v3</Text> geändert
+      </>
+    ),
+    time: "15:54",
+  }));
+
+/** A history by days, under a head with a search and a choice at its end. */
+const Days = () => (
+  <Pane
+    label="Verlauf"
+    head={
+      <Bar
+        start={<Text weight="strong">Aktivität</Text>}
+        end={
+          <>
+            <Input type="search" label="Suchen" />
+            <Tabs
+              label="Wer"
+              items={[
+                { label: "Ich", href: "#ich", current: true },
+                { label: "Alle", href: "#alle" },
+              ]}
+            />
+          </>
+        }
+      />
+    }
+  >
+    <Digest day="Heute" timeline activity={marks("heute")} />
+    <Digest day="Gestern" timeline activity={marks("gestern")} />
+  </Pane>
+);
+
 render(
   () => (
     <Workspace>
-      <Pane label="Aktivität">
-        {window.virtualDigest ? (
-          window.virtualDigest === "nested" ? (
-            <Nested />
+      {window.virtualDigest === "days" ? (
+        <Days />
+      ) : (
+        <Pane label="Aktivität">
+          {window.virtualDigest ? (
+            window.virtualDigest === "nested" ? (
+              <Nested />
+            ) : (
+              <Stream />
+            )
           ) : (
-            <Stream />
-          )
-        ) : (
-          <>
-            <Section title="Aktivität">
-              <Digest label="Aktivität" timeline activity={timeline()} />
-            </Section>
-            <Section title="Ohne Linie">
-              <Digest label="Ohne Linie" activity={entries().slice(0, 2)} />
-            </Section>
-            <Section title="Verlauf">
-              <Events />
-            </Section>
-          </>
-        )}
-      </Pane>
+            <>
+              <Section title="Aktivität">
+                <Digest label="Aktivität" timeline activity={timeline()} />
+              </Section>
+              <Section title="Ohne Linie">
+                <Digest label="Ohne Linie" activity={entries().slice(0, 2)} />
+              </Section>
+              <Section title="Verlauf">
+                <Events />
+              </Section>
+            </>
+          )}
+        </Pane>
+      )}
     </Workspace>
   ),
   root,

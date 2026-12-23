@@ -34,6 +34,7 @@ import { type FoldParts, measureSteps, measureTabs, settleTabs } from "./fold-me
 import { HeadScrollsContext } from "./head-scrolls";
 import type { MenuKeys } from "./kbd";
 import { linkOr } from "./link";
+import { ListGroup } from "./list-group";
 import { Avatar, Chip, custom, Dot, digitsRoom, Icon, Mark, type MarkProps, RecordMark } from "./marks";
 import { Menu, type MenuEntry, type MenuItem, MenuTab } from "./menu";
 import type { NavDrop } from "./nav-drop";
@@ -1588,6 +1589,7 @@ export type DigestProps =
       items: readonly DigestEntry[];
       activity?: never;
       timeline?: never;
+      day?: never;
       children?: never;
       /** The name of the list, for assistive technology. */
       label?: string;
@@ -1601,6 +1603,11 @@ export type DigestProps =
        * end of its line. Emphasize the object in `text`.
        */
       timeline?: boolean;
+      /**
+       * The day over the entries, such as "Heute": quiet, without a line. A history by days is one Digest per day; the day
+       * also names the list when it has no `label`.
+       */
+      day?: string;
       children?: never;
       /** The name of the list, for assistive technology. */
       label?: string;
@@ -1609,6 +1616,7 @@ export type DigestProps =
       items?: never;
       activity?: never;
       timeline?: never;
+      day?: never;
       /** Plain `Row`s whose second line is a sentence, instead of dated entries. */
       children: JSX.Element;
       /** The name of the list, for assistive technology. */
@@ -1628,9 +1636,10 @@ const DigestList = (props: DigestProps) => {
       class="k2-list k2-digest"
       data-k2-part="Digest"
       role="list"
-      aria-label={props.label}
+      aria-label={props.label ?? props.day}
       data-timeline={activity() && props.timeline ? "" : undefined}
     >
+      <Show when={props.day}>{(day) => <ListGroup label={day()} />}</Show>
       <Show when={activity()}>
         {(list) => (
           <For each={list().map((entry) => entry.id ?? entry)}>

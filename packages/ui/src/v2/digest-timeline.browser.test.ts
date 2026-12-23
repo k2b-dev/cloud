@@ -32,7 +32,7 @@ const withPage = async (
   width: number,
   dark: boolean,
   run: (page: Page) => Promise<void>,
-  virtual: boolean | "expand" | "nested" = false,
+  virtual: boolean | "expand" | "nested" | "days" = false,
 ) => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(2000);
@@ -161,6 +161,52 @@ const accessible = async (page: Page) => {
   });
   expect(violations).toEqual([]);
 };
+
+for (const width of [390, 1200])
+  test(`at ${width} the days of a history stand quiet over their entries, without a line, and the tabs on the search's line`, async () => {
+    await withPage(
+      width,
+      false,
+      async (page) => {
+        const days = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>('[data-k2-part="Digest"]')].map((digest) => {
+            const head = digest.querySelector<HTMLElement>(":scope > .k2-list-group")!;
+            const style = getComputedStyle(head);
+            const colours = [...digest.querySelectorAll<HTMLElement>(".k2-row-lead > .k2-icon")].map(
+              (icon) => getComputedStyle(icon).color,
+            );
+            return {
+              name: digest.getAttribute("aria-label"),
+              words: head.textContent,
+              line: style.borderTopWidth,
+              air: style.paddingTop,
+              muted: style.color === getComputedStyle(digest.querySelector(".k2-event-time")!).color,
+              // only the newest entry of the day carries the app's colour
+              newest: colours.map((colour) => colour !== colours[2]),
+            };
+          }),
+        );
+        expect(days).toEqual([
+          { name: "Heute", words: "Heute", line: "0px", air: "24px", muted: true, newest: [true, false, false] },
+          { name: "Gestern", words: "Gestern", line: "0px", air: "16px", muted: true, newest: [true, false, false] },
+        ]);
+        const middle = async (locator: ReturnType<Page["getByRole"]>) => {
+          const box = (await locator.boundingBox())!;
+          return box.y + box.height / 2;
+        };
+        const words = await page.getByRole("link", { name: "Alle", exact: true }).evaluate((tab) => {
+          const range = document.createRange();
+          range.selectNodeContents(tab);
+          const box = range.getBoundingClientRect();
+          return box.top + box.height / 2;
+        });
+        expect(Math.abs(words - (await middle(page.getByRole("searchbox", { name: "Suchen" }))))).toBeLessThanOrEqual(1);
+        await accessible(page);
+        expect((await measureV2Layout(page)).problems).toEqual([]);
+      },
+      "days",
+    );
+  }, 30000);
 
 test("an entry is one line from 700 px of its own width, and with a chip its narrow second line has 4 px more air", async () => {
   await withPage(1200, false, async (page) => {

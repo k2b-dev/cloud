@@ -273,7 +273,8 @@ It takes one of three kinds of content:
 - **Time:** pass the readable text as `time` and the ISO value as `at`.
 - **More to read:** `detail` is a function that returns the hidden content. It runs only when someone opens the entry. The entry then shows an arrow, with `count`, the number of changes behind the entry, before it.
 - **Refreshing:** give each activity an `id`, so an open entry and the focus survive when new entries arrive.
-- **Long histories:** use one `Digest` per day, or draw each entry of a virtual list with `Digest.Event`.
+- **Days:** a history by days is one `Digest` per day with `day="Today"`. The day stands quiet over its entries, without a line, and names the list. Do not wrap each day in a `Section`.
+- **Long histories:** draw each entry of a virtual list with `Digest.Event`. Its groups look like the days.
 
 <Props of="Digest DigestEntry" />
 
