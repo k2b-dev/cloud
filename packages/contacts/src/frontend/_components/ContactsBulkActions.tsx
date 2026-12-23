@@ -235,7 +235,7 @@ export default function ContactsBulkActions(props: {
           { label: t().tagAction, icon: "tags", onClick: () => void prepare("tags"), disabled: disabled() },
           { label: t().moveAction, icon: "folder-symlink", onClick: () => void prepare("move"), disabled: disabled() },
           { label: t().exportAction, icon: "download", onClick: () => void prepare("export"), disabled: disabled() },
-          { label: t().deleteAction, icon: "trash", onClick: () => void prepare("delete"), disabled: disabled() },
+          { label: t().deleteAction, icon: "trash", danger: true, onClick: () => void prepare("delete"), disabled: disabled() },
         ],
         clear: { label: t().exitSelection, onClick: props.onClear, disabled: busy() },
       }}

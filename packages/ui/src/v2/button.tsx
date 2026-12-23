@@ -138,8 +138,8 @@ type ButtonBase = {
    */
   wideOnly?: boolean;
   /**
-   * For irreversible actions, use red ink with a subtle tint. A primary confirmation in a dialog stays solid red.
-   * Ask with `Dialog.confirm` before it acts.
+   * Deletes, removes or revokes: red ink with a subtle tint, also for a quiet button of a symbol alone. A primary
+   * confirmation in a dialog stays solid red. Ask with `Dialog.confirm` before it acts.
    */
   danger?: boolean;
   /**
@@ -479,6 +479,7 @@ export const ActionButton = (props: {
           disabled={props.action.disabled}
           reason={props.action.reason}
           busy={props.action.busy}
+          danger={props.action.danger}
           floats={props.floats}
         >
           {props.action.label}
@@ -497,6 +498,7 @@ export const ActionButton = (props: {
           disabled={props.action.disabled}
           reason={props.action.reason}
           busy={props.action.busy}
+          danger={props.action.danger}
         />
       )}
     </Show>

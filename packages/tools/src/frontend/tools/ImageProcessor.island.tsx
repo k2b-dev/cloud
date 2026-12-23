@@ -1733,8 +1733,15 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
               </Show>
               <Section title={t().layers} count={layers().length}>
                 <Inline>
-                  <Button icon="trash" label={t().deleteSelectedMarkup} onClick={deleteSelectedMarkup} disabled={!selectedMarkupId()} />
                   <Button
+                    danger
+                    icon="trash"
+                    label={t().deleteSelectedMarkup}
+                    onClick={deleteSelectedMarkup}
+                    disabled={!selectedMarkupId()}
+                  />
+                  <Button
+                    danger
                     icon="trash-x"
                     label={t().clearMarkup}
                     onClick={() => void clearMarkup()}

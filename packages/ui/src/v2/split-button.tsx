@@ -5,8 +5,11 @@ import { safeProps } from "./safe-props";
 import type { Action } from "./types";
 
 export type SplitButtonProps = {
-  /** The main way, pressed most often, such as "Neue Aufgabe": its words, symbol and deed (`onClick` or `href`). */
-  action: Omit<Action, "items" | "meta" | "forward">;
+  /**
+   * The main way, pressed most often, such as "Neue Aufgabe": its words, symbol and deed (`onClick` or `href`). A way
+   * that takes something away is an entry of `items`, `danger`.
+   */
+  action: Omit<Action, "items" | "meta" | "forward" | "danger">;
   /** The other ways, such as "Neuer Termin" and the templates. */
   items: readonly MenuEntry[];
   /** The name of the menu's button, such as "Weitere Arten anlegen"; it shows as its hint. */

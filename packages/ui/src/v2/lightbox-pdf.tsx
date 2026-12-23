@@ -28,6 +28,8 @@ export type LightboxPdfProps = {
   place: ReadingPlace;
   initialPages: "closed" | "open" | "auto";
   initialFit?: "width" | "page";
+  /** The page it opens on, from 1; a place this viewer already remembers comes first. */
+  initialPage?: number;
   /** The PDF; the Lightbox mounts the pages again for another file. */
   data: Blob;
   /** The file's name, for the scroll area and the page images. */
@@ -410,6 +412,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
         if (props.place.zoom === undefined || followsStart(props.place, props.place.zoom)) fit("start");
         scroller.scrollTop = props.place.top ?? 0;
         scroller.scrollLeft = props.place.left ?? 0;
+        if (props.place.top === undefined && props.initialPage) jump(props.initialPage - 1);
         remember();
       },
       (error: unknown) => {

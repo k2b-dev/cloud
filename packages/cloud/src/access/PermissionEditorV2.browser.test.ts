@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,8 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../ui/te
 const ui = resolve(import.meta.dir, "../../../ui");
 const origin = "https://cloud.example.test";
 const shots = process.env.CLOUD_PERMISSIONS_V2_SHOTS;
+// The several-people picker takes 3.6 s in WebKit on a busy runner and once passed the default of 5 s.
+setDefaultTimeout(20_000);
 
 const buildHarness = async (): Promise<string> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));

@@ -195,6 +195,7 @@ export default function DirectoryEditor(props: {
           <Field.Row
             end={
               <Button
+                danger
                 label={remove}
                 icon="trash"
                 variant="ghost"
@@ -295,7 +296,12 @@ export default function DirectoryEditor(props: {
                 {address("recipientName", f().recipient)}
                 {address("companyName", f().company)}
               </Field.Row>
-              <Button icon="trash" variant="ghost" onClick={() => setDraft("addresses", (rows) => rows.filter((_, index) => index !== i))}>
+              <Button
+                danger
+                icon="trash"
+                variant="ghost"
+                onClick={() => setDraft("addresses", (rows) => rows.filter((_, index) => index !== i))}
+              >
                 {f().removeAddress}
               </Button>
             </Show>
@@ -440,6 +446,7 @@ export default function DirectoryEditor(props: {
                       {account("note", f().note)}
                     </Field.Row>
                     <Button
+                      danger
                       variant="ghost"
                       icon="trash"
                       onClick={() => setDraft("bankAccounts", (rows) => rows.filter((_, index) => index !== i))}

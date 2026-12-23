@@ -4,7 +4,7 @@ import { asUndoStep, type EditorAction, type EditorHandle, Toolbar, type Toolbar
 import { indentListItems, outdentListItems, setListKind } from "@k2b/editor/markdown";
 import { type DictationSource, useLocale } from "@k2b/ui";
 import { type InlineFormat, TableSizePicker, type TextEditorControls } from "@k2b/ui/text-editor";
-import type { MenuEntry } from "@k2b/ui/v2";
+import type { MenuEntry, MenuItem } from "@k2b/ui/v2";
 import { createEffect, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { editBlock } from "../../../lib/editor/writing";
 import { isApple, shortcutLabel } from "../../../lib/shortcut-label";
@@ -292,7 +292,7 @@ export default function EditorToolbar(props: Props) {
   const highlight = () => mark("highlight", { marker: "==" }, "ti-highlight", t().highlight, "Mod-Shift-h", () => props.format.highlight);
   const code = () => mark("code", "code", "ti-code", t().inlineCode, "Mod-e");
   // Flat entries keep pointer focus and the software keyboard in CodeMirror, even when choosing a block action.
-  const entries = (...actions: EditorAction[]): MenuEntry[] =>
+  const entries = (...actions: EditorAction[]): MenuItem[] =>
     actions.map((item) => ({
       label: item.label,
       icon: item.icon.replace(/^ti-/, ""),
@@ -301,56 +301,67 @@ export default function EditorToolbar(props: Props) {
       onClick: () => void props.editor.run(item),
     }));
   const textActions = (): MenuEntry[] => [
-    "separator",
-    ...entries(code(), highlight(), strike()),
-    "separator",
-    ...entries(
-      action("outdent", "ti-indent-decrease", t().outdentListItem, (view) => void outdentListItems(view), {
-        shortcut: "Mod-[",
-        isEnabled: () => props.format.outdent && !inCell(),
-      }),
-      action("indent", "ti-indent-increase", t().indentListItem, (view) => void indentListItems(view), {
-        shortcut: "Mod-]",
-        isEnabled: () => props.format.indent && !inCell(),
-      }),
-      action("block-up", "ti-arrow-up", t().blockUp, (view) => editBlock(view, -1), { shortcut: "Alt-ArrowUp", ...outsideCell }),
-      action("block-down", "ti-arrow-down", t().blockDown, (view) => editBlock(view, 1), { shortcut: "Alt-ArrowDown", ...outsideCell }),
-      action("block-copy", "ti-copy", t().blockCopy, (view) => editBlock(view, "duplicate"), { shortcut: "Mod-Shift-d", ...outsideCell }),
-    ),
-    "separator",
-    ...entries(undo(), redo()),
+    { title: t().formatting, items: entries(code(), highlight(), strike()) },
+    {
+      title: t().blocks,
+      items: entries(
+        action("outdent", "ti-indent-decrease", t().outdentListItem, (view) => void outdentListItems(view), {
+          shortcut: "Mod-[",
+          isEnabled: () => props.format.outdent && !inCell(),
+        }),
+        action("indent", "ti-indent-increase", t().indentListItem, (view) => void indentListItems(view), {
+          shortcut: "Mod-]",
+          isEnabled: () => props.format.indent && !inCell(),
+        }),
+        action("block-up", "ti-arrow-up", t().blockUp, (view) => editBlock(view, -1), { shortcut: "Alt-ArrowUp", ...outsideCell }),
+        action("block-down", "ti-arrow-down", t().blockDown, (view) => editBlock(view, 1), { shortcut: "Alt-ArrowDown", ...outsideCell }),
+        action("block-copy", "ti-copy", t().blockCopy, (view) => editBlock(view, "duplicate"), { shortcut: "Mod-Shift-d", ...outsideCell }),
+      ),
+    },
+    { title: t().history, items: entries(undo(), redo()) },
   ];
   const insertActions = (): MenuEntry[] => [
     ...entries(noteLink(), { ...link(), label: t().webLink, icon: "ti-world" }, attach()),
-    "separator",
-    ...entries(
-      task(),
-      bullet(),
-      ordered(),
-      action("table-picker", "ti-table", t().table, () => queueMicrotask(() => openTablePicker()), outsideCell),
-      action("code-block", "ti-code-plus", t().codeBlock, insertCodeBlock, outsideCell),
-      quote(),
-    ),
-    "separator",
-    ...entries(
-      callout("note", "ti-chevron-right", t().note),
-      callout("info", "ti-info-circle", t().info),
-      callout("success", "ti-check", t().success),
-      callout("warning", "ti-alert-circle", t().warning),
-      callout("danger", "ti-alert-hexagon", t().danger),
-    ),
-    ...(props.comments?.start
-      ? entries(
-          action(
-            "comment",
-            "ti-message-plus",
-            commentMessages.resolve([locale()]).t.comment,
-            (view) => void props.comments?.start?.(view),
-            { shortcut: "Mod-Alt-m", isEnabled: (state) => !state.selection.main.empty && !inCell() },
-          ),
-        )
+    { title: t().lists, items: entries(task(), bullet(), ordered()) },
+    {
+      title: t().blocks,
+      items: entries(
+        action("table-picker", "ti-table", t().table, () => queueMicrotask(() => openTablePicker()), outsideCell),
+        action("code-block", "ti-code-plus", t().codeBlock, insertCodeBlock, outsideCell),
+        quote(),
+      ),
+    },
+    {
+      title: t().callouts,
+      items: entries(
+        callout("note", "ti-chevron-right", t().note),
+        callout("info", "ti-info-circle", t().info),
+        callout("success", "ti-check", t().success),
+        callout("warning", "ti-alert-circle", t().warning),
+        callout("danger", "ti-alert-hexagon", t().danger),
+      ),
+    },
+    ...(props.comments
+      ? [
+          {
+            title: t().comments,
+            items: [
+              ...(props.comments?.start
+                ? entries(
+                    action(
+                      "comment",
+                      "ti-message-plus",
+                      commentMessages.resolve([locale()]).t.comment,
+                      (view) => void props.comments?.start?.(view),
+                      { shortcut: "Mod-Alt-m", isEnabled: (state) => !state.selection.main.empty && !inCell() },
+                    ),
+                  )
+                : []),
+              ...entries(...commentsAction()),
+            ],
+          },
+        ]
       : []),
-    ...entries(...commentsAction()),
   ];
   const insertMenu: ToolbarCustom = {
     kind: "custom",

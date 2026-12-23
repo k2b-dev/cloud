@@ -194,6 +194,8 @@ export function WebReaderTab(props: {
               <div class="[overflow-wrap:anywhere]" role="alert">
                 <Placeholder
                   state="no-access"
+                  title={t().notFetchedTitle}
+                  titleLevel={2}
                   description={t().redirectBlocked({
                     address: (result() as Extract<WebReaderResult, { status: "redirect_blocked" }>).finalUrl,
                   })}
@@ -202,11 +204,17 @@ export function WebReaderTab(props: {
             )}
           </Match>
           <Match when={page.latest?.status === "unreadable" || page.latest?.status === "error"}>
-            <Placeholder state="error" description={t().unreadable} inlineAction={openOwn()} />
+            <Placeholder state="error" title={t().unreadableTitle} titleLevel={2} description={t().unreadable} inlineAction={openOwn()} />
           </Match>
           <Match when={page.latest?.status === "unavailable"}>
             <div role="status">
-              <Placeholder illustration={<Illustration name="missing" />} description={t().unavailable} inlineAction={openOwn()} />
+              <Placeholder
+                illustration={<Illustration name="missing" />}
+                title={t().notFetchedTitle}
+                titleLevel={2}
+                description={t().unavailable}
+                inlineAction={openOwn()}
+              />
             </div>
           </Match>
           <Match when={ready()}>

@@ -219,8 +219,10 @@ function MessageV2(props: {
     },
     onSplitMessage: (messageId) => c().splitMessage(messageId),
     get otherActions() {
+      return attachments().length > 1 ? [{ label: props.text.downloadAll, icon: "ti ti-download", action: downloadAll }] : [];
+    },
+    get copyActions() {
       return [
-        ...(attachments().length > 1 ? [{ label: props.text.downloadAll, icon: "ti ti-download", action: downloadAll }] : []),
         {
           label: props.text.copyAsText,
           icon: "ti ti-clipboard-text",
@@ -729,7 +731,7 @@ export default function MailReaderV2(props: {
           <Button variant="ghost" icon="pencil" label={props.text.editNoteTitle} onClick={() => editNote(note)} />
         </Show>
         <Show when={note.canDelete}>
-          <Button variant="ghost" icon="trash" label={props.text.deleteNote} onClick={() => notes.remove(note)} />
+          <Button danger variant="ghost" icon="trash" label={props.text.deleteNote} onClick={() => notes.remove(note)} />
         </Show>
       </>
     ) : undefined;
@@ -1091,7 +1093,13 @@ export default function MailReaderV2(props: {
                     tools={
                       <Show when={c().canWrite()}>
                         <Button variant="ghost" icon="pencil" label={conversationText().editSummary} onClick={editSummary} />
-                        <Button variant="ghost" icon="trash" label={conversationText().removeSummary} onClick={menus.summary.remove} />
+                        <Button
+                          danger
+                          variant="ghost"
+                          icon="trash"
+                          label={conversationText().removeSummary}
+                          onClick={menus.summary.remove}
+                        />
                       </Show>
                     }
                   >

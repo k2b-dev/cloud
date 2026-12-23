@@ -207,6 +207,7 @@ export const usePasskeys = (props: {
               meta={passkey.backedUp ? t().synced : undefined}
               end={
                 <Button
+                  danger
                   variant="ghost"
                   icon="trash"
                   label={t().deleteNamedPasskey({ name: passkey.name })}

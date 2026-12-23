@@ -25,6 +25,8 @@ export default function ChatSearchV2(props: {
   known: (row: Conversation) => Conversation;
   onThread: (chatId: string, thread: string) => OnNavigate;
   onSystem: (ref: SystemHit["ref"]) => void;
+  /** Empties the search field, so the list comes back. */
+  onClear: () => void;
 }): JSX.Element {
   const locale = useLocale();
   const t = () => chatMessages.resolve([locale()]).t;
@@ -35,13 +37,24 @@ export default function ChatSearchV2(props: {
   return (
     <Switch>
       <Match when={props.search.status() === "failed"}>
-        <Failed illustration={<Illustration name="error" />} text={t().searchFailed} onRetry={() => props.search.retry()} />
+        <Failed
+          illustration={<Illustration name="error" />}
+          title={t().searchFailedTitle}
+          text={t().retryText}
+          retryLabel={t().retryInline}
+          onRetry={() => props.search.retry()}
+        />
       </Match>
       <Match when={answer() === null}>
         <Loading rows={4} lines={2} />
       </Match>
       <Match when={items().length === 0}>
-        <Empty illustration={<Illustration name="search" />} text={t().searchNoResults({ q: answer()?.q ?? "" })} />
+        <Empty
+          illustration={<Illustration name="search" />}
+          title={t().noMatchesTitle({ q: answer()?.q ?? "" })}
+          text={t().noMatchesText}
+          inlineAction={{ label: t().clearSearch, onClick: props.onClear }}
+        />
       </Match>
       <Match when={true}>
         <Section title={v2().searchResults} count={items().length}>

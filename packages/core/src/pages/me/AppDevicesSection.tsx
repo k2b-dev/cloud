@@ -597,6 +597,7 @@ export const useAppDevices = (props: { userId: string; initial: PwaDeviceView[];
               lines={[device.name, `${device.current ? `${t().pwaThisPhone} · ` : ""}${t().pwaLastUsed({ when: day(device.lastUsedAt) })}`]}
               end={
                 <Button
+                  danger
                   variant="ghost"
                   icon="trash"
                   label={t().pwaRemoveDevice({ name: device.name })}

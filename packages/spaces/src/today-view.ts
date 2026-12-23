@@ -47,7 +47,7 @@ export const spacesTodayAnswer = (
     kind: "List",
     items,
     row: { id: ["id"], title: ["title"], subtitle: ["space"], href: ["href"], ...row },
-    empty: `${t.widgetEmptyTitle}. ${t.widgetEmptySubtitle}.`,
+    empty: `${t.widgetEmptyTitle}.`,
   });
   if (day.openTodoCount === 0 && day.events.length === 0) return { view: { version: 1, blocks: [list([], {})] }, widget };
 

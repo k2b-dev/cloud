@@ -128,7 +128,8 @@ describe("Mail v2 Events", () => {
     const failed = await open("?view=events&events=error");
     try {
       const state = failed.page.locator('[data-k2-part="Failed"]');
-      expect(await state.textContent()).toContain("Ereignisse konnten nicht geladen werden.");
+      await state.getByRole("heading", { name: "Ereignisse nicht geladen", exact: true }).waitFor();
+      expect(await state.textContent()).toContain("Du kannst es erneut versuchen.");
       expect(await state.getByRole("button").count()).toBe(1);
       expect(failed.errors).toEqual([]);
     } finally {

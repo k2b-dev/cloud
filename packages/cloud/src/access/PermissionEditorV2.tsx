@@ -168,6 +168,7 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
     const Remove = () => {
       const button = children(() => (
         <Button
+          danger
           variant="ghost"
           icon="x"
           label={lastManager() ? t().lastManager({ level: manage() }) : t().remove({ name: state.labelOf(entry()) })}

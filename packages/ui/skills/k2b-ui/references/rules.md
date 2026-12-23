@@ -174,7 +174,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | a token, key or ID to read and copy; a command or code to copy (a terminal's output) | `Facts` item with `mono` and `copy`; `Code` (`terminal`) | – |
 | a free drawing (map, plan) | `Canvas` inside a primitive | `content.tsx`, `record.tsx` |
 | a chart in a v2 screen | `Chart` from `@k2b/ui` (data types in `@k2b/ui/charts`) with `style={{ height: "100%" }}` in a `Canvas` with `height`, directly in its `Section`; loading, failed or no data: `Loading`, `Failed` or `Empty` inside it | – |
-| free space or no matches | [states](#before-building-a-screen), `Empty` with the matching motif | `illustrated-states.tsx` |
+| free space or no matches | [states](#before-building-a-screen), `Empty` with the matching motif and a `title` | `illustrated-states.tsx` |
 | server data and changes | [data](data.md) | `states.tsx` |
 | a simple search in a head | `HeadSearch` with `label`, `value` and `onInput`. It supplies the icon, keyboard shortcut and hint. For lists with filters, use the search row below the tabs | – |
 | a search beside the filter button | `Input type="search"` in `FilterBar search`, with `statements="below"` | `filtered-table.tsx` |

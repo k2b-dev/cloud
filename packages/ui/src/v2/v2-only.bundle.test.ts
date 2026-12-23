@@ -34,6 +34,7 @@ const allowed: Record<string, number> = {
   "inputs/signature.ts": 5_335, // 4,268 B for the shared signature format, parser and PNG export.
   // Both entry points draw the same illustrations and inline actions without importing one another's surfaces.
   "internal/illustration.tsx": 7_708, // 6,285 B
+  "internal/menu-groups.ts": 560, // 448 B, the hint to group a long menu, shared with the original Dropdown
   "internal/motif-for.ts": 732, // 585 B, the motif an older call's icon stands for
   "internal/motif-frame.tsx": 413, // 330 B, the frame of one motif
   "internal/state-drawings.ts": 1_727, // 1,381 B with the motif of an unchosen detail, shared with the standalone Balance Flow frame
@@ -277,9 +278,12 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // native control on a click beside it. Measured 17.12.2026 on b15943574f at 69 508 bytes, with it 69 831 (+323).
 // The tip of a symbol: every button carries `data-k2-tip`, and the first one starts the page's one listener (549 B; the
 // tip itself loads with the first hover). Measured 23.12.2026: 69 651 bytes, with it 70 718 (1 067 more). The reserve stays.
+// A long menu without named groups says so once in the console (448 B), and the menu hands it its entries. Measured
+// 23.12.2026: 70 718 bytes, with it 71 354 (636 more). The reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
+  60 /* the clearing × of a searched Select and the tabs at a head's end together, measured 23.12.2026: 69 904 bytes */ +
   1_601 +
   683 +
   457 +
@@ -313,7 +317,8 @@ const leanBudget =
   67 +
   323 +
   1_067 +
-  100; /* these changes with those of the task detail in one build, measured 23.12.2026: 71 046 bytes */
+  100 /* these changes with those of the task detail in one build, measured 23.12.2026: 71 046 bytes */ +
+  636;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -500,6 +505,7 @@ const lightboxFrameBudget = Math.ceil(70_423 * 1.05);
 const frameHelpers = [
   "content/file-view-preview.ts",
   "internal/focus-return.ts",
+  "internal/menu-groups.ts", // the scale menu
   "internal/motif-frame.tsx", // Failed draws its motif
   "internal/state-drawings.ts",
   "internal/state-sentence.tsx",

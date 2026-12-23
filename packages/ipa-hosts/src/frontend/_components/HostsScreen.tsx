@@ -616,6 +616,7 @@ export default function HostsScreen(props: HostsScreenProps) {
                   }
                   end={
                     <Button
+                      danger
                       variant="ghost"
                       icon="trash"
                       label={t().removeMac({ number: index + 1 })}

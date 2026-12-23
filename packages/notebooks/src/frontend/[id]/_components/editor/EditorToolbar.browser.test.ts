@@ -767,12 +767,14 @@ test("a desktop finds Numbered list in Insert and indentation in Text, keeping f
     ] as const) {
       await page.getByRole("button", { name: "Text style: Text", exact: true }).click();
       const item = page.getByRole("menuitem", { name: new RegExp(`^${label}`) });
+      if (process.env.NOTEBOOKS_V2_SHOTS) await page.screenshot({ path: `${process.env.NOTEBOOKS_V2_SHOTS}/text.png` });
       expect(await item.textContent()).toContain(label === indentLabel ? "]" : "[");
       await item.click();
       await expectEditor(page, doc, "Charger");
     }
     await page.getByRole("button", { name: "Insert", exact: true }).click();
     await page.getByRole("menuitem", { name: /^Numbered list/ }).waitFor({ state: "visible" });
+    if (process.env.NOTEBOOKS_V2_SHOTS) await page.screenshot({ path: `${process.env.NOTEBOOKS_V2_SHOTS}/insert.png` });
   } finally {
     await page.context().close();
   }
@@ -793,6 +795,7 @@ for (const width of [320, 390])
         expect(box!.x + box!.width).toBeLessThanOrEqual(width);
         await trigger.tap();
         await page.getByRole("menuitem").first().waitFor();
+        await page.getByRole("group", { name: "Blöcke" }).waitFor();
         const clipped = await page
           .locator(".k2-menu:visible .k2-mi-label")
           .evaluateAll((items) =>
@@ -1254,6 +1257,7 @@ for (const [name, device, shell] of [
       await half.locator('button[aria-label="Weitere Aktionen"]').click();
       const print = page.getByRole("menuitem", { name: /^Drucken/ });
       await print.waitFor();
+      if (process.env.NOTEBOOKS_V2_SHOTS) await page.screenshot({ path: `${process.env.NOTEBOOKS_V2_SHOTS}/note-view.png` });
       expect(await print.textContent()).toMatch(/Drucken.*P/);
     } finally {
       await page.context().close();

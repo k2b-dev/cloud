@@ -1,6 +1,6 @@
 import { Link } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
-import { Check, useLocale, useToast } from "@k2b/ui/v2";
+import { Check, Empty, useLocale, useToast } from "@k2b/ui/v2";
 import { createComputed, createSignal, createUniqueId, For, type JSX, onCleanup, Show, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { SpaceItem } from "@/contracts";
@@ -310,10 +310,10 @@ export default function TaskTray(props: Props) {
         when={!empty()}
         fallback={
           <Show when={props.tray}>
-            <p class="sp-tray-empty">
-              <i class="ti ti-circle-check" aria-hidden="true" />
-              {props.filtered ? t.taskTrayEmptyFiltered : t.taskTrayEmpty}
-            </p>
+            {/* The row is 44 px high with or without tasks: one line, no motif. */}
+            <div class="sp-tray-free">
+              <Empty quiet text={props.filtered ? t.taskTrayEmptyFiltered : t.taskTrayEmpty} />
+            </div>
           </Show>
         }
       >

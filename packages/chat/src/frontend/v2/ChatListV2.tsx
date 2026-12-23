@@ -49,7 +49,7 @@ export type ChatRowsContext = {
 export type ChatListModel = {
   rows: readonly Conversation[];
   /** Shown in place of the rows when there are none and its paging has no more to load. */
-  empty?: { text: string; motif: IllustrationName };
+  empty?: { title: string; text: string; motif: IllustrationName };
   /** The way to more rows at its end, one continuation for the chats' pages and then the discussions'; made once. */
   paging?: VirtualPaging;
   /** Names what the list shows, for its scroll on reload and Back: the panel's or the page's list and its view. */
@@ -148,7 +148,7 @@ export default function ChatListV2(props: { list: Accessor<ChatListModel>; conte
         <>
           <Show when={props.list().lead}>{(lead) => <LeadRow lead={lead()} />}</Show>
           <Show when={props.list().empty}>
-            {(empty) => <Empty illustration={<Illustration name={empty().motif} />} text={empty().text} />}
+            {(empty) => <Empty illustration={<Illustration name={empty().motif} />} title={empty().title} text={empty().text} />}
           </Show>
         </>
       }
@@ -237,5 +237,7 @@ export function ChatDeviceNoticeV2(props: ChatDeviceNoticeProps): JSX.Element {
 export function NoAccessV2(props: { back: { label: string; href: string; onNavigate?: Action["onNavigate"] } }): JSX.Element {
   const locale = useLocale();
   const t = () => chatMessages.resolve([locale()]).t;
-  return <Empty illustration={<Illustration name="lock" />} text={t().noAccessDescription} inlineAction={props.back} />;
+  return (
+    <Empty illustration={<Illustration name="lock" />} title={t().noAccessTitle} text={t().noAccessDescription} inlineAction={props.back} />
+  );
 }

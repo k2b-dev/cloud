@@ -18,7 +18,8 @@ export type FileRow = FileEntry & {
 export type FileOperationView = {
   state: "running" | "failed";
   text: string;
-  actions: readonly { label: string; onClick: () => void }[];
+  /** `danger: false` stands beside a "Discard" that loses nothing; no action of a file in the making is red. */
+  actions: readonly { label: string; danger?: false; onClick: () => void }[];
 };
 
 /** A search hit's name and folder below the searched folder, each with the matches inside it. */

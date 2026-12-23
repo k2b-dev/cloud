@@ -665,7 +665,12 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
         busy={props.busy}
         empty={
           props.busy || props.hasOlder ? undefined : (
-            <Placeholder description={t().resourceChatEmpty} illustration={<Illustration name="welcome" />} />
+            <Placeholder
+              title={t().noMessagesTitle}
+              titleLevel={2}
+              description={props.canWrite ? t().writeFirstMessage : t().messagesAppearHere}
+              illustration={<Illustration name="welcome" />}
+            />
           )
         }
         announce={(added) => {

@@ -379,6 +379,8 @@ and the visible hours.
   can load without moving the hours. More entries add lines.
   Within each calendar week, consecutive empty days share one button.
   The date or range, “Nothing planned” and a chevron fit on one line.
+  A date whose hours before `dayHours[0]` hold an entry has a row of its own
+  that says “Nothing planned from 06:00”: that entry stands in the night above.
   The hover and focus area extends a little beyond the text on both sides.
   Tap anywhere on the row or press Enter or Space to open its days.
   Keyboard focus moves to the first day's heading button. The up chevron
@@ -826,6 +828,22 @@ type CalendarSnapshot = { shownIds: string[]; omittedByDay: Record<string, numbe
 
 function planCalendarSnapshot(options: CalendarSnapshotOptions): CalendarSnapshot;
 ```
+
+### Hours before a day starts
+
+```ts
+function calendarReachesBeforeDay(
+  events: readonly CalendarEvent[],
+  day: string, // YYYY-MM-DD
+  dayHours: readonly [start: number, end: number],
+  dateConfig?: DateContext,
+): boolean;
+```
+
+The day and week views draw the hours before `dayHours[0]` in the night of the
+day before. Use this helper when text outside the calendar says that a day is
+empty. If it returns `true`, say from which hour nothing is planned. The day
+view uses the same rule for its own empty line.
 
 ### Calendar props
 

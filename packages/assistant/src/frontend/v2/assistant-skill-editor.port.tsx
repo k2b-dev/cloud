@@ -288,7 +288,7 @@ function ReferenceDialog(props: {
       foot={
         <>
           <Show when={props.reference && !props.readOnly}>
-            <Button icon="trash" onClick={() => void remove()}>
+            <Button danger icon="trash" onClick={() => void remove()}>
               {text("Remove reference")}
             </Button>
           </Show>
@@ -439,7 +439,13 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
         when={e.creating || skill()}
         fallback={
           <Show when={e.failed() && !e.loading()} fallback={<Loading rows={3} lines={2} />}>
-            <Failed text={text("Could not load skill.")} onRetry={() => e.retry()} />
+            <Failed
+              fill
+              title={text("Skill not loaded")}
+              text={text("You can {action}.")}
+              retryLabel={text("try again")}
+              onRetry={() => e.retry()}
+            />
           </Show>
         }
       >

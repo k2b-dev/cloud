@@ -746,7 +746,6 @@ export default function RecordScreen(props: RecordScreenProps) {
             <MarkdownEditor
               id={`gv-f-${name}`}
               variant="subtle"
-              font="sans"
               placeholder="–"
               error={problemOf(cell.field)}
               value={(value() as string | null) ?? ""}
@@ -898,6 +897,7 @@ export default function RecordScreen(props: RecordScreenProps) {
               </Show>
               <Show when={!locked()}>
                 <Button
+                  danger
                   variant="ghost"
                   icon="x"
                   label={t().removeFile({ field: labelOf(cell.field) })}
@@ -1368,6 +1368,7 @@ export default function RecordScreen(props: RecordScreenProps) {
           foot={
             <>
               <Button
+                danger
                 icon="trash"
                 onClick={() => {
                   const open = editing();

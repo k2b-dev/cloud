@@ -124,6 +124,62 @@ test("the first picture reads formatted, holds no editor, and keeps the v2 layou
   }
 }, 30_000);
 
+for (const failing of [false, true]) {
+  test(`the send arrow keeps a clear column and the full two to ten lines (load ${failing ? "failed" : "ready"})`, async () => {
+    const { page, release, errors } = await open({ hash: "#arrow&send&md=&ph=Kommentar", failing });
+    try {
+      const field = page.locator(".k2-mdfield");
+      const button = field.getByRole("button", { name: "Senden" });
+      const geometry = () =>
+        field.evaluate((root) => {
+          const frame = root.getBoundingClientRect();
+          const arrow = root.querySelector(".k2-mdfield-send")!;
+          const box = arrow.getBoundingClientRect();
+          const text = root.querySelector(".k2-mdfield-read,textarea,.k2-mdfield-edit")!;
+          const area = text.getBoundingClientRect();
+          return {
+            fullHeight: area.height === frame.height - 2,
+            inside: box.right === frame.right - 1 && box.bottom === frame.bottom - 1 && box.top >= frame.top,
+            clear: area.right <= box.left,
+            plain: getComputedStyle(arrow).borderWidth === "0px" && getComputedStyle(arrow).backgroundColor === "rgba(0, 0, 0, 0)",
+            height: frame.height,
+          };
+        });
+      const two = { fullHeight: true, inside: true, clear: true, plain: true, height: 66 };
+      expect(await button.isDisabled()).toBe(true);
+      expect(await geometry()).toEqual(two);
+      expect(await field.locator(".k2-mdfield-bar, .k2-mdfield-actions").count()).toBe(0);
+      await field.getByRole("textbox").focus();
+      if (failing) await page.locator("[data-state=failed]").waitFor();
+      else await page.locator("[data-state=loading]").waitFor();
+      expect(await geometry()).toEqual(two);
+      const lines = "one\ntwo\nthree\nfour\nfive\nsix";
+      await page.locator("textarea").fill(lines);
+      await settled(page);
+      expect(await geometry()).toEqual({ ...two, height: 154 });
+      release();
+      if (!failing) await editing(page);
+      else await page.getByText("Erneut versuchen").waitFor();
+      await settled(page);
+      expect(await geometry()).toEqual({ ...two, height: 154 });
+      await button.click();
+      expect(await page.evaluate(() => window.__k2Sent)).toBe(1);
+      await page.evaluate((value) => window.__k2SetValue?.(value), lines + "\n" + lines);
+      await settled(page);
+      expect(await geometry()).toEqual({ ...two, height: 242 });
+      expect(await field.locator("textarea, .k2-mdfield-edit").evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+      await page.evaluate(() => window.__k2SetDisabled?.(true));
+      await button.locator(".k2-mdfield-spin").waitFor();
+      expect(await button.isDisabled()).toBe(true);
+      expect(await geometry()).toEqual({ ...two, height: 242 });
+      if (!failing) expect(errors).toEqual([]);
+    } finally {
+      release();
+      await page.close();
+    }
+  }, 30_000);
+}
+
 test("a click loads the editor in the same place: the frame keeps its place and height while loading and editing", async () => {
   const { page, errors, release } = await open();
   try {

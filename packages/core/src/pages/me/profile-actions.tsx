@@ -311,6 +311,7 @@ export const useProfileActions = (props: { user: ProfileActionsUser; appName: st
                       lines={[info.comment || info.type, `${info.type} ${info.suffix}`]}
                       end={
                         <Button
+                          danger
                           variant="ghost"
                           icon="trash"
                           label={t().removeNamedSshKey({ name: info.comment || info.type })}

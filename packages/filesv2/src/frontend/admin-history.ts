@@ -16,7 +16,7 @@ import {
   type HistoryEnvironment,
   type HistoryPlace,
   type HistoryRowModel,
-  subjectName,
+  subjectSide,
   viaLabel,
 } from "./history-actions";
 import type { HistoryMessages } from "./history-messages";
@@ -161,9 +161,11 @@ export function adminWhat(row: HistoryRowModel, a: AdminHistoryMessages) {
   return row.entries.length > 1 ? a.countSuffix.replace("{label}", label).replace("{count}", String(row.entries.length)) : label;
 }
 
-export function adminItem(row: HistoryRowModel, a: AdminHistoryMessages) {
-  const name = subjectName(row.lead);
-  if (!name) return null;
+export function adminItem(row: HistoryRowModel, a: AdminHistoryMessages, env: HistoryEnvironment) {
+  const side = subjectSide(row.lead);
+  if (!side) return null;
+  // a row about a whole storage names it as its column does, never by the account's identifier
+  const name = side.storage ? (env.describeStorage?.(side) ?? a.unknownBase) : side.name;
   return row.kind === "batch" ? a.itemAndMore.replace("{name}", name).replace("{count}", String(row.entries.length - 1)) : name;
 }
 

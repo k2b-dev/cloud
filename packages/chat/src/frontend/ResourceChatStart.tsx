@@ -51,7 +51,9 @@ export default function ResourceChatStart(props: {
           <Placeholder
             variant="panel"
             class="flex-1"
-            description={props.canWrite ? t().resourceChatEmpty : t().resourceChatReadOnly}
+            title={t().noMessagesTitle}
+            titleLevel={2}
+            description={props.canWrite ? t().writeFirstMessage : t().resourceChatReadOnly}
             illustration={<Illustration name={props.canWrite ? "welcome" : "lock"} />}
           />
         </Show>

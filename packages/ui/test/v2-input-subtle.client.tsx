@@ -1,5 +1,5 @@
 import { render } from "solid-js/web";
-import { Field, Input, Select } from "../src/v2";
+import { DateTimeInput, Field, Input, Select } from "../src/v2";
 
 const Fields = (props: { variant?: "subtle" }) => (
   <div>
@@ -30,6 +30,15 @@ if (root)
         <Fields variant="subtle" />
         <Fields />
         <Select variant="subtle" label="Zustand" options={["Neu", "Gebraucht"]} value="Neu" />
+        <Field label="Lager" error="Lager wählen">
+          <Select options={["Halle 1", "Halle 2"]} value="Halle 1" />
+        </Field>
+        <Field label="Abholung" error="Die Abholung liegt vor der Rechnung">
+          <DateTimeInput value="2026-12-15T09:30" />
+        </Field>
+        <Field label="Rückgabe">
+          <DateTimeInput value="2026-12-16T10:00" />
+        </Field>
       </>
     ),
     root,

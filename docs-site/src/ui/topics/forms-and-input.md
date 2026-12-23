@@ -12,9 +12,9 @@ Long `Field` and `Setting` labels wrap to at most two lines, including a name wi
 
 Put `Field` and `Field.Row` directly in a `Section` when a detail form has a topic heading. Use `Band` for fields without a section title; the fields keep their labels, hints and errors in either container. A short form directly in a pane's column, such as an entry beside its list, needs no container: each field and field row keeps 12 px from what stands above it, as in a section or a dialog, so a hint never sits on the next field's label.
 
-Use `<Input variant="subtle" value="25,90" align="end" end="€" inputMode="decimal" />` for a suggested price people usually keep. A dashed line marks the value or placeholder. Hover or focus reveals the ordinary field without moving its text. For a longer note, add `multiline`. Empty fields without a placeholder, errors and disabled fields keep their ordinary appearance. Use the default `Input` when entering a value is the main task.
+Use `<Input variant="subtle" value="25,90" align="end" end="€" inputMode="decimal" />` for a suggested price people usually keep. The value or placeholder reads as plain text, without a line or a frame. Under the pointer it gets a light surface and a pencil; on touch the pencil always shows. Focus brings the ordinary frame without moving the text. For a longer note, add `multiline`. Empty fields without a placeholder, errors and disabled fields keep their ordinary appearance. Use the default `Input` when entering a value is the main task.
 
-Use `<Select variant="subtle" options={states} value={state()} />` for a choice in the same record. Its value has the same underline until the list opens or the field receives focus or hover. A single-line subtle `Input` placed directly in a table cell fits a dense row.
+Use `<Select variant="subtle" options={states} value={state()} />` for a choice in the same record. Its value reads as plain text beside its arrow until the list opens or the field receives focus. A single-line subtle `Input` placed directly in a table cell fits a dense row; there the cell's tint takes the place of the pencil.
 
 An editable record can already have a label and an error in separate columns. In that case pass the label's target `id`, `invalid` and the error's id as `describedBy` to `Input`. A surrounding `Field` supplies its own control id. Use `onInput` to keep the draft as typed and `onCommit` to parse or format it when the browser fires `change`.
 
@@ -240,11 +240,11 @@ A placeholder is an example, never the label: it disappears as soon as someone t
 
 **Value.** `onInput` runs on every key and `onCommit` once the change is accepted with Enter or by leaving the field. Both pass a string, also for `type="number"`. Keep the text as typed in your state and parse it in `onCommit` or when saving.
 
-**Error.** Set `error` on the `Field`; it marks the input too. Use `invalid` and `describedBy` only where the label and the error stand elsewhere, for example in a table row.
+**Error.** Set `error` on the `Field`; it marks the input too, and both parts of a `DateTimeInput`. With the focus the edge turns blue, as on every field, and the message stays. Use `invalid` and `describedBy` only where the label and the error stand elsewhere, for example in a table row.
 
 **Secrets.** Use `type="password"` with `reveal` for a password or an API key, and add `mono` when the value is code. The eye button shows and hides the value. While it shows, spell checking and autocorrect are off, so the value never reaches a spelling service. Set `autocomplete` to `current-password`, `new-password` or `off`.
 
-**Subtle.** `variant="subtle"` is for a value people mostly read and rarely change. It looks like text with a dashed line until someone points at it or focuses it.
+**Subtle.** `variant="subtle"` is for a value people mostly read and rarely change. It looks like plain text. The pointer brings a light surface and a pencil, and touch always shows the pencil. Focus brings the ordinary frame, and the text stays in place.
 
 **Focus.** Use `autofocus` only when the page exists for this one field, such as a page that asks for a code. Never use it in a dialog or beside other content.
 
@@ -286,7 +286,7 @@ Give it a `placeholder` such as “Choose a customer” when nothing is chosen a
 ```
 
 - **Where the options come from.** `search` with `options` searches a list the page already has. `load` asks the server. It gets the typed text, a `signal` that ends an older request, and a `limit`. Filter and limit on the server and never load all people.
-- **A search, not a list.** With `load` a magnifier leads the field and nothing opens or loads before the first letter. A choice closes the list and empties the text; the placeholder stays behind the chips and says that people can add more. `minChars` waits for more than one letter, and a line asks for them. With `search` and `options` the field keeps the arrow of every select, and its list opens at once.
+- **A search, not a list.** With `load` a magnifier leads the field and nothing opens or loads before the first letter. A choice closes the list and empties the text; the placeholder stays behind the chips and says that people can add more. `minChars` waits for more than one letter, and a line asks for them. With `search` and `options` the field keeps the arrow of every select, and its list opens at once. Near the end of a dialog or a pane, either list opens above the field, so it never covers the buttons below.
 - **Names of chosen values.** Pass `known` with the names the page already has, so the server-rendered field shows them. `resolve` finds the names that are missing.
 - **How many.** A search with `load` shows 8 matches, a list of `options` up to 50; `limit` changes both, up to 50. `load` is asked for one more, so the list can say that there are others.
 - **One value.** `""` means none. Typing replaces the shown name; Escape or leaving the field puts it back. A field that is not `required` has a button that clears it.

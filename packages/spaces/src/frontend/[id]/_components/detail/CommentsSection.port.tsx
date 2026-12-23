@@ -3,18 +3,21 @@ import { MarkdownField } from "@k2b/editor/field";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { announce } from "@k2b/ui";
-import { Avatar, Button, confirm, Dialog, Failed, Field, Input, Loading, Menu, Notice, Prose, useToast } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, Show } from "solid-js";
+import { Avatar, Button, confirm, Failed, Field, Loading, Menu, Notice, Prose, useToast } from "@k2b/ui/v2";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceComment } from "@/contracts";
 import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
+import MarkdownEdit, { returnFocus } from "./MarkdownEdit.port";
 
 type Props = {
   /** Unsent comments by item and occurrence; they live as long as the page. */
   drafts?: Map<string, string>;
   spaceId: string;
   itemId: string;
+  /** The item's name, for a comment that fails after the person went on to another item. */
+  itemTitle: string;
   recurrenceId: string | null;
   comments: SpaceComment[];
   total: number;
@@ -36,8 +39,13 @@ type Props = {
 export default function CommentsSection(props: Props) {
   const t = useSpaceMessages();
   const toast = useToast();
-  const createCommentMutation = mutations.create({
-    mutation: async (content: string) => {
+  let closed = false;
+  onCleanup(() => {
+    closed = true;
+  });
+  const createCommentMutation = mutations.create<unknown, string, { title: string }>({
+    onBefore: () => ({ title: props.itemTitle }),
+    mutation: async (content) => {
       const res = await apiClient[":id"].items[":itemId"].comments.$post({
         param: { id: props.spaceId, itemId: props.itemId },
         query: props.recurrenceId ? { recurrence_id: props.recurrenceId } : {},
@@ -49,17 +57,20 @@ export default function CommentsSection(props: Props) {
       return res.json();
     },
     // The new comment appears in the list, and a screen reader is told because focus stays in the composer. A failure
-    // stays under the composer, which keeps the draft.
+    // stays under the composer, which keeps the draft; when another item is open by then, a toast names this one.
     onSuccess: () => {
       announce(t.commentAdded);
       props.onUpdate();
     },
+    onError: (error, context) => {
+      if (closed) toast(t.commentNotSent({ title: context?.title ?? "", message: error.message }), { status: "bad", keep: true });
+    },
   });
 
-  const deleteCommentMutation = mutations.create<void, string>({
-    mutation: async (id: string) => {
+  const deleteCommentMutation = mutations.create<void, { itemId: string; id: string }>({
+    mutation: async ({ itemId, id }) => {
       const res = await apiClient[":id"].items[":itemId"].comments[":commentId"].$delete({
-        param: { id: props.spaceId, itemId: props.itemId, commentId: id },
+        param: { id: props.spaceId, itemId, commentId: id },
       });
       if (!res.ok) {
         throw new Error(await readResponseError(res, t.deleteCommentFailed));
@@ -73,10 +84,33 @@ export default function CommentsSection(props: Props) {
     },
     onError: (err) => toast(err.message, { status: "bad" }),
   });
-  type CommentEdit = { itemId: string; id: string; content: string };
-  const [editError, setEditError] = createSignal<string>();
-  const updateCommentMutation = mutations.create<void, CommentEdit>({
-    mutation: async ({ itemId, id, content }) => {
+  const drafts = props.drafts;
+  /** A comment while someone edits it. Its text waits in `drafts`, as an unsent comment does. */
+  type CommentEdit = { text: string; started: boolean; error?: string };
+  const EDIT = "comment:";
+  const waiting: Record<string, CommentEdit> = {};
+  for (const [name, text] of drafts ?? []) if (name.startsWith(EDIT)) waiting[name.slice(EDIT.length)] = { text, started: false };
+  const [edits, setEdits] = createSignal(waiting);
+  /** A comment that is already being edited keeps what is typed. */
+  const beginEdit = (id: string, text: string) => setEdits((current) => ({ [id]: { text, started: true }, ...current }));
+  /** Changes a comment that is still being edited. */
+  const changeEdit = (id: string, change: Partial<CommentEdit>) =>
+    setEdits((current) => {
+      const edit = current[id];
+      return edit ? { ...current, [id]: { ...edit, ...change } } : current;
+    });
+  const endEdit = (id: string) => {
+    drafts?.delete(EDIT + id);
+    setEdits(({ [id]: _, ...rest }) => rest);
+  };
+  // Each comment saves on its own, so a second one can be edited while the first is on its way.
+  type CommentSave = { itemId: string; title: string; content: string };
+  const saves = mutations.keyed<string, void, CommentSave, CommentSave>((id) => ({
+    onBefore: (intent) => {
+      changeEdit(id, { error: undefined });
+      return intent;
+    },
+    mutation: async ({ itemId, content }) => {
       const res = await apiClient[":id"].items[":itemId"].comments[":commentId"].$patch({
         param: { id: props.spaceId, itemId, commentId: id },
         json: { content },
@@ -84,22 +118,24 @@ export default function CommentsSection(props: Props) {
       if (!res.ok) throw new Error(await readResponseError(res, t.updateCommentFailed));
       await res.json();
     },
-    onError: (err) => setEditError(err.message),
+    // A failure stays under the text. When the item is no longer open, a toast names it; its text waits in the draft.
+    onError: (error, intent) => {
+      if (closed) toast(t.textNotSaved({ title: intent?.title ?? "", message: error.message }), { status: "bad", keep: true });
+      else changeEdit(id, { error: error.message });
+    },
     onSuccess: () => {
+      endEdit(id);
       announce(t.commentUpdated);
       props.onUpdate();
     },
-  });
+  }));
   const key = JSON.stringify([props.itemId, props.recurrenceId]);
-  const drafts = props.drafts;
   const [draft, setText] = createSignal(drafts?.get(key) ?? "");
   const setDraft = (value: string) => {
     setText(value);
     if (value) drafts?.set(key, value);
     else drafts?.delete(key);
   };
-  const [editing, setEditing] = createSignal<SpaceComment | null>(null);
-  const [edited, setEdited] = createSignal("");
   const post = async () => {
     const content = draft().trim();
     if (!content || createCommentMutation.loading()) return;
@@ -107,18 +143,20 @@ export default function CommentsSection(props: Props) {
     const outcome = await createCommentMutation.mutate(content);
     if (outcome === "success" && (!drafts || drafts.get(key)?.trim() === content)) setDraft("");
   };
-  const saveEdit = async () => {
-    const comment = editing();
-    const content = edited().trim();
-    if (!comment || !content || updateCommentMutation.loading()) return;
-    if ((await updateCommentMutation.mutate({ itemId: props.itemId, id: comment.id, content })) === "success") setEditing(null);
-  };
   const deleteComment = async (id: string) => {
     if (deleteCommentMutation.loading()) return;
-    if (await confirm({ title: t.deleteComment, description: t.deleteCommentQuestion, confirm: t.delete }))
-      void deleteCommentMutation.mutate(id);
+    const itemId = props.itemId;
+    if (await confirm({ title: t.deleteComment, description: t.deleteCommentQuestion, confirm: t.delete, danger: true }))
+      void deleteCommentMutation.mutate({ itemId, id });
   };
-  const sortedComments = () => [...props.comments].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+  // Rows follow the comment, not its data: a live update keeps the editor in a row, its focus and what is typed.
+  const ids = createMemo(
+    () =>
+      [...props.comments].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()).map((comment) => comment.id),
+    undefined,
+    { equals: (left, right) => left.length === right.length && left.every((id, index) => id === right[index]) },
+  );
+  const commentOf = (id: string) => props.comments.find((comment) => comment.id === id);
   const readFailed = createMemo<boolean>(
     (failed) => Boolean(props.loadError) || ((props.refreshing || props.loadingMore) && failed),
     false,
@@ -145,54 +183,94 @@ export default function CommentsSection(props: Props) {
         </Notice>
       </Show>
       <Show when={!props.loaded && !props.loading && props.loadError}>
-        {(error) => <Failed text={error()} onRetry={() => void props.onRetry()} />}
+        {(error) => <Failed quiet text={error()} onRetry={() => void props.onRetry()} />}
       </Show>
       <Show when={props.loadingMore}>
         <Loading rows={Math.max(1, props.loadingRows)} lines={2} lead="avatar" />
       </Show>
-      <Show when={!(props.loading && sortedComments().length === 0)} fallback={<Loading rows={2} lines={2} />}>
-        <For each={sortedComments()}>
-          {(comment) => (
-            <div class="it-cmt">
-              <Avatar
-                name={comment.userName ?? t.unknownUser}
-                image={comment.userId && comment.userAvatarHash ? cloudAvatarSource(comment.userId, comment.userAvatarHash) : undefined}
-                decorative
-              />
-              <div>
-                <div class="it-who">
-                  <b>{comment.userName ?? t.unknownUser}</b>
-                  <small>{dates.formatDateTimeRelative(comment.createdAt, props.dateConfig)}</small>
-                  <Show when={props.canWrite && (comment.canEdit || comment.canDelete)}>
-                    <span class="it-end">
-                      <Menu
-                        label={t.moreActionsFor({ label: comment.userName ?? t.unknownUser })}
-                        items={[
-                          ...(comment.canEdit
-                            ? [
-                                {
-                                  label: t.editComment,
-                                  icon: "pencil",
-                                  onClick: () => {
-                                    setEditError(undefined);
-                                    setEdited(comment.content);
-                                    setEditing(comment);
-                                  },
-                                },
-                              ]
-                            : []),
-                          ...(comment.canDelete
-                            ? [{ label: t.deleteComment, icon: "trash", danger: true, onClick: () => void deleteComment(comment.id) }]
-                            : []),
-                        ]}
-                      />
-                    </span>
-                  </Show>
-                </div>
-                <Prose markdown={comment.content} />
-              </div>
-            </div>
-          )}
+      <Show when={!(props.loading && ids().length === 0)} fallback={<Loading rows={2} lines={2} />}>
+        <For each={ids()}>
+          {(id) => {
+            const saving = saves(id);
+            let row: HTMLDivElement | undefined;
+            const leave = () => returnFocus(() => row, ".it-who button");
+            const cancel = () => {
+              endEdit(id);
+              leave();
+            };
+            const save = async (comment: SpaceComment) => {
+              const content = edits()[id]?.text.trim();
+              if (!content) return;
+              if (content === comment.content.trim()) return cancel();
+              if ((await saving.mutate({ itemId: props.itemId, title: props.itemTitle, content })) === "success") leave();
+            };
+            return (
+              <Show when={commentOf(id)}>
+                {(comment) => (
+                  <div ref={row} class="it-cmt">
+                    <Avatar
+                      name={comment().userName ?? t.unknownUser}
+                      image={
+                        comment().userId && comment().userAvatarHash
+                          ? cloudAvatarSource(comment().userId!, comment().userAvatarHash!)
+                          : undefined
+                      }
+                      decorative
+                    />
+                    <div>
+                      <div class="it-who">
+                        <b>{comment().userName ?? t.unknownUser}</b>
+                        <small>{dates.formatDateTimeRelative(comment().createdAt, props.dateConfig)}</small>
+                        <Show when={props.canWrite && (comment().canEdit || comment().canDelete)}>
+                          <span class="it-end">
+                            <Menu
+                              label={t.moreActionsFor({ label: comment().userName ?? t.unknownUser })}
+                              items={[
+                                ...(comment().canEdit
+                                  ? [
+                                      {
+                                        label: t.editComment,
+                                        icon: "pencil",
+                                        onClick: () => beginEdit(id, comment().content),
+                                      },
+                                    ]
+                                  : []),
+                                ...(comment().canDelete
+                                  ? [{ label: t.deleteComment, icon: "trash", danger: true, onClick: () => void deleteComment(id) }]
+                                  : []),
+                              ]}
+                            />
+                          </span>
+                        </Show>
+                      </div>
+                      <Show when={props.canWrite && comment().canEdit && edits()[id]} fallback={<Prose markdown={comment().content} />}>
+                        {(edit) => (
+                          <MarkdownEdit
+                            started={edit().started}
+                            label={t.editComment}
+                            value={edit().text}
+                            original={comment().content}
+                            rows={3}
+                            required
+                            save={t.saveComment}
+                            busy={saving.loading()}
+                            error={edit().error}
+                            onChange={(value) => {
+                              if (!edits()[id]) return;
+                              changeEdit(id, { text: value });
+                              drafts?.set(EDIT + id, value);
+                            }}
+                            onSave={() => void save(comment())}
+                            onCancel={cancel}
+                          />
+                        )}
+                      </Show>
+                    </div>
+                  </div>
+                )}
+              </Show>
+            );
+          }}
         </For>
       </Show>
       <Show when={props.canWrite}>
@@ -207,51 +285,13 @@ export default function CommentsSection(props: Props) {
               onChange={setDraft}
               placeholder={t.commentPlaceholder}
               rows={2}
-              actions={(insert) => (
-                <>
-                  <Button
-                    variant="ghost"
-                    icon="at"
-                    label={t.insertAt}
-                    disabled={createCommentMutation.loading()}
-                    onClick={() => insert("@")}
-                  />
-                  <Button
-                    variant="primary"
-                    icon="arrow-up"
-                    label={t.postComment}
-                    busy={createCommentMutation.loading()}
-                    disabled={!draft().trim()}
-                    onClick={() => void post()}
-                  />
-                </>
-              )}
+              maxRows={10}
+              send={{ label: t.postComment, busy: createCommentMutation.loading() }}
               disabled={createCommentMutation.loading()}
               onSubmit={() => void post()}
             />
           </Field>
         </div>
-      </Show>
-      <Show when={editing()}>
-        <Dialog
-          title={t.editComment}
-          open
-          onOpenChange={(open) => !open && !updateCommentMutation.loading() && setEditing(null)}
-          foot={
-            <>
-              <Button disabled={updateCommentMutation.loading()} onClick={() => setEditing(null)}>
-                {t.cancel}
-              </Button>
-              <Button variant="primary" busy={updateCommentMutation.loading()} disabled={!edited().trim()} onClick={() => void saveEdit()}>
-                {t.saveComment}
-              </Button>
-            </>
-          }
-        >
-          <Field label={t.comment} name="comment-edit" required error={editError()}>
-            <Input multiline disabled={updateCommentMutation.loading()} value={edited()} onInput={setEdited} />
-          </Field>
-        </Dialog>
       </Show>
     </section>
   );

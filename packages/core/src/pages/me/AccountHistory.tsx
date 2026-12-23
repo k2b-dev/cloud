@@ -1,4 +1,4 @@
-import { Chip, Digest } from "@k2b/ui/v2";
+import { Chip, Digest, Text } from "@k2b/ui/v2";
 import type { ActivityRow } from "./activity-labels";
 
 /** A successful step needs no chip. A delivery's reason stays visible before its source. */
@@ -26,10 +26,14 @@ export default function AccountHistory(props: {
         id: row.id,
         icon: row.icon,
         tone: row.outcome?.tone === "ok" ? undefined : row.outcome?.tone,
-        text: row.title,
+        // the target follows quietly in the same sentence, so a wide entry is one line
+        text: (
+          <>
+            {row.title} <Text muted>{row.detail ? `${row.detail} · ${row.source}` : row.source}</Text>
+          </>
+        ),
         href: props.href(row.id),
         current: props.current === row.id,
-        description: row.detail ? `${row.detail} · ${row.source}` : row.source,
         at: row.at,
         time: row.time,
         tag: outcomeChip(row),

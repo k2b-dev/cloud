@@ -115,6 +115,7 @@ export function HeaderRows(props: {
               action={{
                 label: props.t.delete,
                 icon: "x",
+                danger: true,
                 disabled: props.disabled,
                 onClick: () => props.onChange(props.headers.filter((_, position) => position !== index())),
               }}

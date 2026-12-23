@@ -21,9 +21,10 @@ export default function PrivacyCountdown(props: { timerSeconds: number }) {
             <circle class="cloud-privacy-countdown__arc" cx="20" cy="20" r="18" pathLength="1" />
           </svg>
           <i class="ti ti-eye-off" />
-          <b class="cloud-privacy-countdown__seconds" data-cloud-privacy-seconds="">
+          {/* no `b`: on every signed-in page it would ask for the bold face, and the style sets its own weight */}
+          <span class="cloud-privacy-countdown__seconds" data-cloud-privacy-seconds="">
             10
-          </b>
+          </span>
         </span>
         <span class="cloud-privacy-countdown__label">{privacyScreenMessages.resolve([locale()]).t.soon}</span>
       </div>

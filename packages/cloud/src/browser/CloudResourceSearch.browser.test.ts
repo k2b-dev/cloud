@@ -535,7 +535,7 @@ for (const lang of ["en", "de"]) {
   test(`app launcher hides admin from public discovery (${lang})`, async () => {
     const publicView = await open(views[1]!, `/?launcher&public&lang=${lang}&q=admin`);
     try {
-      await publicView.page.getByText(lang === "de" ? "Keine Treffer für „admin“." : "No results for “admin”.").waitFor();
+      await publicView.page.getByText(lang === "de" ? "Keine Treffer für „admin“" : "No results for “admin”").waitFor();
       expect(await publicView.page.getByRole("option").count()).toBe(0);
     } finally {
       await publicView.close();

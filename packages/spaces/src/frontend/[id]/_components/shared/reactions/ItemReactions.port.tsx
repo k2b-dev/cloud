@@ -1,6 +1,6 @@
 import { reactionPeople } from "@k2b/ui";
-import { Reactions, useLocale } from "@k2b/ui/v2";
-import { createEffect, createMemo, onCleanup, onMount } from "solid-js";
+import { EmojiPicker, Icon, Popover, Reactions, useLocale } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { MAX_ITEM_REACTION_EMOJI, type SpaceItemReaction } from "@/contracts";
 import { useSpaceMessages } from "../../../messages";
@@ -8,6 +8,8 @@ import { queueReaction, type ReactionIntent, type ReactionNotice, shownReactions
 import type { ReactionToasts } from "./reaction-toasts";
 
 const ADD = "add";
+/** The "+" beside the chips, or the button with words while there are none. */
+const ADD_BUTTON = '[data-k2-part="Reactions"] > button[aria-label], .it-react-add > button';
 /**
  * The reaction control that had the focus when it left the page, because its card was rebuilt, such as by the column
  * reload after a saved reaction, or because its chip went away. The bar gives it back, or the place it was at. Any
@@ -18,7 +20,7 @@ const controlKey = (target: EventTarget | null) => {
   if (!(target instanceof Element)) return undefined;
   const chip = target.closest<HTMLElement>("[data-reaction-key]");
   if (chip) return chip.dataset.reactionKey;
-  return target.closest('[data-k2-part="Reactions"] > button[aria-label]') ? ADD : undefined;
+  return target.closest(ADD_BUTTON) ? ADD : undefined;
 };
 
 const focusDocuments = new WeakSet<Document>();
@@ -31,6 +33,8 @@ type Props = {
   /** Chips toggle and "Add reaction" shows; otherwise chips only read. */
   canReact: boolean;
   notices: ReactionToasts;
+  /** Words for the first reaction, such as "Reaction" in a row of ways to add something; the chips follow it. */
+  first?: string;
   focusFallback?: () => HTMLElement | null | undefined;
 };
 
@@ -79,9 +83,10 @@ export default function ItemReactions(props: Props) {
       ),
     }));
 
+  const [picking, setPicking] = createSignal(false);
   let wrapper: HTMLDivElement | undefined;
   const chips = () => [...(wrapper?.querySelectorAll<HTMLElement>("[data-reaction-key]") ?? [])];
-  const addButton = () => wrapper?.querySelector<HTMLElement>('[data-k2-part="Reactions"] > button[aria-label]');
+  const addButton = () => wrapper?.querySelector<HTMLElement>(ADD_BUTTON);
   const tryFocus = (control: HTMLElement | null | undefined) => {
     control?.focus({ preventScroll: true });
     return Boolean(control) && document.activeElement === control;
@@ -132,10 +137,11 @@ export default function ItemReactions(props: Props) {
   });
 
   return (
-    // Approved spaces-v2-mockup v7, task/event: the reaction row beneath the item's properties.
+    // The detail uses a fact for the first reaction. Cards keep their compact add control.
     <div
       ref={wrapper}
       data-port="item-reactions"
+      classList={{ "it-reacts": !!props.first }}
       onFocusIn={(event) => {
         const key = controlKey(event.target);
         const position = key === ADD ? chips().length : chips().findIndex((chip) => chip.dataset.reactionKey === key);
@@ -153,12 +159,44 @@ export default function ItemReactions(props: Props) {
         });
       }}
     >
-      <Reactions
-        label={t.reactions}
-        reactions={items()}
-        onToggle={props.canReact ? toggle : undefined}
-        add={props.canReact ? { onPick: pick } : undefined}
-      />
+      <Show
+        when={props.canReact && items().length === 0 && props.first}
+        fallback={
+          <Reactions
+            label={t.reactions}
+            reactions={items()}
+            onToggle={props.canReact ? toggle : undefined}
+            add={props.canReact ? { onPick: pick } : undefined}
+          />
+        }
+      >
+        {(words) => (
+          // k2b-ui gap: the "+" of `Reactions` is a symbol alone; this button stands with the item’s other facts.
+          <span class="it-react-add">
+            <Popover
+              variant="text"
+              title={t.reaction}
+              open={picking()}
+              onOpenChange={setPicking}
+              content={
+                <EmojiPicker
+                  onPick={(emoji) => {
+                    setPicking(false);
+                    pick(emoji);
+                  }}
+                />
+              }
+            >
+              <span class="it-fv it-unset">
+                <span class="it-fi">
+                  <Icon name="mood-plus" />
+                </span>
+                <span class="it-ft">{words()}</span>
+              </span>
+            </Popover>
+          </span>
+        )}
+      </Show>
     </div>
   );
 }

@@ -345,7 +345,7 @@ describe(`Spaces templates in the new item dialog in ${browserName}`, () => {
     }
   }, 60_000);
 
-  test("the Space's menu: Enter opens it with the blank task before the templates, and Create template after them", async () => {
+  test("the Space's menu: Enter opens it with the blank task and Create template together, before the templates", async () => {
     const page = await openPage(desktop, "en");
     try {
       const button = plus(page);
@@ -356,13 +356,14 @@ describe(`Spaces templates in the new item dialog in ${browserName}`, () => {
       await menu.waitFor();
       await settle(page);
       const entries = await menu.getByRole("menuitem").allTextContents();
-      // the ways to create stand together, in the order the create menu had: blank, the templates, a new template
+      // the ways to create stand together, the blank one first; the templates follow under their own names
       const blank = entries.findIndex((entry) => entry.startsWith("Blank task"));
       const create = entries.findIndex((entry) => entry.startsWith("Create template…"));
       expect(blank).toBeGreaterThanOrEqual(0);
+      expect(create).toBe(blank + 1);
       for (const template of templates) {
         const at = entries.findIndex((entry) => entry.startsWith(template.name));
-        expect(at > blank && at < create).toBe(true);
+        expect(at).toBeGreaterThan(create);
       }
       await shoot(page, "desktop-03-menu");
       await menu.getByRole("menuitem", { name: /^Blank task/ }).click();

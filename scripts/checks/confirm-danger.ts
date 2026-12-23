@@ -22,6 +22,11 @@ const inKey = (key: string): boolean => key.split(/(?=[A-Z])/).some((word) => DE
 /** The types of a menu's entries, in v2 and v1: what is declared as one is an entry wherever a menu takes it from. */
 const MENU_TYPE = /\b(?:MenuEntry|MenuItem|DropdownItem|DropdownAction)\b/;
 
+/** The types of an action as data in v2: what is declared as one becomes a button wherever a component takes it. */
+const ACTION_TYPE = /\b(?:Action|RowAction|TwoActions)\b/;
+/** The props that take an action as data, on a component and inside the object of another prop (`selection`). */
+const ACTION_PROPS = new Set(["action", "actions", "back", "deeds", "menu", "more", "primary", "rowAction", "secondary", "selection"]);
+
 const nameOf = (node: ts.PropertyName | undefined): string | undefined =>
   node && (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) ? node.text : undefined;
 
@@ -81,13 +86,15 @@ const valueOf = (entry: Property | undefined): ts.Expression | undefined =>
   entry && (ts.isPropertyAssignment(entry) ? entry.initializer : entry.name);
 
 /**
- * The questions, primary buttons and menu entries of one file that make something go away and are not red. What each is
- * about comes from its words: their text, their message key, or the message's text in the catalogs.
+ * The questions, buttons, menu entries and actions as data of one file that make something go away and are not
+ * red. What each is about comes from its words: their text, their message key, or the message's text in the catalogs.
  */
 export const confirmDangerFindings = (file: string, source: string, messages: Messages = new Map()): Finding[] => {
-  if (!/\bconfirm\b|"primary"|<Menu/.test(source) && !MENU_TYPE.test(source)) return [];
+  if (!/\bconfirm\b|<Button\b|<Menu|\b(?:actions?|deeds|menu|rowAction)\b/.test(source) && !MENU_TYPE.test(source)) return [];
   const { sourceFile, findings } = parseSource(file, source);
   const v2 = /from "(?:@k2b\/ui\/v2|\.\/(?:button|menu|overlays))"/.test(source);
+  // v1's `Button` has no `danger`, its red look is a variant
+  const v2Button = v2 && !/import \{[^}]*\bButton\b[^}]*\} from "@k2b\/ui"/.test(source);
   // a file that asks, or that makes the questions of one that does
   const asks = /\b(?:confirm|ask)\(|Question\b|\bConfirmOptions\b/.test(source);
 
@@ -165,40 +172,67 @@ export const confirmDangerFindings = (file: string, source: string, messages: Me
     tag.attributes.properties.find(
       (entry): entry is ts.JsxAttribute => ts.isJsxAttribute(entry) && entry.name.getText(sourceFile) === name,
     );
-  const button = (node: ts.JsxElement) => {
-    const variant = attributeOf(node.openingElement, "variant")?.initializer;
-    if (!variant || !ts.isStringLiteral(variant) || variant.text !== "primary") return;
-    const danger = attributeOf(node.openingElement, "danger");
+  /** A `Button`, also a quiet one of a symbol alone: its words, or the name (`label`) of its symbol. */
+  const button = (tag: ts.JsxOpeningLikeElement, children: readonly ts.JsxChild[]) => {
+    const danger = attributeOf(tag, "danger");
     const off = danger?.initializer && ts.isJsxExpression(danger.initializer) ? danger.initializer : undefined;
     if (danger && (off?.expression?.kind !== ts.SyntaxKind.FalseKeyword || /\/[/*].*\p{L}/u.test(off.getText(sourceFile)))) return;
-    const words = node.children.map((child) => {
+    // what only closes keeps its thing
+    if (attributeOf(tag, "closes") || inDangerZone(tag)) return;
+    const words = children.map((child) => {
       if (ts.isJsxText(child)) return TEXT.test(child.text) ? `"${child.text.trim()}"` : undefined;
       return ts.isJsxExpression(child) ? deed(child.expression) : undefined;
     });
-    report(node, "This primary button", words.find(Boolean), "`danger`");
+    const label = attributeOf(tag, "label")?.initializer;
+    const name = label && (ts.isJsxExpression(label) ? deed(label.expression) : ts.isStringLiteral(label) ? deed(label) : undefined);
+    // a bin deletes, whatever its name is; as a link it leads to the trash
+    const icon = attributeOf(tag, "icon")?.initializer;
+    const bin =
+      !attributeOf(tag, "href") && icon && ts.isStringLiteral(icon) && /^trash(?:-x)?$/.test(icon.text)
+        ? `the symbol "${icon.text}"`
+        : undefined;
+    const about = words.find(Boolean) ?? name ?? bin;
+    // "Discard" beside Save throws typing away and stands on every page with a form: only as the main button is it red
+    const variant = attributeOf(tag, "variant")?.initializer;
+    const look = variant && ts.isStringLiteral(variant) ? variant.text : undefined;
+    // v1's red button
+    if (look === "danger") return;
+    if (look !== "primary" && about && /discard|verwerfen/i.test(about)) return;
+    report(tag, "This button", about, v2Button ? "`danger`" : '`variant="danger"`');
   };
   const seen = new Set<ts.Node>();
-  /** The entries a menu takes: written in place, or in the constant or the function it names. */
-  const entries = (node: ts.Node): void => {
+  /** The entries a menu takes and the actions a component takes: written in place, or in the constant or function named. */
+  const entries = (node: ts.Node, what: "menu entry" | "action" = "menu entry"): void => {
     if (seen.has(node)) return;
     seen.add(node);
     if (ts.isObjectLiteralExpression(node) && property(node, "label")) {
-      const about = () => deed(valueOf(property(node, "label")));
-      if (property(node, "onClick") && !decided(node)) report(node, "This menu entry", about());
+      const icon = valueOf(property(node, "icon"));
+      const bin = icon && ts.isStringLiteral(icon) && /^trash(?:-x)?$/.test(icon.text) && !property(node, "href");
+      const about = () => deed(valueOf(property(node, "label"))) ?? (bin ? `the symbol "${icon.text}"` : undefined);
+      if ((property(node, "onClick") || property(node, "href")) && !decided(node)) report(node, `This ${what}`, about());
       const variant = property(node, "variant");
       if (property(node, "action") && !(variant && (/"danger"/.test(variant.getText(sourceFile)) || explained(variant))))
-        report(node, "This menu entry", about(), '`variant: "danger"`');
+        report(node, `This ${what}`, about(), '`variant: "danger"`');
     }
     const named = ts.isCallExpression(node) ? node.expression : node;
     if (ts.isIdentifier(named)) {
       const made = constants.get(named.text) ?? functions.get(named.text);
-      if (made) entries(made);
+      if (made) entries(made, what);
     }
     ts.forEachChild(node, (child) => {
       // what an entry does and how it looks is none of the menu
-      if ((ts.isPropertyAssignment(child) || ts.isMethodDeclaration(child)) && nameOf(child.name) !== "items") return;
-      entries(child);
+      if (ts.isPropertyAssignment(child) || ts.isMethodDeclaration(child)) {
+        const name = nameOf(child.name);
+        if (name !== "items" && !(what === "action" && name && ACTION_PROPS.has(name))) return;
+      }
+      entries(child, what);
     });
+  };
+
+  const inDangerZone = (node: ts.Node): boolean => {
+    for (let at = node.parent; at; at = at.parent)
+      if (ts.isJsxOpeningElement(at) || ts.isJsxSelfClosingElement(at)) return at.tagName.getText(sourceFile) === "DangerZone";
+    return false;
   };
 
   const visit = (node: ts.Node): void => {
@@ -210,7 +244,9 @@ export const confirmDangerFindings = (file: string, source: string, messages: Me
     }
     // a question is told by its shape, so one that a helper builds or a call spreads is seen where it is written
     if (asks && ts.isObjectLiteralExpression(node) && property(node, "confirm")) question(node);
-    if (v2 && ts.isJsxElement(node) && node.openingElement.tagName.getText(sourceFile) === "Button") button(node);
+    if (v2 && ts.isJsxElement(node) && node.openingElement.tagName.getText(sourceFile) === "Button")
+      button(node.openingElement, node.children);
+    if (v2 && ts.isJsxSelfClosingElement(node) && node.tagName.getText(sourceFile) === "Button") button(node, []);
     if (
       v2 &&
       (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) &&
@@ -219,17 +255,28 @@ export const confirmDangerFindings = (file: string, source: string, messages: Me
       const items = attributeOf(node, "items");
       if (items) entries(items);
     }
+    // a component's prop, or the key of an object that describes one (an entry of the navigation, a page's frame); every
+    // deed of a `DangerZone` is red by its place, and the way out of an empty state (`inlineAction`) is a link
+    if (ts.isJsxAttribute(node) && node.initializer) {
+      const name = node.name.getText(sourceFile);
+      // only v2 has `deeds`, so an app's own component around a `Notice` is read too
+      if (name === "deeds" || (v2 && ACTION_PROPS.has(name))) entries(node.initializer, "action");
+    }
+    if (v2 && ts.isPropertyAssignment(node) && ACTION_PROPS.has(nameOf(node.name) ?? "") && !inDangerZone(node))
+      entries(node.initializer, "action");
     const declared =
       ts.isVariableDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionDeclaration(node) || ts.isSatisfiesExpression(node)
         ? node.type
         : undefined;
-    if (declared && MENU_TYPE.test(declared.getText(sourceFile))) {
+    const type = declared?.getText(sourceFile) ?? "";
+    const isAction = v2 && ACTION_TYPE.test(type);
+    if (isAction || MENU_TYPE.test(type)) {
       const made = ts.isVariableDeclaration(node)
         ? node.initializer
         : ts.isSatisfiesExpression(node)
           ? node.expression
           : (node as ts.ArrowFunction | ts.FunctionDeclaration).body;
-      if (made) entries(made);
+      if (made) entries(made, isAction ? "action" : "menu entry");
     }
     ts.forEachChild(node, visit);
   };
@@ -237,13 +284,10 @@ export const confirmDangerFindings = (file: string, source: string, messages: Me
   return findings;
 };
 
-/** Files whose question turns red with other open work on the same lines. Take one out once that work is in. */
-const RED_ELSEWHERE = new Set(["packages/spaces/src/frontend/[id]/_components/detail/CommentsSection.port.tsx"]);
-
 export const rule: Rule = {
   name: "confirm-danger",
   description:
-    "Questions, primary buttons and menu entries that delete, remove, revoke or discard something are red (a quiet button is not read: it may only open such a question)",
+    'Questions, buttons, menu entries and actions as data that delete, remove, revoke or discard something are red (a quiet "Discard" beside Save, what only closes and a link to the trash are not)',
   run: async ({ workspaceRoot }) => {
     const roots = [join(workspaceRoot, "packages"), join(workspaceRoot, "pwas"), join(workspaceRoot, "docs-site", "src")];
     const files = roots
@@ -257,8 +301,6 @@ export const rule: Rule = {
       catalogs.set(owner, messages);
       if (source.includes("i18n.define")) collectMessages(parseSource(file, source).sourceFile, messages);
     }
-    return files
-      .filter(({ file }) => !RED_ELSEWHERE.has(relative(workspaceRoot, file).split(sep).join("/")))
-      .flatMap(({ file, source, owner }) => confirmDangerFindings(file, source, catalogs.get(owner)));
+    return files.flatMap(({ file, source, owner }) => confirmDangerFindings(file, source, catalogs.get(owner)));
   },
 };

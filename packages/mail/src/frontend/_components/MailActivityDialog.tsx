@@ -3,6 +3,7 @@ import { Dialog, Digest, Empty, Failed, Icon, Illustration, openDialog, Section 
 import { For, Show } from "solid-js";
 import type { MailActivityEvent } from "../../service/collaboration";
 import { conversationActivityDays } from "./mail-activity-presentation";
+import { mailRetry } from "./mail-failure-text";
 import { mailReaderMessages } from "./mail-reader-messages";
 
 /** "…" → "Show activity": what happened to the conversation as the shared timeline, newest first. */
@@ -30,7 +31,9 @@ export const openMailActivityDialog = (options: {
           when={!options.unavailable}
           fallback={
             <Failed
-              text={t.activityUnavailable}
+              title={t.activityUnavailableTitle}
+              titleLevel={3}
+              {...mailRetry(options.locale)}
               onRetry={() => {
                 close();
                 options.onRetry();
@@ -38,7 +41,10 @@ export const openMailActivityDialog = (options: {
             />
           }
         >
-          <For each={days} fallback={<Empty illustration={<Illustration name="welcome" />} text={t.noActivity} />}>
+          <For
+            each={days}
+            fallback={<Empty illustration={<Illustration name="welcome" />} title={t.noActivityTitle} titleLevel={3} text={t.noActivity} />}
+          >
             {([day, entries]) => (
               <Section title={day}>
                 <Digest

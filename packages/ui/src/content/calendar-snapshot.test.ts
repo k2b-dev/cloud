@@ -3,7 +3,7 @@ import type { CalendarEvent } from "./Calendar";
 import { addDayKeys, buildDays, DAY_PHONE_HOUR_PX, planDayBands, WEEK_PHONE_HOUR_PX } from "./calendar-days";
 import { type MonthItem, monthItems, normalizeEvents, timeEntries } from "./calendar-events";
 import { fitMonthWeek, layoutMonthWeek, MONTH_MAX_LANES } from "./calendar-month-layout";
-import { planCalendarSnapshot } from "./calendar-snapshot";
+import { calendarReachesBeforeDay, planCalendarSnapshot } from "./calendar-snapshot";
 
 const context = { timeZone: "UTC", firstDayOfWeek: 1 as const };
 const first = "2026-10-26";
@@ -176,4 +176,15 @@ describe("pure calendar snapshot planner", () => {
         }).toEqual({ seed, counts: countsOf(events, {}) });
       }
     });
+});
+
+test("a day says that the night before still takes hours of it, by the rule the day view draws", () => {
+  const berlin = { timeZone: "Europe/Berlin" };
+  const night: CalendarEvent[] = [
+    { id: "Night1", title: "Night", start: "2026-12-26T23:30:00+01:00", end: "2026-12-27T01:30:00+01:00" },
+    { id: "Trip01", title: "Trip", start: "2026-12-28T00:00:00+01:00", end: "2026-12-29T00:00:00+01:00", allDay: true },
+  ];
+  const busy = (day: string) => calendarReachesBeforeDay(night, day, [6, 22], berlin);
+  expect(["2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29"].map(busy)).toEqual([false, true, false, false]);
+  expect(calendarReachesBeforeDay([], "2026-12-27", [6, 22], berlin)).toBe(false);
 });

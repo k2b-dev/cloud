@@ -1,6 +1,6 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
 import { i18n } from "@k2b/stdlib";
-import { type DropdownAction, type DropdownItem, toast, useLocale } from "@k2b/ui";
+import { type DropdownAction, toast, useLocale } from "@k2b/ui";
 import { createContext, createMemo, onMount, type ParentProps, useContext } from "solid-js";
 
 export const mailCloudIdMessages = i18n.define({
@@ -86,8 +86,10 @@ export const useMailCloudId = () => {
     if (!cloudUrl) return [];
     const { conversationId, messageId } = target;
     return [
-      ...(messageId ? [{ label: t().copyMessage, icon: "ti ti-id", action: () => copy("message", messageId) }] : []),
-      ...(conversationId ? [{ label: t().copyConversation, icon: "ti ti-id", action: () => copy("conversation", conversationId) }] : []),
+      ...(messageId ? [{ label: t().copyMessage, icon: "ti ti-id", immediate: true, action: () => copy("message", messageId) }] : []),
+      ...(conversationId
+        ? [{ label: t().copyConversation, icon: "ti ti-id", immediate: true, action: () => copy("conversation", conversationId) }]
+        : []),
     ];
   };
 
@@ -96,10 +98,5 @@ export const useMailCloudId = () => {
     t,
     copy,
     actions,
-    /** The menu section every Mail "…" menu ends with. */
-    section: (target: MailCloudIdTarget): DropdownItem[] => {
-      const items = actions(target);
-      return items.length > 0 ? [{ sectionLabel: t().section, items }] : [];
-    },
   };
 };

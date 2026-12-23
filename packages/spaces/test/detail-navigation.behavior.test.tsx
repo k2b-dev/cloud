@@ -72,6 +72,7 @@ const detail = (itemId: string, override = false) =>
   ({
     item: { id: itemId },
     comments: { items: [], page: 1, perPage: 50, total: 0, hasNext: false },
+    history: { rows: [], nextCursor: null },
     commentTarget: { itemId, recurrenceId: override ? "2026-08-10T10:00:00.000Z" : null },
     recurringContext: override
       ? {

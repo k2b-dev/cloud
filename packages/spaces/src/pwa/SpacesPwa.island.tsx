@@ -6,7 +6,6 @@ import { query } from "@k2b/stdlib/solid";
 import {
   APP_WORKSPACE_SWITCHER_SEARCH_FROM,
   AppWorkspace,
-  ButtonLink,
   Dropdown,
   type DropdownItem,
   IconButton,
@@ -152,11 +151,12 @@ export default function SpacesPwa(props: Props) {
     return task.error() ? { kind: "failed", item: opening() } : { kind: "loading", item: opening() };
   };
   const refreshTask = () => task.invalidate();
-  // Query errors include source-driven reads, such as reopening the last task with a retained snapshot.
+  // Query errors include source-driven reads, such as reopening the last task with a retained snapshot. Without one
+  // the pane itself says that the task failed and offers the retry, so no toast repeats it.
   const retryRefresh = () => refreshTask().catch(() => undefined);
   createEffect(
     on(task.error, (error) => {
-      if (error) retryToast(t().taskLoadFailed, t().retry, () => void retryRefresh(), { untilClosed: true });
+      if (error && detail()?.kind === "ready") retryToast(t().taskLoadFailed, t().retry, () => void retryRefresh(), { untilClosed: true });
     }),
   );
   refreshOnReturn(() => {
@@ -668,15 +668,10 @@ export default function SpacesPwa(props: Props) {
                   <Match when={!props.spaces.entries.length}>
                     <div class="spaces-pwa spaces-pwa-space__state">
                       <Placeholder
-                        icon="ti ti-layout-kanban"
-                        title={t().noSpace}
-                        description={t().noSpaceHint}
-                        action={
-                          <ButtonLink variant="secondary" href={buildSpaceHref()}>
-                            <i class="ti ti-external-link" aria-hidden="true" />
-                            {t().openSpacesWeb}
-                          </ButtonLink>
-                        }
+                        variant="panel"
+                        illustration={<Illustration name="welcome" />}
+                        description={`${t().noSpace}.`}
+                        inlineAction={{ label: t().openSpacesWeb, href: buildSpaceHref() }}
                       />
                     </div>
                   </Match>
@@ -791,7 +786,9 @@ export default function SpacesPwa(props: Props) {
           >
             <Switch>
               <Match when={!selection()}>
-                <Placeholder illustration={<Illustration name="preview" />} title={t().noTask} description={t().noTaskHint} />
+                <div class="spaces-pwa-task__state">
+                  <Placeholder variant="panel" illustration={<Illustration name="preview" />} description={`${t().noTask}.`} />
+                </div>
               </Match>
               <Match when={detail()}>
                 {(state) => (

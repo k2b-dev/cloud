@@ -64,12 +64,25 @@ export function createSecretsDialog(artifactClient: typeof chatCodeClient) {
           <Placeholder state="loading" />
         </Show>
         <Show when={!entries.loading && entries.error}>
-          <Placeholder state="error" description={t().loadFailed} inlineAction={{ label: t().retry, onClick: () => void refetch() }} />
+          <Placeholder
+            state="error"
+            title={t().secretsFailedTitle}
+            titleLevel={3}
+            description={t().loadAgain}
+            inlineAction={{ label: t().loadAgainAction, onClick: () => void refetch() }}
+          />
         </Show>
         <Show when={!entries.loading && !entries.error}>
           <Show
             when={entries()?.length}
-            fallback={<Placeholder description={t().noSecrets} inlineAction={{ label: copy().add, onClick: () => void edit() }} />}
+            fallback={
+              <Placeholder
+                title={t().noSecretsTitle}
+                titleLevel={3}
+                description={t().noSecrets}
+                inlineAction={{ label: t().noSecretsAdd, onClick: () => void edit() }}
+              />
+            }
           >
             <div class="flex max-h-80 flex-col gap-1 overflow-auto">
               <For each={entries()}>

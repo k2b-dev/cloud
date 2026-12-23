@@ -23,7 +23,9 @@ for the reading column.
 `MarkdownField` from `@k2b/editor/field` shows Markdown formatted and loads
 the editor only when a person starts to edit, in the same place and at the
 same height; its entry imports only `Prose` from `@k2b/ui/v2`. Import its
-styles from `@k2b/editor/field.css`.
+styles from `@k2b/editor/field.css`. Use `rows` and `maxRows` for a growing
+field and `send` with `onSubmit` for a floating send arrow. Use `quiet` for
+a borderless field that grows with its content and `onBlur` to save on exit.
 
 The package builds on `@k2b/ui`'s text editor and does not depend on Cloud.
 It ships TypeScript and Solid JSX source; bundle it with a Solid compiler, as

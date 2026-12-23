@@ -248,6 +248,7 @@ export default function QuietTimeSection(props: {
             </NotificationRow>
             <div class="side-action">
               <Button
+                danger
                 variant="text"
                 icon="trash"
                 disabled={saving()}

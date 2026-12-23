@@ -419,6 +419,7 @@ export default function SyncScreen(props: SyncScreenProps) {
                               {view().target.kind === "topic" ? t().syncReplay : t().syncRequeue}
                             </Button>
                             <Button
+                              danger
                               variant="ghost"
                               icon="trash"
                               label={t().syncDeleteDeadLetter}

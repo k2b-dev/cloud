@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import type { Browser, Locator, Page } from "playwright";
 import { browserName, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle } from "../../test/v2-behavior/harness";
+import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-confirm-island.entry";
 import type {} from "../../test/v2-overlays.demo";
 import { measureV2Layout } from "./testing";
@@ -23,12 +24,14 @@ let browser: Browser;
 let bundle: string;
 let delayedSheetBundle: string;
 let island: string;
+let editorClient: string;
 beforeAll(async () => {
   // The bundler resolves the entry beside the behaviour harness; ours lives one folder up in test/.
-  [bundle, delayedSheetBundle, island, browser] = await Promise.all([
+  [bundle, delayedSheetBundle, island, editorClient, browser] = await Promise.all([
     demoBundle("../v2-overlays"),
     demoBundle("../v2-overlays", { delaySheet: true }),
     demoBundle("../v2-confirm-island"),
+    bundleV2Entry("v2-dialog-editor.client.tsx", "dom"),
     launchBrowser(),
   ]);
 }, launchHookMs);
@@ -1102,6 +1105,36 @@ for (const touch of [false, true])
       },
       touch ? { width: 390, touch } : {},
     );
+  });
+
+// A rich text editor is no input, but a person types into it: on the phone it must not take the focus as its dialog
+// opens, or the keyboard comes up over the sheet. In a window it takes it, as a text field does. Text that cannot be
+// changed brings no keyboard.
+for (const [editor, phone] of [
+  ["role", "Speichern"],
+  ["editable", "Speichern"],
+  ["fixed", "Fassung reinigen"],
+] as const)
+  test(`dialog whose first control is an editor (${editor}): on the phone "${phone}" has the focus, in a window the editor`, async () => {
+    for (const [width, focus] of [
+      [390, phone],
+      [1440, "Fassung reinigen"],
+    ] as const) {
+      const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: width === 390, isMobile: width === 390 });
+      const errors = pageErrors(page);
+      try {
+        await page.setContent(
+          `<!doctype html><html lang="de" data-editor="${editor}"><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+        );
+        await page.addScriptTag({ content: editorClient });
+        await page.locator(".k2-dialog").waitFor();
+        await settled(page);
+        expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe(focus);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }
   });
 
 // The first control of a dialog takes the focus when it opens, but shows the focus ring only when the dialog was

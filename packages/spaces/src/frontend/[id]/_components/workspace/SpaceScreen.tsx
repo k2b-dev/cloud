@@ -226,63 +226,80 @@ export default function SpaceScreen(props: SpaceScreenProps) {
       else void create.createItem({ type: view() === "calendar" ? "event" : "task" });
     },
   });
-  const spaceMenu = (): MenuEntry[] => [
-    { label: t.spaceSettings, icon: "settings", href: `${spaceHref}/settings` },
-    // Head rule (29.11.): no search field in a head; the Space's search is the Cloud search scoped to it, here and with
-    // mod+shift+k, whose keycaps follow the keyboard (⌘ ⇧ K on a Mac).
-    {
-      label: t.searchInSpace({ space: state.space.name }),
-      icon: "search",
-      keys: menuKeys("mod+shift+k"),
-      onClick: () => void searchSpace(),
-    },
-    // The ways to create, from a template too, that the head's create menu held before the head rule; New task itself
-    // stands at the top of the sidebar.
-    ...(state.canWrite ? (["separator", ...createEntries(), "separator"] satisfies MenuEntry[]) : []),
-    ...(state.space.icalToken
-      ? [
-          {
-            label: ical.copied() ? t.copiedIcalUrl : t.copyIcalUrl,
-            icon: ical.copied() ? "check" : "calendar-share",
-            onClick: async () => {
-              try {
-                await ical.handleCopy();
-                if (ical.copied()) toast(t.copiedIcalUrl, { status: "ok" });
-              } catch {
-                toast(t.headCopyFailed, { status: "bad" });
-              }
+  const spaceMenu = (): MenuEntry[] => {
+    const main = [
+      { label: t.spaceSettings, icon: "settings", href: `${spaceHref}/settings` },
+      // Head rule (29.11.): no search field in a head; the Space's search is the Cloud search scoped to it, here and with
+      // mod+shift+k, whose keycaps follow the keyboard (⌘ ⇧ K on a Mac).
+      {
+        label: t.searchInSpace({ space: state.space.name }),
+        icon: "search",
+        keys: menuKeys("mod+shift+k"),
+        onClick: () => void searchSpace(),
+      },
+      ...(view() === "calendar" || view() === "kanban"
+        ? [
+            {
+              label: t.keyboardShortcuts,
+              icon: "keyboard",
+              onClick: view() === "calendar" ? openCalendarShortcuts : () => void shortcuts(),
             },
-          },
-        ]
-      : []),
-    ...(view() === "calendar" || view() === "kanban"
-      ? [{ label: t.keyboardShortcuts, icon: "keyboard", onClick: view() === "calendar" ? openCalendarShortcuts : () => void shortcuts() }]
-      : []),
-    ...(cloudId.available()
-      ? [
-          {
-            label: cloudIdMessages.resolve([locale()]).t.copy,
-            icon: "id",
-            onClick: () => cloudId.copy({ type: "spaces.space", id: state.space.id }),
-          },
-        ]
-      : []),
-    ...(props.people.length
-      ? [
-          {
-            title: t.headPeople,
-            // The people are named, not chosen: no entry has a deed, so each one is `disabled` and reads dimmed.
-            // k2b-ui gap: Menu has no read-only entry (full-strength words that focus passes over) for a list it
-            // only names; Spaces has no per-person filter that could give the entries a deed.
-            items: props.people.map((person) => ({
-              label: person.displayName,
-              icon: person.kind === "service_account" ? "robot" : "user",
-              disabled: true,
-            })),
-          },
-        ]
-      : []),
-  ];
+          ]
+        : []),
+    ];
+    const links = [
+      ...(state.space.icalToken
+        ? [
+            {
+              label: ical.copied() ? t.copiedIcalUrl : t.copyIcalUrl,
+              icon: ical.copied() ? "check" : "calendar-share",
+              onClick: async () => {
+                try {
+                  await ical.handleCopy();
+                  if (ical.copied()) toast(t.copiedIcalUrl, { status: "ok" });
+                } catch {
+                  toast(t.headCopyFailed, { status: "bad" });
+                }
+              },
+            },
+          ]
+        : []),
+      ...(cloudId.available()
+        ? [
+            {
+              label: cloudIdMessages.resolve([locale()]).t.copy,
+              icon: "id",
+              onClick: () => cloudId.copy({ type: "spaces.space", id: state.space.id }),
+            },
+          ]
+        : []),
+    ];
+    const create = state.canWrite ? createEntries() : [];
+    const commands = create.filter((entry) => entry !== "separator" && "label" in entry);
+    const templates = create.filter((entry) => entry !== "separator" && "title" in entry);
+    const long = main.length + links.length + commands.length > 7;
+    return [
+      ...main,
+      ...(long ? [{ title: t.createMenuNew, items: commands }] : commands),
+      ...(long ? [{ title: t.links, items: links }] : links),
+      ...templates,
+      ...(props.people.length
+        ? [
+            {
+              title: t.headPeople,
+              // The people are named, not chosen: no entry has a deed, so each one is `disabled` and reads dimmed.
+              // k2b-ui gap: Menu has no read-only entry (full-strength words that focus passes over) for a list it
+              // only names; Spaces has no per-person filter that could give the entries a deed.
+              items: props.people.map((person) => ({
+                label: person.displayName,
+                icon: person.kind === "service_account" ? "robot" : "user",
+                disabled: true,
+              })),
+            },
+          ]
+        : []),
+    ];
+  };
 
   /** The address the view committed last: the tabs keep its filters when they switch the view. */
   const [committedQuery, setCommittedQuery] = createSignal(state.query);

@@ -209,6 +209,21 @@ describe("Grids v2 SQL console", () => {
     expect(stored?.n).toBe(RUNS_KEPT);
   });
 
+  baseTest("the runs come newest first, also where their number gets one digit more", async () => {
+    const id = await workshop();
+    const owner = `account:${ben.user.id}`;
+    await sql`
+      INSERT INTO grids.sql_runs (id, base_id, owner, sql, summary) OVERRIDING SYSTEM VALUE
+      SELECT n, ${id}::uuid, ${owner}, 'SELECT ' || n, '{"outcome":"error","line":1}'::jsonb
+      FROM generate_series(999999998::bigint, 1000000001) AS n`;
+    expect(must(await listRuns(id, ben.caller)).items.map((run) => run.sql)).toEqual([
+      "SELECT 1000000001",
+      "SELECT 1000000000",
+      "SELECT 999999999",
+      "SELECT 999999998",
+    ]);
+  });
+
   baseTest("saved queries belong to their owner, at most 100 in a base", async () => {
     const id = await workshop();
     const saved = must(await saveSql(id, { name: " Lagerbestand ", sql: "SELECT name FROM teile", rows: 2 }, ben.caller));

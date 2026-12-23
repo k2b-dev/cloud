@@ -5,7 +5,7 @@ import { ResourceShortIdSchema, type SpaceComment } from "@/contracts";
 
 const spaceId = ResourceShortIdSchema.parse("Space1");
 const state = document.documentElement.dataset.state;
-const { spaceScreenProps, SPACE_DATES, SPACE_USER } = await import("./[id]/_components/workspace/space-screen.fixture");
+const { spaceScreenProps, SPACE_DATES, SPACE_NOW, SPACE_USER } = await import("./[id]/_components/workspace/space-screen.fixture");
 const { default: History } = await import("./[id]/_components/detail/ItemHistorySection.port");
 const { default: Comments } = await import("./[id]/_components/detail/CommentsSection.port");
 const { useItemComments } = await import("./[id]/_components/detail/use-item-comments");
@@ -41,6 +41,7 @@ function CommentsFixture() {
     <Comments
       spaceId={spaceId}
       itemId="Item01"
+      itemTitle="Count stock"
       recurrenceId={null}
       comments={comments.page().items}
       total={comments.page().total}
@@ -89,7 +90,27 @@ render(
           <Pane label="Item">
             <Canvas label="Item">
               {state === "history" ? (
-                <History spaceId={spaceId} itemId="Item01" dateConfig={SPACE_DATES} />
+                <History
+                  spaceId={spaceId}
+                  itemId="Item01"
+                  first={{
+                    rows: [
+                      {
+                        id: "Hist01",
+                        at: "2026-10-15T07:00:00.000Z",
+                        icon: "ti ti-check",
+                        sentence: "Robin completed the task",
+                        summary: "Completed task",
+                        details: [],
+                        by: "Robin",
+                        count: 2,
+                      },
+                    ],
+                    nextCursor: null,
+                  }}
+                  now={Date.parse(SPACE_NOW)}
+                  dateConfig={SPACE_DATES}
+                />
               ) : state === "comments" ? (
                 <CommentsFixture />
               ) : (

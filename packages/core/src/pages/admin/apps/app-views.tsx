@@ -67,7 +67,7 @@ const Hint = (props: Ctx & { app: AppPageData; hint: AppHint; onRemove: () => vo
   const entry = props.app.entry;
   const way = () =>
     words().target === "remove"
-      ? { label: words().action, icon: "trash", onClick: props.onRemove }
+      ? { label: words().action, icon: "trash", danger: true, onClick: props.onRemove }
       : {
           label: words().action,
           icon: words().create ? "plus" : undefined,
@@ -266,6 +266,7 @@ export function AppOverview(props: Ctx & { app: AppPageData }) {
                 {
                   label: t.removeTerm,
                   icon: "trash",
+                  danger: true,
                   disabled: removing(),
                   onClick: () => void remove(),
                 },

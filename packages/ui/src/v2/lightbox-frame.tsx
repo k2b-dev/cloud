@@ -96,6 +96,7 @@ const workbook = (item: LightboxItem) =>
   item.file?.mediaType?.split(";")[0]?.toLowerCase() === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const kindOf = (item: LightboxItem, full: boolean): Kind => {
   if (item.content) return "content";
+  if (item.file?.size === 0) return "none";
   const file = item.file ?? { path: item.name };
   const kind = getFileViewPreviewKind(file);
   if (
@@ -305,8 +306,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
   const toggleSize = () => {
     const active = document.activeElement;
     dialog.close();
-    if (expanded()) dialog.open = true;
-    else dialog.showModal();
+    if (!expanded()) dialog.showModal();
     setExpanded(!expanded());
     if (active instanceof HTMLElement && dialog.contains(active)) active.focus({ preventScroll: true });
   };
@@ -527,8 +527,9 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
             `Lightbox: "${shown.name}" shows no preview: ${views ? "its view needs the stylesheet of @k2b/ui with a .k2b-ui ancestor" : "pass renderers={lightboxRenderers} from @k2b/ui"}.`,
           );
       });
-    if (props.embedded) dialog.open = true;
-    else {
+    // In a pane it shows without being open: the browser gives an open dialog, also one that is no layer, the next
+    // Escape, so a viewer that arrives under a dialog would take the key that closes it.
+    if (!props.embedded) {
       opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       openerRing = ringOnReturn(opener);
       opener?.blur();
@@ -668,12 +669,15 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     <dialog
       ref={dialog}
       class="k2-lightbox"
+      // in a pane it is a part of the page, a dialog only over the whole screen
+      role={expanded() ? undefined : "group"}
       aria-label={shownName()}
       data-kind={kind()}
       data-tools={scaled() ? "" : undefined}
       data-strip={props.items.length >= NUMBERED ? "numbered" : props.items.length > 1 ? "" : undefined}
       data-touch-gallery={gallery() ? "" : undefined}
       data-inline={!expanded() ? "" : undefined}
+      data-compact={props.compact ? "" : undefined}
       style={pull() ? { "--k2-lightbox-pull": String(Math.min(1, pull() / (PULL_CLOSE * 2))) } : undefined}
       onCancel={(event) => {
         event.preventDefault();
@@ -693,32 +697,34 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       }}
     >
       <div class="k2-lightbox-head">
-        <div class="k2-lightbox-start">
-          <Show when={paged(kind())}>
-            <Button
-              variant="ghost"
-              icon="layout-sidebar"
-              label={t().pages}
-              pressed={pdf()?.sidebar() ?? false}
-              disabled={!pdf()}
-              onClick={() => pdf()?.toggle()}
-            />
-          </Show>
-          <Show
-            when={props.items.length > 1}
-            fallback={
-              <p class="k2-lightbox-name" title={facts()}>
-                {nameParts()}
-              </p>
-            }
-          >
-            <div class="k2-lightbox-name" title={facts()}>
-              <Menu variant="ghost" name={t().switch} items={fileList()}>
-                {nameParts()}
-              </Menu>
-            </div>
-          </Show>
-        </div>
+        <Show when={!props.compact}>
+          <div class="k2-lightbox-start">
+            <Show when={paged(kind())}>
+              <Button
+                variant="ghost"
+                icon="layout-sidebar"
+                label={t().pages}
+                pressed={pdf()?.sidebar() ?? false}
+                disabled={!pdf()}
+                onClick={() => pdf()?.toggle()}
+              />
+            </Show>
+            <Show
+              when={props.items.length > 1}
+              fallback={
+                <p class="k2-lightbox-name" title={facts()}>
+                  {nameParts()}
+                </p>
+              }
+            >
+              <div class="k2-lightbox-name" title={facts()}>
+                <Menu variant="ghost" name={t().switch} items={fileList()}>
+                  {nameParts()}
+                </Menu>
+              </div>
+            </Show>
+          </div>
+        </Show>
         {/* One set of tools: in the middle of a wide head, a strip of its own under the file in a narrow one. Their place
             is there while the file loads, so nothing moves when they appear. */}
         <Show when={scaled()}>
@@ -781,60 +787,62 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
             <Button variant="ghost" icon="rotate-clockwise" label={t().rotate} onClick={turn} />
           </div>
         </Show>
-        <div class="k2-lightbox-actions" data-k2-part="Lightbox.Actions" role="group" aria-label={t().actions}>
-          <Show when={item()}>{(shown) => props.actions?.(shown())}</Show>
-          <Show when={paged(kind())}>
-            <Button variant="ghost" icon="search" label={t().search} disabled={!pdf()} onClick={() => pdf()?.find()} />
-          </Show>
-          <Show when={item()?.open}>
-            {(open) => (
-              <span class="k2-lightbox-open">
-                <Button variant="ghost" icon="file-arrow-right" label={open().label ?? t().open} onClick={() => open().onOpen()} />
+        <Show when={!props.compact}>
+          <div class="k2-lightbox-actions" data-k2-part="Lightbox.Actions" role="group" aria-label={t().actions}>
+            <Show when={item()}>{(shown) => props.actions?.(shown())}</Show>
+            <Show when={paged(kind())}>
+              <Button variant="ghost" icon="search" label={t().search} disabled={!pdf()} onClick={() => pdf()?.find()} />
+            </Show>
+            <Show when={item()?.open}>
+              {(open) => (
+                <span class="k2-lightbox-open">
+                  <Button variant="ghost" icon="file-arrow-right" label={open().label ?? t().open} onClick={() => open().onOpen()} />
+                </span>
+              )}
+            </Show>
+            <Show when={newTab()}>
+              {(tab) => (
+                <span class="k2-lightbox-tab">
+                  <Button variant="ghost" icon="external-link" label={tab().label} disabled={!tab().run} onClick={() => tab().run?.()} />
+                </span>
+              )}
+            </Show>
+            <Show when={props.embedded}>
+              <Button
+                variant="ghost"
+                icon={expanded() ? "arrows-minimize" : "arrows-maximize"}
+                label={expanded() ? t().shrink : t().expand}
+                onClick={toggleSize}
+              />
+            </Show>
+            <Show when={(paged(kind()) || kind() === "image" || kind() === "text") && !gallery()}>
+              <Button
+                variant="ghost"
+                icon="printer"
+                label={t().print}
+                disabled={!pdf() && !printable()}
+                onClick={() => (paged(kind()) ? pdf()?.print() : window.print())}
+              />
+            </Show>
+            <Show when={downloadable()}>
+              <span class="k2-lightbox-download">
+                <Show
+                  when={item()?.downloadUrl}
+                  fallback={<Button variant="ghost" icon="download" label={t().download} onClick={download} />}
+                >
+                  {(url) => <Button variant="ghost" icon="download" label={t().download} href={url()} download />}
+                </Show>
               </span>
-            )}
-          </Show>
-          <Show when={newTab()}>
-            {(tab) => (
-              <span class="k2-lightbox-tab">
-                <Button variant="ghost" icon="external-link" label={tab().label} disabled={!tab().run} onClick={() => tab().run?.()} />
-              </span>
-            )}
-          </Show>
-          <Show when={props.embedded}>
-            <Button
-              variant="ghost"
-              icon={expanded() ? "arrows-minimize" : "arrows-maximize"}
-              label={expanded() ? t().shrink : t().expand}
-              onClick={toggleSize}
-            />
-          </Show>
-          <Show when={(paged(kind()) || kind() === "image" || kind() === "text") && !gallery()}>
-            <Button
-              variant="ghost"
-              icon="printer"
-              label={t().print}
-              disabled={!pdf() && !printable()}
-              onClick={() => (paged(kind()) ? pdf()?.print() : window.print())}
-            />
-          </Show>
-          <Show when={downloadable()}>
-            <span class="k2-lightbox-download">
-              <Show
-                when={item()?.downloadUrl}
-                fallback={<Button variant="ghost" icon="download" label={t().download} onClick={download} />}
-              >
-                {(url) => <Button variant="ghost" icon="download" label={t().download} href={url()} download />}
-              </Show>
-            </span>
-          </Show>
-          <Show when={more().length > 0 || paged(kind())}>
-            <Menu items={more()} disabled={more().length === 0} />
-          </Show>
-          <Show when={!props.embedded}>
-            <span class="k2-lightbox-separator" aria-hidden="true" />
-            <Button variant="ghost" icon="x" label={t().close} onClick={close} />
-          </Show>
-        </div>
+            </Show>
+            <Show when={more().length > 0 || paged(kind())}>
+              <Menu items={more()} disabled={more().length === 0} />
+            </Show>
+            <Show when={!props.embedded}>
+              <span class="k2-lightbox-separator" aria-hidden="true" />
+              <Button variant="ghost" icon="x" label={t().close} onClick={close} />
+            </Show>
+          </div>
+        </Show>
       </div>
       <div class="k2-lightbox-main">
         <div ref={stage} class="k2-lightbox-stage" tabIndex={-1}>
@@ -849,6 +857,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
                       <LightboxStage
                         item={shown}
                         kind={shownKind}
+                        compact={props.compact}
                         views={views}
                         zoom={zoom}
                         angle={angle()}
@@ -856,13 +865,17 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
                         initialFit={props.initialFit}
                         initialPages={props.initialPages ?? (props.embedded ? "closed" : "auto")}
                         point={() => point}
+                        onOpen={props.onOpen && !expanded() ? () => props.onOpen?.() : undefined}
                         onScale={setZoom}
                         onFit={(fit) => {
                           fitImage = fit;
                         }}
                         onPdf={setPdf}
                         onPages={setPages}
-                        onPage={setPage}
+                        onPage={(index) => {
+                          setPage(index);
+                          props.onPageChange?.(index + 1);
+                        }}
                         onSource={setSource}
                         onState={(next) => {
                           setState(next);
@@ -953,6 +966,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
 const LightboxStage = (props: {
   item: LightboxItem;
   kind: Kind;
+  compact?: boolean;
   /** Loads the text renderer; a text file is "none" without it. */
   views: (() => Promise<LightboxRenderers>) | undefined;
   zoom: Accessor<number>;
@@ -961,6 +975,7 @@ const LightboxStage = (props: {
   initialFit?: "width" | "page";
   initialPages: "closed" | "open" | "auto";
   point: () => LightboxPoint | undefined;
+  onOpen?: () => void;
   onScale: (value: number) => void;
   onFit: (fit: (mode: FitMode) => void) => void;
   onPdf: (tools: PdfControls | undefined) => void;
@@ -1007,7 +1022,7 @@ const LightboxStage = (props: {
     if (why === "protected") return { title: t().protected, hint: t().protectedHint };
     if (why === "too-large") return { title: t().pdfTooLarge };
     if (props.kind === "office") return { title: t().notPossible, hint: t().notPossibleHint };
-    return { title: t().failed, hint: props.item.downloadUrl || props.item.onDownload ? t().failedHint : undefined };
+    return { title: t().failed, hint: !props.compact && (props.item.downloadUrl || props.item.onDownload) ? t().failedHint : undefined };
   };
 
   // Each attempt owns a signal: moving on, closing, or trying again stops what the previous one still loads.
@@ -1118,7 +1133,7 @@ const LightboxStage = (props: {
                 {t().retry}
               </Button>
             </Show>
-            {download()}
+            <Show when={!props.compact}>{download()}</Show>
           </div>
         </div>
       </Show>
@@ -1139,6 +1154,7 @@ const LightboxStage = (props: {
                 angle={props.angle}
                 place={props.place}
                 point={props.point}
+                onOpen={props.onOpen}
                 onScale={props.onScale}
                 onFit={props.onFit}
                 onReady={ready}
@@ -1159,6 +1175,7 @@ const LightboxStage = (props: {
                     place={props.place}
                     initialFit={props.initialFit}
                     initialPages={props.initialPages}
+                    initialPage={props.item.page}
                     onScale={props.onScale}
                     onPdf={props.onPdf}
                     onReady={(drawn: { pages: number }) => {
@@ -1242,9 +1259,11 @@ const LightboxStage = (props: {
           <Match when={props.kind === "none"}>
             <div class="k2-lightbox-notice">
               <Icon name={sign().icon} color={sign().color} />
-              <b>{props.item.name}</b>
-              <span>{t().noPreview}</span>
-              <Show when={props.item.meta}>{(meta) => <span>{meta()}</span>}</Show>
+              <Show when={!props.compact}>
+                <b>{props.item.name}</b>
+              </Show>
+              <span>{props.item.file?.size === 0 ? t().emptyFile : t().noPreview}</span>
+              <Show when={!props.compact && props.item.meta}>{(meta) => <span>{meta()}</span>}</Show>
               <Show when={props.item.downloadUrl || props.item.onDownload}>
                 <div class="k2-lightbox-notice-actions">{download()}</div>
               </Show>

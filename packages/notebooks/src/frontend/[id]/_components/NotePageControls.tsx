@@ -2,7 +2,7 @@ import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import type { NotebookPresenceParticipant } from "@k2b/cloud/contracts";
 import { Link } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
-import type { MenuEntry } from "@k2b/ui/v2";
+import type { MenuItem } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { NoteLook } from "../../../lib/note-appearance";
 import { navigateToNotebookNote } from "../../lib/soft-navigation";
@@ -93,7 +93,7 @@ export function NotePagePill(props: NotePageProps) {
   // Another view goes through the editor's leave guard, as a link click does, so unsent text is never dropped.
   const bookHref = () => buildNoteUrl(props.notebookId, props.noteId(), "book");
   const toggleEdit = () => void navigateToNotebookNote(writing() ? bookHref() : buildNoteUrl(props.notebookId, props.noteId(), "write"));
-  const actions = (): MenuEntry[] => {
+  const actions = (): MenuItem[] => {
     const remove = props.deleteNote?.();
     return [
       ...(props.toggleFavorite
@@ -123,7 +123,7 @@ export function NotePagePill(props: NotePageProps) {
             },
           ]
         : []),
-      ...(remove ? ["separator" as const, { label: t().delete, icon: "trash", danger: true, onClick: remove }] : []),
+      ...(remove ? [{ label: t().delete, icon: "trash", danger: true, onClick: remove }] : []),
     ];
   };
   return (

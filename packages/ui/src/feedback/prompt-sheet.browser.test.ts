@@ -15,8 +15,9 @@ window.prompts = prompts;
 window.results = [];
 window.ask = (kind, options) => {
   const open = {
-    confirm: () => prompts.confirm("The file stays in the trash for 30 days.", { title: "Delete the offer?", confirmText: "Delete", variant: "danger", ...options }),
-    phrase: () => prompts.confirm("This cannot be undone.", { title: "Delete the space?", confirmationPhrase: "Summer party", ...options }),
+    confirm: () => prompts.confirm("Everyone in the team can open it.", { title: "Share the offer?", confirmText: "Share", ...options }),
+    remove: () => prompts.confirm("The file stays in the trash for 30 days.", { title: "Delete the offer?", confirmText: "Delete", variant: "danger", ...options }),
+    phrase: () => prompts.confirm("This cannot be undone.", { title: "Delete the space?", confirmationPhrase: "Summer party", variant: "danger", ...options }),
     alert: () => prompts.alert("The share went to Team Logistics.", { title: "Shared", ...options }),
     form: () => prompts.form({ title: "Rename folder", fields: { name: { type: "text", label: "Name", default: "Summer party" } }, ...options }),
     // A guard that decides after a moment, as a save in flight does, and then closes.
@@ -91,9 +92,28 @@ test("on a phone a confirmation rises from the bottom edge as a sheet, without b
     expect(place).toMatchObject({ sheet: true, handle: true, left: 0, width: 390, bottom: 844, blur: "none" });
     // The handle is no programmatic focus target: no ring on a phone.
     expect(place.focus).not.toContain("k2b-bottom-sheet__handle");
-    await tab.getByRole("button", { name: "Delete" }).last().tap();
+    await tab.getByRole("button", { name: "Share" }).tap();
     await tab.waitForFunction(() => (window as unknown as PromptWindow).results.length === 1);
     expect(await results(tab)).toEqual([true]);
+  } finally {
+    await tab.context().close();
+  }
+});
+
+test("on a phone a question before something is taken away stands in the middle, and answers by its buttons and Escape", async () => {
+  const tab = await open(phone);
+  try {
+    await ask(tab, "remove");
+    const place = await frame(tab);
+    expect(place).toMatchObject({ sheet: false, handle: false, left: 16, width: 358, blur: "none" });
+    const top = await tab.evaluate(() => document.querySelector("dialog[open]")!.getBoundingClientRect().top);
+    expect(Math.abs(top - (place.viewport - place.bottom))).toBeLessThanOrEqual(1);
+    await tab.getByRole("button", { name: "Delete" }).last().tap();
+    await tab.waitForFunction(() => (window as unknown as PromptWindow).results.length === 1);
+    await ask(tab, "remove");
+    await tab.keyboard.press("Escape");
+    await tab.waitForFunction(() => (window as unknown as PromptWindow).results.length === 2);
+    expect(await results(tab)).toEqual([true, "dismissed"]);
   } finally {
     await tab.context().close();
   }
@@ -164,6 +184,8 @@ test("a form on a phone focuses its first field, and a typed confirmation its ph
     await tab.waitForFunction(() => (window as unknown as PromptWindow).results.length === 1);
     await ask(tab, "phrase");
     expect(await tab.evaluate(() => document.activeElement?.getAttribute("autocomplete"))).toBe("off");
+    // A question that asks for a phrase stays a sheet, so its field and buttons sit above the keyboard.
+    expect(await frame(tab)).toMatchObject({ sheet: true, left: 0, width: 390, bottom: 844 });
   } finally {
     await tab.context().close();
   }
@@ -191,7 +213,7 @@ test("from 64rem, and for a full-screen or bare prompt, the prompt keeps its dia
 test("in dark mode the phone sheet keeps the dialog's surface behind its panel", async () => {
   const tab = await open({ ...phone, colorScheme: "dark" }, "dark");
   try {
-    await ask(tab, "confirm", { variant: undefined });
+    await ask(tab, "confirm");
     const colours = await tab.evaluate(() => {
       const dialog = document.querySelector<HTMLElement>("dialog[open]")!;
       const panel = dialog.querySelector<HTMLElement>(".k2b-dialog__panel")!;
@@ -270,7 +292,7 @@ test("on a phone a long question wraps instead of ending in an ellipsis, and a p
   const tab = await open(phone);
   try {
     await ask(tab, "confirm", {
-      title: "Delete “Offer for the summer party 2027, version C, final.pdf” for everyone?",
+      title: "Share “Offer for the summer party 2027, version C, final.pdf” with everyone?",
       cancelBehavior: "ignore",
     });
     const title = await tab.evaluate(() => {

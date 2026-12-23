@@ -5,6 +5,7 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  DEV,
   type JSX,
   mergeProps,
   onCleanup,
@@ -19,6 +20,7 @@ import { Tooltip, type TooltipPlacement, useLabelTooltip } from "../feedback/Too
 import { cssColor } from "../internal/color";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
 import { KeyedFor } from "../internal/keyed-for";
+import { watchMenuGroups } from "../internal/menu-groups";
 import { optionDescription } from "../internal/option-description";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
@@ -685,6 +687,7 @@ export type DropdownBody = (props: {
 function DropdownRoot(props: DropdownProps & { body?: DropdownBody; placeMenu?: (menu: HTMLElement) => void }): JSX.Element {
   const messages = useUiMessages();
   const locale = useLocale();
+  if (DEV && !props.search) watchMenuGroups(props, () => props.items);
   /** The open phone sheet's cancel switch: it closes when the menu goes or is disabled, as the popover does. */
   let sheet: AbortController | undefined;
   /** Ends the current phone sheet's open state, once, also before its code has loaded. */

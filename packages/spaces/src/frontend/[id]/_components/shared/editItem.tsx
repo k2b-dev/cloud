@@ -4,7 +4,7 @@ import type { SpaceColumn, SpaceItem, SpaceTag } from "@/contracts";
 import { openDialog } from "../../../lib/open-dialog";
 import { readResponseError } from "../../../lib/response";
 import { spaceMessages } from "../../messages";
-import { type ClaimFields, resolveAssigneeClaim } from "./claim/claim";
+import { type ClaimFields, resolveAssigneeClaim, resolveCompletionClaim } from "./claim/claim";
 import ItemForm, { type ItemFormData } from "./ItemForm";
 
 type EditItemParams = {
@@ -120,10 +120,15 @@ export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFo
         columns={params.columns}
         tags={params.tags}
         beforeSubmit={async (data) => {
-          // Removing the person who works on the task asks as in the details; declining keeps the dialog open.
-          const nextClaim = data.assigneeIds
-            ? await resolveAssigneeClaim(params.item.claim, params.currentUserId, params.item.assignees ?? [], data.assigneeIds, t)
-            : {};
+          // A status that completes or reopens the task, and removing the person who works on it, ask as in the details;
+          // declining keeps the dialog open. One answer covers both.
+          const completed = params.columns.find((column) => column.id === data.columnId)?.isDone ?? false;
+          const nextClaim =
+            data.columnId !== params.item.columnId && completed !== Boolean(params.item.completedAt)
+              ? await resolveCompletionClaim(params.item.claim, params.currentUserId, completed, t)
+              : data.assigneeIds
+                ? await resolveAssigneeClaim(params.item.claim, params.currentUserId, params.item.assignees ?? [], data.assigneeIds, t)
+                : {};
           if (!nextClaim) return false;
           claim = nextClaim;
           return true;

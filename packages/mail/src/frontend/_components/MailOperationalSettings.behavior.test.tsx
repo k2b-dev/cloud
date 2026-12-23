@@ -81,9 +81,14 @@ describe("Mail folder maintenance", () => {
     try {
       await Bun.sleep(0);
       // no provider to name limits of, and nothing done yet: each section says its own
-      expect(Array.from(dom.root.querySelectorAll('[data-k2-part="Empty"]'), (place) => place.textContent)).toEqual([
-        "Connect a mail provider to inspect its published limits.",
-        "No maintenance activity yet.",
+      expect(
+        Array.from(dom.root.querySelectorAll('[data-k2-part="Empty"]'), (place) => [
+          place.querySelector("h4")?.textContent,
+          place.querySelector(".k2-state-text")?.textContent,
+        ]),
+      ).toEqual([
+        ["No mail provider connected", "Connect one to inspect its published limits."],
+        ["No maintenance activity yet", "Synchronization and repair work for this mailbox appears here."],
       ]);
       expect(dom.root.textContent).not.toContain("Mailbox synchronized");
     } finally {
@@ -118,8 +123,10 @@ describe("Mail folder maintenance", () => {
       expect(dom.root.querySelector('[data-k2-part="Loading"] [data-timeline]')).not.toBeNull();
       first.resolve(Response.json({ message: "Unavailable" }, { status: 503 }));
       await Bun.sleep(0);
-      expect(dom.root.textContent).toContain("Unavailable");
-      dom.root.querySelector<HTMLButtonElement>('[data-k2-part="Failed"] button')!.click();
+      const failed = dom.root.querySelector('[data-k2-part="Failed"]')!;
+      expect(failed.querySelector("h4")?.textContent).toBe("Maintenance status not loaded");
+      expect(failed.querySelector(".k2-state-text")?.textContent).toBe("Unavailable. You can try again.");
+      failed.querySelector<HTMLButtonElement>("button")!.click();
       await Bun.sleep(0);
       expect(requests).toBe(2);
       expect(dom.root.textContent).not.toContain("Unavailable");

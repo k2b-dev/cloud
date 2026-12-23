@@ -3,6 +3,7 @@ import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { Link } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations, optimistic } from "@k2b/stdlib/solid";
 import { announce, useLocale } from "@k2b/ui";
 import {
@@ -10,21 +11,17 @@ import {
   Bar,
   Button,
   Canvas,
-  Check,
   Chip,
   confirm,
   DateInput,
   Dialog,
-  Disclosure,
   Facts,
   Failed,
   Field,
   Icon,
   Illustration,
-  Inline,
   Input,
   Loading,
-  Lookup,
   Menu,
   type MenuEntry,
   menuKeys,
@@ -32,17 +29,19 @@ import {
   type Person,
   Popover,
   Prose,
+  Select,
   Text,
   TimeInput,
   useToast,
 } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import {
-  isPlayableVideoType,
   MAX_ESTIMATED_DURATION_MINUTES,
+  type SpaceColumn,
   type SpaceDetail,
   type SpaceItem,
+  type SpaceItemAssignee,
   type WormholeTransferResult,
 } from "@/contracts";
 import { daysUntilDeadline, deadlineDayKey, formatDeadline, isDateOnlyDeadline } from "@/presentation/deadline";
@@ -53,7 +52,7 @@ import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 import { openTemplateDialog } from "../edit/TemplateDialog";
 import { templateFromItem } from "../edit/template-from-item";
-import { formatEstimate, itemPeople } from "../list/ItemRow";
+import { formatEstimate } from "../list/ItemRow";
 import {
   type ClaimFields,
   claimTask,
@@ -66,20 +65,24 @@ import {
 } from "../shared/claim/claim";
 import { setItemCompleted } from "../shared/completion";
 import { openEditItemDialog } from "../shared/editItem";
+import { assigneeChoice } from "../shared/item-form/assignee-choice";
 import { dateOnlyRange, datePart, instantFromLocalDateTime } from "../shared/item-form/date";
+import { priorityChoices } from "../shared/item-form/options";
 import ItemReactions from "../shared/reactions/ItemReactions.port";
 import { createReactionToasts } from "../shared/reactions/reaction-toasts";
 import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
 import type { SpaceItemDetail } from "../workspace/workspace-types";
 import { canTransferThroughWormhole, showWormholeTransferToast, transferThroughWormhole } from "../wormhole-transfer";
 import CommentsSection from "./CommentsSection.port";
-import EventInvitations from "./EventInvitations.port";
+import ItemDescription from "./ItemDescription.port";
 import ItemHead from "./ItemHead.port";
 import ItemHistorySection from "./ItemHistorySection.port";
 import ItemLinksSection from "./ItemLinksSection.port";
+import ItemTitle from "./ItemTitle.port";
 import type { useItemDetailRoute } from "./item-detail-route";
 import TaskAttachmentsSection from "./TaskAttachmentsSection.port";
 import TaskChecklistSection from "./TaskChecklistSection.port";
+import Tick from "./Tick.port";
 import { useItemComments } from "./use-item-comments";
 
 type Shared = {
@@ -184,6 +187,8 @@ export default function ItemDetailPane(props: Props) {
           width={{ min: 360, default: 480 }}
           label={props.route.error() ? t.couldNotLoadDetails : t.loadingDetails}
           back={{ label: props.spaceName, href: props.route.baseHref(), onNavigate: () => props.route.close() }}
+          // the item's menu keeps its place in the phone's bar while the item loads; an item that failed has none
+          backActions={props.route.error() ? undefined : <Button variant="ghost" icon="dots" label={t.moreItemActions} disabled />}
           head={<Bar end={closeButton()} />}
         >
           <Show when={props.route.error()} fallback={<Loading rows={6} lines={1} />}>
@@ -226,7 +231,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     onError: (error, failure) => retryToast(error.message, () => void failure.retry()),
   });
   const isEvent = () => Boolean(item().startsAt && item().endsAt);
-  const isCompleted = () => !!completion.item(item()).completedAt;
+  /** A status completes or reopens the item with it, so the tick follows a chosen status before the server answers. */
+  const isCompleted = () =>
+    columnEdit.value() === item().columnId ? !!completion.item(item()).completedAt : isDoneStatus(columnEdit.value());
   const isGeneratedOccurrence = () => Boolean(recurring() && !recurring()!.isOverride);
   const canEditItem = createMemo(() => props.canWrite && !isGeneratedOccurrence());
   // One count everywhere: the server's, as the list row reads it; it also counts blockers this reader cannot open.
@@ -245,31 +252,41 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   const seriesHref = () => (recurring() ? itemHref(recurring()!.seriesItemId) : baseHref());
   const open = (href: string) => requestSpacesRouteNavigation(href, { scroll: "preserve" });
 
-  const patchItem = async (data: Record<string, unknown>) => {
-    const res = await apiClient[":id"].items[":itemId"].$patch({ param: { id: spaceId, itemId: item().id }, json: data });
+  const patchItem = async (itemId: string, data: Record<string, unknown>) => {
+    const res = await apiClient[":id"].items[":itemId"].$patch({ param: { id: spaceId, itemId }, json: data });
     if (!res.ok) throw new Error(await readResponseError(res, t.updateItemFailed));
     return (await res.json()) as SpaceItem;
   };
+  /** Never overwrites a name someone else gave meanwhile: it is read, and the notice at the title names it. */
+  const saveTitle = async (itemId: string, title: string, expectedTitle: string) => {
+    const res = await apiClient[":id"].items[":itemId"].$patch({ param: { id: spaceId, itemId }, json: { title, expectedTitle } });
+    if (res.ok) return reconcileAfterWrite();
+    if (res.status !== 409) throw new Error(await readResponseError(res, t.updateItemFailed));
+    await invalidateSpacesData().catch(() => undefined);
+    const current = item().id === itemId ? item().title : expectedTitle;
+    throw new Error(current === expectedTitle ? t.updateItemFailed : t.titleChangedMeanwhile({ title: current }));
+  };
   const updateMutation = mutations.create<SpaceItem, Record<string, unknown>>({
-    mutation: patchItem,
+    mutation: (data) => patchItem(item().id, data),
     onSuccess: () => reconcileAfterWrite(),
     onError: failed,
   });
 
   /**
    * One property edited in place: the value shows at once and falls back when the write fails. Edits made while a
-   * save runs are not lost: the last one is saved next, so ticking two tags in a row keeps both.
+   * save runs are not lost: the last one is saved next, so ticking two tags in a row keeps both. All of them go to the
+   * item the first one was made on, also when another item is open by then.
    */
-  const createPropertyEdit = <T,>(current: () => T, patch: (value: T) => Record<string, unknown>) => {
+  const createPropertyEdit = <T,>(current: () => T, patch: (value: T, previous: T) => Record<string, unknown>) => {
     const [value, setValue] = createSignal<T>(current());
     createEffect(() => {
       const next = current();
       setValue(() => next);
     });
     let saved = false;
-    const mutation = mutations.create<SpaceItem, { next: T; previous: T }, { previous: T }>({
+    const mutation = mutations.create<SpaceItem, { itemId: string; next: T; previous: T }, { previous: T }>({
       onBefore: (intent) => ({ previous: intent.previous }),
-      mutation: (intent) => patchItem(patch(intent.next)),
+      mutation: (intent) => patchItem(intent.itemId, patch(intent.next, intent.previous)),
       onSuccess: () => {
         saved = true;
         reconcileAfterWrite();
@@ -291,7 +308,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
         setValue(() => next);
         return;
       }
-      let intent = { next, previous: value() };
+      let intent = { itemId: item().id, next, previous: value() };
       if (same(intent.next, intent.previous)) return;
       saving = true;
       try {
@@ -302,7 +319,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           const queued = waiting;
           waiting = undefined;
           if (!saved || !queued || same(queued.next, intent.next)) break;
-          intent = { next: queued.next, previous: intent.next };
+          intent = { itemId: intent.itemId, next: queued.next, previous: intent.next };
         }
       } finally {
         saving = false;
@@ -326,21 +343,48 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     () => item().tags?.map((tag) => tag.id) ?? [],
     (tagIds) => ({ tagIds }),
   );
+  const isDoneStatus = (columnId: string) => props.space.columns.find((entry) => entry.id === columnId)?.isDone ?? false;
+  /** The claim the last chosen status ends or takes over, as the server asks for it. */
+  let statusClaim: ClaimFields = {};
   const columnEdit = createPropertyEdit(
     () => item().columnId,
-    (columnId) => ({ columnId }),
+    (columnId) => ({ columnId, ...statusClaim }),
   );
-
-  /** Removing the person who works on the task ends their claim: your own at once, someone else's after a question. */
-  const updateAssignees = async (assigneeIds: string[]) => {
+  /** A status that completes or reopens the item asks about someone else's claim, as the tick does. */
+  const chooseStatus = async (columnId: string) => {
     const itemId = item().id;
-    const before = item().assignees?.map((assignee) => assignee.id) ?? [];
-    const delta = {
-      addAssigneeIds: assigneeIds.filter((id) => !before.includes(id)),
-      removeAssigneeIds: before.filter((id) => !assigneeIds.includes(id)),
-    };
-    const claim = await resolveAssigneeClaim(item().claim, props.currentUserId, item().assignees ?? [], assigneeIds, t);
-    if (claim && item().id === itemId) await updateMutation.mutate({ ...delta, ...claim });
+    const completed = isDoneStatus(columnId);
+    const claim = completed === isCompleted() ? {} : await resolveCompletionClaim(item().claim, props.currentUserId, completed, t);
+    if (!claim || item().id !== itemId) return;
+    statusClaim = claim;
+    await columnEdit.update(columnId);
+  };
+
+  /** The claim the last change of the people ends, as the server asks for it. */
+  let endedClaim: ClaimFields = {};
+  const assigneesEdit = createPropertyEdit<SpaceItemAssignee[]>(
+    () => item().assignees ?? [],
+    (next, previous) => ({
+      addAssigneeIds: next.filter((person) => !previous.some((known) => known.id === person.id)).map((person) => person.id),
+      removeAssigneeIds: previous.filter((person) => !next.some((kept) => kept.id === person.id)).map((person) => person.id),
+      ...endedClaim,
+    }),
+  );
+  /** People a search brought, by their id, so a new one shows with name and face before the server answers. */
+  const peopleSeen = new Map<string, SpaceItemAssignee>();
+  /** Removing the person who works on the task ends their claim: your own at once, someone else's after a question. */
+  const updateAssignees = async (ids: string[]) => {
+    const itemId = item().id;
+    const before = assigneesEdit.value();
+    const claim = await resolveAssigneeClaim(item().claim, props.currentUserId, before, ids, t);
+    if (!claim || item().id !== itemId) return;
+    endedClaim = claim;
+    await assigneesEdit.update(
+      ids.flatMap((id) => {
+        const person = before.find((known) => known.id === id) ?? peopleSeen.get(id);
+        return person ? [person] : [];
+      }),
+    );
   };
 
   const blockerMutation = mutations.create<void, { add: boolean; id: string }>({
@@ -363,7 +407,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       { init: { signal: context.signal } },
     );
     if (!response.ok) throw new Error(await readResponseError(response, t.searchTasksFailed));
-    const excluded = new Set([item().id]);
+    const excluded = new Set([item().id, ...props.detail.blockedBy.map((dependency) => dependency.blocker.id)]);
     return {
       items: (await response.json()).items
         .filter((candidate) => !excluded.has(candidate.id))
@@ -376,7 +420,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       { init: { signal: context.signal } },
     );
     if (!response.ok) throw new Error(await readResponseError(response, t.loadAssigneesFailed));
-    return { items: (await response.json()).slice(0, context.limit).map((user) => ({ value: user.id, label: user.displayName })) };
+    const found = (await response.json()).slice(0, context.limit);
+    for (const { uid: _uid, description: _description, ...person } of found) peopleSeen.set(person.id, person);
+    return { items: found.map(assigneeChoice) };
   };
 
   /** Someone else's claim is taken over after one question; the answer belongs to the item it named. */
@@ -468,7 +514,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       toast(t.itemDeleted, { status: "ok" });
       // A retry can succeed after the person opened another item; only the deleted item's detail closes.
       if (context?.intent.itemId === item().id) open(baseHref());
-      else reconcileAfterWrite();
+      // Closing the detail reads nothing, so the view beside it hears of the change here, not only from a live update.
+      reconcileAfterWrite();
     },
     onError: (err, context) => retryToast(err.message, () => context && deleteMutation.mutate(context.intent)),
   });
@@ -490,6 +537,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     onSuccess: (result) => {
       showWormholeTransferToast(result, toast, locale());
       open(baseHref());
+      reconcileAfterWrite();
     },
     onError: (error) => {
       if (error.name !== "AbortError") failed(error);
@@ -544,26 +592,11 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   };
   /** Whether a writer may change what is shown: the item, or for a generated event this one or its whole series. */
   const canEditShown = () => canEditItem() || (props.canWrite && isGeneratedOccurrence());
-  /**
-   * The section's edit deed ("Edit item", "Edit"): for a generated event of a series it asks once whether only this
-   * event changes or every event of the series (the calendar's choice; the series' own items stay as they are).
-   */
-  const editTrigger = (label: string) =>
-    isGeneratedOccurrence() ? (
-      <Menu
-        icon="pencil"
-        items={[
-          { label: t.onlyThisEvent, icon: "calendar-event", onClick: () => void editOccurrence() },
-          { label: t.allEventsInSeries, icon: "repeat", onClick: () => void handleEdit() },
-        ]}
-      >
-        {label}
-      </Menu>
-    ) : (
-      <Button icon="pencil" onClick={() => void handleEdit()}>
-        {label}
-      </Button>
-    );
+  /** For a generated event of a series: only this event changes, or every event of the series. */
+  const seriesChoice = (): MenuEntry[] => [
+    { label: t.onlyThisEvent, icon: "calendar-event", onClick: () => void editOccurrence() },
+    { label: t.allEventsInSeries, icon: "repeat", onClick: () => void handleEdit() },
+  ];
 
   /** Which assignees can still reach the Space; a template keeps only those. Unknown when the check fails. */
   const assigneesWithAccess = async (): Promise<Set<string> | undefined> => {
@@ -671,9 +704,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   });
 
   const cloudId = useCloudIdCopy();
-  /** An event shows its record (created, updated, ID) and its history once asked for in "…" (the frame
-   * shows none of them); a task shows them always. */
-  const [eventRecord, setEventRecord] = createSignal(false);
   const claimedHere = () => {
     const actor = item().claim?.actor;
     return actor?.kind === "user" && actor.id === props.currentUserId;
@@ -730,13 +760,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           },
         ]
       : []),
-    ...(isEvent() && !eventRecord() ? [{ label: t.showDetailsHistory, icon: "history", onClick: () => setEventRecord(true) }] : []),
     ...(canEditItem() ? [{ label: t.deleteItem, icon: "trash", danger: true, onClick: () => void handleDelete() }] : []),
   ];
 
-  const column = () => props.space.columns.find((entry) => entry.id === columnEdit.value());
-  const priorityLabel = (priority: string | null) =>
-    priority === "urgent" ? t.urgent : priority === "high" ? t.high : priority === "medium" ? t.medium : priority === "low" ? t.low : null;
   // The snapshot's time on the server and in the first browser picture, then the browser's clock.
   const [now, setNow] = createSignal(props.now ? Date.parse(props.now) : Date.now());
   onMount(() => setNow(Date.now()));
@@ -774,7 +800,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           {(far) => (
             <>
               {" "}
-              <Text muted>{far()}</Text>
+              {/* it wraps as a whole, never within "in 3 weeks" */}
+              <Text muted>{far().replaceAll(" ", "\u00a0")}</Text>
             </>
           )}
         </Show>
@@ -787,51 +814,48 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     (isDateOnlyDeadline(deadline)
       ? deadline < deadlineDayKey(new Date(now()).toISOString(), props.dateConfig)
       : Date.parse(deadline) < now());
-  const dueText = (deadline: string | null) =>
-    !deadline ? (
-      t.noDeadline
-    ) : overdue(deadline) ? (
-      <Text tone="bad" weight="medium">
-        {t.overdueSince({ when: due(deadline) })}
-      </Text>
-    ) : (
-      dueFace(deadline)
-    );
   /** A stored colour goes into a style only as a hex colour (#4367). */
   const hex = (value: string | null | undefined) => (value && /^#[0-9a-f]{3,8}$/i.test(value) ? value : undefined);
-  const priorityChip = (priority: string | null) => (
-    <Text tone={priority === "urgent" ? "bad" : priority === "high" ? "warn" : undefined}>{priorityLabel(priority) ?? t.noPriority}</Text>
-  );
-  const itemTags = () =>
-    tagsEdit
-      .value()
-      .map((id) => props.space.tags.find((entry) => entry.id === id))
-      .filter((tag) => tag !== undefined);
-  /** The item's tags as chips; `first` keeps a button's label on one line: its first tags and "+n" for the rest. */
-  const tagChips = (first?: number) => (
-    <Inline>
-      <For each={first === undefined ? itemTags() : itemTags().slice(0, first)}>
+  /** Every tag of the item; they wrap. */
+  const TagChips = () => (
+    <span class="it-tags">
+      <For each={itemTags()}>
         {(tag) => (
           <Chip tag color={tag.color ?? undefined}>
             {tag.name}
           </Chip>
         )}
       </For>
-      <Show when={first !== undefined && itemTags().length > first}>{`+${itemTags().length - first!}`}</Show>
-    </Inline>
+    </span>
   );
+  const dueWords = (deadline: string) =>
+    overdue(deadline) ? (
+      <Text tone="bad" weight="medium">
+        {t.overdueSince({ when: due(deadline) })}
+      </Text>
+    ) : (
+      dueFace(deadline)
+    );
+  const priorityLabel = (priority: string | null) =>
+    priority === "urgent" ? t.urgent : priority === "high" ? t.high : priority === "medium" ? t.medium : priority === "low" ? t.low : null;
+  const priorityWords = (priority: string) => (
+    <Text tone={priority === "urgent" ? "bad" : priority === "high" ? "warn" : undefined}>{priorityLabel(priority)}</Text>
+  );
+  /** Where a status stands on the way to done, as its sign: the first open one, one in between, or a closed one. */
+  const statusIcon = (entry: SpaceColumn | undefined) =>
+    entry?.isDone ? "circle-check" : entry?.id === props.space.columns.find((column) => !column.isDone)?.id ? "circle" : "progress";
+  const column = () => props.space.columns.find((entry) => entry.id === columnEdit.value());
+  const itemTags = () =>
+    tagsEdit
+      .value()
+      .map((id) => props.space.tags.find((entry) => entry.id === id))
+      .filter((tag) => tag !== undefined);
   const recurrenceSummary = () =>
     summarizeRecurrence(item().recurrence, {
       startsAt: scheduleStart(),
       allDay: recurring()?.allDay ?? item().allDay,
       dateConfig: props.dateConfig,
     });
-  const tagNames = () =>
-    tagsEdit
-      .value()
-      .map((id) => props.space.tags.find((tag) => tag.id === id)?.name)
-      .filter(Boolean)
-      .join(", ");
   const [deadlineDay, setDeadlineDay] = createSignal("");
   const [deadlineTime, setDeadlineTime] = createSignal("");
   const [dueOpen, setDueOpen] = createSignal(false);
@@ -843,7 +867,16 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   };
   const dueFields = () => (
     <form
-      ref={dueForm}
+      ref={(form) => {
+        dueForm = form;
+        // Enter saves: the button stands outside the form, in the foot of the panel.
+        form.addEventListener("keydown", (event) => {
+          if (event.key !== "Enter" || event.defaultPrevented || isComposingKey(event) || !(event.target instanceof HTMLInputElement))
+            return;
+          event.preventDefault();
+          form.requestSubmit();
+        });
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         saveDue();
@@ -882,16 +915,12 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     const value = minutes();
     return value === null || (Number.isInteger(value) && value >= 1 && value <= MAX_ESTIMATED_DURATION_MINUTES);
   };
-  const estimateLabel = () => (estimateEdit.value() ? formatEstimate(estimateEdit.value()!) : "—");
+  const saveEstimate = () => {
+    if (!estimateValid()) return;
+    setEditingEstimate(false);
+    void estimateEdit.update(minutes());
+  };
 
-  /** A property's value, and for editors the control that changes it in place. */
-  const editable = (text: JSXElement, control: () => JSXElement) => (canEditItem() ? control() : text);
-  const names = () => itemPeople(item());
-  const people = () => names().join(", ");
-  const peopleLabel = () => (names().length > 1 ? `${names()[0]} +${names().length - 1}` : names()[0]);
-  // k2b-ui gap: no answer (RSVP) on an avatar; Spaces keeps no answers of participants yet either.
-  const stack = () =>
-    names().length > 0 ? <Avatar.Stack people={names().map((name): Person => ({ name }))} max={2} label={people()} /> : undefined;
   /** When an event takes place, as the frame writes it ("Tue 1 Dec, 13:00–14:00"): its day by the weekday, the year only
    * where it is another one, and its hours; a whole day stands without them. */
   const eventWhen = () => {
@@ -917,168 +946,122 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       ? `${day(start)}, ${dates.formatTime(start, props.dateConfig)}–${dates.formatTime(end, props.dateConfig)}`
       : `${day(start)}, ${dates.formatTime(start, props.dateConfig)} – ${day(end)}, ${dates.formatTime(end, props.dateConfig)}`;
   };
+  /** What the facts do not say: a completed item stands in a done status, so the line below the title never repeats it. */
   const quietLine = () =>
     [
-      isEvent() ? t.event : undefined,
-      isCompleted() ? t.completed : completionBlocked() ? t.openDependencies({ count: activeBlockerCount() }) : undefined,
+      completionBlocked() ? t.openDependencies({ count: activeBlockerCount() }) : undefined,
       recurring() ? t.thisOccurrence : undefined,
       props.canWrite ? undefined : t.readOnly,
     ]
       .filter(Boolean)
       .join(" · ");
-  type ItemFact = { label: string; icon: string; value: JSXElement; wide?: boolean };
-  const facts = (): ItemFact[] => {
-    const claim = item().claim;
+  /** Since when someone works on the task: the time today, else the day. */
+  const claimedWhen = (claimedAt: string) => {
     const dateConfig = { ...props.dateConfig, locale: props.dateConfig?.locale ?? locale() };
-    const claimedWhen = claim
-      ? dates.formatDateKey(claim.claimedAt, dateConfig) === dates.formatDateKey(new Date(now()), dateConfig)
-        ? dates.formatTime(claim.claimedAt, dateConfig)
-        : dates.formatDate(claim.claimedAt, dateConfig)
-      : "";
-    const schedule: ItemFact[] = isEvent()
-      ? [
-          ...(item().location ? [{ label: t.location, icon: "map-pin", wide: true, value: item().location! }] : []),
-          ...(item().url ? [{ label: t.url, icon: "link", wide: true, value: <Text href={item().url!}>{item().url}</Text> }] : []),
-          ...(recurrenceSummary() ? [{ label: t.repeatTerm, icon: "repeat", wide: true, value: recurrenceSummary()! }] : []),
-        ]
-      : [];
-    return [
-      ...schedule,
-      ...(!isEvent() && (canEditItem() || priorityEdit.value())
-        ? [
-            {
-              label: t.priority,
-              icon: "flag",
-              value: editable(priorityChip(priorityEdit.value()), () => (
-                <Menu
-                  variant="text"
-                  items={[
-                    {
-                      title: t.priority,
-                      choice: priorityEdit.value() ?? "none",
-                      onChoose: (value) => void priorityEdit.update(value === "none" ? null : value),
-                      items: [
-                        { label: t.urgent, value: "urgent" },
-                        { label: t.high, value: "high" },
-                        { label: t.medium, value: "medium" },
-                        { label: t.low, value: "low" },
-                        { label: t.noPriority, value: "none" },
-                      ],
-                    },
-                  ]}
-                >
-                  {priorityChip(priorityEdit.value())}
-                </Menu>
-              )),
-            },
-          ]
-        : []),
-      ...(!isEvent()
-        ? [
-            {
-              label: t.estimate,
-              icon: "clock",
-              value: editable(estimateLabel(), () => (
-                <Popover
-                  variant="text"
-                  title={t.estimate}
-                  open={editingEstimate()}
-                  onOpenChange={(open) => {
-                    if (open) setEstimateText(String(estimateEdit.value() ?? ""));
-                    setEditingEstimate(open);
-                  }}
-                  content={
-                    <Field label={t.estimate} name="estimate" optional="min" error={!estimateValid() ? t.validEstimate : undefined}>
-                      <Input type="number" min={1} max={MAX_ESTIMATED_DURATION_MINUTES} value={estimateText()} onInput={setEstimateText} />
-                    </Field>
-                  }
-                  foot={
-                    <Button
-                      variant="primary"
-                      disabled={!estimateValid()}
-                      onClick={() => {
-                        if (!estimateValid()) return;
-                        setEditingEstimate(false);
-                        void estimateEdit.update(minutes());
-                      }}
-                    >
-                      {t.save}
-                    </Button>
-                  }
-                >
-                  {estimateLabel()}
-                </Popover>
-              )),
-            },
-          ]
-        : []),
-      // Editors see the empty rows as places to set them in place; readers see only what is set. A Space without tags
-      // has nothing to add, so its empty Tags row stays away for editors too.
-      ...((canEditItem() && props.space.tags.length > 0) || tagNames()
-        ? [
-            {
-              label: t.tags,
-              icon: "tags",
-              value: editable(tagChips(), () => (
-                <Menu
-                  variant="text"
-                  disabled={props.space.tags.length === 0}
-                  items={props.space.tags.map((tag) => ({
-                    label: tag.name,
-                    checked: tagsEdit.value().includes(tag.id),
-                    onClick: () =>
-                      void tagsEdit.update(
-                        tagsEdit.value().includes(tag.id) ? tagsEdit.value().filter((id) => id !== tag.id) : [...tagsEdit.value(), tag.id],
-                      ),
-                  }))}
-                >
-                  {tagNames() ? tagChips(1) : t.addValue}
-                </Menu>
-              )),
-            },
-          ]
-        : []),
-      ...(claim && !isEvent()
-        ? [
-            {
-              label: t.claimed,
-              icon: "hand-stop",
-              wide: true,
-              value: (
-                <>
-                  <Avatar
-                    name={claim.displayName}
-                    image={cloudAvatarImage({ kind: claim.actor.kind, userId: claim.actor.id, avatarHash: claim.avatarHash })}
-                    decorative
-                  />
-                  <span>{claim.displayName}</span>
-                  <Text muted>
-                    {t.claimedSince} {claimedWhen}
-                  </Text>
-                  <Show when={canClaim()}>
-                    <Button
-                      variant="text"
-                      busy={claimMutation.loading()}
-                      onClick={() => void claimMutation.mutate(claimedHere() ? "release" : "take-over")}
-                    >
-                      {claimedHere() ? t.releaseClaim : t.takeOverClaim}
-                    </Button>
-                  </Show>
-                </>
-              ),
-            },
-          ]
-        : []),
-    ];
+    return dates.formatDateKey(claimedAt, dateConfig) === dates.formatDateKey(new Date(now()), dateConfig)
+      ? dates.formatTime(claimedAt, dateConfig)
+      : dates.formatDate(claimedAt, dateConfig);
   };
 
-  /** Open blockers first; more than three wait behind one press. */
+  /**
+   * A fact is its sign in one column and its words after it, the same as plain text and inside the control that changes
+   * it, so every line starts on one edge. What is not set yet reads quietly and says what a press adds.
+   */
+  const Face = (face: { sign: JSXElement; unset?: boolean; children: JSXElement }) => (
+    <span class="it-fv" classList={{ "it-unset": face.unset }}>
+      <span class="it-fi">{face.sign}</span>
+      <span class="it-ft">{face.children}</span>
+    </span>
+  );
+  const sign = (name: string) => <Icon name={name} tone="subtle" />;
+  const Editable = (fact: { plain: JSXElement; children: JSXElement }) => (
+    <Show when={canEditItem()} fallback={<span class="it-plain">{fact.plain}</span>}>
+      {fact.children}
+    </Show>
+  );
+  /** What the form changes (when, where, how often): a press opens it, for one event of a series after its choice. */
+  const InForm = (fact: { children: JSXElement }) => (
+    <Show when={canEditShown()} fallback={<span class="it-plain">{fact.children}</span>}>
+      <Show
+        when={isGeneratedOccurrence()}
+        fallback={
+          <Button variant="text" onClick={() => void handleEdit()}>
+            {fact.children}
+          </Button>
+        }
+      >
+        <Menu variant="text" items={seriesChoice()}>
+          {fact.children}
+        </Menu>
+      </Show>
+    </Show>
+  );
+  const StatusFace = () => (
+    <Face sign={<Icon name={statusIcon(column())} color={hex(column()?.color)} tone="subtle" />}>{column()?.name ?? "—"}</Face>
+  );
+  const estimateWords = () => {
+    const value = estimateEdit.value();
+    return value ? `${t.estimate} · ${formatEstimate(value)}` : undefined;
+  };
+  const Fact = (fact: { label: string; wide?: boolean; start?: boolean; when?: unknown; children: JSXElement }) => (
+    <Show when={fact.when === undefined || fact.when}>
+      <div classList={{ "it-wide": fact.wide, "it-start": fact.start }}>
+        <dt>{fact.label}</dt>
+        <dd>{fact.children}</dd>
+      </div>
+    </Show>
+  );
+
+  const people = () => assigneesEdit.value();
+  const person = (assignee: SpaceItemAssignee): Person => ({
+    name: assignee.displayName,
+    image: cloudAvatarImage({ kind: assignee.kind, userId: assignee.id, avatarHash: assignee.avatarHash }),
+  });
+  const PeopleFace = () => {
+    const names = () => people().map((assignee) => assignee.displayName);
+    return (
+      <Face
+        unset={people().length === 0}
+        sign={
+          <Show when={people().length > 0} fallback={sign("user")}>
+            <Show when={people().length > 1} fallback={<Avatar {...person(people()[0]!)} decorative />}>
+              {/* two faces at most: the words beside them count the rest */}
+              <Avatar.Stack people={people().slice(0, 2).map(person)} label={names().join(", ")} />
+            </Show>
+          </Show>
+        }
+      >
+        <span class="it-person" title={names().join(", ")}>
+          <span>{names()[0] ?? t.nobodyAssigned}</span>
+          <Show when={names().length > 1}>{` +${names().length - 1}`}</Show>
+        </span>
+      </Face>
+    );
+  };
+
+  /** Open tasks this one waits for first; more than three stay behind one press. */
   const [blockersOpen, setBlockersOpen] = createSignal(false);
+  const [addingBlocker, setAddingBlocker] = createSignal(false);
   const orderedBlockers = () =>
     [...props.detail.blockedBy].sort(
       (left, right) => Number(Boolean(left.blocker.completedAt)) - Number(Boolean(right.blocker.completedAt)),
     );
   const visibleBlockers = () => (blockersOpen() ? orderedBlockers() : orderedBlockers().slice(0, 3));
+  const hasBlockers = () => props.detail.blockedBy.length > 0 || hiddenBlockers() > 0;
+  const TaskLine = (line: { task: { id: string; title: string; completedAt?: string | null }; children?: JSXElement }) => (
+    <li>
+      <Icon
+        name={line.task.completedAt ? "square-check" : "square"}
+        label={line.task.completedAt ? t.completed : t.active}
+        tone={line.task.completedAt ? "app" : "subtle"}
+      />
+      <Link class="it-nm" href={itemHref(line.task.id)} onNavigate={({ href }) => open(href)}>
+        {line.task.title}
+      </Link>
+      {line.children}
+    </li>
+  );
+
   const references = () => {
     const all = props.detail.references;
     return [
@@ -1086,8 +1069,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       ...all.filter((reference) => reference.ref.type !== "spaces.item"),
     ];
   };
-  const hasMedia = () =>
-    props.detail.attachments.some((attachment) => attachment.kind === "image" || isPlayableVideoType(attachment.mimeType));
   const comments = useItemComments({
     spaceId,
     itemId: () => item().id,
@@ -1101,9 +1082,39 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     composer?.scrollIntoView({ block: "center" });
     composer?.querySelector<HTMLElement>('[contenteditable="true"], textarea, [role="textbox"]')?.focus();
   };
+  // The row for a new subtask, opened from the ways to add something; another item starts without it.
+  const [addingEntry, setAddingEntry] = createSignal(false);
+  createEffect(
+    on(
+      () => item().id,
+      () => setAddingEntry(false),
+      { defer: true },
+    ),
+  );
+  /** Without a subtask the checklist goes; the focus moves to the ways to add something, where a first one starts. */
+  const focusAdds = () =>
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>('[data-k2-part="Pane"][data-detail] .it-adds.it-pad button')?.focus({ preventScroll: true }),
+    );
+  const hasTags = () => itemTags().length > 0 || (canEditItem() && props.space.tags.length > 0);
+  const canReact = () => !isGeneratedOccurrence() && canEditItem();
+  const ReactionBar = () => (
+    <ItemReactions
+      spaceId={spaceId}
+      itemId={item().id}
+      reactions={item().reactions}
+      canReact={canReact()}
+      notices={reactionNotices}
+      first={t.reaction}
+    />
+  );
   const actions = () => (
     <>
-      <Show when={isGeneratedOccurrence() && canEditShown()}>{editTrigger(t.editItem)}</Show>
+      <Show when={isGeneratedOccurrence() && canEditShown()}>
+        <Menu icon="pencil" items={seriesChoice()}>
+          {t.editItem}
+        </Menu>
+      </Show>
       <Menu label={t.moreItemActions} items={itemMenu()} />
     </>
   );
@@ -1120,22 +1131,35 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
       <Canvas label={t.keyFacts}>
         <div class="it-scope">
           <ItemHead
-            space={props.spaceName}
             mark={
               <Show
                 when={!isEvent() && canEditItem()}
-                fallback={<Icon name={isEvent() ? "calendar-event" : isCompleted() ? "square-check" : "square"} tone="subtle" />}
+                fallback={
+                  <Icon
+                    name={isEvent() ? "calendar-event" : isCompleted() ? "square-check" : "square"}
+                    label={isEvent() ? t.event : isCompleted() ? t.completed : t.active}
+                    tone="subtle"
+                  />
+                }
               >
-                <Check
+                <Tick
+                  size="title"
                   label={isCompleted() ? t.reopen : t.markComplete}
-                  labelHidden
                   checked={isCompleted()}
                   disabled={busy() || completionBlocked()}
                   onChange={() => void toggleCompleted()}
                 />
               </Show>
             }
-            title={item().title}
+            title={
+              <ItemTitle
+                itemId={item().id}
+                value={item().title}
+                canEdit={canEditItem()}
+                drafts={props.route.commentDrafts}
+                save={saveTitle}
+              />
+            }
             meta={
               quietLine() && (
                 <>
@@ -1156,224 +1180,352 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               </>
             }
           >
+            {/* Mockup werkstatt v6, `aufgabe`: two columns of facts, each with its sign; a fact that needs more room takes
+                its own line. Editors see what is not set yet as a quiet way to set it, readers only what is set. */}
             <dl class="it-dfacts">
-              <div>
-                <dt>{t.status}</dt>
-                <dd>
-                  {editable(
-                    <span class="it-state">
-                      <span class="it-sdot" style={{ "--it-s": hex(column()?.color) }} />
-                      {column()?.name ?? "—"}
-                    </span>,
-                    () => (
-                      <Menu
-                        variant="text"
-                        items={[
-                          {
-                            title: t.status,
-                            choice: columnEdit.value(),
-                            onChoose: (value) => void columnEdit.update(value),
-                            items: props.space.columns.map((entry) => ({ label: entry.name, value: entry.id })),
-                          },
-                        ]}
-                      >
-                        <span class="it-state">
-                          <span class="it-sdot" style={{ "--it-s": hex(column()?.color) }} />
-                          {column()?.name ?? "—"}
-                        </span>
-                      </Menu>
-                    ),
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt>{isEvent() ? t.participants : t.assignedPeople}</dt>
-                <dd>
-                  <Show when={names().length} fallback={<Icon name="user" tone="subtle" />}>
-                    {stack()}
-                  </Show>
-                  {editable((isEvent() ? names().length || undefined : people()) || "—", () => (
-                    <Popover
-                      variant="text"
-                      title={isEvent() ? t.participants : t.assignedPeople}
-                      content={
-                        <Lookup
-                          label={t.searchPeople}
-                          value={(item().assignees ?? []).map((assignee) => assignee.id)}
-                          known={(item().assignees ?? []).map((assignee) => ({ value: assignee.id, label: assignee.displayName }))}
-                          load={loadPeople}
-                          onChange={(ids) => void updateAssignees(ids)}
-                        />
-                      }
-                    >
-                      {(isEvent() ? names().length || undefined : peopleLabel()) || t.nobodyAssigned}
-                    </Popover>
-                  ))}
-                </dd>
-              </div>
-              <div class="it-when" classList={{ "it-wide": isEvent() }}>
-                <dt>{isEvent() ? t.when : t.due}</dt>
-                <dd>
-                  <Icon name="calendar-event" tone="subtle" />
-                  {isEvent()
-                    ? eventWhen()
-                    : editable(dueText(deadlineEdit.value()), () => (
-                        <Popover
-                          variant="text"
-                          title={t.due}
-                          open={dueOpen()}
-                          onOpenChange={(open) => {
-                            if (open) beginDue();
-                            setDueOpen(open);
-                          }}
-                          content={dueFields()}
-                          foot={
-                            <>
-                              <Button
-                                onClick={() => {
-                                  void deadlineEdit.update(null);
-                                  setDueOpen(false);
-                                }}
-                              >
-                                {t.clear}
-                              </Button>
-                              <Button variant="primary" onClick={saveDue}>
-                                {t.save}
-                              </Button>
-                            </>
-                          }
-                        >
-                          {dueText(deadlineEdit.value())}
-                        </Popover>
-                      ))}
-                </dd>
-              </div>
-              <For each={facts()}>
-                {(fact) => (
-                  <div classList={{ "it-wide": fact.wide }}>
-                    <dt>{fact.label}</dt>
-                    <dd>
-                      <Icon name={fact.icon} tone="subtle" />
-                      <Show when={fact.icon === "clock"}>
-                        <span>{fact.label} ·</span>
-                      </Show>
-                      {fact.value}
-                    </dd>
-                  </div>
-                )}
-              </For>
-            </dl>
-          </ItemHead>
-          <Show when={!isEvent()}>
-            <section class="it-sec it-deps" aria-label={t.blockedBy}>
-              <h3 class="it-sh">
-                <Icon name="git-branch" tone="subtle" />
-                {t.blockedBy}
-                <Show when={!props.detail.blockedBy.length && !hiddenBlockers()}>
-                  <em>—</em>
-                </Show>
-                <Show when={canEditItem()}>
-                  <span class="it-sh-act">
-                    <Popover
-                      icon="plus"
-                      label={t.addTaskBlocker}
-                      title={t.addTaskBlocker}
-                      content={
-                        <Lookup
-                          label={t.blockerSearchPlaceholder}
-                          value={props.detail.blockedBy.map((dependency) => dependency.blocker.id)}
-                          known={props.detail.blockedBy.map((dependency) => ({
-                            value: dependency.blocker.id,
-                            label: dependency.blocker.title,
-                          }))}
-                          load={loadBlockers}
-                          onChange={(ids) => {
-                            const before = props.detail.blockedBy.map((dependency) => dependency.blocker.id);
-                            const added = ids.find((id) => !before.includes(id));
-                            const removed = before.find((id) => !ids.includes(id));
-                            if (added) void blockerMutation.mutate({ add: true, id: added });
-                            else if (removed) void blockerMutation.mutate({ add: false, id: removed });
-                          }}
-                        />
-                      }
-                    />
-                  </span>
-                </Show>
-              </h3>
-              <Show when={hiddenBlockers() > 0}>
-                <p class="it-quiet">{t.hiddenBlockers({ count: hiddenBlockers() })}</p>
-              </Show>
-              <For each={visibleBlockers()}>
-                {(dependency) => (
-                  <div class="it-drow">
-                    <Icon
-                      name={dependency.blocker.completedAt ? "square-check" : "square"}
-                      label={dependency.blocker.completedAt ? t.completed : t.active}
-                      tone={dependency.blocker.completedAt ? "app" : "subtle"}
-                    />
-                    <Link class="it-nm" href={itemHref(dependency.blocker.id)} onNavigate={({ href }) => open(href)}>
-                      {dependency.blocker.title}
-                    </Link>
-                    <Show when={canEditItem()}>
-                      <span class="it-end">
+              <Fact label={t.status}>
+                <Editable plain={<StatusFace />}>
+                  <Menu
+                    variant="text"
+                    items={[
+                      {
+                        title: t.status,
+                        choice: columnEdit.value(),
+                        onChoose: (value) => void chooseStatus(value),
+                        items: props.space.columns.map((entry) => ({
+                          label: entry.name,
+                          value: entry.id,
+                          icon: statusIcon(entry),
+                          color: hex(entry.color),
+                        })),
+                      },
+                    ]}
+                  >
+                    <StatusFace />
+                  </Menu>
+                </Editable>
+              </Fact>
+              <Fact label={isEvent() ? t.participants : t.assignedPeople} when={canEditItem() || people().length > 0}>
+                <Editable plain={<PeopleFace />}>
+                  <Popover
+                    variant="text"
+                    title={isEvent() ? t.participants : t.assignedPeople}
+                    content={
+                      // Many accounts can have access, so people are searched, never listed.
+                      <Select
+                        multiple
+                        label={isEvent() ? t.participants : t.assignedPeople}
+                        placeholder={t.findPerson}
+                        noResults={t.nobodyFound}
+                        value={people().map((assignee) => assignee.id)}
+                        known={people().map(assigneeChoice)}
+                        load={loadPeople}
+                        onChange={(ids) => void updateAssignees(ids)}
+                      />
+                    }
+                  >
+                    <PeopleFace />
+                  </Popover>
+                </Editable>
+              </Fact>
+              <Fact label={t.when} start when={isEvent()}>
+                <InForm>
+                  <Face sign={sign("calendar-event")}>{eventWhen()}</Face>
+                </InForm>
+              </Fact>
+              <Fact label={t.location} when={isEvent() && item().location}>
+                <InForm>
+                  <Face sign={sign("map-pin")}>{item().location}</Face>
+                </InForm>
+              </Fact>
+              <Fact label={t.url} wide when={isEvent() && item().url}>
+                <span class="it-plain">
+                  <Face sign={sign("link")}>
+                    <Text href={item().url!}>{item().url}</Text>
+                  </Face>
+                </span>
+              </Fact>
+              <Fact label={t.repeatTerm} wide when={isEvent() && recurrenceSummary()}>
+                <InForm>
+                  <Face sign={sign("repeat")}>{recurrenceSummary()}</Face>
+                </InForm>
+              </Fact>
+              <Fact label={t.due} when={!isEvent() && (canEditItem() || deadlineEdit.value())}>
+                <Editable plain={<Face sign={sign("calendar-event")}>{dueWords(deadlineEdit.value()!)}</Face>}>
+                  <Popover
+                    variant="text"
+                    title={t.due}
+                    open={dueOpen()}
+                    onOpenChange={(open) => {
+                      if (open) beginDue();
+                      setDueOpen(open);
+                    }}
+                    content={dueFields()}
+                    foot={
+                      <>
                         <Button
-                          variant="ghost"
-                          icon="x"
-                          label={t.removeBlockerNamed({ title: dependency.blocker.title })}
-                          disabled={blockerMutation.loading()}
-                          onClick={() => void blockerMutation.mutate({ add: false, id: dependency.blocker.id })}
+                          onClick={() => {
+                            void deadlineEdit.update(null);
+                            setDueOpen(false);
+                          }}
+                        >
+                          {t.clear}
+                        </Button>
+                        <Button variant="primary" onClick={saveDue}>
+                          {t.save}
+                        </Button>
+                      </>
+                    }
+                  >
+                    <Face sign={sign("calendar-event")} unset={!deadlineEdit.value()}>
+                      <Show when={deadlineEdit.value()} fallback={t.noDeadline}>
+                        {(deadline) => dueWords(deadline())}
+                      </Show>
+                    </Face>
+                  </Popover>
+                </Editable>
+              </Fact>
+              <Fact label={t.priority} when={!isEvent() && (canEditItem() || priorityEdit.value())}>
+                <Editable plain={<Face sign={sign("flag")}>{priorityWords(priorityEdit.value()!)}</Face>}>
+                  <Menu
+                    variant="text"
+                    items={[
+                      {
+                        title: t.priority,
+                        choice: priorityEdit.value() ?? "none",
+                        onChoose: (value) => void priorityEdit.update(value === "none" ? null : value),
+                        items: priorityChoices(locale()).map((choice) => ({
+                          label: choice.value ? choice.label : t.noPriority,
+                          value: choice.value || "none",
+                          icon: choice.icon,
+                        })),
+                      },
+                    ]}
+                  >
+                    <Face sign={sign("flag")} unset={!priorityEdit.value()}>
+                      <Show when={priorityEdit.value()} fallback={t.noPriority}>
+                        {(priority) => priorityWords(priority())}
+                      </Show>
+                    </Face>
+                  </Menu>
+                </Editable>
+              </Fact>
+              <Fact label={t.estimate} wide when={!isEvent() && (canEditItem() || estimateEdit.value())}>
+                <Editable plain={<Face sign={sign("clock")}>{estimateWords()}</Face>}>
+                  <Popover
+                    variant="text"
+                    title={t.estimate}
+                    open={editingEstimate()}
+                    onOpenChange={(open) => {
+                      if (open) setEstimateText(String(estimateEdit.value() ?? ""));
+                      setEditingEstimate(open);
+                    }}
+                    content={
+                      <Field label={t.minutes} name="estimate" error={!estimateValid() ? t.validEstimate : undefined}>
+                        <Input
+                          type="number"
+                          min={1}
+                          max={MAX_ESTIMATED_DURATION_MINUTES}
+                          value={estimateText()}
+                          onInput={setEstimateText}
+                          onKeyDown={(event) => {
+                            if (event.key !== "Enter" || isComposingKey(event)) return;
+                            event.preventDefault();
+                            saveEstimate();
+                          }}
                         />
+                      </Field>
+                    }
+                    foot={
+                      <Button variant="primary" disabled={!estimateValid()} onClick={saveEstimate}>
+                        {t.save}
+                      </Button>
+                    }
+                  >
+                    <Face sign={sign("clock")} unset={!estimateEdit.value()}>
+                      {estimateWords() ?? t.addEstimate}
+                    </Face>
+                  </Popover>
+                </Editable>
+              </Fact>
+              {/* A Space without tags has none to add. */}
+              <Fact label={t.tags} start when={hasTags()}>
+                <Editable
+                  plain={
+                    <Face sign={sign("tags")}>
+                      <TagChips />
+                    </Face>
+                  }
+                >
+                  <Menu
+                    variant="text"
+                    items={[
+                      {
+                        title: t.tags,
+                        items: props.space.tags.map((tag) => ({
+                          label: tag.name,
+                          color: hex(tag.color),
+                          checked: tagsEdit.value().includes(tag.id),
+                          onClick: () =>
+                            void tagsEdit.update(
+                              tagsEdit.value().includes(tag.id)
+                                ? tagsEdit.value().filter((id) => id !== tag.id)
+                                : [...tagsEdit.value(), tag.id],
+                            ),
+                        })),
+                      },
+                    ]}
+                  >
+                    <Face sign={sign("tags")} unset={itemTags().length === 0}>
+                      <Show when={itemTags().length > 0} fallback={t.addTags}>
+                        <TagChips />
+                      </Show>
+                    </Face>
+                  </Menu>
+                </Editable>
+              </Fact>
+              <Fact label={t.reactions} start={!hasTags()} when={canReact() || (!isGeneratedOccurrence() && !!item().reactions?.length)}>
+                <ReactionBar />
+              </Fact>
+              <Show when={!isEvent() && item().claim}>
+                {(claim) => (
+                  <Fact label={t.claimed} wide>
+                    <span class="it-plain">
+                      <Face sign={sign("hand-stop")}>
+                        {claim().displayName}{" "}
+                        <Text muted>
+                          {t.claimedSince} {claimedWhen(claim().claimedAt)}
+                        </Text>
+                      </Face>
+                    </span>
+                    <Show when={canClaim()}>
+                      <span class="it-fact-deed">
+                        <Button
+                          variant="text"
+                          busy={claimMutation.loading()}
+                          onClick={() => void claimMutation.mutate(claimedHere() ? "release" : "take-over")}
+                        >
+                          {claimedHere() ? t.releaseClaim : t.takeOverClaim}
+                        </Button>
                       </span>
                     </Show>
-                  </div>
+                  </Fact>
                 )}
-              </For>
-              <For each={props.detail.blocks}>
-                {(dependency) => (
-                  <div class="it-drow">
-                    <span class="it-meta">{t.blocks}</span>
-                    <Link class="it-nm" href={itemHref(dependency.dependent.id)} onNavigate={({ href }) => open(href)}>
-                      {dependency.dependent.title}
-                    </Link>
-                  </div>
-                )}
-              </For>
-              <Show when={orderedBlockers().length > 3}>
-                <Button variant="text" onClick={() => setBlockersOpen(!blockersOpen())}>
-                  {blockersOpen() ? t.fewerDependencies : t.moreDependencies({ count: orderedBlockers().length - 3 })}
-                </Button>
               </Show>
-            </section>
-          </Show>
-
-          <Show when={item().description}>
-            {(description) => (
-              <section class="it-sec it-description" aria-label={t.description}>
-                <Prose markdown={description()} />
-                <Show when={canEditShown()}>
-                  <Show
-                    when={isGeneratedOccurrence()}
-                    fallback={<Button variant="ghost" icon="pencil" label={t.editDescription} onClick={() => void handleEdit()} />}
+              <Fact label={t.blockedBy} wide when={!isEvent() && (canEditItem() || hasBlockers())}>
+                <Editable plain={<Face sign={sign("git-branch")}>{t.blockedBy}</Face>}>
+                  <Popover
+                    variant="text"
+                    title={t.addDependency}
+                    open={addingBlocker()}
+                    onOpenChange={setAddingBlocker}
+                    content={
+                      <Select
+                        label={t.addDependency}
+                        placeholder={t.searchTasks}
+                        noResults={t.noTaskFound}
+                        value=""
+                        load={loadBlockers}
+                        onChange={(id) => {
+                          if (!id) return;
+                          setAddingBlocker(false);
+                          void blockerMutation.mutate({ add: true, id });
+                        }}
+                      />
+                    }
                   >
-                    {editTrigger(t.editDescription)}
-                  </Show>
+                    <Face sign={sign("git-branch")} unset={!hasBlockers()}>
+                      {hasBlockers() ? t.blockedBy : t.addDependency}
+                    </Face>
+                  </Popover>
+                </Editable>
+                <Show when={hasBlockers()}>
+                  <ul class="it-tasks">
+                    <For each={visibleBlockers()}>
+                      {(dependency) => (
+                        <TaskLine task={dependency.blocker}>
+                          <Show when={canEditItem()}>
+                            <span class="it-rowx">
+                              <Button
+                                danger
+                                variant="ghost"
+                                icon="x"
+                                label={t.removeBlockerNamed({ title: dependency.blocker.title })}
+                                disabled={blockerMutation.loading()}
+                                onClick={() => void blockerMutation.mutate({ add: false, id: dependency.blocker.id })}
+                              />
+                            </span>
+                          </Show>
+                        </TaskLine>
+                      )}
+                    </For>
+                    <Show when={hiddenBlockers() > 0}>
+                      <li class="it-rest">{t.hiddenBlockers({ count: hiddenBlockers() })}</li>
+                    </Show>
+                    <Show when={orderedBlockers().length > 3}>
+                      <li>
+                        <Button variant="text" onClick={() => setBlockersOpen(!blockersOpen())}>
+                          {blockersOpen() ? t.fewerDependencies : t.moreDependencies({ count: orderedBlockers().length - 3 })}
+                        </Button>
+                      </li>
+                    </Show>
+                  </ul>
                 </Show>
-              </section>
-            )}
+              </Fact>
+              <Fact label={t.blocks} wide when={!isEvent() && props.detail.blocks.length > 0}>
+                <span class="it-plain">
+                  <Face sign={sign("git-merge")}>{t.blocks}</Face>
+                </span>
+                <ul class="it-tasks">
+                  <For each={props.detail.blocks}>{(dependency) => <TaskLine task={dependency.dependent} />}</For>
+                </ul>
+              </Fact>
+            </dl>
+          </ItemHead>
+
+          <Show when={canEditShown() || item().description}>
+            <ItemDescription
+              itemId={item().id}
+              itemTitle={item().title}
+              value={item().description}
+              canEdit={canEditItem()}
+              choice={
+                isGeneratedOccurrence() && canEditShown() ? (
+                  <Menu variant="text" items={seriesChoice()}>
+                    {item().description ? t.editDescription : t.addDescription}
+                  </Menu>
+                ) : undefined
+              }
+              drafts={props.route.commentDrafts}
+              save={async (itemId, description, expectedDescription, signal) => {
+                const response = await apiClient[":id"].items[":itemId"].$patch(
+                  { param: { id: spaceId, itemId }, json: { description, expectedDescription } },
+                  { init: { signal } },
+                );
+                if (response.ok) return reconcileAfterWrite();
+                if (response.status === 409) {
+                  await invalidateSpacesData().catch(() => undefined);
+                  throw new Error(t.descriptionNotSaved);
+                }
+                throw new Error(await readResponseError(response, t.updateItemFailed));
+              }}
+            />
           </Show>
 
-          <Show when={!isEvent() && (canEditItem() || props.detail.checklist.length > 0)}>
+          <Show when={!isEvent()}>
             <TaskChecklistSection
               spaceId={spaceId}
               itemId={item().id}
               entries={props.detail.checklist}
               canWrite={canEditItem()}
+              adding={addingEntry()}
+              onAdding={(adding) => {
+                setAddingEntry(adding);
+                if (!adding && props.detail.checklist.length === 0) focusAdds();
+              }}
+              onEmptied={focusAdds}
               onChanged={reconcileAfterWrite}
             />
-          </Show>
-
-          <Show when={isEvent() && canEditItem() && props.mailIntegrationAvailable}>
-            <EventInvitations spaceId={spaceId} itemId={item().id} title={item().title} initial={props.detail.invitationContext} />
           </Show>
 
           <Show when={!isEvent() && props.detail.work?.progress}>
@@ -1396,7 +1548,10 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
             )}
           </Show>
 
-          <Show when={canEditItem() || references().length || props.detail.links.length || (!isEvent() && hasMedia())}>
+          {/* Files, links and Cloud resources in one list, and below it one row of equal ways to add something. */}
+          <Show
+            when={canEditItem() || references().length || props.detail.links.length || (!isEvent() && props.detail.attachments.length > 0)}
+          >
             <div class="it-resources" data-port="">
               <TaskAttachmentsSection
                 spaceId={spaceId}
@@ -1405,14 +1560,28 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                 canWrite={!isEvent() && canEditItem()}
                 onChanged={reconcileAfterWrite}
               >
-                {(addMedia) => (
+                {(addFile) => (
                   <ItemLinksSection
                     spaceId={spaceId}
                     itemId={item().id}
                     references={references()}
+                    invitation={
+                      isEvent() && canEditItem() && props.mailIntegrationAvailable
+                        ? { title: item().title, initial: props.detail.invitationContext }
+                        : undefined
+                    }
                     links={props.detail.links}
                     canEdit={canEditItem()}
-                    addMedia={addMedia}
+                    before={
+                      <>
+                        <Show when={!isEvent() && props.detail.checklist.length === 0 && !addingEntry()}>
+                          <Button variant="text" icon="checkbox" onClick={() => setAddingEntry(true)}>
+                            {t.checklist}
+                          </Button>
+                        </Show>
+                        {addFile}
+                      </>
+                    }
                     onChanged={reconcileAfterWrite}
                   />
                 )}
@@ -1420,25 +1589,13 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
             </div>
           </Show>
 
-          {/* The discussion starts with the reactions; a generated occurrence of a series has none of its own. The chips
-              and their lazy emoji picker come from the shared v2 Reactions part. */}
-          <Show when={!isGeneratedOccurrence() && (canEditItem() || (item().reactions?.length ?? 0) > 0)}>
-            <div class="it-reacts">
-              <ItemReactions
-                spaceId={spaceId}
-                itemId={item().id}
-                reactions={item().reactions}
-                canReact={canEditItem()}
-                notices={reactionNotices}
-              />
-            </div>
-          </Show>
           {/* What it is comes first, then who said and did what: comments, then the history. */}
           <Show when={props.canWrite || comments.page().total > 0}>
             <CommentsSection
               drafts={props.route.commentDrafts}
               spaceId={spaceId}
               itemId={props.detail.commentTarget.itemId}
+              itemTitle={item().title}
               recurrenceId={props.detail.commentTarget.recurrenceId}
               comments={comments.page().items}
               total={comments.page().total}
@@ -1458,23 +1615,25 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
             />
           </Show>
 
-          <Show when={props.route.detail()?.item.id === item().id && (!isEvent() || eventRecord())}>
-            <ItemHistorySection spaceId={spaceId} itemId={props.detail.commentTarget.itemId} dateConfig={props.dateConfig} />
-          </Show>
+          <ItemHistorySection
+            spaceId={spaceId}
+            itemId={props.detail.commentTarget.itemId}
+            first={props.detail.history}
+            now={now()}
+            dateConfig={props.dateConfig}
+          />
 
-          <Show when={!isEvent() || eventRecord()}>
-            <section class="it-sec it-fold" data-port="" aria-label={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
-              <Disclosure inline title={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
-                <Facts
-                  items={[
-                    { label: t.created, value: dates.formatDateTime(item().createdAt, props.dateConfig) },
-                    { label: t.updated, value: dates.formatDateTime(item().updatedAt, props.dateConfig) },
-                    { label: "ID", value: item().id, mono: true, copy: item().id },
-                  ]}
-                />
-              </Disclosure>
-            </section>
-          </Show>
+          <section class="it-sec" data-port="" aria-label={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
+            <h3 class="it-sh">{isEvent() ? t.moreAboutEvent : t.moreAboutTask}</h3>
+            <Facts
+              fixedLabels
+              items={[
+                { label: t.created, value: dates.formatDateTime(item().createdAt, props.dateConfig) },
+                { label: t.updated, value: dates.formatDateTime(item().updatedAt, props.dateConfig) },
+                { label: "ID", value: item().id, mono: true, copy: item().id },
+              ]}
+            />
+          </section>
         </div>
       </Canvas>
       <Show when={dueDialog()}>

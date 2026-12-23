@@ -474,7 +474,7 @@ describe("Spaces task tray below the day view", () => {
     expect(html).toContain('data-k2-part="Check" data-label-hidden=""');
     expect(html).toContain("Mark complete: Countersign the contract");
     expect(html).not.toContain("Mark complete: Send wireframe feedback");
-    expect(html).toContain("Blocked by 1");
+    expect(html).toContain("1 open dependency");
     expect(html.match(/type="checkbox"/g)).toHaveLength(3);
     // Only a part with more tasks than it shows links to the list with all of them, under the same query.
     expect(html).toContain('aria-label="Show all 7 overdue tasks"');
@@ -503,7 +503,7 @@ describe("Spaces task tray below the day view", () => {
     const german = render({ locale: "de", tray: { overdue: { items: overdue, total: 2 }, undated: empty.undated } });
     expect(german).toContain(">Überfällig</h3>");
     expect(german).toContain('aria-label="Überfällige Aufgaben und deine Aufgaben ohne Datum"');
-    expect(render({ locale: "de", tray: empty })).toContain("Nichts überfällig und keine Aufgaben ohne Datum für dich");
+    expect(render({ locale: "de", tray: empty })).toContain("Nichts überfällig und nichts ohne Datum für dich");
   });
 
   test("says that the filter leaves nothing, rather than that nothing waits, when the calendar is filtered", () => {
@@ -522,7 +522,7 @@ describe("Spaces task tray below the day view", () => {
       "Nothing overdue, and no tasks of yours without a date",
     );
     expect(render({ locale: "de", filter: { ...defaultCalendarFilter, assignedTo: "me" }, tray: empty })).toContain(
-      "Mit diesem Filter nichts überfällig und nichts ohne Datum",
+      "Mit diesem Filter nichts überfällig oder ohne Datum",
     );
   });
 
