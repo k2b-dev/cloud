@@ -1,6 +1,6 @@
 import type { Action } from "@k2b/ui/v2";
 import { Canvas, Pane, Workspace } from "@k2b/ui/v2";
-import { type JSX, Show } from "solid-js";
+import { type JSX, Show, untrack } from "solid-js";
 import { FilesNav, type FilesNavProps } from "./files-nav";
 
 /** The room a file's details keep beside the list, open or closed, so the sidebar never moves when they open. */
@@ -33,13 +33,17 @@ export function FilesColumns(props: {
         </Canvas>
       </Pane>
       <Show when={props.detail}>
-        {(detail) => (
-          <Pane detail ownHead label={detail().label} width={DETAIL} back={detail().back}>
-            <Canvas label={detail().label} height="fill">
-              {detail().content()}
-            </Canvas>
-          </Pane>
-        )}
+        {(detail) => {
+          // drawn once while something is open: a new way back or name must not mount the details again
+          const content = untrack(() => detail().content);
+          return (
+            <Pane detail ownHead label={detail().label} width={DETAIL} back={detail().back}>
+              <Canvas label={detail().label} height="fill">
+                {content()}
+              </Canvas>
+            </Pane>
+          );
+        }}
       </Show>
     </Pane.Split>
   );

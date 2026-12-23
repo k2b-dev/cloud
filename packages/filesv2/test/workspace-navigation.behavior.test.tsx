@@ -462,8 +462,9 @@ describe("Filesv2 progressive navigation", () => {
     await flush();
     apiRequests[2]!.resolve(Response.json(directory));
     await flush();
-    expect(link("Documents").getAttribute("href")).toBe("/app/filesv2?base=home&path=Documents");
-    link("Documents").click();
+    [...dom.root.querySelectorAll<HTMLElement>(".filesv2-list__row")]
+      .find((row) => row.textContent?.includes("Documents"))!
+      .dispatchEvent(new dom.window.MouseEvent("dblclick", { bubbles: true, cancelable: true }));
     await flush();
     expect(dom.window.location.search).toBe("?base=home");
     apiRequests[3]!.resolve(Response.json(bases));
@@ -514,7 +515,7 @@ describe("Filesv2 progressive navigation", () => {
     expect(nav().querySelectorAll('[aria-current="page"]')).toHaveLength(1);
     expect(nav().textContent).not.toContain("Old");
     const remove = async () => {
-      marked()!.closest(".k2-ni, li, div")!.querySelector<HTMLButtonElement>("button[aria-haspopup]")!.click();
+      marked()!.closest(".k2-ni-row")!.querySelector<HTMLButtonElement>("button[aria-haspopup]")!.click();
       await flush();
       [...dom.document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
         .find((item) => item.textContent?.includes("Remove from quick access"))!

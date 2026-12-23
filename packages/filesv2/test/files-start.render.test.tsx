@@ -126,7 +126,7 @@ describe("Zuletzt, the start of Files", () => {
     // all of them fit the row: the number is exact, and no link is needed
     const few = render({ favorites: favorites.slice(0, 4), favoriteCount: 4 });
     expect(bare(few)).toMatch(/Favoriten\s*<em>4<\/em>/);
-    expect(few).not.toContain("favorites=all");
+    expect(bare(few)).not.toContain(">Alle anzeigen<");
     // a PDF shows its first page from the preview service, versioned; a file the service does not draw keeps its sign
     expect(html).toContain(
       'src="/api/filesv2/bases/b-werk/preview?path=Projekte%2FDatei+0.pdf&amp;rev=fs%3A2026-12-01T10%3A00%3A00Z%3A1024&amp;size=large"',

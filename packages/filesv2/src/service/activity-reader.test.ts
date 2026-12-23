@@ -550,7 +550,7 @@ test("an administrator's own looks into storages stay out of their own activity,
   ]);
   f.setAdmin(true);
   const actions = async (input: Parameters<typeof f.reader.activity>[1]) =>
-    (await f.reader.activity(call, input)).items.map((row) => row.action).sort();
+    (await f.reader.activity(call, input)).items.map((row): string => row.action).sort();
   const change = candidate(1).action;
   expect(await actions({ actor: "me" })).toEqual([change]);
   expect(await actions({})).toEqual(["admin.read", "admin.read", change].sort());

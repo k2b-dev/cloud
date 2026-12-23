@@ -294,7 +294,7 @@
 }
 
 /* The approved detail uses plain, flush section headings and compact read-only facts. */
-.k2b-ui .k2b-app-workspace__detail .k2b-detail-panel.filesv2-inspector .k2b-detail-panel__body {
+.k2b-ui .filesv2-inspector-column .k2b-detail-panel.filesv2-inspector .k2b-detail-panel__body {
   gap: 1rem;
 }
 .k2b-ui .filesv2-inspector-info .k2b-description-list[data-layout="rows"] .k2b-description-list__item {
