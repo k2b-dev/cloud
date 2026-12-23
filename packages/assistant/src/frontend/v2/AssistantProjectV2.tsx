@@ -1,6 +1,6 @@
 import { Link } from "@k2b/ssr/nav";
 import { confirmDiscardIfDirty, FileDropTarget, Format, formatFileViewSize, useLocale } from "@k2b/ui";
-import { Canvas, Failed, Illustration, Loading, Menu, Pane, SettingsBar, VirtualList } from "@k2b/ui/v2";
+import { Canvas, Empty, Failed, Illustration, Loading, Menu, Pane, SettingsBar, VirtualList } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Show, untrack } from "solid-js";
 import { openAssistantContextFiles } from "../AssistantContextContent";
 import { type AssistantProjectSettingsSeed, createProjectSettings } from "../AssistantProjectSettingsDialog";
@@ -186,19 +186,13 @@ export default function AssistantProjectV2(
                   <section class="gp-sec" aria-label={t().projectChats}>
                     {/* A failed read with no chats to show; with chats, the list says so at its end with its retry. */}
                     <Show when={p.chatItems().length === 0 && p.chats.error()}>
-                      {(error) => (
-                        <Failed
-                          illustration={<Illustration name="error" />}
-                          text={error().message}
-                          onRetry={() => void p.chats.refresh()}
-                        />
-                      )}
+                      <Failed text={t().projectChatsFailed} onRetry={() => void p.chats.refresh()} />
                     </Show>
                     <Show
                       when={p.chatItems().length > 0}
                       fallback={
                         <Show when={!p.chats.error() && !p.chats.loading()}>
-                          <p class="gp-none">{t().projectNoChats}</p>
+                          <Empty illustration={<Illustration name="welcome" />} text={t().projectNoChats} />
                         </Show>
                       }
                     >
@@ -275,9 +269,12 @@ export default function AssistantProjectV2(
                         </button>
                       </Show>
                     </div>
-                    <p class="gp-instr" data-empty={project().instructions.trim() ? undefined : ""}>
-                      {project().instructions.trim() || t().projectNoInstructions}
-                    </p>
+                    <Show
+                      when={project().instructions.trim()}
+                      fallback={<Empty illustration={<Illustration name="welcome" />} text={t().projectNoInstructions} />}
+                    >
+                      {(instructions) => <p class="gp-instr">{instructions()}</p>}
+                    </Show>
                   </section>
                   <section class="gp-sec" aria-label={t().projectFiles}>
                     <div class="gp-shead">
@@ -299,8 +296,18 @@ export default function AssistantProjectV2(
                         </button>
                       </Show>
                     </div>
-                    <Show when={p.context.data()} fallback={<p class="gp-none">{p.text("Loading Project context")}</p>}>
-                      <Show when={p.contextFiles().length > 0} fallback={<p class="gp-none">{t().projectNoFiles}</p>}>
+                    <Show
+                      when={p.context.data()}
+                      fallback={
+                        <Show when={p.context.error()} fallback={<Loading rows={3} lines={2} lead="mark" />}>
+                          <Failed text={t().projectFilesFailed} onRetry={() => void p.context.refresh()} />
+                        </Show>
+                      }
+                    >
+                      <Show
+                        when={p.contextFiles().length > 0}
+                        fallback={<Empty illustration={<Illustration name="folder" />} text={t().projectNoFiles} />}
+                      >
                         <ul class="gp-rows">
                           <For each={p.contextFiles().slice(0, SIDE_FILES)}>
                             {(file) => {

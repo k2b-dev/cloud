@@ -50,7 +50,7 @@ describe("Assistant empty chat", () => {
     expect(html).toContain("Shared composer");
     expect(html).toContain("Support");
     // The visible choice is the button's name (label in name); the purpose is its description.
-    const trigger = /<button[^>]*assistant-empty-project-trigger[^>]*>/.exec(html)?.[0] ?? "";
+    const trigger = /<button[^>]*assistant-start-project-trigger[^>]*>/.exec(html)?.[0] ?? "";
     expect(trigger).toContain('title="Choose a Project for this chat"');
     expect(trigger).not.toContain("aria-label");
     for (const starter of assistantStarterActions) {
@@ -72,7 +72,7 @@ describe("Assistant empty chat", () => {
 
     expect(html).toContain("No Project");
     expect(html).toContain("ti ti-folder");
-    expect(html).toContain("assistant-empty-project-trigger");
+    expect(html).toContain("assistant-start-project-trigger");
     expect(html).toContain('data-size="xs"');
     expect(html).toContain('data-variant="ghost"');
   });
@@ -90,7 +90,7 @@ describe("Assistant empty chat", () => {
 
     expect(html).not.toContain("assistant-starters");
     for (const starter of assistantStarterActions) expect(html).not.toContain(starter.label);
-    const row = html.slice(html.indexOf('class="assistant-empty-project"'));
+    const row = html.slice(html.indexOf('class="assistant-start-project"'));
     expect(row.indexOf("No Project")).toBeLessThan(row.indexOf("All chats control"));
   });
 });

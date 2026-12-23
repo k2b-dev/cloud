@@ -1,4 +1,4 @@
-import { NoticeCard, Placeholder, useLocale } from "@k2b/ui";
+import { Illustration, NoticeCard, Placeholder, useLocale } from "@k2b/ui";
 import { notebookWorkspaceMessages } from "../../messages";
 import { titleMetaHtml, withTitleMeta } from "../title-meta";
 import BookBar from "./BookBar.island";
@@ -72,7 +72,12 @@ export default function BookReader(props: BookReaderProps) {
             />
           ) : (
             <article id="notebook-book-content" class="notebook-book-content" tabIndex={-1}>
-              <Placeholder icon="ti ti-book" description={props.initial.hasNotes ? t().selectNote : t().empty} />
+              {/* nothing chosen, or no page yet */}
+              <Placeholder
+                variant="panel"
+                illustration={<Illustration name={props.initial.hasNotes ? "preview" : "welcome"} />}
+                description={props.initial.hasNotes ? t().selectNote : t().empty}
+              />
             </article>
           )}
           <BookPager notebookId={props.notebookId} initial={props.pager} />

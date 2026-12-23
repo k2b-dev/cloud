@@ -2,7 +2,7 @@ import { CloudAvatar } from "@k2b/cloud/account/ui";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { type JSX, Show } from "solid-js";
 import { SuggestionDiff } from "./CommentCard";
-import { CommentAction, CommentField, CommentTools } from "./comment-controls";
+import { CommentAction, CommentField, CommentKeys, CommentTools } from "./comment-controls";
 import type { CommentsUi } from "./comments-ui";
 
 /**
@@ -92,7 +92,9 @@ export function CommentComposer(props: { ui: CommentsUi; ref?: (element: HTMLEle
               </p>
             </Show>
             <div class="notebook-comment__row">
-              <span class="notebook-comment__hint">⌘↵</span>
+              <span class="notebook-comment__hint">
+                <CommentKeys keys="mod+enter" />
+              </span>
               <CommentTools>
                 <CommentAction label={t().cancel} disabled={current().saving} onClick={() => props.ui.cancelDraft()} />
                 <CommentAction

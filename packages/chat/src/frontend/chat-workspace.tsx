@@ -12,7 +12,6 @@ import { clipboard } from "@k2b/stdlib/browser";
 import {
   announce,
   Button,
-  ButtonLink,
   Dropdown,
   dialogCore,
   IconButton,
@@ -3050,19 +3049,10 @@ export function ChatWorkspaceView(
   const noAccessView = (): JSX.Element => (
     <Placeholder
       variant="panel"
-      class="flex-1"
-      title={t().threadUnavailable}
-      inlineAction={props.app ? undefined : { label: t().backToChats, href: basePath, onNavigate: backToList }}
-      action={
-        <Show when={props.app}>
-          <ButtonLink class="chat-app__to-list" variant="secondary" href={basePath} navigation="enhanced" onNavigate={backToList}>
-            {t().backToChats}
-          </ButtonLink>
-        </Show>
-      }
-      description={t().noAccessDescription}
-      illustration={<Illustration name="lock" />}
+      class="chat-no-access flex-1"
       state="no-access"
+      description={t().noAccessDescription}
+      inlineAction={{ label: t().backToChats, href: basePath, onNavigate: backToList }}
     />
   );
   /**
@@ -3117,13 +3107,7 @@ export function ChatWorkspaceView(
           <Match when={openChat()?.id}>{conversationView()}</Match>
           <Match when={noAccess()}>{noAccessView()}</Match>
           <Match when={true}>
-            <Placeholder
-              variant="panel"
-              class="flex-1"
-              title={t().selectChatTitle}
-              description={t().selectChatDescription}
-              illustration={<Illustration name="preview" />}
-            />
+            <Placeholder variant="panel" class="flex-1" description={t().selectChat} illustration={<Illustration name="preview" />} />
           </Match>
         </Switch>
       </div>
@@ -3360,7 +3344,7 @@ export function ChatWorkspaceView(
                   when={listRows().some((row) => row.pinnedRank === null && !row.channel && row.kind !== "system")}
                   fallback={
                     <Show when={!hasMore() && !listLoading() && listRows().length === 0}>
-                      <Placeholder variant="inline" align="left" description={filter() === "unread" ? t().noUnreadChats : t().noneYet} />
+                      <Placeholder variant="inline" description={filter() === "unread" ? t().noUnreadChats : t().noneYet} />
                     </Show>
                   }
                 >
@@ -3380,7 +3364,7 @@ export function ChatWorkspaceView(
           }
         >
           <V1.AppWorkspace.SidebarSection title={t().archive}>
-            <Show when={listRows().length > 0} fallback={<Placeholder variant="inline" align="left" description={t().archiveEmpty} />}>
+            <Show when={listRows().length > 0} fallback={<Placeholder variant="inline" description={t().archiveEmpty} />}>
               {list(listRows)}
             </Show>
           </V1.AppWorkspace.SidebarSection>
@@ -3619,7 +3603,14 @@ export function ChatWorkspaceView(
   const v2List = (): ChatListModel => {
     // names what the list shows: the panel's or the page's list, and which of its views (the place lives under this alone)
     const restoreKey = `chat-list:${props.embedded ? "panel" : "page"}:${archived() ? "archive" : filter()}`;
-    if (archived()) return { rows: listRows(), empty: t().archiveEmpty, paging: listPaging, restoreKey, lead: panelLead() };
+    if (archived())
+      return {
+        rows: listRows(),
+        empty: { text: t().archiveEmpty, motif: "folder" },
+        paging: listPaging,
+        restoreKey,
+        lead: panelLead(),
+      };
     const rest = listRows().filter((row) => row.pinnedRank === null && row.kind !== "system");
     // In the panel the discussion about the host page's place stands first, as "This page"; the list leaves it out.
     const here = props.embedded ? resourceChat()?.id : undefined;
@@ -3627,7 +3618,12 @@ export function ChatWorkspaceView(
       rows: [...pinnedRows(), ...rest, ...systemRows()].filter((row) => row.id !== here),
       // "None" only once the discussions answered too: before they start (on the server and in the first render in the
       // browser) the list stays without words rather than say there are none
-      empty: systemList.status() !== "ready" ? undefined : filter() === "unread" ? t().noUnreadChats : t().noneYet,
+      empty:
+        systemList.status() !== "ready"
+          ? undefined
+          : filter() === "unread"
+            ? { text: t().noUnreadChats, motif: "done" }
+            : { text: t().noneYet, motif: "welcome" },
       paging: listPaging,
       restoreKey,
       lead: panelLead(),
@@ -4377,8 +4373,7 @@ export function ChatWorkspaceView(
                     <Placeholder
                       variant="panel"
                       class="flex-1"
-                      title={rows().length ? t().selectChatTitle : t().noChatsTitle}
-                      description={rows().length ? t().selectChatDescription : t().noChatsDescription}
+                      description={rows().length ? t().selectChat : t().noChats}
                       illustration={<Illustration name={rows().length ? "preview" : "welcome"} />}
                     />
                   </div>

@@ -17,7 +17,7 @@ import {
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
-import { buildNoteTitleTemplateContext, renderNoteTitleTemplate } from "@/lib/note-title-template";
+import { buildNoteTitleTemplateContext, noteTitleTemplateFor, renderNoteTitleTemplate } from "@/lib/note-title-template";
 import type { SidebarNote } from "../../../../lib/sidebar-tree";
 import type { Notebook } from "../sidebar/types";
 import { notebookSettingsMessages } from "./messages";
@@ -55,7 +55,7 @@ export function GeneralSection(props: {
     try {
       return {
         title: renderNoteTitleTemplate(
-          defaultNoteTitleTemplate(),
+          noteTitleTemplateFor(defaultNoteTitleTemplate(), locale()),
           buildNoteTitleTemplateContext({
             notebook: { id: props.notebook.id, name: name().trim() || props.notebook.name },
             note: { id: "ABC123", depth: 0 },

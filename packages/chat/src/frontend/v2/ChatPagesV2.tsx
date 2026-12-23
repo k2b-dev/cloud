@@ -149,10 +149,7 @@ export function ThreadsPageV2(props: {
           </Show>
         </Section>
         <Show when={props.status === "ready" && activeThreads(props.threads).length === 0}>
-          <Empty
-            illustration={<Illustration name="welcome" />}
-            text={props.conversation.permission === "admin" ? t().noThreadsYetAdmin : t().noThreadsYet}
-          />
+          <Empty illustration={<Illustration name="welcome" />} text={t().noThreadsYet} />
         </Show>
       </Match>
     </Switch>
@@ -287,7 +284,7 @@ export function SystemThreadDirectoryV2(props: {
       </Match>
       <Match when={pages.status() === "ready" && pages.page()?.items.length === 0 && pages.page()?.nextCursor == null}>
         <Empty
-          illustration={<Illustration name={state().search ? "search" : state().filters.filter ? "filter" : "inbox"} />}
+          illustration={<Illustration name={state().search ? "search" : state().filters.filter ? "filter" : "welcome"} />}
           text={state().search || state().filters.filter ? t().noThreadMatches : t().noItemThreads}
         />
       </Match>

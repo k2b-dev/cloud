@@ -1,7 +1,7 @@
 import type { AiMemoryLearningChange, AiMemoryLearningRun } from "@k2b/cloud/ai";
 import { query } from "@k2b/stdlib/solid";
 import { LocaleProvider, useLocale } from "@k2b/ui";
-import { Button, Dialog, Digest, Empty, Facts, Failed, List, Loading, Notice, overlayParent, Row, Text } from "@k2b/ui/v2";
+import { Button, Dialog, Digest, Empty, Facts, Failed, Illustration, List, Loading, Notice, overlayParent, Row, Text } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { assistantApi } from "../../api/client";
@@ -90,9 +90,7 @@ function RunDetails(props: { run: AiMemoryLearningRun }) {
       />
       <Show
         when={props.run.changes.length > 0}
-        fallback={
-          <Empty icon="history" text={`${text("No personalization changed")} ${text("This run found nothing durable to save.")}`} />
-        }
+        fallback={<Empty illustration={<Illustration name="done" />} text={text("This run found nothing durable to save.")} />}
       >
         <List label={text("Memories changed by this learning run")}>
           <For each={props.run.changes}>
@@ -172,7 +170,7 @@ function LearningActivity(props: { close: () => void }) {
         when={runs()}
         fallback={
           <Show when={activity.error()} fallback={<Loading rows={4} lines={2} lead="timeline" />}>
-            <Failed text={text("Could not load learning activity")} onRetry={() => void activity.refresh()} />
+            <Failed text={text("Could not load learning activity.")} onRetry={() => void activity.refresh()} />
           </Show>
         }
       >
@@ -181,8 +179,8 @@ function LearningActivity(props: { close: () => void }) {
             when={loaded().runs.length > 0}
             fallback={
               <Empty
-                icon="history"
-                text={text("No learning runs yet. Activity appears after Gustav checks a completed private-chat turn.")}
+                illustration={<Illustration name="welcome" />}
+                text={text("Learning runs appear here after Gustav has checked a private chat.")}
               />
             }
           >

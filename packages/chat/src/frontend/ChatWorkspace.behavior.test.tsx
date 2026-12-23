@@ -90,7 +90,7 @@ class FakeWebSocket {
 // the test's own timeout bounds the wait.
 const settle = async () => {
   await Bun.sleep(60);
-  while (document.querySelector('.chat-deferred-feedback [data-loading="true"]')) await Bun.sleep(10);
+  while (document.querySelector('.chat-deferred-feedback [data-state="loading"]')) await Bun.sleep(10);
 };
 const message = (seq: number, body = `Message ${seq}`) =>
   MessageViewSchema.parse({
@@ -829,7 +829,7 @@ describe("ChatWorkspace interactions", () => {
     await settle();
     expect(dom.window.location.pathname).toBe("/app/chat/c/Chat01");
     const area = dom.root.querySelector(".k2b-app-workspace__main")!;
-    expect(area.textContent).toContain("Thread unavailable");
+    expect(area.querySelector('.k2b-placeholder[data-state="no-access"] > .k2-ill[data-name="lock"]')).not.toBeNull();
     expect(area.textContent).toContain("This chat does not exist, or you are not a member of it.");
     expect(area.textContent).not.toContain("Secret board");
     // The open stayed in place: no document-navigation fallback.

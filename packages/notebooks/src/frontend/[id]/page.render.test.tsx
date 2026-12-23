@@ -159,8 +159,8 @@ test("an empty notebook shows its sidebar placeholder as one line directly below
 
   expect(others).toEqual([]);
   expect(placeholder?.attributes["data-variant"]).toBe("inline");
-  expect(placeholder?.attributes["data-align"]).toBe("left");
-  expect(placeholder?.text).toBe("Noch keine Notizen");
+  expect(placeholder?.attributes["data-align"]).toBe("center");
+  expect(placeholder?.text).toBe("Noch keine Notizen.");
   expect(await select(html, '[role="tree"]')).toEqual([]);
 });
 
@@ -170,7 +170,7 @@ test("an empty notebook says so where the note would stand, in a v2 workspace", 
   const [empty, ...others] = await select(html, '[data-k2-part="Empty"]');
   expect(others).toEqual([]);
   // one sentence and the one way on
-  expect(empty?.text).toBe("Noch keine Notizen Erste Notiz schreiben");
+  expect(empty?.text).toBe("Noch keine Notizen. Erste Notiz schreiben");
   expect((await select(html, '[data-k2-part="Empty"] button')).map((button) => button.text)).toEqual(["Erste Notiz schreiben"]);
   // hiding the navigation moved to the v2 frame (lane Z2); the page keeps no control of its own for it
   expect(await select(html, ".k2b-app-workspace__main")).toEqual([]);
@@ -182,7 +182,7 @@ test("an empty book shows its sidebar placeholder as one line below the pages he
 
   expect(others).toEqual([]);
   expect(placeholder?.attributes["data-variant"]).toBe("inline");
-  expect(placeholder?.attributes["data-align"]).toBe("left");
+  expect(placeholder?.attributes["data-align"]).toBe("center");
   expect(placeholder?.text).toBe("Noch keine Seiten");
   // Screen readers get the empty line, not an empty tree next to it.
   expect(await select(html, '[role="tree"]')).toEqual([]);
@@ -734,6 +734,23 @@ test("version history is a v2 workspace whose address names the open version", a
   expect(await select(opened, '[data-k2-part="Pane"][data-detail]')).toHaveLength(1);
   const selected = await select(opened, `${links}[aria-current="true"]`);
   expect(selected.map((row) => row.attributes.href)).toEqual([urls[1]]);
+});
+
+test("version history opens the only version in the server's picture, and shows the shared motif where none is chosen", async () => {
+  const versions = [
+    { id: "Version01", createdAt: "2026-10-11T10:00:00.000Z" },
+    { id: "Version02", createdAt: "2026-10-10T10:00:00.000Z" },
+  ];
+  const several = await renderEditorPage({ mode: "versions", versions });
+  expect(await select(several, '[data-detail-empty] svg[data-name="preview"]')).toHaveLength(1);
+  // the same picture the browser draws first: the version beside the list, its row current, the address without it
+  const one = await renderEditorPage({ mode: "versions", versions: versions.slice(0, 1) });
+  expect(await select(one, "[data-detail-empty]")).toEqual([]);
+  const [detail, ...others] = await select(one, '[data-k2-part="Pane"][data-detail]');
+  expect(others).toEqual([]);
+  // on the phone the list stays: the version is only the computer's preview of the place beside it
+  expect(detail?.attributes["data-detail-default"]).toBe("");
+  expect(await select(one, '.nb-versions a[href*="version="][aria-current="true"]')).toHaveLength(1);
 });
 
 test("Links from version history returns to version history", async () => {

@@ -58,7 +58,7 @@ export const mailRemainingMessages = i18n.define({
       inline: "Inline",
       allHeaders: "All headers",
       headerFields: ({ count }: { count: number }) => `${count} field${count === 1 ? "" : "s"}`,
-      noExactHeaders: "No exact headers available",
+      noExactHeaders: "No exact headers available.",
       rawHeaderBlock: "Raw header block",
       originalSourceUnavailable: "Original source unavailable",
       originalSourceUnavailableDescription:
@@ -714,7 +714,7 @@ export const mailRemainingMessages = i18n.define({
       inline: "Eingebettet",
       allHeaders: "Alle Header",
       headerFields: ({ count }) => `${count} ${count === 1 ? "Feld" : "Felder"}`,
-      noExactHeaders: "Keine unveränderten Header verfügbar",
+      noExactHeaders: "Keine unveränderten Header verfügbar.",
       rawHeaderBlock: "Unverarbeiteter Headerblock",
       originalSourceUnavailable: "Originaldaten nicht verfügbar",
       originalSourceUnavailableDescription:

@@ -439,7 +439,7 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
         when={e.creating || skill()}
         fallback={
           <Show when={e.failed() && !e.loading()} fallback={<Loading rows={3} lines={2} />}>
-            <Failed illustration={<Illustration name="error" />} text={text("Could not load skill")} onRetry={() => e.retry()} />
+            <Failed text={text("Could not load skill.")} onRetry={() => e.retry()} />
           </Show>
         }
       >
@@ -699,7 +699,7 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
                 retry that runs once at a time. */}
             <Show when={e.failed() && e.current()?.skill.permission === "admin"}>
               <Notice tone="bad" actions={[{ label: text("Retry"), busy: e.loading(), onClick: () => e.retry() }]}>
-                {text("Could not load access")}
+                {text("Could not load access.")}
               </Notice>
             </Show>
             <Show when={e.current()?.access && !editingAccess()}>

@@ -10,8 +10,10 @@ import {
   Button,
   Chip,
   confirm,
+  type EmptyProps,
   Failed,
   HeadSearch,
+  Illustration,
   Inline,
   Mark,
   Menu,
@@ -233,6 +235,16 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
       : props.view === "identities"
         ? { label: t().searchIdentitiesLabel, placeholder: t().searchIdentitiesPlaceholder }
         : { label: t().searchReportsLabel, placeholder: t().searchReportsPlaceholder };
+  /** A search of the tab without a match: its words, and the way back to the whole list. */
+  const noMatch = (text: string): EmptyProps => ({
+    illustration: <Illustration name="search" />,
+    text,
+    inlineAction: {
+      label: t().clearSearch,
+      href: securityHref(props.view, { ...props.searches, [props.view]: "" }),
+      onNavigate: ({ href }) => swapPage(href, { replace: true }),
+    },
+  });
   const count = (list: { total: number } | { failed: string }) => ("total" in list ? number(list.total) : undefined);
   const [denied, setDenied] = createSignal(false);
   const paged = <T,>(
@@ -402,8 +414,8 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
                     current={props.open ?? undefined}
                     empty={
                       props.searches.reports
-                        ? { icon: "search-off", text: t().noMatchingReports({ query: props.searches.reports }) }
-                        : { icon: "shield-check", text: t().noReports }
+                        ? noMatch(t().noMatchingReports({ query: props.searches.reports }))
+                        : { illustration: <Illustration name="inbox" />, text: t().noReports }
                     }
                     phone={(row) => ({
                       mark: { icon: "flag", color: SECURITY_COLOR },
@@ -465,11 +477,11 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
                     current={props.open ?? undefined}
                     empty={
                       props.searches.rules
-                        ? { icon: "search-off", text: t().noMatchingRules({ query: props.searches.rules }) }
+                        ? noMatch(t().noMatchingRules({ query: props.searches.rules }))
                         : {
-                            icon: "shield",
+                            illustration: <Illustration name="welcome" />,
                             text: t().noRules,
-                            action: { label: words().addRule, icon: "shield-plus", onClick: () => setOpen({ kind: "rule" }) },
+                            inlineAction: { label: words().addRule, onClick: () => setOpen({ kind: "rule" }) },
                           }
                     }
                     phone={(row) => ({
@@ -533,11 +545,11 @@ export default function MailAdminSecurity(props: MailAdminSecurityProps) {
                     current={props.open ?? undefined}
                     empty={
                       props.searches.identities
-                        ? { icon: "search-off", text: t().noMatchingIdentities({ query: props.searches.identities }) }
+                        ? noMatch(t().noMatchingIdentities({ query: props.searches.identities }))
                         : {
-                            icon: "user-shield",
+                            illustration: <Illustration name="welcome" />,
                             text: t().noIdentities,
-                            action: { label: words().protectIdentity, icon: "user-shield", onClick: () => setOpen({ kind: "identity" }) },
+                            inlineAction: { label: words().protectIdentity, onClick: () => setOpen({ kind: "identity" }) },
                           }
                     }
                     phone={(row) => ({

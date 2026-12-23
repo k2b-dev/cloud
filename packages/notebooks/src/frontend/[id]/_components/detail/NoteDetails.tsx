@@ -1303,7 +1303,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
               tags={
                 <Show
                   when={tags().length > 0 || canEditText()}
-                  fallback={<span class="nb-quiet">{props.canWrite ? t().tagsHint : t().noneYet}</span>}
+                  fallback={<span class="nb-tags-hint">{props.canWrite ? t().tagsHint : t().noneYet}</span>}
                 >
                   <span class="nb-chips">
                     <For each={tags()}>

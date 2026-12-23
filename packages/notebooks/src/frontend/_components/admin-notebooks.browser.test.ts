@@ -234,8 +234,37 @@ test("an open notebook nobody can reach says so at its head, with the way to giv
     const notice = page.locator('[data-k2-part="Pane"][data-detail]').getByRole("alert");
     await notice.getByText("Niemand hat Zugriff").waitFor({ state: "visible" });
     await notice.getByRole("button", { name: "Berechtigungen" }).waitFor({ state: "visible" });
+    // said once: no section that lists nobody a second time
+    expect(await page.locator('[data-k2-part="Pane"][data-detail]').getByRole("region", { name: "Zugriff" }).count()).toBe(0);
   } finally {
     await page.close();
+  }
+}, 60_000);
+
+test("a list without notebooks shows a motif and one sentence in the middle of its place", async () => {
+  for (const [name, address, motif, sentence] of [
+    ["none", "/admin/notebooks?empty=1", "folder", "Noch keine Notizbücher."],
+    ["view-done", "/admin/notebooks?empty=1&view=noaccess", "done", "Kein Notizbuch ohne Zugriff."],
+    ["search", "/admin/notebooks?empty=1&search=Zeppelin", "search", "Keine Notizbücher passen zu „Zeppelin“. Suche zurücksetzen"],
+  ] as const) {
+    for (const width of [1440, 390]) {
+      const page = await open(address, width);
+      try {
+        const empty = page.locator('[data-k2-part="Empty"]');
+        await empty.waitFor();
+        expect(await empty.locator(".k2-ill").getAttribute("data-name")).toBe(motif);
+        expect(((await empty.textContent()) ?? "").replace(/\s+/g, " ").trim()).toBe(sentence);
+        const off = await empty.evaluate((place) => {
+          const [box, picture] = [place, place.querySelector(".k2-ill")!].map((element) => element.getBoundingClientRect());
+          return Math.abs(picture!.left + picture!.width / 2 - (box!.left + box!.width / 2));
+        });
+        expect(off).toBeLessThanOrEqual(1);
+        if (process.env.NOTEBOOKS_V2_SHOTS)
+          await page.screenshot({ path: resolve(process.env.NOTEBOOKS_V2_SHOTS, `notebooks-admin-${name}-${width}.png`) });
+      } finally {
+        await page.close();
+      }
+    }
   }
 }, 60_000);
 

@@ -43,12 +43,8 @@ function MailLargePreview(props: {
               state="error"
               variant="panel"
               class="mail-large-preview-state"
-              title={`${t().previewFailed}.`}
-              action={
-                <Button variant="secondary" size="sm" type="button" loading={props.pending()} onClick={props.onRetry}>
-                  {t().retry}
-                </Button>
-              }
+              description={`${t().previewFailed}.`}
+              inlineAction={{ label: t().retry, busy: props.pending(), onClick: props.onRetry }}
             />
           </Show>
         }

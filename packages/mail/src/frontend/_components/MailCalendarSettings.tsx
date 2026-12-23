@@ -1,5 +1,5 @@
 import { mutation, query } from "@k2b/stdlib/solid";
-import { createDraft, Failed, Loading, Section, Select, Setting, type Settings, Text, useLocale } from "@k2b/ui/v2";
+import { createDraft, Empty, Failed, Illustration, Loading, Section, Select, Setting, type Settings, useLocale } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, on, onCleanup, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { apiClient } from "../../api/client";
@@ -66,14 +66,7 @@ export default function MailCalendarSettings(props: { mailboxId: string; setting
           when={!destinations.error()}
           fallback={<Failed text={messages().spacesUnavailable} onRetry={() => void destinations.refresh()} />}
         >
-          <Show
-            when={items().length}
-            fallback={
-              <Text muted>
-                {messages().noWritableSpaces} · {messages().noWritableSpacesDescription}
-              </Text>
-            }
-          >
+          <Show when={items().length} fallback={<Empty illustration={<Illustration name="lock" />} text={messages().noWritableSpaces} />}>
             <Setting name="calendar" label={messages().defaultSpace} hint={messages().defaultSpaceDescription}>
               <Select
                 value={spaceId() ?? ""}

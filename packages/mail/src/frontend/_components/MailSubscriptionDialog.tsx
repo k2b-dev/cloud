@@ -2,7 +2,21 @@ import { liveConnection } from "@k2b/cloud/browser/live";
 import { documentNavigate } from "@k2b/ssr/nav";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import { toast } from "@k2b/ui";
-import { Button, Failed, Inline, Loading, Menu, type MenuEntry, Notice, Row, Text, useLocale, VirtualList } from "@k2b/ui/v2";
+import {
+  Button,
+  Empty,
+  Failed,
+  Illustration,
+  Inline,
+  Loading,
+  Menu,
+  type MenuEntry,
+  Notice,
+  Row,
+  Text,
+  useLocale,
+  VirtualList,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { apiClient } from "../../api/client";
@@ -244,11 +258,7 @@ export default function MailSubscriptions(props: {
         </Show>
         <Show
           when={items().length}
-          fallback={
-            <Text muted>
-              {messages().noMailingListsFound} · {messages().noMailingListsDescription}
-            </Text>
-          }
+          fallback={<Empty illustration={<Illustration name="welcome" />} text={messages().noMailingListsFound} />}
         >
           <VirtualList
             label={messages().mailingLists}

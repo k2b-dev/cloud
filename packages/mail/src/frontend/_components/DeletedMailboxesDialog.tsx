@@ -42,11 +42,7 @@ function DeletedMailboxesDialog(props: { close: (mailboxId?: string) => void }) 
                   variant="panel"
                   title={text().failedLoadDeletedMailboxes}
                   description={error().message}
-                  action={
-                    <Button variant="secondary" size="sm" type="button" onClick={() => void results.refresh()}>
-                      {text().retry}
-                    </Button>
-                  }
+                  inlineAction={{ label: text().retry, onClick: () => void results.refresh() }}
                 />
               )}
             </Show>

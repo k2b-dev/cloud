@@ -140,7 +140,6 @@
   color: var(--k2-n500);
   font-variant-numeric: tabular-nums;
 }
-.mail-cp .rules > .quiet,
 .mail-cp .rules > .more {
   margin-top: 10px;
 }
@@ -180,7 +179,7 @@
 .mail-cp .dlink:hover {
   text-decoration: underline;
 }
-.mail-cp .quiet {
+.mail-cp .note {
   font: var(--k2-t-meta);
   color: var(--k2-n500);
   padding: 4px 0;

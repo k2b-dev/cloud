@@ -36,7 +36,7 @@ import { isV2Block, V2Block } from "./BlockKinds";
 import { DetailPanel, StatsPanel } from "./BlockPanels";
 import { BlockActions, TableDownloads, useBlockFrame } from "./block-actions";
 import { blockFileName, figuresCopy, saveBlob, tableCopy, tableCsv, tableExport, wholeTable } from "./block-copy";
-import { BLOCK_PANEL_HEIGHTS, blockChartHeight, blockDescription, blockJson } from "./description";
+import { BLOCK_PANEL_HEIGHTS, blockChartHeight, blockDescription, blockJson, filledRows } from "./description";
 import { externalHost } from "./external";
 import type { ViewFormHost } from "./forms";
 import { blockWords } from "./messages";
@@ -167,7 +167,7 @@ function DetailBlock(props: { block: Leaf<"Detail">; host: Host; locale: string 
     <DescriptionList
       layout="rows"
       size="sm"
-      items={props.block.items.map((row) => ({
+      items={filledRows(props.block.items).map((row) => ({
         term: row.label,
         description:
           row.type === "status" && typeof row.value === "string" && row.states?.[row.value] ? (
@@ -696,7 +696,7 @@ function DraftBlock(props: { block: Leaf<"Draft">; draft?: BlockDraftState }) {
   const editable = () => props.draft?.editable === true;
   return (
     <div class="cloud-blocks__draft" data-editable={editable() ? "" : undefined}>
-      <For each={props.block.context ?? []}>
+      <For each={filledRows(props.block.context ?? [])}>
         {(row) => (
           <div class="cloud-blocks__context">
             <span class="cloud-blocks__context-label">{row.label}</span>
@@ -898,8 +898,10 @@ function Blocks(props: {
 }) {
   const groups = createMemo(() => {
     const result: Block[][] = [];
-    props.blocks.forEach((block, index) => {
-      const previous = props.blocks[index - 1];
+    // Details of which no row has a value say nothing, so they take no place either.
+    const blocks = props.blocks.filter((block) => block.kind !== "Detail" || filledRows(block.items).length > 0);
+    blocks.forEach((block, index) => {
+      const previous = blocks[index - 1];
       if (props.host === "review" && block.kind === "Detail" && previous?.kind === "Image") result.at(-1)!.push(block);
       else result.push([block]);
     });

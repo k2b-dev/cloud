@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, BrowserContext, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../ui/test/browser";
-import { notesContext, sampleNotes } from "../notes/notes-list.fixture";
+import { NOTES_NOW, notesContext, sampleNotes } from "../notes/notes-list.fixture";
 
 // The attachments page in a real browser: a row opens the preview, its menu deletes after asking (and names the notes
 // that still show the file), the search writes the address, and the phone shows the worst case without sideways
@@ -223,6 +223,72 @@ describe("the attachments page on v2", () => {
       await tab.waitForFunction(() => document.querySelectorAll(".nb-file").length === 1);
       expect(await names(tab)).toEqual(["Tourenplan.csv"]);
       expect(pages.at(-1)).toBe("?search=tourenplan.");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("an empty list that cannot be read again says so and offers a retry, not that there are none yet", async () => {
+    const { context, tab, errors } = await open(wide, PATH, { sample: "empty" });
+    try {
+      const none = tab.getByText("Noch keine Anhänge", { exact: false });
+      const failed = tab.locator('[data-k2-part="Pane"] [data-k2-part="Failed"]');
+      const retry = failed.getByRole("button", { name: "Erneut versuchen" });
+      await none.waitFor();
+      let requests = 0;
+      const { userId, permission, dateConfig, presentationMode } = notesContext(sampleNotes());
+      const plan = {
+        id: "Att001",
+        kind: "file",
+        filename: "Lageplan_Halle_2.pdf",
+        notebookId: "Lager1",
+        mimeType: "application/pdf",
+        sizeBytes: 482_311,
+        createdBy: null,
+        createdAt: NOTES_NOW,
+        source: null,
+      };
+      // two failures, then the list with a file that came meanwhile
+      await tab.route(`${origin}${PATH}`, (route) => {
+        if (route.request().headers()["x-notebook-listing"] !== "1") return route.fallback();
+        requests++;
+        if (requests < 3) return route.fulfill({ status: 503 });
+        return route.fulfill({
+          json: {
+            userId,
+            permission,
+            dateConfig,
+            presentationMode,
+            notebookId: "Lager1",
+            title: "Anhänge",
+            listing: {
+              kind: "attachments",
+              attachments: [plan],
+              total: 1,
+              figures: { days: [1], count: 1, bytes: plan.sizeBytes, added: 1 },
+              search: "",
+              page: 1,
+              baseHref: PATH,
+              graphBack: PATH,
+              now: NOTES_NOW,
+            },
+          },
+        });
+      });
+      await tab.locator(`.k2-ws-side a[href="${PATH}"]`).click();
+      await failed.getByText("Die Liste konnte nicht geladen werden.").waitFor();
+      await none.waitFor({ state: "detached" });
+      // the search and the kinds stay where they are; a second failure keeps the retry
+      await tab.getByRole("searchbox", { name: "Anhänge durchsuchen" }).waitFor();
+      const again = tab.waitForResponse((response) => response.status() === 503);
+      await retry.click();
+      await again;
+      await retry.waitFor();
+      await retry.click();
+      await tab.locator(".nb-filename").getByText("Lageplan_Halle_2.pdf").waitFor();
+      await failed.waitFor({ state: "detached" });
+      expect(requests).toBe(3);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

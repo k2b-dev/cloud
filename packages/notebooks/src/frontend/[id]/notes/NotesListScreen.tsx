@@ -82,7 +82,12 @@ const menuEntries = (items: readonly DropdownItem[]): MenuEntry[] =>
 
 /** The server filters and orders the whole notebook before selecting the requested page. */
 export default function NotesListScreen(
-  props: NotesListScreenProps & { ctx: NotebookContext; sidebar: ReturnType<typeof useNotebookSidebar> },
+  props: NotesListScreenProps & {
+    ctx: NotebookContext;
+    sidebar: ReturnType<typeof useNotebookSidebar>;
+    /** Set while this empty list could not be read again. */
+    onRetry?: () => void;
+  },
 ) {
   const locale = useLocale();
   const t = createMemo(() => notesListMessages.resolve([locale()]).t);
@@ -185,7 +190,10 @@ export default function NotesListScreen(
     void showChanges(href(next));
   };
   const when = (at: string) => dates.formatDateTimeRelative(at, { ...props.ctx.dateConfig, base: props.now });
-  const emptyText = () => (filtered() ? t().noMatches : inFavorites() ? t().noFavoritesYet : t().noNotesYet);
+  /** The tag is the only condition: an old link, or a tag that left its last note, and no other filter is to blame. */
+  const onlyTag = () => Boolean(state().filters.tag) && !state().search && state().filters.favorite === undefined;
+  const emptyText = () =>
+    onlyTag() ? t().tagWithoutNotes : filtered() ? t().noMatches : inFavorites() ? t().noFavoritesYet : t().noNotesYet;
   const timeOf = (note: PageListEntry) => when(state().sort.field === "created" ? note.createdAt : note.updatedAt);
   const tagHref = (tag: string) => href(query().set(query().reset(), "tag", tag) ?? query().reset());
 
@@ -277,21 +285,25 @@ export default function NotesListScreen(
         // an old link to a later page keeps its way back to the earlier rows
         when={rows().length > 0 || pages.hasMore() || props.page > 1}
         fallback={
-          <Empty
-            illustration={<Illustration name={state().search ? "search" : filtered() ? "filter" : "folder"} />}
-            text={state().filters.tag ? `${emptyText()} ${t().tagIndexMayBeStale}` : emptyText()}
-            inlineAction={
-              filtered()
-                ? {
-                    label: t().resetFilters,
-                    onNavigate: () => showChanges(href(query().reset())),
-                    href: href(query().reset()),
-                  }
-                : !inFavorites() && sidebar.canWrite
-                  ? { label: sidebar.t().firstNote, onClick: () => sidebar.actions.handleCreateNote() }
-                  : undefined
-            }
-          />
+          props.onRetry ? (
+            <Failed text={sidebar.t().listingLoadFailed} onRetry={props.onRetry} />
+          ) : (
+            <Empty
+              illustration={<Illustration name={state().search ? "search" : filtered() ? "filter" : "folder"} />}
+              text={emptyText()}
+              inlineAction={
+                filtered()
+                  ? {
+                      label: t().resetFilters,
+                      onNavigate: () => showChanges(href(query().reset())),
+                      href: href(query().reset()),
+                    }
+                  : !inFavorites() && sidebar.canWrite
+                    ? { label: sidebar.t().firstNote, onClick: () => sidebar.actions.handleCreateNote() }
+                    : undefined
+              }
+            />
+          )
         }
       >
         <Canvas label={t().notes} height="fill">
@@ -342,9 +354,13 @@ export default function NotesListScreen(
                             <NoteSymbolGlyph icon={note().icon} fallback="ti ti-file-text" />
                           </Show>
                         </span>
-                        <a class="nb-t" href={noteHref(note())}>
-                          {note().title}
-                        </a>
+                        <span class="nb-name">
+                          <a class="nb-t" href={noteHref(note())}>
+                            {note().title}
+                          </a>
+                          {/* a phone has no column for the time: it stands under the name, which gets the row */}
+                          <span class="nb-at">{timeOf(note())}</span>
+                        </span>
                         <span class="nb-about">{note().lockedAt ? t().lockedNote : (note().preview ?? "")}</span>
                       </span>
                     </td>

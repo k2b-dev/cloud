@@ -1,5 +1,5 @@
 import { type DateContext, dates } from "@k2b/stdlib";
-import { StatusBadge, type StatusTone, useLocale } from "@k2b/ui";
+import { Placeholder, StatusBadge, type StatusTone, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import { mailConversationUiMessages } from "./mail-conversation-ui-messages";
 import { mailMessageMessages } from "./mail-message-messages";
@@ -169,7 +169,7 @@ export default function MailConversationQuickLook(props: {
             </For>
           }
         >
-          <Show when={data()?.latestMessage?.excerpt} fallback={<p class="mail-quick-look__quiet">{emptyText()}</p>}>
+          <Show when={data()?.latestMessage?.excerpt} fallback={<Placeholder variant="inline" description={emptyText()} />}>
             {(excerpt) => <p>{excerpt()}</p>}
           </Show>
         </Show>

@@ -10,7 +10,7 @@ import {
   swapPage,
 } from "@k2b/ssr/nav";
 import { useToast, VisuallyHidden, Workspace } from "@k2b/ui/v2";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { batch, createSignal, onCleanup, onMount, Show } from "solid-js";
 import {
   LISTING_HEADER,
   type Listing,
@@ -27,6 +27,9 @@ import NotesListScreen from "./notes/NotesListScreen";
 export default function ListingWorkspace(props: { ctx: ListingContext; listing: Listing }) {
   const ctx = notebookContext(props.ctx);
   const [listing, setListing] = createSignal(props.listing);
+  // The shown list has no rows and could not be read again: its place says so, because "none yet" may no longer be true.
+  const [unread, setUnread] = createSignal(false);
+  const retry = () => (unread() ? () => void open(new URL(listing().graphBack, location.href)) : undefined);
   const toast = useToast();
   let pending: AbortController | undefined;
   let failure: string | undefined;
@@ -81,6 +84,10 @@ export default function ListingWorkspace(props: { ctx: ListingContext; listing: 
         return swapPage(href, { replace });
     } catch {
       if (current()) {
+        if (href === listing().graphBack && listing().total === 0) {
+          setUnread(true);
+          return;
+        }
         // Back/Forward has already changed the address. Keep the shown list reloadable and the forward entry intact.
         if (replace) {
           replaceAddress(listing().graphBack);
@@ -97,7 +104,10 @@ export default function ListingWorkspace(props: { ctx: ListingContext; listing: 
     if (link) link.push(href, { scroll: "manual", scrollSnapshot: link.captureScroll() });
     else if (location.pathname + location.search !== href) replaceAddress(href); // retry after a failed traversal
     if (location.pathname + location.search !== href) return;
-    setListing(data.listing);
+    batch(() => {
+      setUnread(false);
+      setListing(data.listing);
+    });
     layout.update({ title: data.title });
     if (document.activeElement === startFocus || document.activeElement === document.body) {
       const heading = document.querySelector<HTMLElement>("main h1");
@@ -146,9 +156,9 @@ export default function ListingWorkspace(props: { ctx: ListingContext; listing: 
         <Show when={listing()} keyed>
           {(pane) =>
             pane.kind === "notes" ? (
-              <NotesListScreen {...pane} ctx={ctx} sidebar={sidebar} />
+              <NotesListScreen {...pane} ctx={ctx} sidebar={sidebar} onRetry={retry()} />
             ) : (
-              <AttachmentsScreen {...pane} ctx={ctx} sidebar={sidebar} />
+              <AttachmentsScreen {...pane} ctx={ctx} sidebar={sidebar} onRetry={retry()} />
             )
           }
         </Show>

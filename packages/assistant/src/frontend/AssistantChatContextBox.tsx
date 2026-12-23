@@ -1,6 +1,6 @@
 import type { AiProject } from "@k2b/cloud/ai";
 import { conversationFileSource } from "@k2b/cloud/ai/solid";
-import { AnchoredPopover, Button, formatFileViewSize, IconButton, IconButtonLink, Skeleton, useLocale } from "@k2b/ui";
+import { AnchoredPopover, Button, formatFileViewSize, IconButton, IconButtonLink, Placeholder, Skeleton, useLocale } from "@k2b/ui";
 import { type Accessor, createEffect, createMemo, createSignal, For, type JSX, on, Show, untrack } from "solid-js";
 import type { AssistantChatContextSnapshot } from "../chat-context";
 import { type ChatSidebarState, createReadingFreeze } from "./AssistantChatSidebar";
@@ -164,7 +164,7 @@ function BoxGroup(props: {
           </button>
         </Show>
       </h3>
-      <Show when={props.group.rows.length} fallback={<p class="assistant-context-box__none">{copy().boxNone}</p>}>
+      <Show when={props.group.rows.length} fallback={<Placeholder variant="inline" description={copy().boxNone} />}>
         <ul class="assistant-context-box__rows">
           <For each={unfolded() ? [...props.group.rows, ...(props.group.rest ?? [])] : props.group.rows}>
             {(row) => <BoxRow row={row} actions={props.actions} downloadHref={props.downloadHref} />}
@@ -290,20 +290,17 @@ export function AssistantChatContextBox(props: {
               </div>
             }
           >
-            <div class="assistant-context-box__failed" role="alert">
-              <p>
-                {copy().boxFailed}
-                <span class="assistant-context-box__meta">{copy().boxFailedDetail}</span>
-              </p>
-              <button type="button" class="assistant-context-box__retry" onClick={() => void props.state.refresh()}>
-                {copy().retry}
-              </button>
-            </div>
+            <Placeholder
+              state="error"
+              variant="inline"
+              description={copy().boxFailed}
+              inlineAction={{ label: copy().retry, onClick: () => void props.state.refresh() }}
+            />
           </Show>
         }
       >
         {(box) => (
-          <Show when={!box().empty} fallback={<p class="assistant-context-box__empty">{copy().boxEmpty}</p>}>
+          <Show when={!box().empty} fallback={<Placeholder variant="inline" description={copy().boxEmpty} />}>
             <BoxGroup group={box().results} actions={props.actions} downloadHref={downloadHref} onAll={() => props.actions.onOpenAll()} />
             <For each={box().groups}>
               {(group) => (

@@ -1,4 +1,4 @@
-import { Button, MultiSelectInput, Placeholder, prompts, useLocale } from "@k2b/ui";
+import { Button, Illustration, MultiSelectInput, Placeholder, prompts, useLocale } from "@k2b/ui";
 import { createSignal, Show } from "solid-js";
 import type { LocalTag } from "../../service/local-tags";
 import { mailConversationUiMessages } from "./mail-conversation-ui-messages";
@@ -12,7 +12,7 @@ export const chooseBulkTags = (tags: LocalTag[]): Promise<string[] | null | unde
         <div class="flex flex-col gap-4">
           <Show
             when={tags.length > 0}
-            fallback={<Placeholder icon="ti ti-tags-off" title={t.noTags} description={t.createTagFromDetails} />}
+            fallback={<Placeholder illustration={<Illustration name="welcome" />} description={t.createTagFromDetails} />}
           >
             <p class="text-sm text-secondary">{t.chooseTagsHint}</p>
             <MultiSelectInput
@@ -48,7 +48,7 @@ export const chooseConversationTags = (tags: LocalTag[], selectedTags: LocalTag[
         <div class="flex flex-col gap-4">
           <Show
             when={tags.length > 0}
-            fallback={<Placeholder icon="ti ti-tags-off" title={t.noTags} description={t.createTagInSettings} />}
+            fallback={<Placeholder illustration={<Illustration name="welcome" />} description={t.createTagInSettings} />}
           >
             <MultiSelectInput
               label={t.tags}

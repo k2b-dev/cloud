@@ -1,5 +1,5 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
-import { AppWorkspace, Button, Dropdown, useLocale } from "@k2b/ui";
+import { AppWorkspace, Dropdown, Placeholder, useLocale } from "@k2b/ui";
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { chatMessages } from "../messages";
 import {
@@ -71,12 +71,12 @@ export function ThreadRows(props: RowsProps): JSX.Element {
     <Show
       when={props.status !== "failed"}
       fallback={
-        <div class="chat-threads__error" role="status">
-          <span>{t().threadsLoadFailed}</span>
-          <Button size="xs" variant="ghost" onClick={() => props.onRetry()}>
-            {t().retry}
-          </Button>
-        </div>
+        <Placeholder
+          variant="inline"
+          state="error"
+          description={t().threadsLoadFailed}
+          inlineAction={{ label: t().retry, onClick: () => props.onRetry() }}
+        />
       }
     >
       <Show

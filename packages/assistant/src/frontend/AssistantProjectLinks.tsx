@@ -1,6 +1,6 @@
 import type { AiProject } from "@k2b/cloud/ai";
 import { query } from "@k2b/stdlib/solid";
-import { Button, IconButton, InlineGuidance, NoticeCard, prompts, ScrollArea, TextInput } from "@k2b/ui";
+import { Button, IconButton, InlineGuidance, NoticeCard, Placeholder, prompts, ScrollArea, TextInput } from "@k2b/ui";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { AssistantContextEmpty, AssistantContextRow, AssistantContextRows, AssistantContextSection } from "./AssistantContextContent";
 import { useAssistantText } from "./ui-copy";
@@ -39,21 +39,18 @@ function ProjectLinkPicker(props: Props & { choose: (id: string) => void }) {
       <ScrollArea class="max-h-80">
         <div class="flex flex-col gap-1">
           <Show when={apps.error()}>
-            <InlineGuidance tone="danger">
-              {text("Could not load linked resources.")}
-              <Button size="sm" variant="ghost" onClick={() => void apps.refresh()}>
-                {text("Retry")}
-              </Button>
-            </InlineGuidance>
+            <Placeholder
+              state="error"
+              variant="inline"
+              description={text("Could not load linked resources.")}
+              inlineAction={{ label: text("Retry"), onClick: () => void apps.refresh() }}
+            />
           </Show>
           <Show when={apps.loading()}>
             <InlineGuidance loading>{text("Loading…")}</InlineGuidance>
           </Show>
           <Show when={!apps.loading() && !apps.error()}>
-            <For
-              each={apps.pages().flatMap((page) => page.items)}
-              fallback={<AssistantContextEmpty>{props.noResultsLabel}</AssistantContextEmpty>}
-            >
+            <For each={apps.pages().flatMap((page) => page.items)} fallback={<AssistantContextEmpty text={props.noResultsLabel} />}>
               {(app) => (
                 <Button wrap variant="ghost" class="w-full assistant-project-link-choice" onClick={() => props.choose(app.id)}>
                   <i class={app.icon || "ti ti-app-window"} aria-hidden="true" />
@@ -121,18 +118,18 @@ export function AssistantProjectLinks(props: Props) {
       }
     >
       <Show when={apps.error()}>
-        <InlineGuidance tone="danger">
-          {text("Could not load linked resources.")}
-          <Button size="sm" variant="ghost" onClick={() => void apps.refresh()}>
-            {text("Retry")}
-          </Button>
-        </InlineGuidance>
+        <Placeholder
+          state="error"
+          variant="inline"
+          description={text("Could not load linked resources.")}
+          inlineAction={{ label: text("Retry"), onClick: () => void apps.refresh() }}
+        />
       </Show>
       <Show when={apps.loading()}>
         <InlineGuidance loading>{text("Loading…")}</InlineGuidance>
       </Show>
       <Show when={!apps.loading() && !apps.error() && !items().length}>
-        <AssistantContextEmpty>{props.emptyLabel}</AssistantContextEmpty>
+        <AssistantContextEmpty text={props.emptyLabel} />
       </Show>
       <AssistantContextRows>
         <For each={items()}>

@@ -1,5 +1,6 @@
 import { chartTable } from "@k2b/editor/charts";
 import { formatDescriptionChange, formatDescriptionNumber } from "../descriptions/format";
+import { filledRows } from "./description";
 import { cloudAiExplorerControls, cloudAiExplorerState, cloudAiReferenceUnavailable, cloudAiViewCellFormatter } from "./explorer";
 import { blockDataAtPath } from "./path";
 import type { Block } from "./schema";
@@ -69,10 +70,12 @@ export function blocksText(blocks: readonly Block[], options: TextOptions = {}):
               `${item.label}: ${typeof item.value === "number" ? formatDescriptionNumber(item.value, item.format, locale) : plain(item.value)}${item.delta ? ` (${format(item.delta.value, item.delta.unit === "points" ? undefined : { style: "percent" })}${item.delta.unit === "points" ? " pp" : ""})` : ""}`,
           )
           .join("\n");
-      case "Detail":
+      case "Detail": {
+        const rows = filledRows(node.items);
+        if (rows.length === 0) return "";
         return [
           node.title,
-          ...node.items.map((item) => {
+          ...rows.map((item) => {
             // As on screen: a number with a format reads like a key figure, one without stays as written, and a
             // change whose sides would read alike shows both with more digits.
             const shown = (value: unknown) =>
@@ -88,6 +91,7 @@ export function blocksText(blocks: readonly Block[], options: TextOptions = {}):
             return `${item.label}: ${item.before === undefined || item.before === null ? "" : `${before} → `}${value}`;
           }),
         ].join("\n");
+      }
       case "Table":
         return [
           node.title,
@@ -189,7 +193,7 @@ export function blocksText(blocks: readonly Block[], options: TextOptions = {}):
         ].join("\n");
       case "Draft":
         return [
-          ...(node.context ?? []).map(
+          ...filledRows(node.context ?? []).map(
             (entry) =>
               `${entry.label}: ${
                 typeof entry.value === "string"
@@ -263,7 +267,7 @@ export function blocksText(blocks: readonly Block[], options: TextOptions = {}):
       }
     }
   };
-  return blocks.map(text).join("\n\n");
+  return blocks.map(text).filter(Boolean).join("\n\n");
 }
 
 /** Short English metadata for the model. Labels and IDs remain untrusted quoted provider data. */
@@ -293,7 +297,7 @@ export function blocksSummary(blocks: readonly Block[]): string {
         );
         break;
       case "Detail":
-        descriptions.push(`details ${quote(node.title)}`);
+        if (filledRows(node.items).length > 0) descriptions.push(`details ${quote(node.title)}`);
         break;
       case "Stats":
         descriptions.push(`stats (${node.items.length})`);

@@ -136,6 +136,12 @@
   font-weight: 500;
   color: var(--k2-n950);
 }
+.nb-notes .nb-name {
+  display: contents;
+}
+.nb-notes .nb-at {
+  display: none;
+}
 /* the title opens the note; its press area is the whole row, under the tag chips */
 .nb-notes .nb-t::after {
   content: "";
@@ -234,17 +240,25 @@
     display: none;
   }
 }
+/* On a phone the name gets the row: only the star and the menu stand beside it, and the time stands under it. */
 @container nb-notes (max-width: 490px) {
-  .nb-notes .nb-tbl :is(td, th, col):nth-child(2) {
+  .nb-notes .nb-tbl :is(td, th, col):is(:nth-child(2), :nth-child(5)) {
     display: none;
   }
-  .nb-notes .nb-tbl col.nb-c-when {
-    width: 90px;
+  .nb-notes .nb-name {
+    display: grid;
+    flex: 1 1 0;
+    min-width: 0;
   }
-  .nb-notes .nb-tbl :is(.nb-num, th:nth-child(5)) {
-    white-space: nowrap;
+  .nb-notes .nb-at {
+    display: block;
     overflow: hidden;
     text-overflow: ellipsis;
+    font: var(--k2-t-meta);
+    color: var(--k2-n500);
+  }
+  .nb-notes .nb-tbl td {
+    height: 52px;
   }
   .nb-notes .nb-mark {
     height: 20px;
@@ -253,11 +267,6 @@
   }
   .nb-notes .nb-cellnm {
     gap: 5px;
-  }
-}
-@container nb-notes (max-width: 360px) {
-  .nb-notes .nb-tbl :is(td, th, col):nth-child(5) {
-    display: none;
   }
 }
 /* ── a row's actions: the star (the note's favourite) and its menu, as in the mockup's `.acts` ── */

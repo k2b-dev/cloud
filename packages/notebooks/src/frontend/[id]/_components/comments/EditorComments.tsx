@@ -15,6 +15,7 @@ import {
   setAnnotationPreview,
   setAnnotations,
 } from "../../../lib/editor/annotations";
+import { shortcutLabel } from "../../../lib/shortcut-label";
 import { changesBetween } from "../../../lib/yjs/lazy-collab";
 import { insertLink, toggleInlineMark } from "../editor/editor-actions";
 import { CommentMargin } from "./CommentMargin";
@@ -319,7 +320,7 @@ export const createEditorComments = (options: {
       <Button
         size="sm"
         variant="ghost"
-        title={`${t().comment} ⌘⌥M`}
+        title={`${t().comment} (${shortcutLabel("Mod-Alt-m", locale())})`}
         onClick={() => {
           const view = options.view();
           if (view) batch(() => startFromSelection(view));

@@ -2,6 +2,7 @@ import { mutation } from "@k2b/stdlib/solid";
 import {
   Button,
   CheckboxCard,
+  Illustration,
   NoticeCard,
   NumberInput,
   PanelDialog,
@@ -580,21 +581,15 @@ export function MailConnectionSettings(props: ProviderSettingsProps) {
           <Placeholder
             title={messages().noConnectedAccount}
             description={messages().noConnectedAccountDescription}
-            icon="ti ti-plug-off"
-            action={
-              <Button
-                size="sm"
-                type="button"
-                disabled={props.reloading}
-                onClick={() => {
-                  resetEditor();
-                  void openConnectionEditor();
-                }}
-              >
-                <i class="ti ti-plus" aria-hidden="true" />
-                {messages().connectAccount}
-              </Button>
-            }
+            illustration={<Illustration name="offline" />}
+            inlineAction={{
+              label: messages().connectAccount,
+              busy: props.reloading,
+              onClick: () => {
+                resetEditor();
+                void openConnectionEditor();
+              },
+            }}
           />
         }
       >
@@ -657,7 +652,6 @@ export function MailConnectionSettings(props: ProviderSettingsProps) {
               <Placeholder
                 align="left"
                 state={state().kind === "needs-verification" ? "error" : "empty"}
-                icon={state().kind === "needs-verification" ? "ti ti-alert-circle" : "ti ti-send-off"}
                 title={state().kind === "needs-verification" ? messages().sendingNeedsVerification : messages().sendingNotConfigured}
                 description={
                   state().kind === "needs-verification" ? messages().retrySendingSetupDescription : messages().receivingOnlyDescription

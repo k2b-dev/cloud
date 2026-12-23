@@ -29,7 +29,8 @@
   font-style: normal;
   line-height: 1;
 }
-[data-port="global-search"] kbd {
+/* the keys the search draws itself; a menu entry's keycaps are @k2b/ui's and keep their own single edge */
+[data-port="global-search"] kbd:where(:not([data-k2-part="Kbd"], [data-k2-part="Kbd"] *)) {
   font: 500 11px/1 var(--k2-font-mono);
   color: var(--k2-subtle);
   border: 1px solid var(--k2-line);
@@ -564,7 +565,7 @@
 [data-port="global-search"] .gs-actions {
   margin-inline-start: auto;
 }
-[data-port="global-search"] .gs-actions kbd {
+[data-port="global-search"] .gs-actions kbd:where(:not([data-k2-part="Kbd"], [data-k2-part="Kbd"] *)) {
   margin-inline-start: 4px;
   color: inherit;
   background: transparent;

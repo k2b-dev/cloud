@@ -1,4 +1,4 @@
-import { Button, useLocale } from "@k2b/ui";
+import { Placeholder, useLocale } from "@k2b/ui";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { notebookChartOptions } from "../../../../lib/chart-options";
 import { notebookMapMessages } from "../../../../lib/map-messages";
@@ -47,12 +47,12 @@ export default function BookCharts(props: { rootId: string }) {
   });
   return (
     <Show when={failed()}>
-      <div role="status" class="notebook-map__notice">
-        {t().unavailable}{" "}
-        <Button size="xs" variant="text" onClick={() => retry()}>
-          {t().retry}
-        </Button>
-      </div>
+      <Placeholder
+        state="error"
+        variant="inline"
+        description={t().unavailable}
+        inlineAction={{ label: t().retry, onClick: () => retry() }}
+      />
     </Show>
   );
 }

@@ -64,12 +64,12 @@ export function createSecretsDialog(artifactClient: typeof chatCodeClient) {
           <Placeholder state="loading" />
         </Show>
         <Show when={!entries.loading && entries.error}>
-          <Placeholder state="error" title={t().REQUEST_FAILED} action={<Button onClick={() => void refetch()}>{t().refresh}</Button>} />
+          <Placeholder state="error" description={t().loadFailed} inlineAction={{ label: t().retry, onClick: () => void refetch() }} />
         </Show>
         <Show when={!entries.loading && !entries.error}>
           <Show
             when={entries()?.length}
-            fallback={<Placeholder title={t().noSecrets} icon="ti ti-key" action={<Button onClick={() => edit()}>{copy().add}</Button>} />}
+            fallback={<Placeholder description={t().noSecrets} inlineAction={{ label: copy().add, onClick: () => void edit() }} />}
           >
             <div class="flex max-h-80 flex-col gap-1 overflow-auto">
               <For each={entries()}>
@@ -165,10 +165,15 @@ export function createSecretsDialog(artifactClient: typeof chatCodeClient) {
           <Placeholder state="loading" />
         </Show>
         <Show when={!approvals.loading && approvals.error}>
-          <Placeholder state="error" title={t().REQUEST_FAILED} action={<Button onClick={() => void refetch()}>{t().refresh}</Button>} />
+          <Placeholder
+            state="error"
+            variant="inline"
+            description={t().loadFailed}
+            inlineAction={{ label: t().retry, onClick: () => void refetch() }}
+          />
         </Show>
         <Show when={!approvals.loading && !approvals.error}>
-          <Show when={approvals()?.length} fallback={<p class="py-2 text-sm text-secondary">{copy().noApprovals}</p>}>
+          <Show when={approvals()?.length} fallback={<Placeholder variant="inline" description={copy().noApprovals} />}>
             <ul class="flex max-h-60 flex-col overflow-auto">
               <For each={approvals()}>
                 {(approval) => (

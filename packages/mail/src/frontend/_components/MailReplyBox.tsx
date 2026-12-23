@@ -686,6 +686,13 @@ export default function MailReplyBox(props: {
         setSwitchError(t().differentSource);
         return;
       }
+      // Only the box's own choice turns a draft into another kind. An action beside a message must not: a reply that is
+      // already there, perhaps an old or a colleague's one, never becomes a forward to other people, nor the reverse.
+      if ((current ? current.kind === "draft" : replyDraft()) && (intent === "forward") !== (mailMode() === "forward")) {
+        setMode(mailMode());
+        setSwitchError(intent === "forward" ? t().replyDraftOpen : t().forwardDraftOpen);
+        return;
+      }
       setSwitchError(null);
       setMode(intent);
       const changeWhileLoading = !current && !replyDraft() && !scheduled() && !justSent() && (message || intent !== mailMode());
@@ -1142,11 +1149,13 @@ export default function MailReplyBox(props: {
                       >
                         <Placeholder
                           state="error"
-                          variant="compact"
-                          align="left"
-                          title={noSender() ? t().noSender : t().loadFailed}
-                          description={loadError() ?? undefined}
-                          onRetry={noSender() ? props.onExplainSenderUnavailable : () => settle()}
+                          variant="inline"
+                          class="my-auto"
+                          description={noSender() ? t().noSender : (loadError() ?? t().loadFailed)}
+                          inlineAction={{
+                            label: t().retry,
+                            onClick: () => (noSender() ? props.onExplainSenderUnavailable() : settle()),
+                          }}
                         />
                       </Show>
                     </section>

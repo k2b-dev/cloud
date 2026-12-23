@@ -499,10 +499,7 @@ export default function NoteTree(props: Props) {
 
   // An empty notebook shows one line where the first note would be, not a stretched empty tree.
   return (
-    <Show
-      when={(props.tree.level(null)?.total ?? 0) > 0}
-      fallback={<Placeholder variant="inline" align="left" icon="ti ti-file-text" description={t().noNotes} />}
-    >
+    <Show when={(props.tree.level(null)?.total ?? 0) > 0} fallback={<Placeholder variant="inline" description={t().noNotes} />}>
       <NoteRowsContextMenu menu={contextMenu}>
         <AppWorkspace.NavTree
           ariaLabel={t().notes}

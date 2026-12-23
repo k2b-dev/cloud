@@ -294,7 +294,7 @@ export default function MailAdminKeptRecord(props: MailAdminKeptRecordProps) {
                             }
                           />
                           <Facts items={messageFacts(message)} />
-                          <Show when={message.text || message.html} fallback={<Text muted>{t().noBody}</Text>}>
+                          <Show when={message.text || message.html} fallback={<Empty quiet text={t().noBody} />}>
                             <Canvas label={t().messageText} height={message.text ? undefined : 320}>
                               <Show
                                 when={message.text}

@@ -9,6 +9,7 @@ import {
   Canvas,
   confirm,
   Empty,
+  Failed,
   Illustration,
   Input,
   Mark,
@@ -80,7 +81,12 @@ const markOf = (attachment: Attachment): MarkProps => {
  * A tile opens the preview (or offers the download); its "…" downloads, saves to Cloud, copies the Markdown or deletes.
  */
 export default function AttachmentsScreen(
-  props: AttachmentsScreenProps & { ctx: NotebookContext; sidebar: ReturnType<typeof useNotebookSidebar> },
+  props: AttachmentsScreenProps & {
+    ctx: NotebookContext;
+    sidebar: ReturnType<typeof useNotebookSidebar>;
+    /** Set while this empty list could not be read again. */
+    onRetry?: () => void;
+  },
 ) {
   const locale = useLocale();
   const t = createMemo(() => notebookWorkspaceMessages.resolve([locale()]).t);
@@ -221,7 +227,8 @@ export default function AttachmentsScreen(
         </>
       }
       status={
-        <>
+        // at none the empty place below says it
+        <Show when={total() > 0}>
           {/* one quiet line, no chart (notebooks-v2-mockup): what a search found, or all attachments and their size */}
           <StatusRow
             loading={remove.status() === "pending" || remove.loading()}
@@ -231,20 +238,26 @@ export default function AttachmentsScreen(
                 : `${t().attachmentCount({ count: figures().count })} · ${formatBytes(figures().bytes, locale())}`
             }
           />
-        </>
+        </Show>
       }
     >
       <Show
         when={items().length > 0}
         fallback={
-          props.search || props.fileType ? (
+          props.onRetry ? (
+            <Failed text={sidebar.t().listingLoadFailed} onRetry={props.onRetry} />
+          ) : props.search || props.fileType ? (
             <Empty
-              illustration={<Illustration name="search" />}
+              illustration={<Illustration name={props.search ? "search" : "filter"} />}
               text={props.search ? t().noMatchingAttachments({ query: props.search }) : words().noMatches}
-              inlineAction={{ label: t().clearSearch, href: href("", 1, "all"), onNavigate: () => showChanges(href("", 1, "all")) }}
+              inlineAction={{
+                label: props.search ? t().clearSearch : words().showAll,
+                href: href("", 1, "all"),
+                onNavigate: () => showChanges(href("", 1, "all")),
+              }}
             />
           ) : (
-            <Empty illustration={<Illustration name="upload" />} text={`${t().noAttachments} ${t().noAttachmentsDescription}`} />
+            <Empty illustration={<Illustration name="upload" />} text={t().noAttachmentsDescription} />
           )
         }
       >

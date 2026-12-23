@@ -159,7 +159,7 @@ export function ProjectAccess(props: { state: ReturnType<typeof createProjectSet
   return (
     <Show when={props.project.permission === "admin"}>
       <Show when={access.error()}>
-        <Failed text={text("Could not load access")} onRetry={() => void access.refresh()} />
+        <Failed text={text("Could not load access.")} onRetry={() => void access.refresh()} />
       </Show>
       <Show when={access.data()} fallback={access.loading() ? <Loading rows={2} /> : null}>
         {(entries) => (

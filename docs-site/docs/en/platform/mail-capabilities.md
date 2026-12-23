@@ -51,10 +51,12 @@ text in the body, where the person can shorten it. They send nothing; other
 members of a shared mailbox can see the draft. Their result includes `open`
 and `edit` links to the Mail composer.
 
-A conversation holds one open reply or forwarding draft. While it has one,
-search omits both draft Actions. The same Action for the same message, such as
-a second press after a lost answer, returns the draft that is already there.
-Any other open draft answers 409 and keeps its text and mode.
+A conversation holds one open reply or forwarding draft. The same Action for
+the same message returns the draft that is already there; Reply also returns a
+reply to all. Any other open draft answers 409 with a sentence for the person,
+and keeps its text and mode. While a conversation has an open draft, search
+still offers Reply on every message, and Forward only on the message whose
+forward is open.
 
 Archive appears only when the message has one unambiguous active source
 folder, a resolved archive destination and the required provider rights. A copy

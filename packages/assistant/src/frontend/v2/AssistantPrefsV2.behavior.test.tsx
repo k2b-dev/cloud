@@ -357,7 +357,7 @@ test("a remembered approval is revoked in its row and the list reads again", asy
   expect(button).toBeDefined();
   button!.click();
   await waitFor(() => h.requests.includes("DELETE /api/ai/approval-preferences/ap1"));
-  await waitFor(() => h.text().includes("No remembered approvals. Actions will ask before they run."));
+  await waitFor(() => h.text().includes("No remembered approvals yet."));
   await waitFor(() => h.text().includes("Mail senden will ask for approval again"));
 });
 
@@ -435,7 +435,7 @@ test("a revoke that is done is never offered again: a failed read after it says 
   await waitFor(() => h.text().includes("Mail senden will ask for approval again"));
   expect(h.text()).not.toContain("Failed to revoke approval");
   alert()!.querySelector("button")!.click();
-  await waitFor(() => h.text().includes("No remembered approvals. Actions will ask before they run."));
+  await waitFor(() => h.text().includes("No remembered approvals yet."));
   expect(h.requests.filter((request) => request === "DELETE /api/ai/approval-preferences/ap1")).toHaveLength(1);
   expect(reads).toBe(3);
 });
@@ -571,9 +571,13 @@ test("a Skill deed that went through is never offered again: a failed read after
   yes.click();
   const alert = () => h.root.querySelector<HTMLElement>('[role="alert"]');
   await waitFor(() => alert()?.textContent?.includes("Could not load skills") === true);
+  // The failed and the empty list are the shared states, each with its motif and one sentence.
+  const motif = (part: string) => h.root.querySelector(`[data-k2-part="${part}"] > svg.k2-ill`)?.getAttribute("data-name");
+  expect(motif("Failed")).toBe("error");
   expect(h.text()).not.toContain("Failed to delete skill");
   alert()!.querySelector("button")!.click();
-  await waitFor(() => h.text().includes("No skills yet. Create or import one to get started."));
+  await waitFor(() => h.text().includes("No skills yet."));
+  expect(motif("Empty")).toBe("welcome");
   expect(deleteSkill).toHaveBeenCalledTimes(1);
   expect(readsAfter).toBe(2);
 });
@@ -610,7 +614,8 @@ test("Back from a Skill restores the filtered count, query and list position", a
   search().value = "none";
   search().dispatchEvent(new Event("input", { bubbles: true }));
   expect(count()).toBe("0");
-  expect(h.text()).toContain("No matching skills");
+  expect(h.text()).toContain("No skill matches your search.");
+  expect(h.root.querySelector('[data-k2-part="Empty"] > svg.k2-ill')?.getAttribute("data-name")).toBe("search");
 });
 
 test("a Skill whose description only repeats its name shows the name once", async () => {

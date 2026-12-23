@@ -30,7 +30,10 @@ export type VirtualTableBodyProps<T> = VirtualOptions & {
    * place (`data-virtual-index`, `aria-rowindex`); a group's head is an item of its own.
    */
   row: (item: Accessor<T>, index: Accessor<number>) => JSX.Element;
-  /** How many columns the table has: a spacer row spans all of them. */
+  /**
+   * How many columns the table has: the row of a failed load spans all of them. A spacer takes one cell only, since a
+   * span over a column that the app hides on a narrow page would bring that column back.
+   */
   columns: number;
   /**
    * The height in px of the item's row before it was drawn. A drawn row is measured, and a row not drawn yet takes its
@@ -235,7 +238,7 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
             <>
               <Show when={windowed.gap(index()) > 0}>
                 <tr class="k2-virtual-gap" aria-hidden="true">
-                  <td class="k2-virtual-gap-cell" colSpan={props.columns} style={{ height: `${windowed.gap(index())}px` }} />
+                  <td class="k2-virtual-gap-cell" style={{ height: `${windowed.gap(index())}px` }} />
                 </tr>
               </Show>
               {node}
@@ -245,7 +248,7 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
       </For>
       <Show when={windowed.tail() > 0}>
         <tr class="k2-virtual-gap" aria-hidden="true">
-          <td class="k2-virtual-gap-cell" colSpan={props.columns} style={{ height: `${windowed.tail()}px` }} />
+          <td class="k2-virtual-gap-cell" style={{ height: `${windowed.tail()}px` }} />
         </tr>
       </Show>
     </tbody>

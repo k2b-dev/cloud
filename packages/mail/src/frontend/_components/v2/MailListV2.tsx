@@ -31,14 +31,14 @@ import { mailV2RowTime } from "./mail-v2-time";
 
 /**
  * What the list is when it holds nothing: all mail of the mailbox (no folder) or its inbox, both with the new message
- * linked inside the sentence when the person may write; another folder, a view, or a search or filter without a match.
- * A search clears itself here only when the list's head row does not offer it already (`reset`): one way out, not two.
+ * linked inside the sentence when the person may write; another folder, a view, or a search or filter without a match,
+ * which clears itself here (the head row with the hits stands over hits only).
  */
 export type MailListEmpty =
   | { kind: "all" | "inbox"; compose?: { href: string; onNavigate?: Action["onNavigate"] }; done?: { today: number; automated: number } }
   | { kind: "folder"; role: string | null }
   | { kind: "view" }
-  | { kind: "search"; query: string; reset: boolean };
+  | { kind: "search"; query: string };
 
 /** A line's words with each searched word marked where it stands, in any case (mail v3, V6). */
 const marked = (text: string, words: readonly string[]): JSX.Element => {
@@ -137,24 +137,12 @@ export default function MailListV2(props: {
           <Empty
             illustration={<Illustration name={search().query ? "search" : "filter"} />}
             title={search().query ? props.text.noResultsFor({ query: search().query }) : props.text.noResults}
-            text={
-              search().reset
-                ? search().query
-                  ? props.text.searchAgain
-                  : props.text.filterAgain
-                : search().query
-                  ? props.text.noResultsQuery
-                  : props.text.noResultsFilter
-            }
-            inlineAction={
-              search().reset
-                ? {
-                    label: search().query ? props.text.clearSearchInline : props.text.clearFiltersInline,
-                    href: buildMailSearchClearHref(requestUrl()),
-                    onNavigate: props.onClearSearch,
-                  }
-                : undefined
-            }
+            text={search().query ? props.text.searchAgain : props.text.filterAgain}
+            inlineAction={{
+              label: search().query ? props.text.clearSearchInline : props.text.clearFiltersInline,
+              href: buildMailSearchClearHref(requestUrl()),
+              onNavigate: props.onClearSearch,
+            }}
           />
         )}
       </Match>

@@ -36,7 +36,7 @@ render(
     <LocaleProvider locale="de">
       <ListingWorkspace
         ctx={listingContext({
-          ...notesContext(all, permission),
+          ...notesContext(all, permission, sample === "worst" ? "Ausstattung und Verleih der Veranstaltungstechnik" : undefined),
           favoriteNoteIds: address.state.filters.favorite === undefined ? [] : favorites,
           sidebarFilter: parseSidebarFilter(params, true),
         })}
