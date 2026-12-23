@@ -61,6 +61,8 @@ export type UploadQueue<G> = {
   /** Forgets a batch that is no longer running. */
   close: () => void;
   listen: (listener: (announcement: UploadAnnouncement) => void) => () => void;
+  /** Hears each finished upload's group while the queue still runs. */
+  onStored: (listener: (group: G) => void) => () => void;
   /** Once the queue drains, hears each group that created or uploaded something since, with its last uploaded path. */
   onSettled: (listener: (group: G, last: string | null) => void) => () => void;
 };
@@ -102,6 +104,7 @@ export function createUploadQueue<G>(adapter: UploadAdapter<G>): UploadQueue<G> 
   let groups: { value: G; prepared: boolean; changed: boolean; last: string | null }[] = [];
   let items: UploadItem[] = [];
   const listeners = new Set<(announcement: UploadAnnouncement) => void>();
+  const storedListeners = new Set<(group: G) => void>();
   const settledListeners = new Set<(group: G, last: string | null) => void>();
   let controller: AbortController | null = null;
   let running = false;
@@ -222,6 +225,7 @@ export function createUploadQueue<G>(adapter: UploadAdapter<G>): UploadQueue<G> 
               if (outcome.status === "uploaded") {
                 group.changed = true;
                 group.last = outcome.path;
+                for (const listener of storedListeners) listener(group.value);
               }
               apply((draft) => finishRow(draft, id!, { status: outcome.status === "uploaded" ? "success" : "skipped" }), turn);
               break;
@@ -328,6 +332,10 @@ export function createUploadQueue<G>(adapter: UploadAdapter<G>): UploadQueue<G> 
     listen: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    onStored: (listener) => {
+      storedListeners.add(listener);
+      return () => storedListeners.delete(listener);
     },
     onSettled: (listener) => {
       settledListeners.add(listener);

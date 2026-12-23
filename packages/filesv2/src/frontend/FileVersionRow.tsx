@@ -185,6 +185,8 @@ export default function FileVersionRow(props: {
   };
   const restore = () => write() && !!props.file.entry.revision;
   const restoreCopy = () => ({ label: t().restoreVersionAs, icon: "file-plus", disabled: disabled(), onClick: () => void restoreAs() });
+  const commentAction = () => ({ label: t().commentVersion, icon: "message", disabled: disabled(), onClick: () => void comment() });
+  const splits = () => restore() && copy();
   const restoreAction = () => ({ label: t().restore, icon: "restore", disabled: disabled(), onClick: () => confirm(true) });
   return (
     <Digest.Event
@@ -210,9 +212,10 @@ export default function FileVersionRow(props: {
           <>
             <Text weight="strong">{label()}</Text>
             <Show when={!saved()}>
-              {" "}
+              {"\u00a0 "}
               <Text type="meta" tone="ok">
-                <Dot status="ok" /> {h().versionCurrent}
+                <Dot status="new" />
+                {`\u00a0 ${h().versionCurrent}`}
               </Text>
             </Show>
           </>
@@ -287,24 +290,29 @@ export default function FileVersionRow(props: {
                           when={restore()}
                           fallback={
                             <Show when={copy()}>
-                              <Button variant="secondary" icon="file-plus" disabled={disabled()} onClick={() => void restoreAs()}>
+                              <Button variant="primary" icon="file-plus" disabled={disabled()} onClick={() => void restoreAs()}>
                                 {t().restoreVersionAs}
                               </Button>
                             </Show>
                           }
                         >
                           <Show
-                            when={copy()}
+                            when={splits()}
                             fallback={
-                              <Button variant="secondary" icon="restore" disabled={disabled()} onClick={() => confirm(true)}>
+                              <Button variant="primary" icon="restore" disabled={disabled()} onClick={() => confirm(true)}>
                                 {t().restore}
                               </Button>
                             }
                           >
-                            <SplitButton action={restoreAction()} label={t().moreActions} items={[restoreCopy()]} />
+                            <SplitButton
+                              variant="primary"
+                              action={restoreAction()}
+                              label={t().moreActions}
+                              items={[restoreCopy(), commentAction()]}
+                            />
                           </Show>
                         </Show>
-                        <Show when={write()}>
+                        <Show when={write() && !splits()}>
                           <Button
                             variant="ghost"
                             icon="message"
@@ -317,7 +325,7 @@ export default function FileVersionRow(props: {
                     </>
                   }
                 >
-                  <Button variant="secondary" disabled={disabled()} busy={command.loading()} onClick={restoreHere}>
+                  <Button variant="primary" disabled={disabled()} busy={command.loading()} onClick={restoreHere}>
                     {t().restore}
                   </Button>
                   <Button variant="text" disabled={command.loading()} onClick={() => confirm(false)}>

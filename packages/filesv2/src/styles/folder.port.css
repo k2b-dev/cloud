@@ -1,0 +1,183 @@
+/* The head of a folder (files-leicht v3): the path on the left, the deeds on the right, no line under it. */
+.filesv2-column {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+}
+.filesv2-column > :last-child:not(.fh) {
+  min-height: 0;
+  flex: 1 1 0;
+}
+.fh {
+  container: files-head / inline-size;
+  flex: none;
+}
+.fh-bar {
+  display: flex;
+  min-height: var(--k2-h-head);
+  align-items: center;
+  gap: 4px;
+  padding-inline: var(--k2-edge);
+}
+.fh-path {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.fh-path ol {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* A folder above gives way before the folder on screen does. */
+.fh-level {
+  display: flex;
+  min-width: 0;
+  flex: 0 4 auto;
+  align-items: center;
+  gap: 8px;
+}
+.fh-level > i {
+  flex: none;
+  color: var(--k2-n400);
+  font-size: 15px;
+}
+.fh-level a {
+  display: block;
+  overflow: hidden;
+  margin-inline: -4px;
+  padding: 7px 4px;
+  border-radius: var(--k2-r-control);
+  color: var(--k2-subtle);
+  font: var(--k2-t-body);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fh-level a:hover {
+  color: var(--k2-text);
+  text-decoration: underline;
+}
+.fh-here {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+.fh-here h1 {
+  overflow: hidden;
+  margin: 0;
+  color: var(--k2-text);
+  font: var(--k2-t-body);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The arrow's sign stands on the text edge, its room reaches past it. */
+.fh-up {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  margin-inline: -8px 4px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: none;
+  color: var(--k2-text);
+  cursor: pointer;
+}
+.fh-up > i {
+  font-size: 17px;
+}
+.fh-up:hover {
+  background: var(--k2-n100);
+}
+:is(.fh-up, .fh-level a):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+.fh-count {
+  flex: none;
+  margin-inline: 12px 8px;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  white-space: nowrap;
+}
+.fh-deeds {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+.fh-add {
+  margin-inline-start: 8px;
+}
+.fh-add-tight,
+.fh-order,
+.fh-select {
+  display: none;
+}
+@container files-head (max-width: 735px) {
+  .fh-count,
+  .fh-level--first {
+    display: none;
+  }
+}
+@container files-head (max-width: 590px) {
+  .fh-level,
+  .fh-add {
+    display: none;
+  }
+  .fh-add-tight {
+    display: block;
+  }
+}
+/* On the phone the shell's bar names the folder: one strip with the order and the deeds, as wide as the list. */
+@media (max-width: 1023.98px) {
+  .fh-bar {
+    min-height: 44px;
+    padding-inline: calc(var(--k2-edge) - 8px);
+    border-bottom: var(--k2-hairline);
+  }
+  .fh-path,
+  .fh-count,
+  .fh-add {
+    display: none;
+  }
+  .fh-add-tight,
+  .fh-select {
+    display: block;
+  }
+  .fh-order {
+    display: flex;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .fh-up {
+    margin-inline: 0;
+  }
+  .fh-deeds {
+    gap: 0;
+  }
+}
+
+/* What stands between the head and the list: the search and its filters, a filter on the folder, what went wrong. */
+.filesv2-under-head {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 var(--k2-edge) 12px;
+}
+.filesv2-under-head:empty {
+  display: none;
+}
+@media (max-width: 1023.98px) {
+  .filesv2-under-head {
+    padding-block: 12px;
+  }
+}

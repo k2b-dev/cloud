@@ -410,7 +410,7 @@ export function OpenedRow(props: {
       at: [{ kind: "place", segments, hrefs: segments.map((_, index) => filesUrl(base.id, folders.slice(0, index).join("/"))) }],
     });
   });
-  // Under a day heading the time alone; in a list without headings the same "today, 14:32" as the change rows.
+  // Under a day heading the time alone; in a list without headings the same "Today, 14:32" as the change rows.
   const time = () =>
     props.when === "relative"
       ? formatWhen(props.item.markedAt, locale(), h(), props.env)

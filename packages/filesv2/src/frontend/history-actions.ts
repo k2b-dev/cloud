@@ -241,11 +241,10 @@ export function formatDate(iso: string, locale: string, env: HistoryEnvironment,
     ...(otherYear ? { year: "numeric" } : {}),
   }).format(new Date(iso));
 }
-/** "today, 08:52", "yesterday, 17:20" or "15.10., 11:03". */
+/** "Today, 08:52", "Yesterday, 17:20" or "15.10., 11:03", as the folder list writes it. */
 export function formatWhen(iso: string, locale: string, t: HistoryMessages, env: HistoryEnvironment) {
   const ago = daysAgo(iso, env);
-  const day =
-    ago === 0 ? t.today.toLocaleLowerCase(locale) : ago === 1 ? t.yesterday.toLocaleLowerCase(locale) : formatDate(iso, locale, env);
+  const day = ago === 0 ? t.today : ago === 1 ? t.yesterday : formatDate(iso, locale, env);
   return `${day}, ${formatTime(iso, locale, env)}`;
 }
 /** Day heading: "Today" with "Tuesday, 20 October" beside it, or the dated weekday alone. */

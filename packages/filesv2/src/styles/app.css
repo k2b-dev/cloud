@@ -4,6 +4,8 @@
 @import "./admin.port.css";
 @import "./public.port.css";
 @import "./start.port.css";
+@import "./folder.port.css";
+@import "./details.css";
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -97,44 +99,14 @@
     display: none;
   }
 }
-.filesv2-folder-path {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  gap: 0.375rem;
-}
-.filesv2-folder-path__target {
-  min-width: 0;
-  max-width: 44%;
-  border-radius: var(--k2b-radius-control);
-}
-.filesv2-folder-path__target .k2b-button {
-  max-width: 100%;
-}
-.filesv2-folder-path__target .k2b-button__label {
-  min-width: 0;
-}
-.filesv2-folder-path__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.filesv2-folder-path > .ti {
-  color: var(--k2b-text-muted);
-  font-size: 0.875rem;
-}
-.filesv2-browser__header {
-  display: flex;
-  flex-shrink: 0;
-  flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.75rem 0.75rem 0.5rem;
-}
 @media (min-width: 640px) {
-  .filesv2-browser__header,
   .filesv2-overview {
     padding-inline: 1rem;
   }
+}
+.filesv2-page-head {
+  flex-shrink: 0;
+  padding: 0.75rem 1rem 0.5rem;
 }
 .filesv2-browser__collection {
   flex: 1;
@@ -154,9 +126,6 @@
    toolbar's own pending state turns visible. */
 .k2b-ui .k2b-toolbar.filesv2-selection-pill.filesv2-selection-pill--idle {
   visibility: hidden;
-}
-.filesv2-browser__collection .k2b-file-grid {
-  padding: var(--ui-space-shell);
 }
 .filesv2-selection-bar {
   display: flex;
@@ -356,6 +325,10 @@
   position: absolute;
   top: 0.5rem;
   right: 0.5rem;
+  opacity: 0;
+}
+.filesv2-glance__expand[data-whole]:is(:hover, :focus-visible) > span {
+  opacity: 1;
 }
 .filesv2-glance__expand:hover > span {
   color: var(--k2b-text);
@@ -381,52 +354,51 @@
   max-width: 72ch;
 }
 .filesv2-search {
-  flex: 1 1 12rem;
+  flex: none;
   min-width: 0;
 }
 
-/* File list: a flat striped list, not a data table. */
+/* The list (files-leicht v3): one table surface with a quiet line between rows. The columns keep their widths, so the
+   words of every row start on the same edges; a narrow list gives up its columns from the outside in. */
 .filesv2-list {
   display: flex;
   flex-direction: column;
-  padding: 0 0.5rem 0.5rem;
-  font-size: 0.8125rem;
+  color: var(--k2-text);
+  font: var(--k2-t-row);
 }
 .filesv2-list__head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
   display: flex;
+  height: var(--k2-h-columns);
+  flex: none;
   align-items: center;
-  padding: 0.25rem 0;
-  min-height: 1.75rem;
-  font-size: 0.6875rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--k2b-text-muted);
+  gap: 12px;
+  padding-inline: var(--k2-edge);
+  border-bottom: var(--k2-hairline);
+  background: var(--k2-surface);
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  font-weight: 500;
 }
 .filesv2-list__row {
-  /* Tree depth; rows override the default inline. */
   display: flex;
+  min-height: var(--k2-h-row-mark);
   align-items: center;
-  /* Leaves 0.25rem above and below the 2rem file-type tile. */
-  min-height: 2.5rem;
-  border-radius: var(--k2b-radius-control);
-  color: var(--k2b-text);
+  gap: 12px;
+  padding-inline: var(--k2-edge);
+  border-bottom: var(--k2-hairline-subtle);
   cursor: pointer;
 }
-/* Row fills share one specificity, so source order decides: zebra, hover, checked, then drop target. */
-:where(.filesv2-list) .filesv2-list__row:nth-child(even of :where(.filesv2-list__row)) {
-  background: color-mix(in srgb, var(--k2b-surface-muted) 55%, transparent);
-}
 .filesv2-list__row:hover {
-  background: color-mix(in srgb, var(--k2b-hover) 60%, transparent);
+  background: var(--k2-n50);
 }
-/* Only checked rows are filled; outside select mode the highlighted entry is the active row below. */
-:where(.filesv2-list[data-selecting]) .filesv2-list__row[aria-selected="true"] {
+.filesv2-list__row[aria-selected="true"] {
   background: var(--k2b-row-selected);
 }
-/* The active row: no fill of its own, so it never looks hovered. */
+/* The entry whose details are open carries the app's ink on its name. */
 .filesv2-list__row--active .filesv2-list__name {
-  font-weight: 600;
   color: var(--ui-app-accent-text);
 }
 .filesv2-list__row:focus-visible {
@@ -435,63 +407,188 @@
 }
 .filesv2-list__cell {
   display: flex;
-  align-items: center;
   min-width: 0;
-  padding: 0 0.5rem;
+  align-items: center;
 }
-.filesv2-list__cell--info {
-  flex: 0 0 2.25rem;
-  justify-content: center;
-  padding: 0;
-}
-/* The 2rem file-type tile with room before the name, as in the mockup's file rows. */
+/* The sign and the name belong together: 10 px between them, 12 px to the next column. */
 .filesv2-list__cell--icon {
-  flex: 0 0 2.75rem;
+  position: relative;
+  flex: 0 0 32px;
+  height: 32px;
   justify-content: center;
-  padding: 0 0.5rem 0 0.25rem;
-}
-.filesv2-list__info {
-  opacity: 0;
-}
-.filesv2-list__row:hover .filesv2-list__info,
-.filesv2-list__row:focus-within .filesv2-list__info,
-.filesv2-list__row[aria-selected="true"] .filesv2-list__info {
-  opacity: 1;
-}
-/* a finger has no hover that would show it */
-@media (any-pointer: coarse), (hover: none) {
-  .filesv2-list__info {
-    opacity: 1;
-  }
+  margin-inline-end: -2px;
 }
 .filesv2-list__cell--name {
-  flex: 1 1 auto;
-  gap: 0.5rem;
-  padding-left: 0;
+  flex: 1 1 0;
+  gap: 8px;
 }
-.filesv2-list__cell--icon {
+.filesv2-list__cell--author {
+  display: none;
+  flex: 0 0 148px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.filesv2-list__cell--modified {
+  flex: 0 0 137px;
+  white-space: nowrap;
+}
+.filesv2-list__cell--size {
+  flex: 0 0 76px;
+  justify-content: flex-end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.filesv2-list__row :is(.filesv2-list__cell--author, .filesv2-list__cell--modified, .filesv2-list__cell--size) {
+  color: var(--k2-subtle);
+}
+.filesv2-list__cell--author:not([role="columnheader"]) {
+  line-height: 20px;
+}
+.filesv2-list__cell--menu {
+  flex: 0 0 36px;
+  justify-content: flex-end;
+  margin-inline-end: -8px;
+}
+@container files-browser (min-width: 1070px) {
+  .filesv2-list__cell--author {
+    display: block;
+  }
+}
+@container files-browser (max-width: 735px) {
+  .filesv2-list__cell--size {
+    display: none;
+  }
+}
+@container files-browser (max-width: 460px) {
+  .filesv2-list__cell--modified {
+    display: none;
+  }
+}
+/* The "…" of a row or a tile, and the button at the end of the column heads. */
+.filesv2-row-menu {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: none;
+  color: var(--k2-muted);
+  cursor: pointer;
+  font-size: 16px;
+}
+.filesv2-row-menu:hover {
+  background: var(--k2-n100);
+  color: var(--k2-text);
+}
+.filesv2-row-menu[aria-pressed="true"] {
+  background: var(--k2-app-tint, var(--k2-blue-tint));
+  color: var(--k2-app-text, var(--k2-blue-ink));
+}
+.filesv2-row-menu:focus-visible {
+  outline: 2px solid var(--k2b-focus-ring);
+  outline-offset: -2px;
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 1024px) {
+  .filesv2-list__row:not(:hover, :focus-within) .filesv2-row-menu {
+    opacity: 0;
+  }
+}
+/* With a pointer the sign turns into an empty box: pressing it chooses the row. A finger presses the row itself. */
+.filesv2-list__pick {
+  position: absolute;
+  inset: 0;
+  display: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.filesv2-list__pick::before {
+  position: absolute;
+  inset: 7px;
+  box-sizing: border-box;
+  border: 1px solid var(--k2-n400);
+  border-radius: 5px;
+  background: var(--k2-surface);
+  content: "";
+}
+@media (hover: hover) and (pointer: fine) {
+  .filesv2-list__pick {
+    display: block;
+    opacity: 0;
+  }
+  .filesv2-list__cell--icon:hover > .filesv2-list__pick {
+    opacity: 1;
+  }
+  .filesv2-list__cell--icon:hover:has(> .filesv2-list__pick) > :not(.filesv2-list__pick) {
+    visibility: hidden;
+  }
+}
+.filesv2-list__title {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
 }
 .filesv2-list__name {
   overflow: hidden;
+  min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Keep the folder of a search result quieter than the file name. */
+.filesv2-list__shared {
+  flex: none;
+  color: var(--k2-subtle);
+  font-size: 14px;
+}
+/* The folder of a search hit stands quietly beside its name and gives way well before it. */
 .filesv2-list__detail {
   min-width: 0;
-  flex: 0 1 auto;
+  flex: 0 8 auto;
   overflow: hidden;
-  color: var(--k2b-text-muted);
+  color: var(--k2-subtle);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* A search hit's folder gives way well before its name. */
-.filesv2-list[data-search] .filesv2-list__name {
-  min-width: 0;
-  flex: 0 1 auto;
+.filesv2-list__sub {
+  display: none;
+  overflow: hidden;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.filesv2-list[data-search] .filesv2-list__detail {
-  flex-shrink: 8;
+/* On the phone a row has two lines and no column heads: the order waits in the strip above. */
+@media (max-width: 1023.98px) {
+  .filesv2-list__head,
+  .filesv2-list__row > :is(.filesv2-list__cell--author, .filesv2-list__cell--modified, .filesv2-list__cell--size) {
+    display: none;
+  }
+  .filesv2-list__row {
+    min-height: var(--k2-h-row2);
+    gap: 10px;
+  }
+  .filesv2-list__cell--icon {
+    margin-inline-end: 0;
+  }
+  .filesv2-list__cell--name {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+  .filesv2-list__sub {
+    display: block;
+  }
+  .filesv2-list__detail {
+    font: var(--k2-t-meta);
+  }
+  .filesv2-list[data-search] .filesv2-list__sub {
+    display: none;
+  }
 }
 /* A new file in the making: its name, and below it the progress or the
    reason it failed, in the row's usual height; its commands at the end. */
@@ -558,27 +655,6 @@
   gap: 0.25rem;
   color: var(--k2b-success-text);
 }
-.filesv2-list__cell--size {
-  flex: 0 0 6rem;
-  justify-content: flex-end;
-  font-variant-numeric: tabular-nums;
-  color: var(--k2b-text-secondary);
-}
-.filesv2-list__cell--modified {
-  flex: 0 0 11rem;
-  color: var(--k2b-text-secondary);
-}
-/* Narrow browsers keep the name readable: dates go first, sizes next. */
-@container files-browser (max-width: 40rem) {
-  .filesv2-list__cell--modified {
-    display: none;
-  }
-}
-@container files-browser (max-width: 26rem) {
-  .filesv2-list__cell--size {
-    display: none;
-  }
-}
 .filesv2-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -600,18 +676,38 @@
 .filesv2-search-filters > * {
   flex-shrink: 0;
 }
-/* A running search shows rows of the list's geometry: its head, then 2.5rem rows with the 2rem file-type tile. */
+/* The count and "Searching…" share one place, so the row keeps its width while a search runs. */
+.filesv2-search-count {
+  display: grid;
+  min-height: 1.5rem;
+  align-items: center;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+}
+.filesv2-search-count > * {
+  grid-area: 1 / 1;
+  justify-self: end;
+}
+/* A running search shows rows of the list's geometry: its head, then rows with the sign and the name. */
 .filesv2-search-loading {
   display: flex;
   flex-direction: column;
-  padding: 1.75rem 0.5rem 0.5rem;
+  padding-top: var(--k2-h-columns);
 }
 .filesv2-search-loading__row {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  height: 2.5rem;
-  padding-left: 0.25rem;
+  gap: 10px;
+  height: var(--k2-h-row-mark);
+  padding-inline: var(--k2-edge);
+}
+@media (max-width: 1023.98px) {
+  .filesv2-search-loading {
+    padding-top: 0;
+  }
+  .filesv2-search-loading__row {
+    height: var(--k2-h-row2);
+  }
 }
 .filesv2-search-loading__icon {
   width: 2rem;
@@ -640,8 +736,12 @@
 .filesv2-thumbnail--hero img {
   border-radius: 0;
 }
-.filesv2-thumbnail--hero:is([data-kind="pdf"], [data-kind="office"]) {
+.filesv2-thumbnail--hero:is([data-kind="pdf"], [data-kind="office"]):not([data-wide]) {
   padding-block: 0.75rem;
+}
+.filesv2-thumbnail--hero[data-wide] img {
+  object-fit: cover;
+  object-position: top;
 }
 
 /* Destination picker: a fixed-height tile grid so the dialog never changes height while browsing. */
@@ -691,75 +791,131 @@
   white-space: nowrap;
 }
 
-/* The details fill their column and scroll inside it; with the panel's own gutter their text stands 1rem inside. */
-.filesv2-inspector-column {
-  box-sizing: border-box;
-  display: flex;
-  padding-inline: 0.5rem;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-}
-.filesv2-inspector-column > .k2b-detail-panel {
-  flex: 1;
-  min-height: 0;
-}
-
-/* Selection mode: a checkbox column in lists, a floating checkbox on tiles. */
-.filesv2-list__cell--check {
-  flex: 0 0 2rem;
-  justify-content: center;
-  padding: 0;
-}
+/* Tiles (werkstatt-dezember v6): no frame around a tile, its picture stands free on the page, name and size centred
+   under it. Pages, photos, signs and folders each keep their own shape. */
 .filesv2-grid-check {
   position: absolute;
-  top: 0.5rem;
-  left: 0.5rem;
+  top: 10px;
+  left: 10px;
   z-index: 1;
 }
-.filesv2-grid-wrap .k2b-file-grid {
-  padding-bottom: 0;
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--filesv2-tile, 150px), 40%), 1fr));
+  gap: 16px 12px;
+  padding: 12px var(--k2-edge);
 }
-.filesv2-grid-wrap .k2b-file-grid__item {
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid[data-size="sm"] {
+  --filesv2-tile: 112px;
+  --filesv2-art: 0.7;
+}
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid[data-size="lg"] {
+  --filesv2-tile: 210px;
+  --filesv2-art: 1.4;
+}
+@media (min-width: 1450px) {
+  .k2b-ui .filesv2-grid-wrap .k2b-file-grid {
+    gap: 18px 24px;
+  }
+}
+@media (max-width: 1023.98px) {
+  .k2b-ui .filesv2-grid-wrap .k2b-file-grid {
+    gap: 10px 6px;
+    padding: 10px 12px;
+  }
+}
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid__item {
+  align-items: stretch;
+  gap: 4px;
+  padding: 10px 6px 12px;
+  border-radius: var(--k2-r-control);
   text-align: center;
-}
-.filesv2-grid-wrap .k2b-file-grid__name {
-  font-weight: 500;
-}
-.filesv2-grid-wrap .k2b-file-grid__meta {
   overflow-wrap: anywhere;
 }
-.filesv2-grid-wrap .k2b-file-grid__preview > .filesv2-thumbnail {
-  height: 85%;
-  max-width: 100%;
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid__item:hover {
+  background: var(--k2-n50);
+}
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid__item[aria-selected="true"] {
+  background: var(--k2b-row-selected);
+  outline: 1px solid var(--k2-app, var(--k2-blue));
+}
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid__item:focus-visible {
+  outline: 2px solid var(--k2b-focus-ring);
+  outline-offset: -2px;
+}
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid .k2b-file-grid__preview {
+  height: calc(124px * var(--filesv2-art, 1));
+  margin-bottom: 6px;
+  overflow: visible;
+}
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid__name {
+  color: var(--k2-text);
+  font: var(--k2-t-row);
+  font-weight: 500;
+}
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid__meta {
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  overflow-wrap: anywhere;
+}
+/* The "…" sits in the tile's corner, never in its caption. */
+.k2b-ui .filesv2-grid-wrap .k2b-file-grid__actions {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  margin: 0;
+}
+.filesv2-grid-wrap .filesv2-row-menu {
+  border: 1px solid var(--k2-line);
+  background: var(--k2-surface);
+}
+.filesv2-grid-wrap .filesv2-thumbnail {
+  width: 100%;
+  height: 100%;
+  flex: 1 1 auto;
+}
+.filesv2-grid-wrap .filesv2-thumbnail[data-kind="image"].filesv2-thumbnail--preview img {
   width: auto;
-  aspect-ratio: 1;
+  max-width: min(100%, calc(132px * var(--filesv2-art, 1)));
+  height: auto;
+  max-height: calc(108px * var(--filesv2-art, 1));
+  object-fit: contain;
+  border-radius: 6px;
 }
-.filesv2-grid-wrap .filesv2-thumbnail[data-kind="image"] {
-  height: 71%;
-}
-.filesv2-grid-wrap .filesv2-thumbnail[data-kind="image"] img {
+.filesv2-grid-wrap .filesv2-thumbnail:is([data-kind="pdf"], [data-kind="office"]).filesv2-thumbnail--preview img {
+  width: calc(80px * var(--filesv2-art, 1));
+  height: calc(108px * var(--filesv2-art, 1));
   object-fit: cover;
-  border-radius: var(--k2b-radius-control);
+  object-position: top;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--k2-line);
 }
 .filesv2-grid-wrap .filesv2-thumbnail__page {
   box-sizing: border-box;
-  width: 72%;
-  border: 1px solid var(--k2b-border);
-  border-radius: 0.25rem;
+  width: calc(80px * var(--filesv2-art, 1));
+  height: calc(108px * var(--filesv2-art, 1));
+  border: 1px solid var(--k2-line);
+  border-radius: 4px;
   box-shadow: none;
 }
-.filesv2-grid-wrap .filesv2-thumbnail__page:has(.ti-markdown) {
+/* A file without a picture is a quiet sheet with the sign of its kind. */
+.filesv2-grid-wrap .filesv2-thumbnail__sign {
   display: grid;
+  width: calc(80px * var(--filesv2-art, 1));
+  height: calc(108px * var(--filesv2-art, 1));
   place-items: center;
-  color: var(--k2b-text-secondary);
-  background: var(--k2b-surface-muted);
-  border-color: transparent;
-  font-size: 2rem;
+  border-radius: 5px;
+  background: var(--k2-canvas);
+  color: color-mix(in srgb, var(--c) 88%, var(--k2-ink-mix, #000));
+  font-size: calc(38px * var(--filesv2-art, 1));
 }
-.filesv2-grid-wrap .filesv2-thumbnail > .ti-folder {
-  color: var(--ui-app-accent-text);
-  font-size: 4rem;
+.filesv2-grid-wrap .filesv2-thumbnail__folder {
+  width: calc(78px * var(--filesv2-art, 1));
+  height: calc(78px * var(--filesv2-art, 1));
+  fill: var(--k2-app-tint, var(--k2-blue-tint));
+  stroke: var(--k2-app-text, var(--k2-blue-ink));
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .filesv2-thumbnail--virtual {
   color: var(--k2b-text-muted);
@@ -819,7 +975,7 @@
 .k2b-file-grid__item[data-dragging="true"] {
   opacity: 0.45;
 }
-.filesv2-folder-path__target[data-drop-target="true"],
+.fh [data-drop-target="true"],
 .filesv2-list__row[data-drop-target="true"],
 .k2b-file-grid__item[data-drop-target="true"] {
   outline: 2px solid var(--k2b-action);
@@ -1375,18 +1531,7 @@
 dialog[open]:has(.filesv2-export-dialog) {
   width: min(460px, calc(100vw - 2rem));
 }
-/* Details panel in the shared outline: the one main action in a quiet tint of
-   the app colour, a quiet line for an empty section, and image thumbnails
-   that fill the file list's preview slot. */
-.k2b-ui .k2b-button.filesv2-details-main {
-  color: var(--k2b-detail-panel-accent, var(--k2b-action));
-  background: color-mix(in srgb, var(--k2b-detail-panel-accent, var(--k2b-action)) 11%, transparent);
-  /* The tint is its edge: no grey subtle-button border around it. */
-  border-color: transparent;
-}
-.k2b-ui .k2b-button.filesv2-details-main:not(:disabled, [aria-disabled="true"]):hover {
-  background: color-mix(in srgb, var(--k2b-detail-panel-accent, var(--k2b-action)) 17%, transparent);
-}
+/* A quiet line for an empty topic, and image thumbnails that fill the file list's preview slot. */
 .k2b-ui .filesv2-details-none {
   margin: 0;
   color: var(--k2b-text-muted);
