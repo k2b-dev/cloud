@@ -2709,7 +2709,7 @@ puts the action at the end. `Failed` uses the same marker and accepts
   "loading" once. Rows of `Row` load with `Loading`, a `Table` with its own
   `loading`.
 - `Failed`: `quiet?` (one line without a drawing, where content stays in
-  sight), `text` (what could not be loaded and what stays as it is),
+  sight), `fill?` (all a page-high `Canvas` holds), `text` (what could not be loaded and what stays as it is),
   `onRetry`; the button says "Try again". Only for data that never
   loaded, in its place; beside content that stays, a `Notice` strip with a
   retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
@@ -2724,7 +2724,8 @@ puts the action at the end. `Failed` uses the same marker and accepts
   for a missing item, missing access, lost connection or failed load.
   `done` is the general check. Reserve `inbox` for messages. The frame
   stays at 160 × 120 px in the inherited theme, and at most 96 × 72 px in a
-  drawing (`Canvas`) or a tile of a board. The words supply the
+  drawing (`Canvas`) or a tile of a board; `Empty fill` and
+  `Failed fill` in a page-high drawing keep the full size. The words supply the
   accessible description. Keep menus, individual rows and autocomplete
   results to their built-in compact status lines. See
   `illustrated-states.tsx`.

@@ -28,7 +28,7 @@ afterAll(async () => {
 });
 
 const withPage = async (
-  screen: "detail" | "done" | "done-split" | "dialog" | "empty" | "empty-split" | "empty-no-action",
+  screen: "detail" | "done" | "done-split" | "dialog" | "empty" | "empty-split" | "empty-no-action" | "plain-split" | "failed-split",
   width: number,
   run: (page: Page) => Promise<void>,
 ) => {
@@ -49,9 +49,9 @@ const withPage = async (
   }
 };
 
-for (const screen of ["empty", "empty-split", "empty-no-action"] as const) {
+for (const screen of ["empty", "empty-split", "empty-no-action", "plain-split", "failed-split"] as const) {
   for (const width of [390, 1024, 1440]) {
-    test(`Empty fill centres its picture and sentence in the free space in ${screen} at ${width} px`, () =>
+    test(`a state centres its picture and sentence in the free space in ${screen} at ${width} px`, () =>
       withPage(screen, width, async (page) => {
         const found = await page.evaluate(() => {
           const pane = document.querySelector<HTMLElement>(".k2-pane")!;
@@ -81,6 +81,32 @@ for (const screen of ["empty", "empty-split", "empty-no-action"] as const) {
       }));
   }
 }
+
+test("the comma after an action never starts a line, at any width of the column", () =>
+  withPage("plain-split", 390, async (page) => {
+    const found = await page.evaluate(() => {
+      const root = document.getElementById("root")!;
+      const action = document.querySelector(".k2-state-inline")!;
+      const text = document.querySelector<HTMLElement>(".k2-state-text")!;
+      const comma = [...action.parentElement!.childNodes].find((node) => node.textContent?.startsWith(","))!;
+      const range = document.createRange();
+      range.setStart(comma, 0);
+      range.setEnd(comma, 1);
+      const alone: number[] = [];
+      const lines = new Set<number>();
+      for (let width = 180; width <= 390; width += 2) {
+        root.style.width = `${width}px`;
+        const mark = range.getBoundingClientRect();
+        const words = action.getBoundingClientRect();
+        lines.add(Math.round(text.getBoundingClientRect().height));
+        if (mark.left < words.right - 1 || Math.abs(mark.bottom - words.bottom) > 4) alone.push(width);
+      }
+      return { alone, heights: lines.size };
+    });
+    // the sentence did wrap differently on the way
+    expect(found.heights).toBeGreaterThan(1);
+    expect(found.alone).toEqual([]);
+  }));
 
 /** A colour as the browser computes it, read from a probe. */
 const tone = (page: Page, value: string) =>

@@ -783,11 +783,12 @@ test("Failed puts one retry button inside the sentence, in the position chosen b
       .replace(/ data-hk="[^"]*"/g, "")
       .replace(/<!--[\s\S]*?-->/g, "")
       .replace(/\s+>/g, ">");
-  const button = (label: string) => `<button type="button" class="k2-state-inline" data-k2-part="Button">${label}</button>`;
+  const way = (label: string, mark = "") =>
+    `<span class="k2-state-way"><button type="button" class="k2-state-inline" data-k2-part="Button">${label}</button>${mark}</span>`;
   const fallback = render("Nicht geladen.");
-  expect(fallback).toContain(`<span class="k2-state-text">Nicht geladen. ${button(resolveUiMessages().retry)}</span>`);
+  expect(fallback).toContain(`<span class="k2-state-text">Nicht geladen. ${way(resolveUiMessages().retry)}</span>`);
   const placed = render("Du kannst es {action}.", "erneut versuchen");
-  expect(placed).toContain(`<span class="k2-state-text">Du kannst es ${button("erneut versuchen")}.</span>`);
+  expect(placed).toContain(`<span class="k2-state-text">Du kannst es ${way("erneut versuchen", ".")}</span>`);
   for (const html of [fallback, placed]) {
     expect(html.match(/<button\b/g)).toHaveLength(1);
     expect(html).toContain('role="alert"');
