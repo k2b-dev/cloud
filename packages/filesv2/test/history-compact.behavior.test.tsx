@@ -270,7 +270,21 @@ describe("compact activity rows", () => {
     const changes: ActivityFilters[] = [];
     await view([], { filters: { actor: "me" }, opened: [], onFiltersChange: (filters) => changes.push(filters) });
     expect(dom.root.textContent).toContain("Noch keine Aktivität von dir");
-    [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Alle anzeigen"))!.click();
+    [...dom.root.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "die Änderungen aller anzeigen")!
+      .click();
     expect(changes).toEqual([{}]);
+  });
+
+  test("a place outside the person's storages never shows the server's folders", async () => {
+    const recorded = snapshot("users/raw-id/Angebote/Entwurf.txt", { directory: false });
+    if (recorded.visibility !== "full") throw new Error("Expected snapshot fixture");
+    const { placeDescriber } = await import("../src/frontend/history-requests");
+    const { noteSentence, plain, historyRows } = await import("../src/frontend/history-actions");
+    const { historyMessages } = await import("../src/frontend/history-messages");
+    const described = { ...env, describePlace: placeDescriber([], { personal: "Persönlich", otherStorage: "anderer Ablage" }, "de") };
+    const uploaded = entry({ action: "file.upload", before: hidden, after: { ...recorded, publicBaseId: null, relativePath: null } });
+    const [row] = historyRows([uploaded], { batches: true });
+    expect(plain(noteSentence(row!, historyMessages("de"), described, { links: true })!)).toBe("Entwurf.txt hochgeladen in anderer Ablage");
   });
 });

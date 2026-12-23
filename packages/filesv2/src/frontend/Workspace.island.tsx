@@ -2,7 +2,7 @@ import { openCommand } from "@k2b/cloud/browser/commands";
 import { publishPageContext } from "@k2b/cloud/browser/panel";
 import { layout } from "@k2b/cloud/ssr/layout-runtime";
 import { beginNavigation, navigate as commitHistory, type LinkNavigateEvent, listenPopState, swapPage } from "@k2b/ssr/nav";
-import { AppWorkspace, ButtonLink, Illustration, InlineGuidance, Placeholder, toast, useLocale } from "@k2b/ui";
+import { AppWorkspace, Illustration, InlineGuidance, Placeholder, toast, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import type { ActivityEntry } from "../activity-contracts";
 import { apiClient } from "../api/client";
@@ -660,25 +660,19 @@ export default function Workspace(props: {
       <Placeholder
         variant="panel"
         title={t().noStorage}
+        // each area that does not answer says why in its one sentence; without one the administration has to act
         description={
-          <div class="flex flex-col gap-2">
-            <p>{t().noStorageDescription}</p>
-            <For each={snapshot().bases.issues}>
-              {(issue) => (
-                <p>
-                  <strong>{t()[issue.area]}: </strong>
-                  {issueMessage(issue.code, t)}
-                </p>
-              )}
-            </For>
-          </div>
+          snapshot()
+            .bases.issues.map((issue) => `${t()[issue.area]}: ${issueMessage(issue.code, t)}`)
+            .join(" ") || t().noStorageDescription
         }
-        action={
-          <ButtonLink size="sm" variant="text" href={retryHref()} replace navigation="enhanced" onNavigate={onNavigate}>
-            {t().refresh}
-          </ButtonLink>
-        }
-        illustration={<Illustration name="folder" />}
+        inlineAction={{
+          href: retryHref(),
+          replace: true,
+          label: snapshot().bases.issues.length ? t().refresh : t().refreshPage,
+          onNavigate,
+        }}
+        illustration={<Illustration name={snapshot().bases.issues.length ? "offline" : "folder"} />}
       />
     ));
   /** A place without a listing: it loads, could not be read, moved away, or its storage is not there. */

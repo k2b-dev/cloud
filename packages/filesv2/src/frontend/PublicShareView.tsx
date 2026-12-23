@@ -1,3 +1,4 @@
+import { Illustration } from "@k2b/ui/v2";
 import type { PublicShare } from "../contracts";
 import PublicInbox from "./PublicInbox.port.island";
 import PublicShareList from "./PublicShare.port.island";
@@ -31,7 +32,7 @@ export function PublicShareView(props: {
       <PublicShareList token={props.token} share={share} meta={props.meta} />
     )
   ) : (
-    <PublicGone title={t.goneTitle} text={t.goneText} />
+    <PublicGone picture={<Illustration name="missing" />} title={t.goneTitle} text={t.goneText} />
   );
 }
 

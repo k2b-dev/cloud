@@ -7,9 +7,11 @@ import {
   Button,
   Canvas,
   confirm,
+  Empty,
   Facts,
   Failed,
   Icon,
+  Illustration,
   type NavProps,
   Pane,
   Table,
@@ -163,7 +165,10 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
       <Pane label={t().shares} scrollKey="files-admin-shares">
         <Canvas label={t().shares} height="fill">
           <div class="fa" data-det={open() ? "" : undefined}>
-            <Show when={!denied()} fallback={<Failed text={t().shareAccessDenied} onRetry={refreshCurrentPath} />}>
+            <Show
+              when={!denied()}
+              fallback={<Failed illustration={<Illustration name="lock" />} text={t().shareAccessDenied} onRetry={refreshCurrentPath} />}
+            >
               <Show when={location().after && !open()}>
                 <div class="fa-lfoot">
                   <Button href={href({ after: undefined, open: undefined })}>{t().first}</Button>
@@ -175,15 +180,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                   <>
                     <Show
                       when={props.shares.items.length > 0}
-                      fallback={
-                        <div class="fa-empty">
-                          <span class="fa-ic">
-                            <Icon name="world-share" />
-                          </span>
-                          <div class="fa-t1">{t().sharesEmpty}</div>
-                          <div class="fa-t2">{t().sharesEmptyText}</div>
-                        </div>
-                      }
+                      fallback={<Empty illustration={<Illustration name="welcome" />} text={t().sharesEmpty} />}
                     >
                       <div class="fa-split" data-single={open() ? undefined : ""}>
                         <div class="fa-lst">
@@ -347,15 +344,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                 <>
                   <Show
                     when={uploads().rows().length > 0}
-                    fallback={
-                      <div class="fa-empty">
-                        <span class="fa-ic">
-                          <Icon name="circle-check" />
-                        </span>
-                        <div class="fa-t1">{t().uploadsEmpty}</div>
-                        <div class="fa-t2">{t().uploadsEmptyText}</div>
-                      </div>
-                    }
+                    fallback={<Empty illustration={<Illustration name="done" />} text={t().uploadsEmpty} />}
                   >
                     <div class="fa-exc" data-top="">
                       <Icon name="info-circle" />

@@ -163,6 +163,8 @@ for (const kind of ["grant", "create"] as const) {
             );
             await dialog.getByRole("button", { name: kind === "grant" ? "Zugriff erteilen" : "Ablage erstellen", exact: true }).click();
             await saved;
+            // the message slides in on its own time; settling waits for one that is there, not for one that comes
+            await page.locator(".k2-toast").first().waitFor();
           }
           await dialog.waitFor({ state: "hidden" });
           await settled(page);
@@ -878,7 +880,7 @@ test.each([1440, 390])(
       expect(markup).not.toContain("Ältere Einträge");
       expect(markup).not.toContain("200 Treffer");
       await gate.release();
-      await page.getByText("Nichts gefunden", { exact: true }).waitFor();
+      await page.getByText("Keine Treffer für „Missing file“", { exact: true }).waitFor();
     } finally {
       gate.close();
       await page.close();
@@ -940,7 +942,7 @@ const activityLoading = async (width: number) => {
     expect(await page.locator(".fa").innerHTML()).not.toContain("Mira Sommer");
     await shot(page, "activity-placeholders", width);
     await gate.release();
-    await page.getByText("Nichts gefunden", { exact: true }).waitFor();
+    await page.getByText("Keine Treffer für „Missing file“", { exact: true }).waitFor();
     expect(await page.locator(pendingEvent).count()).toBe(0);
   } finally {
     gate.close();
@@ -1345,7 +1347,8 @@ test.each([1440, 390])(
       try {
         await page.setViewportSize({ width, height: 844 });
         await settled(page);
-        const create = page.getByRole("button", { name: "Neue Vorlage", exact: true });
+        // without a template the way in stands in the sentence of the empty place
+        const create = page.getByRole("button", { name: /^(Neue Vorlage|eine Vorlage anlegen)$/ });
         if (width === 390) expect({ state, count: await create.count() }).toEqual({ state, count: 1 });
         await create.first().click();
         await page.getByRole("dialog", { name: "Neue Vorlage", exact: true }).waitFor();

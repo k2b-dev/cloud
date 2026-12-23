@@ -75,16 +75,18 @@ describe("the shares on v2 with their island", () => {
     expect(asked).toHaveLength(1);
     asked[0]!.resolve(Response.json({ code: "unavailable", message: "Die Freigaben sind gerade nicht erreichbar." }, { status: 503 }));
     await flush();
-    expect(dom.root.textContent).toContain("Deine Freigaben ließen sich nicht laden.");
+    const failed = dom.root.querySelector('[data-k2-part="Failed"]')!;
+    expect(failed.textContent).toBe("Freigaben nicht geladenDu kannst es erneut versuchen.");
+    expect(failed.querySelectorAll('[data-k2-part="Illustration"]')).toHaveLength(1);
     expect(dom.root.textContent).not.toContain("Front für Kundin");
     [...dom.document.querySelectorAll<HTMLButtonElement>("button")]
-      .find((button) => button.textContent?.trim() === "Erneut versuchen")!
+      .find((button) => button.textContent?.trim() === "erneut versuchen")!
       .click();
     await flush();
     expect(asked).toHaveLength(2);
     asked[1]!.resolve(Response.json({ items: pages.shareItems, next: null }));
     await flush();
-    expect(dom.root.textContent).not.toContain("ließen sich nicht laden");
+    expect(dom.root.textContent).not.toContain("nicht geladen");
     expect(dom.root.textContent).toContain("Front für Kundin");
   });
 

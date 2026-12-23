@@ -9,6 +9,7 @@ import {
   Facts,
   Failed,
   Icon,
+  Illustration,
   Input,
   Notice,
   Text,
@@ -137,7 +138,10 @@ export default function Versions(props: {
         </Show>
       }
     >
-      <Show when={!denied()} fallback={<Failed text={t().storageAccessDenied} onRetry={refreshCurrentPath} />}>
+      <Show
+        when={!denied()}
+        fallback={<Failed illustration={<Illustration name="lock" />} text={t().storageAccessDenied} onRetry={refreshCurrentPath} />}
+      >
         <Facts items={[{ label: t().path, value: path(), mono: true }]} />
         <Text type="meta" muted>
           {t().versionsLead}

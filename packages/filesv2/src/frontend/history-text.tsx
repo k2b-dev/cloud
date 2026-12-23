@@ -63,6 +63,22 @@ export function Sentence(props: { parts: readonly Part[]; compact?: boolean; onN
   );
 }
 
+type StatusPart = Extract<MetaPart, { kind: "status" }>;
+
+const Status = (props: { of: StatusPart }) => (
+  <StatusBadge class="filesv2-history-row__status" tone={props.of.tone} icon={props.of.icon} label={props.of.label} />
+);
+
+/** How an unfinished change stands, right behind its sentence. */
+export const HistoryStatus = (props: { status: StatusPart }) => (
+  <>
+    {" "}
+    <span class="filesv2-history-row__standing">
+      <Status of={props.status} />
+    </span>
+  </>
+);
+
 function MetaDot() {
   return (
     <span class="filesv2-history-row__dot" aria-hidden="true">
@@ -93,12 +109,7 @@ export function MetaLine(props: { parts: readonly MetaPart[] }) {
                 {(status) => (
                   // A badge is a box; group it with its time so WebKit cannot strand their separator.
                   <span class="filesv2-history-row__lead">
-                    <StatusBadge
-                      class="filesv2-history-row__status"
-                      tone={status().tone === "running" ? "running" : status().tone}
-                      icon={status().icon}
-                      label={status().label}
-                    />
+                    <Status of={status()} />
                     <Show when={followingTime(index())}>
                       {(time) => (
                         <>
