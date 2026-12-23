@@ -280,7 +280,7 @@ import { Lightbox } from "@k2b/ui/v2";
 
 **Loading:** pass the `signal` that each loader receives to your request, so that closing or switching files stops it. A failed load offers **Retry**.
 
-**Actions:** put the commands of a file in its `actions`. On a narrow screen they move into a menu. The `actions` prop of the component adds your own buttons; use `variant="ghost"` for them.
+**Actions:** put the commands of a file in its `actions`. A wide viewer shows the first three as icon buttons, and the menu lists all of them with their labels. An action with the icon `ti ti-external-link` replaces **Open in new tab**. The `actions` prop of the component adds your own buttons; use `variant="ghost"` for them.
 
 **Keyboard**
 
@@ -289,7 +289,7 @@ import { Lightbox } from "@k2b/ui/v2";
 - Space: play or pause a video or audio file. For other files it closes the viewer, as Escape does.
 - In a PDF: Home and End for the first and last page, Ctrl or Command with F to search and with P to print.
 
-**PDF:** `initialPages` opens or closes the page thumbnails, and `initialFit` fits the page or its width. By default the thumbnails open for a document with several pages on a wide screen, and stay closed in a pane. A scanned image can have up to 36 million pixels, enough for an A4 page at 600 dpi. Above that the viewer offers the original file in a new tab.
+**PDF:** `initialPages` opens or closes the page thumbnails, and `initialFit` fits the page or its width. By default the thumbnails open for a document with several pages on a wide screen, and stay closed in a pane. The button at the start of the head opens and closes them. For a protected PDF the viewer offers the original in a new tab, where the browser asks for the password. A scanned image can have up to 36 million pixels, enough for an A4 page at 600 dpi. Above that the viewer offers the original file in a new tab.
 
 **Tables:** the viewer detects delimiter and encoding, and people can change both. A workbook has one tab per sheet. The limits are 2 MiB for CSV and TSV, and 64 MiB for XLSX (128 MiB unpacked).
 
