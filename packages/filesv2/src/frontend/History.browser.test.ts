@@ -842,10 +842,10 @@ test("a failed search keeps its address and retries in place", async () => {
     await search.fill("Angebote 2025");
     await search.press("Enter");
     await tab.waitForURL((url) => url.searchParams.get("q") === "Angebote 2025");
-    await tab.getByRole("button", { name: "Try again", exact: true }).waitFor();
+    await tab.getByRole("button", { name: "try again", exact: true }).waitFor();
     expect(new URL(tab.url()).searchParams.get("q")).toBe("Angebote 2025");
     fail(false);
-    await tab.getByRole("button", { name: "Try again", exact: true }).click();
+    await tab.getByRole("button", { name: "try again", exact: true }).click();
     await tab
       .locator(".filesv2-history-hit")
       .first()
@@ -1162,9 +1162,11 @@ for (const lang of ["de", "en"] as const) {
       const { context, tab, errors } = await open(width, "light", "", lang);
       try {
         await tab.goto("http://files-history.test/app/filesv2?view=activity&base=freeipa:groups:10000000-0000-4000-8000-000000000001");
-        const notice = tab.locator('.filesv2-history-body [role="status"]');
+        const notice = tab.locator(".filesv2-history-body .filesv2-history-state");
         await notice.waitFor({ state: "visible" });
-        expect(await notice.textContent()).toContain(lang === "de" ? "Unix-Rechte" : "Unix permissions");
+        expect(await notice.textContent()).toBe(
+          lang === "de" ? "Den Verlauf gibt es nur für lokale Cloud-Ablagen." : "History is available only for local Cloud storage.",
+        );
         expect(await tab.locator(".filesv2-history-rows .k2-event").count()).toBe(0);
         expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         expect(errors).toEqual([]);

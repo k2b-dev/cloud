@@ -163,6 +163,8 @@ for (const kind of ["grant", "create"] as const) {
             );
             await dialog.getByRole("button", { name: kind === "grant" ? "Zugriff erteilen" : "Ablage erstellen", exact: true }).click();
             await saved;
+            // the message slides in on its own time; settling waits for one that is there, not for one that comes
+            await page.locator(".k2-toast").first().waitFor();
           }
           await dialog.waitFor({ state: "hidden" });
           await settled(page);
