@@ -130,8 +130,9 @@ const assets = new Map(await Promise.all(result.outputs.map(async (output) => [b
 const PAGE_WIDTH = (595 * 96) / 72;
 /** The chunk that holds the frame: the shell's import loads it when a Lightbox opens. */
 const frameChunk = [...assets].find(([, text]) => text.includes("k2-lightbox-edge"))?.[0];
-/** The chunk that holds a PDF's pages: the frame's import loads it when a PDF opens. */
-const pdfChunk = [...assets].find(([, text]) => text.includes("k2-lightbox-pdf-stack"))?.[0];
+/** The chunk that holds a PDF's pages: the frame's import loads it when a PDF opens. The frame names the same class to
+ * find the room beside a file, so it is not the one looked for. */
+const pdfChunk = [...assets].find(([name, text]) => name !== frameChunk && text.includes("k2-lightbox-pdf-stack"))?.[0];
 const workbook = await files.createZip(
   [
     {
