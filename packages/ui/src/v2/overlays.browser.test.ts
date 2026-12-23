@@ -511,9 +511,12 @@ for (const width of [1440, 390]) {
         await settled(page);
         const [field, popup] = [await box(trigger), await box(list)];
         expect([popup.x, popup.width]).toEqual([field.x, field.width]);
-        expect(await list.locator(".k2-mi").evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height))).toEqual(
-          Array(3).fill(width < 1024 ? 44 : heights.dense),
-        );
+        const row = width < 1024 ? 44 : heights.dense;
+        expect(await list.locator(".k2-mi").evaluateAll((items) => items.map((item) => item.getBoundingClientRect().height))).toEqual([
+          row,
+          row,
+          row,
+        ]);
         // the check stands only at the chosen option, at the end of its row
         const checks = await list.locator(".k2-mi").evaluateAll((items) =>
           items.map((item) => {
