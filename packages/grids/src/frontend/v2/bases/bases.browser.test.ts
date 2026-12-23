@@ -354,7 +354,11 @@ describe("Grids v2 › bases", () => {
       await dialog.getByRole("button", { name: "Anlegen" }).click();
       expect(await dialog.innerText()).toContain("Die Tabelle braucht einen Namen.");
       await dialog.getByRole("textbox", { name: "Name der Tabelle" }).fill("Geräte");
-      await dialog.getByRole("textbox", { name: "Name der Tabelle" }).press("Enter");
+      // the dialog was opened in place, so the address alone does not tell that the table is there
+      await Promise.all([
+        tab.waitForResponse((response) => response.request().method() === "POST"),
+        dialog.getByRole("textbox", { name: "Name der Tabelle" }).press("Enter"),
+      ]);
       await tab.waitForURL(`${origin}${EMPTY}`);
       expect(calls).toEqual([{ method: "POST", path: `/api/grids/bases/${EMPTY_BASE.id}/tables`, body: { version: 1, name: "Geräte" } }]);
       expect(errors).toEqual([]);
