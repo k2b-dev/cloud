@@ -55,7 +55,9 @@ const budgets = [
   // part would lose their first picture (#4419). Twelve more KiB, 1,888 B headroom; the coordinator's decision on #6158.
   // Measured 2026-12-09 after Pane default previews and the Code versions pane heads (#6228), with main merged:
   // 3,459,123 B; two more KiB cover the shared contract and frame, with 973 B headroom.
-  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3379 },
+  // Measured 2026-12-23 after app forms in chat (#6524): 3,455,471 B, and the searchable dropdown (#6529): 3,470,921 B;
+  // about 0.9 % headroom for what lands with them. Making it smaller again is #6572.
+  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3420 },
   // The panel's own island: the same workspace in v2's panel frame (`PanelLayout ui="v2"`), with Waiting for you and Code.
   // Measured 2026-12-02 on the test VM: 2,830,303 B (the page's island 3,303,135 B); about 12 % headroom.
   { file: "packages/assistant/src/frontend/AssistantPanel.island.tsx", kib: 3150 },
