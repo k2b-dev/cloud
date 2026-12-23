@@ -296,10 +296,9 @@ describe("Hosts on v2", () => {
       const dialog = tab.getByRole("dialog");
       await dialog.getByRole("combobox").fill("a");
       await tab.getByRole("option", { name: /drucker/ }).click();
-      // a choice empties the search, and this one needs a letter
+      // a choice ends its search, the next group is another one
       await dialog.getByRole("combobox").fill("ka");
       await tab.getByRole("option", { name: /kameras/ }).click();
-      await tab.keyboard.press("Escape");
       await dialog.getByRole("button", { name: "Hinzufügen" }).click();
       await dialog.getByText("Nicht zu kameras hinzugefügt").waitFor();
       await shoot(tab, "dialog-gruppen-teilweise-1440");
@@ -336,7 +335,6 @@ describe("Hosts on v2", () => {
       const dialog = tab.getByRole("dialog");
       await dialog.getByRole("combobox").fill("ka");
       await tab.getByRole("option", { name: /kameras/ }).click();
-      await tab.keyboard.press("Escape");
       await dialog.getByRole("button", { name: "Hinzufügen" }).click();
       await dialog.getByText("FreeIPA hat den Host zu kameras hinzugefügt, Cloud zeigt es noch nicht.").waitFor();
       expect(await dialog.innerText()).not.toContain("Nicht zu kameras hinzugefügt");

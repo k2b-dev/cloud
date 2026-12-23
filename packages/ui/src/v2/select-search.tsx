@@ -6,7 +6,7 @@ import type { Props, SlotComponent } from "./behavior/adapter";
 import { useControlMessages } from "./control-messages";
 import type { FieldIds, SelectOption, SelectSearchProps } from "./controls";
 import { useLookupNames } from "./lookup-search";
-import { type FieldParts, type SearchCarry, SearchField, type SearchModel } from "./select-search-field";
+import { type FieldParts, isSearched, type SearchCarry, SearchField, type SearchModel } from "./select-search-field";
 import { choiceOf, formInputStyle, optionOf, SelectEntries, whenIdle } from "./select-values";
 
 // A searching `Select`: its choice, its form entries and its field (`select-search-field.tsx`), which takes text, a press
@@ -146,7 +146,8 @@ export const SelectSearch = (props: { select: SelectSearchProps; field?: FieldId
     setLive(() => module.SelectSearchLive);
   };
   const reach = () => {
-    if (select.disabled || Live()) return;
+    // a field that searches asks for nothing and opens nothing before the first letter
+    if (select.disabled || Live() || (isSearched(select) && !typed())) return;
     setFailed(false);
     setWanted(true);
     loadSearchLive().then(takeOver, () => {

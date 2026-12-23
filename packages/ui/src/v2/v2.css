@@ -10103,10 +10103,9 @@
   height: var(--k2-h-control);
 }
 /* a value in a field speaks in one type step: a chip of tags reads as the typed text and the placeholder beside it
-   (row, 400, the text colour), not as a chip's meta label */
+   (row, 400, the text colour), not as a chip's meta label; its ground stays that of its kind */
 .k2-ui .k2-input[data-tags] > .k2-chip {
   padding-right: 2px;
-  background: var(--k2-n100);
   max-width: 100%;
   /* A long value wraps inside the field, leaving its remove button in reach even at phone text size. */
   height: auto;
@@ -10239,6 +10238,30 @@
 }
 .k2-ui .k2-input[data-search-select][data-filled] > input {
   padding-inline-start: 4px;
+}
+/* What `load` brings is searched, not listed: a magnifier leads the field, and its words, the typed text and a chosen
+   name all begin 39 px in. Behind chips the words keep a place of their own. */
+.k2-ui .k2-input[data-searched] > .k2-icon {
+  position: absolute;
+  inset: 0 auto auto 11px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: calc(var(--k2-h-control) - 2px);
+  margin: 0;
+  pointer-events: none;
+}
+.k2-ui .k2-input[data-searched][data-combobox] > input {
+  padding-inline-start: 39px;
+}
+.k2-ui .k2-input[data-searched][data-tags] {
+  padding-inline: 34px 5px;
+}
+.k2-ui .k2-input[data-searched][data-tags] > input {
+  padding-inline-start: 4px;
+}
+.k2-ui .k2-input[data-searched][data-filled]:not([data-disabled]) > input {
+  min-width: min(100%, max(112px, calc(var(--k2-typed, 0) * 1ch + 24px)));
 }
 /* A chip is one line: a long name ends inside it, before its remove button. */
 .k2-ui .k2-input[data-search-select] > .k2-chip {
@@ -21723,6 +21746,15 @@
   }
   .k2-ui .k2-input[data-search-select][data-tags]:not([data-filled]) > input {
     padding-inline-start: 9px;
+  }
+  .k2-ui .k2-input[data-searched][data-tags] {
+    padding-inline: 34px 3px;
+  }
+  .k2-ui .k2-input[data-searched][data-tags]:not([data-filled]) > input {
+    padding-inline-start: 4px;
+  }
+  .k2-ui .k2-input[data-searched][data-filled]:not([data-disabled]) > input {
+    min-width: min(100%, max(136px, calc(var(--k2-typed, 0) * 1ch + 24px)));
   }
   .k2-ui .k2-input[data-search-select] > .k2-chip {
     border-radius: 18px;

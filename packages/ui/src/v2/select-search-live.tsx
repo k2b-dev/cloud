@@ -12,7 +12,7 @@ import { useControlMessages } from "./control-messages";
 import type { SelectOption } from "./controls";
 import { type LookupLoad, useLookupSearch } from "./lookup-search";
 import { Icon } from "./marks";
-import { type SearchCarry, SearchField, type SearchModel } from "./select-search-field";
+import { isSearched, type SearchCarry, SearchField, type SearchModel } from "./select-search-field";
 import { choiceOf, describedBy, hasFace, OptionBody, optionOf } from "./select-values";
 
 /** What the open list shows. */
@@ -34,9 +34,9 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   const t = useControlMessages();
   const words = useUiMessages();
   const many = select.multiple === true;
-  const remote = select.load !== undefined;
+  const remote = isSearched(select);
   const limit = () => Math.min(Math.max(select.limit ?? 8, 1), 50);
-  const least = () => (select.load ? (select.minChars ?? 0) : 0);
+  const least = () => (select.load ? Math.max(select.minChars ?? 1, 1) : 0);
   const found = useLookupSearch({
     load: () => select.load ?? nothing,
     // one more than the list shows, so it knows whether more match
@@ -88,12 +88,10 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   const room = () => options().some((option) => hasFace(option) && !option.face);
 
   const start = () => {
-    if (open() || select.disabled) return;
+    // a field that searches opens with the first letter: focus, a press and the arrows open nothing
+    if (open() || select.disabled || (remote && !text())) return;
     fresh = true;
-    batch(() => {
-      if (remote && found.phase() === "idle" && text().length >= least()) found.run(text());
-      setOpen(true);
-    });
+    setOpen(true);
     // typing takes the place of the chosen value
     const input = model.input();
     if (!many && draft() === undefined && input && document.activeElement === input) input.select();
@@ -113,6 +111,8 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   const taken = (next: readonly string[], reason: string | undefined) => {
     // only a press or Enter on an option takes it, and only Backspace takes a chip; emptied text chooses nothing
     if (reason === "item-press" || reason === "remove-press") model.choose(next);
+    // a search has its answer with the choice: the list closes, and the next letter starts another
+    if (remote && reason === "item-press") end();
   };
   const labelOf = (value: string) => untrack(() => model.entry(value).label);
   const combo = useCombobox(() => {
@@ -128,14 +128,14 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       onQueryChange: (next: string, { reason }: { reason: string }) => {
         if (reason === "input-change") {
           setDraft(next);
-          if (remote) found.search(next);
-        } else if (reason === "item-press" && many && draft() !== undefined) {
+          if (!remote) return;
+          found.search(next);
+          if (text()) start();
+          else setOpen(false);
+        } else if (reason === "item-press" && many && !remote && draft() !== undefined) {
           // a choice empties the text and the list starts over, with nothing marked: a second Enter changes nothing
           setDraft(undefined);
           combo.highlight(null);
-          if (!remote) return;
-          if (least() > 0) found.search("");
-          else found.run("");
         }
       },
       disabled: select.disabled,
@@ -170,7 +170,14 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
         event.stopPropagation();
         return;
       }
-      if (!open()) return;
+      if (!open()) {
+        if (event.key !== "Escape" || draft() === undefined || !model.label()) return;
+        // a person emptied the text of the chosen name: Escape puts it back, and ends only this
+        event.preventDefault();
+        event.stopPropagation();
+        end();
+        return;
+      }
       const kind = view()?.kind;
       if (event.key === "Enter" && (searching() || kind === "failed")) {
         // the list still answers an earlier text: Enter asks for this one instead of choosing from it

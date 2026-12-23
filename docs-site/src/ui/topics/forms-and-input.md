@@ -256,7 +256,7 @@ A placeholder is an example, never the label: it disappears as soon as someone t
 
 ### Select
 
-Use a select when there are about five options or more, or when the options come from data. For a list people have to search, such as people, groups or products, give it `search` or `load`: the field then is the search.
+Use a select when there are about five options or more, or when the options come from data. For people, groups or products, give it `load`: the field is a search, and matches appear once someone types. For a longer list the page already has, such as tags, give it `search`: the list opens at once, and typing narrows it.
 
 - Two to four options people should compare: [Choice](/en/ui/v2/forms-and-input/choice). Two to five short values: [SegmentedControl](/en/ui/v2/forms-and-input/segmented-control).
 - Text that may also be a new value, such as a brand: [Combobox](/en/ui/v2/forms-and-input/combobox). Several values people type, such as domains: [TagsInput](/en/ui/v2/forms-and-input/tags-input).
@@ -285,11 +285,12 @@ Give it a `placeholder` such as “Choose a customer” when nothing is chosen a
 </Field>
 ```
 
-- **Where the options come from.** `search` with `options` searches a list the page already has. `load` asks the server. It gets the typed text, a `signal` that ends an older request, and a `limit`. Filter and limit on the server and never load all people. An empty text brings the first values, so people see something before they type.
+- **Where the options come from.** `search` with `options` searches a list the page already has. `load` asks the server. It gets the typed text, a `signal` that ends an older request, and a `limit`. Filter and limit on the server and never load all people.
+- **A search, not a list.** With `load` a magnifier leads the field and nothing opens or loads before the first letter. A choice closes the list and empties the text; the placeholder stays behind the chips and says that people can add more. `minChars` waits for more than one letter, and a line asks for them. With `search` and `options` the field keeps the arrow of every select, and its list opens at once.
 - **Names of chosen values.** Pass `known` with the names the page already has, so the server-rendered field shows them. `resolve` finds the names that are missing.
 - **How many.** The list shows 8 matches; `limit` changes that, up to 50. `load` is asked for one more, so the list can say that there are others.
 - **One value.** `""` means none. Typing replaces the shown name; Escape or leaving the field puts it back. A field that is not `required` has a button that clears it.
-- **Several.** Each value is a chip in the field, and the list stays open. Backspace in the empty text removes the last chip. The field grows downward, never wider.
+- **Several.** Each value is a chip in the field. A chip whose option has a `color` stands on that colour, like a tag. Backspace in the empty text removes the last chip. A list of `options` stays open while people choose. The field grows downward, never wider.
 
 #### Details
 
@@ -298,7 +299,7 @@ Give it a `placeholder` such as “Choose a customer” when nothing is chosen a
 - **More words.** `description` is a quiet line under the label and `meta` a few quiet words at the end. The closed field shows only the label.
 - **Several without a search.** With `multiple`, `value` and `onChange` use arrays and the list stays open while people choose. The field shows the chosen labels in the order of the options, on one line. A form gets one entry for each value.
 - **Unavailable options.** Set `disabled` on the option and say why in the hint of the `Field`.
-- **Keyboard.** Enter, Space and the arrow keys open the list. Typing the first letters jumps to an option. In a search, typing opens the list and Enter takes the marked match.
+- **Keyboard.** Enter, Space and the arrow keys open the list. Typing the first letters jumps to an option. In a search, typing marks the first match and Enter takes it.
 - **Long labels.** One chosen label wraps. An email address keeps its start and its domain and is shortened in the middle. A chip ends a long name with “…”.
 - **Your own label.** `id` stays on the visible control while its list code loads, so a separate label can point at it. `DateInput` and `Choice` take an `id` as well.
 

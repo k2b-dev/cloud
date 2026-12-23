@@ -1606,14 +1606,17 @@ screens. Compact buttons keep 28 px.
   words in the options' order, the list stays open while someone picks,
   and a form gets one entry per value.
 - `Select` with a search: the one way to choose people, groups or any
-  other entry of a long list in a form. The field is the search; with
-  `multiple` each chosen value is a chip in it, with its face and its
-  remove button, and the list stays open. `search` with `options` searches
-  a list the page has; `load(query, { signal, limit })` asks the server,
-  which filters and limits (`limit` is one more than the list shows).
+  other entry of a long list in a form. With `multiple` each chosen value
+  is a chip in the field, with its face or on its `color`, and its remove
+  button. Two shapes: `load(query, { signal, limit })` asks the server,
+  which filters and limits (`limit` is one more than the list shows). It is
+  a search, not a list: a magnifier leads the field, nothing opens before
+  the first letter, a choice closes the list. `search` with `options` is a
+  list the page has (tags): the arrow, the list opens at once, typing
+  narrows it, with `multiple` it stays open.
   `placeholder` is required and says what is searched ("Search people").
   `known` names the chosen values for the first picture, `resolve` finds
-  missing names, `limit` (8, at most 50) and `minChars` (0) shape the
+  missing names, `limit` (8, at most 50) and `minChars` (1) shape the
   search, and `noResults` is the one line of an empty list ("Nobody
   found"). One value uses `""` for none and has a clear button unless its
   `Field` is `required`. Never put a `Lookup` into a `Field` or a dialog's

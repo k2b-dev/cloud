@@ -120,13 +120,26 @@ for (const scene of ["form", "empty", "many"] as const)
       });
     }, 30_000);
 
-test("several people: a press shows the first of a hundred, a choice is a chip, the list stays and starts over", async () => {
+test("people are searched: nothing opens or loads before the first letter, and a choice closes the list and empties the text", async () => {
   await withPage({ scene: "empty" }, async (page) => {
     const height = (await box(page, "Zuständig").boundingBox())!.height;
-    await field(page, "Zuständig").click();
+    const people = field(page, "Zuständig");
+    // a magnifier leads the field, and no arrow promises a list
+    expect(await box(page, "Zuständig").locator(".ti-search").count()).toBe(1);
+    expect(await box(page, "Zuständig").locator(".ti-chevron-down").count()).toBe(0);
+    await people.focus();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowUp");
+    await people.click();
+    await box(page, "Zuständig").click({ position: { x: 20, y: 18 } });
+    await settled(page);
+    expect(await list(page).count()).toBe(0);
+    expect(await people.getAttribute("aria-expanded")).toBe("false");
+    expect(await page.evaluate(() => window.__k2Loads)).toBeUndefined();
+    await people.pressSequentially("a");
     await opened(page);
     // eight at once, and one more asked for, so the list knows of others
-    expect(await page.evaluate(() => window.__k2Loads)).toEqual(["|9"]);
+    expect(await page.evaluate(() => window.__k2Loads)).toEqual(["a|9"]);
     expect(await rows(page)).toEqual([
       "Ada Alt",
       "Ada Brandt",
@@ -142,29 +155,74 @@ test("several people: a press shows the first of a hundred, a choice is a chip, 
     const popup = (await list(page).boundingBox())!;
     expect(Math.abs(popup.width - own.width)).toBeLessThan(1);
     await shot(page, "people-open");
+    // without a letter there is no search: the list goes and nothing more is asked for
+    await page.keyboard.press("Backspace");
+    await list(page).waitFor({ state: "detached" });
     await search(page, "Zuständig", "clara h", "Clara Haas");
     expect(await rows(page)).toEqual(["Clara Haas"]);
     expect(await list(page).locator(".k2-select-note").count()).toBe(0);
     await page.keyboard.press("Enter");
-    // the text is empty again, the list open with the first values, and nothing is marked: Enter changes nothing
-    await page.getByRole("option", { name: "Ada Alt", exact: true }).waitFor();
-    expect(await field(page, "Zuständig").inputValue()).toBe("");
-    await page.keyboard.press("Enter");
-    expect(await chips(page, "Zuständig")).toEqual(["Clara Haas"]);
+    await list(page).waitFor({ state: "detached" });
     await settled(page);
+    expect(await chips(page, "Zuständig")).toEqual(["Clara Haas"]);
+    expect(await people.inputValue()).toBe("");
+    // the words say behind the chip that the field searches, the focus stays for the next name, nothing else loaded
+    expect(await people.getAttribute("placeholder")).toBe("Personen suchen");
+    expect(await people.evaluate((input) => input === document.activeElement)).toBe(true);
+    expect(await page.evaluate(() => window.__k2Loads)).toEqual(["a|9", "clara h|9"]);
     // a chip in the same row leaves the field its height
     expect((await box(page, "Zuständig").boundingBox())!.height).toBe(height);
+    await search(page, "Zuständig", "ada c", "Ada Conrad");
     await page.getByRole("option", { name: "Ada Conrad", exact: true }).click();
+    await list(page).waitFor({ state: "detached" });
     expect(await chips(page, "Zuständig")).toEqual(["Clara Haas", "Ada Conrad"]);
-    expect(await page.getByRole("option", { name: "Ada Conrad", exact: true }).getAttribute("aria-selected")).toBe("true");
+    expect(await people.inputValue()).toBe("");
     expect(await data(page, "assignees")).toEqual(["p27", "p02"]);
-    await list(page).waitFor({ state: "visible" });
-    // a second press takes it back
+    // found again, a second press takes it back
+    await search(page, "Zuständig", "ada c", "Ada Conrad");
+    expect(await page.getByRole("option", { name: "Ada Conrad", exact: true }).getAttribute("aria-selected")).toBe("true");
     await page.getByRole("option", { name: "Ada Conrad", exact: true }).click();
     expect(await chips(page, "Zuständig")).toEqual(["Clara Haas"]);
+    expect(await page.evaluate(() => window.__k2SelectChanges)).toEqual(["assignees", "assignees", "assignees"]);
+  });
+}, 30_000);
+
+test("options the page has are a list: a press opens it, it stays for more, and a colour is the ground of its chip", async () => {
+  await withPage({}, async (page) => {
+    const topics = field(page, "Themen");
+    expect(await box(page, "Themen").locator(".ti-chevron-down").count()).toBe(1);
+    expect(await box(page, "Themen").locator(".ti-search").count()).toBe(0);
+    await topics.click();
+    await opened(page);
+    expect(await rows(page)).toEqual(["Markteinführung", "Papierlieferanten", "Café im Erdgeschoss"]);
+    await topics.pressSequentially("papier");
+    await page.waitForFunction(() => document.querySelectorAll("[role=option]").length === 1);
+    await page.keyboard.press("Enter");
+    // the text is empty again, the list open with every option, and nothing is marked: Enter changes nothing
+    await page.getByRole("option", { name: "Markteinführung", exact: true }).waitFor();
+    await page.keyboard.press("Enter");
+    expect(await topics.inputValue()).toBe("");
+    expect(await chips(page, "Themen")).toEqual(["Markteinführung", "Papierlieferanten"]);
+    expect(await topics.getAttribute("placeholder")).toBeNull();
+    await settled(page);
+    await shot(page, "topics-open");
+    const grounds = await box(page, "Themen")
+      .locator(".k2-chip")
+      .evaluateAll((all) => {
+        const probe = document.createElement("div");
+        all[0]!.append(probe);
+        const mixed = ["#2563eb", "#7c3aed"].map((colour) => {
+          probe.style.background = `color-mix(in srgb, ${colour} 12%, var(--k2-surface))`;
+          return getComputedStyle(probe).backgroundColor;
+        });
+        probe.remove();
+        return { chips: all.map((chip) => getComputedStyle(chip).backgroundColor), mixed };
+      });
+    expect(grounds.chips).toEqual(grounds.mixed);
     await page.keyboard.press("Escape");
     await list(page).waitFor({ state: "detached" });
-    expect(await page.evaluate(() => window.__k2SelectChanges)).toEqual(["assignees", "assignees", "assignees"]);
+    await page.keyboard.press("ArrowDown");
+    await opened(page);
   });
 }, 30_000);
 
@@ -175,8 +233,7 @@ test("the keys: arrows, Home and End move, Backspace takes the last chip, the ar
       people.evaluate(
         (input) => document.getElementById(input.getAttribute("aria-activedescendant") ?? "")?.getAttribute("aria-label") ?? null,
       );
-    await people.focus();
-    await page.keyboard.press("ArrowDown");
+    await people.pressSequentially("a");
     await opened(page);
     await page.keyboard.press("End");
     expect(await marked()).toBe("Ada Haas");
@@ -214,15 +271,23 @@ test("one person: typing takes the name's place, Escape puts it back, a choice c
     const deputy = field(page, "Vertretung");
     expect(await deputy.inputValue()).toBe("Ben Conrad");
     await deputy.click();
-    await opened(page);
+    await settled(page);
+    expect(await list(page).count()).toBe(0);
     await page.keyboard.type("greta");
     await page.getByRole("option", { name: "Greta Alt", exact: true }).waitFor();
     expect(await deputy.inputValue()).toBe("greta");
     await page.keyboard.press("Escape");
     await list(page).waitFor({ state: "detached" });
     expect(await deputy.inputValue()).toBe("Ben Conrad");
+    // an emptied name comes back the same way, though no list was open
     await deputy.click();
-    await opened(page);
+    await page.keyboard.press("Backspace");
+    expect(await deputy.inputValue()).toBe("");
+    await settled(page);
+    expect(await list(page).count()).toBe(0);
+    await page.keyboard.press("Escape");
+    expect(await deputy.inputValue()).toBe("Ben Conrad");
+    await deputy.click();
     await page.keyboard.type("greta");
     await page.getByRole("option", { name: "Greta Alt", exact: true }).waitFor();
     await page.keyboard.press("ArrowDown");
@@ -234,7 +299,7 @@ test("one person: typing takes the name's place, Escape puts it back, a choice c
     expect(await deputy.inputValue()).toBe("");
     expect(await data(page, "deputy")).toEqual([""]);
     // a required person has no way to none
-    await field(page, "Ansprechperson").click();
+    await search(page, "Ansprechperson", "ada a", "Ada Alt");
     await page.getByRole("option", { name: "Ada Alt", exact: true }).click();
     expect(await field(page, "Ansprechperson").inputValue()).toBe("Ada Alt");
     expect(await box(page, "Ansprechperson").getByRole("button", { name: "Leeren" }).count()).toBe(0);
@@ -327,9 +392,10 @@ test("in a dialog Escape closes the list first and the dialog after it; a chip's
     await page.getByRole("button", { name: "Personen hinzufügen" }).click();
     const dialog = page.getByRole("dialog", { name: "Personen hinzufügen" });
     await dialog.waitFor();
-    await field(page, "Personen").click();
+    await search(page, "Personen", "ada a", "Ada Alt");
     await page.getByRole("option", { name: "Ada Alt", exact: true }).click();
-    await settled(page);
+    await list(page).waitFor({ state: "detached" });
+    await search(page, "Personen", "ben", "Ben Alt");
     await shot(page, "people-dialog");
     await page.keyboard.press("Escape");
     await list(page).waitFor({ state: "detached" });
@@ -354,8 +420,7 @@ test("long names end inside their chip, many chips make the field taller and nev
     expect((await long.boundingBox())!.width).toBeLessThanOrEqual(260);
     expect((await long.boundingBox())!.height).toBe(24);
     expect(await long.locator(".k2-chip-text").evaluate((text) => text.scrollWidth > text.clientWidth)).toBe(true);
-    await field(page, "Team").click();
-    await opened(page);
+    await search(page, "Team", "ad", "Ada Alt");
     await shot(page, "people-many");
   });
 }, 30_000);
@@ -373,7 +438,7 @@ for (const dark of [false, true])
       });
       expect(target).toEqual([true, true, true, true]);
       await field(page, "Team").tap();
-      await opened(page);
+      await search(page, "Team", "ad", "Ada Alt");
       for (const row of await page.getByRole("option").all())
         expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(touchTargetMin);
       const popup = (await list(page).boundingBox())!;

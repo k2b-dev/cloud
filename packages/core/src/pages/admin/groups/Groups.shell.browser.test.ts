@@ -448,10 +448,8 @@ describe("Gruppen in the Cloud shell", () => {
       await tab.getByRole("button", { name: "Neue Gruppe" }).first().click();
       const dialog = tab.getByRole("dialog", { name: "Neue Gruppe" });
       await dialog.getByRole("textbox", { name: "Gruppe" }).fill("Einkauf");
-      await dialog.getByRole("combobox", { name: /Mitglieder/ }).click();
+      await dialog.getByRole("combobox", { name: /Mitglieder/ }).fill("hannah");
       await tab.getByRole("option", { name: /Hannah Stein/ }).click();
-      // the list stays open for more; Escape ends only the list
-      await tab.keyboard.press("Escape");
       // listen before the press: the group is made at once, so its first member request can come before any later wait
       const filling = tab.waitForRequest((wanted) => wanted.url().endsWith(`/api/admin/core/groups/${made}/members`));
       await dialog.getByRole("button", { name: "Gruppe anlegen" }).click();
@@ -493,7 +491,7 @@ describe("Gruppen in the Cloud shell", () => {
         await tab.getByRole("button", { name: "Neue Gruppe" }).first().click();
         const dialog = tab.getByRole("dialog", { name: "Neue Gruppe" });
         await dialog.getByRole("textbox", { name: "Gruppe", exact: true }).fill("Team Einkauf");
-        await dialog.getByRole("combobox", { name: /Mitglieder/ }).click();
+        await dialog.getByRole("combobox", { name: /Mitglieder/ }).fill("leitung");
         const options = tab.getByRole("option");
         await options.first().waitFor();
         expect(await options.count()).toBe(2);

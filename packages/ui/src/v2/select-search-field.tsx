@@ -35,6 +35,12 @@ export type SearchModel = {
 /** What a person did in the field before its behaviour was there, which it goes on with. */
 export type SearchCarry = { focused: boolean; open: boolean; text?: string; from?: number; to?: number };
 
+/**
+ * What `load` brings is searched, not listed: a magnifier leads the field, its words stay behind the chips, and no list
+ * opens before the first letter. `options` the page has are a list, with the arrow of every Select.
+ */
+export const isSearched = (select: SelectSearchProps) => select.load !== undefined;
+
 export type FieldParts = { Chips: SlotComponent; Chip: SlotComponent; Input: SlotComponent; Trigger: SlotComponent };
 
 /** The field: chips before the text with `multiple`, the chosen value as the text itself otherwise. */
@@ -69,11 +75,21 @@ export const SearchField = (props: {
     return option && hasFace(option) ? option : undefined;
   });
   const clearable = () => one() !== undefined && !field?.required && !select.disabled;
+  const searched = isSearched(select);
+  // the words of the empty field: beside chips they would only stand in the way, except where they say that the field
+  // searches; a chosen name covers them
+  const invites = () => {
+    if (!select.multiple) return !waits();
+    return values().length === 0 || (searched && !select.disabled);
+  };
   const wire = (box: HTMLElement) => {
     // a press anywhere in the field belongs to its text; a press on a button of it does its own
     const press = (event: MouseEvent) => {
       if (select.disabled || (event.target instanceof Element && event.target.closest("button"))) return;
-      model.input()?.focus();
+      const input = model.input();
+      input?.focus();
+      // typing takes the place of the chosen name
+      if (searched && one() !== undefined && props.typed === undefined) input?.select();
       props.onPress();
     };
     const keep = (event: MouseEvent) => {
@@ -94,8 +110,7 @@ export const SearchField = (props: {
       ref={(element: HTMLElement) => {
         if (element instanceof HTMLInputElement) model.hold(element);
       }}
-      // beside chips the words would only stand in the way; a chosen name covers them
-      placeholder={(select.multiple ? values().length : waits()) ? undefined : select.placeholder}
+      placeholder={invites() ? select.placeholder : undefined}
       aria-labelledby={field?.label}
       aria-label={field?.label ? undefined : select.label}
       aria-describedby={
@@ -113,23 +128,32 @@ export const SearchField = (props: {
     />
   );
   const End = () => (
-    <span class="k2-input-end">
-      <Show
-        when={clearable()}
-        fallback={
-          <parts.Trigger class="k2-select-open" aria-hidden="true" tabindex="-1" disabled={select.disabled}>
-            <Icon name={props.failed ? "alert-circle" : "chevron-down"} />
-          </parts.Trigger>
-        }
-      >
-        <Button variant="ghost" icon="x" label={t().clearText} onClick={model.clear} />
+    <>
+      <Show when={clearable() || !searched}>
+        <span class="k2-input-end">
+          <Show
+            when={clearable()}
+            fallback={
+              <parts.Trigger class="k2-select-open" aria-hidden="true" tabindex="-1" disabled={select.disabled}>
+                <Icon name={props.failed ? "alert-circle" : "chevron-down"} />
+              </parts.Trigger>
+            }
+          >
+            <Button variant="ghost" icon="x" label={t().clearText} onClick={model.clear} />
+          </Show>
+        </span>
       </Show>
       <Show when={props.failed}>
         <span class="k2-hidden-text" id={failure}>
           {t().listFailed}
         </span>
       </Show>
-    </span>
+    </>
+  );
+  const Lead = () => (
+    <Show when={searched && !face() && !waits()}>
+      <Icon name={props.failed ? "alert-circle" : "search"} />
+    </Show>
   );
   return (
     <Show
@@ -141,11 +165,13 @@ export const SearchField = (props: {
           data-k2-part="Select"
           data-search-select=""
           data-combobox=""
+          data-searched={searched ? "" : undefined}
           data-face={face() ? "" : undefined}
           data-variant={select.variant}
           data-invalid={field?.invalid ? "" : undefined}
           data-disabled={select.disabled ? "" : undefined}
         >
+          <Lead />
           <Show when={face()}>
             {(option) => (
               <span class="k2-select-face">
@@ -169,6 +195,7 @@ export const SearchField = (props: {
         data-k2-part="Select"
         data-search-select=""
         data-tags=""
+        data-searched={searched ? "" : undefined}
         data-variant={select.variant}
         data-filled={values().length ? "" : undefined}
         data-invalid={field?.invalid ? "" : undefined}
@@ -176,11 +203,21 @@ export const SearchField = (props: {
         aria-labelledby={field?.label}
         aria-label={field?.label ? undefined : select.label}
       >
+        <Lead />
         <For each={values()}>
           {(value) => {
             const option = createMemo(() => model.entry(value));
+            // a value with a colour is a tag, and stands on its colour as a tag does everywhere
+            const tint = () => (option().face ? undefined : custom({ "--k2-c": option().color }));
             return (
-              <parts.Chip class="k2-chip" data-face={option().face ? "" : undefined} value={value} aria-label={option().label}>
+              <parts.Chip
+                class="k2-chip"
+                data-face={option().face ? "" : undefined}
+                data-kind={tint() ? "tag" : undefined}
+                style={tint()}
+                value={value}
+                aria-label={option().label}
+              >
                 <Show when={!model.waiting(value)} fallback={<span class="k2-skel" aria-hidden="true" />}>
                   <OptionFace option={option()} />
                   <span class="k2-chip-text" title={option().label}>

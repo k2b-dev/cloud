@@ -835,14 +835,15 @@ export type SelectSearchProps = SelectShared & {
         options?: undefined;
         /**
          * Loads the matches for the typed text, the best first. Filter and limit on the server and pass `signal` to the
-         * request. An empty text brings the first values. `limit` is one more than the list shows, so it knows of more.
+         * request. The field is a search, not a list: a magnifier leads it, nothing opens or loads before the first
+         * letter, and a choice closes the list. `limit` is one more than the list shows, so it knows of more.
          */
         load: LookupLoad;
         /** The names of the chosen values, which the page already knows, so its first picture shows them. */
         known?: readonly LookupItem[];
         /** Finds the names of chosen values the page does not know. */
         resolve?: LookupResolve;
-        /** Characters a search needs before it loads; 0 by default, so opening the field shows the first values. */
+        /** Characters a search needs before it loads: 1 by default. With more, a line asks for them. */
         minChars?: number;
       }
   ) &
@@ -855,7 +856,7 @@ export type SelectSearchProps = SelectShared & {
         onChange?: (value: string) => void;
       }
     | {
-        /** Several values may be chosen: each is a chip in the field, and the list stays open. */
+        /** Several values may be chosen: each is a chip in the field. A list of `options` stays open. */
         multiple: true;
         /** The chosen values, in the order of their chips. With `onChange` the caller holds them. */
         value?: readonly string[];
