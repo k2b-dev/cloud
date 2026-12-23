@@ -22,13 +22,13 @@ for (const width of [1440, 1024, 390])
       const chips = () => group(page).locator(".k2-chip");
       const read = () => chips().evaluateAll((all) => all.map((chip) => `${chip.textContent} ${chip.getAttribute("aria-pressed")}`));
       expect(await read()).toEqual(["👍3 true", "🎉1 false", "👀12 false"]);
-      // the chips and the "+" are controls of one height (28 px, 36 px on touch), on one line here
+      // the chips and the "+" are as high as a tag, on one line here
       const boxes = await group(page)
         .locator(":scope > :is(.k2-chip, .k2-btn)")
         .evaluateAll((all) =>
           all.map((part) => [Math.round(part.getBoundingClientRect().height), Math.round(part.getBoundingClientRect().top)]),
         );
-      expect(new Set(boxes.map(([height]) => height))).toEqual(new Set([width < 1024 ? 36 : 28]));
+      expect(new Set(boxes.map(([height]) => height))).toEqual(new Set([24]));
       expect(new Set(boxes.map(([, top]) => top)).size).toBe(1);
       const spacing = await chips().evaluateAll((all) =>
         all.map((chip) => {
@@ -284,7 +284,7 @@ test("a wide touch screen keeps the eight emoji columns at least 44 px wide", as
 });
 
 for (const width of [390, 1440])
-  test(`${width} px touch: 36 px reactions have 44 px hit areas that meet without overlapping`, async () => {
+  test(`${width} px touch: 24 px reactions have 44 px hit areas that meet without overlapping`, async () => {
     await harness.withPage(
       width,
       async (page) => {
@@ -304,7 +304,7 @@ for (const width of [390, 1440])
               height: box.height,
               hitHeight: Number.parseFloat(hit.height),
               widthAdded: Number.parseFloat(hit.width) - box.width,
-              above: ownerAt(box.left + box.width / 2, box.top - 4),
+              above: ownerAt(box.left + box.width / 2, box.top - 9),
               expected: index,
               boundary:
                 middle === undefined
@@ -321,9 +321,9 @@ for (const width of [390, 1440])
         });
         expect(targets).toHaveLength(4);
         for (const target of targets) {
-          expect(target.height).toBe(36);
+          expect(target.height).toBe(24);
           expect(target.hitHeight).toBe(44);
-          expect(target.widthAdded).toBeCloseTo(8, 2);
+          expect(target.widthAdded).toBeCloseTo(target.expected === targets.length - 1 ? 16 : 8, 2);
           expect(target.above).toBe(target.expected);
           if (target.boundary) {
             expect(target.boundary.gap).toBe(8);

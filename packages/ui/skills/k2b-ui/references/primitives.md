@@ -1406,8 +1406,8 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
 ### Reactions
 
 `Reactions label reactions={[{ key, emoji, count, own?, label? }]} onToggle? add?`:
-reactions to a comment or message, a framed round chip per emoji with its
-count, pressed (app tint) where the reader reacted; `label` on a reaction
+reactions to a comment or message, a round chip per emoji with its count,
+as high as a tag (24 px) and without a frame, pressed (app tint) where the reader reacted; `label` on a reaction
 says who reacted (its hint). A press calls `onToggle(key)`; the app adds or
 takes back the reader's own and passes the new list; the chip keeps its
 place and the focus. `add: { onPick }` opens the searchable emoji picker,
@@ -1418,9 +1418,10 @@ opens the app's own picker at the button. A pick closes the built-in panel
 and calls `onPick(emoji)`. The app owns counts, distinct-emoji limits and
 save errors; at a limit, allow existing emoji and reject new ones in that
 callback. Without `onToggle` the chips are no controls. In a column the
-group stands on the text edge. Emoji and count stand 4 px apart. On a
-coarse pointer, chips and the add button stay visibly 36 px high, with
-8 px gaps; their hit areas reach 44 px high and meet without overlapping.
+group stands on the text edge. Emoji and count stand 4 px apart. The add
+button is a sign alone, with a quiet surface under the pointer. On a
+coarse pointer all stay 24 px high, with 8 px gaps; their hit areas reach
+44 px high and meet without overlapping.
 
 ### EmojiPicker
 

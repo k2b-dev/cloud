@@ -565,10 +565,6 @@
   font-size: 16px;
   color: var(--k2-subtle);
 }
-/* the words for the first one stand on the line of the fact beside them */
-.it-react-add {
-  align-self: flex-start;
-}
 .it-react-add > button > [data-name="chevron-down"] {
   display: none;
 }
@@ -581,16 +577,6 @@
 }
 .it-reacts:not(:has(> .it-react-add)) {
   padding-inline: var(--it-inset);
-}
-/* a chip for a finger is 36 px */
-@media (hover: none), (pointer: coarse) {
-  .it-reacts {
-    min-height: 36px;
-    margin-block: -2px;
-  }
-  .it-react-add {
-    margin-block-start: 2px;
-  }
 }
 .it-nm {
   font-weight: 500;
