@@ -1436,6 +1436,8 @@ export class AiTurnExecutor {
       if (
         personalChat &&
         !previousApprovalCalls.has(callId) &&
+        // A form that sent values it did not show asks about them, as in search and on the dashboard.
+        !(config.formCall?.callId === callId && config.formCall.fixedInput) &&
         scope &&
         policy &&
         "silent" in policy &&

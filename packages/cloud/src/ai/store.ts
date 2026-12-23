@@ -104,7 +104,8 @@ const choiceMessageRows = (db: SQL, conversationId: string, fromSeq: number | nu
 
 /**
  * What decides about one submission, read under the conversation's lock: the form's result with its call, and the
- * newest later form of the same app. The form's result holds its own answer, so nothing older is read.
+ * newest later form of the same app. The form's result holds its own answer, so nothing older is read. As in `viewForm`,
+ * a form is a block of the view or of its sections; data inside a block, such as a table's row, never counts as one.
  */
 const formMessageRows = (db: SQL, conversationId: string, source: { turnId: string; toolCallId: string }): Promise<MessageRow[]> =>
   db<MessageRow[]>`
@@ -118,7 +119,14 @@ const formMessageRows = (db: SQL, conversationId: string, source: { turnId: stri
     SELECT result.id, call.id AS call_id
     FROM source JOIN ai.messages result ON result.conversation_id = ${conversationId}::uuid AND result.seq > source.seq
       AND result.role = 'tool_result' AND NOT COALESCE((result.message->>'isError')::boolean, false)
-      AND jsonb_path_exists(result.message->'result'->'view', '$.** ? (@.kind == "Form")')
+      AND EXISTS (
+        WITH RECURSIVE blocks AS (
+          SELECT block FROM jsonb_path_query(result.message->'result'->'view', '$.blocks[*]') block
+          UNION ALL
+          SELECT child FROM blocks, jsonb_path_query(blocks.block, '$ ? (@.kind == "Section").children[*]') child
+        )
+        SELECT 1 FROM blocks WHERE jsonb_path_exists(blocks.block, '$ ? (@.kind == "Form" && exists(@.then))')
+      )
     JOIN ai.messages call ON call.conversation_id = result.conversation_id AND call.loop_id = result.loop_id AND call.role = 'assistant'
       AND call.meta->'toolPresentations'->(result.message->>'callId')->>'appId' = source.app_id
     ORDER BY result.seq DESC LIMIT 1

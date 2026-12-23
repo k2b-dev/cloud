@@ -1111,8 +1111,9 @@ By default, `silent` asks on the first call and lets the person remember
 approval for its scope. For low-risk, reversible changes such as creating
 a calendar event, use `policy: { silent: "shared", chat: "automatic" }`.
 In a signed-in personal Assistant turn, a live review with a `scope` and
-no `ask` then runs without a prompt. The app still checks access on every
-call. Return `ask: "involves_people"` when the same operation would notify
+no `ask` then runs without a prompt. A submitted form with fixed `input`
+still asks, because the form did not show that value. The app still checks
+access on every call. Return `ask: "involves_people"` when the same operation would notify
 an assignee. A review with `ask` always requires a decision, even for a
 remembered scope. Use asking policies for sending and deleting. Each of
 these calls needs its own approval: no remembered choice, automatic chat

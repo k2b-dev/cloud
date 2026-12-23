@@ -4,6 +4,7 @@ import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import "../../../../scripts/fixtures/authorization-preload";
 import { reviewFixture } from "../_internal/capability-review.test-fixture";
 import * as registry from "../_internal/registry";
+import { type BoundBlockView, BoundBlockViewSchema } from "../blocks/schema";
 import type { CapabilityActionPolicy, CapabilityAskReason } from "../contracts/capability-calls";
 import { sql } from "../runtime/clients";
 import { accounts } from "../services/accounts";
@@ -19,7 +20,8 @@ import { publicAiStoredMessages } from "./public-projection";
 import { aiConversations } from "./store";
 
 const suite = databaseSuite();
-const fixture = async (action = false, fixedInput = true) => {
+/** `personal`: the person writes in the Assistant chat from a signed-in session. */
+const fixture = async (action = false, fixedInput = true, personal = false) => {
   const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name, given_name, sn)
     VALUES (${`form-${crypto.randomUUID()}`}, 'local', 'user', 'Form Person', 'Form', 'Person') RETURNING id`;
   const user = await accounts.users.get({ id: row!.id });
@@ -32,8 +34,11 @@ const fixture = async (action = false, fixedInput = true) => {
     actor: { kind: "user" as const, user, sessionKind: "app" as const },
     toolSource: { kind: "default" as const, appTools: true },
     toolApprovalContext: { actorUserId: user.id },
+    ...(personal
+      ? { assistantChat: true as const, signedInSession: true as const, turnTrigger: { kind: "person" as const, id: user.id } }
+      : {}),
   };
-  const createSource = async () => {
+  const createSource = async (view?: BoundBlockView) => {
     const source = await aiConversations.submitChatTurn({
       conversationId: conversation.id,
       modelId: "mock",
@@ -55,7 +60,7 @@ const fixture = async (action = false, fixedInput = true) => {
       role: "tool_result",
       callId: "source-call",
       name: "art__query__edit",
-      result: formResult(action ? { action: "art.action.save" } : undefined, fixedInput),
+      result: { ...formResult(action ? { action: "art.action.save" } : undefined, fixedInput), ...(view ? { view } : {}) },
     });
     await sql`UPDATE ai.turns SET status = 'completed', completed_at = '2026-12-01T12:00:00Z' WHERE id = ${source.turn.id}::uuid`;
     return source;
@@ -199,10 +204,23 @@ suite("form admission transaction", () => {
     // A value the form did not show, or a review without a scope to remember, needs the person's decision as well.
     { fixedInput: true, policy: { silent: "shared" }, reviewed: undefined, asks: true },
     { fixedInput: false, policy: { silent: "shared" }, reviewed: undefined, scope: null, asks: true },
-  ] satisfies { fixedInput: boolean; policy: CapabilityActionPolicy; reviewed?: CapabilityAskReason; scope?: null; asks: boolean }[])(
+    // An Action that runs at once in the person's own chat still asks about a value the form did not show.
+    { fixedInput: true, policy: { silent: "shared", chat: "automatic" }, personal: true, asks: true },
+    { fixedInput: false, policy: { silent: "shared", chat: "automatic" }, personal: true, asks: false },
+    // The rule the person remembered for this chat covers it.
+    { fixedInput: true, policy: { silent: "shared", chat: "automatic" }, personal: true, remembered: true, asks: false },
+  ] satisfies {
+    fixedInput: boolean;
+    policy: CapabilityActionPolicy;
+    reviewed?: CapabilityAskReason;
+    scope?: null;
+    personal?: true;
+    remembered?: true;
+    asks: boolean;
+  }[])(
     "the actual executor decides about the form's own call from its policy and live review: %j",
-    async ({ fixedInput, policy, reviewed, scope = "art:all", asks }) => {
-      const f = await fixture(true, fixedInput);
+    async ({ fixedInput, policy, reviewed, scope = "art:all", personal, remembered, asks }) => {
+      const f = await fixture(true, fixedInput, personal);
       const silent = "silent" in policy;
       const current = {
         ...formApp,
@@ -217,7 +235,7 @@ suite("form admission transaction", () => {
         },
       };
       // A rule the person made for this scope covers a silent Action; every other asking call ignores it.
-      for (const conversationId of asks && !(silent && fixedInput) ? [null, f.conversation.id] : [])
+      for (const conversationId of remembered || (asks && !(silent && fixedInput)) ? [null, f.conversation.id] : [])
         await rememberAiToolApproval({ actorUserId: f.user.id }, { toolName: "art.save", approvalScope: "art:all", conversationId });
       const registrySpy = spyOn(registry, "listCapabilities").mockResolvedValue([current]);
       const { ask: _, ...proposal } = reviewFixture();
@@ -291,6 +309,29 @@ suite("form admission transaction", () => {
       await expect(f.submit()).rejects.toThrow("form_closed");
       await sql`UPDATE ai.messages SET meta = jsonb_set(meta, '{toolPresentations,source-call,appId}', '"other"')
         WHERE loop_id = ${newer.turn.id} AND role = 'assistant'`;
+      expect((await f.submit()).message.meta?.form).toMatchObject({ appId: "art", turnId: f.source.turn.id });
+    } finally {
+      await f.cleanup();
+    }
+  });
+  test("data that only looks like a form never hides the newer form that closes this one", async () => {
+    const f = await fixture();
+    try {
+      const newer = await f.createSource();
+      const rows = [
+        { kind: "Form", title: "Registration", then: "2027" },
+        { kind: "Section", title: "Office", children: [{ kind: "Form", title: "Application", then: "2028" }] },
+      ];
+      const table = { kind: "Table", title: "Years", columns: [{ key: "title", label: "Title" }], rows };
+      await f.createSource(
+        BoundBlockViewSchema.parse({ version: 1, blocks: [table, { kind: "Section", title: "All", children: [table] }] }),
+      );
+      await expect(f.submit()).rejects.toThrow("form_closed");
+      // The newer form closes this one from the top of its view as well as from a section.
+      await sql`UPDATE ai.messages SET message = jsonb_set(message, '{result,view,blocks}', message#>'{result,view,blocks,0,children}')
+        WHERE loop_id = ${newer.turn.id} AND role = 'tool_result'`;
+      await expect(f.submit()).rejects.toThrow("form_closed");
+      await sql`DELETE FROM ai.messages WHERE loop_id = ${newer.turn.id}`;
       expect((await f.submit()).message.meta?.form).toMatchObject({ appId: "art", turnId: f.source.turn.id });
     } finally {
       await f.cleanup();
