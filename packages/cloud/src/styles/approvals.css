@@ -187,6 +187,9 @@
   gap: .25rem .5rem;
   line-height: 1.25rem;
 }
+/* Short labels ("To", "Cc") share one column, so the names line up; the letter keeps its distance from them. */
+.k2b-ui .chat-proposal__context dt { min-width: 1.5rem; }
+.k2b-ui .chat-proposal__context + .chat-proposal__field { margin-top: .25rem; }
 .k2b-ui .chat-proposal .k2b-description-list[data-layout="rows"] {
   grid-template-columns: minmax(0, min(55%, 13rem)) minmax(0, 1fr) auto;
 }
@@ -197,8 +200,8 @@
 .k2b-ui .chat-proposal__field > span,
 .k2b-ui .chat-proposal__reason { color: var(--k2b-text-muted); }
 .k2b-ui .chat-proposal__field { white-space: pre-wrap; }
-.k2b-ui .chat-proposal__foot { gap: .75rem; margin-top: .25rem; }
-.k2b-ui .chat-proposal__reason { flex: 1; min-width: 0; font-size: .8125rem; line-height: 1.125rem; }
+.k2b-ui .chat-proposal__foot { gap: .75rem; margin-top: .375rem; }
+.k2b-ui .chat-proposal__reason { flex: 1; min-width: 0; line-height: 1.25rem; }
 .k2b-ui .chat-proposal .ti-alert-triangle { color: var(--k2b-warning-text); }
 .k2b-ui .chat-proposal__consequence i,
 .k2b-ui .chat-proposal__reason .ti-alert-triangle { margin-right: .375rem; }
@@ -206,6 +209,7 @@
 .k2b-ui .chat-proposal__reason button { vertical-align: middle; margin-left: .25rem; }
 .k2b-ui .chat-proposal__answers { margin-left: auto; max-width: 65%; }
 .k2b-ui .chat-proposal__answers .k2b-button { min-height: 2.125rem; font-size: .875rem; }
+.k2b-ui .chat-proposal__answers .k2b-button i { font-size: 1rem; }
 
 @container (max-width: 620px) {
   .k2b-ui .chat-proposal { padding: .6875rem .875rem .875rem; border-radius: .875rem; gap: .875rem; }

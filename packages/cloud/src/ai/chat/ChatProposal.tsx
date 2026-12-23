@@ -1,4 +1,4 @@
-import { Button, Checkbox, TextInput } from "@k2b/ui";
+import { Button, Checkbox, IconButton, TextInput } from "@k2b/ui";
 import { createMemo, For, Show } from "solid-js";
 import type { ChatProposal as Proposal } from "../../approvals/chat-proposal";
 import { BlockTree } from "../../blocks/BlockTree";
@@ -113,9 +113,9 @@ export function ChatProposal(props: Proposal) {
   const sending = () => props.card.reason.code === "sends";
   const locked = () => controls.waiting || Boolean(controls.pending);
   const details = () => (
-    <Button variant="ghost" size="sm" aria-label={t().seeEverything} tooltip={t().seeEverything} onClick={controls.details}>
+    <IconButton size="sm" label={t().seeEverything} onClick={controls.details}>
       <i class="ti ti-info-circle" aria-hidden="true" />
-    </Button>
+    </IconButton>
   );
   return (
     <div class="chat-proposal-container">
