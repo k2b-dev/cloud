@@ -211,7 +211,10 @@ export const assistantApi = {
   },
   cancelQueuedMessage: async (conversationId: string, messageId: string) => {
     const response = await client.conversations[":conversationId"].queue[":messageId"].$delete({ param: { conversationId, messageId } });
-    if (!response.ok) throw new Error(await readError(response, "Failed to remove queued message"));
+    if (response.ok) return;
+    // Only a refusal carries words for the person; a gateway that lost the answer says nothing about the entry.
+    if (response.status < 500) throw await readFailure(response, "Failed to remove queued message");
+    throw new Error("Failed to remove queued message");
   },
   /**
    * Stops the running turn and starts one with this queued message. The entry ID keeps a repeated press from sending
@@ -224,7 +227,7 @@ export const assistantApi = {
     if (!response.ok) throw new Error(await readError(response, "Failed to send queued message"));
     return response.json();
   },
-  /** What became of a "Send now" whose answer was lost; `null` when Cloud does not know the entry. */
+  /** What became of an entry whose "Send now" or removal got no clear answer; `null` when Cloud does not know it. */
   queuedMessageSendReceipt: async (conversationId: string, messageId: string) => {
     const response = await client.conversations[":conversationId"].queue[":messageId"]["send-now"].$get({
       param: { conversationId, messageId },

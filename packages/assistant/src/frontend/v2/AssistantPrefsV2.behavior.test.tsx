@@ -230,7 +230,7 @@ test("searching personalization keeps the field, its focus and the previous resu
 });
 
 test("a failed personalization search takes the rows' place, and its field stays while the whole list comes back", async () => {
-  let back = Promise.withResolvers<void>();
+  const back = Promise.withResolvers<void>();
   const listMemories = spyOn(assistantApi, "listMemories").mockImplementation(async (input) => {
     if (input?.q) throw new Error("offline");
     if (listMemories.mock.calls.length > 1) await back.promise;
@@ -255,7 +255,6 @@ test("a failed personalization search takes the rows' place, and its field stays
   back.resolve();
   await waitFor(() => h.root.querySelector(".gs-memories") !== null);
   expect(field()).toBe(search);
-  back = Promise.withResolvers<void>();
 });
 
 test("API access that could not be read keeps its tab and is read again when it opens", async () => {

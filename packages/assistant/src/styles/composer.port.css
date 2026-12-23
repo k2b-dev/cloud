@@ -257,8 +257,9 @@
     --gq-step: 44px;
     --gq-symbol: 44px;
   }
-  /* the plan's chevron above keeps to the same column */
+  /* the plan's head above is as high, and its chevron keeps to the same column */
   .k2b-ui .assistant-chat-composer__column[data-v2] .k2b-chat-tasks__header {
     --gq-symbol: 44px;
+    min-height: 44px;
   }
 }

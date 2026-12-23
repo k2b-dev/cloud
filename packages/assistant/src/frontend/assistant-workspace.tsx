@@ -205,6 +205,7 @@ import { assistantMessageAnchorSeq } from "./message-anchor";
 import { assistantMessages } from "./messages";
 import { createAssistantNextMessage } from "./next-message";
 import { placeMessages } from "./place-messages";
+import { restoreIntoDraft } from "./queue-restore";
 import { quotaText } from "./quota-messages";
 import { finishedPlanShown, shownTasks, type TaskHostChoice, taskHostOpen } from "./task-host";
 import { useAssistantCopy, useAssistantText } from "./ui-copy";
@@ -1861,29 +1862,21 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
     hasDraft: (id) => composerDraft(id).trim().length > 0 || composerAttachmentsFor(id).length > 0 || quotesFor(id).length > 0,
     generation: (id) => session(id).editGeneration,
     putIntoField: (id, content, preserve) => {
-      const restored = aiComposerDraft(content);
-      // Removal already succeeded. Keep newer work in front, with its inline references at their original offsets.
-      const current = preserve ? composerDraft(id) : "";
-      const prefix = current && restored.text ? current + "\n\n" : current;
+      const next = restoreIntoDraft(
+        preserve
+          ? { text: composerDraft(id), attachments: composerAttachmentsFor(id), mentions: mentionsFor(id), quotes: quotesFor(id) }
+          : null,
+        aiComposerDraft(content),
+      );
       batch(() => {
-        setComposerAttachmentsFor(id, preserve ? [...composerAttachmentsFor(id), ...restored.attachments] : restored.attachments);
-        setComposerDrafts((drafts) => ({ ...drafts, [id]: prefix + restored.text }));
-        setMentionsFor(
-          id,
-          preserve
-            ? [
-                ...mentionsFor(id),
-                ...restored.mentions.map((mention) => ({
-                  ...mention,
-                  start: mention.start + prefix.length,
-                  end: mention.end + prefix.length,
-                })),
-              ]
-            : restored.mentions,
-        );
-        setQuotesFor(id, preserve ? [...quotesFor(id), ...restored.quotes] : restored.quotes);
+        setComposerAttachmentsFor(id, next.attachments);
+        setComposerDrafts((drafts) => ({ ...drafts, [id]: next.text }));
+        setMentionsFor(id, next.mentions);
+        setQuotesFor(id, next.quotes);
         if (chat.activeConversationId() === id) setComposerFocusToken((token) => token + 1);
       });
+      // The queue no longer holds the text, and the timed save only runs for the open chat: save it at once.
+      void saveComposer(id, id);
     },
     fail: chat.setError,
     sendingId: queueSendingId,

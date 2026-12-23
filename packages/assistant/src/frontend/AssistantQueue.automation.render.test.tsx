@@ -49,7 +49,7 @@ test("an automation's entry names its source, can be sent now or removed, and is
   const markup = html("pending");
   expect(text(markup)).toContain("Code „Morgenbriefing“");
   expect(markup).toContain('data-kind="automation"');
-  expect(rowButtons(markup)).toEqual(["Jetzt senden", "Entfernen"]);
+  expect(rowButtons(markup)).toEqual(["Entfernen", "Jetzt senden"]);
   expect(markup).toContain('class="assistant-queue__slot"');
 });
 
@@ -66,7 +66,7 @@ test("an entry Cloud could not start yet says that it tries again, apart from on
     expect(text(markup)).not.toContain(locale === "de" ? "Nicht gesendet" : "Not sent");
   }
   // The person may still send it now themselves; Cloud names that as sending again.
-  expect(rowButtons(html("retrying"))).toEqual(["Erneut senden", "Entfernen"]);
+  expect(rowButtons(html("retrying"))).toEqual(["Entfernen", "Erneut senden"]);
   expect(text(html("failed"))).toContain("Nicht gesendet");
 });
 

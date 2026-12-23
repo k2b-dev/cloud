@@ -211,6 +211,12 @@ export default function AssistantPrefsV2(props: {
   const modelLabel = (selection: AiModelRequest | null) =>
     !selection ? v2().prefsModelDefault : "class" in selection ? aiModelClassLabel(locale(), selection.class) : v2().prefsModelOwn;
   const [suggest, setSuggest] = createSignal<boolean>();
+  const addMemory = () => (
+    <button type="button" class="gs-btn" disabled={memory.busy()} onClick={() => void memory.addMemory()}>
+      <i class="ti ti-plus" aria-hidden="true" />
+      {v2().prefsAdd}
+    </button>
+  );
   const notify = useToast();
   // A Skill to import, from its file: it fills the editor of a new Skill once.
   let imported: AiSkillImport | undefined;
@@ -416,14 +422,17 @@ export default function AssistantPrefsV2(props: {
                                 </For>
                               </ul>
                               <Show when={memory.searchable()}>
-                                <Input
-                                  type="search"
-                                  icon="search"
-                                  label={v2().prefsSearch}
-                                  placeholder={v2().prefsSearch}
-                                  value={memory.query()}
-                                  onInput={memory.setQuery}
-                                />
+                                <div class="gs-find">
+                                  <Input
+                                    type="search"
+                                    icon="search"
+                                    label={v2().prefsSearch}
+                                    placeholder={v2().prefsSearch}
+                                    value={memory.query()}
+                                    onInput={memory.setQuery}
+                                  />
+                                  {addMemory()}
+                                </div>
                               </Show>
                               <Show
                                 when={memory.items()}
@@ -492,12 +501,9 @@ export default function AssistantPrefsV2(props: {
                                   </Show>
                                 )}
                               </Show>
-                              <div>
-                                <button type="button" class="gs-btn" disabled={memory.busy()} onClick={() => void memory.addMemory()}>
-                                  <i class="ti ti-plus" aria-hidden="true" />
-                                  {v2().prefsAdd}
-                                </button>
-                              </div>
+                              <Show when={!memory.searchable()}>
+                                <div>{addMemory()}</div>
+                              </Show>
                             </div>
                           </section>
                         </div>

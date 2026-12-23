@@ -131,6 +131,17 @@
 .gs :is(.gs-rows > .gs-r, .gs-memories .gs-r):is(:hover, :focus-within) {
   background: var(--k2-n50);
 }
+/* a list long enough to search has no end in view, so adding stands beside the search; on the phone below it */
+.gs .gs-find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.gs .gs-find > :first-child {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
 /* a memory's row fills its slot of the list that draws only the rows in view */
 .gs .gs-memories .gs-r {
   box-sizing: border-box;

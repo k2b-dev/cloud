@@ -1652,6 +1652,7 @@ describe("Assistant on v2", () => {
         expect(await head.getAttribute("aria-expanded")).toBe("false");
         expect(await queue.locator(".gq-count").textContent()).toBe("2");
         expect(Math.round((await head.boundingBox())!.height)).toBe(step);
+        expect(Math.round((await page.locator(".k2b-chat-tasks__header").boundingBox())!.height)).toBe(step);
         await head.click();
         await settled(page);
         expect(await head.getAttribute("aria-expanded")).toBe("true");
@@ -4652,6 +4653,10 @@ describe("Assistant on v2", () => {
             }),
           };
         });
+        // Adding a memory stands above the list, whose end is pages away.
+        const add = (await page.getByRole("button", { name: "Erinnerung hinzufügen" }).boundingBox())!;
+        expect(add.y + add.height).toBeLessThanOrEqual((await list.boundingBox())!.y);
+        await shoot(page, `${view.name}-prefs-memories`);
         expect(shape.total).toBe("-1");
         expect(shape.drawn).toBeLessThan(50);
         expect(shape.slots).toBe(1);
@@ -4676,9 +4681,8 @@ describe("Assistant on v2", () => {
         await readTo(() => list.getByText("Merksatz 55", { exact: true }).count());
         expect(await visibleCount(list.getByText("Merksatz 55", { exact: true }))).toBe(1);
         expect(offsets).toEqual([0, 50, 50]);
-        // No button grows the list, and adding stays reachable below it.
+        // No button grows the list.
         expect(await page.getByRole("button", { name: "Mehr anzeigen" }).count()).toBe(0);
-        await page.getByRole("button", { name: "Erinnerung hinzufügen" }).scrollIntoViewIfNeeded();
         expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
         expect(unanswered).toEqual([]);

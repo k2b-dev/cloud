@@ -87,7 +87,7 @@ export default function AssistantQueueBoxV2(props: Omit<AssistantQueueProps, "la
               <i class="ti ti-clock-hour-4" aria-hidden="true" />
               <span class="gq-label">{t().queued}</span>
               <span class="gq-count">{props.entries.length}</span>
-              <Show when={!open() && failure(next())}>
+              <Show when={!open() && props.entries.map(failure).find(Boolean)}>
                 {(words) => (
                   <i class="ti ti-alert-circle gq-sign" data-bad="" title={words()}>
                     <span class="sr-only">{words()}</span>
