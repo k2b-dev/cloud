@@ -461,7 +461,8 @@ function measureInPage(options: InPage): DomResult {
       if (known) return known;
       const parent = element.parentElement;
       let clip = { left: 0, right: window.innerWidth, top: 0, bottom: window.innerHeight };
-      if (parent) {
+      // An open popup is in the browser's top layer, so nothing around it cuts it: a menu in the end of a head's bar.
+      if (parent && !element.matches(":popover-open, :modal")) {
         clip = { ...clipOf(parent) };
         const style = getComputedStyle(parent);
         // Each axis on its own: `overflow: clip visible` cuts sideways only, and a 2 px tab mark below the box stays whole.

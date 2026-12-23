@@ -352,12 +352,16 @@ describe("measureV2Layout", () => {
     async () => {
       const line = '<div style="height:1px;width:180px;margin-left:auto;background:#888"></div>';
       const page = await open(
-        columns(`<div popover="manual" style="margin:0;inset:80px 40px auto auto;padding:4px;border:0">${line}</div>${line}`),
+        columns(
+          `<div style="overflow-x:clip;width:80px;margin-left:auto"><div popover="manual" id="menu" style="margin:0;inset:80px 40px auto auto;padding:4px 0;border:0;width:180px">${line}</div></div>${line}`,
+        ),
       );
       try {
-        await page.locator("[popover]").evaluate((element: HTMLElement) => element.showPopover());
+        await page.locator("#menu").evaluate((element: HTMLElement) => element.showPopover());
         const { edge } = await measureV2Layout(page);
         expect(edge).toEqual([expect.stringMatching(/^line div box at y 0 stops \d+(\.\d+)? px short of the left/)]);
+        // measured by itself, the menu's line reaches both of its edges: the bar around it cuts nothing of it
+        expect((await measureV2Layout(page, { root: "#menu" })).edge).toEqual([]);
       } finally {
         await page.close();
       }
