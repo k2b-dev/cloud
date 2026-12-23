@@ -498,7 +498,6 @@ describe("the activity page on v2", () => {
       await form.getByRole("textbox", { name: /Inhalt/ }).fill("Bitte bis 10 Uhr da sein.");
       await form.getByRole("combobox").first().fill("mi");
       await tab.getByRole("option", { name: /Milan Horvat/ }).click();
-      await tab.keyboard.press("Escape");
       await tab.waitForFunction(() => document.body.textContent?.includes("11"));
       expect(seen.previews.at(-1)).toEqual({ selection: { userIds: [RECIPIENTS[0]!.userId], groupIds: [] } });
       await shoot(tab, "new-batch-filled-light-1440");

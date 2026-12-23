@@ -530,8 +530,8 @@ describe("OAuth on v2", () => {
       expect(await dialog.getByRole("button", { name: "Erstellen" }).isDisabled()).toBe(true);
       await dialog.getByRole("combobox").fill("a");
       await tab.getByRole("option", { name: /Ada Renz/ }).click();
+      await dialog.getByRole("combobox").fill("b");
       await tab.getByRole("option", { name: /betrieb/i }).click();
-      await tab.keyboard.press("Escape");
       await shoot(tab, "oauth-dialog-access-1440");
       await dialog.getByRole("button", { name: "Erstellen" }).click();
       await tab.getByRole("dialog", { name: "Client erstellt" }).waitFor();

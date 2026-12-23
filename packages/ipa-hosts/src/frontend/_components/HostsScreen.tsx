@@ -560,7 +560,6 @@ export default function HostsScreen(props: HostsScreenProps) {
               value={adding() ?? []}
               onChange={setAdding}
               load={loadGroups(() => [...host.memberofHostgroup, ...added()])}
-              minChars={1}
             />
           </Field>
         </Dialog>

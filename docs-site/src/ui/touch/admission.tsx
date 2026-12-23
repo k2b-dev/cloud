@@ -5,6 +5,7 @@ import {
   Empty,
   Facts,
   HeadSearch,
+  Illustration,
   List,
   Notice,
   QrScanner,
@@ -114,7 +115,7 @@ export default function Admission() {
         fallback={
           <Empty
             fill
-            icon="search-off"
+            illustration={<Illustration name="search" />}
             title="No guests found"
             text="Search for a name or ticket number."
             action={{ label: "Clear search", onClick: () => search("") }}

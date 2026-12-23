@@ -249,7 +249,7 @@ Use `ListOrder` to sort and group a list or tiles. A table is sorted by its colu
 
 Use a `Lookup` where a surface opens for one choice alone: in a filter, in a `Popover`, or in a dialog that only asks “Which one?”. Its list is open all the time and loads matches while people type. In a `FilterBar`, declare a `field.lookup` and the bar opens it for you.
 
-In a form or beside other fields, use a [`Select`](/en/ui/v2/forms-and-input/select) with `load`. It is one line high, and its list opens when people need it.
+In a form or beside other fields, use a [`Select`](/en/ui/v2/forms-and-input/select) with `load`. It is one line high, and its matches appear when people type.
 
 - `load(text, { signal, limit })` returns `{ items }`, the best match first. Pass `signal` to your request, so an old search stops.
 - `value` always holds the codes, also with `single`. Each choice applies at once.

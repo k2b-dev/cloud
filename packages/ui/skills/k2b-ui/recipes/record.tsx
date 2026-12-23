@@ -10,6 +10,7 @@ import {
   Empty,
   Facts,
   Failed,
+  Illustration,
   Loading,
   Nav,
   Notice,
@@ -110,7 +111,7 @@ export default function CustomerOverview(props: Props) {
           <Pane label="Overview">
             <Section title="Upcoming" count={props.empty ? undefined : 2} actions={[{ label: "Add to-do", icon: "plus" }]}>
               {props.empty ? (
-                <Empty icon="checks" text="Nothing to do for this customer." />
+                <Empty illustration={<Illustration name="done" />} text="Nothing to do for this customer." />
               ) : (
                 <>
                   <Row
@@ -134,7 +135,11 @@ export default function CustomerOverview(props: Props) {
               ) : props.loading ? (
                 <Loading rows={2} lines={2} />
               ) : props.empty ? (
-                <Empty icon="package" text="No service requests yet." action={{ label: "Add service request", icon: "plus" }} />
+                <Empty
+                  illustration={<Illustration name="welcome" />}
+                  text="No service requests yet."
+                  action={{ label: "Add service request", icon: "plus" }}
+                />
               ) : (
                 <Digest
                   items={[

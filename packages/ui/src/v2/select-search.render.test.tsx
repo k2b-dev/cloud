@@ -34,6 +34,10 @@ test("the server draws the chosen names as chips and keeps their values for the 
     "Ben Conrad",
   ]);
   expect(html).toContain("Remove: Ada Brandt");
+  // people are searched: a magnifier leads the field, its words stay behind the chips, and no arrow promises a list
+  expect(html).toContain("ti-search");
+  expect(html).toContain('placeholder="Search people"');
+  expect(html).not.toContain("ti-chevron-down");
   expect(html.match(/<input type="hidden"[^>]*>/g)?.map((entry) => entry.match(/ value="([^"]*)"/)?.[1])).toEqual(["ada", "ben"]);
   expect(html).not.toContain('role="option"');
 });
@@ -51,4 +55,20 @@ test("a name the page does not know yet is a placeholder, never the bare value",
   );
   expect(html).toContain("k2-skel");
   expect(html).not.toContain("k2-chip-text");
+});
+
+test("options the page has keep the arrow of every Select, and a colour makes their chip a tag", () => {
+  const html = field("topics", () =>
+    createComponent(Select, {
+      multiple: true,
+      search: true,
+      placeholder: "Search topics",
+      options: [{ value: "launch", label: "Launch", color: "#2563eb" }],
+      value: ["launch"],
+    }),
+  );
+  expect(html).toContain("ti-chevron-down");
+  expect(html).not.toContain("ti-search");
+  expect(html).not.toContain("placeholder=");
+  expect(html).toMatch(/<div[^>]*class="k2-chip ?"[^>]*data-kind="tag"/);
 });

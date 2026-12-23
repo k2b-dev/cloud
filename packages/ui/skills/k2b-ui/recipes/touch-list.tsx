@@ -8,6 +8,7 @@ import {
   Empty,
   Facts,
   HeadSearch,
+  Illustration,
   List,
   Pane,
   Row,
@@ -59,7 +60,12 @@ export default function TeamList() {
         <Show
           when={people().length}
           fallback={
-            <Empty fill icon="search-off" text="No matching names." action={{ label: "Clear search", onClick: () => setSearch("") }} />
+            <Empty
+              fill
+              illustration={<Illustration name="search" />}
+              text="No matching names."
+              action={{ label: "Clear search", onClick: () => setSearch("") }}
+            />
           }
         >
           <List label="Colleagues">

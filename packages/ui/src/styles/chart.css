@@ -484,13 +484,29 @@
   opacity: 0.8;
 }
 
+/* An empty chart shows the motif of every empty place, smaller: it gives its height to the words, and leaves where the
+   chart is no higher than a few lines. */
 :is(.k2b-ui, .k2-ui) .k2b-chart__empty {
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
+  overflow: hidden;
+  text-align: center;
   font-size: var(--text-xs, 0.75rem);
   line-height: var(--tw-leading, var(--text-xs--line-height, calc(1 / 0.75)));
   color: var(--k2b-text-muted);
+}
+
+:is(.k2b-ui, .k2-ui) .k2b-chart__empty > .k2-ill {
+  display: block;
+  flex: 0 1 72px;
+  min-height: 0;
+  width: 96px;
+  height: auto;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 /* Measurement anchor for the tooltip; never visible. */

@@ -83,6 +83,17 @@ export default function Stage(props: { slug: string; values: Chosen }) {
     if (!opens) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const open = () => {
+      // a field that searches opens with a letter, not with a press
+      const search = host.querySelector<HTMLInputElement>("[data-searched] input:not(:disabled)");
+      if (search) {
+        if (values.open !== true || search.getAttribute("aria-expanded") === "true") return;
+        quietly(() => {
+          search.focus();
+          search.value = "a";
+          search.dispatchEvent(new InputEvent("input", { bubbles: true }));
+        });
+        return;
+      }
       const trigger = host.querySelector<HTMLElement>("button[aria-haspopup],button[aria-expanded]") ?? host.querySelector("button");
       const wanted = opens === true || values.open === true;
       const isOpen = opens === true ? !!document.querySelector(openDialog) : trigger?.getAttribute("aria-expanded") === "true";

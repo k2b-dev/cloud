@@ -60,7 +60,7 @@ export default showcase((_: EmptyProps | LoadingProps | FailedProps) => null, {
           />
         ) : (
           <Empty
-            icon="users"
+            illustration={<Illustration name="welcome" />}
             text="This project has no members yet."
             action={p.action ? { label: "Invite people", icon: "user-plus", onClick: () => setReady(true) } : undefined}
           />
