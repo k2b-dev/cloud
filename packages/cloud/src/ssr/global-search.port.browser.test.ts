@@ -483,6 +483,9 @@ describe("global search v2 (mockup port)", () => {
         submit: "Speichern",
         then: { action: "mail.message.note" },
       };
+      // The opened page asks for its preview after a delay. Leave it first, so only the page under test is counted.
+      const address = page.url();
+      await page.goto("about:blank");
       let issued = 0;
       await page.route("**/api/search/preview?*", (route) => {
         if (new URL(route.request().url()).searchParams.get("id") !== "message1") return route.continue();
@@ -506,7 +509,7 @@ describe("global search v2 (mockup port)", () => {
       const saved = held({
         json: { status: "done", summary: "Notiz gespeichert", view: { version: 1, blocks: [{ kind: "Text", text: "Neue Ansicht" }] } },
       });
-      await page.reload();
+      await page.goto(address);
       await waitForRows(page, 6);
       const shown = page.locator(".cloud-blocks__form");
       const field = shown.getByRole("textbox", { name: "Meine Notiz" });
