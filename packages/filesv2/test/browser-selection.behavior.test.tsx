@@ -47,7 +47,8 @@ const initial: DirectoryResult = {
 const flush = async () => {
   for (let i = 0; i < 20; i++) await Promise.resolve();
 };
-let cleanup: () => unknown = () => {};
+// the details hand the focus back in a microtask when they leave, which still needs the document
+let cleanup = async () => {};
 afterEach(async () => {
   await cleanup();
   requests.length = 0;
@@ -67,6 +68,7 @@ test("view changes preserve selection; superseded details cannot replace current
   );
   cleanup = async () => {
     dispose();
+    await flush();
     await dom.settlePopupTimers();
     dom.cleanup();
   };
@@ -136,6 +138,7 @@ test("the star stands in the details' head, suppresses duplicate requests and ca
   );
   cleanup = async () => {
     dispose();
+    await flush();
     await dom.settlePopupTimers();
     dom.cleanup();
   };
@@ -197,6 +200,7 @@ test("a folder lists its contents, files before images, and keeps rarer commands
   );
   cleanup = async () => {
     dispose();
+    await flush();
     await dom.settlePopupTimers();
     dom.cleanup();
   };
@@ -255,6 +259,7 @@ test("the list distinguishes an active row from checked rows", async () => {
   );
   cleanup = async () => {
     dispose();
+    await flush();
     await dom.settlePopupTimers();
     dom.cleanup();
     Reflect.deleteProperty(globalThis, "DOMRect");
@@ -303,6 +308,7 @@ test("outside select mode Shift+Arrow moves the one active row; in select mode i
   );
   cleanup = async () => {
     dispose();
+    await flush();
     await dom.settlePopupTimers();
     dom.cleanup();
   };
@@ -372,6 +378,7 @@ test("inspector commands retain their permissions and busy state beside history"
   let dispose = show(initial.items[0]!);
   cleanup = async () => {
     dispose();
+    await flush();
     await dom.settlePopupTimers();
     dom.cleanup();
   };
@@ -444,6 +451,7 @@ test.each(["initial", "continuation"])(
     );
     cleanup = async () => {
       dispose();
+      await flush();
       await dom.settlePopupTimers();
       dom.cleanup();
     };
