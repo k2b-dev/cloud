@@ -97,10 +97,10 @@ export const visible = (side: ActivitySide): side is VisibleSide => side.visibil
 export const isCurrent = (side: ActivitySide): side is CurrentSide =>
   side.visibility === "full" && side.source === "current" && side.publicBaseId !== null;
 
-/** The visible name of the entry's subject, preferring where it went over where it was. */
-export const subjectName = (entry: ActivityEntry) =>
-  visible(entry.after) ? entry.after.name : visible(entry.before) ? entry.before.name : null;
-const subjectSide = (entry: ActivityEntry) => (visible(entry.after) ? entry.after : visible(entry.before) ? entry.before : null);
+/** The visible side that names the subject: where it went, else where it was. In the trash it lies under an ID, so there the name it had counts. */
+const subjectSide = (entry: ActivityEntry) =>
+  (entry.action === "item.trash" ? [entry.before, entry.after] : [entry.after, entry.before]).find(visible) ?? null;
+export const subjectName = (entry: ActivityEntry) => subjectSide(entry)?.name ?? null;
 export const isDirectory = (entry: ActivityEntry): boolean | null => {
   for (const side of [entry.after, entry.before]) if (side.visibility !== "hidden" && side.directory !== null) return side.directory;
   return null;

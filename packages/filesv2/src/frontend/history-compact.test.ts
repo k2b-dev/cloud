@@ -12,6 +12,7 @@ import {
   runDestination,
   runSentence,
   sentence,
+  subjectName,
 } from "./history-actions";
 import { historyMessages } from "./history-messages";
 
@@ -275,6 +276,22 @@ describe("names lead to where an item is now, and only there", () => {
     expect(rowAction(row, de, actions, { links: true })).toBeNull();
     const unclear = historyRows([{ ...moved, state: "unclear" }], { batches: true })[0]!;
     expect(rowAction(unclear, de, actions, { links: true })?.label).toBe("Jetzt prüfen");
+  });
+
+  test("a trashed item goes by the name it had, not by the ID it lies under in the trash", () => {
+    const inTrash = "vertrieb/trash/86688604-7f2a-4a5d-a3cb-19fbe47ae1e2";
+    for (const directory of [true, false]) {
+      // An administrator's row knows both sides; everyone else's hides the second.
+      const trashed = entry({
+        action: "item.trash",
+        before: snapshot("vertrieb/Angebote/Plan", { directory }),
+        after: snapshot(inTrash, { directory }),
+      });
+      const row = historyRows([trashed], { batches: true })[0]!;
+      expect(plain(sentence(row, de, env, { context: "activity", links: true, member: true }))).toBe("Plan in den Papierkorb verschoben");
+      expect(plain(sentence(row, de, env, { context: "activity" }))).toBe("Lukas Pohl hat Plan in den Papierkorb verschoben");
+      expect(subjectName(trashed)).toBe("Plan");
+    }
   });
 
   test("a trashed item needs no second hint, and lists without links stay as they were", () => {

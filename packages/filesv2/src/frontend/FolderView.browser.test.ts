@@ -321,6 +321,15 @@ test("open details and chosen entries stay while uploaded files join the list", 
   try {
     await uploadTwo(details.page);
     expect(await details.page.locator(".filesv2-inspector__name h3").textContent()).toBe("Ansicht Front Eiche.jpg");
+    // a photo stands whole in the frame every kind of file has; nothing of it is cut away
+    const photo = details.page.locator(".filesv2-inspector .filesv2-glance img[data-ready]");
+    await photo.waitFor();
+    expect(
+      await photo.evaluate((picture) => {
+        const [own, frame] = [picture.getBoundingClientRect(), picture.closest(".filesv2-glance")!.getBoundingClientRect()];
+        return [getComputedStyle(picture).objectFit, own.width <= frame.width && own.height <= frame.height];
+      }),
+    ).toEqual(["contain", true]);
     expect(details.errors).toEqual([]);
   } finally {
     await details.context.close();

@@ -234,6 +234,8 @@
 }
 .filesv2-glance__content {
   display: grid;
+  /* the frame is as high as its ratio says; a tall picture shrinks into it instead of growing the row */
+  grid-template-rows: minmax(0, 1fr);
   place-items: center;
   width: 100%;
   max-height: 22rem;
@@ -362,7 +364,7 @@
   min-width: 0;
 }
 
-/* Pictures fill the frame of the small preview; a page starts at the top of its white sheet. A slide is wider than the
+/* A picture stands whole in the frame of the small preview; a page starts at the top of its white sheet. A slide is wider than the
    sheet is high: its sheet is as high as the slide, in the middle of the frame. */
 .filesv2-thumbnail--hero {
   box-sizing: border-box;
@@ -372,6 +374,9 @@
 }
 .filesv2-thumbnail--hero img {
   border-radius: 0;
+}
+.filesv2-thumbnail--hero[data-kind="image"] img {
+  object-fit: contain;
 }
 .filesv2-thumbnail--hero[data-state="ready"]:is([data-kind="pdf"], [data-kind="office"]) {
   align-items: flex-start;
