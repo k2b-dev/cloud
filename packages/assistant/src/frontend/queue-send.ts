@@ -1,5 +1,5 @@
 /** What Cloud reports for a queued message's "Send now"; the same shape answers the later check. */
-export type QueueSendResult = { state: "sending" | "submitted" | "failed" };
+export type QueueSendResult = { state: "sending" | "submitted" | "failed"; error?: string | null };
 
 /**
  * "Send now" for one queued entry. Cloud answers whether it stopped the running turn and sent the entry. When that
@@ -23,4 +23,35 @@ export const sendQueuedEntryNow = async (input: {
   }
   await input.reload().catch(() => undefined);
   return outcome;
+};
+
+/**
+ * What became of an entry that should leave the queue: `removed`, `sent` because it was faster, still `queued`, or
+ * `unknown` while Cloud answers nothing at all. `error` is what the removal itself said.
+ */
+export type QueueRemoval = { state: "removed" | "sent" } | { state: "queued" | "unknown"; error: unknown };
+
+/**
+ * Takes one entry out of the queue. Cloud drops an entry's text when it removes it, so whoever holds the last copy has
+ * to know the outcome. When the removal does not confirm it, the entry's receipt decides, for the same chat and entry:
+ * the list on the page may be old, or already show another chat, and an entry that is missing there may have been sent.
+ */
+export const removeQueuedEntry = async (input: {
+  remove: () => Promise<unknown>;
+  /** The entry's receipt, or `null` when Cloud does not know the entry. */
+  receipt: () => Promise<QueueSendResult | null>;
+}): Promise<QueueRemoval> => {
+  try {
+    await input.remove();
+    return { state: "removed" };
+  } catch (error) {
+    let receipt: QueueSendResult | null;
+    try {
+      receipt = await input.receipt();
+    } catch {
+      return { state: "unknown", error };
+    }
+    if (!receipt || receipt.error === "cancelled") return { state: "removed" };
+    return receipt.state === "failed" ? { state: "queued", error } : { state: "sent" };
+  }
 };

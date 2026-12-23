@@ -68,8 +68,8 @@ row, so people still learn that the object can have them.
 
 ## Keep one edge and every state
 
-Every section has an icon. Everything below a section title starts on the
-title's text edge, including row icons and avatars; only a real sub-level,
+Every section has an icon. Everything below a section heading starts on the
+heading's left edge, including row icons and avatars; only a real sub-level,
 such as an H3 in an outline, indents further. The shared sections, rows, and
 `FileGrid` keep this edge on their own: do not add padding or negative
 margins around them. See

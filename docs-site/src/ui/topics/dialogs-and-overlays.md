@@ -28,6 +28,7 @@ The dialog draws its own room, so a screen never adds padding or margins to its 
 
 - **Off the head.** The content starts 8 px below the head, so its first part, such as a tinted notice, never touches the head's line. That line spans the dialog from edge to edge and shows while the content scrolls.
 - **The same room below.** Under its last part the content keeps the room of its sides: 20 px, 16 px on the phone.
+- **One edge around the buttons.** The buttons at the foot stand as far from the right and from the bottom as the title stands from the left. This applies to every dialog, also to `Dialog.confirm`, and to the `foot` of a `Popover`. `foot={null}` leaves no empty bar.
 - **The title is the largest word.** No words in the content stand larger than the title. Section heads, the title of an `Empty`, a `lead` text and a figure take the title's size there.
 
 Write a dialog with as few words as it needs:
@@ -231,7 +232,7 @@ For screen readers, a toast announces itself, and `status: "bad"` is read at onc
 Use a popover for a closer look at one thing next to its button: a few facts, a short explanation, some boxes to tick. The page behind it stays usable.
 
 - For a list of actions or choices use a [`Menu`](/en/ui/v2/actions-and-menus/menu).
-- For a form that is saved or cancelled use a [`Dialog`](/en/ui/v2/dialogs-and-overlays/dialog).
+- For one or two fields, such as a due date, give it a `foot` with the buttons. For a longer form use a [`Dialog`](/en/ui/v2/dialogs-and-overlays/dialog).
 - With `tip` instead of `content` it is a short hint on one element. Never put anything in a hint that people must know: it shows on hover and keyboard focus only.
 
 Its props are listed in [Actions and menus](/en/ui/v2/actions-and-menus/popover).

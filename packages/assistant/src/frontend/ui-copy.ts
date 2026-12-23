@@ -179,8 +179,6 @@ const germanText: Record<string, string> = {
   Disabled: "Deaktiviert",
   Done: "Fertig",
   "Download SKILL.md": "SKILL.md herunterladen",
-  "Each Skill combines reusable instructions with optional extra information. Shared Skills start enabled for you; turn off any you don't want Gustav to use.":
-    "Jeder Skill verbindet wiederverwendbare Anweisungen mit optionalen Zusatzinformationen. Geteilte Skills sind zunächst aktiviert; deaktiviere Skills, die Gustav nicht verwenden soll.",
   "Edit personalization": "Personalisierung bearbeiten",
   "Edit skill": "Skill bearbeiten",
   "Edit this personalization entry.": "Diesen Personalisierungseintrag bearbeiten.",
@@ -203,8 +201,6 @@ const germanText: Record<string, string> = {
   "Failed to save AI preferences": "KI-Einstellungen konnten nicht gespeichert werden",
   Composer: "Eingabefeld",
   "Suggest next message": "Nächste Nachricht vorschlagen",
-  "After an answer, the empty field shows what you might write next. Tab takes it over; nothing is sent. It costs hardly any budget.":
-    "Nach einer Antwort steht im leeren Feld, was du als Nächstes schreiben könntest. Tab übernimmt; gesendet wird nichts. Das kostet kaum Budget.",
   "Changes to suggestions take effect immediately.": "Änderungen an den Vorschlägen gelten sofort.",
   "Failed to load Project access": "Projektzugriff konnte nicht geladen werden",
   "Failed to load skill": "Skill konnte nicht geladen werden",
@@ -230,11 +226,6 @@ const germanText: Record<string, string> = {
   "Learning activity": "Lernaktivität",
   "Learning run details": "Details des Lernlaufs",
   "Loading learning activity": "Lernaktivität wird geladen",
-  "Loading personalization": "Personalisierung wird geladen",
-  "Loading remembered approvals": "Gespeicherte Freigaben werden geladen",
-  "Loading skill": "Skill wird geladen",
-  "Loading skills": "Skills werden geladen",
-  "Loading system prompt": "System-Prompt wird geladen",
   "Manage access": "Zugriff verwalten",
   "Manage actions Gustav may run without asking each time.": "Aktionen verwalten, die Gustav ohne erneute Nachfrage ausführen darf.",
   "Manage supporting information Gustav can read when this Skill needs it.":
@@ -385,6 +376,9 @@ const germanText: Record<string, string> = {
   Duration: "Dauer",
   Result: "Ergebnis",
   "Reindex queued — running in the background…": "Neue Indizierung vorgemerkt – sie läuft im Hintergrund…",
+  "Reload status": "Status erneut laden",
+  "Indexing has not been confirmed.": "Die Indizierung wurde noch nicht bestätigt.",
+  "Press Tab to accept.": "Mit Tab übernehmen.",
   "Index state unavailable.": "Der Indexstatus ist nicht verfügbar.",
   "Not indexed yet — the next background run will pick this chat up.":
     "Noch nicht indiziert – der nächste Hintergrundlauf verarbeitet diesen Chat.",
