@@ -69,7 +69,10 @@ render(
           finishing: () => current().finishing(),
           notify: (text) => toast(text),
           queue,
-          download: (kind, url) => (kind === "file" ? startFileDownload(url, "Report.pdf") : startArchiveDownload({ url, manifest: "{}" })),
+          download: (kind, url) =>
+            kind === "file"
+              ? startFileDownload(url, "Report.pdf")
+              : startArchiveDownload({ url, method: "POST", expires: "", manifest: "{}" }),
         };
         return <UploadSurface queue={queue} />;
       })()}

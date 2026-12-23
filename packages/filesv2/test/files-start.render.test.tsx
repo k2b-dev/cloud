@@ -176,10 +176,10 @@ describe("Zuletzt, the start of Files", () => {
     expect(autumn).toContain("Gestern");
   });
 
-  test("each part says when it is empty or could not be read; a storage area that failed says so", () => {
-    const html = render({ recent: null, issues: [{ area: "freeipa", code: "unavailable" }] });
+  test("each part says when it is empty; a storage area that failed says so", () => {
+    const html = render({ issues: [{ area: "freeipa", code: "unavailable" }] });
     expect(html).toContain("Noch keine Favoriten");
-    expect(html).toContain("Die zuletzt geöffneten Dateien ließen sich nicht laden.");
+    expect(html).toContain("Dateien, die du öffnest oder herunterlädst, erscheinen hier.");
     expect(html).toContain("Deine FreeIPA-Ablagen sind gerade nicht erreichbar und fehlen unten.");
   });
 

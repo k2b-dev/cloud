@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page, Route } from "playwright";
+import { visibleCount } from "../../../ui/src/v2/testing/visible";
 import { appHostCss } from "../../../ui/test/app-host-fixture";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 
@@ -590,7 +591,7 @@ describe("Files selection pill in a browser", () => {
       await tiles.first().focus();
       await tab.keyboard.press("ControlOrMeta+a");
       await settled(tab);
-      expect(await tab.locator('.k2b-file-grid__item[aria-selected="true"]').count()).toBe(initialItems().length);
+      expect(await visibleCount(tab.locator('.k2b-file-grid__item[aria-selected="true"]'))).toBe(initialItems().length);
       await tab.keyboard.press("End");
       await tab.keyboard.press("Space");
       expect(await trash.getAttribute("aria-selected")).toBe("false");
