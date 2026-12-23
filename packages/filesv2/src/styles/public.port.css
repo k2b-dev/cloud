@@ -85,26 +85,8 @@
 }
 .fp-preview {
   margin-top: 24px;
-  width: 100%;
-  max-width: 400px;
-}
-/* The image is the paper itself. Its intrinsic ratio wins once its headers arrive; the approved poster ratio
-   reserves its first paint before then. No surrounding well, background or forced crop. */
-.fp-preview > img {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  height: auto;
-  aspect-ratio: auto 1 / 1.2;
-  border: 1px solid var(--k2-card-edge);
-  border-radius: 6px;
-  color: transparent;
-}
-/* A picture that failed keeps the place it had, so the download beside it does not move. */
-.fp-preview-failed {
-  display: grid;
-  place-items: center;
-  aspect-ratio: 1 / 1.2;
+  height: clamp(20rem, 54svh, 36rem);
+  border-block: var(--k2-hairline);
 }
 
 /* ── the entries of a list: rows under a line, the last without one ── */
@@ -476,8 +458,5 @@ button.fp-row-face:focus-visible {
     margin-top: 4px;
     flex-basis: 100%;
     display: grid;
-  }
-  .fp-preview {
-    max-width: none;
   }
 }

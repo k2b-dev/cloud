@@ -61,10 +61,6 @@
 .filesv2-viewer:is([data-kind="audio"], [data-kind="none"]) {
   height: 10rem;
 }
-.filesv2-viewer[data-kind="none"] {
-  display: grid;
-  place-items: center;
-}
 .filesv2-inspector__name {
   display: flex;
   align-items: center;

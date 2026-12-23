@@ -62,6 +62,7 @@ const result = await Bun.build({
     if(query.has("large"))items.splice(0,items.length,{name:"Large.csv",src:"/large.csv",downloadUrl:"/original.csv"});
     if(query.has("legacy"))items.splice(0,items.length,{name:"Items.csv",src:"/items.csv"});
     if (query.has("embedded")) items.splice(0, items.length, items[1]);
+    if (query.has("emptyFile")) items[1].file = {path:"Empty.pdf",size:0};
     if (query.has("compact")) items.splice(0, items.length, items[Number(query.get("compact"))]);
     if (query.has("converted")) items.splice(0, items.length, {
       name: "Minutes.docx", downloadUrl: "/original.docx",
@@ -1016,7 +1017,20 @@ test("embedded page keeps its document while expanding, rotating, jumping, searc
 });
 
 describe("the compact viewer of a column that names its file", () => {
-  for (const width of [480, 1200])
+  for (const [search, label] of [
+    ["?compact=4", "There is no preview for this file."],
+    ["?compact=1&emptyFile", "This file is empty."],
+  ] as const)
+    test(`keeps the file name in the surrounding head for ${search}`, async () => {
+      const page = await load({ search, width: 390 });
+      try {
+        expect(await page.locator(".k2-lightbox-notice").textContent()).toContain(label);
+        expect(await page.locator(".k2-lightbox-notice b").count()).toBe(0);
+      } finally {
+        await page.close();
+      }
+    });
+  for (const width of [256, 480, 1200])
     test(`has no head and one strip of tools, and keeps its place among the page's own content at ${width} px`, async () => {
       const page = await load({ search: "?compact=1", width: width + 64 });
       try {
@@ -1025,9 +1039,9 @@ describe("the compact viewer of a column that names its file", () => {
         expect(await page.locator(".k2-lightbox-name, .k2-lightbox-actions, .k2-lightbox-strip").count()).toBe(0);
         const [viewer, tools] = [await page.locator(".k2-lightbox").boundingBox(), await page.locator(".k2-lightbox-tools").boundingBox()];
         expect(viewer!.width).toBe(width);
-        // a narrow one has the tools below the file; a wide one keeps them in the middle of the line above it
-        if (width === 480) expect(Math.round(tools!.y + tools!.height)).toBe(Math.round(viewer!.y + viewer!.height));
-        else expect(Math.abs(tools!.x + tools!.width / 2 - (viewer!.x + viewer!.width / 2))).toBeLessThanOrEqual(1);
+        expect(Math.round(tools!.y + tools!.height)).toBe(Math.round(viewer!.y + viewer!.height));
+        await page.locator(".k2-lightbox-fit button").waitFor({ state: "visible" });
+        expect(await page.locator(".k2-lightbox-tools").evaluate((strip) => strip.scrollWidth <= strip.clientWidth)).toBe(true);
         expect(
           await page
             .locator(".k2-lightbox-sheet")

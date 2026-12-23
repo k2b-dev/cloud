@@ -146,14 +146,10 @@ moves it.
   fixed place and without an error. The filter asks the provider after
   250 ms; typing again stops a request that is still running.
 - **Preview,** from 75 rem: the column right of the list shows the file in
-  focus once the person used the list. A PDF shows its whole first page in
-  `PdfViewer`, a PNG, JPEG, GIF, WebP, or AVIF image shows itself, both on a
-  grey, rounded ground; other files and files that do not fit show their
-  icon in the same frame, with the name and facts below. Only PDFs and
-  images are read, through the provider's read stream after the focus
-  rested 250 ms, and only when their first bytes prove the type; **Add**
-  reuses what a preview read while it still has the listed size. Below 75 rem there is no preview and nothing
-  is read for one.
+  focus after the person uses the list. The [small viewer](/en/ui/v2/content/lightbox)
+  fills the column above the file name and facts. It reads supported files through
+  the provider after focus rests for 250 ms. **Add** reuses the bytes while the
+  size still matches. Below 75 rem the chooser skips the preview and its read.
 - **Pages:** 50 entries per page with **Load more**. Past 500 entries, a hint
   to filter by name takes its place.
 - **Loading** waits: grey rows appear only when a folder takes longer than

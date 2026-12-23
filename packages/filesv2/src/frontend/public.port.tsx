@@ -21,7 +21,7 @@ export function PublicTask(props: { children: JSX.Element }) {
 }
 
 /** The head of a share: its sign, its title and one quiet line, and the page's one action at its end. */
-export function PublicHead(props: { sign: PublicSign; title: string; meta: string; action?: JSX.Element }) {
+export function PublicHead(props: { sign: PublicSign; title: string; meta: string; expand?: JSX.Element; action?: JSX.Element }) {
   // resolved once, so the action is made once however often the head reads it
   const action = children(() => props.action);
   return (
@@ -35,6 +35,7 @@ export function PublicHead(props: { sign: PublicSign; title: string; meta: strin
           <p class="fp-meta">{props.meta}</p>
         </Show>
       </div>
+      {props.expand}
       <Show when={action()}>
         <div class="fp-end">{action()}</div>
       </Show>
@@ -54,13 +55,9 @@ export function PublicNote(props: { who: string; text: string }) {
   );
 }
 
-/** The picture of a single file (its first page, or the image itself) directly on the visitor frame’s wash. */
-export function PublicPreview(props: { label: string; picture: JSX.Element }) {
-  return (
-    <div class="fp-preview" role="img" aria-label={props.label}>
-      {props.picture}
-    </div>
-  );
+/** Reserve the viewer's full height before the picture arrives. */
+export function PublicPreview(props: { children: JSX.Element }) {
+  return <div class="fp-preview">{props.children}</div>;
 }
 
 /** One entry of a list: its picture or sign, its name and one quiet line, and its deed at the end. */

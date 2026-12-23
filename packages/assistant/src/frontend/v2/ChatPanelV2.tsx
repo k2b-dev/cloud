@@ -19,6 +19,7 @@ import {
 import { createStore, reconcile } from "solid-js/store";
 import { type ContextBoxActions, createHeldContextSnapshot } from "../AssistantChatContextBox";
 import { type ChatSidebarActions, type ChatSidebarState, createReadingFreeze } from "../AssistantChatSidebar";
+import { PreviewHead } from "../AssistantFilePreview";
 import { chatSidebarMessages } from "../chat-sidebar-messages";
 import { iconName } from "./assistant-nav";
 import { assistantV2Messages } from "./assistant-v2-messages";
@@ -202,7 +203,7 @@ export function ChatPanelContent(props: {
     });
   const unfoldId = (key: string) => `gv-${props.place}-unfold-${key.replace(/[^\w-]/g, "_")}`;
 
-  const Row = (row: { row: ChatPanelRow; onActivate?: () => void; unfolds?: boolean }) => {
+  const Row = (row: { row: ChatPanelRow; onActivate?: () => void; unfolds?: boolean; expand?: JSX.Element }) => {
     const unfolds = () => !!row.unfolds && !!row.row.unfold;
     const open = () => {
       if (unfolds()) return toggleUnfold(row.row.key);
@@ -266,6 +267,7 @@ export function ChatPanelContent(props: {
             </span>
           </span>
         </button>
+        {row.expand}
         {act()}
         <Show when={unfolds() || row.onActivate}>
           <i class="ti ti-chevron-right gv-chevron" aria-hidden="true" />
@@ -286,9 +288,7 @@ export function ChatPanelContent(props: {
     );
   };
 
-  // The unfolded file under its row: its preview, then "Open large" (the tab beside the chat, as a click did before)
-  // and "Download". A mail under Now is a file Gustav wrote (`.eml`), so it opens large too: a draft Gustav made in Mail
-  // is not a result of the chat's snapshot (only a source), so "In Mail öffnen" and "Senden" wait for #4809.
+  // The head opens the viewer. The separate tab action keeps the file beside the conversation.
   const Unfolded = (unfolded: { row: ChatPanelRow; file: ChatPanelUnfold }) => (
     <li class="gv-inline" id={unfoldId(unfolded.row.key)} aria-label={t().preview({ name: unfolded.row.title })}>
       <Show when={props.panel.source()}>
@@ -304,8 +304,8 @@ export function ChatPanelContent(props: {
           variant="secondary"
           onClick={() => props.actions.onOpen({ kind: "file", path: unfolded.file.path, title: unfolded.row.title })}
         >
-          <i class="ti ti-maximize" aria-hidden="true" />
-          {t().openLarge}
+          <i class="ti ti-layout-sidebar-right" aria-hidden="true" />
+          {unfolded.file.mail || unfolded.file.view ? t().openLarge : t().openTab}
         </Button>
         <ButtonLink size="sm" variant="secondary" href={props.panel.downloadHref(unfolded.file.path) ?? "#"} download={unfolded.file.name}>
           <i class="ti ti-download" aria-hidden="true" />
@@ -353,14 +353,21 @@ export function ChatPanelContent(props: {
               </div>
               <ul class="gv-rows">
                 <For each={group.rows}>
-                  {(row) => (
-                    <>
-                      <Row row={row} unfolds onActivate={row.detail ? () => choose("context") : undefined} />
-                      <Show keyed when={unfolded().has(row.key) && row.unfold}>
-                        {(file) => <Unfolded row={row} file={file} />}
-                      </Show>
-                    </>
-                  )}
+                  {(row) => {
+                    const [expand, setExpand] = createSignal<JSX.Element>();
+                    return (
+                      <>
+                        <Row row={row} expand={expand()} unfolds onActivate={row.detail ? () => choose("context") : undefined} />
+                        <Show keyed when={unfolded().has(row.key) && row.unfold}>
+                          {(file) => (
+                            <PreviewHead.Provider value={(button) => setExpand(() => button)}>
+                              <Unfolded row={row} file={file} />
+                            </PreviewHead.Provider>
+                          )}
+                        </Show>
+                      </>
+                    );
+                  }}
                 </For>
                 <Show when={group.key === "context" && props.actions.sidebar.onOpenSecrets}>
                   {(open) => (

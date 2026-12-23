@@ -15066,6 +15066,9 @@
 .k2-ui .k2-lightbox[data-compact]:not([data-tools]) > .k2-lightbox-head {
   display: none;
 }
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-tools {
+  border-bottom: var(--k2-hairline);
+}
 .k2-ui .k2-lightbox[data-compact] :is(.k2-lightbox-sheet, .k2-lightbox-text, .k2-lightbox-view) {
   border-radius: 0;
 }
@@ -15297,6 +15300,18 @@
   display: none;
 }
 @container k2-lightbox (width > 880px) {
+  .k2-ui .k2-lightbox[data-compact] > .k2-lightbox-head {
+    order: 1;
+    height: 50px;
+    padding: 0;
+    border-bottom: 0;
+  }
+  .k2-ui .k2-lightbox[data-compact] .k2-lightbox-tools {
+    border-top: var(--k2-hairline);
+    height: 100%;
+    width: 100%;
+    justify-content: center;
+  }
   /* the same room on both sides puts the tools in the middle of the viewer, whatever stands beside them */
   .k2-ui .k2-lightbox[data-tools] > .k2-lightbox-head > .k2-lightbox-actions {
     flex: 1 0 0;
@@ -16255,7 +16270,14 @@
   }
 }
 @container k2-lightbox (width <= 370px) {
-  .k2-ui .k2-lightbox-fit,
+  /* Keep fit beside turn even in a narrow preview column. */
+  .k2-ui .k2-lightbox[data-compact] .k2-lightbox-tools .k2-btn {
+    min-width: 30px;
+  }
+  .k2-ui .k2-lightbox[data-compact] .k2-lightbox-scale > .k2-btn {
+    min-width: 48px;
+  }
+  .k2-ui .k2-lightbox:not([data-compact]) .k2-lightbox-fit,
   .k2-ui .k2-lightbox-name :is(.k2-btn-label, .k2-lightbox-name) > .k2-icon,
   .k2-ui .k2-lightbox-name > .k2-icon {
     display: none;

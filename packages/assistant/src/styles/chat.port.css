@@ -309,9 +309,7 @@
 }
 :is(.gv-pnl, .gv-sheet) .gv-inline__wait {
   display: block;
-  height: 120px;
-  border-radius: 4px;
-  box-shadow: 0 0 0 1px var(--k2-line);
+  height: min(24rem, 55svh);
 }
 /* a mail Gustav wrote, unfolded (panel.css .mailv): to whom and its subject over its text */
 :is(.gv-pnl, .gv-sheet) .gv-mailv {

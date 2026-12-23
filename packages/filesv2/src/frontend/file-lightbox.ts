@@ -28,7 +28,7 @@ export type FileLightboxMessages = {
 const TEXT_KINDS = new Set(["markdown", "json", "delimited-text", "text"]);
 
 /** An address for bytes the page already has; it ends with the read that asked for it. */
-const heldAddress = (blob: Blob, signal: AbortSignal) => {
+export const heldAddress = (blob: Blob, signal: AbortSignal) => {
   signal.throwIfAborted();
   const address = URL.createObjectURL(blob);
   signal.addEventListener("abort", () => URL.revokeObjectURL(address), { once: true });

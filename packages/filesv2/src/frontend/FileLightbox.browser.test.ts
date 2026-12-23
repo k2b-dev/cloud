@@ -587,8 +587,7 @@ describe("the small viewer in the details", () => {
     try {
       session.failing.add("Packing_list.txt");
       await small(tab, ["Archive.zip", "Draft.docx", "Broken.docx", "Packing_list.txt"]);
-      expect(await viewer(tab, "Archive.zip").locator("dialog").count()).toBe(0);
-      expect(await viewer(tab, "Archive.zip").locator(".k2b-file-type-icon").count()).toBe(1);
+      await viewer(tab, "Archive.zip").getByText("There is no preview for this file.").waitFor();
       await viewer(tab, "Draft.docx").locator('.k2-lightbox-content[data-state="loading"]').waitFor();
       await viewer(tab, "Broken.docx").locator(".k2-lightbox-notice").waitFor();
       const failed = viewer(tab, "Packing_list.txt");

@@ -96,6 +96,7 @@ const workbook = (item: LightboxItem) =>
   item.file?.mediaType?.split(";")[0]?.toLowerCase() === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const kindOf = (item: LightboxItem, full: boolean): Kind => {
   if (item.content) return "content";
+  if (item.file?.size === 0) return "none";
   const file = item.file ?? { path: item.name };
   const kind = getFileViewPreviewKind(file);
   if (
@@ -856,6 +857,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
                       <LightboxStage
                         item={shown}
                         kind={shownKind}
+                        compact={props.compact}
                         views={views}
                         zoom={zoom}
                         angle={angle()}
@@ -964,6 +966,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
 const LightboxStage = (props: {
   item: LightboxItem;
   kind: Kind;
+  compact?: boolean;
   /** Loads the text renderer; a text file is "none" without it. */
   views: (() => Promise<LightboxRenderers>) | undefined;
   zoom: Accessor<number>;
@@ -1019,7 +1022,7 @@ const LightboxStage = (props: {
     if (why === "protected") return { title: t().protected, hint: t().protectedHint };
     if (why === "too-large") return { title: t().pdfTooLarge };
     if (props.kind === "office") return { title: t().notPossible, hint: t().notPossibleHint };
-    return { title: t().failed, hint: props.item.downloadUrl || props.item.onDownload ? t().failedHint : undefined };
+    return { title: t().failed, hint: !props.compact && (props.item.downloadUrl || props.item.onDownload) ? t().failedHint : undefined };
   };
 
   // Each attempt owns a signal: moving on, closing, or trying again stops what the previous one still loads.
@@ -1130,7 +1133,7 @@ const LightboxStage = (props: {
                 {t().retry}
               </Button>
             </Show>
-            {download()}
+            <Show when={!props.compact}>{download()}</Show>
           </div>
         </div>
       </Show>
@@ -1256,9 +1259,11 @@ const LightboxStage = (props: {
           <Match when={props.kind === "none"}>
             <div class="k2-lightbox-notice">
               <Icon name={sign().icon} color={sign().color} />
-              <b>{props.item.name}</b>
-              <span>{t().noPreview}</span>
-              <Show when={props.item.meta}>{(meta) => <span>{meta()}</span>}</Show>
+              <Show when={!props.compact}>
+                <b>{props.item.name}</b>
+              </Show>
+              <span>{props.item.file?.size === 0 ? t().emptyFile : t().noPreview}</span>
+              <Show when={!props.compact && props.item.meta}>{(meta) => <span>{meta()}</span>}</Show>
               <Show when={props.item.downloadUrl || props.item.onDownload}>
                 <div class="k2-lightbox-notice-actions">{download()}</div>
               </Show>

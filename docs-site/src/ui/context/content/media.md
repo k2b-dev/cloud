@@ -74,7 +74,7 @@ export function ReportPreview() {
 }
 ```
 
-**In a details column** that already names the file and holds its commands, add `compact`. The file then stands without the head, square and from edge to edge, with one strip of tools below. The column offers its own way to open the file large: `onOpen` runs on a press on a picture that is no larger than its place, and a button beside the name does the same for every file. `onPageChange` tells the page of a PDF in view; pass it as the item's `page` and the large view goes on there.
+**In a column, panel, dialog, tab or unfolded result**, reserve the height before reading the file. Use `embedded compact` when the surrounding view names the file. The file fills the width with square corners. One strip below it holds the page, zoom, fit and rotation controls between two lines. Put an `arrows-maximize` button labelled **Open large preview** in the surrounding head. Use the same handler for `onOpen` on a fitted picture. Pass the PDF page from `onPageChange` as the large item's `page`. Escape and Close return focus to the opener. Thumbnails, chips and rows open the large viewer directly.
 
 ```tsx
 <div class="details-file">
@@ -97,7 +97,7 @@ Forward the loader's `AbortSignal` to `fetch`. Switching files, closing, and ret
 
 Use the item's `actions` for commands such as **Save to Files**. Each action needs a label, a Tabler icon class such as `ti ti-download`, and an `onClick` handler. The **More actions** menu of the viewer lists them at any width. The menu closes when someone chooses an action, so confirm its result with a toast. Set `danger: true` on an action that destroys something, such as **Delete attachment**: it stands in red at the end of the menu, after a line. The viewer's `actions` callback returns an extra control such as **Select** in a file chooser.
 
-With several files a strip at the bottom shows them in order and wraps from the last file to the first. The file name and the counter open the complete file list. A single file has no strip. The page column of a PDF navigates within the current file. **Open in new tab** requests a fresh URL when `src` is a function. Set `newTab: false` on a file that your server offers only as a download. The name shows the item's `meta` as its hint, so keep facts there that people do not need at a glance. See the [Lightbox reference](/en/ui/v2/content#lightbox) for PDF sizing, scan limits, spreadsheet settings, and all props.
+With several files a strip at the bottom shows them in order and wraps from the last file to the first. The file name and the counter open the complete file list. A single file has no strip. The page column of a PDF navigates within the current file. **Open in new tab** requests a fresh URL when `src` is a function. Set `newTab: false` on a file that your server offers only as a download. The name shows the item's `meta` as its hint, so keep facts there that people do not need at a glance. See the [Lightbox reference](/en/ui/v2/content/lightbox) for PDF sizing, scan limits, spreadsheet settings, and all props.
 
 ## Thumbnail strip
 
@@ -210,7 +210,7 @@ Without a height, the viewport takes the height of its content. Give it a height
 
 ## API reference
 
-Use the exported [`LightboxProps`](/en/ui/v2/content#lightbox) to check which controls a pane or overlay takes. Both require `items` and `renderers`.
+Use the exported [`LightboxProps`](/en/ui/v2/content/lightbox) to check which controls a pane or overlay takes. Both require `items` and `renderers`.
 
 ```ts
 type ThumbnailStripItem = { id: string; name: string; thumbnail?: string | (() => JSX.Element); dirty?: boolean };

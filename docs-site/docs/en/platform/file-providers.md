@@ -134,10 +134,10 @@ list is shared by choosing and saving for this document.
   take a file by its name or type. Serve stored files with
   `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff` as
   for any upload.
-- **Previews** of PDFs and raster images read the file through the same
-  read stream, with the same limits, `accept`, and type proof, after the
-  focus rested 250 ms; only a file whose first bytes prove a PDF or an image
-  is drawn. **Add** reuses what a preview read when it still has the listed
+- **Previews** use the provider's read stream after focus rests for 250 ms.
+  The same limits, `accept` and type checks apply. The viewer can show
+  text, Markdown, code, CSV, TSV, XLSX, PDFs, raster images, audio and video.
+  Blocked files and SVGs stay unread. **Add** reuses what a preview read when it still has the listed
   size; otherwise it reads the file again within the choice's limits. The
   browser keeps previews of the selected files and the one shown last, at
   most `maxTotalBytes` together beyond that one, and drops them when the
@@ -214,11 +214,14 @@ a provider. Keep each file's item stable so the reader can return to the
 same PDF page and zoom level. Pass the loader's abort signal to `fetch`.
 The provider checks access each time it serves the file.
 
-For a receipt beside a form, give the containing pane a height and use
-`embedded`. Set `initialPages="closed"` to hide the page thumbnails at
-first and `initialFit="page"` to show the whole page. The tools of the
-file stand on a strip below it, and the button in the head expands the
-preview. The reader returns to the form without reopening the file.
+For the [small viewer](/en/ui/v2/content/lightbox), call
+`const viewer = createSmallViewer(item)` from `@k2b/cloud/browser/files`.
+Have the accessor return a stable `LightboxItem` for each revision or `undefined` for no
+selection. Render `<viewer.Expand />` in the head and `<viewer.Preview />`
+in the space reserved for the file. The second argument sets the delay
+before reading in milliseconds (150 by default). If an existing gallery
+owns the large view, render `SmallViewer` with `item`, `onOpen` and
+`onPageChange` and pass the current page to the gallery.
 
 For an overlay, mount the viewer when the reader opens a file and remove
 it in `onClose`. Use `renderers={lightboxRenderers}` from `@k2b/ui` on

@@ -1,15 +1,15 @@
+import { SmallViewer } from "@k2b/cloud/browser/files";
 import { query } from "@k2b/stdlib/solid";
-import { Button, FileTypeIcon, MarkdownView, Placeholder } from "@k2b/ui";
+import { Button, MarkdownView, Placeholder } from "@k2b/ui";
 import { Show } from "solid-js";
 import type { FileEntry } from "../contracts";
 import { useBrowserMessages } from "./browser-messages";
 import { filePreviewItem } from "./file-lightbox";
 import { previewKind, readContent } from "./file-preview";
 import { previewRevision, previewSource } from "./preview-client";
-import { SmallViewer } from "./v2/SmallViewer";
 
 /** A file whose details or folder can show something of it; everything else keeps its type sign in the list. */
-export const hasPreview = (entry: FileEntry) => !entry.directory && Boolean(previewSource(entry) || previewKind(entry));
+export const hasPreview = (entry: FileEntry) => !entry.directory && entry.size > 0 && Boolean(previewSource(entry) || previewKind(entry));
 
 /**
  * The file in its details: the Lightbox small and in place, to read, scroll, page through and enlarge. The column around
@@ -30,15 +30,15 @@ export default function FilePreview(props: {
     <Show keyed when={JSON.stringify([props.baseId, props.locationKey, props.entry.path, previewRevision(props.entry)])}>
       {(_key) => {
         const { entry } = props;
-        const item = filePreviewItem(props.baseId, entry, b().previewFailed);
+        const item = entry.size ? filePreviewItem(props.baseId, entry, b().previewFailed) : null;
         const kind = previewKind(entry);
         return (
           <div class="filesv2-viewer" data-kind={item ? (kind === "video" || kind === "audio" ? kind : undefined) : "none"}>
-            <Show when={item} fallback={<FileTypeIcon name={entry.name} size="lg" />}>
-              {(shown) => (
-                <SmallViewer item={shown()} onOpen={() => props.onExpand()} onPageChange={(page) => props.onPageChange?.(page)} />
-              )}
-            </Show>
+            <SmallViewer
+              item={item ?? { name: entry.name, file: { path: entry.path, size: entry.size } }}
+              onOpen={() => props.onExpand()}
+              onPageChange={(page) => props.onPageChange?.(page)}
+            />
           </div>
         );
       }}
