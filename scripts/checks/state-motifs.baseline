@@ -1,21 +1,6 @@
 # Known empty states an app draws itself, and calls of Empty that still name an icon.
 # One occurrence per line: <file> | <state|line|icon> | <detail>.
 # The rule never adds lines; `bun scripts/check.ts state-motifs --fix` removes resolved findings.
-packages/accounts/src/frontend/deleted-accounts/DeletedAccountsScreen.tsx | line | fallback Text
-packages/accounts/src/frontend/groups/detail/GroupScreen.tsx | state | gr-quiet
-packages/accounts/src/frontend/groups/detail/GroupScreen.tsx | state | gr-quiet
-packages/accounts/src/frontend/groups/detail/GroupScreen.tsx | state | gr-quiet
-packages/accounts/src/frontend/groups/detail/GroupScreen.tsx | state | gr-quiet
-packages/accounts/src/frontend/notifications/NotificationScreen.tsx | icon | Empty icon
-packages/accounts/src/frontend/overview/OverviewScreen.tsx | line | fallback p
-packages/accounts/src/frontend/overview/OverviewScreen.tsx | line | fallback p
-packages/accounts/src/frontend/overview/OverviewScreen.tsx | state | ao-quiet
-packages/accounts/src/frontend/requests/RequestsScreen.tsx | icon | empty icon
-packages/accounts/src/frontend/service-accounts/DirectoryAccessSection.tsx | icon | Empty icon
-packages/accounts/src/frontend/users/detail/UserScreen.tsx | line | fallback p
-packages/accounts/src/frontend/users/detail/UserScreen.tsx | state | ar-quiet
-packages/accounts/src/frontend/users/detail/record-port.tsx | state | ar-empty
-packages/accounts/src/frontend/users/new/NewUserScreen.tsx | state | nu-quiet
 packages/assistant/src/chat-code/SecretsDialog.tsx | icon | Placeholder icon
 packages/assistant/src/chat-code/SecretsDialog.tsx | line | fallback p
 packages/assistant/src/frontend/AssistantChatContextBox.tsx | line | fallback p
@@ -97,65 +82,6 @@ packages/cloud/src/ssr/code-page/v2/parts.tsx | state | cp-empty
 packages/cloud/src/ssr/global-search.port.tsx | line | fallback p
 packages/cloud/src/ssr/global-search.port.tsx | state | gs-empty
 packages/cloud/src/ssr/global-search.port.tsx | state | gs-empty
-packages/contacts/src/frontend/_components/ContactAddressEditor.tsx | state | contacts-address-editor__empty-hint
-packages/contacts/src/frontend/_components/ContactDetailPanel.tsx | icon | Placeholder icon
-packages/contacts/src/frontend/_components/ContactDuplicatesDialog.tsx | icon | Placeholder icon
-packages/contacts/src/frontend/_components/Directory.island.tsx | icon | Empty icon
-packages/contacts/src/frontend/_components/Directory.island.tsx | icon | Empty icon
-packages/contacts/src/frontend/_components/Directory.island.tsx | icon | Empty icon
-packages/contacts/src/frontend/_components/Directory.island.tsx | icon | detailEmpty icon
-packages/core/src/pages/admin/_area/LegacySection.tsx | icon | empty icon
-packages/core/src/pages/admin/ai/BudgetsScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/ai/PeopleScreen.tsx | icon | Empty icon
-packages/core/src/pages/admin/ai/PeopleScreen.tsx | icon | Empty icon
-packages/core/src/pages/admin/ai/PeopleScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/ai/ProjectsScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/ai/ProjectsScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/ai/ProvidersScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/ai/ProvidersScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/ai/ProvidersScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/ai/SettingsScreen.tsx | icon | Empty icon
-packages/core/src/pages/admin/ai/SkillsScreen.tsx | icon | Empty icon
-packages/core/src/pages/admin/ai/SkillsScreen.tsx | icon | Empty icon
-packages/core/src/pages/admin/ai/SkillsScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/ai/SkillsScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/ai/UsageScreen.tsx | icon | Empty icon
-packages/core/src/pages/admin/ai/UsageScreen.tsx | icon | Empty icon
-packages/core/src/pages/admin/ai/UsageScreen.tsx | icon | Empty icon
-packages/core/src/pages/admin/ai/UsageScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/ai/UsageScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/ai/UsageScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/ai/UsageScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/ai/provider-dialogs.tsx | icon | Empty icon
-packages/core/src/pages/admin/announcements/AnnouncementsScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/apps/Domains.tsx | icon | Empty icon
-packages/core/src/pages/admin/apps/Keys.tsx | line | fallback Text
-packages/core/src/pages/admin/code/AutomationsScreen.tsx | icon | Empty icon
-packages/core/src/pages/admin/code/AutomationsScreen.tsx | icon | Empty icon
-packages/core/src/pages/admin/code/OperationsScreen.tsx | icon | Empty icon
-packages/core/src/pages/admin/code/PolicyScreen.tsx | line | fallback Text
-packages/core/src/pages/admin/code/review-code.tsx | line | fallback p
-packages/core/src/pages/admin/code/review-page.port.tsx | line | fallback p
-packages/core/src/pages/admin/outgoing-mail/AppsScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/outgoing-mail/AppsScreen.tsx | line | fallback Text
-packages/core/src/pages/admin/outgoing-mail/LogScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/outgoing-mail/LogScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/outgoing-mail/ProfilesScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/rail/NavigationScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/signin/LinuxIdentities.tsx | icon | empty icon
-packages/core/src/pages/admin/storage/StorageScreen.tsx | icon | empty icon
-packages/core/src/pages/admin/storage/StorageScreen.tsx | line | fallback Text
-packages/core/src/pages/me/AccountWorkspace.tsx | icon | Empty icon
-packages/core/src/pages/me/ProfileScreen.island.tsx | icon | Empty icon
-packages/core/src/pages/me/notifications.port.tsx | icon | Empty icon
-packages/core/src/pages/visitor.port.tsx | state | cv-quiet
-packages/dashboard/src/frontend/dashboard-gallery.tsx | icon | Empty icon
-packages/dashboard/src/frontend/dashboard-gallery.tsx | icon | Empty icon
-packages/dashboard/src/frontend/dashboard-home.tsx | icon | empty icon
-packages/dashboard/src/frontend/widget-body.tsx | icon | Empty icon
-packages/dashboard/src/frontend/widget-body.tsx | icon | Empty icon
-packages/dashboard/src/frontend/widget-body.tsx | icon | Empty icon
-packages/dashboard/src/frontend/widget-body.tsx | line | fallback Text
 packages/filesv2/src/frontend/FileInspector.tsx | line | fallback p
 packages/filesv2/src/frontend/FileInspector.tsx | state | filesv2-details-none
 packages/filesv2/src/frontend/FilePreview.tsx | icon | Placeholder icon
@@ -225,13 +151,6 @@ packages/grids/src/frontend/v2/sql/SqlConsole.port.tsx | state | sq-empty
 packages/grids/src/frontend/v2/table/TableScreen.tsx | icon | Empty icon
 packages/grids/src/frontend/v2/table/TableScreen.tsx | icon | Empty icon
 packages/grids/src/frontend/v2/tiles/BoardScreen.port.tsx | state | gb-empty
-packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | line | fallback p
-packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | line | fallback p
-packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | line | fallback p
-packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | line | fallback p
-packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | line | fallback p
-packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | state | ih-empty
-packages/ipa-hosts/src/frontend/_components/hosts.port.tsx | state | ih-quiet
 packages/mail/src/frontend/MailCodeTools.tsx | state | mail-code-catchup__quiet
 packages/mail/src/frontend/_components/MailActivityDialog.tsx | icon | Empty icon
 packages/mail/src/frontend/_components/MailAttachmentLinksSettings.tsx | line | fallback Text
@@ -279,10 +198,6 @@ packages/notebooks/src/frontend/_components/AdminNotebooksScreen.tsx | line | fa
 packages/notebooks/src/frontend/_components/AdminNotebooksScreen.tsx | line | fallback p
 packages/notebooks/src/frontend/_components/AdminNotebooksScreen.tsx | line | fallback p
 packages/notebooks/src/frontend/lib/notebook-maps.tsx | state | notebook-map__empty
-packages/oauth/src/frontend/_components/OAuthScreen.tsx | line | fallback Text
-packages/oauth/src/frontend/_components/authorize.port.tsx | state | ov-quiet
-packages/oauth/src/frontend/_components/authorize.port.tsx | state | ov-quiet
-packages/proxy-auth/src/frontend/_components/ProxyAuthScreen.tsx | icon | Empty icon
 packages/pulse/src/frontend/admin/BasesView.tsx | icon | empty icon
 packages/pulse/src/frontend/screens/SettingsScreen.tsx | icon | Empty icon
 packages/pulse/src/frontend/screens/SourcesScreen.tsx | icon | Empty icon
@@ -291,9 +206,6 @@ packages/pulse/src/frontend/screens/SourcesScreen.tsx | icon | empty icon
 packages/pulse/src/frontend/screens/SqlNavigator.tsx | icon | Empty icon
 packages/pulse/src/frontend/screens/SqlNavigator.tsx | icon | Empty icon
 packages/pulse/src/frontend/screens/SqlScreen.tsx | icon | empty icon
-packages/pwa/src/frontend/start.page.tsx | icon | Placeholder icon
-packages/pwa/src/frontend/start.page.tsx | icon | Placeholder icon
-packages/pwa/src/frontend/start.page.tsx | icon | Placeholder icon
 packages/spaces/src/frontend/[id]/_components/calendar/PhoneAgenda.port.tsx | state | sp-cal-quiet
 packages/spaces/src/frontend/[id]/_components/calendar/TaskTray.port.tsx | state | sp-tray-empty
 packages/spaces/src/frontend/[id]/_components/detail/EventInvitations.port.tsx | icon | Empty icon
@@ -312,9 +224,6 @@ packages/spaces/src/pwa/TaskDetail.tsx | icon | Placeholder icon
 packages/spaces/src/pwa/TaskDetail.tsx | icon | Placeholder icon
 packages/spaces/src/pwa/TaskDetail.tsx | state | spaces-pwa-task__quiet
 packages/speedtest/src/ui/speedtest.port.tsx | state | spd-empty
-packages/tools/src/frontend/tools/QrCodeGenerator.island.tsx | icon | Empty icon
-packages/tools/src/frontend/tools/WebhookTester.island.tsx | icon | Empty icon
-packages/tools/src/frontend/tools/webhook-tester.port.tsx | state | wht-quiet
 packages/venue/src/frontend/_components/fit-list.tsx | line | fallback p
 packages/venue/src/frontend/_components/venue-workspace/public-page-editor.tsx | icon | Empty icon
 packages/venue/src/frontend/public/[slug]/feedback/guest-feedback.port.tsx | state | vf-quiet
@@ -331,10 +240,3 @@ packages/weather/src/frontend/WeatherScreen.tsx | state | wxp-none
 packages/weather/src/frontend/WeatherScreen.tsx | state | wxp-none
 pwas/notes/src/views/Overview.tsx | line | fallback div
 pwas/notes/src/views/Palette.tsx | line | fallback div
-pwas/pwa-auth/src/Clouds.tsx | state | auth-quiet
-pwas/pwa-auth/src/Clouds.tsx | state | auth-quiet
-pwas/pwa-auth/src/Clouds.tsx | state | auth-quiet
-pwas/pwa-auth/src/Clouds.tsx | state | auth-quiet
-pwas/pwa-auth/src/Clouds.tsx | state | auth-quiet
-pwas/pwa-auth/src/Details.tsx | state | auth-quiet
-pwas/pwa-auth/src/Notifications.tsx | state | auth-quiet
