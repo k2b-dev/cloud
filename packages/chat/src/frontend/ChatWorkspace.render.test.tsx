@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { createComponent } from "solid-js";
+import { type ComponentProps, createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import { chatMessages } from "../messages";
@@ -71,10 +71,12 @@ describe("ChatWorkspace server render", () => {
     const t = chatMessages.resolve([locale]).t;
     test(`empty sidebar and work area in ${locale}`, () => {
       const html = render(locale, props());
-      expect(html).toContain(t.noneYet);
-      expect(html).toContain(t.noChatsTitle);
+      // the sidebar says it in one quiet line in the middle, the work area with a motif
+      expect(html).toMatch(
+        new RegExp(`data-align="center"[^>]*data-variant="inline"[^>]*><div class="k2b-placeholder__description">${t.noneYet}`),
+      );
       expect(html).toContain('data-name="welcome"');
-      expect(html).toContain(t.noChatsDescription);
+      expect(html).toContain(t.noChats);
     });
     test(`channel discovery renders its authorized seed after loading in ${locale}`, () => {
       const channel = { ...conversation, channel: true, purpose: "Decisions for the studio" };
@@ -94,7 +96,7 @@ describe("ChatWorkspace server render", () => {
       expect(html).toContain(channel.purpose);
       expect(html).toContain(t.subscribed);
       expect(html).toContain('value="studio"');
-      expect(html).not.toContain(t.noChatsTitle);
+      expect(html).not.toContain(t.noChats);
     });
     test(`list titles, sender previews, times and selection placeholder in ${locale}`, () => {
       const rows: ChatWorkspaceProps["sidebar"]["items"] = [
@@ -153,7 +155,7 @@ describe("ChatWorkspace server render", () => {
       expect(html).toContain('datetime="2026-10-12T10:30:00.000Z"');
       expect(html).toContain("10:30");
       expect(html).toContain(t.yesterday);
-      expect(html).toContain(t.selectChatTitle);
+      expect(html).toContain(t.selectChat);
     });
     for (const permission of ["write", "read"] as const) {
       test(`open ${permission} chat header and composer in ${locale}`, () => {
@@ -180,7 +182,6 @@ describe("ChatWorkspace server render", () => {
     }
     test(`no access reveals neither chat title nor address identifier in ${locale}`, () => {
       const html = render(locale, { ...props(), chatId: "Secret", open: null });
-      expect(html).toContain(t.threadUnavailable);
       expect(html).toContain('data-name="lock"');
       expect(html).toContain(t.noAccessDescription);
       expect(html).not.toContain("Secret board");
@@ -514,6 +515,33 @@ test("a partial For you page offers Retry and does not claim the list is empty",
   expect(html).toContain("Some discussions could not be checked.");
   expect(html).toContain(chatMessages.resolve(["en"]).t.retry);
   expect(html).not.toContain(chatMessages.resolve(["en"]).t.forYouEmpty);
+});
+
+test("an empty and a failed For you page show a motif, one sentence and at most one underlined action", () => {
+  for (const locale of ["en", "de"]) {
+    const t = chatMessages.resolve([locale]).t;
+    const page = (initial: ComponentProps<typeof ForYou>["initial"]) =>
+      renderChild(locale, () =>
+        createComponent(ForYou, {
+          initial,
+          basePath: "/app/chat",
+          dateConfig: props().dateConfig,
+          now: () => new Date(now),
+          revision: 0,
+          onOpen: async () => {},
+          onBack: async () => {},
+        }),
+      );
+    const empty = page({ items: [], nextCursor: "", incomplete: false });
+    expect(empty).toMatch(/data-state="empty"[\s\S]*data-name="inbox"/);
+    expect(empty).toContain(t.forYouEmpty);
+    expect(empty).not.toContain("k2-state-inline");
+    const failed = page(null);
+    expect(failed).toMatch(/data-state="error"[\s\S]*role="alert"[\s\S]*data-name="error"/);
+    expect(failed).toContain(t.forYouFailed);
+    expect(failed.match(/k2-state-inline/g)).toHaveLength(1);
+    expect(failed).toContain(t.retry);
+  }
 });
 
 test("rare destinations use the same localized loading surface for SSR and their first client render", () => {

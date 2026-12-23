@@ -787,7 +787,7 @@ test("the chat list draws only the rows in sight and loads the next page at its 
 }, 120_000);
 
 // Last in this file: it starts from an empty harness. A list without chats still has the discussions about places to
-// read, so it keeps its end until they answered; "None yet" shows only when every source is read to its end. When the
+// read, so it keeps its end until they answered; "No chats yet." shows only when every source is read to its end. When the
 // discussions fail, the list's end says so and loads them again only when asked.
 test("a list without chats keeps its end until the discussions answered, says when they failed and loads them only on retry", async () => {
   harness.reset();
@@ -801,7 +801,7 @@ test("a list without chats keeps its end until the discussions answered, says wh
     await retry.waitFor();
     const asked = () => harness.systemRequests.filter((request) => request.path === "/api/chat/system-chats").length;
     expect(asked()).toBe(1);
-    expect(await page.getByText("None yet", { exact: true }).count()).toBe(0);
+    expect(await page.getByText("No chats yet.", { exact: true }).count()).toBe(0);
     // nothing loads by itself while the failure stands
     for (let frame = 0; frame < 3; frame++) await settled(page);
     expect(asked()).toBe(1);
@@ -809,7 +809,7 @@ test("a list without chats keeps its end until the discussions answered, says wh
     await list.locator('[data-k2-part="Row"]', { hasText: "Lager Süd" }).waitFor();
     expect(asked()).toBe(2);
     await list.locator('[data-k2-part="Failed"]').waitFor({ state: "detached" });
-    expect(await page.getByText("None yet", { exact: true }).count()).toBe(0);
+    expect(await page.getByText("No chats yet.", { exact: true }).count()).toBe(0);
     expect(errors).toEqual([]);
   } finally {
     await close();
@@ -874,7 +874,7 @@ test("a list without chats says there are none only once the discussions answere
   const { page, errors, close } = await load("/app/chat", 1440, 900);
   try {
     const asked = () => harness.systemRequests.filter((request) => request.path === "/api/chat/system-chats").length;
-    await page.getByText("None yet", { exact: true }).waitFor();
+    await page.locator('[data-k2-part="Empty"]:has(> .k2-ill[data-name="welcome"])').getByText("No chats yet.", { exact: true }).waitFor();
     expect(asked()).toBe(1);
     expect(await page.locator('[data-k2-part="Loading"]').count()).toBe(0);
     expect(errors).toEqual([]);

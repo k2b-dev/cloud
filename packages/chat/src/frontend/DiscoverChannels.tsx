@@ -1,5 +1,5 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
-import { Button, IconButtonLink, InlineGuidance, ScrollArea, Skeleton, TextInput, toast, useLocale } from "@k2b/ui";
+import { Button, IconButtonLink, Placeholder, ScrollArea, Skeleton, TextInput, toast, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, For, type JSX, on, onCleanup, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { z } from "zod";
@@ -176,17 +176,20 @@ export default function DiscoverChannels(props: DiscoverChannelsProps): JSX.Elem
               </div>
             </Show>
             <Show when={error()}>
-              <InlineGuidance tone="danger" role="alert">
-                {t().channelListFailed}{" "}
-                <Button variant="text" onClick={retry}>
-                  {t().retry}
-                </Button>
-              </InlineGuidance>
+              <Placeholder
+                variant={rows.length > 0 ? "inline" : "compact"}
+                state="error"
+                description={t().channelListFailed}
+                inlineAction={{ label: t().retry, onClick: retry }}
+              />
             </Show>
             <Show when={!busy() && !error() && rows.length === 0}>
-              <p class="py-6 text-sm text-secondary" role="status">
-                {props.query ? t().channelSearchEmpty({ query: props.query }) : t().noChannels}
-              </p>
+              <div role="status">
+                <Placeholder
+                  state={props.query ? "no-results" : "empty"}
+                  description={props.query ? t().channelSearchEmpty({ query: props.query }) : t().noChannels}
+                />
+              </div>
             </Show>
             <ul aria-label={t().channels} class="flex flex-col py-3">
               <For each={rows}>

@@ -1,6 +1,6 @@
 import { type LinkNavigateEvent, listenPopState, navigate } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
-import { AppWorkspace, Button, FilterToggle, InlineGuidance, Skeleton, TextInput, useLocale } from "@k2b/ui";
+import { AppWorkspace, Button, FilterToggle, Illustration, InlineGuidance, Placeholder, Skeleton, TextInput, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { chatMessages } from "../messages";
@@ -237,15 +237,18 @@ export default function SystemThreadDirectory(props: {
           </InlineGuidance>
         </Show>
         <Show when={status() === "failed"}>
-          <InlineGuidance tone="danger" role="status">
-            {t().threadsLoadFailed}{" "}
-            <Button variant="text" size="xs" onClick={() => void load(appending())}>
-              {t().retry}
-            </Button>
-          </InlineGuidance>
+          <Placeholder
+            variant={page()?.items.length ? "inline" : "compact"}
+            state="error"
+            description={t().threadsLoadFailed}
+            inlineAction={{ label: t().retry, onClick: () => void load(appending()) }}
+          />
         </Show>
         <Show when={status() === "ready" && page()?.items.length === 0 && page()?.nextCursor == null}>
-          <p class="chat-threads-page__empty">{input() || filter() ? t().noThreadMatches : t().noItemThreads}</p>
+          <Placeholder
+            description={input() || filter() ? t().noThreadMatches : t().noItemThreads}
+            illustration={<Illustration name={input() ? "search" : filter() ? "filter" : "inbox"} />}
+          />
         </Show>
         <Show when={page()?.nextCursor != null}>
           <Button

@@ -1,5 +1,5 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
-import { AppWorkspace, Button, InlineGuidance, useLocale } from "@k2b/ui";
+import { AppWorkspace, Button, InlineGuidance, Placeholder, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, on, Show } from "solid-js";
 import { chatMessages } from "../messages";
 import ChatList, { IncompleteUnread } from "./ChatList";
@@ -68,12 +68,12 @@ export default function ChatSystemChats(props: {
         <Show when={props.expanded}>
           <ChatList system {...props.list} rows={rows()} onOpen={props.onOpen} hasMore={false} onMore={() => {}} />
           <Show when={props.state.status() === "failed"}>
-            <InlineGuidance tone="danger" role="status">
-              {t().systemChatsFailed}{" "}
-              <Button variant="text" size="xs" onClick={() => void props.state.load(props.state.more())}>
-                {t().retry}
-              </Button>
-            </InlineGuidance>
+            <Placeholder
+              variant="inline"
+              state="error"
+              description={t().systemChatsFailed}
+              inlineAction={{ label: t().retry, onClick: () => void props.state.load(props.state.more()) }}
+            />
           </Show>
           <Show when={props.state.status() === "ready" && props.state.page()?.skipped.length}>
             <InlineGuidance tone="warning" role="status">

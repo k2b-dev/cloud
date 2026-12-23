@@ -16,12 +16,6 @@ packages/accounts/src/frontend/users/detail/UserScreen.tsx | state | ar-quiet
 packages/accounts/src/frontend/users/detail/record-port.tsx | state | ar-empty
 packages/accounts/src/frontend/users/new/NewUserScreen.tsx | state | nu-quiet
 packages/assistant/src/frontend/AssistantCodeBlock.tsx | line | fallback li
-packages/chat/src/frontend/ChannelCatalog.tsx | state | chat-channel-catalog__empty
-packages/chat/src/frontend/ChatInfoPanel.tsx | state | chat-info__none
-packages/chat/src/frontend/ChatSearch.tsx | state | chat-search__empty
-packages/chat/src/frontend/ChatThreadColumn.tsx | state | chat-threads-page__empty
-packages/chat/src/frontend/ChatThreadsPage.tsx | state | chat-threads-page__empty
-packages/chat/src/frontend/SystemThreadDirectory.tsx | state | chat-threads-page__empty
 packages/cloud/src/access/AccessDialog.tsx | line | fallback p
 packages/cloud/src/access/AccessDialogV2.tsx | icon | Empty icon
 packages/cloud/src/access/AccessDialogV2.tsx | line | fallback Text

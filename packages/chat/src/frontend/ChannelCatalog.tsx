@@ -1,4 +1,4 @@
-import { AnchoredPopover, AppWorkspace, Button, InlineGuidance, Skeleton, TextInput, useLocale } from "@k2b/ui";
+import { AnchoredPopover, AppWorkspace, Button, Placeholder, Skeleton, TextInput, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, For, type JSX, on, onCleanup, Show } from "solid-js";
 import type { z } from "zod";
 import { chatMessages } from "../messages";
@@ -94,17 +94,20 @@ export default function ChannelCatalog(props: {
             <For each={[0, 1, 2]}>{() => <Skeleton class="chat-channel-catalog__skeleton" />}</For>
           </Show>
           <Show when={failed()}>
-            <InlineGuidance tone="danger" role="alert">
-              {t().channelListFailed}{" "}
-              <Button variant="text" size="xs" onClick={() => void load(rows().length > 0)}>
-                {t().retry}
-              </Button>
-            </InlineGuidance>
+            <Placeholder
+              variant="inline"
+              state="error"
+              description={t().channelListFailed}
+              inlineAction={{ label: t().retry, onClick: () => void load(rows().length > 0) }}
+            />
           </Show>
           <Show when={!busy() && !failed() && rows().length === 0}>
-            <p class="chat-channel-catalog__empty" role="status">
-              {query().trim() ? t().channelSearchEmpty({ query: query().trim() }) : t().noChannels}
-            </p>
+            <div role="status">
+              <Placeholder
+                variant="inline"
+                description={query().trim() ? t().channelSearchEmpty({ query: query().trim() }) : t().noChannels}
+              />
+            </div>
           </Show>
           <For each={rows()}>
             {(row) => (

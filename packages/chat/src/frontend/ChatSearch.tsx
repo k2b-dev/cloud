@@ -1,5 +1,5 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
-import { AppWorkspace, Button, InlineGuidance, useLocale } from "@k2b/ui";
+import { AppWorkspace, Button, InlineGuidance, Placeholder, useLocale } from "@k2b/ui";
 import { For, type JSX, Match, Show, Switch } from "solid-js";
 import { chatMessages } from "../messages";
 import type { SearchHit } from "./search-api";
@@ -51,21 +51,16 @@ export default function ChatSearch(props: {
           </Show>
         </p>
         <Show when={status() === "failed"}>
-          <InlineGuidance role="alert" tone="danger" class="chat-list-error">
-            {t().searchFailed}
-            <Button size="sm" variant="ghost" onClick={retry}>
-              {t().retry}
-            </Button>
-          </InlineGuidance>
+          <Placeholder variant="inline" state="error" description={t().searchFailed} inlineAction={{ label: t().retry, onClick: retry }} />
         </Show>
       </div>
       <Show
         when={items().length > 0}
         fallback={
           <Show when={answer() && status() === "ready"}>
-            <p class="chat-search__empty" role="status">
-              {t().searchNoResults({ q: answer()?.q ?? "" })}
-            </p>
+            <div role="status">
+              <Placeholder variant="inline" description={t().searchNoResults({ q: answer()?.q ?? "" })} />
+            </div>
           </Show>
         }
       >

@@ -149,10 +149,7 @@ export function ThreadsPageV2(props: {
           </Show>
         </Section>
         <Show when={props.status === "ready" && activeThreads(props.threads).length === 0}>
-          <Empty
-            illustration={<Illustration name="welcome" />}
-            text={props.conversation.permission === "admin" ? t().noThreadsYetAdmin : t().noThreadsYet}
-          />
+          <Empty illustration={<Illustration name="welcome" />} text={t().noThreadsYet} />
         </Show>
       </Match>
     </Switch>

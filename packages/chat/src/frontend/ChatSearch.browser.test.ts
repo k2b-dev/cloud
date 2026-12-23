@@ -141,13 +141,13 @@ describe("Search in the chat list", () => {
       expect(await search.getByText("Search in resource discussions failed.").count()).toBe(0);
       harness.failSearch();
       await sidebar.getByRole("searchbox", { name: "Search" }).fill("printe");
-      await search.getByText("Search failed. Try again.").waitFor();
+      await search.getByText("The search failed.").waitFor();
       const asked = harness.searchQueries.length;
       // Only the retried answer holds the new chat, so seeing it proves the retry's answer arrived.
       harness.addChat({ members: [viewer, nora], name: "Printer room", count: 1, end: minutesAgo(5) });
       await search.getByRole("button", { name: "Try again" }).click();
       await search.getByRole("link", { name: /Printer room/ }).waitFor();
-      expect(await search.getByText("Search failed. Try again.").count()).toBe(0);
+      expect(await search.getByText("The search failed.").count()).toBe(0);
       expect(harness.searchQueries.length).toBe(asked + 1);
       // The sidebar and the phone's list page share one search: each pause in typing asks once.
       expect(harness.searchQueries.filter((q) => q === "printe")).toHaveLength(2);
