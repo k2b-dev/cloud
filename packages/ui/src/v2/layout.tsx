@@ -1868,7 +1868,7 @@ export type Tile = {
   /** Media only: the type on the picture's corner, such as `PDF`, or a video's length. */
   kind?: string;
   /** Media only: a separate shortcut on the picture, with the same icon, label and target as a Table rowAction. */
-  action?: RowAction;
+  action?: RowAction & { danger?: never };
   /** Media only: a quiet symbol at the end of the second line with its name, such as the sharing state. */
   sign?: { icon: string; label: string };
   /** The stable key of the tile, which a selection names; its `href` or title when not set. */
