@@ -5,7 +5,7 @@ section: Reference
 order: 1260
 description: Change assignees and titles safely and retry task creation without duplicates.
 tags: [spaces, api, cli, concurrency]
-updated: 2026-11-07
+updated: 2026-12-23
 ---
 
 # Retry and concurrent Spaces task writes
@@ -71,6 +71,28 @@ CLI: `cld spaces add "Roadmap:Write notes" --request-key <stable-key>`.
 Without that flag, each CLI invocation generates a new key. Web create forms
 keep the key for a retry of unchanged input. The `spaces.task.create` Action
 uses the invocation's required idempotency key; repeat the same key and input.
+
+## Read what changed
+
+`GET /api/spaces/:spaceId/items/:itemId/activity` returns the item's history,
+newest first. Each entry has a `row` for people: `summary` says what happened,
+with the new value, and `details` holds the lines the summary leaves out. That
+is the value before (`Before Open`), or every changed field with both values
+when one entry stands for several changes (`Status: Open → In progress`).
+`details` is empty when the summary says it all.
+
+An entry keeps both values of the title, status, priority, due date, time,
+estimate, place, tags, assignees and the words of a checklist entry. Of the
+description, link and repetition it keeps only that they changed. Entries from
+before this was recorded have no values.
+
+- A write that changes nothing records nothing. This includes a new place in
+  the same status.
+- The changes one person makes to an item's fields within an hour share an
+  entry. It names the first value before and the last value after. A field that
+  is back at its first value is left out, and an entry without a change left is
+  removed.
+- `metadata.changed` still names the changed fields.
 
 ## Use Actions from background work
 
