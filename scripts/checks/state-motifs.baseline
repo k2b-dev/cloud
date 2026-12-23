@@ -74,11 +74,6 @@ packages/filesv2/src/frontend/start/FilesStart.island.tsx | line | fallback p
 packages/gateway-ops/src/observability/_components/OverviewScreen.tsx | line | fallback li
 packages/gateway-ops/src/observability/gateway/_components/RoutesScreen.tsx | state | gw-ro-none
 packages/grids/src/frontend/v2/config/SchemaChangeDialog.tsx | state | gv-sc-none
-packages/grids/src/frontend/v2/sql/SqlConsole.port.tsx | line | fallback div
-packages/grids/src/frontend/v2/sql/SqlConsole.port.tsx | line | fallback p
-packages/grids/src/frontend/v2/sql/SqlConsole.port.tsx | state | quiet
-packages/grids/src/frontend/v2/sql/SqlConsole.port.tsx | state | quiet
-packages/grids/src/frontend/v2/sql/SqlConsole.port.tsx | state | sq-empty
 packages/mail/src/frontend/MailCodeTools.tsx | state | mail-code-catchup__quiet
 packages/mail/src/frontend/_components/MailActivityDialog.tsx | icon | Empty icon
 packages/mail/src/frontend/_components/MailAttachmentLinksSettings.tsx | line | fallback Text

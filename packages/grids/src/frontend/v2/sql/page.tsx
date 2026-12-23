@@ -44,7 +44,7 @@ export default ssr<AuthContext>(async (c) => {
     ? visiblePanelProviders(getDisplayRuntimeContext(c).apps, user, getLocale(c)).find((provider) => provider.code)
     : undefined;
   return () => (
-    // on the phone the shell's bar names the page, as the table pages do, and carries the page's one "…"
+    // on the phone the shell's bar names the page, as the table pages do
     <Layout
       c={c}
       context={{ scope: { type: "grids.base", id: base.data.id } }}

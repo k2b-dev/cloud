@@ -1,20 +1,21 @@
-/* MOCKUP PORT: cloud-dev/grids-v2-gesamt v3, sql.html (proto.css "SQL console" and the saved queries' `.sv-*`): a
-   base's SQL console, the editor over the result and the side with its tables, saved queries and runs, ported nearly
-   1:1. Every value maps to an @k2b/ui v2 token where one exists; the rest keep the mockup's number. The head of the
-   side (`Tabs`), the buttons, menus, the field of "Merken" and the phone's sheet come from @k2b/ui. Only tokens are
-   read; no v2 class is named.
-   Scope: `.sq*`, inside the console's Canvas (frontend/v2/sql/SqlConsole.tsx, SqlEditor.tsx).
+/* MOCKUP PORT: cloud/werkstatt-dezember v6, `?s=sql` (its `.sql`, `.editor-head`, `.result-head` and `.tables`): the side
+   with its tabs, search, tables and columns, the head and foot of the result, and how the side takes the editor's place
+   on the phone. The bar over the editor, the words of the query and the saved queries are those of
+   cloud-dev/grids-v2-gesamt v3, sql.html (proto.css "SQL console", `.sv-*`). Both ported 1:1: every value maps to an
+   @k2b/ui v2 token where one exists; the rest keep the mockup's number. The tabs, buttons, menus, fields, states and
+   the timeline of the runs come from @k2b/ui. Only tokens are read; no v2 class is named.
+   Scope: `.sq*`, inside the console's Canvas (frontend/v2/sql/SqlConsole.tsx, SqlEditor.port.tsx).
 
-   Token map: --n950/--n900 → --k2-text; --n800 → --k2-n800; --n700/--n600 → --k2-text-2; --n500 → --k2-muted;
-   --n400 → --k2-n400; --n150/--n100 → --k2-n100; --n50 → --k2-n50; --line → --k2-line; --hair → --k2-line-subtle;
-   --edge → --k2-line-control; --focus → --k2-blue; --bad/--bad-ink → --k2-bad; --warn-bg → --k2-warn-tint;
-   --tint/--tint2 → --k2-app-tint; --app → --k2-app; --mono → --k2-font-mono; #fff → --k2-surface. The words of the
-   query take the data colours (keyword blue, function violet, string cyan, number orange, table emerald), so they
-   hold in the dark too. */
+   Token map: --pad → --k2-edge; --muted/--n500 → --k2-subtle; --hover → --k2-secondary; --n950/--n900 → --k2-text;
+   --n800 → --k2-n800; --n700/--n600 → --k2-text-2; --n400 → --k2-n400; --n150/--n100 → --k2-n100; --canvas/--n50 →
+   --k2-n50; --line → --k2-line; --hair → --k2-line-subtle; --focus → --k2-blue; --bad/--bad-ink → --k2-bad;
+   --tint/--tint2 → --k2-app-tint; --mono → --k2-font-mono; small → --k2-t-meta. The words of the query take the data
+   colours (keyword blue, function violet, string cyan, number orange, table emerald), so they hold in the dark too. */
 
 .sq {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 1px clamp(260px, var(--sq-sidebar), 100% - 401px);
+  /* below 300 px the side's three tabs have no room: one of them would go into a "More" */
+  grid-template-columns: minmax(0, 1fr) 1px clamp(300px, var(--sq-sidebar), 100% - 401px);
   height: 100%;
   min-height: 0;
   font: var(--k2-t-row);
@@ -39,7 +40,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 16px 10px 24px;
+  height: 48px;
+  /* its words stand on the line of the side's tabs */
+  padding: 4px var(--k2-edge) 0;
   flex: none;
 }
 .sq-bar .qname {
@@ -59,7 +62,7 @@
   font-size: 14px;
 }
 .sq-bar .qname.draft {
-  color: var(--k2-muted);
+  color: var(--k2-subtle);
   font-weight: 500;
 }
 .sq-bar .qname.draft > :first-child {
@@ -74,9 +77,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.sq-bar .sp,
-.sq-meta .sp {
+.sq-bar .sp {
   flex: 1;
+}
+.sq-keys {
+  display: inline-flex;
 }
 
 /* ── the editor: a plain CodeField of @k2b/ui, the console's area from one pane edge to the other: no line toward the
@@ -96,63 +101,36 @@
 .sq-meta {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 16px 10px 24px;
-  font-size: 12.5px;
-  color: var(--k2-text-2);
+  gap: 8px;
+  height: 48px;
+  padding: 0 var(--k2-edge);
+  border-bottom: var(--k2-hairline);
   flex: none;
-  font-variant-numeric: tabular-nums;
 }
 .sq-meta b {
   color: var(--k2-text);
   font-weight: 600;
 }
-.sq-meta .quiet {
-  color: var(--k2-muted);
+/* what the result is: first whether it is from before an edit, then how many rows, how fast, how large; it ends in "…"
+   before the button at the line's end moves */
+.sq-facts {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
 }
-.sq .sq-meta .chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 9px;
-  border-radius: 13px;
-  border: 1px solid var(--k2-line-control);
-  color: var(--k2-text-2);
-  font-weight: 500;
-  font-size: 12px;
-}
-.sq-meta .chip > :first-child {
-  font-size: 14px;
-  color: var(--k2-data-emerald);
-}
-.sq-cap {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  margin: 0 16px 10px 24px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  background: var(--k2-warn-tint);
+.sq-facts .sq-old {
   color: var(--k2-warn-ink);
-  font-size: 13px;
-  line-height: 1.45;
-  flex: none;
-}
-.sq-cap > :first-child {
-  color: var(--k2-warn);
-  font-size: 17px;
-  margin-top: 1px;
-}
-.sq-cap b,
-.sq-err b {
-  font-weight: 600;
 }
 .sq-err {
   display: flex;
   gap: 10px;
   align-items: flex-start;
-  margin: 0 16px 0 24px;
+  margin: 0 var(--k2-edge);
   padding: 12px 0;
   font-size: 13px;
   line-height: 1.5;
@@ -164,6 +142,7 @@
   margin-top: 1px;
 }
 .sq-err b {
+  font-weight: 600;
   color: var(--k2-bad);
 }
 .sq-err code {
@@ -213,11 +192,10 @@
   background: var(--k2-n50);
   text-align: left;
   font-weight: 500;
-  color: var(--k2-text-2);
-  font-size: 12px;
-  height: 32px;
-  padding: 0 12px;
-  border-bottom: var(--k2-hairline);
+  color: var(--k2-subtle);
+  height: 40px;
+  padding: 0 var(--k2-edge);
+  border-bottom: var(--k2-hairline-subtle);
   white-space: nowrap;
   max-width: 480px;
   overflow: hidden;
@@ -226,87 +204,45 @@
 }
 .sq-tbl th .ty {
   font-weight: 400;
-  color: var(--k2-muted);
   margin-left: 4px;
   font-family: var(--k2-font-mono);
   font-size: 10.5px;
 }
 .sq-tbl td {
-  height: 34px;
+  height: 40px;
   max-width: 480px;
-  padding: 0 12px;
+  padding: 0 var(--k2-edge);
   border-bottom: var(--k2-hairline-subtle);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--k2-text);
 }
-.sq-tbl tbody tr:last-child td {
-  border-bottom: 0;
-}
 .sq-tbl td.num,
 .sq-tbl th.num {
   text-align: right;
 }
-.sq-tbl th:first-child,
-.sq-tbl td:first-child {
-  padding-left: 24px;
-}
 .sq-tbl td.idx,
 .sq-tbl th.idx {
-  color: var(--k2-muted);
-  width: 80px;
+  color: var(--k2-subtle);
+  width: 72px;
   text-align: right;
-  padding-right: 8px;
+  padding-right: 4px;
 }
 .sq-tbl td .nul {
-  color: var(--k2-muted);
+  color: var(--k2-subtle);
   font-style: italic;
 }
 .sq-tbl td.mono {
   font-family: var(--k2-font-mono);
   font-size: 12px;
 }
-.sq-empty {
-  display: grid;
-  place-items: center;
-  align-content: center;
-  gap: 6px;
-  text-align: center;
-  padding: 40px 24px;
+/* a state (nothing run, nothing found, failed) stands in the middle of the place its data would fill */
+.sq-state {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   flex: 1;
-  color: var(--k2-text-2);
-  font-size: 13px;
-}
-/* the mockup's marks of 40 px (nothing run, Grids green) and 32 px (nothing saved, star amber), drawn here */
-.sq-big,
-.sq-mid {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  color: var(--k2-data-emerald);
-  background: color-mix(in srgb, var(--k2-data-emerald) 12%, var(--k2-surface));
-  font-size: 22px;
-}
-.sq-mid {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  color: var(--k2-data-amber);
-  background: color-mix(in srgb, var(--k2-data-amber) 12%, var(--k2-surface));
-  font-size: 18px;
-}
-.sq-empty h4 {
-  margin: 6px 0 0;
-  font-size: 14px;
-  color: var(--k2-text);
-  font-weight: 600;
-}
-.sq-empty p {
-  margin: 0;
-  max-width: 420px;
 }
 .sq-skel td span {
   display: inline-block;
@@ -346,7 +282,6 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  color: var(--k2-text-2);
 }
 .sq-running .spin {
   width: 14px;
@@ -366,183 +301,217 @@
     animation: none;
   }
 }
+/* the line at the console's lower edge: how the values read, and what a run may bring at most */
+.sq-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: 38px;
+  padding: 0 var(--k2-edge);
+  border-top: var(--k2-hairline);
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+  white-space: nowrap;
+  flex: none;
+}
+
 /* ── the side: tables, saved queries, runs ── */
 .sq-side {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
-  padding-top: 4px;
+}
+/* the tabs stand on the line under them, as high as the bar beside them */
+.sq-seg {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  height: 48px;
+  padding: 0 var(--k2-edge);
+  border-bottom: var(--k2-hairline);
+  flex: none;
 }
 /* only what stands under the tabs scrolls: the tabs keep their place and their full width beside a scrollbar */
 .sq-side-body {
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding-bottom: 16px;
-}
-/* the side's tabs stand on the line of the bar beside them, with the side's text edge (`.sq-seg`) */
-.sq-seg {
-  padding: 6px 18px 0;
-  margin-bottom: 8px;
 }
 .sq-find {
-  margin: 0 12px 6px;
+  padding: var(--k2-edge);
+  flex: none;
 }
+/* a table: its line opens and closes it, its name as SQL writes it goes into the query */
 .sq-tree {
-  font-size: 13px;
-}
-.sq-tree .grp {
-  margin-bottom: 4px;
+  padding-bottom: 16px;
 }
 .sq-tree .tb {
-  display: flex;
-  align-items: center;
-  height: 30px;
-  padding: 0 18px 0 12px;
-  color: var(--k2-text);
-  font-weight: 500;
-}
-.sq-tree .chev {
+  position: relative;
   display: grid;
-  place-items: center;
-  width: 14px;
-  height: 30px;
-  font-size: 13px;
-  color: var(--k2-n400);
+  /* the name in SQL takes at most two fifths, so a long label and a long name both show their start */
+  grid-template-columns: minmax(0, 1fr) fit-content(40%) auto;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 var(--k2-edge);
+  color: var(--k2-text);
 }
-.sq-tree .tb-name {
-  flex: 1;
-  min-width: 0;
+.sq-tree .tb-open {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 30px;
-  margin-left: 8px;
-}
-.sq-tree .tb-name .lbl {
-  flex: 0 1 auto;
   min-width: 0;
-  max-width: 60%;
+}
+/* the whole line is the button, under the name beside it */
+.sq-tree .tb-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.sq-tree .tb-open > :first-child,
+.sq-tree .tb-chev > :first-child {
+  flex: none;
+  font-size: 17px;
+}
+.sq-tree .tb-chev {
+  display: inline-flex;
+}
+.sq-tree .tb-open b {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: 600;
 }
-.sq-tree .tb .mono {
-  font-family: var(--k2-font-mono);
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--k2-muted);
-  margin-left: auto;
-  /* the system name gives way first, keeps at least 40 % beside a long label and never takes more than half */
-  flex: 0 3 auto;
+.sq-tree .tb-name {
+  position: relative;
+  z-index: 1;
   min-width: 0;
-  max-width: 50%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font: var(--k2-t-meta);
+  line-height: 36px;
+  color: var(--k2-subtle);
 }
+/* a column of an open table: its name goes into the query */
 .sq-tree .fl {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 26px;
-  padding: 0 18px 0 44px;
-  color: var(--k2-n800);
-  position: relative;
+  height: 32px;
+  padding: 0 var(--k2-edge) 0 44px;
+  border-bottom: var(--k2-hairline-subtle);
+  color: var(--k2-text);
 }
-.sq-tree .fl::before {
-  content: "";
-  position: absolute;
-  left: 31px;
-  top: 0;
-  bottom: 0;
-  border-left: 1px solid var(--k2-n100);
-}
-.sq-tree .fl .mono {
+.sq-tree .fl-name,
+.sq-tree .fl-type {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--k2-font-mono);
-  font-size: 12px;
 }
-.sq-tree .fl .ty {
+.sq-tree .fl-type {
+  max-width: 60%;
   margin-left: auto;
-  color: var(--k2-muted);
-  font-size: 11.5px;
-  white-space: nowrap;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+/* the quiet line under the first fields a search found: it opens the others */
+.sq-tree .fl-more {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.sq-tree :is(.tb, .fl):hover {
+  background: var(--k2-secondary);
+}
+.sq-tree .tb-name:hover {
+  color: var(--k2-text);
+  text-decoration: underline;
+}
+.sq-tree .tb-open:focus-visible {
+  outline: none;
+}
+.sq-tree .tb-open:focus-visible::after,
+.sq-tree :is(.tb-name, .fl):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+/* the runs and the saved queries stand on the side's text edge, and so does the line that says who sees them */
+.sq-hist {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.sq-hist > * {
   flex: none;
 }
-.sq-tree .fl.pk .mono,
-.sq-tree .fl.quiet {
-  color: var(--k2-muted);
+.sq-hist > .sq-state {
+  flex: 1;
+  /* with the 8 px of the quiet line inside, its words keep the side's text edge where they wrap */
+  padding-inline: calc(var(--k2-edge) - 8px);
 }
-.sq-tree :is(.tb-name, .fl):hover {
-  color: var(--k2-app-text);
+.sq-day {
+  padding: 20px var(--k2-edge) 8px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
 }
-.sq-acc {
-  margin: 12px 18px 0;
-  padding-top: 12px;
-  border-top: var(--k2-hairline);
-  font-size: 12.5px;
-  color: var(--k2-text-2);
-  line-height: 1.5;
-}
-.sq-acc b {
-  color: var(--k2-text);
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 4px;
-  font-size: 13px;
-}
-.sq-acc b > :first-child {
-  font-size: 15px;
-  color: var(--k2-muted);
-}
-.sq-hist {
-  font-size: 13px;
-}
-/* the runs stand on the text edge of the saved queries and the line under them, in the column and in the phone's sheet */
-.sq-runs {
-  padding-inline: 18px;
+.sq-note {
+  margin: 0;
+  padding: 12px var(--k2-edge);
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
 }
 .sq-hist .h {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 2px 10px;
   width: 100%;
-  padding: 7px 18px;
   border-bottom: var(--k2-hairline-subtle);
 }
-.sq-hist .h:last-child,
-.sq-hist .h:has(+ .sq-acc) {
-  border-bottom: 0;
+.sq-hist .h .w {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
 }
-.sq-hist .sq-acc {
-  margin-top: 6px;
+.sq-hist .h.run {
+  grid-template-columns: 17px minmax(0, 1fr) auto;
+  gap: 0 8px;
+  align-items: center;
+  padding: 6px var(--k2-edge) 5px;
+  color: var(--k2-text);
 }
-.sq-hist .h .q {
-  font-family: var(--k2-font-mono);
-  font-size: 11.5px;
-  color: var(--k2-n800);
-  white-space: nowrap;
+.sq-hist .run > :first-child {
+  font-size: 17px;
+}
+.sq-hist .run-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
 }
-.sq-hist .h .w {
-  font-size: 11.5px;
-  color: var(--k2-muted);
-  grid-column: 1 / -1;
+.sq-hist .run-facts {
+  grid-column: 2 / -1;
+}
+.sq-hist .h:hover {
+  background: var(--k2-secondary);
+}
+.sq-hist :is(.run, .sv-open):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
 }
 .sq-hist .h.on {
   background: var(--k2-app-tint);
 }
 .sq-hist .h.sv {
   align-items: center;
-  padding: 8px 10px 8px 18px;
+  padding: 8px 10px 8px var(--k2-edge);
 }
 .sq-hist .sv-open {
   display: grid;
@@ -550,8 +519,6 @@
   min-width: 0;
 }
 .sq-hist .h.sv .nm {
-  font-family: var(--k2-font);
-  font-size: 13px;
   font-weight: 500;
   color: var(--k2-text);
   /* a saved query's name wraps instead of being cut on one line; past three lines it ends in … */
@@ -560,7 +527,6 @@
   -webkit-line-clamp: 3;
   line-clamp: 3;
   overflow: hidden;
-  white-space: normal;
   overflow-wrap: anywhere;
 }
 /* the "…" shows on the row under the pointer, the open one and the focused one; hidden only to the eye, so a
@@ -581,77 +547,46 @@
 }
 .sq-hist .h.edit {
   display: block;
-  padding: 8px 10px 8px 12px;
-}
-.sv-empty {
-  padding: 28px 20px 12px;
-  text-align: center;
-  font-size: 13px;
-  color: var(--k2-text-2);
-  line-height: 1.5;
-}
-.sv-empty > :first-child {
-  margin: 0 auto 10px;
-}
-.sv-empty b {
-  display: block;
-  color: var(--k2-text);
-  font-weight: 600;
-  margin-bottom: 4px;
-}
-.sv-empty p {
-  margin: 0 auto;
-  max-width: 240px;
+  padding: 8px var(--k2-edge);
 }
 /* a list longer than one page ends in its "load more" button, at the list's text edge */
 .sq-more {
   padding: 8px 10px;
 }
-.sq-none {
-  margin: 0;
-  padding: 12px 18px;
-  color: var(--k2-muted);
-}
-/* ── under 1180 px: a narrower side ── */
-@media (max-width: 1180px) {
-  .sq-seg {
-    padding: 6px 12px 0;
-  }
-  /* a table's two names keep their room */
-  .sq-tree .tb {
-    padding: 0 12px 0 8px;
-  }
-  .sq-tree .tb .mono {
-    font-size: 11px;
-  }
+/* on a computer the side stands beside the editor: no way to it and back */
+.sq .sq-narrow {
+  display: none;
 }
 
-/* ── the phone: one column, the side behind the bar's "…" ── */
+/* ── the phone: one column; the side takes the place of the editor and the result while it is open ── */
 @media not all and (min-width: 1024px) {
   .sq {
     grid-template-columns: minmax(0, 1fr);
   }
+  .sq .sq-narrow {
+    display: inline-flex;
+  }
+  .sq .sq-wide,
+  /* the seam between the two */
+  .sq > .sq-main + :not(.sq-side),
+  .sq-side,
+  .sq[data-list] .sq-main {
+    display: none;
+  }
+  .sq[data-list] .sq-side {
+    display: flex;
+  }
+  /* the phone's keyboard covers the lower half: what the search did not find stands right under its field */
+  .sq-find + .sq-state {
+    flex: none;
+  }
+  .sq-seg .sq-narrow {
+    margin-left: auto;
+    padding-top: 4px;
+    align-self: center;
+  }
   /* on the phone a column is at most two thirds of the screen, so the next one always shows */
   .sq-tbl :is(th, td) {
     max-width: 66vw;
-  }
-  .sq-main + *,
-  .sq-side,
-  .sq .sq-wide {
-    display: none;
-  }
-  .sq-bar,
-  .sq-meta {
-    padding: 10px 16px;
-  }
-  .sq-cap {
-    margin: 0 16px 10px;
-  }
-  .sq-err {
-    margin: 0 16px;
-  }
-  .sq-tbl th:first-child,
-  .sq-tbl td:first-child {
-    padding-left: 16px;
   }
 }

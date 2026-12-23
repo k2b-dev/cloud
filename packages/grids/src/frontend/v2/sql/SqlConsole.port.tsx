@@ -1,28 +1,29 @@
 import { navigate } from "@k2b/ssr/nav";
 import { downloadFileFromContent } from "@k2b/stdlib/browser";
 import {
-  type ActivityEntry,
   Button,
   Dialog,
-  Digest,
+  Empty,
+  Failed,
   Field,
   Icon,
+  Illustration,
   Input,
-  Mark,
+  Kbd,
   Menu,
   type MenuEntry,
+  Notice,
   Seam,
   SplitButton,
   Tabs,
-  Text,
   useLocale,
   useToast,
   VirtualTableBody,
 } from "@k2b/ui/v2";
-import { batch, createMemo, createSignal, For, type JSX, Match, onCleanup, Show, Switch } from "solid-js";
+import { batch, createMemo, createSignal, createUniqueId, For, type JSX, Match, onCleanup, Show, Switch } from "solid-js";
 import { v2Messages } from "../messages";
 import type { FieldType } from "../model";
-import { GRIDS_ACCENT, v2Paths } from "../paths";
+import { v2Paths } from "../paths";
 import { SqlCallError, sqlApi } from "./api";
 import { sqlMessages } from "./messages";
 import {
@@ -37,29 +38,34 @@ import {
 } from "./model";
 import SqlEditor, { type SqlEditorHandle } from "./SqlEditor.port";
 
-export type Side = "tables" | "saved" | "history";
+type Side = "tables" | "saved" | "history";
+/** The least width of the side at which its three tabs show, and its default. */
+const SIDE_MIN = 300;
+/** How many fields that match a search stand under a table before a line offers the others. */
+const FIRST_HITS = 5;
 
 export type SqlWorkspaceProps = {
   sidebar: number;
   onSidebarChange: (width: number) => void;
   data: SqlConsoleData;
-  /** The side the phone shows as a sheet, opened from the bar's "…"; the screen owns it. */
-  phoneSide: Side | null;
-  onPhoneSide: (side: Side | null) => void;
+  /** On the phone the side takes the place of the editor while it is open; the screen marks it on the drawing's root. */
+  listed: boolean;
+  onListed: (listed: boolean) => void;
   /** Opens the assistant's panel. */
   onAsk: () => void;
 };
-type Shown = SqlOutcome | { outcome: "running"; since: number } | { outcome: "failed"; message: string } | null;
+/** What stands under the editor, with the text that was run: once the editor holds another one, it is out of date. */
+type Shown = (SqlOutcome | { outcome: "running"; since: number } | { outcome: "failed"; message: string }) & { sql: string };
 
-const FIELDS_SHOWN = 10;
-
-/** When something was, as a list says it, in the person's time zone: the time today, "gestern", a weekday and day this year, else the date. */
-const whenText = (iso: string, now: string, timeZone: string, locale: string, yesterday: string): string => {
+const timeText = (iso: string, timeZone: string, locale: string) =>
+  new Date(iso).toLocaleTimeString(locale, { timeZone, hour: "2-digit", minute: "2-digit" });
+/** The day of something in the person's time zone as a list says it: today, yesterday, a weekday and day this year, else the date. */
+const dayText = (iso: string, now: string, timeZone: string, locale: string, today: string, yesterday: string): string => {
   const dayOf = (date: Date) =>
     Date.parse(new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(date));
   const at = new Date(iso);
   const days = Math.round((dayOf(new Date(now)) - dayOf(at)) / 86_400_000);
-  if (days === 0) return at.toLocaleTimeString(locale, { timeZone, hour: "2-digit", minute: "2-digit" });
+  if (days === 0) return today;
   if (days === 1) return yesterday;
   const year = (date: Date) => new Intl.DateTimeFormat("en", { timeZone, year: "numeric" }).format(date);
   if (days > 1 && year(at) === year(new Date(now)))
@@ -70,7 +76,7 @@ const whenText = (iso: string, now: string, timeZone: string, locale: string, ye
 /** A text value that reads better in figures of one width: dates, times, numbers with a prefix such as "RE-2026-00171". */
 const monoText = (value: string) => /^\d{4}-\d{2}-\d{2}/.test(value) || /^[A-Z]{1,5}-\d/.test(value);
 
-/** The first line of a query that is not a comment, for the list of runs. */
+/** The first line of a query that is not a comment: how the list of runs names one without a name. */
 const firstLine = (sql: string) =>
   sql
     .split("\n")
@@ -81,22 +87,21 @@ const firstLine = (sql: string) =>
 const nameFromComment = (sql: string) => /^\s*--\s*(.+)/.exec(sql)?.[1]?.trim().slice(0, 120) ?? "";
 
 /**
- * The drawing of a base's SQL console (mockup cloud-dev/grids-v2-gesamt v3, sql.html), ported 1:1: the query in an
- * editor over the result, and beside them the base's tables, the person's saved queries and their last runs. It reads
- * only; the server keeps the runs and the saved queries per person, so a reload starts from the open saved query or the
- * last run. The screen (`SqlConsole.tsx`) places it in its Canvas.
+ * The drawing of a base's SQL console: the query in an editor over the result, and beside them the base's tables, the
+ * person's saved queries and their last runs (mockup cloud/werkstatt-dezember v6, `?s=sql`; the editor's own area and
+ * the words of the query from cloud-dev/grids-v2-gesamt v3, sql.html). It reads only; the server keeps the runs and the
+ * saved queries per person, so a reload starts from the open saved query or the last run. The screen
+ * (`SqlConsole.tsx`) places it in its Canvas.
  */
 export default function SqlWorkspace(props: SqlWorkspaceProps) {
   const locale = useLocale();
   const t = () => sqlMessages.resolve([locale()]).t;
   const v = () => v2Messages.resolve([locale()]).t;
   const toast = useToast();
-  const yesterday = () => t().yesterday;
 
   // the editor and the server count places in one text: its line ends are line feeds from the start
   const [text, setText] = createSignal(withLineFeeds(props.data.text));
   const [saved, setSaved] = createSignal<SavedSql[]>(props.data.saved.items);
-  const [savedTotal, setSavedTotal] = createSignal(props.data.saved.total);
   // where the next page of saved queries begins, counted in the server's order (the last changed first)
   const [savedNext, setSavedNext] = createSignal(props.data.saved.next);
   const [runs, setRuns] = createSignal<SqlRun[]>(props.data.runs.items);
@@ -107,25 +112,38 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     props.data.open && !props.data.saved.items.some((item) => item.id === props.data.open!.id) ? props.data.open : null,
   );
   const [fresh, setFresh] = createSignal<string | null>(null);
-  const [shown, setShown] = createSignal<Shown>(null);
+  const [shown, setShown] = createSignal<Shown | null>(null);
   const [side, setSide] = createSignal<Side>("tables");
   const [naming, setNaming] = createSignal(false);
   const [name, setName] = createSignal("");
   const [renaming, setRenaming] = createSignal<string | null>(null);
   const [renamed, setRenamed] = createSignal("");
   const [now, setNow] = createSignal(Date.now());
+  // the last run could not be read into the history: the list says so and offers it again
+  const [runsStale, setRunsStale] = createSignal(false);
+  const [runsLoading, setRunsLoading] = createSignal(false);
   let editor: SqlEditorHandle | undefined;
+  let column: HTMLElement | undefined;
   let running: AbortController | undefined;
   // the run whose answer the console waits for; an answer to an older one is dropped
   let runId = 0;
+  // the same for the history: of two answers on their way, only the later one counts
+  let runsId = 0;
+  // the text as it came into the editor; what differs from it was typed here
+  let loaded = withLineFeeds(props.data.text);
 
   const open = createMemo(() => saved().find((item) => item.id === openId()) ?? (beyond()?.id === openId() ? beyond() : null));
   const changed = () => !!open() && withLineFeeds(open()!.sql) !== text();
   // a saved query made or changed goes first in the server's order: the pages read so far grow by one there
   const shiftNext = (by: number) => setSavedNext((next) => (next === null ? null : next + by));
+  // the answer belongs to a text the editor no longer holds
+  const outdated = () => {
+    const s = shown();
+    return s !== null && s.outcome !== "running" && s.sql !== text();
+  };
   const problem = () => {
     const s = shown();
-    return s?.outcome === "error" ? s.problem : null;
+    return s?.outcome === "error" && !outdated() ? s.problem : null;
   };
 
   // the address names the open saved query, so a reload opens it again
@@ -152,32 +170,44 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     return unit ? `${word} · ${unit}` : word;
   };
 
+  const refreshRuns = async () => {
+    const id = ++runsId;
+    setRunsLoading(true);
+    try {
+      const page = await sqlApi.runs(props.data.baseId);
+      if (id !== runsId) return;
+      batch(() => {
+        setRuns(page.items);
+        setRunsNext(page.next);
+        setRunsStale(false);
+      });
+    } catch {
+      if (id === runsId) setRunsStale(true);
+    } finally {
+      if (id === runsId) setRunsLoading(false);
+    }
+  };
+
   const run = async () => {
     if (running) return;
     const controller = new AbortController();
     running = controller;
     const id = ++runId;
-    const since = Date.now();
-    setShown({ outcome: "running", since });
+    const sql = text();
+    setShown({ outcome: "running", since: Date.now(), sql });
     const ticker = setInterval(() => setNow(Date.now()), 100);
     try {
-      const outcome = await sqlApi.run(props.data.baseId, text(), controller.signal);
+      const outcome = await sqlApi.run(props.data.baseId, sql, controller.signal);
       if (id !== runId) return;
-      setShown(outcome);
-      sqlApi.runs(props.data.baseId).then(
-        (page) =>
-          batch(() => {
-            setRuns(page.items);
-            setRunsNext(page.next);
-          }),
-        () => undefined,
-      );
+      setShown({ ...outcome, sql });
+      void refreshRuns();
     } catch (error) {
       if (id !== runId) return;
       if (controller.signal.aborted) setShown(null);
       else
         setShown({
           outcome: "failed",
+          sql,
           message: error instanceof SqlCallError && error.status === 503 ? t().busy : t().runFailed,
         });
     } finally {
@@ -196,7 +226,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
 
   const rowsOfShown = () => {
     const s = shown();
-    return s?.outcome === "rows" ? s.rows.length : null;
+    return s?.outcome === "rows" && !outdated() ? s.rows.length : null;
   };
 
   const save = async () => {
@@ -210,17 +240,18 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
           setBeyond(null);
           setSaved((all) => [next, ...all.filter((item) => item.id !== next.id)]);
         });
+        loaded = withLineFeeds(next.sql);
         return;
       }
       const made = await sqlApi.save(props.data.baseId, { name: name().trim(), sql: text(), rows: rowsOfShown() });
       batch(() => {
         setSaved((all) => [made, ...all]);
-        setSavedTotal((n) => n + 1);
         shiftNext(1);
         setFresh(made.id);
         setNaming(false);
         setSide("saved");
       });
+      loaded = withLineFeeds(made.sql);
       remember(made.id);
     } catch (error) {
       toast(error instanceof SqlCallError && error.status === 409 ? t().full : t().saveFailed, { status: "bad" });
@@ -250,7 +281,6 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
       // one of the pages read so far is gone: the next page begins one earlier, or one entry would be skipped
       if (saved().some((one) => one.id === item.id)) shiftNext(-1);
       setSaved((all) => all.filter((one) => one.id !== item.id));
-      setSavedTotal((n) => n - 1);
     });
     if (openId() === item.id) remember(null);
     toast(t().deleted({ name: item.name }), {
@@ -258,7 +288,6 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
         const back = await sqlApi.save(props.data.baseId, { name: item.name, sql: item.sql, rows: item.rows });
         batch(() => {
           setSaved((all) => [back, ...all]);
-          setSavedTotal((n) => n + 1);
           shiftNext(1);
         });
       },
@@ -275,7 +304,6 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
         batch(() => {
           setSaved((all) => [...all, ...page.items.filter((item) => !all.some((one) => one.id === item.id))]);
           setSavedNext(page.next);
-          setSavedTotal(page.total);
         });
       } else {
         const page = await sqlApi.runs(props.data.baseId, after);
@@ -289,20 +317,49 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     }
   };
 
-  const load = (sql: string, id: string | null) => {
+  /** What was typed here and stands nowhere else: not run, not saved, so another query in its place would lose it. */
+  const unkept = () => {
+    const now = text();
+    return now.trim() !== "" && now !== loaded && ![...runs(), ...saved()].some((item) => withLineFeeds(item.sql) === now);
+  };
+  const load = async (sql: string, id: string | null) => {
+    const next = withLineFeeds(sql);
+    if (
+      next !== text() &&
+      unkept() &&
+      !(await Dialog.confirm({
+        title: t().replaceQuestion,
+        description: t().replaceText,
+        confirm: t().replace,
+        cancel: t().cancel,
+      }))
+    )
+      return;
     leave();
+    loaded = next;
     batch(() => {
-      setText(withLineFeeds(sql));
+      setText(next);
       setShown(null);
-      props.onPhoneSide(null);
+      props.onListed(false);
     });
     remember(id);
+    editor?.focus();
   };
 
   // a name from the side goes in where the caret stands, as if it were typed
   const insertName = (word: string) => {
-    props.onPhoneSide(null);
+    props.onListed(false);
     editor?.insert(word);
+  };
+  // on the phone the side stands in the place of the editor: the focus goes with it, and back to the button that opened it
+  let sideWay: HTMLElement | undefined;
+  const openSide = () => {
+    props.onListed(true);
+    column?.querySelector<HTMLElement>("button[aria-current]")?.focus({ preventScroll: true });
+  };
+  const closeSide = () => {
+    props.onListed(false);
+    sideWay?.querySelector("button")?.focus({ preventScroll: true });
   };
 
   const useSuggestion = (p: { line?: number; column?: number; name?: string; suggestion?: string }) => {
@@ -388,30 +445,43 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     return scaled.every((c) => c.currency && c.scale === 2) ? t().cents : t().scaled;
   };
 
+  /** The result's line: its name, what it is, and at its end the CSV. */
+  const resultHead = (meta: JSX.Element, end?: JSX.Element) => (
+    <div class="sq-meta">
+      <b>{t().resultTable}</b>
+      <span class="sq-facts">{meta}</span>
+      {end}
+    </div>
+  );
+
+  /** What an answer is. One to the text before an edit says so first: where the line is short, its end is cut, never this. */
+  const facts = (words: string) => (
+    <>
+      <Show when={outdated()}>
+        <span class="sq-old">{t().outdated}</span>
+        {" · "}
+      </Show>
+      {words}
+    </>
+  );
+
   const result = (): JSX.Element => (
     <Switch
       fallback={
-        <>
-          <div class="sq-empty">
-            <span class="sq-big">
-              <Icon name="terminal-2" />
-            </span>
-            <h4>{t().emptyTitle}</h4>
-            <p>{t().emptyText}</p>
-          </div>
-        </>
+        <div class="sq-state">
+          <Empty illustration={<Illustration name="welcome" />} text={t().emptyText} />
+        </div>
       }
     >
       <Match when={shown()?.outcome === "running" && (shown() as { since: number })}>
         {(state) => (
           <>
-            <div class="sq-meta">
+            {resultHead(
               <span class="sq-running" role="status">
                 <span class="spin" aria-hidden="true" />
                 {t().running({ seconds: seconds(state().since) })}
-              </span>
-              <span class="sp" />
-            </div>
+              </span>,
+            )}
             <div class="sq-tbl" aria-hidden="true">
               <table class="sq-skel">
                 <tbody>
@@ -439,29 +509,20 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
       </Match>
       <Match when={shown()?.outcome === "failed" && (shown() as { message: string })}>
         {(state) => (
-          <div class="sq-err" role="alert">
-            <Icon name="alert-circle" />
-            <div>
-              <b>{state().message}</b>{" "}
-              <button type="button" class="lnk" onClick={() => void run()}>
-                {t().run}
-              </button>
-            </div>
+          <div class="sq-state">
+            <Failed illustration={<Illustration name="error" />} text={state().message} onRetry={() => void run()} />
           </div>
         )}
       </Match>
       <Match when={shown()?.outcome === "error" && (shown() as Extract<SqlOutcome, { outcome: "error" }>)}>
         {(state) => (
           <>
-            <div class="sq-meta">
-              <span>{t().notRun({ ms: state().ms })}</span>
-              <span class="sp" />
-            </div>
+            {resultHead(facts(t().notRun({ ms: state().ms })))}
             <div class="sq-err" role="alert">
               <Icon name="alert-circle" />
               <div>
                 <b>{t().problem(state().problem)}</b>
-                <Show when={state().problem.suggestion}>
+                <Show when={!outdated() && state().problem.suggestion}>
                   {(suggestion) => (
                     <>
                       <br />
@@ -490,27 +551,20 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
       <Match when={shown()?.outcome === "rows" && (shown() as Extract<SqlOutcome, { outcome: "rows" }>)}>
         {(state) => (
           <>
-            <div class="sq-meta">
-              <span>
-                <b>{state().rows.length.toLocaleString(locale())}</b>{" "}
-                {(state().truncated ? t().cutMeta : t().resultMeta)({ rows: state().rows.length, ms: state().ms, bytes: state().bytes })}
-              </span>
-              <span class="sp" />
-              <Show when={scaledHint()}>{(hint) => <span class="quiet sq-wide">{hint()}</span>}</Show>
-              <button type="button" class="chip" onClick={csv}>
-                <Icon name="file-type-csv" />
-                {t().csv}
-              </button>
-            </div>
+            {resultHead(
+              facts(
+                (state().truncated ? t().cutMeta : t().resultMeta)({ rows: state().rows.length, ms: state().ms, bytes: state().bytes }),
+              ),
+              <Button variant="ghost" icon="file-type-csv" label={t().csv} onClick={csv} />,
+            )}
             <Show when={state().truncated}>
               {(cut) => (
-                <div class="sq-cap" role="status">
-                  <Icon name="alert-triangle" />
-                  <span>
-                    <b>{cut() === "bytes" ? t().cutBytes({ rows: state().rows.length }) : t().cutTime({ rows: state().rows.length })}</b>{" "}
-                    {t().cutHint} {t().exportBase}.
-                  </span>
-                </div>
+                <Notice
+                  tone="warn"
+                  title={cut() === "bytes" ? t().cutBytes({ rows: state().rows.length }) : t().cutTime({ rows: state().rows.length })}
+                >
+                  {t().cutHint} {t().exportBase}.
+                </Notice>
               )}
             </Show>
             {/* a keyboard reaches the table to scroll it sideways and down */}
@@ -536,7 +590,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
                   items={state().rows.map((values, ordinal) => ({ key: `${runId}:${ordinal}`, values }))}
                   rowKey={(row) => row.key}
                   columns={state().columns.length + 1}
-                  estimate={() => 34}
+                  estimate={() => 40}
                   row={(row, index) => (
                     <tr>
                       <td class="idx sq-wide">{index() + 1}</td>
@@ -569,74 +623,161 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
   // --- the side: tables, saved queries, history -------------------------------------------------------------------
 
   const [find, setFind] = createSignal("");
+  let findField: HTMLElement | undefined;
+  const term = () => find().trim().toLowerCase();
   const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set(props.data.tables[0] ? [props.data.tables[0].name] : []));
-  const [whole, setWhole] = createSignal<ReadonlySet<string>>(new Set());
-  const found = createMemo(() => {
-    const q = find().trim().toLowerCase();
-    if (!q) return props.data.tables;
-    return props.data.tables.filter(
-      (table) => table.name.includes(q) || table.label.toLowerCase().includes(q) || table.fields.some((f) => f.name.includes(q)),
-    );
+  // the fields a search meant, by table; a table without any was found by its own name
+  const hits = createMemo(() => {
+    const word = term();
+    const all = new Map<string, SqlFieldInfo[]>();
+    if (word)
+      for (const table of props.data.tables) {
+        const fields = table.fields.filter((field) => field.name.includes(word));
+        if (fields.length) all.set(table.name, fields);
+      }
+    return all;
   });
+  // a search opens the tables with a field it meant and leaves one found by its name closed; what the person opens or
+  // closes meanwhile (`turned`) and where they asked for all fields (`whole`) holds until the next letter
+  const [turned, setTurned] = createSignal<ReadonlySet<string>>(new Set());
+  const [whole, setWhole] = createSignal<ReadonlySet<string>>(new Set());
+  const treeId = createUniqueId();
+  const isOpen = (name: string) => (term() ? hits().has(name) !== turned().has(name) : expanded().has(name));
   const toggle = (name: string) =>
-    setExpanded((all) => {
+    (term() ? setTurned : setExpanded)((all) => {
       const next = new Set(all);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
+      if (!next.delete(name)) next.add(name);
       return next;
     });
+  const named = (table: SqlTableInfo) => table.name.includes(term()) || table.label.toLowerCase().includes(term());
+  const found = createMemo(() =>
+    term() ? props.data.tables.filter((table) => hits().has(table.name) || named(table)) : props.data.tables,
+  );
+  /** The full words for a line of a field whose name and type are cut beside each other. */
+  const fullOf = (field: SqlFieldInfo, words: string) => (field.name.length + typeOf(field).length > 28 ? words : undefined);
 
   const tablesPane = () => (
-    <div class="sq-pane">
+    <Show
+      when={props.data.tables.length > 0}
+      fallback={
+        <div class="sq-state">
+          {/* the editor and the result stay in sight beside the side, and the result shows the motif of a first visit */}
+          <Empty quiet text={t().noTables} />
+        </div>
+      }
+    >
       <div class="sq-find">
-        <Input type="search" icon="search" placeholder={t().findTable} value={find()} onInput={setFind} />
-      </div>
-      <div class="sq-tree">
-        <For each={found()}>
-          {(table: SqlTableInfo) => {
-            const isOpen = () => expanded().has(table.name) || !!find().trim();
-            const fields = () => {
-              const q = find().trim().toLowerCase();
-              const all =
-                q && !table.name.includes(q) && !table.label.toLowerCase().includes(q)
-                  ? table.fields.filter((f) => f.name.includes(q))
-                  : table.fields;
-              return whole().has(table.name) ? all : all.slice(0, FIELDS_SHOWN);
-            };
-            const rest = () => (whole().has(table.name) || find().trim() ? 0 : Math.max(0, table.fields.length - FIELDS_SHOWN));
-            return (
-              <div class="grp">
-                <div class="tb">
-                  <button type="button" class="chev" aria-expanded={isOpen()} aria-label={table.label} onClick={() => toggle(table.name)}>
-                    <Icon name={isOpen() ? "chevron-down" : "chevron-right"} />
-                  </button>
-                  <button type="button" class="tb-name" onClick={() => insertName(table.name)}>
-                    <Mark icon="table" color={GRIDS_ACCENT} />
-                    <span class="lbl">{table.label}</span>
-                    <span class="mono">{table.name}</span>
-                  </button>
-                </div>
-                <Show when={isOpen()}>
-                  <For each={fields()}>
-                    {(field) => (
-                      <button type="button" class="fl" classList={{ pk: field.kind === "id" }} onClick={() => insertName(field.name)}>
-                        <span class="mono">{field.name}</span>
-                        <span class="ty">{typeOf(field)}</span>
-                      </button>
-                    )}
-                  </For>
-                  <Show when={rest() > 0}>
-                    <button type="button" class="fl quiet" onClick={() => setWhole((all) => new Set([...all, table.name]))}>
-                      {t().more({ count: rest() })}
-                    </button>
-                  </Show>
-                </Show>
-              </div>
-            );
+        <Input
+          type="search"
+          label={t().findTable}
+          placeholder={t().findTable}
+          value={find()}
+          ref={(field) => {
+            findField = field;
           }}
-        </For>
+          onInput={(next) => {
+            batch(() => {
+              setFind(next);
+              setTurned(new Set<string>());
+              setWhole(new Set<string>());
+            });
+          }}
+        />
       </div>
-    </div>
+      <Show
+        when={found().length > 0}
+        fallback={
+          <div class="sq-state">
+            <Empty
+              illustration={<Illustration name="search" />}
+              text={t().noMatches}
+              inlineAction={{
+                label: t().clearSearch,
+                onClick: () => {
+                  setFind("");
+                  // the button leaves with the state: the focus goes on to the field it emptied
+                  findField?.focus({ preventScroll: true });
+                },
+              }}
+            />
+          </div>
+        }
+      >
+        <div class="sq-tree">
+          <For each={found()}>
+            {(table: SqlTableInfo) => {
+              const open = () => isOpen(table.name);
+              // a search shows the fields it meant, at most a few of them until the person asks for all; a single one
+              // more stands in the place of the line that would offer it
+              const meant = () => hits().get(table.name) ?? table.fields;
+              const short = () => hits().has(table.name) && !whole().has(table.name) && meant().length > FIRST_HITS + 1;
+              const fields = createMemo(() => (short() ? meant().slice(0, FIRST_HITS) : meant()));
+              const id = `${treeId}-${table.name}`;
+              return (
+                <>
+                  {/* the line opens and closes the table; its name as SQL writes it goes into the query */}
+                  <div class="tb">
+                    <button
+                      type="button"
+                      class="tb-open"
+                      aria-expanded={open()}
+                      aria-controls={open() ? id : undefined}
+                      title={table.label.length > 14 ? table.label : undefined}
+                      onClick={() => toggle(table.name)}
+                    >
+                      <Icon name="table" />
+                      <b>{table.label}</b>
+                    </button>
+                    <button
+                      type="button"
+                      class="tb-name"
+                      title={table.name.length > 14 ? table.name : undefined}
+                      aria-label={t().insertName({ name: table.name })}
+                      onClick={() => insertName(table.name)}
+                    >
+                      {table.name}
+                    </button>
+                    <span class="tb-chev" aria-hidden="true">
+                      <Icon name={open() ? "chevron-up" : "chevron-down"} />
+                    </span>
+                  </div>
+                  <Show when={open()}>
+                    <div id={id} role="group" aria-label={table.label}>
+                      <For each={fields()}>
+                        {(field) => (
+                          <button type="button" class="fl" onClick={() => insertName(field.name)}>
+                            <span class="fl-name" title={fullOf(field, field.name)}>
+                              {field.name}
+                            </span>
+                            <span class="fl-type" title={fullOf(field, typeOf(field))}>
+                              {typeOf(field)}
+                            </span>
+                          </button>
+                        )}
+                      </For>
+                      <Show when={short()}>
+                        <button
+                          type="button"
+                          class="fl fl-more"
+                          onClick={(event) => {
+                            const lines = event.currentTarget.parentElement;
+                            setWhole((all) => new Set(all).add(table.name));
+                            // the line leaves: the focus goes on to the first field that came in its place
+                            lines?.querySelectorAll("button")[FIRST_HITS]?.focus({ preventScroll: true });
+                          }}
+                        >
+                          {t().moreFields({ count: meant().length - FIRST_HITS })}
+                        </button>
+                      </Show>
+                    </div>
+                  </Show>
+                </>
+              );
+            }}
+          </For>
+        </div>
+      </Show>
+    </Show>
   );
 
   const savedMenu = (item: SavedSql): MenuEntry[] => [
@@ -651,18 +792,13 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     { label: t().delete, icon: "trash", danger: true, onClick: () => void forget(item) },
   ];
 
-  /** In the phone's sheet the sheet's own line says "only for you", so the list does not say it again at its end. */
-  const savedPane = (sheet: boolean) => (
+  const savedPane = () => (
     <div class="sq-hist">
       <Show
         when={saved().length > 0}
         fallback={
-          <div class="sv-empty">
-            <span class="sq-mid">
-              <Icon name="star" />
-            </span>
-            <b>{t().savedEmptyTitle}</b>
-            <p>{t().savedEmptyText}</p>
+          <div class="sq-state">
+            <Empty quiet text={t().savedEmpty} />
           </div>
         }
       >
@@ -672,8 +808,8 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
               when={renaming() === item.id}
               fallback={
                 <div class="h sv" classList={{ on: item.id === openId(), fresh: item.id === fresh() }}>
-                  <button type="button" class="sv-open" onClick={() => load(item.sql, item.id)}>
-                    <span class="q nm" title={item.name.length > 60 ? item.name : undefined}>
+                  <button type="button" class="sv-open" onClick={() => void load(item.sql, item.id)}>
+                    <span class="nm" title={item.name.length > 60 ? item.name : undefined}>
                       {item.name}
                     </span>
                     <span class="w">
@@ -681,7 +817,14 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
                         when:
                           item.id === fresh()
                             ? t().justSaved
-                            : whenText(item.updatedAt, props.data.now, props.data.timeZone, locale(), yesterday()),
+                            : dayText(
+                                item.updatedAt,
+                                props.data.now,
+                                props.data.timeZone,
+                                locale(),
+                                timeText(item.updatedAt, props.data.timeZone, locale()),
+                                t().yesterday,
+                              ),
                         rows: item.rows,
                       })}
                     </span>
@@ -699,7 +842,10 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
                   void rename(item, renamed());
                 }}
                 onKeyDown={(event) => {
-                  if (event.key === "Escape") setRenaming(null);
+                  if (event.key !== "Escape") return;
+                  // it ends the renaming alone: the phone's side stays open
+                  event.preventDefault();
+                  setRenaming(null);
                 }}
               >
                 <Field label={t().rename}>
@@ -716,43 +862,78 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
             </Button>
           </div>
         </Show>
-        {sheet ? null : (
-          <div class="sq-acc">
-            <b>
-              <Icon name="lock" />
-              {t().savedOnlyYou}
-            </b>
-          </div>
-        )}
+        <p class="sq-note">{t().savedOnlyYou}</p>
       </Show>
     </div>
   );
 
+  // the runs by day; one of this visit may be younger than the page
+  const days = createMemo(() => {
+    const newest = runs()[0]?.at ?? "";
+    const now = newest > props.data.now ? newest : props.data.now;
+    const groups: { day: string; runs: SqlRun[] }[] = [];
+    for (const item of runs()) {
+      const day = dayText(item.at, now, props.data.timeZone, locale(), t().today, t().yesterdayTitle);
+      const last = groups.at(-1);
+      if (last?.day === day) last.runs.push(item);
+      else groups.push({ day, runs: [item] });
+    }
+    return groups;
+  });
+  // a run is named as its query names itself or as it was saved, else by its first line
+  const runName = (sql: string) =>
+    nameFromComment(sql) || saved().find((item) => withLineFeeds(item.sql) === withLineFeeds(sql))?.name || firstLine(sql).slice(0, 120);
+
   const historyPane = () => (
     <div class="sq-hist">
-      <Show when={runs().length > 0} fallback={<p class="sq-none">{t().historyEmpty}</p>}>
-        <div class="sq-runs">
-          <Digest
-            timeline
-            label={t().historyTitle}
-            activity={runs().map(
-              (item): ActivityEntry => ({
-                id: item.id,
-                text: <Text mono>{firstLine(item.sql).slice(0, 120)}</Text>,
-                at: item.at,
-                time: whenText(item.at, props.data.now, props.data.timeZone, locale(), yesterday()),
-                icon: item.summary.outcome === "error" ? "alert-circle" : "check",
-                tone: item.summary.outcome === "error" ? "bad" : undefined,
-                description:
-                  item.summary.outcome === "rows"
-                    ? t().runRows({ rows: item.summary.rows, ms: item.summary.ms, cut: item.summary.truncated })
-                    : t().runError({ line: item.summary.line }),
-                selected: item.sql === text(),
-                onOpen: () => load(item.sql, null),
-              }),
-            )}
-          />
-        </div>
+      <Show when={runsStale()}>
+        <Notice tone="bad" actions={[{ label: t().retry, busy: runsLoading(), onClick: () => void refreshRuns() }]}>
+          {t().runsFailed}
+        </Notice>
+      </Show>
+      <Show
+        when={runs().length > 0}
+        fallback={
+          <div class="sq-state">
+            <Empty quiet text={t().historyEmpty} />
+          </div>
+        }
+      >
+        <For each={days()}>
+          {(group) => (
+            <div role="group" aria-label={group.day}>
+              <div class="sq-day" aria-hidden="true">
+                {group.day}
+              </div>
+              <For each={group.runs}>
+                {(item) => {
+                  const failed = item.summary.outcome === "error";
+                  return (
+                    <button
+                      type="button"
+                      class="h run"
+                      classList={{ on: withLineFeeds(item.sql) === text() }}
+                      aria-current={withLineFeeds(item.sql) === text() ? "true" : undefined}
+                      title={firstLine(item.sql).slice(0, 400)}
+                      onClick={() => void load(item.sql, null)}
+                    >
+                      <Icon name={failed ? "alert-circle" : "history"} tone={failed ? "bad" : undefined} />
+                      <span class="run-name">{runName(item.sql)}</span>
+                      <time class="w" datetime={item.at}>
+                        {timeText(item.at, props.data.timeZone, locale())}
+                      </time>
+                      <span class="w run-facts">
+                        {item.summary.outcome === "rows"
+                          ? t().runRows({ rows: item.summary.rows, ms: item.summary.ms, cut: item.summary.truncated })
+                          : t().runError({ line: item.summary.line })}
+                      </span>
+                    </button>
+                  );
+                }}
+              </For>
+            </div>
+          )}
+        </For>
         <Show when={runsNext() !== null}>
           <div class="sq-more">
             <Button variant="ghost" icon="chevron-down" onClick={() => void more("runs")}>
@@ -760,19 +941,10 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
             </Button>
           </div>
         </Show>
+        <p class="sq-note">{t().historyText}</p>
       </Show>
-      <div class="sq-acc">
-        <b>
-          <Icon name="history" />
-          {t().historyTitle}
-        </b>
-        {t().historyText}
-      </div>
     </div>
   );
-
-  const pane = (which: Side, sheet = false) => (which === "tables" ? tablesPane() : which === "saved" ? savedPane(sheet) : historyPane());
-  const sideTitle = (which: Side) => (which === "tables" ? t().tables : which === "saved" ? t().saved : t().history);
 
   return (
     <>
@@ -780,7 +952,13 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
         <div class="sq-bar">
           {qname()}
           <span class="sp" />
+          <span class="sq-narrow" ref={sideWay}>
+            <Button variant="ghost" icon="table" label={t().sideTabs} onClick={openSide} />
+          </span>
           {runButton()}
+          <span class="sq-wide sq-keys">
+            <Kbd keys="mod+enter" />
+          </span>
         </div>
         <SqlEditor
           text={text()}
@@ -802,42 +980,52 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
           }}
         />
         <div class="sq-res">{result()}</div>
+        {/* how the values read, and what a run may bring at most */}
+        <div class="sq-foot">
+          <span>{scaledHint()}</span>
+          <span>{t().limit}</span>
+        </div>
       </div>
       <Seam
         label={t().sideTabs}
         after
-        min={260}
-        reset={280}
+        min={SIDE_MIN}
+        reset={SIDE_MIN}
         value={props.sidebar}
         onChange={props.onSidebarChange}
-        max={(row) => Math.max(260, row.clientWidth - 401)}
+        max={(row) => Math.max(SIDE_MIN, row.clientWidth - 401)}
       />
-      <aside class="sq-side" aria-label={t().sideTabs}>
+      <aside
+        class="sq-side"
+        aria-label={t().sideTabs}
+        ref={column}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape" || !props.listed || event.defaultPrevented) return;
+          event.preventDefault();
+          closeSide();
+        }}
+      >
         <div class="sq-seg">
           <Tabs
             label={t().sideTabs}
             items={[
-              { label: t().tables, count: props.data.tables.length, current: side() === "tables", onClick: () => setSide("tables") },
-              { label: t().saved, count: savedTotal(), current: side() === "saved", onClick: () => setSide("saved") },
-              { label: t().history, current: side() === "history", onClick: () => setSide("history") },
+              { label: t().tables, icon: "table", current: side() === "tables", onClick: () => setSide("tables") },
+              { label: t().saved, icon: "star", current: side() === "saved", onClick: () => setSide("saved") },
+              { label: t().history, icon: "history", current: side() === "history", onClick: () => setSide("history") },
             ]}
           />
+          <span class="sq-narrow">
+            <Button variant="ghost" icon="x" label={t().backToEditor} onClick={closeSide} />
+          </span>
         </div>
-        <div class="sq-side-body">{pane(side())}</div>
+        <div class="sq-side-body">
+          <Switch>
+            <Match when={side() === "tables"}>{tablesPane()}</Match>
+            <Match when={side() === "saved"}>{savedPane()}</Match>
+            <Match when={side() === "history"}>{historyPane()}</Match>
+          </Switch>
+        </div>
       </aside>
-      <Dialog
-        title={props.phoneSide ? sideTitle(props.phoneSide) : ""}
-        meta={props.phoneSide === "saved" ? t().savedOnlyYou : undefined}
-        open={props.phoneSide !== null}
-        onOpenChange={(next) => {
-          if (!next) props.onPhoneSide(null);
-        }}
-        foot={null}
-      >
-        <div class="sq-sheet">
-          <Show when={props.phoneSide}>{(which) => pane(which(), true)}</Show>
-        </div>
-      </Dialog>
       <Dialog
         title={t().saveTitle}
         mark={{ icon: "star" }}
