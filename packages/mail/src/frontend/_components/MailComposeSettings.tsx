@@ -71,13 +71,14 @@ function VersionChoice(props: { message: string; current: string; load: () => vo
       >
         {props.message}
       </NoticeCard>
+      <p class="m-0 text-sm font-medium">{messages().currentVersion}</p>
       <pre
-        class="max-h-40 overflow-auto whitespace-pre-wrap break-words text-sm"
+        class="m-0 max-h-40 overflow-auto whitespace-pre-wrap break-words text-sm"
         role="group"
         tabIndex={0}
         aria-label={messages().currentVersion}
       >
-        {props.current}
+        {props.current.trim() ? props.current : messages().emptyVersion}
       </pre>
     </div>
   );

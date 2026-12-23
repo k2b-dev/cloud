@@ -22,7 +22,10 @@ export function createMailConversationNotes(props: {
   const locale = useLocale();
   const t = createMemo(() => mailConversationUiMessages.resolve([locale()]).t);
   const retryToast = createRetryToasts();
-  const [notes, setNotes] = createSignal<ConversationComment[]>(reconcileComments([], [...props.comments()]));
+  // The workspace updates its notes in place. A copy keeps every revision as it was: a changed note is noticed, and a
+  // note being edited still names the revision its text started from.
+  const newest = createMemo(() => props.comments().map((comment) => ({ ...comment })));
+  const [notes, setNotes] = createSignal<ConversationComment[]>(reconcileComments([], newest()));
   const [cursor, setCursor] = createSignal(props.cursor());
   const [loadingEarlier, setLoadingEarlier] = createSignal(false);
   const [earlierError, setEarlierError] = createSignal<string | null>(null);
@@ -42,7 +45,7 @@ export function createMailConversationNotes(props: {
         setEarlierError(null);
         editNote.abort();
         removeNote.abort();
-        setNotes(reconcileComments([], [...props.comments()]));
+        setNotes(reconcileComments([], newest()));
         setCursor(props.cursor());
       },
       { defer: true },
@@ -51,7 +54,7 @@ export function createMailConversationNotes(props: {
   // Live updates bring the newest page again; notes loaded before it and newer revisions stay.
   createEffect(
     on(
-      props.comments,
+      newest,
       (incoming) => {
         const conversationId = props.conversationId();
         setNotes((current) =>
@@ -92,15 +95,16 @@ export function createMailConversationNotes(props: {
     }
   };
 
-  type NoteEdit = { mailboxId: string; conversationId: string; note: ConversationComment; body: string; inline?: boolean };
+  /** `shown` answers whether the editor that started the save still shows its text and its failure. */
+  type NoteEdit = { mailboxId: string; conversationId: string; note: ConversationComment; body: string; shown?: () => boolean };
   const editNote = mutations.create<ConversationComment, NoteEdit, { edit: NoteEdit }>({
     onBefore: (edit) => ({ edit }),
-    mutation: async ({ mailboxId, conversationId, note, body, inline }, { abortSignal }) => {
+    mutation: async ({ mailboxId, conversationId, note, body, shown }, { abortSignal }) => {
       const response = await apiClient.mailboxes[":mailboxId"].conversations[":conversationId"].comments[":commentId"].$patch(
         { param: { mailboxId, conversationId, commentId: note.id }, json: { expectedRevision: note.revision, body } },
         { init: { signal: abortSignal } },
       );
-      if (inline && response.status === 409) {
+      if (shown && response.status === 409) {
         // Re-read the same page, including a note opened from the older history.
         const latest = await apiClient.mailboxes[":mailboxId"].conversations[":conversationId"].comments.$get(
           {
@@ -121,9 +125,9 @@ export function createMailConversationNotes(props: {
       setNotes((current) => reconcileComments(current, [updated]));
       announce(t().commentUpdated);
     },
-    // The edit has closed, so Retry saves the captured text again instead of losing it.
+    // An editor that is gone cannot say it, so Retry saves the captured text again instead of losing it.
     onError: (error, context) =>
-      context?.edit.inline
+      context?.edit.shown?.()
         ? undefined
         : retryToast(error.message, { retryLabel: t().retry, retry: () => context && editNote.mutate(context.edit) }),
   });
@@ -194,11 +198,11 @@ export function createMailConversationNotes(props: {
       if (!conversationId) return;
       await editNote.mutate({ mailboxId: props.mailboxId(), conversationId, note, body });
     },
-    saveInline: async (note: ConversationComment, body: string) => {
+    /** Saves from an editor that keeps the text and names a failure itself, as long as `shown` says it is there. */
+    saveInline: async (note: ConversationComment, body: string, shown: () => boolean) => {
       if (note.conversationId !== props.conversationId()) return false;
       return (
-        (await editNote.mutate({ mailboxId: props.mailboxId(), conversationId: note.conversationId, note, body, inline: true })) ===
-        "success"
+        (await editNote.mutate({ mailboxId: props.mailboxId(), conversationId: note.conversationId, note, body, shown })) === "success"
       );
     },
     editError: editNote.error,

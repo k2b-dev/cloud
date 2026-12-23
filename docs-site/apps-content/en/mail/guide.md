@@ -124,7 +124,7 @@ a human reply, the conversation moves to **Waiting for reply**.
   mailbox's own addresses starts with no recipient; add one before sending.
 - **Reply** on a message uses that message for the recipients and the quote. If
   you already started a reply to another message, Mail keeps your draft.
-- **Cc** and **Bcc** open both fields and put the cursor in the one you chose.
+- **Cc** and **Bcc** open the field you chose and put the cursor in it.
 - If a part of the reader could not be loaded, Mail names it above the messages.
   Choose **Try again**; the messages stay readable meanwhile.
 - Expand **n older messages** to read earlier history. Use **… → Reply box →

@@ -488,32 +488,54 @@ export default function MailReaderV2(props: {
     mark(message.id);
     highlight = setTimeout(() => mark(undefined), 1800);
   };
-  // A search hit or a link can name an older message. It comes into view, and it stays there while the frames above it
-  // take their height, until the person scrolls. The focus stays where it was, such as in the list.
+  /** The older message a search hit or a link names. The newest one is in view from the start, in both views. */
+  const olderMessage = () => {
+    const id = data().selectedMessageId;
+    return id && ordered().findLast((entry) => entry.kind === "message")?.id !== `message:${id}` ? id : undefined;
+  };
+  // It comes into view, and it stays there while the frames above it take their height, until the person scrolls. The
+  // focus stays where it was, such as in the list.
   createEffect(
     on(
       () => data().selectedMessageId,
-      (id) => {
+      () => {
         const place = entries;
-        // the newest message is in view from the start, in both views
-        if (!id || !place || ordered().findLast((entry) => entry.kind === "message")?.id === `message:${id}`) return;
+        const id = olderMessage();
+        if (!id || !place) return;
         const find = () =>
           Array.from(place.querySelectorAll<HTMLElement>("[data-letter]")).find((element) => element.dataset.letter === id);
         if (!find()) return;
         clearTimeout(highlight);
         mark(id);
         highlight = setTimeout(() => mark(undefined), 1800);
-        const show = () => find()?.scrollIntoView({ block: "start" });
-        const resize = new ResizeObserver(show);
-        const stop = () => resize.disconnect();
+        let top = 0;
+        let height = 0;
+        const resize = new ResizeObserver(() => {
+          const node = find();
+          if (!node) return;
+          node.scrollIntoView({ block: "start" });
+          top = node.getBoundingClientRect().top;
+          height = place.offsetHeight;
+        });
         resize.observe(place);
         const release = new AbortController();
+        const stop = () => {
+          resize.disconnect();
+          release.abort();
+        };
         for (const event of ["wheel", "touchstart", "pointerdown", "keydown"] as const)
           window.addEventListener(event, stop, { passive: true, signal: release.signal });
-        onCleanup(() => {
-          stop();
-          release.abort();
-        });
+        // A wheel or a finger over a mail reaches only its frame. The scroll it causes moves the message while every
+        // height stayed the same.
+        window.addEventListener(
+          "scroll",
+          () => {
+            const node = find();
+            if (!node || (place.offsetHeight === height && Math.abs(node.getBoundingClientRect().top - top) > 2)) stop();
+          },
+          { capture: true, passive: true, signal: release.signal },
+        );
+        onCleanup(stop);
       },
     ),
   );
@@ -536,10 +558,11 @@ export default function MailReaderV2(props: {
   // A chat follows its end while the reader is there. A change to a mail frame or the composer
   // must not pull someone reading an older message back down.
   createEffect(
-    on([chat, selection], () => {
+    on([chat, selection], ([, selected], before) => {
       if (!stream || !entries || !chat()) return;
       const scroller = stream;
-      let pinned = true;
+      // An older message that was just opened comes into view instead.
+      let pinned = before?.[1] === selected || !olderMessage();
       const track = () => {
         pinned = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop <= 4;
       };
@@ -694,7 +717,7 @@ export default function MailReaderV2(props: {
     const body = noteDraft().trim();
     if (!note || !body || !note.canEdit || notes.saving()) return;
     setNoteError(undefined);
-    const saved = body === (note.body ?? "").trim() || (await notes.saveInline(note, body));
+    const saved = body === (note.body ?? "").trim() || (await notes.saveInline(note, body, () => editing() === original));
     if (editing() !== original) return;
     if (saved) setEditing(null);
     // a version saved meanwhile stands in the dialog and says why, a failure says its reason

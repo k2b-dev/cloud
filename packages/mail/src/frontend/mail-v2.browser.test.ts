@@ -2077,6 +2077,43 @@ describe("Mail on the v2", () => {
     }, 60_000);
   }
 
+  for (const view of ["classic", "chat"])
+    test(`${view}: an older message opened from the list stays in view until the reader scrolls`, async () => {
+      const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&sameConversation=1`, 1440, 480);
+      try {
+        await settled(page);
+        if (view === "chat") await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+        // Scrolls without an event the page could hear first, as a wheel over a mail's own frame does.
+        const scrolled = (by: number) =>
+          page.locator('[data-letter="DemoMsg1"]').evaluate((node, by) => {
+            let scroller = node.parentElement!;
+            while (!["auto", "scroll"].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement!;
+            scroller.scrollTop += by;
+            return node.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+          }, by);
+        // The message between the oldest and the newest takes its height late.
+        const grow = async (px: number) => {
+          await page.locator('[data-letter="DemoMsg2"]').evaluate((node, px) => {
+            node.style.paddingBottom = `${px}px`;
+          }, px);
+          await settled(page);
+        };
+        await page.locator('[data-k2-part="VirtualList"] a[href*="message=DemoMsg1"]').click();
+        await page.waitForURL(/message=DemoMsg1/);
+        await settled(page);
+        await grow(300);
+        const held = await scrolled(0);
+        expect(held).toBeGreaterThan(-2);
+        expect(held).toBeLessThan(400);
+        await scrolled(view === "chat" ? 150 : -150);
+        await settled(page);
+        await grow(340);
+        expect(Math.abs((await scrolled(0)) - held)).toBeGreaterThan(100);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
   test("a hit in an attachment names the file in its row", async () => {
     const page = await open(`${MAIL_V2_PATH}?attachmentHit=1`);
     try {

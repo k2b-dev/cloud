@@ -557,6 +557,8 @@ export const mailV2Data = (url: URL, now: number): MailboxPageData => {
   if (url.searchParams.has("sameConversation")) {
     items.splice(2);
     for (const item of items) Object.assign(item, { selectionKind: "message", conversationId: "Demo01" });
+    // the second one is the conversation's oldest message
+    Object.assign(items[1]!, { id: "DemoMsg1" });
   }
   // `?attachmentHit=1`: the search found the first row by a file it holds
   if (url.searchParams.has("attachmentHit"))
