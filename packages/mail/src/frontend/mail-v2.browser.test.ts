@@ -2864,7 +2864,7 @@ describe("Mailbox actions and settings", () => {
       await headMenu(page).click();
       await page.getByRole("menuitem", { name: "Kontakt lösen" }).waitFor();
       const limited = await actions(page);
-      expect(limited).toHaveLength(2);
+      expect(limited).toHaveLength(3);
       await page.keyboard.press("Escape");
       await sidebarMenu(page, "Kontakt");
       await page.getByRole("menuitem", { name: "Kontakt lösen" }).waitFor();
@@ -2973,7 +2973,7 @@ describe("Mailbox actions and settings", () => {
       await headMenu(page).click();
       await page.getByRole("menuitem", { name: "Einstellungen" }).waitFor();
       const full = await actions(page);
-      expect(full).toHaveLength(4);
+      expect(full).toHaveLength(5);
       await page.keyboard.press("Escape");
       await sidebarMenu(page, "Kontakt");
       await page.getByRole("menuitem", { name: "Einstellungen" }).waitFor();
