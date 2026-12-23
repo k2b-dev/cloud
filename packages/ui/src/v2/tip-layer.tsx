@@ -53,6 +53,8 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
   // control, where another name would open at once.
   let last: { words: string; at: number } | undefined;
   let resting: ReturnType<typeof setTimeout> | undefined;
+  /** The pointer left before the moment was over: it starts anew when the pointer comes back. */
+  const calm = () => clearTimeout(resting);
   const close = () => {
     clearTimeout(resting);
     if (hint(at())) last = { words: words(), at: performance.now() };
@@ -83,6 +85,7 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
     if (!hint(element) || last?.words !== words() || performance.now() - last.at > DELAY - 50) return setOpen(true);
     last.at = performance.now();
     clearTimeout(resting);
+    element.addEventListener("pointerleave", calm, { once: true });
     resting = setTimeout(() => {
       if (at() === element && element.matches(":hover, :focus-visible") && !silent(element)) setOpen(true);
     }, DELAY);

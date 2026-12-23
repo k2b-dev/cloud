@@ -155,8 +155,15 @@ test("the same hint on every cell does not run along with the pointer: each cell
     }
     await cells.nth(4).hover();
     await tip(page).waitFor();
+    // a cell the pointer comes back to waits the whole moment again, not the rest of the first one
+    for (const cell of [3, 2]) {
+      await cells.nth(cell).hover();
+      await page.waitForTimeout(150);
+    }
+    await cells.nth(3).hover();
+    await tip(page).waitFor();
     const waited = await page.evaluate(() => window.__k2TipsWaited ?? []);
-    expect(waited.length).toBeGreaterThanOrEqual(2);
+    expect(waited.length).toBeGreaterThanOrEqual(3);
     // measured in the page: a slow runner may rest on a cell long enough, but no tip comes sooner than its moment
     for (const wait of waited) expect(wait).toBeGreaterThanOrEqual(400);
   });
@@ -244,10 +251,11 @@ test("a screen that sets the focus in an effect keeps no hold of it: the next Ta
     await tip(page).waitFor();
     await away(page);
     await page.evaluate(() => window.__k2TipsFocus?.());
-    await tip(page).filter({ hasText: "Einstellungen" }).waitFor();
+    const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+    expect(await focused()).toBe("Einstellungen");
     await page.keyboard.press("Tab");
     await tip(page).filter({ hasText: "Suchen" }).waitFor();
-    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Suchen");
+    expect(await focused()).toBe("Suchen");
   });
 }, 30_000);
 
