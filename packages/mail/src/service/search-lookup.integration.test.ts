@@ -260,4 +260,42 @@ suite("Mail looks up known mails with a fixed number of statements", () => {
     const [other] = unwrap(await lookup(owner, [shortIds[2]!])).data;
     expect(other?.actions?.[0]?.input).toEqual({ senderIdentityId: team!.short_id });
   });
+
+  test("a conversation with an open draft keeps the way to it on offer, and Reply opens that draft", async () => {
+    const [draft] = await sql<{ id: string; short_id: string }[]>`
+      INSERT INTO mail.drafts (short_id, mailbox_id, conversation_id, source_message_id, intent, sender_identity_id,
+        author_kind, author_id, last_editor_kind, last_editor_id)
+      SELECT ${newShortId()}, ${mailboxId}::uuid, link.conversation_id, link.message_id, 'reply', identity.id,
+        'user', ${userIds[0]!}::uuid, 'user', ${userIds[0]!}::uuid
+      FROM mail.conversation_messages link
+      JOIN mail.message_contents message ON message.id = link.message_id AND message.short_id = ${shortIds[3]!}
+      JOIN mail.sender_identities identity ON identity.mailbox_id = ${mailboxId}::uuid AND identity.is_default
+      RETURNING id, short_id`;
+    const offered = async (shortId: string) => unwrap(await lookup(owner, [shortId])).data[0]?.actions?.map(({ action }) => action);
+    try {
+      // The reply answers one message; the other messages of its conversation lead to it as well.
+      expect(await offered(shortIds[3]!)).toEqual(["message.reply", "message.archive"]);
+      expect(await offered(shortIds[4]!)).toEqual(["message.reply", "message.archive"]);
+      const [hit] = unwrap(await lookup(owner, [shortIds[4]!])).data;
+      const opened = unwrap(
+        await mailCapabilities.actions["message.reply"].run(hit!.actions![0]!.input as { senderIdentityId: string }, {
+          ...owner,
+          target: { type: "mail.message", id: shortIds[4]! },
+          idempotencyKey: `lookup-open-draft-${suffix}`,
+        }),
+      );
+      expect(opened.links?.find((link) => link.rel === "edit")?.href).toEndWith(`/compose/${draft!.short_id}`);
+      expect((await sql`SELECT id FROM mail.drafts WHERE mailbox_id = ${mailboxId}::uuid`).length).toBe(1);
+
+      await sql`UPDATE mail.drafts SET intent = 'forward' WHERE id = ${draft!.id}::uuid`;
+      expect(await offered(shortIds[3]!)).toEqual(["message.forward", "message.archive"]);
+      expect(await offered(shortIds[4]!)).toEqual(["message.archive"]);
+
+      // A mail on its way can no longer be written on.
+      await sql`UPDATE mail.drafts SET intent = 'reply', state = 'sending' WHERE id = ${draft!.id}::uuid`;
+      expect(await offered(shortIds[3]!)).toEqual(["message.archive"]);
+    } finally {
+      await sql`DELETE FROM mail.drafts WHERE id = ${draft!.id}::uuid`;
+    }
+  });
 });

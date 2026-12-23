@@ -455,8 +455,9 @@ open the existing controls; sending still requires Send.
 
 A message found in the search offers **Reply**, **Forward**, and **Archive**
 beside its preview. Reply and Forward create a draft and open it for editing;
-nothing is sent. They are missing while the conversation already has an open
-reply. Archive moves only this message; the rest of its conversation stays.
+nothing is sent. If the conversation already has an open reply, Reply opens
+that draft, and Forward is missing until you send or discard it. Archive moves
+only this message; the rest of its conversation stays.
 
 **Cmd/Ctrl+Shift+K** searches accessible mailboxes. **Cmd/Ctrl+Alt+N** opens a
 new message from the writable mailbox. Outside inputs, **R** opens a reply.
