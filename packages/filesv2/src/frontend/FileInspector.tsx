@@ -24,7 +24,7 @@ import type { InspectorHistory } from "./Browser";
 import { baseLabel } from "./base-label";
 import { useBrowserMessages } from "./browser-messages";
 import { DetailSection } from "./DetailSection";
-import FilePreview from "./FilePreview";
+import FilePreview, { hasPreview } from "./FilePreview";
 import { FileTags } from "./FileTags";
 import FileThumbnail from "./FileThumbnail";
 import { apiFailure, contentLease, inlinePdfHref, previewKind } from "./file-preview";
@@ -50,8 +50,8 @@ export type InspectorProps = {
   unmarked?: (path: string) => boolean;
   onNavigate: (event: LinkNavigateEvent) => Promise<void>;
   onOpen: (entry: FileEntry) => void;
-  /** Opens the large preview. */
-  onPreview: (entry: FileEntry) => void;
+  /** Opens the file large; `page` is where the small view of a document stands. */
+  onPreview: (entry: FileEntry, page?: number) => void;
   /** Files Collabora can open; the primary action then edits instead of previewing. */
   editable?: (entry: FileEntry) => boolean;
   canEdit?: boolean;
@@ -134,6 +134,7 @@ export function createInspector(props: InspectorProps): { tools: () => JSX.Eleme
     },
   });
   const entry = () => (details.data()?.key === source() && !details.error() ? details.data()?.result.entry : null);
+  const [page, setPage] = createSignal(1);
   const cloudId = useCloudIdCopy();
   const entryRef = (item: FileEntry) => {
     const id = item.resourceId ?? details.data()?.result.resourceId ?? entryRefId(props.base.id, item.path);
@@ -241,6 +242,7 @@ export function createInspector(props: InspectorProps): { tools: () => JSX.Eleme
     <Show when={paths().length === 1 && entry()}>
       {(item) => (
         <DetailsTools
+          expand={hasPreview(item()) ? { label: t().expand, onExpand: () => props.onPreview(item(), page()) } : undefined}
           favorite={{
             label: favorite(item()) ? t().removeFavorite : t().addFavorite,
             on: favorite(item()),
@@ -300,13 +302,14 @@ export function createInspector(props: InspectorProps): { tools: () => JSX.Eleme
             <>
               {head(() => (item().directory ? t().details : t().preview))}
               <div class="filesv2-inspector__body" data-scroll-preserve={`filesv2-inspector:${props.base.id}:${item().path}`}>
-                {/* The preview leads without a heading of its own; a press on it opens the file large. */}
+                {/* The file leads, from edge to edge; the head above it is its head too. */}
                 <Show when={!item().directory}>
                   <FilePreview
                     baseId={props.base.id}
                     locationKey={props.base.locationKey}
                     entry={item()}
-                    onExpand={() => props.onPreview(item())}
+                    onExpand={() => props.onPreview(item(), page())}
+                    onPageChange={setPage}
                   />
                 </Show>
                 <div class="filesv2-inspector__name">

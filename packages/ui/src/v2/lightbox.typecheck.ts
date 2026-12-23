@@ -8,6 +8,14 @@ const overlay = { items, index: 0, onIndexChange: (_index: number) => {}, onClos
 
 export const full: Parameters<typeof Lightbox>[0] = { ...overlay, renderers: null };
 export const inline: LightboxProps = { items, embedded: true, renderers: null, initialFit: "page" };
+export const details: LightboxProps = {
+  items,
+  embedded: true,
+  compact: true,
+  onOpen: () => {},
+  onPageChange: (_page: number) => {},
+  renderers,
+};
 export const text: LightboxProps = { ...overlay, renderers };
 
 // @ts-expect-error The package root only provides the text renderer.
@@ -22,5 +30,7 @@ export type RootProps = import("../index").LightboxProps;
 export const missingRenderer: LightboxProps = overlay;
 // @ts-expect-error An overlay needs a controlled position and a close action.
 export const missingControls: LightboxProps = { items, renderers: null };
+// @ts-expect-error Over the page the head holds the way back, so it cannot be left out.
+export const headless: LightboxProps = { ...overlay, compact: true, renderers: null };
 // @ts-expect-error An embedded viewer restores its size when closed.
 export const conflictingModes: LightboxProps = { ...overlay, embedded: true, renderers: null };
