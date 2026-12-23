@@ -135,7 +135,7 @@
 .gs .gs-find {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: center;
   gap: 8px;
 }
 .gs .gs-find > :first-child {
