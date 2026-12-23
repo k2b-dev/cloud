@@ -2133,9 +2133,11 @@ screens. Compact buttons keep 28 px.
   under the words of the head over them; add no padding of your own.
   Put the action in `text`, emphasizing the object with
   `<Text weight="strong">`. The line below shows `actor`, localized
-  `time` and `place` ("Kim · 8 min ago · Planning"). From 700 px of its own
-  width an entry is one line of 42 px: `count` with the arrow, `tag` and the
-  time stand at its end. Every entry with `detail` shows the arrow. Give `at` the ISO
+  `time` and `place` ("Kim · 8 min ago · Planning"). An entry that is 700 px
+  wide or more is one line of 42 px (44 px on a touch screen): at its end stand
+  `count` with the arrow, `tag`, this text and `end`. Where the times should
+  stand under each other, say the origin with `tag: <Chip yours>Web</Chip>`
+  instead of `place`. Every entry with `detail` shows the arrow. Give `at` the ISO
   timestamp. Omit the place if the heading names it. Use `person` with
   the actor's name for a face or `icon: "code", actor: null` for a
   localized automatic event. A plain activity puts the actor first.

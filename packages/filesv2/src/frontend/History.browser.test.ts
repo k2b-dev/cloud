@@ -693,13 +693,12 @@ for (const touch of [false, true])
         rows.map((row) => {
           const title = row.querySelector(".k2-row-l1")!.getBoundingClientRect();
           const meta = row.querySelector(".k2-event-time")!.getBoundingClientRect();
-          return { beside: meta.left >= title.right, top: meta.top - title.top };
+          return { inset: Math.round(meta.left - title.left), below: meta.top >= title.bottom };
         }),
       );
-      // a wide list has the time at the end of the sentence's own line
       expect(positions).toEqual([
-        { beside: true, top: 0 },
-        { beside: true, top: 0 },
+        { inset: 0, below: true },
+        { inset: 0, below: true },
       ]);
       await current.click();
       expect(await older.getAttribute("aria-expanded")).toBe("false");
@@ -981,7 +980,8 @@ test("a bulk API job reads as one line per change, opens by keyboard in place, a
     expect(await header.locator(".k2-row-l1").innerText()).toBe(
       "12 Dateien umbenannt und verschoben nach Team Vertrieb › Buchhaltung › Belege › 2026",
     );
-    expect(await header.locator(".k2-event-time").innerText()).toMatch(/^Jonas Berger · \d{2}:\d{2} · API$/);
+    expect(await header.locator(".k2-event-time").innerText()).toMatch(/^Jonas Berger · \d{2}:\d{2}$/);
+    expect(await header.locator(".k2-chip").innerText()).toBe("API");
     expect((await header.locator("time").innerText()).trim()).toMatch(/^\d{2}:\d{2}$/);
     expect(await toggle.getAttribute("aria-expanded")).toBe("false");
     expect(await header.locator(".k2-event-cue").innerText()).toBe("12");

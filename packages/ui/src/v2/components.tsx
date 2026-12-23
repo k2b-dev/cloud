@@ -1559,8 +1559,9 @@ export type ActivityEntry = {
   place?: string;
   /** Extra visible information, such as a file size. */
   description?: JSX.Element;
-  /** Source badge and an optional number of grouped events. */
+  /** Where the event came from, such as `<Chip yours>Web</Chip>`: a small round before the time at the end of a wide line. */
   tag?: JSX.Element;
+  /** The number of grouped events, before the arrow. */
   count?: number;
   /** Supply only when there is more to show. The body mounts on expansion. */
   detail?: () => JSX.Element;
@@ -1675,7 +1676,7 @@ const DigestList = (props: DigestProps) => {
 };
 
 /** A single activity. `timeline` uses the same layout as a Digest timeline. Use `connected` when the next
- * row belongs to this group. `virtual` lets VirtualList own the list semantics and its two-line slot. */
+ * row belongs to this group. `virtual` lets VirtualList own the list semantics and its slot. */
 const DigestEvent = (props: { entry: ActivityEntry; connected?: boolean; timeline?: boolean; virtual?: boolean }) => {
   // The object can contain JSX. Read it once under the component owner, including for later button clicks.
   let node: HTMLDivElement | undefined;
@@ -1708,6 +1709,7 @@ const DigestEvent = (props: { entry: ActivityEntry; connected?: boolean; timelin
       data-timeline={props.timeline ? "" : undefined}
       data-connected={joined() && props.connected ? "" : undefined}
       data-link-next={joined() && props.connected === undefined ? "" : undefined}
+      data-tagged={event().tag ? "" : undefined}
       data-current={event().current ? "" : undefined}
       data-selected={event().selected ? "" : undefined}
       onKeyDown={(e) => {
@@ -1774,15 +1776,14 @@ const DigestEvent = (props: { entry: ActivityEntry; connected?: boolean; timelin
           </Show>
           {event().tag}
           <span class="k2-event-time" id={timeId()}>
-            <Show when={props.timeline && event().actor !== undefined}>{event().actor ?? t().automatic} · </Show>
-            <Show when={event().at} fallback={event().place ? event().time + " · " + event().place : event().time}>
-              {(at) => (
-                <>
-                  <time datetime={at()}>{event().time}</time>
-                  {event().place ? " · " + event().place : ""}
-                </>
-              )}
+            <Show when={props.timeline && event().actor !== undefined}>
+              <span class="k2-event-actor">{event().actor ?? t().automatic}</span>
+              {" · "}
             </Show>
+            <Show when={event().at} fallback={<span>{event().time}</span>}>
+              {(at) => <time datetime={at()}>{event().time}</time>}
+            </Show>
+            <Show when={event().place}>{(place) => <span class="k2-event-place">{` · ${place()}`}</span>}</Show>
           </span>
           <Show when={event().end}>{(end) => <span class="k2-event-end">{end()}</span>}</Show>
         </div>

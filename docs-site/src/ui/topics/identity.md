@@ -179,7 +179,7 @@ Set `variant="card"` and pass the things as `items`. Without a variant you get s
 
 ### Digest activity
 
-Use it for a history: who changed what and when, or the versions of a file. Pass the newest entry first. With `timeline` the entries are connected and the person and time stand below the sentence; where the list is 700 px wide or more, each entry is one line with the time at its end. Use that in a side panel and for a full history; leave it out for a short plain list.
+Use it for a history: who changed what and when, or the versions of a file. Pass the newest entry first. With `timeline` the entries are connected and the person and time stand below the sentence. When the list is 700 px wide or more, each entry is one line: the person and the time stand at its end, before an optional place or button. Use that in a side panel and for a full history; leave it out for a short plain list.
 
 Write only the action in `text` and emphasise its object: `<>Added <Text weight="strong">{file.name}</Text></>`. Person, time and place have their own fields.
 

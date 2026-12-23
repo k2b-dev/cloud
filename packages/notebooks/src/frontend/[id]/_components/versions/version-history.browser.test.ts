@@ -221,7 +221,9 @@ for (const width of [1440, 390])
       await pending.first().waitFor();
       await settled(page);
       expect(await pending.count()).toBe(3);
-      for (const shape of await versionRowShapes(pending)) expect(shape).toEqual(reference);
+      // a wide time starts where its own words begin, so only its end is the same
+      const start = width === 390 ? {} : { timeStart: reference.timeStart };
+      for (const shape of await versionRowShapes(pending)) expect({ ...shape, ...start }).toEqual(reference);
       expect(await page.locator(".nb-versions .k2-virtual-end a, .nb-versions .k2-virtual-end button").count()).toBe(0);
       expect(await page.getByRole("button", { name: "Mehr laden" }).count()).toBe(0);
       release();

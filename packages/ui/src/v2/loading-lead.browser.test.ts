@@ -46,8 +46,9 @@ for (const width of [1440, 390])
         `<!doctype html><html lang="en"><style>${css}</style><body class="k2-ui"><div class="k2-scroll">${markup}</div></body></html>`,
       );
       await settled(page);
-      const [event, ...loading] = await page.locator(".k2-event").evaluateAll((events) =>
-        events.map((event) => {
+      const [event, ...loading] = await page.locator(".k2-event").evaluateAll((events) => {
+        const wide = innerWidth >= 1024;
+        return events.map((event) => {
           const row = event.querySelector(".k2-row")!;
           const box = row.getBoundingClientRect();
           const list = row.closest(".k2-list")!.getBoundingClientRect();
@@ -63,14 +64,15 @@ for (const width of [1440, 390])
               height: box.height,
               marker: rect(".k2-row-lead > .k2-av"),
               title: rect(".k2-row-l1").slice(0, 3),
-              meta: rect(".k2-row-l2").slice(0, 3),
+              // a wide entry holds its time at the end of the line, so the end of the bar counts there
+              meta: ((meta) => (wide ? [meta[0]! + meta[3]!, meta[1], meta[2]] : meta.slice(0, 3)))(rect(".k2-row-l2")),
             },
             connected: getComputedStyle(event, "::before").content !== "none",
             hidden: event.getAttribute("aria-hidden") === "true" && !event.querySelector("a, button, [tabindex]"),
             bars: bars.length === 3 && bars.every((bar) => bar.getBoundingClientRect().width > 0),
           };
-        }),
-      );
+        });
+      });
       if (!event) throw new Error("Missing reference event");
       const { geometry } = event;
       expect(geometry.height).toBe(width === 390 ? 53 : 42);

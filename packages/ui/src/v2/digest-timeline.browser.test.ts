@@ -28,7 +28,12 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, dark: boolean, run: (page: Page) => Promise<void>, virtual: boolean | "expand" = false) => {
+const withPage = async (
+  width: number,
+  dark: boolean,
+  run: (page: Page) => Promise<void>,
+  virtual: boolean | "expand" | "nested" = false,
+) => {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
   page.setDefaultTimeout(2000);
   const errors = pageErrors(page);
@@ -157,6 +162,21 @@ const accessible = async (page: Page) => {
   expect(violations).toEqual([]);
 };
 
+test("an entry is one line from 700 px of its own width, and with a chip its narrow second line has 4 px more air", async () => {
+  await withPage(1200, false, async (page) => {
+    const list = page.getByRole("list", { name: "Aktivität", exact: true });
+    const heights = async (width: number) => {
+      await list.evaluate((element, to) => {
+        element.style.width = `${to}px`;
+      }, width);
+      return list.locator(".k2-event > .k2-row").evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height));
+    };
+    // the last one has a tag
+    expect(await heights(699)).toEqual([52, 52, 62]);
+    expect(await heights(700)).toEqual([42, 42, 42]);
+  });
+}, 30000);
+
 for (const width of [320, 1440]) {
   test(`at ${width} only the object takes the hover, and the link, disclosure and end action stay independent`, async () => {
     await withPage(width, width === 320, async (page) => {
@@ -215,7 +235,7 @@ for (const width of [320, 1440]) {
       expect(await details.getAttribute("aria-expanded")).toBe("true");
       await settled(page);
       expect((await measureV2Layout(page)).problems).toEqual([]);
-      expect((await combined.locator(".k2-event-detail").boundingBox())?.height).toBe(30);
+      expect((await combined.locator(".k2-event-detail").boundingBox())?.height).toBe(34);
       await combined.getByRole("button", { name: "Kopieren" }).click();
       await combined.getByRole("link", { name: "Ideenrunde verschoben" }).click();
       expect(page.url()).toContain("#ideen");
@@ -224,6 +244,43 @@ for (const width of [320, 1440]) {
       expect(await details.getAttribute("aria-expanded")).toBe("false");
       await accessible(page);
     });
+  }, 30000);
+
+  test(`at ${width} an open entry of a virtual timeline holds entries that wrap, and a long name never cuts the time`, async () => {
+    await withPage(
+      width,
+      false,
+      async (page) => {
+        const feed = page.getByRole("list", { name: "Läufe" });
+        await feed.getByText("Kurz.pdf").waitFor();
+        const seen = await feed.evaluate((list) => {
+          const box = (node: Element) => node.getBoundingClientRect();
+          const inner = [...list.querySelectorAll(".k2-event-detail .k2-event")];
+          const colour = (node: Element | undefined) => node && getComputedStyle(node.querySelector(".k2-row-lead > .k2-icon")!).color;
+          const [run, last] = [...list.querySelectorAll(".k2-virtual-item > .k2-event")];
+          return {
+            over: inner.map((event) => {
+              const row = event.querySelector(".k2-row")!;
+              return Math.max(...[...row.querySelectorAll(".k2-row-l1, .k2-row-l2")].map((part) => box(part).bottom)) - box(row).bottom;
+            }),
+            wraps: box(inner[0]!.querySelector(".k2-row-l1")!).height,
+            next: box(last!).top - box(run!).bottom,
+            times: [run!, last!].map((event) => {
+              const [time, line] = [box(event.querySelector("time")!), box(event.querySelector(".k2-event-time")!)];
+              return time.width > 0 && time.right <= line.right + 0.5 && line.right <= box(event).right;
+            }),
+            colours: [colour(run!) === colour(last!), colour(last!) === colour(inner[0]!), colour(inner[0]!) === colour(inner[1]!)],
+          };
+        });
+        for (const over of seen.over) expect(over).toBeLessThanOrEqual(0);
+        expect(seen.wraps).toBeGreaterThan(20);
+        expect(seen.next).toBe(0);
+        expect(seen.times).toEqual([true, true]);
+        // only the newest entry of the list itself has the app's colour
+        expect(seen.colours).toEqual([false, true, true]);
+      },
+      "nested",
+    );
   }, 30000);
 
   test(`at ${width} virtual timeline details resize only their own row and survive scrolling`, async () => {
