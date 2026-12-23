@@ -443,7 +443,7 @@ export const WebhookList = (
             {endpointsState()}
           </div>
         </Show>
-        <div class="wht-scroll" data-scroll-preserve={props.scrollKey}>
+        <div class="wht-scroll" data-scroll-preserve={props.scrollKey} data-blank={state() ? "" : undefined}>
           <Show when={props.waiting > 0}>
             <span class="wht-sr" role="status">
               {props.t.loadingRequests}

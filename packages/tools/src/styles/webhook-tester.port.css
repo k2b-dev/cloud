@@ -416,7 +416,7 @@
   overflow: auto;
 }
 /* in place of the requests the state stands in the middle of what is left, the note at the end */
-.wht-scroll:has(> .k2-state) {
+.wht-scroll[data-blank] {
   display: flex;
   flex-direction: column;
 }
@@ -726,7 +726,7 @@
     flex: none;
     overflow: visible;
   }
-  .wht-scroll:has(> .k2-state) {
+  .wht-scroll[data-blank] {
     flex: 1 0 auto;
   }
   .wht-line {

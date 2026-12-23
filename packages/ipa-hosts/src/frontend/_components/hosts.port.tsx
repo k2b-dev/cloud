@@ -1,12 +1,12 @@
 // MOCKUP PORT: cloud-dev/ipa-hosts-v2 v9 (approved 30.11.). The mockup's markup nearly 1:1, styled by
-// `styles/hosts.port.css` under `.ih`. This module draws only and stands inside the Hosts screen's Canvas; of @k2b/ui it
-// uses the shared empty state. The deeds (buttons, menus, the search field) come in as slots from `HostsScreen.tsx`,
-// built with @k2b/ui.
+// `styles/hosts.port.css` under `.ih`. This module draws only: it imports nothing of @k2b/ui v2, so its markup is free
+// to carry the port's classes, and it stands inside the Hosts screen's Canvas. The deeds (buttons, menus, the search
+// field) come in as slots from `HostsScreen.tsx`, built with @k2b/ui; the empty parts come from `hosts-empty.tsx`.
 
-import { Empty, Illustration } from "@k2b/ui/v2";
 import { For, type JSX, Show } from "solid-js";
 import type { IpaHost, IpaHostgroup } from "@/contracts";
 import type { hostMessages } from "../messages";
+import { EmptyGroup, EmptySection } from "./hosts-empty";
 import { readFingerprint } from "./ssh-fingerprint";
 
 type Text = ReturnType<typeof hostMessages.resolve>["t"];
@@ -453,7 +453,7 @@ export const HostBody = (props: {
             <span class="ih-c">{props.ctx.number(host().memberofHostgroup.length)}</span>
             <span class="ih-end">{props.addToGroup}</span>
           </div>
-          <Show when={host().memberofHostgroup.length > 0} fallback={<Empty quiet text={t().noGroupYet} />}>
+          <Show when={host().memberofHostgroup.length > 0} fallback={<EmptySection text={t().noGroupYet} />}>
             <For each={host().memberofHostgroup}>
               {(cn) => (
                 <div class="ih-vrow">
@@ -475,7 +475,7 @@ export const HostBody = (props: {
             <h2>{t().macAddressesLabel}</h2>
             <span class="ih-c">{props.ctx.number(host().macAddress.length)}</span>
           </div>
-          <Show when={host().macAddress.length > 0} fallback={<Empty quiet text={t().noMacYet} />}>
+          <Show when={host().macAddress.length > 0} fallback={<EmptySection text={t().noMacYet} />}>
             <For each={host().macAddress}>
               {(mac) => (
                 <div class="ih-vrow">
@@ -537,7 +537,7 @@ export const GroupBody = (props: {
           <h2>{t().hosts}</h2>
           <span class="ih-c">{props.ctx.number(props.group.hostTotal)}</span>
         </div>
-        <Show when={hosts().length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noHostsInGroup} />}>
+        <Show when={hosts().length > 0} fallback={<EmptyGroup text={t().noHostsInGroup} />}>
           <For each={hosts()}>
             {(host) => (
               <a class="ih-vrow" href={props.hostHref(host.fqdn)}>

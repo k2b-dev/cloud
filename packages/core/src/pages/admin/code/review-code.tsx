@@ -5,11 +5,11 @@ import type { DateContext } from "@k2b/stdlib";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { Discussion, IconButton } from "@k2b/ui";
 import { CodeDiff, type CodeDiffFile, type CodeDiffLocation } from "@k2b/ui/code-diff";
-import { Empty, Illustration } from "@k2b/ui/v2";
 import { type Accessor, createMemo, createSignal, For, Show } from "solid-js";
 import type { CodeReviewComment } from "../../../code/review-contracts";
 import type { CodeVersionDiffFile } from "../../../code/version-contracts";
 import type { CodeReviewMessages } from "./review-messages";
+import { NoMatch } from "./review-no-match";
 
 /** Comments of one line, in time order; a reply stays under its line even without its root. */
 export type ReviewThread = { key: string; path: string; line: number; entries: CodeReviewComment[]; rootId: string };
@@ -185,15 +185,7 @@ export function ReviewCode(props: ReviewCodeProps) {
       </Show>
       <Show
         when={!query().trim() || matches().length}
-        fallback={
-          <div role="status">
-            <Empty
-              illustration={<Illustration name="search" />}
-              text={t().noMatch}
-              inlineAction={{ label: t().clearQuery, onClick: () => setQuery("") }}
-            />
-          </div>
-        }
+        fallback={<NoMatch text={t().noMatch} clear={t().clearQuery} onClear={() => setQuery("")} />}
       >
         <CodeDiff
           files={matches()}
