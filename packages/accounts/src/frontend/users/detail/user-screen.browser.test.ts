@@ -485,11 +485,12 @@ describe("a user's record on v2", () => {
       const dialog = tab.locator("[data-k2-part=Dialog]");
       await dialog.getByRole("button", { name: t.add }).click();
       await dialog.getByText(r.chooseGroup).waitFor();
-      await dialog.getByRole("searchbox").fill("la");
-      await dialog.getByRole("option", { name: /Lagerhalle Süd/ }).click();
+      await dialog.getByRole("combobox").fill("la");
+      await tab.getByRole("option", { name: /Lagerhalle Süd/ }).click();
       // a group the person is already in is not offered
-      expect(await dialog.getByRole("option", { name: /^Lager$/ }).count()).toBe(0);
+      expect(await tab.getByRole("option", { name: /^Lager$/ }).count()).toBe(0);
       await shoot(tab, "add-groups-light-1440");
+      await tab.keyboard.press("Escape");
       const reloaded = next(tab, page);
       await dialog.getByRole("button", { name: t.add }).click();
       await reloaded;

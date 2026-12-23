@@ -260,8 +260,9 @@ describe("OAuth in the Cloud shell", () => {
         await settled(tab);
         if (shots) await tab.screenshot({ path: join(shots, `dialog-neuer-client-${width}.png`) });
         await dialog.getByRole("radio", { name: "Nur bestimmte Benutzer und Gruppen" }).check();
-        await dialog.getByRole("searchbox").fill("a");
-        await dialog.getByRole("option", { name: /Ben Okafor/ }).click();
+        await dialog.getByRole("combobox").fill("a");
+        await tab.getByRole("option", { name: /Ben Okafor/ }).click();
+        await tab.keyboard.press("Escape");
         await settled(tab);
         if (shots) await tab.screenshot({ path: join(shots, `dialog-zugriff-${width}.png`) });
         await dialog.getByRole("button", { name: "Erstellen" }).click();

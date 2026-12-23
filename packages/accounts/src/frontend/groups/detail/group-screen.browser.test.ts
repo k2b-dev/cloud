@@ -338,9 +338,10 @@ describe("a group's record on v2", () => {
       const dialog = tab.locator("[data-k2-part='Dialog']");
       await dialog.getByRole("heading", { name: d.addManagersTitle }).waitFor();
       const typed = tab.waitForRequest((request) => request.url().includes("search=Release"));
-      await dialog.getByRole("searchbox").fill("Release");
+      await dialog.getByRole("combobox").fill("Release");
       const search = new URL((await typed).url());
-      await dialog.getByRole("option", { name: /Release integration/ }).click();
+      await tab.getByRole("option", { name: /Release integration/ }).click();
+      await tab.keyboard.press("Escape");
       expect(search.searchParams.get("search")).toBe("Release");
       expect(search.searchParams.get("kinds")).toBe("user,group,service_account");
       expect(search.searchParams.get("provider")).toBe("local");
@@ -368,8 +369,11 @@ describe("a group's record on v2", () => {
     try {
       await tab.getByRole("button", { name: a.addMember }).first().click();
       const dialog = tab.locator("[data-k2-part='Dialog']");
-      await dialog.getByRole("option", { name: /Rike Sommer/ }).click();
-      await dialog.getByRole("option", { name: /Ada Renz/ }).click();
+      await dialog.getByRole("combobox").click();
+      await tab.getByRole("option", { name: /Rike Sommer/ }).click();
+      await tab.getByRole("option", { name: /Ada Renz/ }).click();
+      // the list stays open for more; Escape ends only the list
+      await tab.keyboard.press("Escape");
       await dialog.getByRole("button", { name: d.addChosen({ count: 2 }) }).click();
       // the dialog stays and says what happened: one added, Ada was a member already; nothing stays chosen
       await dialog.getByText(d.addedSome({ count: 1 })).waitFor();
@@ -394,7 +398,8 @@ describe("a group's record on v2", () => {
     try {
       await tab.getByRole("button", { name: a.addMember }).first().click();
       const dialog = tab.locator("[data-k2-part='Dialog']");
-      await dialog.getByRole("option", { name: /Rike Sommer/ }).waitFor();
+      await dialog.getByRole("combobox").click();
+      await tab.getByRole("option", { name: /Rike Sommer/ }).waitFor();
       const search = log.searches.at(-1)!;
       expect(search.searchParams.get("kinds")).toBe("user");
       expect(search.searchParams.get("provider")).toBe("ipa");
@@ -516,7 +521,9 @@ describe("a group's record on v2", () => {
       await tabLink(tab, a.memberOf).click();
       await tab.getByText("All staff").waitFor();
       await tab.getByRole("button", { name: a.addToGroup }).first().click();
-      await dialog.getByRole("option", { name: /sales/i }).click();
+      await dialog.getByRole("combobox").click();
+      await tab.getByRole("option", { name: /sales/i }).click();
+      await tab.keyboard.press("Escape");
       const search = log.searches.at(-1)!;
       expect(search.searchParams.get("kinds")).toBe("group");
       expect(search.searchParams.get("exclude_group_ids")).toBe(`${ALL},${GROUP}`);

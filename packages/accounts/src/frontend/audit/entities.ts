@@ -63,7 +63,13 @@ export const entityLookup = (kinds: readonly EntityKind[]) => ({
 export const audienceLookup = () => {
   const users = entityLookup(["user"]);
   const groups = entityLookup(["group"]);
-  const tag = (kind: "user" | "group", items: readonly LookupItem[]) => items.map((item) => ({ ...item, value: `${kind}:${item.value}` }));
+  // people and groups stand in one list: the face tells them apart
+  const tag = (kind: "user" | "group", items: readonly LookupItem[]) =>
+    items.map((item) => ({
+      ...item,
+      value: `${kind}:${item.value}`,
+      face: kind === "user" ? { avatar: { name: item.label } } : { mark: { icon: "users" } },
+    }));
   const ids = (kind: "user" | "group", values: readonly string[]) =>
     values.filter((value) => value.startsWith(`${kind}:`)).map((value) => value.slice(kind.length + 1));
   return {

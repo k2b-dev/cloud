@@ -1,6 +1,6 @@
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { mutation } from "@k2b/stdlib/solid";
-import { Button, Dialog, Field, Input, Lookup, type LookupLoad, Notice } from "@k2b/ui/v2";
+import { Button, Dialog, Field, Input, type LookupLoad, Notice, Select } from "@k2b/ui/v2";
 import { batch, createSignal, Show } from "solid-js";
 import { z } from "zod";
 import type { GroupsMessages } from "./messages";
@@ -84,6 +84,7 @@ export const searchEntries =
             value: entryKey({ type: "user", id: item.user.id }),
             label: item.user.displayName || item.user.uid,
             meta: [item.user.profile === "guest" ? t.guest : t.person, item.user.mail].filter(Boolean).join(" · "),
+            face: { avatar: { name: item.user.displayName || item.user.uid } },
           },
         ];
       if (item.kind === "group")
@@ -93,22 +94,32 @@ export const searchEntries =
                 value: entryKey({ type: "group", id: item.group.id }),
                 label: groupDisplayName(item.group, locale),
                 meta: [t.group, item.group.name, item.group.description].filter(Boolean).join(" · "),
+                face: { mark: { icon: "users" } },
               },
             ]
           : [];
-      return [{ value: entryKey({ type: "service_account", id: item.serviceAccount.id }), label: item.serviceAccount.name, meta: t.agent }];
+      return [
+        {
+          value: entryKey({ type: "service_account", id: item.serviceAccount.id }),
+          label: item.serviceAccount.name,
+          meta: t.agent,
+          face: { mark: { icon: "robot" } },
+        },
+      ];
     });
     return { items };
   };
 
 /**
- * Adds what is ticked in the lookup, one after the other. Who stands there already is named as such; any other
- * refusal names its reason and stays ticked, so "Add" tries those once more. Closes when nothing went wrong.
+ * Adds what is chosen in the field, one after the other. Who stands there already is named as such; any other
+ * refusal names its reason and stays chosen, so "Add" tries those once more. Closes when nothing went wrong.
  */
 export function AddEntriesDialog(props: {
   t: GroupsMessages;
   title: string;
   lookup: string;
+  /** The words in the empty field, such as "Search groups". */
+  placeholder: string;
   load: LookupLoad;
   hint?: string;
   add: (entry: Entry) => Promise<DeedResult>;
@@ -164,8 +175,9 @@ export function AddEntriesDialog(props: {
         </>
       }
     >
-      <Lookup label={props.lookup} value={chosen()} onChange={setChosen} load={load} disabled={busy()} />
-      <Show when={props.hint}>{(hint) => <Notice tone="note">{hint()}</Notice>}</Show>
+      <Field name="entries" label={props.lookup} hint={props.hint}>
+        <Select multiple placeholder={props.placeholder} value={chosen()} onChange={setChosen} load={load} disabled={busy()} />
+      </Field>
       <Show when={report()}>
         {(text) => (
           <Notice tone="bad" icon="alert-circle">
@@ -280,8 +292,9 @@ export function NewGroupDialog(props: {
               <Input value={description()} onInput={setDescription} disabled={busy()} />
             </Field>
             <Field name="members" label={props.t.members} optional={props.t.optional}>
-              <Lookup
-                label={props.t.members}
+              <Select
+                multiple
+                placeholder={props.t.findEntry}
                 value={members()}
                 onChange={setMembers}
                 load={load(["user", "group", "service_account"])}
@@ -289,8 +302,9 @@ export function NewGroupDialog(props: {
               />
             </Field>
             <Field name="managers" label={props.t.managers} optional={props.t.optional} hint={props.t.managersHint}>
-              <Lookup
-                label={props.t.managers}
+              <Select
+                multiple
+                placeholder={props.t.findEntry}
                 value={managers()}
                 onChange={setManagers}
                 load={load(["user", "group", "service_account"])}

@@ -217,7 +217,9 @@ describe("Proxy Auth in the Cloud shell", () => {
         await tab.getByRole("button", { name: "Neuer Client" }).first().click();
         const dialog = tab.getByRole("dialog");
         await dialog.getByRole("textbox", { name: "Clientname" }).fill("Wiki");
-        await dialog.getByRole("option", { name: "Betrieb" }).click();
+        await dialog.getByRole("combobox", { name: /Zulässige Gruppen/ }).click();
+        await tab.getByRole("option", { name: "Betrieb" }).click();
+        await tab.keyboard.press("Escape");
         if (shots) await tab.screenshot({ path: join(shots, `dialog-neuer-client-${width}.png`) });
         await dialog.getByRole("button", { name: "Erstellen" }).click();
         const done = tab.getByRole("dialog", { name: "Client erstellt" });

@@ -10,7 +10,7 @@ import {
   Dialog,
   Field,
   Icon,
-  Lookup,
+  Inline,
   Menu,
   type MenuEntry,
   Nav,
@@ -18,6 +18,7 @@ import {
   Notice,
   Pane,
   RangeBar,
+  Select,
   Text,
   useLocale,
   useToast,
@@ -376,18 +377,18 @@ function AddLocationDialog(props: { open: boolean; onOpenChange: (open: boolean)
   const t = () => weatherMessages.resolve([locale()]).t;
   const toast = useToast();
   const found = new Map<string, GeoResult>();
-  const [chosen, setChosen] = createSignal<string>();
+  const [chosen, setChosen] = createSignal("");
   const [searchError, setSearchError] = createSignal<string>();
   const close = (open: boolean) => {
     if (!open) {
-      setChosen(undefined);
+      setChosen("");
       setSearchError(undefined);
     }
     props.onOpenChange(open);
   };
   const save = mutation.create({
     mutation: async (_: void, { abortSignal }) => {
-      const place = found.get(chosen() ?? "");
+      const place = found.get(chosen());
       if (!place) return;
       const response = await apiClient.locations
         .$post(
@@ -420,8 +421,8 @@ function AddLocationDialog(props: { open: boolean; onOpenChange: (open: boolean)
         </>
       }
     >
-      {/* k2b-ui gap: Lookup shows only its own "could not load" for a failed search, not the reason the server gave
-          (such as when the search budget is back); the reason stands in a notice above it until Lookup can say it. */}
+      {/* k2b-ui gap: the list says only that it could not load, not the reason the server gave (such as when the search
+          budget is back); the reason stands in a notice above the field until the list can say it. */}
       <Show when={searchError()}>
         {(message) => (
           <Notice tone="warn" title={t().citySearchFailed}>
@@ -429,39 +430,42 @@ function AddLocationDialog(props: { open: boolean; onOpenChange: (open: boolean)
           </Notice>
         )}
       </Show>
-      {/* k2b-ui gap: Lookup picks several values and has no single-select form; the place keeps the last one chosen. It
-          also has no hint of its own, so the minimum of three letters stands as a quiet line under it. */}
-      <Lookup
-        label={t().locationSearch}
-        value={chosen() ? [chosen()!] : []}
-        minChars={3}
-        onChange={(values) => setChosen(values.at(-1))}
-        load={async (query, { signal, limit }) => {
-          const response = await apiClient.geo.search.$get({ query: { q: query.trim(), country: "DE" } }, { init: { signal } });
-          if (!response.ok) {
-            const message = await messageOf(response, t().citySearchFailed);
-            setSearchError(message);
-            throw new Error(message);
-          }
-          setSearchError(undefined);
-          const places = ((await response.json()) as GeoResult[]).slice(0, limit);
-          for (const place of places) found.set(geoKey(place), place);
-          return {
-            items: places.map((place) => ({
-              value: geoKey(place),
-              label: place.name,
-              meta: [place.state, place.country].filter(Boolean).join(", ") || undefined,
-            })),
-          };
-        }}
-      />
-      <Text type="meta">{t().citySearchMinimum}</Text>
-      <Text type="meta" href="https://www.geoapify.com/">
-        Geoapify
-      </Text>
-      <Text type="meta" href="https://www.openstreetmap.org/copyright">
-        OpenStreetMap
-      </Text>
+      {/* the sources stand above the field: the open list covers what is under it, and they stay readable beside it */}
+      <Inline flow="facts">
+        <Text type="meta" href="https://www.geoapify.com/">
+          Geoapify
+        </Text>
+        <Text type="meta" href="https://www.openstreetmap.org/copyright">
+          OpenStreetMap
+        </Text>
+      </Inline>
+      <Field label={t().locationSearch} hint={t().citySearchMinimum}>
+        <Select
+          placeholder={t().findPlace}
+          noResults={t().noPlaceFound}
+          value={chosen()}
+          minChars={3}
+          onChange={setChosen}
+          load={async (query, { signal, limit }) => {
+            const response = await apiClient.geo.search.$get({ query: { q: query.trim(), country: "DE" } }, { init: { signal } });
+            if (!response.ok) {
+              const message = await messageOf(response, t().citySearchFailed);
+              setSearchError(message);
+              throw new Error(message);
+            }
+            setSearchError(undefined);
+            const places = ((await response.json()) as GeoResult[]).slice(0, limit);
+            for (const place of places) found.set(geoKey(place), place);
+            return {
+              items: places.map((place) => ({
+                value: geoKey(place),
+                label: place.name,
+                meta: [place.state, place.country].filter(Boolean).join(", ") || undefined,
+              })),
+            };
+          }}
+        />
+      </Field>
     </Dialog>
   );
 }

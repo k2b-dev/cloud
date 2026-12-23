@@ -97,6 +97,7 @@ export const loadEntities =
                 value: `user:${item.user.id}`,
                 label: item.user.displayName || item.user.uid,
                 meta: item.user.mail ? `${item.user.uid} · ${item.user.mail}` : item.user.uid,
+                face: { avatar: { name: item.user.displayName || item.user.uid } },
               }
             : item.kind === "group"
               ? {
@@ -105,8 +106,14 @@ export const loadEntities =
                   // the lookup shows the stored name, which is also what people type.
                   label: item.group.name,
                   meta: item.group.description ?? undefined,
+                  face: { mark: { icon: "users" } },
                 }
-              : { value: `service_account:${item.serviceAccount.id}`, label: item.serviceAccount.name, meta: words.agent },
+              : {
+                  value: `service_account:${item.serviceAccount.id}`,
+                  label: item.serviceAccount.name,
+                  meta: words.agent,
+                  face: { mark: { icon: "robot" } },
+                },
       ),
     };
   };
