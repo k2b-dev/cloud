@@ -215,7 +215,7 @@ Write only the action in `text` and emphasise its object: `<>Added <Text weight=
 - **Grouped events:** `count` shows how many changes one entry stands for; `tag` shows where it came from.
 - **Versions:** mark the one in use with `current`.
 - **Keyboard:** Escape inside an open timeline entry closes it and returns the focus to its button.
-- **Day groups, filters and paging** belong to the app. Use one `Section` with a `Digest` per day.
+- **Days, filters and paging** belong to the app. Use one `Digest` per day with `day="Today"`: the day stands quiet over its entries.
 - **Very long histories:** draw single entries with `<Digest.Event timeline entry={…} connected />` in a [`VirtualList`](/en/ui/v2/lists-and-tables/virtual-list). `connected` draws the line to the next entry. Keep `open` in the app and update it in `onOpenChange`, because entries that leave the screen are removed. For rows of a fixed height set `lines={2}` on the list and `virtual` on the event; entries with details need a variable height.
 - **Loading:** show `<Loading lines={2} lead="timeline" />` for the first page and pass `loadingShape={{ lead: "timeline" }}` to the `VirtualList`. The list then also takes the height of its entries, one line or two.
 
