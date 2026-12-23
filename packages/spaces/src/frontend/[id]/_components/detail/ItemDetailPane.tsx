@@ -232,7 +232,9 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     onError: (error, failure) => retryToast(error.message, () => void failure.retry()),
   });
   const isEvent = () => Boolean(item().startsAt && item().endsAt);
-  const isCompleted = () => !!completion.item(item()).completedAt;
+  /** A status completes or reopens the item with it, so the tick follows a chosen status before the server answers. */
+  const isCompleted = () =>
+    columnEdit.value() === item().columnId ? !!completion.item(item()).completedAt : isDoneStatus(columnEdit.value());
   const isGeneratedOccurrence = () => Boolean(recurring() && !recurring()!.isOverride);
   const canEditItem = createMemo(() => props.canWrite && !isGeneratedOccurrence());
   // One count everywhere: the server's, as the list row reads it; it also counts blockers this reader cannot open.
@@ -342,10 +344,22 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     () => item().tags?.map((tag) => tag.id) ?? [],
     (tagIds) => ({ tagIds }),
   );
+  const isDoneStatus = (columnId: string) => props.space.columns.find((entry) => entry.id === columnId)?.isDone ?? false;
+  /** The claim the last chosen status ends or takes over, as the server asks for it. */
+  let statusClaim: ClaimFields = {};
   const columnEdit = createPropertyEdit(
     () => item().columnId,
-    (columnId) => ({ columnId }),
+    (columnId) => ({ columnId, ...statusClaim }),
   );
+  /** A status that completes or reopens the item asks about someone else's claim, as the tick does. */
+  const chooseStatus = async (columnId: string) => {
+    const itemId = item().id;
+    const completed = isDoneStatus(columnId);
+    const claim = completed === isCompleted() ? {} : await resolveCompletionClaim(item().claim, props.currentUserId, completed, t);
+    if (!claim || item().id !== itemId) return;
+    statusClaim = claim;
+    await columnEdit.update(columnId);
+  };
 
   /** The claim the last change of the people ends, as the server asks for it. */
   let endedClaim: ClaimFields = {};
@@ -1165,7 +1179,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                       {
                         title: t.status,
                         choice: columnEdit.value(),
-                        onChoose: (value) => void columnEdit.update(value),
+                        onChoose: (value) => void chooseStatus(value),
                         items: props.space.columns.map((entry) => ({
                           label: entry.name,
                           value: entry.id,

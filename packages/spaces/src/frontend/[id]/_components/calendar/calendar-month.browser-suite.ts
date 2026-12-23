@@ -1538,6 +1538,11 @@ describe(`Spaces month view in ${browserName}`, () => {
         Array.from(document.querySelector(".k2b-content-calendar")!.children, (child) => child.className.split(" ")[0]),
       );
       expect(parts).toEqual(["k2b-calendar-header", "k2b-calendar-body"]);
+      // A symbol without words says its label in the page's tip, which reads `aria-label`; hidden words inside the
+      // symbol name it for a screen reader only.
+      const labels = (symbols: Element[]) => symbols.map((symbol) => symbol.getAttribute("aria-label"));
+      expect(await page.locator(".sp-cal-pnav [data-k2-tip]").evaluateAll(labels)).toEqual(["Zurück", "Weiter"]);
+      expect(await page.locator('[data-k2-tip=""]').evaluateAll(labels)).not.toContain(null);
       // The filter bar is one line inside the calendar's header; its first button opens the sheet with every filter.
       const bar = await box(page, '[data-k2-part="FilterBar"]');
       const header = await box(page, ".k2b-calendar-header");

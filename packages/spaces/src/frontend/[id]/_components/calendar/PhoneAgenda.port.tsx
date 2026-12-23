@@ -384,21 +384,22 @@ export function PhoneNav(props: {
       </Link>
       <Link
         class="sp-cal-parrow"
+        // the page's one tip reads the label
+        aria-label={t.calendarPrevious}
         data-k2-tip=""
         href={props.dayHref(step(-1))}
         onNavigate={props.onOpen ? ({ href }) => props.onOpen?.(href) : undefined}
       >
         <i class="ti ti-chevron-left" aria-hidden="true" />
-        <span class="sr-only">{t.calendarPrevious}</span>
       </Link>
       <Link
         class="sp-cal-parrow"
+        aria-label={t.calendarNext}
         data-k2-tip=""
         href={props.dayHref(step(1))}
         onNavigate={props.onOpen ? ({ href }) => props.onOpen?.(href) : undefined}
       >
         <i class="ti ti-chevron-right" aria-hidden="true" />
-        <span class="sr-only">{t.calendarNext}</span>
       </Link>
       <span class="sp-cal-ptitle">{title()}</span>
     </span>

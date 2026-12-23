@@ -103,6 +103,10 @@ assignment. Completing or transferring another worker's claimed task asks for
 confirmation. **Latest status** and **Last result** show the latest work notes.
 Earlier notes remain in activity.
 
+A task in a done status is a completed task. If you choose a done status in the
+details, in the form or in Kanban, you complete the task. If you choose an open
+status, you reopen it.
+
 A task with unfinished blockers cannot be completed. Finish those tasks first,
 or remove an incorrect dependency. Both tasks in a dependency must belong to
 the same Space.

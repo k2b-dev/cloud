@@ -808,7 +808,7 @@ export const UpdateItemSchema = z
     recurrenceId: z.string().datetime().nullable().optional().describe("Original occurrence timestamp (ISO) for overrides"),
     assigneeIds: z.array(UuidSchema).max(100).optional().describe("Assigned person or service account UUIDs"),
     claimId: UuidSchema.optional().describe(
-      "Current worker claim ID; required when assigneeIds drops the account holding the claim, which ends it",
+      "Current worker claim ID; required when assigneeIds drops the account holding the claim, or when columnId completes or reopens a claimed task",
     ),
     force: z.boolean().optional().describe("Take over another actor's claim given as its exact claimId; any writer may"),
     tagIds: z.array(ResourceShortIdSchema).max(100).optional().describe("Tag IDs"),

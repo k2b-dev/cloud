@@ -740,10 +740,13 @@ describe(`Spaces day and week views in ${browserName}`, () => {
   test(`[${calendarDaysGroups.dayLayout}] a day the night before still reaches into is free from 06:00, opened directly and in its row below the day before`, async () => {
     const direct = await open(desktop, { items: [event("Nach08", "Nachtlieferung", "10-08", "23:30", "10-09", "01:30", lager)] });
     try {
-      await direct.locator(".sp-cal-toolbar").getByText("Ab 06:00 nichts geplant", { exact: true }).waitFor();
+      const line = direct.locator(".sp-cal-toolbar").getByText("Ab 06:00 frei", { exact: true });
+      await line.waitFor();
+      // The line keeps one width for all it says, so it moves nothing beside it; the words must fit in it.
+      expect(await line.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
       expect(await direct.locator(".sp-cal-toolbar").textContent()).not.toContain("Nichts geplant");
       // The picture the server sends says it too, before the calendar reports the days in view.
-      expect(await (await direct.request.get(direct.url())).text()).toContain("Ab 06:00 nichts geplant");
+      expect(await (await direct.request.get(direct.url())).text()).toContain("Ab 06:00 frei");
     } finally {
       await direct.context().close();
     }
