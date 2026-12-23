@@ -290,7 +290,7 @@ suite("form admission transaction", () => {
       expect(page.map((message) => message.loopId)).toEqual([newer.turn.id, newer.turn.id]);
       await expect(f.submit()).rejects.toThrow("form_closed");
       await sql`UPDATE ai.messages SET meta = jsonb_set(meta, '{toolPresentations,source-call,appId}', '"other"')
-        WHERE loop_id = ${newer.turn.id}::uuid AND role = 'assistant'`;
+        WHERE loop_id = ${newer.turn.id} AND role = 'assistant'`;
       expect((await f.submit()).message.meta?.form).toMatchObject({ appId: "art", turnId: f.source.turn.id });
     } finally {
       await f.cleanup();
