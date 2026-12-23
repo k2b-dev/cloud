@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isServer, render } from "solid-js/web";
+import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../ui/test/dom";
 import { FULL_WIDTH_PREFERENCE_EVENT, TAB_KEY_PREFERENCE_EVENT } from "../detail/events";
 import type { Notebook } from "../sidebar/types";
@@ -166,6 +166,8 @@ describe("the templates of a notebook", () => {
     const dom = createDomTestHarness();
     const { TemplatesSection } = await import("./TemplatesSection");
     const { createSettings } = await import("@k2b/ui/v2");
+    // the modules listen on the document of the first test; each test has one of its own
+    delegateEvents(["click"], dom.document);
     const original = globalThis.fetch;
     let online = false;
     globalThis.fetch = Object.assign(
