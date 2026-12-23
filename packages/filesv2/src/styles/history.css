@@ -69,8 +69,7 @@
   margin-inline: calc(-1 * var(--filesv2-history-edge));
 }
 .filesv2-history-list--feed .filesv2-history-rows {
-  /* a compact row keeps 12 px for its own tint */
-  padding-inline: calc(var(--filesv2-history-edge) - 0.75rem);
+  padding-inline: var(--filesv2-history-edge);
 }
 .filesv2-history-list--feed .filesv2-history-day__title {
   margin-inline-start: calc(var(--filesv2-history-edge) - 1rem);

@@ -277,6 +277,18 @@ const activityHead = (page: Page) =>
     };
   });
 
+/** The sign of every entry stands on the edge of its day's name; its own 17 px hold a sign of 15. */
+const expectOneEdge = async (page: Page) => {
+  const offsets = await page.locator(".filesv2-history-list--feed").evaluate((list) => {
+    const day = list.querySelector(".filesv2-history-day__title")!.getBoundingClientRect().left;
+    return [...list.querySelectorAll(".filesv2-history-rows .k2-row")].map(
+      (row) => row.querySelector(".k2-icon")!.getBoundingClientRect().left - day,
+    );
+  });
+  expect(offsets.length).toBeGreaterThan(2);
+  for (const offset of offsets) expect(Math.abs(offset)).toBeLessThanOrEqual(1);
+};
+
 test("the head of Activity is one line on the phone, with air above the search, no line under it and Neu at hand", async () => {
   const { page, context, errors } = await shell.open(browser, "aktivitaet", 390, 844);
   try {
@@ -285,6 +297,7 @@ test("the head of Activity is one line on the phone, with air above the search, 
     expect(head).toMatchObject({ named: false, signs: 2, order: ["scope", "signs"], searchBelow: true, line: 0 });
     expect(head.spread).toBeLessThanOrEqual(1);
     expect(head.air).toBeGreaterThanOrEqual(12);
+    await expectOneEdge(page);
     const create = page.locator(".k2-fab");
     expect(await create.innerText()).toContain("Neu");
     expect(await create.getAttribute("href")).toBe("/app/filesv2?base=home");
@@ -301,6 +314,7 @@ test("beside an open side panel the name of Activity stays first, and the filter
     const wide = await activityHead(page);
     expect(wide).toMatchObject({ named: true, order: ["name", "signs", "scope"], searchBelow: false, line: 1 });
     expect(wide.spread).toBeLessThanOrEqual(1);
+    await expectOneEdge(page);
     await page.locator(".filesv2-history").evaluate((area) => {
       area.style.width = "640px";
     });
