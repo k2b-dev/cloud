@@ -23,7 +23,8 @@ test("the field's static closure holds no editor; the editor loads on demand", a
   expect(text(later)).toContain("cm-editor");
   // What the field adds to a page that already shows formatted text: its frame, its words and its loader.
   const added = size(fieldStatic) - size(proseStatic);
-  expect(added).toBeLessThan(8 * 1024);
+  // Measured 2026-12-23: 7,259 B before the floating send button and the quiet look (#6589), 8,842 B with them.
+  expect(added).toBeLessThan(9 * 1024);
   // And what it saves: the editor is many times that, loaded only with the first edit.
   expect(size(later)).toBeGreaterThan(50 * added);
 });

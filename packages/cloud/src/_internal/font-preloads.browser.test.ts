@@ -34,7 +34,9 @@ const block = (style = "") =>
     ),
     `<p style="font-family:'Onest',monospace; margin:0; width:max-content; ${style}">Achsenbeschriftung 2026</p>`,
   ].join("");
-const page = `<!doctype html><html lang="de"><head><meta charset="utf-8">${FONT_PRELOAD_LINKS}${FONT_FALLBACK_HEAD}<link rel="stylesheet" href="/public/fonts.css"><style>${v2}</style><script>
+/** Tells the server about each face that is in the browser. That the server has sent one does not say so (WebKit). */
+const ARRIVED = `<script>new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (entry.name.endsWith(".woff2")) fetch("/arrived"); }).observe({ type: "resource", buffered: true });</script>`;
+const page = `<!doctype html><html lang="de"><head><meta charset="utf-8">${ARRIVED}${FONT_PRELOAD_LINKS}${FONT_FALLBACK_HEAD}<link rel="stylesheet" href="/public/fonts.css"><style>${v2}</style><script>
   // every frame from the first one: the boxes of the server's words, to a tenth of a pixel
   window.__frames = [];
   const record = () => {
@@ -47,7 +49,7 @@ const page = `<!doctype html><html lang="de"><head><meta charset="utf-8">${FONT_
 
 /** A note as the server renders it: a bold word in a line of text. */
 const note = `<p class="k2-text">Stell dich im <strong>Werkstattkanal</strong> kurz vor.</p>`;
-const boldPage = `<!doctype html><html lang="de"><head><meta charset="utf-8">${fontPreloadLinks(note)}${FONT_FALLBACK_HEAD}<link rel="stylesheet" href="/public/fonts.css"><style>${v2}</style></head><body class="k2-ui">${note}</body></html>`;
+const boldPage = `<!doctype html><html lang="de"><head><meta charset="utf-8">${ARRIVED}${fontPreloadLinks(note)}${FONT_FALLBACK_HEAD}<link rel="stylesheet" href="/public/fonts.css"><style>${v2}</style></head><body class="k2-ui">${note}</body></html>`;
 
 /** Delay in ms for each font file, by weight; a weight not named comes at once. */
 let delays: Record<string, number> = {};
@@ -55,7 +57,7 @@ let delays: Record<string, number> = {};
 let display: "optional" | "swap" = "optional";
 /** The faces the open page preloads. */
 let expected = preloaded;
-/** The preloaded faces served for the open page: `fonts.css` waits for them when every face is in time. */
+/** The preloaded faces that arrived in the open page: `fonts.css` waits for them when every face is in time. */
 let served = Promise.withResolvers<void>();
 let count = 0;
 let server: ReturnType<typeof Bun.serve>;
@@ -69,6 +71,10 @@ beforeAll(async () => {
       const path = new URL(request.url).pathname;
       if (path === "/bold") return new Response(boldPage, { headers: { "Content-Type": "text/html; charset=utf-8" } });
       if (path === "/") return new Response(page, { headers: { "Content-Type": "text/html; charset=utf-8" } });
+      if (path === "/arrived") {
+        if (++count === expected.length) served.resolve();
+        return new Response(null, { status: 204 });
+      }
       if (path === "/public/fonts.css") {
         // in time means in time: the stylesheet, which the first frame waits for, comes after the preloaded faces
         if (Object.keys(delays).length === 0) await served.promise;
@@ -79,7 +85,6 @@ beforeAll(async () => {
         // fixed wait: a real late download, not a held route; WebKit treats only that one as arrived (#4619)
         if (delays[weight]) await Bun.sleep(delays[weight]);
         const body = await Bun.file(resolve(files, basename(path))).arrayBuffer();
-        if (expected.includes(path) && ++count === expected.length) served.resolve();
         return new Response(body, { headers: { "Content-Type": "font/woff2" } });
       }
       return new Response("", { status: 404 });
