@@ -836,6 +836,11 @@ describe("v2 Lightbox", () => {
       },
       [`?n=${n}`, time] as const,
     );
+  /** The video went on after `time`. On a slow machine this short clip is over before the question, and an end pauses it. */
+  const playedOn = (time: number) => {
+    const video = document.querySelector<HTMLVideoElement>("video.k2-lightbox-video");
+    return Boolean(video && (video.ended || !video.paused) && video.currentTime > time);
+  };
 
   test("a video address that runs out twice is renewed twice, and the video plays on where it stopped", async () => {
     const page = await load({ search: "?index=3&clip", clock: true });
@@ -844,15 +849,12 @@ describe("v2 Lightbox", () => {
       await shownFrom(page, 0, 0);
       const first = await expireAt(page, 0.4);
       await shownFrom(page, 1, first);
-      await page.waitForFunction((time) => {
-        const video = document.querySelector<HTMLVideoElement>("video.k2-lightbox-video");
-        return video && !video.paused && video.currentTime > time;
-      }, first);
+      await page.waitForFunction(playedOn, first);
       // the renewed address held for longer than the grace: the next expiry is one again, not a broken video
       await page.clock.fastForward(11_000);
       const second = await expireAt(page, 0.8);
       await shownFrom(page, 2, second);
-      await page.waitForFunction(() => !document.querySelector<HTMLVideoElement>("video.k2-lightbox-video")?.paused);
+      await page.waitForFunction(playedOn, second);
       expect(await page.evaluate(() => (window as unknown as { renewed: number }).renewed)).toBe(3);
       expect(await page.locator('.k2-lightbox-notice[role="alert"]').count()).toBe(0);
     } finally {
