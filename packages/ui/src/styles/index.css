@@ -3564,6 +3564,12 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   overflow: hidden;
   color: var(--k2b-text);
 }
+/* The body of a section in the panel gives the edge, so a v2 part in it starts where the section's icon and its text do.
+   A dialog that opens in place from there keeps its own (v2.css). */
+.k2b-ui .k2b-detail-panel .k2b-section__body,
+.k2b-ui .k2b-detail-panel .k2b-section__body .k2-ui {
+  --k2-edge: 0px;
+}
 
 /* Touch-first devices usually draw overlay scrollbars that reserve no gutter,
    so absorbing the host inset would leave the panel flush with the trailing
@@ -4163,15 +4169,6 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 
 .k2b-ui .k2b-section__body[hidden] {
   display: none;
-}
-
-/* One edge per section (03.11.): in a panel section with an icon, everything
-   below its heading starts where the title text does. Hover fills may reach
-   past the edge; text and icons never do. A page section's content starts on
-   the card's edge; sections outside a panel or page, such as the form
-   sections of an editor dialog, keep their full width. */
-.k2b-ui .k2b-detail-panel .k2b-section[data-size="sm"][data-icon="true"] > .k2b-section__body {
-  padding-inline-start: 1.875rem;
 }
 
 .k2b-ui .k2b-section__footer {

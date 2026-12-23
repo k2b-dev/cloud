@@ -509,8 +509,8 @@ describe("DetailPanel sections and Discussion share one frame", () => {
           // In the floating host, one gap separates every block, so no section carries padding of its own.
           expect(result.grouped.map((entry) => entry.headerOffset)).toEqual([0, 0, 0]);
           expect(result.grouped.every((entry) => entry.background === "rgba(0, 0, 0, 0)")).toBe(true);
-          // Inside a section it starts on the section's text edge, after the icon column, and adds no inset of its own.
-          expect(result.inSection).toEqual({ left: 30, padding: "0px 0px", background: "rgba(0, 0, 0, 0)", border: "0px" });
+          // Inside a section it starts on the section's one edge, under the icon of its heading, and adds no inset of its own.
+          expect(result.inSection).toEqual({ left: 0, padding: "0px 0px", background: "rgba(0, 0, 0, 0)", border: "0px" });
 
           // Hosted in a tinted dialog group, the lone section and the discussion are frames like a
           // group. Their fields are white with their own edge, as on every surface.
@@ -525,7 +525,7 @@ describe("DetailPanel sections and Discussion share one frame", () => {
           expect(result.narrowHeader.metaInside).toBe(true);
           expect(result.narrowHeader.metaBelow || result.narrowHeader.metaBeside).toBe(true);
 
-          // The one text edge belongs to panels: a section outside one keeps its full width.
+          // A section adds no indent, in a panel or outside one.
           expect(result.looseIndent).toBe("0px");
 
           // Outside a detail panel the default discussion is its own card; bare draws nothing.
