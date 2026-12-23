@@ -74,6 +74,42 @@ describe("overview", () => {
     }
   }, 60_000);
 
+  test("the outline ends at the window edge and the page shares the reader's face", async () => {
+    for (const path of ["/en/ui", "/en/ui/v2/lists-and-tables", "/en/docs/build/define-app"]) {
+      const { page, errors } = await open(path);
+      try {
+        for (const width of [1440, 2560]) {
+          await page.setViewportSize({ width, height: 900 });
+          await settled(page);
+          const outline = page.locator(".fibel-outline:visible");
+          const gap = await outline.evaluate((el) => document.documentElement.clientWidth - el.getBoundingClientRect().right);
+          expect(gap).toBeLessThanOrEqual(64);
+          expect(gap).toBeGreaterThanOrEqual(0);
+          const face = (selector: string) =>
+            page
+              .locator(selector)
+              .first()
+              .evaluate((el) => getComputedStyle(el).fontFamily);
+          expect(await face("main h1")).toBe(await face("[data-sidebar] a"));
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }
+  }, 60_000);
+
+  test("every page preloads the icon font its styles ask for", async () => {
+    for (const path of ["/", "/en/apps", "/en/docs/build/define-app", "/en/ui", "/en/ui/v2/forms-and-input/code-input"]) {
+      const html = await (await fetch(origin + path)).text();
+      const href = html.match(/<link rel="preload" href="([^"]*\/tabler-icons-[^"]*)"/)?.[1];
+      expect(href, path).toBeDefined();
+      expect((await fetch(origin + href)).status).toBe(200);
+      const sheet = html.match(/href="([^"]*\/generated\/(?:tabler|cloud-ui)\.css)"/)?.[1];
+      expect(await (await fetch(origin + sheet)).text()).toContain(href!.split("/").pop()!);
+    }
+  });
+
   test("the search filters the topics, keeps the address and offers a way back from no result", async () => {
     const { page, errors } = await open("/en/ui");
     try {
