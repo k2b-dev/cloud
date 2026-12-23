@@ -344,7 +344,7 @@ cld notebooks page-templates delete Docs "Weekly" --yes
 
 A page template is Markdown a new note starts from. Every notebook offers built-in templates (`meeting-notes`, `project-page`, `decision-record`, named in your language) and up to 100 own templates. Own templates belong to their notebook: everyone who can read it lists them, everyone who can write it uses, saves, renames, and deletes them. Built-in ones cannot be changed. `save` copies the note's current text; links and files keep working because they stay in the same notebook. `{{date}}` becomes today as `YYYY-MM-DD` in your time zone and `{{author}}` your name; other `{{…}}` stay as typed. A note made from a template keeps no link to it.
 
-New notes without content get their H1 from the notebook's default note title template (default `New Document`). Change it with `cld notebooks update <notebook> --default-note-title-template '<liquid>'`. The template receives `notebook.id`, `notebook.name`, `note.id`, `note.depth`, `parent.exists`, `parent.id`, `parent.title`, `parent.path`, `date`, `time`, `datetime`, and `timezone`.
+New notes without content get their H1 from the notebook's default note title template (default `New Document`, or `Neue Notiz` for a person who uses German). Change it with `cld notebooks update <notebook> --default-note-title-template '<liquid>'`. The template receives `notebook.id`, `notebook.name`, `note.id`, `note.depth`, `parent.exists`, `parent.id`, `parent.title`, `parent.path`, `date`, `time`, `datetime`, and `timezone`.
 
 ## Search and discovery
 

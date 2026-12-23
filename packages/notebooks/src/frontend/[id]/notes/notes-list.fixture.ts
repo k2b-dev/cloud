@@ -196,8 +196,8 @@ export const tagsOf = (all: PageListEntry[]) =>
     .sort()
     .map((tag) => ({ tag, count: all.filter((note) => note.tags.includes(tag)).length }));
 
-/** A writer's context of the sample notebook "Lager & Logistik" with a small tree. */
-export const notesContext = (all: PageListEntry[], permission: "read" | "write" = "write"): NotebookContext => {
+/** A writer's context of the sample notebook "Lager & Logistik" (or a longer name) with a small tree. */
+export const notesContext = (all: PageListEntry[], permission: "read" | "write" = "write", name = "Lager & Logistik"): NotebookContext => {
   const tree = all.slice(0, 6).map((note, index) => ({
     id: note.shortId,
     parentId: null,
@@ -211,7 +211,7 @@ export const notesContext = (all: PageListEntry[], permission: "read" | "write" 
   return {
     notebook: {
       id: "Lager1",
-      name: "Lager & Logistik",
+      name,
       description: null,
       icon: "ti ti-forklift",
       homepageNoteId: null,

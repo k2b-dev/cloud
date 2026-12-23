@@ -1,4 +1,4 @@
-import { Button, Dialog, Empty, Failed, Field, Input, Loading, Menu, type MenuItem, Tools, useToast } from "@k2b/ui/v2";
+import { Button, Dialog, Empty, Failed, Field, Input, Kbd, Loading, Menu, type MenuItem, Tools, useToast } from "@k2b/ui/v2";
 import { type JSX, Show } from "solid-js";
 
 /**
@@ -9,6 +9,9 @@ import { type JSX, Show } from "solid-js";
 
 /** The deeds of a card's corner and its rows of buttons: v2's small place, 28 px. */
 export const CommentTools = (props: { children: JSX.Element }) => <Tools>{props.children}</Tools>;
+
+/** The keys of a deed, named as the person's keyboard names them. */
+export const CommentKeys = (props: { keys: string }) => <Kbd keys={props.keys} />;
 
 /** One deed in a card's row: the primary one (Comment, Save, Accept) or a quiet one (Cancel, Reject, more replies). */
 export const CommentAction = (props: { label: string; primary?: boolean; busy?: boolean; disabled?: boolean; onClick: () => void }) => (

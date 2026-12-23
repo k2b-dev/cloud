@@ -1,8 +1,18 @@
 import { renderLiquidTemplate, validateLiquidTemplate } from "@k2b/cloud/shared";
-import { type DateContext, dates } from "@k2b/stdlib";
+import { type DateContext, dates, i18n } from "@k2b/stdlib";
 import { normalizeNoteTitle } from "./note-title";
 
+/** What a notebook stores until someone sets a title template of its own. */
 export const DEFAULT_NOTE_TITLE_TEMPLATE = "New Document";
+
+const defaultTitles = i18n.define({
+  baseLocale: "en",
+  messages: { en: { title: DEFAULT_NOTE_TITLE_TEMPLATE }, de: { title: "Neue Notiz" } },
+});
+
+/** The template for a new note: the stored default in the language of the person who creates it, any other as it is. */
+export const noteTitleTemplateFor = (template: string, locale: string | undefined): string =>
+  template === DEFAULT_NOTE_TITLE_TEMPLATE ? defaultTitles.resolve(locale ? [locale] : []).t.title : template;
 
 export type NoteTitleTemplateContext = {
   notebook: {
