@@ -251,7 +251,14 @@ export const beyondConsole = (): SqlConsoleData => {
   return { ...fixture, saved: { ...fixture.saved, total: 40, next: 4 }, open, text: open.sql };
 };
 
-/** The worst case: long unbroken names everywhere, 40 tables, a saved name of 160 characters, a run of 2,000. */
+/** As many fields as a table may have: a long name, a reference to a table with a long name, and many of one word. */
+const WORST_FIELDS: SqlFieldInfo[] = [
+  { name: `f_${LONG.toLowerCase()}`, kind: "text" },
+  { name: "verweis", kind: "reference", target: LONG.toLowerCase() },
+  ...Array.from({ length: 198 }, (_, i) => ({ name: `feld_${i}`, kind: "text" as const })),
+];
+
+/** The worst case: long unbroken names everywhere, 200 tables of 200 fields, a saved name of 160 characters, a run of 2,000. */
 const worstConsole = (): SqlConsoleData => ({
   ...sqlConsoleFixture(),
   tables: [
@@ -260,7 +267,7 @@ const worstConsole = (): SqlConsoleData => ({
     ...Array.from({ length: 199 }, (_, i) => ({
       name: `t${i}_${LONG.toLowerCase().slice(0, 20 + i)}`,
       label: i % 2 ? `Tabelle ${i}` : `中文表格名称 ${i} — ${LONG}`,
-      fields: [{ name: `f_${LONG.toLowerCase()}`, kind: "text" as const }],
+      fields: WORST_FIELDS,
     })),
   ],
   // more saved queries than one page holds: the list ends in "load more"

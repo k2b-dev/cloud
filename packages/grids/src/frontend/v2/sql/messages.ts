@@ -146,6 +146,8 @@ export const sqlMessages = i18n.define({
       insertName: ({ name }: { name: string }) => `Insert ${name}`,
       noMatches: "No table or field matches.",
       clearSearch: "Reset search",
+      // the fields a search found in a table past the first ones; always more than one
+      moreFields: ({ count }: { count: number }) => `Show ${count} more fields`,
       noTables: "This base has no tables yet.",
       kind: (k: string) => ({ id: "Integer", state: "draft or final", stamp: "Stamp", formula: "Formula", json: "JSON" })[k] ?? k,
       cents2: "Cents",
@@ -234,6 +236,7 @@ export const sqlMessages = i18n.define({
       insertName: ({ name }: { name: string }) => `${name} einsetzen`,
       noMatches: "Keine Tabelle und kein Feld passt.",
       clearSearch: "Suche zurücksetzen",
+      moreFields: ({ count }: { count: number }) => `${count} weitere Felder zeigen`,
       noTables: "Diese Base hat noch keine Tabellen.",
       kind: (k: string) => ({ id: "Ganzzahl", state: "draft oder final", stamp: "Stempel", formula: "Formel", json: "JSON" })[k] ?? k,
       cents2: "Cent",

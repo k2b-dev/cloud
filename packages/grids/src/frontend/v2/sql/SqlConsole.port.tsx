@@ -39,6 +39,10 @@ import {
 import SqlEditor, { type SqlEditorHandle } from "./SqlEditor.port";
 
 type Side = "tables" | "saved" | "history";
+/** The least width of the side at which its three tabs show, and its default. */
+const SIDE_MIN = 300;
+/** How many fields that match a search stand under a table before a line offers the others. */
+const FIRST_HITS = 5;
 
 export type SqlWorkspaceProps = {
   sidebar: number;
@@ -117,11 +121,14 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
   const [now, setNow] = createSignal(Date.now());
   // the last run could not be read into the history: the list says so and offers it again
   const [runsStale, setRunsStale] = createSignal(false);
+  const [runsLoading, setRunsLoading] = createSignal(false);
   let editor: SqlEditorHandle | undefined;
   let column: HTMLElement | undefined;
   let running: AbortController | undefined;
   // the run whose answer the console waits for; an answer to an older one is dropped
   let runId = 0;
+  // the same for the history: of two answers on their way, only the later one counts
+  let runsId = 0;
   // the text as it came into the editor; what differs from it was typed here
   let loaded = withLineFeeds(props.data.text);
 
@@ -164,15 +171,20 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
   };
 
   const refreshRuns = async () => {
+    const id = ++runsId;
+    setRunsLoading(true);
     try {
       const page = await sqlApi.runs(props.data.baseId);
+      if (id !== runsId) return;
       batch(() => {
         setRuns(page.items);
         setRunsNext(page.next);
         setRunsStale(false);
       });
     } catch {
-      setRunsStale(true);
+      if (id === runsId) setRunsStale(true);
+    } finally {
+      if (id === runsId) setRunsLoading(false);
     }
   };
 
@@ -442,6 +454,17 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     </div>
   );
 
+  /** What an answer is. One to the text before an edit says so first: where the line is short, its end is cut, never this. */
+  const facts = (words: string) => (
+    <>
+      <Show when={outdated()}>
+        <span class="sq-old">{t().outdated}</span>
+        {" · "}
+      </Show>
+      {words}
+    </>
+  );
+
   const result = (): JSX.Element => (
     <Switch
       fallback={
@@ -494,7 +517,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
       <Match when={shown()?.outcome === "error" && (shown() as Extract<SqlOutcome, { outcome: "error" }>)}>
         {(state) => (
           <>
-            {resultHead(t().notRun({ ms: state().ms }))}
+            {resultHead(facts(t().notRun({ ms: state().ms })))}
             <div class="sq-err" role="alert">
               <Icon name="alert-circle" />
               <div>
@@ -529,12 +552,9 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
         {(state) => (
           <>
             {resultHead(
-              <>
-                {(state().truncated ? t().cutMeta : t().resultMeta)({ rows: state().rows.length, ms: state().ms, bytes: state().bytes })}
-                <Show when={outdated()}>
-                  <span class="sq-old"> · {t().outdated}</span>
-                </Show>
-              </>,
+              facts(
+                (state().truncated ? t().cutMeta : t().resultMeta)({ rows: state().rows.length, ms: state().ms, bytes: state().bytes }),
+              ),
               <Button variant="ghost" icon="file-type-csv" label={t().csv} onClick={csv} />,
             )}
             <Show when={state().truncated}>
@@ -606,29 +626,43 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
   let findField: HTMLElement | undefined;
   const term = () => find().trim().toLowerCase();
   const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set(props.data.tables[0] ? [props.data.tables[0].name] : []));
-  // a search opens what it found; what the person folds meanwhile stays folded until the next letter
-  const [folded, setFolded] = createSignal<ReadonlySet<string>>(new Set());
+  // the fields a search meant, by table; a table without any was found by its own name
+  const hits = createMemo(() => {
+    const word = term();
+    const all = new Map<string, SqlFieldInfo[]>();
+    if (word)
+      for (const table of props.data.tables) {
+        const fields = table.fields.filter((field) => field.name.includes(word));
+        if (fields.length) all.set(table.name, fields);
+      }
+    return all;
+  });
+  // a search opens the tables with a field it meant and leaves one found by its name closed; what the person opens or
+  // closes meanwhile (`turned`) and where they asked for all fields (`whole`) holds until the next letter
+  const [turned, setTurned] = createSignal<ReadonlySet<string>>(new Set());
+  const [whole, setWhole] = createSignal<ReadonlySet<string>>(new Set());
   const treeId = createUniqueId();
-  const isOpen = (name: string) => (term() ? !folded().has(name) : expanded().has(name));
+  const isOpen = (name: string) => (term() ? hits().has(name) !== turned().has(name) : expanded().has(name));
   const toggle = (name: string) =>
-    (term() ? setFolded : setExpanded)((all) => {
+    (term() ? setTurned : setExpanded)((all) => {
       const next = new Set(all);
       if (!next.delete(name)) next.add(name);
       return next;
     });
   const named = (table: SqlTableInfo) => table.name.includes(term()) || table.label.toLowerCase().includes(term());
   const found = createMemo(() =>
-    term()
-      ? props.data.tables.filter((table) => named(table) || table.fields.some((field) => field.name.includes(term())))
-      : props.data.tables,
+    term() ? props.data.tables.filter((table) => hits().has(table.name) || named(table)) : props.data.tables,
   );
+  /** The full words for a line of a field whose name and type are cut beside each other. */
+  const fullOf = (field: SqlFieldInfo, words: string) => (field.name.length + typeOf(field).length > 28 ? words : undefined);
 
   const tablesPane = () => (
     <Show
       when={props.data.tables.length > 0}
       fallback={
         <div class="sq-state">
-          <Empty illustration={<Illustration name="welcome" />} text={t().noTables} />
+          {/* the editor and the result stay in sight beside the side, and the result shows the motif of a first visit */}
+          <Empty quiet text={t().noTables} />
         </div>
       }
     >
@@ -642,8 +676,11 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
             findField = field;
           }}
           onInput={(next) => {
-            setFind(next);
-            setFolded(new Set<string>());
+            batch(() => {
+              setFind(next);
+              setTurned(new Set<string>());
+              setWhole(new Set<string>());
+            });
           }}
         />
       </div>
@@ -670,9 +707,11 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
           <For each={found()}>
             {(table: SqlTableInfo) => {
               const open = () => isOpen(table.name);
-              const fields = createMemo(() =>
-                term() && !named(table) ? table.fields.filter((field) => field.name.includes(term())) : table.fields,
-              );
+              // a search shows the fields it meant, at most a few of them until the person asks for all; a single one
+              // more stands in the place of the line that would offer it
+              const meant = () => hits().get(table.name) ?? table.fields;
+              const short = () => hits().has(table.name) && !whole().has(table.name) && meant().length > FIRST_HITS + 1;
+              const fields = createMemo(() => (short() ? meant().slice(0, FIRST_HITS) : meant()));
               const id = `${treeId}-${table.name}`;
               return (
                 <>
@@ -707,13 +746,29 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
                       <For each={fields()}>
                         {(field) => (
                           <button type="button" class="fl" onClick={() => insertName(field.name)}>
-                            <span class="fl-name" title={field.name.length > 20 ? field.name : undefined}>
+                            <span class="fl-name" title={fullOf(field, field.name)}>
                               {field.name}
                             </span>
-                            <span class="fl-type">{typeOf(field)}</span>
+                            <span class="fl-type" title={fullOf(field, typeOf(field))}>
+                              {typeOf(field)}
+                            </span>
                           </button>
                         )}
                       </For>
+                      <Show when={short()}>
+                        <button
+                          type="button"
+                          class="fl fl-more"
+                          onClick={(event) => {
+                            const lines = event.currentTarget.parentElement;
+                            setWhole((all) => new Set(all).add(table.name));
+                            // the line leaves: the focus goes on to the first field that came in its place
+                            lines?.querySelectorAll("button")[FIRST_HITS]?.focus({ preventScroll: true });
+                          }}
+                        >
+                          {t().moreFields({ count: meant().length - FIRST_HITS })}
+                        </button>
+                      </Show>
                     </div>
                   </Show>
                 </>
@@ -743,7 +798,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
         when={saved().length > 0}
         fallback={
           <div class="sq-state">
-            <Empty illustration={<Illustration name="welcome" />} text={t().savedEmpty} />
+            <Empty quiet text={t().savedEmpty} />
           </div>
         }
       >
@@ -832,7 +887,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
   const historyPane = () => (
     <div class="sq-hist">
       <Show when={runsStale()}>
-        <Notice tone="bad" actions={[{ label: t().retry, onClick: () => void refreshRuns() }]}>
+        <Notice tone="bad" actions={[{ label: t().retry, busy: runsLoading(), onClick: () => void refreshRuns() }]}>
           {t().runsFailed}
         </Notice>
       </Show>
@@ -840,7 +895,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
         when={runs().length > 0}
         fallback={
           <div class="sq-state">
-            <Empty illustration={<Illustration name="welcome" />} text={t().historyEmpty} />
+            <Empty quiet text={t().historyEmpty} />
           </div>
         }
       >
@@ -934,11 +989,11 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
       <Seam
         label={t().sideTabs}
         after
-        min={260}
-        reset={300}
+        min={SIDE_MIN}
+        reset={SIDE_MIN}
         value={props.sidebar}
         onChange={props.onSidebarChange}
-        max={(row) => Math.max(260, row.clientWidth - 401)}
+        max={(row) => Math.max(SIDE_MIN, row.clientWidth - 401)}
       />
       <aside
         class="sq-side"

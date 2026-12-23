@@ -41,7 +41,8 @@ type Call = { method: string; path: string; query: string; body: unknown };
 
 /**
  * Stands in for the console's API: a query with `json_each` is cut, one naming the table "kunde" fails, and one with
- * "-- langsam" answers only once `slow` is done. It keeps each run, as the server does, for the next look at the history.
+ * "-- langsam" gets its answer only once `slow` is done. It keeps each run, as the server does, for the next look at the
+ * history.
  */
 const serve = async (tab: Page, slow?: Promise<void>) => {
   const calls: Call[] = [];
@@ -65,20 +66,17 @@ const serve = async (tab: Page, slow?: Promise<void>) => {
         at: "2026-11-30T09:45:00.000Z",
         summary: { outcome: "rows", rows: 18, ms: 12, bytes: 2150, truncated: null },
       });
-      if (sql.includes("-- langsam")) {
-        await slow;
-        // the console may have let go of the request meanwhile
-        return route.fulfill({ json: openInvoicesOutcome }).catch(() => undefined);
-      }
-      return route.fulfill({
-        json: sql.includes("-- worst")
-          ? worstOutcome
-          : sql.includes("JOIN kunde ")
-            ? unknownTableOutcome
-            : sql.includes("json_each")
-              ? cutOutcome()
-              : openInvoicesOutcome,
-      });
+      const json = sql.includes("-- worst")
+        ? worstOutcome
+        : sql.includes("JOIN kunde ")
+          ? unknownTableOutcome
+          : sql.includes("json_each")
+            ? cutOutcome()
+            : openInvoicesOutcome;
+      if (!sql.includes("-- langsam")) return route.fulfill({ json });
+      await slow;
+      // the console may have let go of the request meanwhile
+      return route.fulfill({ json }).catch(() => undefined);
     }
     if (path === "/runs") return route.fulfill({ json: listOf([...ran, ...sqlConsoleFixture().runs.items]) });
     if (path === "/saved" && request.method() === "GET")
@@ -126,6 +124,22 @@ const showSide = async (tab: Page, view: View, which: "Tabellen" | "Gemerkt" | "
   await tab.locator(".sq-seg").getByText(which, { exact: true }).click();
 };
 const isFocused = (target: Locator) => target.evaluate((element) => element === document.activeElement);
+/** Whether the note that an answer is from before an edit shows whole: the answer's line cuts what has no room in it. */
+const noteShows = async (tab: Page) => {
+  await settled(tab);
+  return tab.locator(".sq-facts").evaluate((line) => {
+    const [note, place] = [line.querySelector(".sq-old"), line].map((each) => each?.getBoundingClientRect());
+    return !!note && !!place && note.width > 0 && note.left >= place.left && note.right <= place.right;
+  });
+};
+/** A promise and what fulfils it: holds an answer of the server back until the test lets it go. */
+const gate = () => {
+  let open = () => {};
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { open: () => open(), opened };
+};
 
 describe("Grids v2 SQL console", () => {
   test("the context column has a full-height draggable separator", async () => {
@@ -134,6 +148,14 @@ describe("Grids v2 SQL console", () => {
     });
     try {
       await expectResizableColumn(tab, ".sq-side");
+      // as narrow as it gets, its three tabs still show and none goes into a "Mehr"
+      await tab.getByRole("separator").last().press("Home");
+      await settled(tab);
+      expect(await tab.locator(".sq-seg").getByRole("button").filter({ visible: true }).allInnerTexts()).toEqual([
+        "Tabellen",
+        "Gemerkt",
+        "Verlauf",
+      ]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
@@ -256,6 +278,43 @@ describe("Grids v2 SQL console", () => {
   }, 30_000);
 
   for (const view of [wide, phone]) {
+    test(`after an edit an answer says first that it is from before, also an error of a run the edit fell into (${view.name})`, async () => {
+      const slow = gate();
+      const { context, tab, errors } = await openConsole(view, `${CONSOLE}?draft`, async (tab) => {
+        await serve(tab, slow.opened);
+      });
+      try {
+        const query = "SELECT p.value FROM rechnungen AS r, json_each(r.positionen) AS p";
+        await editor(tab).fill(query);
+        await runButton(tab).click();
+        await tab.getByText("Das Ergebnis ist bei 1 MB abgeschnitten.", { exact: false }).waitFor();
+        expect(await noteShows(tab)).toBe(false);
+        await editor(tab).fill(`${query} LIMIT 20`);
+        expect(await tab.locator(".sq-facts").innerText()).toStartWith("vor der Änderung · 6.214 Zeilen");
+        expect(await noteShows(tab)).toBe(true);
+        await shoot(tab, `sql-before-${view.name}`);
+
+        await editor(tab).fill(`${REVENUE_BY_CUSTOMER}\n-- langsam`);
+        await runButton(tab).click();
+        await tab.getByRole("button", { name: "Abbrechen", exact: true }).waitFor();
+        // the first line goes while the query runs: line 3 of the answer is the second one now
+        await editor(tab).fill(REVENUE_BY_CUSTOMER.slice(REVENUE_BY_CUSTOMER.indexOf("\n") + 1));
+        slow.open();
+        const alert = tab.locator(".sq-err");
+        await alert.waitFor();
+        expect(await alert.innerText()).toContain("Zeile 3, Zeichen 27");
+        expect(await noteShows(tab)).toBe(true);
+        // nothing in the text of now is marked or replaced for it
+        expect(await alert.getByRole("button").count()).toBe(0);
+        expect(await tab.locator(".sq-ed [data-mistake]").count()).toBe(0);
+        await shoot(tab, `sql-error-before-${view.name}`);
+        expect(errors).toEqual([]);
+      } finally {
+        slow.open();
+        await context.close();
+      }
+    }, 30_000);
+
     test(`a result over 1 MB scrolls through every returned row and exports the same rows (${view.name})`, async () => {
       let calls: Call[] = [];
       const { context, tab, errors } = await openConsole(view, `${CONSOLE}?draft`, async (tab) => {
@@ -346,6 +405,9 @@ describe("Grids v2 SQL console", () => {
         await tab.keyboard.press("Escape");
         await items.first().waitFor({ state: "hidden" });
 
+        // the query runs and is changed after: its 18 rows are none of the changed query
+        await runButton(tab).click();
+        await tab.getByText("Campus-Café Nord", { exact: true }).waitFor();
         await editor(tab).click();
         await editor(tab).press("ControlOrMeta+End");
         await editor(tab).pressSequentially(" ");
@@ -359,8 +421,18 @@ describe("Grids v2 SQL console", () => {
         const sql = await editor(tab).inputValue();
         await keep.click();
         await tab.locator(".sq-bar .qname-changed").waitFor({ state: "detached" });
+        // run as it stands, a changed query takes its row count along
+        await editor(tab).pressSequentially(" ");
+        await runButton(tab).click();
+        await runButton(tab).waitFor();
+        await tab.getByText("Campus-Café Nord", { exact: true }).waitFor();
+        await more.click();
+        await keep.click();
+        await tab.locator(".sq-bar .qname-changed").waitFor({ state: "detached" });
+        const path = "/saved/9c7e1f20-3a4b-4c5d-8e6f-000000000001";
         expect(calls.filter((call) => call.method === "PATCH")).toEqual([
-          { method: "PATCH", path: "/saved/9c7e1f20-3a4b-4c5d-8e6f-000000000001", query: "", body: { sql, rows: null } },
+          { method: "PATCH", path, query: "", body: { sql, rows: null } },
+          { method: "PATCH", path, query: "", body: { sql: `${sql} `, rows: 18 } },
         ]);
         expect(await tab.locator(".sq-bar .qname-text").innerText()).toBe("Offene Rechnungen, älteste zuerst");
         await more.click();
@@ -546,6 +618,38 @@ describe("Grids v2 SQL console", () => {
     }
   }, 30_000);
 
+  test("of two answers for the history the later one stays, also when the older one comes last", async () => {
+    const slow = gate();
+    let asked = 0;
+    const { context, tab, errors } = await openConsole(wide, `${CONSOLE}?draft`, async (tab) => {
+      await serve(tab);
+      await tab.route(/\/sql\/runs/, async (route) => {
+        if (++asked > 1) return route.fallback();
+        await slow.opened;
+        return route.fulfill({ json: sqlConsoleFixture().runs });
+      });
+    });
+    try {
+      await showSide(tab, wide, "Verlauf");
+      for (const sql of ["SELECT 1", "SELECT 2"]) {
+        await editor(tab).fill(sql);
+        await runButton(tab).click();
+        await runButton(tab).waitFor();
+      }
+      const newest = tab.getByRole("group", { name: "Heute", exact: true }).getByRole("button").filter({ hasText: "SELECT 2" });
+      await newest.waitFor();
+      const [late] = await Promise.all([tab.waitForResponse(/\/sql\/runs/), slow.open()]);
+      await late.finished();
+      await settled(tab);
+      expect(asked).toBe(2);
+      expect(await newest.count()).toBe(1);
+      expect(errors).toEqual([]);
+    } finally {
+      slow.open();
+      await context.close();
+    }
+  }, 30_000);
+
   test("after a saved query is deleted, the next page begins where the list now ends", async () => {
     let calls: Call[] = [];
     const { context, tab, errors } = await openConsole(wide, `${CONSOLE}?worst`, async (tab) => {
@@ -619,6 +723,38 @@ describe("Grids v2 SQL console", () => {
         );
         expect(lines).toEqual(Array.from({ length: 200 }, () => true));
         await shoot(tab, `sql-worst-tables-${view.name}`);
+        // a word that 198 fields of 199 tables hold: a few stand under each table, and a line opens the others of one
+        const search = tab.getByRole("searchbox", { name: "Tabelle oder Feld", exact: true });
+        const fields = tab.locator(".sq-tree .fl");
+        await search.fill("feld");
+        expect(await fields.count()).toBe(199 * 6);
+        await shoot(tab, `sql-worst-search-${view.name}`);
+        const more = tab.locator(".sq-tree .fl-more").first();
+        expect(await more.innerText()).toBe("193 weitere Felder zeigen");
+        await more.click();
+        expect(await fields.count()).toBe(198 * 6 + 198);
+        const first = tab.locator('.sq-tree [role="group"]').first().getByRole("button");
+        expect(await first.count()).toBe(198);
+        // the line is gone, and the focus stands on the first field that came for it
+        expect(await isFocused(first.nth(5))).toBe(true);
+        // a table found by its own name stays closed
+        await search.fill("tabelle 1");
+        expect(await tab.locator(".sq-tree .tb").count()).toBeGreaterThan(50);
+        expect(await fields.count()).toBe(0);
+        // a name or a type that is cut has its full words on hover
+        for (const word of ["f_abrechnung", "verweis"]) {
+          await search.fill(word);
+          const cut = await tab
+            .locator(".sq-tree :is(.fl-name, .fl-type)")
+            .evaluateAll((all) =>
+              all
+                .filter((words) => words.scrollWidth > words.clientWidth)
+                .map((words) => words.getAttribute("title") === words.textContent),
+            );
+          expect(cut.length).toBeGreaterThanOrEqual(199);
+          expect(cut).not.toContain(false);
+        }
+        await search.fill("");
         if (view === wide) {
           await tab
             .locator(".sq-seg")
@@ -697,6 +833,13 @@ describe("Grids v2 SQL console", () => {
         expect(await parts.getByRole("button").allInnerTexts()).toEqual(["mindestbestand\nText"]);
         await line.click();
         expect(await line.getAttribute("aria-expanded")).toBe("false");
+        await search.fill("gibt es nicht");
+        const nothing = side.getByText("Keine Tabelle und kein Feld passt.");
+        await nothing.waitFor();
+        await settled(tab);
+        // the phone's keyboard covers the lower half: the words stand over it, right under the field
+        if (view === phone) expect((await nothing.boundingBox())!.y).toBeLessThan(view.height / 2);
+        await shoot(tab, `sql-nothing-${view.name}`);
         await search.fill("");
         expect(await side.locator(".tb").count()).toBe(6);
         expect(await line.getAttribute("aria-expanded")).toBe("false");
@@ -717,8 +860,10 @@ describe("Grids v2 SQL console", () => {
         // the result stays, and says that it answers the query as it was
         expect(await tab.locator(".sq-meta").innerText()).toContain("vor der Änderung");
         await showSide(tab, view, "Verlauf");
-        const last = side.getByRole("group", { name: "Heute", exact: true }).getByRole("button").first();
-        expect(await last.innerText()).toContain(query);
+        // the list comes in again after the run: the newest entry is this one only then
+        const last = side.getByRole("group", { name: "Heute", exact: true }).getByRole("button").filter({ hasText: query });
+        await last.waitFor();
+        expect(await side.locator(".h.run").first().innerText()).toContain(query);
         await shoot(tab, `sql-runs-${view.name}`);
         expect(await axeViolations(tab)).toEqual([]);
         // "SELECT 2" is neither run nor saved: it stays until the person lets it go
@@ -772,6 +917,7 @@ describe("Grids v2 SQL console", () => {
   }, 30_000);
 
   test("nothing found, no tables, a query that was not sent and a history that did not load each say so, with a way on", async () => {
+    const slow = gate();
     const { context, tab } = await openConsole(wide, CONSOLE, async (tab) => {
       await serve(tab);
     });
@@ -805,9 +951,18 @@ describe("Grids v2 SQL console", () => {
       await tab.getByText("Verlauf nicht aktualisiert.").waitFor();
       await shoot(tab, "sql-runs-failed-1440");
       down = false;
-      await tab.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
+      await tab.route(/\/sql\/runs/, async (route) => {
+        await slow.opened;
+        return route.fallback();
+      });
+      const again = tab.getByRole("button", { name: "Erneut versuchen", exact: true });
+      expect(await again.getAttribute("aria-busy")).toBe(null);
+      await again.click();
+      expect(await again.getAttribute("aria-busy")).toBe("true");
+      slow.open();
       await tab.getByText("Verlauf nicht aktualisiert.").waitFor({ state: "detached" });
     } finally {
+      slow.open();
       await context.close();
     }
 
@@ -821,6 +976,14 @@ describe("Grids v2 SQL console", () => {
         expect(await empty.tab.getByRole("searchbox", { name: "Tabelle oder Feld" }).count()).toBe(0);
         await shoot(empty.tab, `sql-no-tables-${view.name}`);
         expect(await axeViolations(empty.tab)).toEqual([]);
+        // the result has the motif of a first visit; the side beside it says its state in one quiet line in every tab
+        for (const which of ["Tabellen", "Gemerkt", "Verlauf"]) {
+          await empty.tab.locator(".sq-seg").getByText(which, { exact: true }).click();
+          expect(await empty.tab.locator('.sq-side [data-k2-part="Empty"]').count()).toBe(1);
+          expect(await empty.tab.locator('.sq [data-k2-part="Illustration"]').filter({ visible: true }).count()).toBe(
+            view === wide ? 1 : 0,
+          );
+        }
         expect(empty.errors).toEqual([]);
       } finally {
         await empty.context.close();

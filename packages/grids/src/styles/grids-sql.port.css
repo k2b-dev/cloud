@@ -14,7 +14,8 @@
 
 .sq {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 1px clamp(260px, var(--sq-sidebar), 100% - 401px);
+  /* below 300 px the side's three tabs have no room: one of them would go into a "More" */
+  grid-template-columns: minmax(0, 1fr) 1px clamp(300px, var(--sq-sidebar), 100% - 401px);
   height: 100%;
   min-height: 0;
   font: var(--k2-t-row);
@@ -110,7 +111,8 @@
   color: var(--k2-text);
   font-weight: 600;
 }
-/* what the result is: how many rows, how fast, how large; it ends in "…" before the button at the line's end moves */
+/* what the result is: first whether it is from before an edit, then how many rows, how fast, how large; it ends in "…"
+   before the button at the line's end moves */
 .sq-facts {
   flex: 1;
   min-width: 0;
@@ -421,6 +423,11 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
+/* the quiet line under the first fields a search found: it opens the others */
+.sq-tree .fl-more {
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
 .sq-tree :is(.tb, .fl):hover {
   background: var(--k2-secondary);
 }
@@ -447,6 +454,8 @@
 }
 .sq-hist > .sq-state {
   flex: 1;
+  /* with the 8 px of the quiet line inside, its words keep the side's text edge where they wrap */
+  padding-inline: calc(var(--k2-edge) - 8px);
 }
 .sq-day {
   padding: 20px var(--k2-edge) 8px;
@@ -566,6 +575,10 @@
   }
   .sq[data-list] .sq-side {
     display: flex;
+  }
+  /* the phone's keyboard covers the lower half: what the search did not find stands right under its field */
+  .sq-find + .sq-state {
+    flex: none;
   }
   .sq-seg .sq-narrow {
     margin-left: auto;
