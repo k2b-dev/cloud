@@ -4,9 +4,8 @@ name: Main
 # merge result with the CI gate, so no second CI run happens here: this
 # workflow keeps the release-please PR current, then builds every image
 # exactly once for the commit (tagged sha-<12>, plus vX.Y.Z when this commit
-# is a release) and finishes the release from that build. Everything is
-# chained here because tags and PRs created with GITHUB_TOKEN never trigger
-# other workflows.
+# is a release) and finishes the release from that build. Only a merged
+# release PR starts publication. The release PR itself runs the normal CI.
 
 on:
   push:
@@ -55,9 +54,14 @@ jobs:
   release-please:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # The app checks this OIDC claim as well as repository, workflow, branch and event.
+    environment:
+      name: release-please
+      deployment: false
     permissions:
       contents: write
       pull-requests: write
+      id-token: write
     outputs:
       sha: ${{ steps.context.outputs.sha }}
       sha12: ${{ steps.context.outputs.sha12 }}
@@ -74,13 +78,21 @@ jobs:
         with:
           # A redo checks out the released commit; the workflow files still come from main.
           ref: ${{ inputs.version != '' && format('refs/tags/cloud-v{0}', inputs.version) || github.sha }}
+      - id: release-app
+        if: github.event_name == 'push' && vars.RELEASE_PLEASE_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          # With no owner, the installation token can access only this repository.
+          client-id: ${{ vars.RELEASE_PLEASE_APP_CLIENT_ID }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
       - id: release
         if: inputs.version == ''
         uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0, release-please 17.6.0
         with:
-          # RELEASE_PLEASE_TOKEN (GitHub App or fine-grained PAT) lets the
-          # release PR receive normal CI runs; GITHUB_TOKEN cannot trigger them.
-          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          # A PR written with GITHUB_TOKEN needs manual approval before its CI can run.
+          token: ${{ steps.release-app.outputs.token || secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           target-branch: main
