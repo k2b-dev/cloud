@@ -41,6 +41,7 @@ describe("@k2b/ui portable chat family", () => {
       "Tasks",
       "TaskList",
       "Timeline",
+      "Chapters",
       "Message",
       "Activity",
       "Composer",

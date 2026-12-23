@@ -282,29 +282,34 @@ const contextOf = (chatId: string, results = false, alarms = false) => ({
   runs: [],
 });
 
-const chapterMessages = Array.from({ length: 8 }, (_, index) =>
-  FIXTURE_MESSAGES.slice(0, 2).map((entry) => {
-    const seq = index * 2 + entry.seq;
-    return { ...entry, id: `m${seq}`, shortId: `m${seq}`, seq, loopId: entry.loopId ? `turn${seq}` : null };
-  }),
-).flat();
-const chapters = chapterMessages
-  .filter((row) => row.message.role === "user")
-  .map((row) => ({
-    id: row.id,
-    seq: row.seq,
-    loopId: row.loopId,
-    userPreview: `Frage ${row.seq}`,
-    assistantPreview: "Antwort zum Angebot",
-    isSteer: false,
-    inputFileCount: 0,
-    outputFileCount: 0,
-    toolCount: 0,
-    createdAt: row.createdAt,
-  }));
+/** A chat of `count` questions: every chapter, and the newest questions with their answers as the page opens with them. */
+const chaptersOf = (count: number) => {
+  const messages = Array.from({ length: count }, (_, index) =>
+    FIXTURE_MESSAGES.slice(0, 2).map((entry) => {
+      const seq = index * 2 + entry.seq;
+      return { ...entry, id: `m${seq}`, shortId: `m${seq}`, seq, loopId: entry.loopId ? `turn${seq}` : null };
+    }),
+  ).flat();
+  const timeline = messages
+    .filter((row) => row.message.role === "user")
+    .map((row) => ({
+      id: row.id,
+      seq: row.seq,
+      loopId: row.loopId,
+      userPreview: `Frage ${row.seq}`,
+      assistantPreview: "Antwort zum Angebot",
+      isSteer: false,
+      inputFileCount: 0,
+      outputFileCount: 0,
+      toolCount: 0,
+      createdAt: row.createdAt,
+    }));
+  return { messages: messages.slice(-24), hasMoreMessages: messages.length > 24, timeline };
+};
 type Scene = {
   recording?: boolean;
-  chapters?: boolean;
+  /** How many questions the open chat has. */
+  chapters?: number;
   state?: AssistantV2FixtureState;
   open?: boolean;
   waiting?: boolean;
@@ -615,7 +620,7 @@ const propsOf = (scene: Scene, url: URL) => {
       ? {
           conversation: scene.busy ? { ...open, runStatus: "running", todoPlan: FIXTURE_TODO_PLAN } : open,
           messages: (scene.chapters
-            ? chapterMessages
+            ? chaptersOf(scene.chapters).messages
             : state === "worst"
               ? FIXTURE_WORST_MESSAGES
               : scene.results
@@ -625,9 +630,9 @@ const propsOf = (scene: Scene, url: URL) => {
             ...entry,
             conversationId: open.id,
           })),
-          hasMoreMessages: false,
+          hasMoreMessages: scene.chapters ? chaptersOf(scene.chapters).hasMoreMessages : false,
           activeTurn: scene.busy ? FIXTURE_RUNNING_TURN : null,
-          timeline: scene.chapters ? chapters : [],
+          timeline: scene.chapters ? chaptersOf(scene.chapters).timeline : [],
         }
       : null,
     initialContext: open ? contextOf(open.id, scene.results, scene.alarms) : null,
@@ -955,7 +960,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
       if (suffix === "/viewed") return route.fulfill({ json: {} });
       if (suffix === "/dictations") return route.fulfill({ json: { items: [], nextCursor: null } });
       if (suffix === "/queue") return route.fulfill({ json: scene.busy ? FIXTURE_QUEUE : [] });
-      if (suffix === "/timeline") return route.fulfill({ json: scene.chapters ? chapters : [] });
+      if (suffix === "/timeline") return route.fulfill({ json: scene.chapters ? chaptersOf(scene.chapters).timeline : [] });
       const openChat = conversations.find((conversation) => conversation.id === chat[1]) ?? null;
       if (suffix === "/draft" && method === "PUT") {
         const body = route.request().postDataJSON() as { content: unknown; expectedRevision?: number };
@@ -978,7 +983,10 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
               draft: { content: [], revision: answered ? 9 : 0, updatedAt: FIXTURE_NOW },
             },
             messages: [
-              ...(scene.chapters ? chapterMessages : FIXTURE_MESSAGES).map((entry) => ({ ...entry, conversationId: openChat.id })),
+              ...(scene.chapters ? chaptersOf(scene.chapters).messages : FIXTURE_MESSAGES).map((entry) => ({
+                ...entry,
+                conversationId: openChat.id,
+              })),
               ...(answered
                 ? [
                     {
@@ -1000,9 +1008,9 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
                   ]
                 : []),
             ],
-            hasMoreMessages: false,
+            hasMoreMessages: scene.chapters ? chaptersOf(scene.chapters).hasMoreMessages : false,
             activeTurn: scene.busy && !answered ? FIXTURE_RUNNING_TURN : null,
-            timeline: scene.chapters ? chapters : [],
+            timeline: scene.chapters ? chaptersOf(scene.chapters).timeline : [],
           },
         });
       }
@@ -1382,19 +1390,25 @@ describe("Assistant on v2", () => {
   }, 60000);
   for (const view of [wide, narrow, phone, { ...phone, width: 320, name: "320" }])
     test(`${view.name}: chat chapter markers stay beside the text and jump back to an earlier turn`, async () => {
-      const { page, context, errors } = await open(view, "/app/assistant", { chapters: true, results: true });
+      const { page, context, errors } = await open(view, "/app/assistant", { chapters: 8, results: true });
       try {
-        const rail = page.locator(".ai-turn-navigator-shell nav");
+        const rail = page.getByRole("navigation", { name: "Im Chat springen" });
         await rail.waitFor({ state: "visible" });
-        expect(await rail.getAttribute("aria-label")).toBe("Im Chat springen");
         const first = rail.getByRole("button", { name: "Nachricht: Frage 1", exact: true });
-        const box = await first.boundingBox();
-        const left = await page
-          .locator(".k2b-chat-timeline__content")
-          .first()
-          .evaluate((node) => node.getBoundingClientRect().left + parseFloat(getComputedStyle(node).paddingLeft));
-        expect(box!.x + box!.width).toBeLessThanOrEqual(left);
-        expect(box!.height).toBeGreaterThanOrEqual(24);
+        const seen = await rail.evaluate((nav) => {
+          const text = document.querySelector(".k2b-chat-timeline__content")!;
+          const marks = [...nav.querySelectorAll("button")].map((mark) => mark.getBoundingClientRect());
+          return {
+            right: Math.max(...marks.map((mark) => mark.right)),
+            text: text.getBoundingClientRect().left + parseFloat(getComputedStyle(text).paddingLeft),
+            // One continuous surface: a mark starts where the one before ends.
+            gaps: marks.slice(1).map((mark, index) => Math.round((mark.top - marks[index]!.bottom) * 10) / 10),
+            height: nav.getBoundingClientRect().height,
+          };
+        });
+        expect(seen.right).toBeLessThanOrEqual(seen.text);
+        expect(seen.gaps).toEqual(Array.from({ length: 7 }, () => 0));
+        expect(seen.height).toBe(80);
         if (view.touch) await first.tap();
         else {
           await first.focus();
@@ -1405,6 +1419,40 @@ describe("Assistant on v2", () => {
         }
         await page.waitForFunction(() => document.querySelector(".k2b-chat-timeline__viewport")!.scrollTop < 40);
         expect(await first.getAttribute("aria-current")).toBe("location");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 30000);
+  for (const view of [wide, phone])
+    test(`${view.name}: 126 chapters take at most half of the chat, in its middle and clear of every other part`, async () => {
+      const { page, context, errors } = await open(view, "/app/assistant", { chapters: 126, results: true });
+      try {
+        const rail = page.getByRole("navigation", { name: "Im Chat springen" });
+        await rail.waitFor({ state: "visible" });
+        await settled(page);
+        const seen = await rail.evaluate((nav) => {
+          const box = nav.getBoundingClientRect();
+          const area = document.querySelector(".k2b-chat-timeline__viewport")!.getBoundingClientRect();
+          // What lies on top at the marks' own places: nothing but the marks.
+          const foreign = [0.02, 0.25, 0.5, 0.75, 0.98]
+            .map((part) => document.elementFromPoint(box.left + 12, box.top + box.height * part))
+            .filter((element) => !nav.contains(element));
+          return {
+            share: box.height / area.height,
+            above: box.top - area.top,
+            below: area.bottom - box.bottom,
+            foreign: foreign.length,
+            field: document.querySelector("textarea")!.getBoundingClientRect().top - box.bottom,
+          };
+        });
+        expect(seen.share).toBeLessThanOrEqual(0.5);
+        expect(seen.share).toBeGreaterThan(0.45);
+        expect(Math.abs(seen.above - seen.below)).toBeLessThanOrEqual(1);
+        expect(seen.foreign).toBe(0);
+        expect(seen.field).toBeGreaterThan(0);
+        await shoot(page, `${view.name}-chapters-126`);
+        expect(await layoutProblems(page)).toEqual([]);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
