@@ -214,7 +214,8 @@ export default function Browser(props: {
   const typeFilter = () => view().type;
   // The server orders and filters the complete observation before paging. Never rearrange a page.
   const visibleItems = () => props.directory.items;
-  const filtered = () => typeFilter() !== "all" && !visibleItems().length;
+  // The filter of the list on screen: a reset that is still on its way does not make the folder look empty.
+  const filtered = () => activeBrowse().type !== "all" && !visibleItems().length;
   const folderState = () => (
     <Show
       when={filtered()}

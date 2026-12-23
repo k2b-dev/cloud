@@ -630,6 +630,13 @@ test("leaving asks while a file is on its way, and a download started meanwhile 
       expect(download.suggestedFilename()).toBe("Report.pdf");
     }
     expect(asked).toEqual([]);
+    // A start the browser asks nothing about excuses no other way out: a link inside the app right after it asks.
+    expect(
+      await tab.evaluate(() => {
+        window.uploads.download("file", "/?same-origin");
+        return window.uploads.excused();
+      }),
+    ).toBe(false);
     const question = tab.waitForEvent("dialog");
     await leave();
     await question;

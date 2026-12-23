@@ -620,11 +620,18 @@ describe("Files selection pill in a browser", () => {
         await dialog.getByRole("button", { name: "Page 1", exact: true }).first().click();
         const save = dialog.getByRole("button", { name: "Save as new PDF" });
         expect(await save.isDisabled()).toBe(true);
+        const read = dialog.locator(".filesv2-pdf-pick__file").first();
+        await read.locator("img").first().waitFor();
+        const pictures = await read.locator("img").evaluateAll((images: HTMLImageElement[]) => images.map((image) => image.src));
         await dialog.getByRole("button", { name: action }).click();
         if (action === "Without this file") expect(await dialog.locator(".filesv2-pdf-pick__file").count()).toBe(1);
         else await dialog.locator(".filesv2-pdf-pick__file").nth(1).locator(".k2b-pdf-thumbnails__toggle").first().waitFor();
         expect(await save.isEnabled()).toBe(true);
         expect(await dialog.locator(".filesv2-pdf-dialog__count").textContent()).toBe("1 page chosen");
+        // the file that was read keeps the pages it has drawn
+        expect(await read.locator("img").evaluateAll((images: HTMLImageElement[]) => images.map((image) => image.src))).toEqual(
+          expect.arrayContaining(pictures),
+        );
       } finally {
         await tab.context().close();
       }

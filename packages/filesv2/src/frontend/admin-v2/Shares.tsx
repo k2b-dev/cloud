@@ -113,10 +113,13 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
       : error === "session_creation_unknown" || error === "opening"
         ? t().uploadOpeningUnknown
         : t().uploadReceiptUnknown;
+  /** What the open uploads hold in all; null while only a part of them is loaded. */
   const reserved = () =>
-    uploads()
-      .rows()
-      .reduce((sum, upload) => sum + upload.size, 0);
+    uploads().fromStart && !uploads().paging.hasMore()
+      ? uploads()
+          .rows()
+          .reduce((sum, upload) => sum + upload.size, 0)
+      : null;
   const copySession = (id: string) =>
     void navigator.clipboard.writeText(id).then(
       () => toast(t().copied, { status: "ok" }),
@@ -298,7 +301,12 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                                   items={[
                                     { label: t().folder, value: share().scope || "/" },
                                     { label: t().created, value: `${share().createdBy} · ${f.date(share().createdAt)}` },
-                                    { label: t().expires, value: share().expiresAt ? f.when(share().expiresAt!) : t().noExpiry },
+                                    // the end the list names: a revoked link never reads as open-ended
+                                    {
+                                      label: t().expires,
+                                      value:
+                                        share().state !== "revoked" && share().expiresAt ? f.when(share().expiresAt!) : expiry(share()),
+                                    },
                                     {
                                       label: t().accesses,
                                       value: share().lastAccessedAt
@@ -351,7 +359,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                     <div class="fa-exc" data-top="">
                       <Icon name="info-circle" />
                       <div class="fa-pb">
-                        <b>{t().uploadsBudget({ size: f.bytes(reserved()) })}</b>
+                        <b>{t().uploadsBudget({ size: reserved() === null ? null : f.bytes(reserved()!) })}</b>
                         <p class="fa-hint fa-small">{t().uploadsText}</p>
                       </div>
                     </div>

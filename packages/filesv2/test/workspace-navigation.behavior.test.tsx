@@ -869,5 +869,11 @@ describe("Filesv2 progressive navigation", () => {
     apiRequests[4]!.resolve(Response.json(directory));
     await flush();
     expect(apiRequests).toHaveLength(5);
+    // The folder holds no file. Until the list without the filter arrives, nothing calls the folder itself empty.
+    const reset = [...dom.root.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Reset filters")!;
+    reset.click();
+    await flush();
+    expect(dom.root.textContent).not.toContain("This folder is empty");
+    expect(dom.window.location.search).not.toContain("type=files");
   });
 });
