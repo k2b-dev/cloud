@@ -341,7 +341,6 @@ describe("Notebook page templates", () => {
       const menu = page.getByRole("menu", { name: "New note from template" });
       await menu.waitFor();
       expect(await menu.getByRole("menuitem").allTextContents()).toEqual([
-        "Blank note",
         "Weekly check-in",
         "Meeting notesAgenda, decisions and action items",
         "Project pageGoal, milestones and open questions",

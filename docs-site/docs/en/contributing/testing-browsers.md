@@ -257,7 +257,9 @@ same-origin request whose promise is handled
 Playwright reports that log as a page error, so a test that navigates fails at
 random. `pageErrors()` ignores only that report, only in WebKit, only for a URL
 with the origin of the page, and only while a `goto`, `reload`, `goBack`, or
-`goForward` of the test runs. It reports everything else: a real CORS failure,
+`goForward` of the test runs. The reload stream of the development server
+(`/_ssr/_reload`) opens at any moment and belongs to no page under test, so its
+refusal never counts. It reports everything else: a real CORS failure,
 which names another origin, an unhandled rejection, a refusal during a
 navigation that the page starts itself, such as after a click, and every other
 error. `packages/ui/test/browser.browser.test.ts` guards these cases in
