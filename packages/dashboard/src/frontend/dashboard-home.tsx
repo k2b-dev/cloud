@@ -245,8 +245,10 @@ export default function DashboardHome(props: DashboardHomeProps) {
     return {
       ...host,
       submit: async (values, confirmation) => {
+        // Other settings can give the tile another name while the entry is on its way.
+        const name = titleOf(id);
         const reply = await host.submit(values, confirmation);
-        if (reply.status === "unknown" && gone()) toast(t().entryUnclear({ name: titleOf(id) }), { status: "bad" });
+        if (reply.status === "unknown" && gone()) toast(t().entryUnclear({ name }), { status: "bad" });
         return reply;
       },
     };

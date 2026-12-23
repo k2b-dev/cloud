@@ -592,6 +592,27 @@ describe("the dashboard on v2 in a browser", () => {
       expect(await widget.textContent()).toContain("Note for third");
       expect(await widget.textContent()).not.toContain("Second is saved");
       expect(forms.map(({ id, values }) => ({ item: issued.get(id), values }))).toEqual([{ item: "second", values: { text: "Bread" } }]);
+
+      // an entry whose outcome stays unclear names what it was sent for, not what the widget is about by then
+      await page.getByRole("button", { name: "Done" }).first().click();
+      await page.locator(".k2-board-tools").first().waitFor({ state: "detached" });
+      const lost = gate();
+      formAnswer = async () => {
+        await lost.opened;
+        return { status: "unknown" };
+      };
+      await field.fill("Eggs");
+      await widget.getByRole("button", { name: "Save" }).click();
+      await widget.getByText("Sending…").waitFor();
+      await page.getByRole("button", { name: "Arrange dashboard" }).click();
+      const last = await choose("first");
+      await question.getByRole("button", { name: "Discard" }).click();
+      await last.waitFor({ state: "detached" });
+      await widget.getByText("Note for first").waitFor();
+      lost.open();
+      const unclear = page.locator(".k2-toast", { hasText: "Check in the app whether your entry in" });
+      await unclear.waitFor();
+      expect(await unclear.textContent()).toContain("· third went through");
     } finally {
       answer = answerAll;
       formAnswer = () => ({ status: "failed" });
