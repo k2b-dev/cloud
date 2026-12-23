@@ -1,6 +1,6 @@
 import type { CapabilityResourceColor } from "@k2b/cloud/contracts";
 import { Calendar, type CalendarEvent } from "@k2b/ui";
-import { Canvas, Notice, Pane, useLocale } from "@k2b/ui/v2";
+import { Canvas, Empty, Illustration, Notice, Pane, useLocale } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import KindSwitch from "../views/KindSwitch";
 import { viewMessages } from "../views/messages";
@@ -146,7 +146,8 @@ export default function CalendarScreen(props: CalendarScreenProps) {
               timeZone={props.timeZone}
               locale={locale()}
               today={dayOf(props.now, props.timeZone)}
-              words={{ today: t().todayHeading, list: props.table.name, empty: t().noDates, allDay: t().allDay }}
+              words={{ today: t().todayHeading, list: props.table.name, allDay: t().allDay }}
+              empty={<Empty illustration={<Illustration name="calendar" />} text={t().noDates} />}
               week={{
                 number: t().weekNumber({ week: weekNumber() }),
                 range: `${short(props.week)} – ${short(shift(6))}`,
