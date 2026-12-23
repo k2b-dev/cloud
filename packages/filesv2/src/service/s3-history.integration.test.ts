@@ -258,10 +258,39 @@ suite("Files S3 versions, copies and moves against Postgres and S3", () => {
       }
     }
     expect(statements[1]).toEqual(statements[0]!);
-    // Move: begin, source, target, one rename, result, commit. Copy: the source check, then begin, and the time budget
-    // before each of source, subtree lock with its count, target, the one insert and the result, then commit. Paths
-    // below the top level add the lock of the folders above source and target, with its budget.
-    expect(statements[0]).toEqual([6, 13]);
+    // Move: begin, source, target, one rename, result, commit, and the time budget at the start and before the target and
+    // the rename. Copy: the source check, then begin, and the time budget before each of source, subtree lock with its
+    // count, target, the one insert and the result, then commit. Paths below the top level add the lock of the folders
+    // above source and target, for a copy with its budget.
+    expect(statements[0]).toEqual([9, 13]);
+  });
+
+  test("a folder's removal queues its objects in the statement that deletes it, for three or thirty files", async () => {
+    const statements: number[] = [];
+    for (const size of [3, 30]) {
+      const folder = `gone-${size}`;
+      await root.mkdir(folder);
+      for (let index = 0; index < size; index++) await root.put(`${folder}/${index}.txt`, blob(String(index)));
+      // Two files name one object, which needs one row.
+      await root.transfer(`${folder}/0.txt`, root.name, `${folder}/copy.txt`);
+      const keys = (
+        await sql<{ object_key: string }[]>`
+          SELECT DISTINCT r.object_key FROM filesv2.s3_revisions r JOIN filesv2.s3_entries e ON e.id = r.entry_id
+          WHERE e.root = ${root.name} AND e.parent = ${folder}`
+      ).map((row) => row.object_key);
+      expect(keys).toHaveLength(size);
+      const meter = await meterSql();
+      try {
+        statements.push((await meter.during(() => root.remove(folder, true))).length);
+      } finally {
+        await meter.close();
+      }
+      const queued = await sql<{ object_key: string }[]>`
+        SELECT object_key FROM filesv2.s3_object_deletions WHERE object_key = ANY(${sql.array(keys, "text")}::text[]) AND due_at > now()`;
+      expect(queued.map((row) => row.object_key).sort()).toEqual([...keys].sort());
+    }
+    // The deletion delay, begin, budget, the folder's lock, budget, the one removal, commit.
+    expect(statements).toEqual([7, 7]);
   });
 
   test("an overwrite costs the same statements for three or thirty versions, kept or within the cooldown", async () => {
@@ -398,18 +427,21 @@ suite("Files S3 versions, copies and moves against Postgres and S3", () => {
     expect({ status: lost?.reason.status, code: lost?.reason.code }).toEqual({ status: 409, code: "conflict" });
   });
 
-  test("a folder copy past its time budget answers 413, also while it waits for locks; another cancelled statement 503", async () => {
+  test("a folder copy, move or removal past its time budget answers 413, also while it waits; another cancelled statement 503", async () => {
     await root.mkdir("t");
     await root.put("t/f.txt", blob("f"));
-    const hurried = new S3RootClient(root.name, storage, { treeCopyMs: 300 });
-    // A writer holds a file below the folder: the copy's subtree lock waits past the budget and rolls back.
+    const hurried = new S3RootClient(root.name, storage, { treeMs: 300 });
+    // A writer holds a file below the folder: each operation waits for it past the budget and rolls back.
     await sql.begin(async (tx) => {
       await tx`SELECT 1 FROM filesv2.s3_entries WHERE root = ${root.name} AND path = 't/f.txt' FOR UPDATE`;
       expect(await failure(hurried.transfer("t", root.name, "t2"))).toEqual({ status: 413, code: "limit_exceeded" });
+      expect(await failure(hurried.transfer("t", root.name, "t2", { move: true }))).toEqual({ status: 413, code: "limit_exceeded" });
+      expect(await failure(hurried.remove("t", true))).toEqual({ status: 413, code: "limit_exceeded" });
     });
     expect((await root.list("")).items.map((item) => item.path)).toEqual(["t"]);
+    expect((await root.list("t")).items.map((item) => item.path)).toEqual(["t/f.txt"]);
 
-    // A move has no budget of its own; a statement cancelled under it is a busy storage, not a size limit.
+    // A statement cancelled from outside before the budget ends is a busy storage, not a size limit.
     await sql.begin(async (tx) => {
       const [holder] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
       await tx`SELECT 1 FROM filesv2.s3_entries WHERE root = ${root.name} AND path = 't' FOR SHARE`;

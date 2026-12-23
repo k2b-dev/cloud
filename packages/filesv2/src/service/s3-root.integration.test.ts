@@ -352,6 +352,29 @@ suite("Files S3 root against Postgres and S3", () => {
     ).toHaveLength(0);
   });
 
+  test("an object that lost several references waits for the deadline of the last one", async () => {
+    await root.put("first.txt", blob("shared bytes"));
+    await root.transfer("first.txt", root.name, "second.txt");
+    const [key] = await objectKeys(root.name);
+    const object = storage.file(key!);
+    const makeDue = () => sql`UPDATE filesv2.s3_object_deletions SET due_at = now() - interval '1 second' WHERE object_key = ${key!}`;
+    const queued = async () => (await sql`SELECT 1 FROM filesv2.s3_object_deletions WHERE object_key = ${key!}`).length;
+    const sweep = () => sweepObjectDeletions({ signal: new AbortController().signal });
+    // The first reference goes; its delay ends just after the second one went.
+    await root.remove("first.txt");
+    await makeDue();
+    await root.remove("second.txt");
+    expect(await queued()).toBe(2);
+    await sweep();
+    // A backup from before the second removal still names the object, so it stays for that removal's full delay.
+    expect(await object.exists()).toBe(true);
+    expect(await queued()).toBe(1);
+    await makeDue();
+    await sweep();
+    expect(await object.exists()).toBe(false);
+    expect(await queued()).toBe(0);
+  });
+
   test("a folder removed while a file below it is published takes that file along: no entry outlives its parent", async () => {
     await root.mkdir("projects");
     await root.mkdir("projects/2026");
