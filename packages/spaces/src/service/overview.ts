@@ -61,6 +61,7 @@ export async function loadOverviewWork(params: {
     title: item.title,
     priority: item.priority,
     startsAt: item.startsAt,
+    ...(item.startsAt ? { allDay: item.allDay } : {}),
     endsAt: item.endsAt,
     deadline: item.deadline,
     deadlineAllDay: item.deadlineAllDay,

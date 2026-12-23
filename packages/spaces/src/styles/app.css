@@ -12,7 +12,6 @@
 @import "./board.port.css";
 @import "./calendar.port.css";
 @import "./calendar-create.port.css";
-@import "./admin.port.css";
 @source "../**/*.{ts,tsx}";
 @custom-variant dark (&:where(.dark, .dark *));
 

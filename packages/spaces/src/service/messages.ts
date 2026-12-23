@@ -227,6 +227,7 @@ const catalog = i18n.define({
       widgetEmptySubtitle: "No events scheduled and no open tasks",
       widgetOverdue: "overdue",
       widgetToday: "today",
+      widgetUntil: ({ time }: { time: string }) => `until ${time}`,
       widgetTodayCount: ({ count }: { count: number }) => `${count} today`,
       widgetTodayHeadline: ({ count }: { count: number }) => (count === 1 ? "1 appointment today" : `${count} appointments today`),
       widgetDayLabel: ({ count, from, to }: { count: number; from: number; to: number }) =>
@@ -461,6 +462,7 @@ const catalog = i18n.define({
       widgetEmptySubtitle: "Keine Termine und keine offenen Aufgaben",
       widgetOverdue: "überfällig",
       widgetToday: "heute",
+      widgetUntil: ({ time }) => `bis ${time}`,
       widgetTodayCount: ({ count }) => `${count} heute`,
       widgetTodayHeadline: ({ count }) => (count === 1 ? "1 Termin heute" : `${count} Termine heute`),
       widgetDayLabel: ({ count, from, to }) =>
