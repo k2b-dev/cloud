@@ -3608,18 +3608,12 @@
   > :is(.k2-facts, .k2-facts-line, .k2-facts-media, .k2-state, .k2-sec, .k2-codeline, .k2-disc[data-inline]) {
   --k2-edge: 0px;
 }
-/* The body of a section in a detail panel (`DetailPanel`, `Section`) is such a column too: the panel gives the edge, so
-   a v2 part in it starts where the section's icon and its text do. */
-.k2b-detail-panel .k2b-section__body,
-.k2b-detail-panel .k2b-section__body .k2-ui {
-  --k2-edge: 0px;
-}
 /* a dialog opens in place, from a port too: it is a surface of its own and keeps its edge */
-.k2-ui :is([data-port], .k2b-section__body) .k2-dialog {
+.k2-ui [data-port] .k2-dialog {
   --k2-edge: 20px;
 }
 @media not all and (min-width: 1024px) {
-  .k2-ui :is([data-port], .k2b-section__body) .k2-dialog {
+  .k2-ui [data-port] .k2-dialog {
     --k2-edge: 16px;
   }
 }
@@ -9585,8 +9579,8 @@
 .k2-ui :is(.k2-bar, .k2-bar-end) > .k2-input[data-search] {
   width: 184px;
 }
-.k2-ui :is(:not(.k2-slot), [data-slot="status"]) > .k2-bar:not([data-status-row]) .k2-input:where(:not([data-k2-part="PeriodPanel"] *, .k2-pop:has(> .k2-pop-foot) *)) {
-  height: var(--k2-h-control-small);
+.k2-ui :is(:not(.k2-slot), [data-slot="status"]) > .k2-bar:not([data-status-row]) .k2-input:where(:not([data-k2-part="PeriodPanel"] *)) {
+  height: var(--k2-h-bar-input, var(--k2-h-control-small));
 }
 /* a form in a section: 12 px between its rows of fields and choices, as in a dialog */
 .k2-ui :is(.k2-sec, .k2-sec-body) > :is(.k2-frow, .k2-fbeside, .k2-field, .k2-choices, .k2-choice) + :is(.k2-frow, .k2-fbeside, .k2-field, .k2-choices, .k2-choice) {
@@ -12750,8 +12744,9 @@
 .k2-ui
   :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-group-body, .k2-board-body, .k2-pane, .k2-canvas, .k2-disc-body, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body)
   > :is(.k2-digest, .k2-loading)
-  > .k2-event[data-timeline],
-.k2-ui .k2-virtual .k2-event[data-virtual-event] {
+  .k2-event[data-timeline],
+.k2-ui .k2-virtual .k2-event[data-virtual-event],
+.k2-ui .k2-virtual-end .k2-event[data-timeline] {
   --k2-event-edge: var(--k2-edge);
 }
 /* The first page has no VirtualList yet. Reserve its two-line slot even for the last placeholder. */
@@ -15895,6 +15890,8 @@
    them as at the panel's left, and no line. A long content scrolls above them; its 3 px keep the ring of a focused
    field whole at the edge of that scroll area. */
 .k2-ui .k2-pop:has(> .k2-pop-foot) {
+  /* its fields are those of a form, also where a bar holds the panel's button */
+  --k2-h-bar-input: var(--k2-h-control);
   padding-bottom: var(--k2-edge);
   overflow: hidden;
 }

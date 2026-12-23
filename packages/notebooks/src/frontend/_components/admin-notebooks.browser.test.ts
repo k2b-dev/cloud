@@ -215,7 +215,7 @@ test("a notebook opens beside the list from its row, with its changes, access, w
           const bounds = face.getBoundingClientRect();
           return [bounds.width, bounds.left - face.closest('[data-k2-part="Pane"]')!.getBoundingClientRect().left];
         }),
-    ).toEqual([17, 12]);
+    ).toEqual([17, 20]);
     // the list keeps its width beside it, and the open row is marked
     expect(
       await page.locator('[data-k2-part="Pane"]:not([data-detail])').evaluate((pane) => pane.getBoundingClientRect().width),

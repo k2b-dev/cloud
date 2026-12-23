@@ -12,7 +12,7 @@ import { measureV2Layout } from "./testing";
 // section, its words, its facts and the icons of its events start at one x, in a v2 side pane, in ported markup and in
 // a section of a v1 DetailPanel.
 
-const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const css = ["../styles/index.css", "v2.css"].map((file) => readFileSync(resolve(import.meta.dir, file), "utf8")).join("\n");
 const testCss =
   "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
 
@@ -31,7 +31,7 @@ const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
   const errors = pageErrors(page);
   try {
     await page.setContent(
-      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui k2b-ui"><div id="root"></div></body></html>`,
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
