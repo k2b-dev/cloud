@@ -19,7 +19,9 @@ const budgets = [
   // Measured 2026-11-07 with the model trigger's level indicator and its load-error card: 2,215,053 B.
   // Measured 2026-11-09 on fbbe964a50 with the toast stack (#2979) and the sheet motion (#2981): 2,220,367 B; about
   // 10 % headroom, rounded up to the next KiB (Valentin go 09.11.).
-  { file: "packages/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2386 },
+  // Measured 2026-12-23 in CI with the searchable Select (#6529), the shared motifs and the page's tip: 2,444,111 B
+  // (2,427,502 B before them). Three more KiB, 2,225 B headroom.
+  { file: "packages/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2389 },
   // The web Assistant renders chat Markdown; KaTeX loads only for math, so it stays out of the static closure.
   // Measured 2026-11-07 with first-use table controls: 3,058,884 B (KaTeX remains on demand).
   // Measured 2026-11-07 with the model trigger's level indicator and its load-error card: 3,062,712 B.
@@ -55,7 +57,9 @@ const budgets = [
   // part would lose their first picture (#4419). Twelve more KiB, 1,888 B headroom; the coordinator's decision on #6158.
   // Measured 2026-12-09 after Pane default previews and the Code versions pane heads (#6228), with main merged:
   // 3,459,123 B; two more KiB cover the shared contract and frame, with 973 B headroom.
-  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3379 },
+  // Measured 2026-12-23 with app forms in the chat (#6524): 3,456,501 B; with the searchable Select (#6529): 3,472,009 B;
+  // with the shared motifs and the page's tip: 3,474,584 B in CI. Seventeen more KiB, 2,920 B headroom.
+  { file: "packages/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3396 },
   // The panel's own island: the same workspace in v2's panel frame (`PanelLayout ui="v2"`), with Waiting for you and Code.
   // Measured 2026-12-02 on the test VM: 2,830,303 B (the page's island 3,303,135 B); about 12 % headroom.
   { file: "packages/assistant/src/frontend/AssistantPanel.island.tsx", kib: 3150 },
