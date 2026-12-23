@@ -60,6 +60,7 @@
   margin-inline-start: calc(-1 * var(--it-air));
 }
 .it-h1 {
+  position: relative;
   display: flow-root;
   font-size: 18px;
   font-weight: 600;
@@ -67,24 +68,48 @@
   color: var(--k2-n950);
   overflow-wrap: anywhere;
 }
-/* The name is changed where it stands: its box reaches past the words on every side, so they keep their place while they
-   are read, pointed at and changed. */
+/* The name is changed where it stands: its box reaches past the words on every side and keeps the pencil's place at the
+   end, so they keep their place while they are read, pointed at and changed. */
 .it-h1-edit {
   display: block;
   min-height: 24px;
   margin: -4px -7px;
-  padding: 4px 7px;
+  padding: 4px 30px 4px 7px;
   border-radius: var(--k2-r-control);
   cursor: text;
+}
+/* the pencil beside the first line, in one column with the description's; a press on it lands in the name */
+.it-h1-pen {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 1px;
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 24px;
+  opacity: 0;
+  pointer-events: none;
 }
 @media (hover: hover) {
   .it-h1-edit:hover {
     background: var(--k2-n50);
   }
+  .it-h1-edit:hover + .it-h1-pen {
+    opacity: 1;
+  }
+}
+/* without a pointer nothing announces itself: the pencil stands there from the start, as at the description */
+@media (hover: none), (pointer: coarse) {
+  .it-h1-pen {
+    opacity: 1;
+  }
 }
 .it-h1-edit:focus {
   outline: 2px solid var(--k2-blue);
   background: var(--k2-surface);
+}
+.it-h1-edit:focus + .it-h1-pen {
+  opacity: 0;
 }
 .it-h1-note {
   margin-top: 10px;

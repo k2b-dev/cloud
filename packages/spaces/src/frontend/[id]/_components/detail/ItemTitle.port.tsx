@@ -1,6 +1,6 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Notice, useToast } from "@k2b/ui/v2";
+import { Icon, Notice, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, createUniqueId, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { MAX_ITEM_TITLE_LENGTH } from "@/contracts";
 import { useSpaceMessages } from "../../messages";
@@ -182,6 +182,9 @@ export default function ItemTitle(props: {
             onInput={(event) => props.drafts.set(key(props.itemId), event.currentTarget.textContent ?? "")}
             onBlur={leave}
           />
+          <span class="it-h1-pen">
+            <Icon name="pencil" tone="subtle" />
+          </span>
         </Show>
       </h2>
       <Show when={props.canEdit && problem()}>

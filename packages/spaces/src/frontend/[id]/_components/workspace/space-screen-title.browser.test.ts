@@ -53,10 +53,24 @@ const openItem = async (view: View, id: string, extra = "") => {
 const places = (tab: Page) =>
   heading(tab).evaluate((element) => {
     const words = document.createRange();
-    words.selectNodeContents(element);
+    words.selectNodeContents(element.querySelector(".it-h1-edit")!);
     const { x, y, width, height } = words.getBoundingClientRect();
     const facts = element.closest(".it-dhead")!.querySelector(".it-dfacts")!.getBoundingClientRect();
     return [x, y, width, height, facts.y, facts.x].map((value) => Math.round(value * 10) / 10);
+  });
+/** How strongly the pencil shows, and whether it covers a word. */
+const pencil = (tab: Page) =>
+  heading(tab).evaluate((element) => {
+    const mark = element.querySelector(".it-h1-pen")!;
+    const box = mark.getBoundingClientRect();
+    const words = document.createRange();
+    words.selectNodeContents(element.querySelector(".it-h1-edit")!);
+    return {
+      shown: getComputedStyle(mark).opacity,
+      covers: [...words.getClientRects()].some(
+        (line) => line.right > box.left && line.left < box.right && line.bottom > box.top && line.top < box.bottom,
+      ),
+    };
   });
 const holdsFocus = (tab: Page) => heading(tab).evaluate((element) => element === document.activeElement);
 
@@ -71,18 +85,22 @@ for (const view of [wide, phone])
         await tab.mouse.move(0, 0);
         await settled(tab);
         const read = await places(tab);
+        // Without a pointer the pencil stands there from the start.
+        expect(await pencil(tab)).toEqual({ shown: view.touch ? "1" : "0", covers: false });
         await shoot(tab, `space-title-${kind}-read-${view.width}.png`);
         if (!view.touch) {
           await hoverInPlace(title(tab));
           await settled(tab);
           expect(await places(tab)).toEqual(read);
           expect(await title(tab).evaluate((element) => getComputedStyle(element).cursor)).toBe("text");
+          expect(await pencil(tab)).toEqual({ shown: "1", covers: false });
           await shoot(tab, `space-title-${kind}-hover-${view.width}.png`);
         }
         await (view.touch ? title(tab).tap() : title(tab).click());
         expect(await title(tab).evaluate((element) => element === document.activeElement)).toBe(true);
         await settled(tab);
         expect(await places(tab)).toEqual(read);
+        expect(await pencil(tab)).toEqual({ shown: "0", covers: false });
         await shoot(tab, `space-title-${kind}-edit-${view.width}.png`);
 
         // Escape brings the name back, sends nothing and leaves the item open.
@@ -139,6 +157,36 @@ for (const view of [wide, phone])
       expect(await box.isChecked()).toBe(false);
       expect(await places(tab)).toEqual(read);
       expect(writes).toEqual([{ columnId: DONE }, { columnId: "Col003" }]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+for (const view of [wide, phone])
+  test(`${view.name}: a title of several lines keeps clear of its pencil, and a press on the pencil starts the change`, async () => {
+    const { context, tab, errors } = await openItem(view, "Item05");
+    try {
+      await title(tab).click();
+      await tab.keyboard.press("ControlOrMeta+A");
+      await tab.keyboard.type("Count the stock on every shelf of the second hall before the new racks arrive in the spring of next year");
+      await tab.keyboard.press("Enter");
+      await tab.waitForFunction(() => document.querySelector(".it-h1-edit")?.getAttribute("contenteditable") === "plaintext-only");
+      await tab.mouse.move(0, 0);
+      await settled(tab);
+      const read = await places(tab);
+      expect(read[3]).toBeGreaterThan(40);
+      if (!view.touch) await hoverInPlace(title(tab));
+      await settled(tab);
+      expect(await pencil(tab)).toEqual({ shown: "1", covers: false });
+      expect(await places(tab)).toEqual(read);
+      await shoot(tab, `space-title-long-${view.width}.png`);
+      const mark = (await heading(tab).locator(".it-h1-pen").boundingBox())!;
+      const at = [mark.x + mark.width / 2, mark.y + mark.height / 2] as const;
+      await (view.touch ? tab.touchscreen.tap(...at) : tab.mouse.click(...at));
+      expect(await title(tab).evaluate((element) => element === document.activeElement)).toBe(true);
+      await settled(tab);
+      expect(await places(tab)).toEqual(read);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
