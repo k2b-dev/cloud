@@ -86,8 +86,8 @@ export type CodeFieldProps = {
   markedLine?: number;
   /**
    * The field is the area it stands in, without its own frame: no edge, corners or card, from one side of its place to
-   * the other, such as a console whose page is the editor. The place draws the lines around it. A focused field shows
-   * its edge inside, in the colour of focus; a wrong one, in the colour of an error.
+   * the other, such as a console whose page is the editor. The place draws the lines around it. The caret shows the
+   * focus; a wrong field has a line of 1 px inside, in the colour of an error.
    */
   plain?: boolean;
   /** The lines the field shows at least: 3 by default. */

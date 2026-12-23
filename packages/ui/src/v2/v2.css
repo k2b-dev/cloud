@@ -9425,9 +9425,10 @@
 .k2-ui .k2-codefield[data-invalid]:not(:focus-within) {
   border-color: var(--k2-bad);
 }
-/* A plain field (`plain`) is its place: no edge, corners or ring outside, so it reaches the lines its place draws. Its
-   focus is an edge of 2 px inside, over the numbers and the drawing, in the colour of focus; a wrong field's edge
-   inside is 1 px in the colour of an error. The edge is a layer over the field, above its numbers (z-index 2). */
+/* A plain field (`plain`) is its place: no edge, corners or ring, so it reaches the lines its place draws. The caret in
+   its text shows the focus, as in a note; a field that only reads has no caret, so its focus is a line of 1 px inside.
+   A wrong field's line inside is 1 px in the colour of an error. The line is a layer over the field, above its numbers
+   (z-index 2). */
 .k2-ui .k2-codefield[data-plain] {
   position: relative;
   border: 0;
@@ -9443,13 +9444,13 @@
   z-index: 3;
   pointer-events: none;
 }
-.k2-ui .k2-codefield[data-plain]:focus-within::after {
-  box-shadow: inset 0 0 0 2px var(--k2-blue);
+.k2-ui .k2-codefield[data-plain][data-readonly]:focus-within::after {
+  box-shadow: inset 0 0 0 1px var(--k2-line-control);
 }
-.k2-ui .k2-codefield[data-plain][data-invalid]:not(:focus-within)::after {
+.k2-ui .k2-codefield[data-plain][data-invalid]::after {
   box-shadow: inset 0 0 0 1px var(--k2-bad);
 }
-/* forced colours drop every shadow: the edges inside stand as outlines in the system's colours, focus in Highlight,
+/* forced colours drop every shadow: the lines inside stand as outlines in the system's colours, focus in Highlight,
    a wrong field dashed, as forced colours have no colour of an error */
 @media (forced-colors: active) {
   .k2-ui .k2-codefield[data-plain]:focus-within::after {
