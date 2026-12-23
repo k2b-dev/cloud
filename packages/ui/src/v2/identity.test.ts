@@ -150,7 +150,7 @@ test("an activity sends the person, the sentence as the link of the thing, and w
   });
   expect(activity).toContain('aria-label="Felix Thal"');
   expect(activity).toContain('href="/t/auftraege"');
-  expect(activity).toContain("09:42 · Werkstatt");
+  expect(activity.replace(/<[^>]+>/g, "")).toContain("09:42 · Werkstatt");
   expect(activity.match(/data-activity/g)?.length).toBe(2);
 });
 
