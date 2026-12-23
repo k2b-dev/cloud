@@ -265,6 +265,12 @@ navigation that the page starts itself, such as after a click, and every other
 error. `packages/ui/test/browser.browser.test.ts` guards these cases in
 Chromium and WebKit.
 
+A test that opens one page after another passes `waitUntil: "networkidle"` for
+every page that it leaves again. Many parts of `@k2b/ui` import code only after
+they mount. A `goto` that cancels such an import makes WebKit report
+"Importing a module script failed." as an unhandled rejection, and that counts
+as an error of the page.
+
 ### Run WebKit locally
 
 Playwright's WebKit needs system libraries that most Linux machines do not
