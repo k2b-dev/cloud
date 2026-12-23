@@ -10,7 +10,10 @@ import type { CloudResourceRef } from "../contracts";
  */
 export type SearchPreviewState = { state: "idle" } | { state: "loading" } | ({ state: "view" } & Preview) | { state: "facts" };
 
-/** Previews kept while the dialog is open; the oldest gives way, so a long session holds a bounded number of views. */
+/**
+ * Previews kept while the dialog is open; the oldest gives way, so a long session holds a bounded number of views. The
+ * newest one and every one whose form is in use stay, also beyond this number.
+ */
 export const SEARCH_PREVIEW_CACHE_SIZE = 50;
 
 /** Arrow keys move fast through hits; only a hit the person rests on asks its reader. */
@@ -80,9 +83,8 @@ export function createSearchPreview(ref: Accessor<CloudResourceRef | undefined>)
     cache.delete(key(current));
     cache.set(key(current), preview);
     if (cache.size > SEARCH_PREVIEW_CACHE_SIZE) {
-      // Prefer evicting an untouched hit. Drafts never outlive this bounded dialog cache.
       for (const [id, entry] of cache) {
-        if (formInUse(entry)) continue;
+        if (formInUse(entry) || id === key(current)) continue;
         cache.delete(id);
         break;
       }
