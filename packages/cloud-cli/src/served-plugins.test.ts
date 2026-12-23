@@ -123,7 +123,7 @@ test("profiles lock their own verified plugin versions and share identical ones"
   const skill = await readFile(join(skills, "cloud-cli", "SKILL.md"), "utf8");
   expect(skill).toContain("| a | echo | 1.0.0 | Echo the host CLI context (test plugin). | `references/echo/1.0.0/index.md` |");
   expect(skill).toContain("| b | echo | 2.0.0 | Echo the host CLI context (test plugin). | `references/echo/2.0.0/index.md` |");
-  expect(skill).toContain("cld <app> reference");
+  expect(skill).toContain("cld MODULE reference");
   expect(await readFile(join(skills, "cloud-cli", "references", "echo", "1.0.0", "index.md"), "utf8")).toBe("# Echo 1.0.0\n");
   expect(await readFile(join(skills, "cloud-cli", "references", "echo", "2.0.0", "index.md"), "utf8")).toBe("# Echo 2.0.0\n");
   expect((await readdir(join(skills, "cloud-cli", "references"))).sort()).toEqual([
