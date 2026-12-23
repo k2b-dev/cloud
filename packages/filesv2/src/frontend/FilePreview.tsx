@@ -1,101 +1,216 @@
-import { Button, lightboxRenderers, Placeholder, useLocale } from "@k2b/ui";
-import { Lightbox } from "@k2b/ui/v2";
-import { createMemo, createSignal, Show } from "solid-js";
+import { query } from "@k2b/stdlib/solid";
+import { Button, FileTypeIcon, MarkdownView, Placeholder } from "@k2b/ui";
+import { createSignal, For, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { FileEntry } from "../contracts";
-import { hasPdfSignature, PDF_HEADER_WINDOW } from "../pdf-body";
 import { useBrowserMessages } from "./browser-messages";
-import { type FileLightboxActions, fileLightboxItem } from "./file-lightbox";
-import { previewKind, readPreview } from "./file-preview";
-import { useFilesMessages } from "./messages";
+import FileThumbnail from "./FileThumbnail";
+import { contentLease, previewKind, readContent } from "./file-preview";
+import { loadPreview, previewRevision, previewSource, previewUrl } from "./preview-client";
 
-function useFileItem() {
-  const b = useBrowserMessages();
-  const locale = useLocale();
-  return (baseId: string, entry: FileEntry, actions: FileLightboxActions) =>
-    fileLightboxItem(
-      baseId,
-      entry,
-      actions,
-      {
-        open: b().open,
-        openReadOnly: b().openReadOnly,
-        openInTab: b().openInTab,
-        copyText: b().copyText,
-        copied: b().copiedText,
-        share: b().shareSelection,
-        failed: b().previewFailed,
-      },
-      locale(),
-    );
-}
+/** A file whose details or folder can show something of it; everything else keeps its type sign in the list. */
+export const hasPreview = (entry: FileEntry) => !entry.directory && Boolean(previewSource(entry) || previewKind(entry));
 
-/** Hold the folder's items steady while the browser follows the current file. */
-export function FolderPreview(props: {
-  baseId: string;
-  files: readonly FileEntry[];
-  index: number;
-  onIndexChange: (index: number) => void;
-  onClose: () => void;
-  actions: (file: FileEntry) => FileLightboxActions;
-}) {
-  const fileItem = useFileItem();
-  const items = createMemo(() => props.files.map((file) => fileItem(props.baseId, file, props.actions(file))));
+/** The one flat frame around every small preview; the round button in its corner opens the file large. */
+function PreviewFrame(props: { label: string; whole?: boolean; class?: string; onExpand: () => void; children: JSX.Element }) {
   return (
-    <Lightbox
-      renderers={lightboxRenderers}
-      items={items()}
-      index={props.index}
-      onIndexChange={props.onIndexChange}
-      onClose={props.onClose}
-    />
+    <div class={`filesv2-glance ${props.class ?? ""}`}>
+      {props.children}
+      {/* The whole picture is the button; where the content itself takes links and scrolling, only its corner is. */}
+      <button
+        type="button"
+        class="filesv2-glance__expand"
+        data-whole={props.whole ? "" : undefined}
+        aria-label={props.label}
+        onClick={props.onExpand}
+      >
+        <span>
+          <i class="ti ti-arrows-maximize" aria-hidden="true" />
+        </span>
+      </button>
+    </div>
   );
 }
 
-/** The inspector and folder description use the same file adapter and cancellation as the modal. */
-export default function FilePreview(props: { baseId: string; entry: FileEntry; onDownload: () => void; onNotPdf?: () => void }) {
+/**
+ * The small preview in a file's details, the same frame for every type: a picture, a page or a video's first frame,
+ * the beginning of a text or table on its sheet, or the type sign. It takes no commands but the one that opens it large.
+ */
+export default function FilePreview(props: { baseId: string; locationKey?: string; entry: FileEntry; onExpand: () => void }) {
   const b = useBrowserMessages();
-  const f = useFilesMessages();
-  const fileItem = useFileItem();
-  const [invalid, setInvalid] = createSignal<FileEntry>();
-  const item = createMemo(() => {
-    const entry = props.entry;
-    const view = fileItem(props.baseId, entry, { onDownload: props.onDownload });
-    if (previewKind(entry) !== "pdf") return view;
-    return {
-      ...view,
-      src: async (signal: AbortSignal) => {
-        const blob = await readPreview(props.baseId, entry, signal, b().previewFailed);
-        const header = new Uint8Array(await blob.slice(0, PDF_HEADER_WINDOW).arrayBuffer());
-        signal.throwIfAborted();
-        if (!hasPdfSignature(header)) {
-          setInvalid(entry);
-          props.onNotPdf?.();
-          throw new Error(b().notPdf);
-        }
-        const url = URL.createObjectURL(blob);
-        signal.addEventListener("abort", () => URL.revokeObjectURL(url), { once: true });
-        return url;
-      },
-    };
+  return (
+    <PreviewFrame whole label={b().expand} onExpand={props.onExpand}>
+      <div class="filesv2-glance__content" inert aria-hidden="true">
+        <Show keyed when={JSON.stringify([props.baseId, props.locationKey, props.entry.path, previewRevision(props.entry)])}>
+          {(_key) => (
+            <Switch fallback={<FileThumbnail baseId={props.baseId} locationKey={props.locationKey} entry={props.entry} hero />}>
+              <Match when={previewSource(props.entry) === "text"}>
+                <TextBeginning baseId={props.baseId} entry={props.entry} />
+              </Match>
+              <Match when={!previewSource(props.entry) && (previewKind(props.entry) === "video" || previewKind(props.entry) === "image")}>
+                <StoredPicture baseId={props.baseId} entry={props.entry} video={previewKind(props.entry) === "video"} />
+              </Match>
+            </Switch>
+          )}
+        </Show>
+      </div>
+    </PreviewFrame>
+  );
+}
+
+const TypeSign = (props: { entry: FileEntry }) => <FileTypeIcon name={props.entry.name} size="lg" />;
+
+/** A leading YAML block describes the document to other programs; it is not part of what it says. */
+const withoutMetadata = (text: string) => text.replace(/^\s*---\r?\n[\s\S]*?\r?\n---\r?\n?/, "");
+
+/** The first rows of a table for its miniature; the heading's most frequent separator divides it. */
+const firstRows = (text: string) => {
+  const lines = text.split(/\r?\n/).filter((line) => line.trim());
+  const heading = lines[0] ?? "";
+  const separator = [";", ",", "\t", "|"].reduce((best, next) => (heading.split(next).length > heading.split(best).length ? next : best));
+  const outsideQuotes = new RegExp(`${separator === "|" ? "\\|" : separator}(?=(?:[^"]*"[^"]*")*[^"]*$)`);
+  return lines.slice(0, 16).map((line) =>
+    line
+      .split(outsideQuotes)
+      .slice(0, 8)
+      .map((cell) => cell.replace(/^"|"$/g, "").replaceAll('""', '"')),
+  );
+};
+
+/** The first lines the preview service keeps of a text, drawn much as the Lightbox draws the whole file. */
+function TextBeginning(props: { baseId: string; entry: FileEntry }) {
+  const beginning = query.create({
+    source: () => previewUrl(props.baseId, props.entry, "text"),
+    load: async (url, { abortSignal }) => {
+      const result = await loadPreview(url, abortSignal);
+      return result.state === "ready" ? await result.blob.text() : null;
+    },
   });
   return (
     <Show
-      when={invalid() !== props.entry}
+      keyed
+      when={beginning.data()}
       fallback={
-        <Placeholder
-          state="error"
-          icon="ti ti-file-alert"
-          title={b().notPdf}
-          description={b().notPdfDescription}
-          action={
-            <Button size="sm" variant="secondary" onClick={props.onDownload}>
-              {f().download}
-            </Button>
-          }
-        />
+        <Show when={beginning.error() || beginning.data() === null || beginning.data() === ""}>
+          <TypeSign entry={props.entry} />
+        </Show>
       }
     >
-      <Lightbox embedded initialFit="page" items={[item()]} renderers={lightboxRenderers} />
+      {(text) => (
+        <div class="filesv2-glance__sheet">
+          <Switch fallback={<pre>{text}</pre>}>
+            <Match when={previewKind(props.entry) === "markdown"}>
+              <MarkdownView markdown={withoutMetadata(text)} headingScale="compact" />
+            </Match>
+            <Match when={previewKind(props.entry) === "delimited-text"}>
+              <table>
+                <tbody>
+                  <For each={firstRows(text)}>
+                    {(row) => (
+                      <tr>
+                        <For each={row}>{(cell) => <td>{cell}</td>}</For>
+                      </tr>
+                    )}
+                  </For>
+                </tbody>
+              </table>
+            </Match>
+          </Switch>
+        </div>
+      )}
+    </Show>
+  );
+}
+
+/** A video's first frame, or a picture the preview service does not draw (SVG): both may come from the storage's own address. */
+function StoredPicture(props: { baseId: string; entry: FileEntry; video: boolean }) {
+  const [address, setAddress] = createSignal<string>();
+  const [state, setState] = createSignal<"loading" | "ready" | "sign">("loading");
+  const controller = new AbortController();
+  onCleanup(() => controller.abort());
+  onMount(() => {
+    contentLease(props.baseId, props.entry.path, controller.signal, "", "preview").then(
+      (lease) => setAddress(lease.url),
+      () => setState("sign"),
+    );
+  });
+  return (
+    <Show when={state() !== "sign"} fallback={<TypeSign entry={props.entry} />}>
+      <Show when={address()}>
+        {(url) => (
+          <Show
+            when={props.video}
+            fallback={
+              <img
+                src={url()}
+                alt=""
+                decoding="async"
+                data-ready={state() === "ready" ? "" : undefined}
+                onLoad={() => setState("ready")}
+                onError={() => setState("sign")}
+              />
+            }
+          >
+            {/* Just past the start, so Safari draws a still without playing. */}
+            <video
+              src={`${url()}#t=0.001`}
+              muted
+              playsinline
+              preload="metadata"
+              tabIndex={-1}
+              data-ready={state() === "ready" ? "" : undefined}
+              onLoadedData={() => setState("ready")}
+              onError={() => setState("sign")}
+            />
+          </Show>
+        )}
+      </Show>
+    </Show>
+  );
+}
+
+/** What a folder's README says, above its files: the whole text to read, with its links, in the frame of every small preview. */
+export function FolderReadme(props: { baseId: string; entry: FileEntry; onExpand: () => void }) {
+  const b = useBrowserMessages();
+  return (
+    <PreviewFrame class="filesv2-folder-readme" label={b().expand} onExpand={props.onExpand}>
+      <div class="filesv2-folder-readme__text">
+        {/* A query keeps what it last read; another folder's README must never stand above these files. */}
+        <Show keyed when={JSON.stringify([props.baseId, props.entry.path, previewRevision(props.entry)])}>
+          {(_key) => <ReadmeText baseId={props.baseId} entry={props.entry} />}
+        </Show>
+      </div>
+    </PreviewFrame>
+  );
+}
+
+function ReadmeText(props: { baseId: string; entry: FileEntry }) {
+  const b = useBrowserMessages();
+  const { baseId, entry } = props;
+  const readme = query.create({
+    source: () => entry.path,
+    load: async (_source, { abortSignal }) => (await readContent(baseId, entry.path, abortSignal, b().previewFailed)).text(),
+  });
+  return (
+    <Show
+      keyed
+      when={readme.data() === undefined ? null : { text: readme.data()! }}
+      fallback={
+        <Show when={readme.error()}>
+          {(error) => (
+            <Placeholder
+              state="error"
+              title={error().message}
+              action={
+                <Button size="sm" variant="secondary" onClick={() => readme.refresh()}>
+                  {b().retry}
+                </Button>
+              }
+            />
+          )}
+        </Show>
+      }
+    >
+      {({ text }) => <MarkdownView markdown={withoutMetadata(text)} headingScale="compact" />}
     </Show>
   );
 }

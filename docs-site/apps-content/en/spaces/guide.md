@@ -5,7 +5,7 @@ section: Work
 order: 131
 description: Create your first board, share work, plan dates, and recover from common Spaces problems.
 tags: [spaces, tasks, calendar, guide]
-updated: 2026-12-21
+updated: 2026-12-23
 ---
 
 # Plan work in Spaces
@@ -55,15 +55,16 @@ On phones, open the title's **⌄** menu.
 
 | In My work | What you will find |
 | --- | --- |
-| **For me** | Open tasks assigned to you, including tasks you claimed |
-| **Today** | Today's tasks and events |
-| **Upcoming** | Future tasks and events, excluding today and overdue work |
+| **For me** | Open tasks assigned to you, including tasks you claimed, and your events that have not ended before today |
+| **Today** | Tasks due today and events that overlap the day, all-day entries first |
+| **Upcoming** | Future tasks and events, excluding overdue work and events that started today or earlier |
 | **Activity** | Recent changes you may read, including work changed through the CLI or automations |
 
 Use search and filters to narrow work by person, priority, tag, date, or state.
 **In progress** finds claimed tasks. **Inactive** finds open tasks without activity
 for 30 days. Use **Reset** to clear filters and **Load more** for further rows.
-Views and filters survive reload and Back.
+Views and filters survive reload and Back. An event that ends at midnight belongs
+to the previous day. In the API response, all-day events carry `allDay: true`.
 
 When you switch Spaces in the sidebar, the next Space opens in the same view. The table and an open item scroll independently.
 
@@ -110,13 +111,16 @@ the same Space.
 
 In Kanban, drag a card into a status column. Moving it into a done status
 completes it. Hold a card to drag on touchscreens. **Show n more** reveals further
+cards. If they do not load, **Retry** fetches the missing page and keeps the visible
 cards. Automatic **Blocked** and **Overdue** columns gather matching tasks from
 other statuses. They are not drop destinations. A task shown there still has its
 original status, shown on the card.
 
 Calendar has day, week, month, and year views. Week and month retain completed
 tasks crossed out. Select free time to create an event. Drag an undated
-task into free time to give it a timed deadline. Moving a dated task preserves
+task into free time to give it a timed deadline. You can also choose **Schedule**
+beside the task and enter a date, start time and duration. **With details** opens
+the full form with the time you selected. Moving a dated task preserves
 its all-day or timed state. Use the date arrows to continue beyond the loaded
 range.
 
@@ -128,6 +132,16 @@ Managers can configure **Wormholes** under **Space settings → Integrations**.
 Dropping an item into one transfers it to another Space, changing who can read
 it. You need Edit access to both Spaces. Recurring items cannot be transferred.
 Review the transfer notice for removed tags, assignments, or dependencies.
+
+## Change Space settings
+
+Under **… → Space settings**, the default view applies to this browser only.
+**Set up in a calendar app** explains how to subscribe to the feed. If current
+settings do not load, **Retry** reads them again and keeps your edits.
+
+In the administration area, an administrator can open a Space to see its creation
+date, open item count, recent changes and access list. Closing it returns to the
+same search and page.
 
 ## Templates
 
@@ -160,7 +174,8 @@ The preview and the remove button have separate targets.
 
 Press **Enter** for a new line in a comment. **Ctrl+Enter** or **Cmd+Enter**
 sends it. The **@** button inserts the character at the cursor. If sending
-fails, you can edit the draft and try again.
+fails, you can edit the draft and try again. Spaces keeps a separate unsent
+comment for each item or occurrence until you leave the page.
 
 Expand **History** to load recent changes. Each entry shows its time and,
 when available, a link to the originating work. An authorized reader can
@@ -207,7 +222,9 @@ with done groups folded. Search, **Assigned to me** and **Tag** narrow the list.
 
 Choose **New task**, select a Space if needed, and enter a title. Set **Due**,
 **Assigned** and status before pressing Enter. In a Space, you can start from
-**Blank task** or a template. Closing keeps the device draft. If a new row says
+**Blank task** or a template. You can change the template's assignees before you
+send. Closing keeps the device draft. If the server refuses a task, choose **Edit**
+to correct it or **Discard** to remove it. It stays on the device until then. If a new row says
 **Not confirmed**, use its retry action to repeat that create without a duplicate.
 Creation needs Edit access and an open status.
 

@@ -59,7 +59,7 @@ test("a single displayed file names the item; a selected folder names its contai
 });
 
 test("the editor keeps the file scope and overview, special views and errors clear it", () => {
-  const editor = { kind: "markdown", managed: true, base, entry: file, canWrite: true, url: "https://files.invalid/lease" } as const;
+  const editor = { kind: "markdown", managed: true, base, entry: file, canWrite: true } as const;
   expect(filesPageScope({ ...snapshot, editor })).toEqual({ type: "filesv2.entry", id: "stable-file" });
   for (const view of ["activity", "shares", "favorites", "trash"])
     expect(filesPageScope({ ...snapshot, source: `${snapshot.source}&view=${view}` })).toBeNull();
