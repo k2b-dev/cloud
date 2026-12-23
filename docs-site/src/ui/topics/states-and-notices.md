@@ -14,7 +14,7 @@ The incoming goods list distinguishes a first delivery from an empty search. Swi
 
 Every state keeps these rules:
 
-- **In place.** The state stands where the rows will stand. The head and the status row stay; only the place of the data changes.
+- **In place.** The state stands where the rows will stand. The head stays with its title, tabs, search and filters, and a count on a tab stays at 0. A line or a status row that would only say "0 …" goes away, because the state's sentence already says it.
 - **Reserve the result's shape.** Give `Loading` the expected `rows`, text `lines`, `lead`, and the same `action`, `end`, `time` and `marks` slots as the result. Reserve its group heads too. A `Table` takes `loading` and `empty` itself and keeps its head.
 - **A way forward.** Let people act in the sentence. Keep the action clear when read by itself.
 - **The right sentence.** "Nothing has arrived today." is not "No delivery at gate 2.": say whether nothing exists or the filter found nothing.
