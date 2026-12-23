@@ -4803,10 +4803,10 @@
   background: transparent;
   border-color: transparent;
 }
-.k2-ui .k2-table tr:is(:hover, :has(:focus-visible)) > td > .k2-row-actions > .k2-btn[data-icon-only]:not(:disabled) {
+.k2-ui .k2-table tr:is(:hover, :has(a:focus-visible, button:focus-visible, input:focus-visible)) > td > .k2-row-actions > .k2-btn[data-icon-only]:not(:disabled) {
   color: var(--k2-blue-ink);
 }
-.k2-ui .k2-table tr:is(:hover, :has(:focus-visible)) > td > .k2-row-actions > .k2-btn[data-icon-only][data-danger]:not(:disabled) {
+.k2-ui .k2-table tr:is(:hover, :has(a:focus-visible, button:focus-visible, input:focus-visible)) > td > .k2-row-actions > .k2-btn[data-icon-only][data-danger]:not(:disabled) {
   color: var(--k2-button-danger);
 }
 .k2-ui .k2-table tr > td > .k2-row-actions > .k2-btn[data-icon-only][aria-pressed]:not(:disabled) {
@@ -4817,7 +4817,7 @@
 }
 @media (hover: hover) and (pointer: fine) {
   /* a click in the row leaves its focus there: only the keyboard's focus keeps the symbols in sight */
-  .k2-ui .k2-table tr:not(:hover, :has(:focus-visible)) > td > .k2-row-actions > .k2-btn:not([aria-pressed="true"]) {
+  .k2-ui .k2-table tr:not(:hover, :has(a:focus-visible, button:focus-visible, input:focus-visible)) > td > .k2-row-actions > .k2-btn:not([aria-pressed="true"]) {
     opacity: 0;
     pointer-events: none;
   }

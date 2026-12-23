@@ -119,7 +119,7 @@ const Small = () => (
     rowKey={(part) => part.id}
     rowAction={(part) => ({ icon: "arrow-right", label: `Öffnen: ${part.name}`, href: `#${part.id}` })}
     menu={(part) => [{ icon: "copy", label: "Kopieren", onClick: () => did(`copy:${part.id}`) }]}
-    phone={(part) => ({ lines: [part.name] })}
+    phone={(part) => ({ lines: [part.name, part.id] })}
   />
 );
 
