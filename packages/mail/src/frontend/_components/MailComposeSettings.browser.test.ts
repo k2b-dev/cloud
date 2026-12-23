@@ -310,7 +310,7 @@ for (const kind of ["template", "design"] as const) {
         return revisions.length === 1 ? route.fulfill({ status: 409, json: {} }) : route.fulfill({ json: { ...current, revision: 3 } });
       });
       await page.getByRole("button", { name: design ? "Edit design" : "Edit Team signature" }).click();
-      const field = page.locator(design ? "dialog[open] textarea" : "dialog[open] input").first();
+      const field = page.getByRole("textbox", { name: design ? "Mailbox CSS" : "Name", exact: true });
       const mine = design ? "p { color: green }" : "My signature";
       await field.fill(mine);
       const save = page.getByRole("button", { name: design ? "Save email design" : "Save template" });
