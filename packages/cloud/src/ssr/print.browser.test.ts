@@ -5,7 +5,7 @@ import { resolve } from "node:path";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Page } from "playwright";
 import { createComponent } from "solid-js";
-import { browserName, launchBrowser } from "../../../ui/test/browser";
+import { browserName, launchBrowser, settled } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 
 const root = mkdtempSync(resolve(tmpdir(), "cloud-print-"));
@@ -124,6 +124,7 @@ test("only regions print, with all 120 paragraphs and unclipped ancestors", asyn
   const page = await open();
   try {
     await page.emulateMedia({ media: "print" });
+    await settled(page);
     for (const selector of [
       ".layout-rail",
       ".layout-header",
@@ -191,6 +192,7 @@ for (const locale of ["en", "de"])
         const page = await open(`region=false&focus=${focus}${custom ? `&hint=${encodeURIComponent(hint)}` : ""}`, locale);
         try {
           await page.emulateMedia({ media: "print" });
+          await settled(page);
           await hidden(page, ".k2b-app-workspace");
           expect(await page.locator("[data-print-fallback]").boundingBox()).not.toBeNull();
           expect(await page.locator("[data-print-fallback] p").allTextContents()).toEqual([
@@ -212,6 +214,7 @@ for (const region of [true, false])
     try {
       expect(await page.locator("html").getAttribute("class")).toContain("dark");
       await page.emulateMedia({ media: "print" });
+      await settled(page);
       const target = page.locator(region ? ".print-paragraph" : "[data-print-fallback] p").first();
       expect(await target.boundingBox()).not.toBeNull();
       expect(await target.evaluate((el) => getComputedStyle(el).color)).toBe("rgb(9, 9, 11)");
@@ -227,6 +230,7 @@ for (const region of [true, false])
       await page.locator("dialog.k2-lightbox:modal .k2-lightbox-image").waitFor();
       await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
       await page.emulateMedia({ media: "print" });
+      await settled(page);
       const sheet = page.locator(".k2-lightbox-paper img");
       expect((await sheet.boundingBox())!.width).toBeGreaterThan(600);
       // Everything of the page is gone, its note that the view does not print well first of all.
@@ -250,6 +254,7 @@ test("region and fallback markup leave the screen geometry unchanged", async () 
     const boxes = [];
     for (const page of pages) {
       await page.emulateMedia({ media: "screen" });
+      await settled(page);
       await hidden(page, "[data-print-fallback]");
       boxes.push(
         await page.locator(`${chrome},.k2b-app-workspace__main`).evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON())),

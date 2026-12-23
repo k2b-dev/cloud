@@ -32,6 +32,11 @@
   color: var(--k2-text-2);
   overflow-wrap: break-word;
 }
+/* the way to the large view, on the line of the action beside it */
+.fp-expand {
+  margin-top: 2px;
+  flex: none;
+}
 .fp-end {
   margin-top: 2px;
   flex: none;
@@ -86,7 +91,11 @@
 .fp-preview {
   margin-top: 24px;
   height: clamp(20rem, 54svh, 36rem);
+  /* edge to edge on the wash, as in a details column; a strip of tools brings the line below it */
   border-block: var(--k2-hairline);
+}
+.fp-preview:has([data-tools]) {
+  border-block-end: 0;
 }
 
 /* ── the entries of a list: rows under a line, the last without one ── */

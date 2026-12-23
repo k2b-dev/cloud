@@ -22,7 +22,8 @@ export function PublicTask(props: { children: JSX.Element }) {
 
 /** The head of a share: its sign, its title and one quiet line, and the page's one action at its end. */
 export function PublicHead(props: { sign: PublicSign; title: string; meta: string; expand?: JSX.Element; action?: JSX.Element }) {
-  // resolved once, so the action is made once however often the head reads it
+  // resolved once, so each is made once however often the head reads it
+  const expand = children(() => props.expand);
   const action = children(() => props.action);
   return (
     <div class="fp-head">
@@ -35,7 +36,9 @@ export function PublicHead(props: { sign: PublicSign; title: string; meta: strin
           <p class="fp-meta">{props.meta}</p>
         </Show>
       </div>
-      {props.expand}
+      <Show when={expand()}>
+        <div class="fp-expand">{expand()}</div>
+      </Show>
       <Show when={action()}>
         <div class="fp-end">{action()}</div>
       </Show>
