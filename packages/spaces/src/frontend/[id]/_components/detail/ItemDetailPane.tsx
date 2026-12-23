@@ -44,7 +44,7 @@ import {
   type SpaceItemAssignee,
   type WormholeTransferResult,
 } from "@/contracts";
-import { deadlineDayKey, formatDeadline, isDateOnlyDeadline } from "@/presentation/deadline";
+import { daysUntilDeadline, deadlineDayKey, formatDeadline, isDateOnlyDeadline } from "@/presentation/deadline";
 import { summarizeRecurrence } from "@/presentation/recurrence";
 import { spaceCommandMessages } from "../../../../commands";
 import { createRetryToasts } from "../../../lib/feedback";
@@ -104,13 +104,10 @@ type Props = Shared & {
   steppable: boolean;
 };
 
-/** "today", "tomorrow", "in 3 days" for a date-only deadline, counted in whole days from today in the app timezone. */
-const daysAway = (deadline: string, now: number, dateConfig: DateContext | undefined, locale: string): string => {
-  const day = (key: string) => Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, Number(key.slice(8, 10)));
-  const today = deadlineDayKey(new Date(now).toISOString(), dateConfig);
-  const days = Math.round((day(deadline) - day(today)) / 86_400_000);
-  const format = new Intl.RelativeTimeFormat(dateConfig?.locale ?? locale, { numeric: "auto" });
-  return Math.abs(days) < 7 ? format.format(days, "day") : format.format(Math.round(days / 7), "week");
+/** "yesterday", "in 3 days", "in 2 weeks" for a number of calendar days, so the words change at midnight. */
+const daysAway = (days: number, locale: string): string => {
+  const format = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+  return Math.abs(days) < 14 ? format.format(days, "day") : format.format(Math.round(days / 7), "week");
 };
 
 /** Hands the focus to the name in the open item's identity head (a focus target of its own); false while there is none. */
@@ -737,24 +734,21 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
   onMount(() => setNow(Date.now()));
   /**
    * When a task is due, short as the frame writes it: "Today, 12:00 · in 1 h 20 min", "Tomorrow · …", else its day
-   * ("Tue, Dec 1"); a due time within a day says how far in hours and minutes, a farther one in days or weeks.
+   * ("Tue, Dec 1"); a due time within 24 hours says how far in hours and minutes, a farther one in calendar days or weeks.
    */
   const dueParts = (deadline: string) => {
     const dateOnly = isDateOnlyDeadline(deadline);
-    const dayNumber = (key: string) =>
-      Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, Number(key.slice(8, 10))) / 86_400_000;
-    const key = deadlineDayKey(deadline, props.dateConfig);
-    const days = dayNumber(key) - dayNumber(deadlineDayKey(new Date(now()).toISOString(), props.dateConfig));
-    const day = days === 0 ? t.today : days === 1 ? t.tomorrow : formatDeadline(key, props.dateConfig);
+    const days = daysUntilDeadline(deadline, new Date(now()), props.dateConfig);
+    const day =
+      days === 0 ? t.today : days === 1 ? t.tomorrow : formatDeadline(deadlineDayKey(deadline, props.dateConfig), props.dateConfig);
     const when = dateOnly ? day : `${day}, ${dates.formatTime(deadline, props.dateConfig)}`;
     const minutes = Math.round((Date.parse(deadline) - now()) / 60_000);
-    const relative = dateOnly
-      ? days === 0 || days === 1
-        ? undefined
-        : daysAway(deadline, now(), props.dateConfig, locale())
-      : Math.abs(minutes) < 24 * 60
+    const relative =
+      !dateOnly && Math.abs(minutes) < 24 * 60
         ? (minutes >= 0 ? t.inDuration : t.agoDuration)({ duration: formatEstimate(Math.max(1, Math.abs(minutes))) })
-        : dates.formatTimeSpan(deadline, { ...props.dateConfig, base: new Date(now()) });
+        : days === 0 || days === 1
+          ? undefined
+          : daysAway(days, props.dateConfig?.locale ?? locale());
     return { when, relative };
   };
   /** The due date as words in a sentence ("Overdue since …"): the day and how far, apart by a dot. */

@@ -37,6 +37,10 @@ export const inventoryApi = api.create<InventoryApi>({
 The client infers route parameters and request payloads. Check `response.ok`
 before reading success data.
 
+Without a connection, the request rejects with the browser's `TypeError`. Its
+`message` is a sentence in the page's language, so a view can show
+`error.message` as it is. An aborted request keeps its own error.
+
 On a page of the [Cloud app](/en/docs/frontend/mobile-app-pages), the client
 also keeps the app session alive. When a request answers `401`, the client
 renews the app session through Core and, once the phone has a valid session,

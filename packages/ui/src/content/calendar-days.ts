@@ -146,8 +146,9 @@ export type DayEntry<T> = {
 export type DayBand<T> = { item: T; start: number; end: number };
 export type DayMarker<T> = { item: T; minute: number };
 /**
- * An entry of the all-day row: all-day events, points due on a day, and timed events over calendar dates, ignoring
- * the end date when the event ends by its day start. Events crossing only the day start stay bands in both days.
+ * An entry of the all-day row: all-day events, points due on a day, and timed events of a whole day or longer over
+ * calendar dates, ignoring the end date when the event ends by its day start. A shorter timed event keeps its hours: a
+ * night that runs into the next morning is a band in both days.
  */
 export type DaySpan<T> = { item: T; firstKey: string; lastKey: string; marker: boolean };
 
@@ -182,9 +183,12 @@ export const placeEntry = <T>(
   if (entry.marker) return { kind: "marker", key, marker: { item: entry.item, minute: start } };
   const startDate = wallClock(entry.start, context).slice(0, 10);
   const endWall = wallClock(entry.end, context);
+  // On the wall clock, so 09:00 to 09:00 is a whole day across a clock change too.
+  const wholeDay = minuteInDay(key, entry.end, hours, context) - start >= DAY_MINUTES;
   let endDate = endWall.slice(0, 10);
   if (endDate > startDate && wallMinutes(endWall) <= hours[0] * 60) endDate = addDayKeys(endDate, -1);
-  if (endDate > startDate) return { kind: "span", span: { item: entry.item, firstKey: startDate, lastKey: endDate, marker: false } };
+  if (wholeDay && endDate > startDate)
+    return { kind: "span", span: { item: entry.item, firstKey: startDate, lastKey: endDate, marker: false } };
   const lastKey = dayKeyOf(new Date(Math.max(entry.start.getTime(), entry.end.getTime() - 60_000)), hours, context);
   const real = Math.round((entry.end.getTime() - entry.start.getTime()) / 60_000);
   const bands = dayKeyRange(key, lastKey).map((key) => {

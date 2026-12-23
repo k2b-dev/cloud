@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
-import { deadlineDayKey, formatDeadline, formatDueDay, formatEntryTime, isDateOnlyDeadline } from "./deadline";
+import { daysUntilDeadline, deadlineDayKey, formatDeadline, formatDueDay, formatEntryTime, isDateOnlyDeadline } from "./deadline";
 
 beforeEach(() => setSystemTime(new Date("2025-10-24T12:00:00Z")));
 afterEach(() => setSystemTime());
@@ -36,6 +36,16 @@ test.each([
   expect(formatDueDay("2025-10-24T00:00:00Z", { timeZone, locale: "de" })).toBe(de);
   expect(formatDueDay("2025-10-24T00:00:00Z", { timeZone, locale: "en" })).toBe(en);
   expect(formatDueDay("2025-10-24", { timeZone, locale: "en" })).toBe("Fri, Oct 24");
+});
+
+test("the days until a deadline change at midnight, not at its minute", () => {
+  const deadline = "2026-12-30T10:15:00.000Z";
+  const daysAt = (now: string) => daysUntilDeadline(deadline, new Date(now), { timeZone: "Europe/Berlin" });
+  expect(["2026-12-22T22:59:00Z", "2026-12-22T23:01:00Z", "2026-12-23T10:14:00Z", "2026-12-23T10:16:00Z"].map(daysAt)).toEqual([
+    8, 7, 7, 7,
+  ]);
+  expect(daysAt("2026-12-23T23:01:00Z")).toBe(6);
+  expect(daysUntilDeadline("2026-12-30", new Date("2026-12-31T08:00:00Z"), { timeZone: "Europe/Berlin" })).toBe(-1);
 });
 
 test("the current year is the application's year", () => {
