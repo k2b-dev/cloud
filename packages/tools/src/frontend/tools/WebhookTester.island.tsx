@@ -533,7 +533,11 @@ function Received(props: { data: WebhookTesterData }) {
                 ) : endpointsFailed() || queries.endpoints.state.waiting() ? (
                   <></>
                 ) : (
-                  <Empty illustration={<Illustration name="inbox" />} text={endpoints().length ? t().emptyIncoming : t().noEndpoints} />
+                  <Empty
+                    illustration={<Illustration name="welcome" />}
+                    text={endpoints().length ? t().emptyIncoming : t().noEndpoints}
+                    inlineAction={endpoints().length ? undefined : { label: t().firstEndpoint, onClick: openCreate }}
+                  />
                 )
               }
               scrollKey="tools-webhooks"
@@ -686,7 +690,13 @@ const RequestPane = (props: {
             )}
           </Show>
         }
-        gone={<Empty icon="file-off" text={props.t.requestGone} action={{ label: props.t.close, icon: "x", href: props.closeHref }} />}
+        gone={
+          <Empty
+            illustration={<Illustration name="missing" />}
+            text={props.t.requestGone}
+            inlineAction={{ label: props.t.close, href: props.closeHref }}
+          />
+        }
         failure={
           <Show when={props.log?.error}>
             {(reason) => (

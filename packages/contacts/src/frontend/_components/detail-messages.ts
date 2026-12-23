@@ -18,7 +18,7 @@ export const detailMessages = i18n.define({
       // Shared
       unnamedContact: "Unnamed contact",
       addressUnavailableTitle: "Address unavailable",
-      addressUnavailableDescription: "This address was removed or you cannot edit it. Return to the contact to see the current details.",
+      addressUnavailableDescription: "This address was removed or you cannot edit it.",
       backToContact: "Back to contact",
       cancel: "Cancel",
       retry: "Retry",
@@ -232,8 +232,7 @@ export const detailMessages = i18n.define({
       // Shared
       unnamedContact: "Kontakt ohne Namen",
       addressUnavailableTitle: "Adresse nicht verfügbar",
-      addressUnavailableDescription:
-        "Diese Adresse wurde entfernt oder du darfst sie nicht bearbeiten. Kehre zum Kontakt zurück, um die aktuellen Angaben zu sehen.",
+      addressUnavailableDescription: "Diese Adresse wurde entfernt oder du darfst sie nicht bearbeiten.",
       backToContact: "Zurück zum Kontakt",
       cancel: "Abbrechen",
       retry: "Erneut versuchen",

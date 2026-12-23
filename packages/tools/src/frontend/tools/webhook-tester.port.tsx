@@ -512,7 +512,7 @@ const Part = (props: {
           </Show>
         </span>
       </h3>
-      <Show when={text()} fallback={<p class="wht-quiet">{props.t.noBody}</p>}>
+      <Show when={text()} fallback={<p class="wht-blank">{props.t.noBody}</p>}>
         <Show when={showsFields()} fallback={<pre class="wht-raw">{text()}</pre>}>
           <dl class="wht-kv">
             <For each={rows()}>
@@ -647,7 +647,7 @@ export const WebhookDetail = (props: {
                 <dt>{props.t.pathLabel}</dt>
                 <dd>{log().direction === "outgoing" ? log().url : log().path || log().url}</dd>
                 <dt>{props.t.queryLabel}</dt>
-                <dd class={log().query ? undefined : "wht-quiet"}>{log().query || props.t.noQuery}</dd>
+                <dd class={log().query ? undefined : "wht-blank"}>{log().query || props.t.noQuery}</dd>
               </dl>
             </section>
           </div>
