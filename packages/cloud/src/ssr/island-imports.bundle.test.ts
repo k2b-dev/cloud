@@ -64,8 +64,8 @@ test("the island error fallback brings no v1 module of @k2b/ui and of v2 only it
     return file && !file.startsWith("intl/") && file !== "surfaces/person-color" ? [file] : [];
   });
   // An app bundles a module that every island loads into its common chunk with all that any island uses of it (#4292),
-  // so the fallback's v2 modules are its own: never the button, the marks or the other states.
-  expect(modules.sort()).toEqual(["internal/state-sentence", "v2/colors", "v2/failed", "v2/icon"]);
+  // so the fallback's modules are its own: never the button, the marks, the other states or the other motifs.
+  expect(modules.sort()).toEqual(["internal/motif-frame", "internal/state-drawings", "internal/state-sentence", "v2/failed"]);
 }, 60_000);
 
 test("one module of @k2b/cloud/shared brings neither the barrel nor its libraries", async () => {

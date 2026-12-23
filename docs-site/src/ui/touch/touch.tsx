@@ -1,5 +1,5 @@
 import { listenPopState } from "@k2b/ssr/nav";
-import { Empty, List, Row, Section } from "@k2b/ui/v2";
+import { Empty, Illustration, List, Row, Section } from "@k2b/ui/v2";
 import { type Component, createEffect, createMemo, ErrorBoundary, For, lazy, Match, onCleanup, Show, Suspense, Switch } from "solid-js";
 import { Dynamic, render } from "solid-js/web";
 import People from "./people";
@@ -84,7 +84,11 @@ function App() {
   return (
     <ErrorBoundary
       fallback={
-        <Empty icon="alert-circle" text="The example could not open." action={{ label: "Reload", onClick: () => location.reload() }} />
+        <Empty
+          illustration={<Illustration name="error" />}
+          text="The example could not open."
+          action={{ label: "Reload", onClick: () => location.reload() }}
+        />
       }
     >
       <Suspense fallback={<p role="status">Opening…</p>}>

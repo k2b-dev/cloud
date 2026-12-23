@@ -32,7 +32,7 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
       port: 0,
       async fetch(request) {
         const path = new URL(request.url).pathname;
-        if (path === "/hang" || path === "/never") return new Promise<Response>(() => {});
+        if (path === "/hang" || path === "/never" || path === "/_ssr/_reload") return new Promise<Response>(() => {});
         // The next document takes a moment, so the page that a navigation leaves keeps waiting for it.
         if (path === "/next") await Bun.sleep(500);
         // A module script whose import never arrives: the page parses, and DOMContentLoaded waits for the module.
@@ -86,6 +86,32 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
       await page.evaluate(() => setTimeout(() => location.assign("/next?again")));
       await page.waitForURL(new URL("/next?again", server.url).href);
       expect(errors).toEqual(browserName === "webkit" ? [refused] : []);
+    } finally {
+      await context.close();
+    }
+  }, 20_000);
+
+  test("pageErrors() ignores the development server's refused reload stream, also when the page itself navigates", async () => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      const errors = pageErrors(page);
+      const reported: string[] = [];
+      page.on("pageerror", (error) => reported.push(`${error.name}:/${error.message}`));
+      // The page is on its way to the next document, as after a click, when a stream opens.
+      const leaveWith = (stream: string) => {
+        location.assign("/next");
+        setTimeout(() => new EventSource(stream), 50);
+      };
+      const refusalOf = (path: string) => `EventSource cannot load ${new URL(path, server.url).href} due to access control checks.`;
+      for (const stream of ["/_ssr/_reload", "/hang"]) {
+        await page.goto(new URL("/start", server.url).href);
+        await page.evaluate(leaveWith, stream);
+        await page.waitForURL(new URL("/next", server.url).href);
+      }
+      // WebKit reported both; only the application's own stream counts.
+      expect(reported).toEqual(browserName === "webkit" ? [refusalOf("/_ssr/_reload"), refusalOf("/hang")] : []);
+      expect(errors).toEqual(browserName === "webkit" ? [refusalOf("/hang")] : []);
     } finally {
       await context.close();
     }

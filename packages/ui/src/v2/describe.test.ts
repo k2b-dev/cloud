@@ -358,7 +358,7 @@ describe("describeV2", () => {
 
   test("names the empty and the failed state, and a failed state in a bar as a problem", () => {
     const state = (part: string, text: string, button: string) =>
-      `<div class="k2-state" data-k2-part="${part}"><span class="k2-sign"></span><span class="k2-state-text">${text}</span>` +
+      `<div class="k2-state" data-k2-part="${part}"><span class="k2-state-text">${text}</span>` +
       `<button class="k2-btn" data-k2-part="Button"><span class="k2-btn-label">${button}</span></button></div>`;
     const text = outline(
       `<section class="k2-pane" data-k2-part="Pane" aria-label="Liste"><div class="k2-scroll">` +

@@ -326,7 +326,7 @@ export function PermissionEditorV2(props: PermissionEditorProps) {
           </Notice>
         )}
       </Show>
-      <Show when={state.shareEntries().length > 0} fallback={<Empty icon="lock-open-off" text={t().noDirectGrants} />}>
+      <Show when={state.shareEntries().length > 0} fallback={<Empty text={t().noDirectGrants} />}>
         <List label={accessDialogMessages.resolve([locale()]).t.summaryTitle}>
           <For each={state.shareEntries()}>{(entry) => <EntryRow entry={entry} />}</For>
         </List>

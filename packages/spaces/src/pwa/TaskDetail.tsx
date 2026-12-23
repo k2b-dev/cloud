@@ -1,6 +1,6 @@
 import { CloudAvatar } from "@k2b/cloud/account/ui";
 import type { DateContext } from "@k2b/stdlib";
-import { Button, ButtonLink, Checkbox, IconButton, MarkdownView, Placeholder, Skeleton, toast, useLocale } from "@k2b/ui";
+import { Button, ButtonLink, Checkbox, IconButton, Illustration, MarkdownView, Placeholder, Skeleton, toast, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceItemAssignee } from "@/contracts";
@@ -216,7 +216,7 @@ export default function TaskDetail(props: Props) {
           />
         ) : (
           <Placeholder
-            icon="ti ti-checkbox"
+            illustration={<Illustration name="missing" />}
             title={t().taskGone}
             action={
               <ButtonLink variant="secondary" href={props.listHref}>

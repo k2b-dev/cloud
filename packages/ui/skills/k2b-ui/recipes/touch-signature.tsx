@@ -5,6 +5,7 @@ import {
   Empty,
   Facts,
   Field,
+  Illustration,
   List,
   Notice,
   Pane,
@@ -42,7 +43,14 @@ export default function Receipt() {
       <Pane label="Receipt" head={<Bar start={<Text type="lead">Receipt</Text>} />}>
         <Show
           when={!confirmed()}
-          fallback={<Empty fill icon="circle-check" title="Thank you." text="This example did not send or store a signature." />}
+          fallback={
+            <Empty
+              fill
+              illustration={<Illustration name="done" />}
+              title="Thank you."
+              text="This example did not send or store a signature."
+            />
+          }
         >
           <Section title="Check your items">
             <Facts
