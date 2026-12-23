@@ -7,7 +7,6 @@ import { formatShortcut, toast } from "@k2b/ui";
 import { Button, Menu, Seam, usePhone } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { Empty, Failed, Illustration } from "@k2b/ui/v2";
 import { isOwnAppPath } from "../_internal/app-path";
 import { SEARCH_LIST_MIN_PX } from "../_internal/app-workspace-state";
 import { SEARCH_APP_RESULT_LIMIT, type SearchItem } from "../api/search/schemas";
@@ -17,6 +16,7 @@ import { searchDialogMessages } from "../browser/search-dialog-messages";
 import { invokeCapability, reviewCapabilityAction } from "../capabilities/client";
 import type { CapabilityActionReviewData, CapabilityResult } from "../contracts/capabilities";
 import type { ResultActionPhase } from "./global-search-approval";
+import { NothingFound, PreviewPlace, SearchFailed } from "./global-search-states";
 
 /** The list's default width beside the preview, and on a window up to 1180 px (the mockup's two frames). */
 const LIST_DEFAULT_PX = 432;
@@ -108,6 +108,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
   const s = props.search;
   const tt = () => searchDialogMessages.resolve([s.locale()]).t;
   const t = s.t;
+  const previewWaits = () => s.canSearch() && !s.commandMode() && (s.pendingApps().length > 0 || s.waiting());
   /** Where one area found nothing: the way to the same search everywhere. */
   const beyond = () => {
     const scope = s.scope();
@@ -717,7 +718,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                   when={s.suggestions().length > 0}
                   fallback={
                     <Show when={s.run().failed} fallback={<p class="gs-hint">{s.catalogApps() ? t().noTags : t().loadingTags}</p>}>
-                      <Failed quiet text={t().searchFailed} onRetry={() => s.startRun(s.searchUrl())} />
+                      <SearchFailed quiet text={t().searchFailed} onRetry={() => s.startRun(s.searchUrl())} />
                     </Show>
                   }
                 >
@@ -831,22 +832,19 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
               )}
             </For>
             <Show when={s.current() && s.run().failed}>
-              <Failed quiet={s.showResults()} text={t().searchFailed} onRetry={() => s.startRun(s.searchUrl())} />
+              <SearchFailed quiet={s.showResults()} text={t().searchFailed} onRetry={() => s.startRun(s.searchUrl())} />
             </Show>
             <Show when={s.noMatches()}>
-              <div role="status">
-                <Empty
-                  illustration={<Illustration name="search" />}
-                  text={
-                    s.commandMode()
-                      ? tt().noActions
-                      : s.unknownTags().length
-                        ? t().unsupportedTags
-                        : tt().noMatchesFor({ query: s.textQuery() })
-                  }
-                  inlineAction={beyond()}
-                />
-              </div>
+              <NothingFound
+                text={
+                  s.commandMode()
+                    ? tt().noActions
+                    : s.unknownTags().length
+                      ? t().unsupportedTags
+                      : tt().noMatchesFor({ query: s.textQuery() })
+                }
+                beyond={beyond()}
+              />
             </Show>
           </Show>
         </div>
@@ -870,12 +868,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
               <div class="gs-pvb">
                 {/* the list says that nothing was found or that the search failed; the preview adds nothing to it */}
                 <Show when={!s.noMatches() && !(s.run().failed && !s.showResults())}>
-                  <Show
-                    when={s.canSearch() && !s.commandMode() && (s.pendingApps().length > 0 || s.waiting())}
-                    fallback={<Empty illustration={<Illustration name="preview" />} text={tt().previewPick} />}
-                  >
-                    <Empty quiet text={tt().previewSoon} />
-                  </Show>
+                  <PreviewPlace waiting={previewWaits()} text={previewWaits() ? tt().previewSoon : tt().previewPick} />
                 </Show>
               </div>
             }
