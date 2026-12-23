@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../test/browser";
+import { hoverInPlace, launchBrowser, settled } from "../../../test/browser";
 
 // The Markdown editor draws its text twice: the textarea holds the caret and the selection, and the highlighted
 // preview lies exactly on it. Both layers and the placeholder read one font from the root, mono by default and sans
@@ -49,6 +49,15 @@ const locked = document.createElement("div");
 locked.id = "locked";
 document.body.append(locked);
 render(() => createComponent(MarkdownEditor, { label: "Locked", variant: "subtle", value: "A *fixed* value", disabled: true }), locked);
+// neither passes a font: a subtle editor writes in the type it reads in, whatever the font of the source would be
+const lines = "Take a Test of 1.114 Waves: AV, To, fi and Ty stand as they are written.\\nThe second line follows.";
+for (const [id, noToolbar, value, error] of [["place", false, lines], ["bare", true, lines], ["wrong", true, lines, "Too long"], ["blocks", true, "Check the frame.\\n\\n- Clean it"]]) {
+  const box = document.createElement("div");
+  box.id = id;
+  box.style.width = "250px";
+  document.body.append(box);
+  render(() => createComponent(MarkdownEditor, { label: id, variant: "subtle", noToolbar, error, value }), box);
+}
 `;
 const build = await Bun.build({ entrypoints: [entry], files: { [entry]: fixture }, target: "browser", format: "iife" });
 if (!build.success) throw new AggregateError(build.logs, "Could not bundle the editor font fixture for the browser.");
@@ -62,8 +71,8 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const load = async (fonts = "") => {
-  const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
+const load = async (fonts = "", own = browser) => {
+  const page = await own.newPage({ viewport: { width: 900, height: 700 } });
   await page.setContent(
     `<!doctype html><html><head><style>${css}</style><style>${fonts}</style></head><body class="k2b-ui" style="margin:0"></body></html>`,
   );
@@ -142,6 +151,107 @@ test("the subtle editor respects its parent's height, keyboard focus inside the 
     await page.close();
   }
 });
+
+/** The frame of a field, and whether its pencil shows. */
+const look = (page: Page, id: string) =>
+  page.locator(`#${id} .k2b-markdown-editor`).evaluate((field) => {
+    const style = getComputedStyle(field);
+    const pencil = field.querySelector(".k2b-markdown-editor__pencil");
+    return {
+      border: style.borderTopColor,
+      ring: style.boxShadow,
+      background: style.backgroundColor,
+      pencil: pencil ? getComputedStyle(pencil).opacity : undefined,
+    };
+  });
+
+// Also with the scrollbars a mouse brings, which take room from the text: the textarea always keeps a lane for one, so
+// the read view needs the same lane to wrap at the same letter.
+for (const scrollbars of [false, true])
+  test(`a subtle editor${scrollbars ? " with scrollbars" : ""} reads as plain text and writes each letter where it was read`, async () => {
+    const own = scrollbars ? await launchBrowser({ ignoreDefaultArgs: ["--hide-scrollbars"] }) : undefined;
+    const page = await load(preset, own);
+    try {
+      await page.evaluate(() => document.fonts.load("400 14px Onest"));
+      await settled(page);
+      const letters = (id: string, view: "read" | "preview") =>
+        page.locator(`#${id} .k2b-markdown-editor__${view}`).evaluate((layer) => {
+          const style = getComputedStyle(layer);
+          const frame = (layer.closest(".k2b-markdown-editor") ?? layer).getBoundingClientRect();
+          const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+          const at: { x: number; y: number }[] = [];
+          const range = document.createRange();
+          for (let node = walker.nextNode(); node; node = walker.nextNode())
+            for (let index = 0; index < (node.nodeValue ?? "").length; index++) {
+              range.setStart(node, index);
+              range.setEnd(node, index + 1);
+              const box = range.getBoundingClientRect();
+              // from the frame, as the page may scroll to the field
+              if (box.width) at.push({ x: box.x - frame.x, y: box.y - frame.y });
+            }
+          return { type: [style.fontFamily, style.fontSize, style.fontWeight, style.lineHeight], at };
+        });
+      for (const [id, below] of [
+        ["place", 24],
+        ["bare", 0],
+      ] as const) {
+        const rest = await look(page, id);
+        expect(rest).toEqual({ border: "rgba(0, 0, 0, 0)", ring: rest.ring, background: "rgba(0, 0, 0, 0)", pencil: "0" });
+        const read = await letters(id, "read");
+        expect(new Set(read.at.map((letter) => letter.y)).size).toBeGreaterThan(2);
+        await hoverInPlace(page.locator(`#${id} .k2b-markdown-editor`));
+        await settled(page);
+        const hovered = await look(page, id);
+        expect(hovered).toEqual({ ...rest, background: hovered.background, pencil: "1" });
+        expect(hovered.background).not.toBe(rest.background);
+        expect(await letters(id, "read")).toEqual(read);
+        await page.mouse.move(0, 0);
+        await page.getByRole("textbox", { name: id }).focus();
+        await settled(page);
+        const edited = await look(page, id);
+        expect([edited.border === rest.border, edited.ring === rest.ring, edited.pencil]).toEqual([false, false, undefined]);
+        const written = await letters(id, "preview");
+        expect(written.type).toEqual(read.type);
+        expect(written.at.length).toBe(read.at.length);
+        // the formatting bar stands above the text and moves it down by its own height, never aside
+        const moved = written.at.map((letter, index) => ({ x: letter.x - read.at[index]!.x, y: letter.y - read.at[index]!.y - below }));
+        expect(moved.filter((letter) => Math.abs(letter.x) > 0.5 || Math.abs(letter.y) > 0.5)).toEqual([]);
+        // the preview's letters are the textarea's: both have one type and one width
+        const layers = await page.locator(`#${id}`).evaluate((field) =>
+          ["input", "preview"].map((name) => {
+            const layer = field.querySelector(`.k2b-markdown-editor__${name}`)!;
+            const style = getComputedStyle(layer);
+            return [style.font, style.letterSpacing, style.fontKerning, style.textRendering, style.padding, layer.clientWidth];
+          }),
+        );
+        expect(layers[1]).toEqual(layers[0]!);
+        await page.getByRole("textbox", { name: id }).press("Escape");
+        await settled(page);
+      }
+    } finally {
+      await page.close();
+      await own?.close();
+    }
+  }, 20_000);
+
+test("a wrong subtle editor keeps its edge while it is corrected, and its blocks stand apart while they are read", async () => {
+  const page = await load(preset);
+  try {
+    const wrong = await look(page, "wrong");
+    expect(wrong.border).not.toBe("rgba(0, 0, 0, 0)");
+    await page.getByRole("textbox", { name: "wrong" }).focus();
+    await settled(page);
+    const corrected = await look(page, "wrong");
+    expect([corrected.border === wrong.border, corrected.ring === wrong.ring]).toEqual([true, false]);
+    const gap = page.locator("#blocks .k2b-markdown-editor__read").evaluate((read) => {
+      const [first, second] = [...read.children].map((block) => block.getBoundingClientRect());
+      return first && second && second.top - first.bottom;
+    });
+    expect(await gap).toBe(5);
+  } finally {
+    await page.close();
+  }
+}, 20_000);
 
 test("the narrow standalone field keeps all formats on one line beside Save and Close", async () => {
   const page = await load();

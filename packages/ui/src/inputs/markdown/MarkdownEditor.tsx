@@ -41,11 +41,14 @@ export type MarkdownEditorProps = ValueFieldProps<string> & {
   abbreviations?: Record<string, string>;
   completions?: readonly Completion[];
   showStats?: boolean;
-  /** Subtle shows formatted text until focus. Its parent can limit the height with --k2b-markdown-height. */
+  /**
+   * Subtle shows formatted text until focus and writes in the type it reads in. Its parent can limit the height with
+   * --k2b-markdown-height.
+   */
   variant?: "default" | "paper" | "embedded" | "subtle";
   /**
    * The font of the text, its highlighting, and the placeholder together: `mono` (default) for Markdown source,
-   * `sans` for a message composer whose text later shows in the interface font.
+   * `sans` for a message composer whose text later shows in the interface font. A subtle editor ignores it.
    */
   font?: "mono" | "sans";
   fill?: boolean;

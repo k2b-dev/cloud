@@ -142,7 +142,7 @@
 
 /* Onest has no italic face, so the preview slants emphasis itself. A slant keeps every advance width, so the caret
    stays on the text; synthetic weights stay off, they would not. */
-.k2b-ui .k2b-markdown-editor[data-font="sans"] .k2b-markdown-editor__preview {
+.k2b-ui .k2b-markdown-editor:is([data-font="sans"], [data-variant="subtle"]) .k2b-markdown-editor__preview {
   font-synthesis: style !important;
 }
 
@@ -416,7 +416,7 @@
   border-color: var(--k2b-edge-color);
 }
 
-.k2b-ui .k2b-markdown-editor[data-invalid="true"]:not([data-variant="paper"]):focus-within {
+.k2b-ui .k2b-markdown-editor[data-invalid="true"]:not([data-variant="paper"], [data-variant="subtle"]):focus-within {
   --k2b-edge-color: var(--k2b-edge-focus);
 }
 
@@ -856,7 +856,45 @@
   color: var(--k2-subtle);
 }
 
-/* A note in a form takes only its content's height until editing starts. */
+/* A note in a form takes only its content's height until editing starts. It reads and writes in one type, the form's
+   own, at one inset and one width, so its words keep their look and wrap at the same place when editing starts: the
+   36 px at the end hold the pencil and the scrollbar, which both views keep free (0.5rem, as index.css draws it). */
+.k2b-ui .k2b-markdown-editor[data-variant="subtle"] {
+  --k2b-note-block: 7px;
+  --k2b-note-end: 36px;
+}
+@media (pointer: fine) and (forced-colors: none) {
+  .k2b-ui .k2b-markdown-editor[data-variant="subtle"] {
+    --k2b-note-end: calc(36px - 0.5rem);
+  }
+}
+@media (pointer: coarse) {
+  .k2b-ui .k2b-markdown-editor[data-variant="subtle"] {
+    --k2b-note-block: 10px;
+  }
+}
+/* On a v2 screen it has the colours of the fields beside it. */
+.k2-ui .k2b-markdown-editor[data-variant="subtle"] {
+  --k2b-text: var(--k2-text);
+  --k2b-text-muted: var(--k2-subtle);
+  --k2b-edge-focus: var(--k2-blue);
+  --k2b-edge-danger: var(--k2-bad);
+  --k2b-edge-disabled: var(--k2-line);
+}
+.k2-ui .k2b-markdown-editor[data-variant="subtle"]:focus-within:not([data-invalid]) {
+  --k2b-edge-ring: var(--k2-blue-ring);
+}
+.k2b-ui .k2b-markdown-editor[data-variant="subtle"] :is(.k2b-markdown-editor__input, .k2b-markdown-editor__preview, .k2b-markdown-editor__placeholder) {
+  font-family: inherit !important;
+  /* on the baseline of its label: the exact metrics of the other editors put 14 px type 1 px higher */
+  text-rendering: auto !important;
+}
+@media not (pointer: coarse) {
+  .k2b-ui .k2b-markdown-editor[data-variant="subtle"] :is(.k2b-markdown-editor__input, .k2b-markdown-editor__preview, .k2b-markdown-editor__placeholder) {
+    font-size: inherit !important;
+    line-height: inherit !important;
+  }
+}
 .k2b-ui .k2b-markdown-editor[data-variant="subtle"] {
   display: flex;
   flex-direction: column;
@@ -869,13 +907,27 @@
 .k2b-ui .k2b-markdown-editor[data-reading]:not([data-invalid]) {
   --k2b-edge-color: transparent;
 }
+/* A wrong note keeps its red edge while it is written; the ring says that it has the focus. */
+.k2b-ui .k2b-markdown-editor[data-reading][data-invalid]:not([data-disabled]) {
+  --k2b-edge-ring: transparent;
+}
+/* A locked note is a grey well, as a locked field beside it, and its words stay readable. */
+.k2b-ui .k2b-markdown-editor[data-reading][data-disabled] {
+  --k2b-edge-color: var(--k2b-edge-disabled);
+  background: var(--k2-n100, var(--k2b-surface-muted));
+  opacity: 1;
+}
 .k2b-ui .k2b-markdown-editor[data-variant="subtle"] .k2b-markdown-editor__surface {
   height: auto;
   flex: 1;
   min-height: 0;
 }
 .k2b-ui .k2b-markdown-editor[data-variant="subtle"] :is(.k2b-markdown-editor__input, .k2b-markdown-editor__preview, .k2b-markdown-editor__placeholder) {
-  padding: 5px 12px !important;
+  padding: var(--k2b-note-block) var(--k2b-note-end) var(--k2b-note-block) 12px !important;
+}
+/* Under the bar the first line needs less air. */
+.k2b-ui .k2b-markdown-editor[data-variant="subtle"] > .k2b-markdown-editor__toolbar + .k2b-markdown-editor__surface {
+  --k2b-note-block: 5px;
 }
 .k2b-ui .k2b-markdown-editor[data-variant="subtle"] .k2b-markdown-editor__toolbar {
   padding-inline: 3px 6px;
@@ -885,15 +937,35 @@
   pointer-events: none;
 }
 .k2b-ui .k2b-markdown-editor__read {
-  padding: 7px 36px 7px 12px;
+  padding: var(--k2b-note-block) var(--k2b-note-end) var(--k2b-note-block) 12px;
   min-height: 34px;
   max-height: calc(var(--k2b-markdown-height, 10rem) - 2px);
-  overflow: auto;
+  /* the scrollbar's lane as the textarea keeps it, so both leave the text the same width */
+  overflow: auto scroll;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
   cursor: text;
   font: inherit;
+  /* the letters stand as in the textarea, whose layers need a fixed advance for each (above) */
+  font-kerning: none;
+  font-feature-settings:
+    "liga" 0,
+    "clig" 0,
+    "calt" 0;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
   color: var(--k2b-text);
+}
+/* High contrast draws an empty lane as a bar: there only its room stays free. */
+@media (forced-colors: active) {
+  .k2b-ui .k2b-markdown-editor__read {
+    overflow-y: auto;
+    scrollbar-gutter: stable;
+  }
+}
+.k2b-ui .k2b-markdown-editor[data-disabled] .k2b-markdown-editor__read {
+  cursor: default;
+  color: var(--k2b-text-muted);
 }
 .k2b-ui .k2b-markdown-editor__read:empty::before {
   content: attr(data-placeholder);
@@ -903,13 +975,17 @@
   margin: 0;
   white-space: pre-wrap;
 }
-.k2b-ui .k2b-markdown-editor__read > * + * {
+.k2b-ui .k2b-markdown-editor .k2b-markdown-editor__read > * + * {
   margin-block-start: 5px;
 }
 .k2b-ui .k2b-markdown-editor__read :is(ul, ol) {
   padding-inline-start: 20px;
   list-style: revert;
   white-space: normal;
+}
+.k2b-ui .k2b-markdown-editor__read li::marker {
+  color: var(--k2b-text-muted);
+  font-size: 0.9em;
 }
 .k2b-ui .k2b-markdown-editor__read :is(h1, h2, h3, h4, h5, h6, strong) {
   font-size: inherit;
@@ -920,8 +996,8 @@
 }
 .k2b-ui .k2b-markdown-editor__pencil {
   position: absolute;
-  inset-block-start: 10px;
-  inset-inline-end: 13px;
+  inset-block-start: 9px;
+  inset-inline-end: 12px;
   color: var(--k2b-text-muted);
   font-size: 15px;
   pointer-events: none;
@@ -931,17 +1007,17 @@
     opacity: 0;
   }
   .k2b-ui .k2b-markdown-editor[data-reading]:not([data-disabled]):hover {
-    background: var(--k2b-surface-muted);
+    background: var(--k2-n50, var(--k2b-surface-muted));
   }
 }
 @media (pointer: coarse) {
   .k2b-ui .k2b-markdown-editor__read {
-    padding-block: 10px;
     min-height: 42px;
-    font-size: 1rem;
+    font-size: max(1rem, 16px);
+    line-height: 1.35625rem;
   }
   .k2b-ui .k2b-markdown-editor__pencil {
-    inset-block-start: 14px;
-    inset-inline-end: 15px;
+    inset-block-start: 13px;
+    inset-inline-end: 14px;
   }
 }
