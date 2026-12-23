@@ -465,11 +465,11 @@ export const createTimeView = (props: TimeViewProps) => {
       resolve: (clientX, clientY) => {
         const hit = bodyAt(clientX, clientY);
         if (!hit) return null;
-        const limit = limitOf(hit.key);
-        const from = Math.max(
-          0,
-          Math.min(limit - Math.max(length, 15), snapMinutes(hit.minute - grab, step({ shiftKey: shiftHeld.current }))),
-        );
+        // The entry stays within the day's hours. One that crosses the day's start or end already begins outside of that,
+        // so its own start is the bound there: let go where it was, it keeps its time.
+        const earliest = Math.min(0, start);
+        const latest = Math.max(limitOf(hit.key) - Math.max(length, 15), start);
+        const from = Math.max(earliest, Math.min(latest, snapMinutes(hit.minute - grab, step({ shiftKey: shiftHeld.current }))));
         return { key: hit.key, start: from, end: from + length };
       },
       onActivate: () => {
@@ -615,11 +615,12 @@ export const createTimeView = (props: TimeViewProps) => {
         when: first === last ? dayName(first) : `${dayName(first)} – ${dayName(last)}`,
       });
     } else if (length) {
-      // The end moves by a slot within the day's hours, and the entry keeps at least one slot.
+      // The end moves by a slot within the day's hours, and the entry keeps at least one slot. An end that lies in the
+      // next day already moves on there.
       const end = new Date(source.end.getTime() + minutes * 60_000);
       const shortest = source.start.getTime() + CALENDAR_SNAP_MINUTES * 60_000;
       const latest = instant(here.key, limitOf(here.key)).getTime();
-      if (end.getTime() < shortest || (minutes > 0 && end.getTime() > latest)) return true;
+      if (end.getTime() < shortest || (minutes > 0 && end.getTime() > latest && source.end.getTime() <= latest)) return true;
       next = { start: source.start, end, allDay: false };
       const span = `${clock(here.minute)}–${clock(at(end).minute)} · ${duration((end.getTime() - source.start.getTime()) / 60_000)}`;
       message = messages().calendarResizedTo({ title: event.title, when: span });
@@ -1232,14 +1233,17 @@ export const TimeBand = (props: {
         onMoveKey={(keyboard) => view.moveByKey(keyboard, event())}
       />
       <Show when={view.props.owner.onEventResize}>
-        <span
-          class="k2b-calendar-band__grip"
-          data-edge="start"
-          aria-hidden="true"
-          onPointerDown={(pointerEvent) =>
-            view.startResize(pointerEvent, event(), props.dayKey, props.band.start, props.band.end, "start", props.scroller?.())
-          }
-        />
+        {/* An edge cut by the day is no edge of the entry: its grip stands in the day the entry begins or ends in. */}
+        <Show when={props.band.start >= 0}>
+          <span
+            class="k2b-calendar-band__grip"
+            data-edge="start"
+            aria-hidden="true"
+            onPointerDown={(pointerEvent) =>
+              view.startResize(pointerEvent, event(), props.dayKey, props.band.start, props.band.end, "start", props.scroller?.())
+            }
+          />
+        </Show>
         <Show when={props.band.end <= limit()}>
           <span
             class="k2b-calendar-band__grip"
@@ -1473,7 +1477,7 @@ export const TimeOverlays = (props: { view: TimeView; dayKey: string; expanded: 
   // an entry keeps its form while it is dragged (its CSS fits the ghost's two lines in 40 px). A phone has lower hours,
   // and its CSS chooses its own form (#6157: by minutes, a 45-minute entry cut its time line).
   const form = (start: number, end: number, hourPx: number) =>
-    ((drawnMinute(end, view.wake(), props.expanded) - drawnMinute(start, view.wake(), props.expanded)) / 60) * hourPx <
+    ((drawnMinute(end, view.wake(), props.expanded) - drawnMinute(Math.max(0, start), view.wake(), props.expanded)) / 60) * hourPx <
     10 + (props.hourPx >= 56 ? 16 : 15) + 19
       ? "s"
       : "m";

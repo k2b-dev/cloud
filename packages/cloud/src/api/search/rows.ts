@@ -1,7 +1,8 @@
 import { resolveCapabilityManifestPresentation } from "../../_internal/capabilities";
 import type { CapabilityRegistryEntry } from "../../contracts";
-import { type CapabilityActionPolicy, type CapabilityAskReason, type CloudResourceView, capabilityActionPolicy } from "../../contracts";
+import { type CapabilityAskReason, type CloudResourceView, capabilityActionPolicy } from "../../contracts";
 import { logger } from "../../services";
+import { actionAsk } from "../action-ask";
 import { type SearchItem, SearchItemSchema } from "./schemas";
 
 const log = logger("search");
@@ -22,17 +23,6 @@ export type SearchRowContext = {
   readableTypes: ReadonlySet<string>;
 };
 
-/**
- * Why Cloud asks before it runs an Action a person chose on a search result: its policy's reason; without a policy an
- * irreversible Action cannot be undone and an open-world one reaches others. A form the person sends is consent of its
- * own (#4784); a button is not, so every reason asks.
- */
-export const searchActionAsk = (
-  policy: CapabilityActionPolicy | undefined,
-  action: { destructive: boolean; openWorld: boolean },
-): CapabilityAskReason | undefined =>
-  policy ? ("ask" in policy ? policy.ask : undefined) : action.destructive ? "cannot_undo" : action.openWorld ? "sends" : undefined;
-
 /** The row context of one app's registry entry, in the reader's language. */
 export const searchRowContext = (entry: CapabilityRegistryEntry, locale: string): SearchRowContext => {
   const manifest = resolveCapabilityManifestPresentation(entry.manifest, entry.presentation, locale);
@@ -48,7 +38,7 @@ export const searchRowContext = (entry: CapabilityRegistryEntry, locale: string)
       resultActions.set(`${entry.appId}.${action.localId}`, {
         title: action.title,
         target: `${entry.appId}.${action.target}`,
-        ask: searchActionAsk(capabilityActionPolicy(entry.manifest, action.localId), action),
+        ask: actionAsk(capabilityActionPolicy(entry.manifest, action.localId), action),
       });
   return {
     appId: entry.appId,

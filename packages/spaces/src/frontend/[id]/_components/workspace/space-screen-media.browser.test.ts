@@ -175,7 +175,7 @@ describe("videos of a task on v2", () => {
         await entry.click();
         await tab.waitForSelector("dialog.k2-lightbox[open] video.k2-lightbox-video");
         await tab.waitForFunction(() => (document.querySelector(".k2-lightbox video") as HTMLVideoElement).readyState >= 1);
-        expect(await tab.locator("dialog.k2-lightbox[open]").textContent()).toMatch(/· \d+(\.\d+)? (B|KB|MB)/);
+        expect(await tab.locator("dialog.k2-lightbox[open] .k2-lightbox-name").getAttribute("title")).toMatch(/· \d+(\.\d+)? (B|KB|MB)/);
         // The player has the focus, so Space and the arrows work in the video at once.
         await tab.waitForFunction(() => document.activeElement?.getAttribute("aria-label") === "Reel for approval.webm");
         const stage = (await tab.locator(".k2-lightbox-stage").boundingBox())!;
@@ -212,7 +212,7 @@ describe("videos of a task on v2", () => {
       await tab.locator('a[href*="item=Item01"]').first().click();
       await tab.locator('[data-k2-part="Pane"][data-detail]').getByRole("button", { name: "Broken.mov", exact: true }).click();
       await tab.waitForSelector(".k2-lightbox .k2-lightbox-notice[role=alert]");
-      expect(await tab.locator(".k2-lightbox .k2-lightbox-notice").innerText()).toContain("The preview could not be loaded");
+      expect(await tab.locator(".k2-lightbox .k2-lightbox-notice").innerText()).toContain("This file cannot be opened");
       // The focus started on the video, which the fallback replaced; it stays in the Lightbox.
       expect(await tab.evaluate(() => document.querySelector("dialog.k2-lightbox")!.contains(document.activeElement))).toBe(true);
       expect(errors).toEqual([]);

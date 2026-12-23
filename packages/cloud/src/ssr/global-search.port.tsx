@@ -92,8 +92,8 @@ export type GlobalSearchPortProps = {
   /** The list's width the person dragged (`k2b-search-layout`), which the server rendered; nothing for the default. */
   listWidth?: number;
   onListWidth: (px: number | undefined) => void;
-  /** Opens the hit (Enter, a double click, "Open"). */
-  onOpen: (item: SearchItem, editor?: string) => void;
+  /** Opens the hit (Enter, a double click, "Open"), or the editor its Action answered with. False when the person stays. */
+  onOpen: (item: SearchItem, editor?: string) => Promise<boolean>;
   onClose: () => void;
   /** Where Mod+Enter of the search goes: the port puts the hit's main Action there (see `GlobalSearchDialog`). */
   primary: { run: (item: SearchItem) => void };
@@ -295,7 +295,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
   onCleanup(() => {
     mounted = false;
   });
-  const openEditor = (item: SearchItem, result: CapabilityResult<unknown>) => {
+  const openEditor = async (item: SearchItem, result: CapabilityResult<unknown>) => {
     const href = result.links?.find((link) => link.rel === "edit")?.href;
     const hit = previewIsHit();
     if (
@@ -307,8 +307,8 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
       !isOwnAppPath(href, [`/app/${item.appId}`])
     )
       return false;
-    props.onOpen(item, href);
-    return true;
+    // An entry the person has not sent can keep them here; the search then says what the Action did.
+    return props.onOpen(item, href);
   };
   const runAction = async (item: SearchItem, action: ResultAction) => {
     if (running() || !s.selectable(item)) return;
@@ -327,7 +327,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
       }
       const result = await invoke(item, action);
       if (!result.ok) return void toast.error(result.error.message, { title: tt().notRunTitle });
-      if (openEditor(item, result.data)) return;
+      if (await openEditor(item, result.data)) return;
       // The app's own words say what happened, such as a move that is only on its way.
       toast.success(result.data.summary ?? action.label, { title: tt().doneTitle });
       s.preview.reload(item.ref);
@@ -344,7 +344,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
     if (asking()?.key !== current.key) return;
     if (!result.ok) return setAsking({ ...current, phase: "failed", error: result.error.message });
     setAsking({ ...current, phase: "done" });
-    if (!openEditor(current.item, result.data)) s.preview.reload(current.item.ref);
+    if (!(await openEditor(current.item, result.data))) s.preview.reload(current.item.ref);
   };
   const declineAsked = () => {
     setAsking(undefined);
@@ -920,13 +920,24 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                     </Match>
                     <Match when={s.previewView() && s.blockTree()}>
                       {(tree) => (
-                        <Dynamic
-                          component={tree()}
-                          blocks={s.previewView()!.blocks}
-                          host="preview"
-                          locale={s.locale()}
-                          timeZone={localTimeZone()}
-                        />
+                        <>
+                          <Show when={s.previewNote()}>
+                            {(note) => (
+                              <p class="cloud-blocks__form-note" role="status">
+                                <i class="ti ti-circle-check" aria-hidden="true" />
+                                {note()}
+                              </p>
+                            )}
+                          </Show>
+                          <Dynamic
+                            component={tree()}
+                            blocks={s.previewView()!.blocks}
+                            host="preview"
+                            locale={s.locale()}
+                            timeZone={localTimeZone()}
+                            form={s.previewForm()}
+                          />
+                        </>
                       )}
                     </Match>
                     <Match when={true}>

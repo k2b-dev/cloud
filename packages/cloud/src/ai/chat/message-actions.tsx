@@ -102,6 +102,11 @@ export type AiChatActions = {
    * Resolves `false` when Cloud did not take it, such as while a response runs.
    */
   onChoice?: (request: { turnId: string; toolCallId: string }, blockId: string, ids: string[]) => Promise<boolean>;
+  onForm?: (
+    request: { turnId: string; toolCallId: string },
+    blockId: string,
+    values: import("../../blocks/forms").FormValues,
+  ) => Promise<import("../../contracts/view-forms").ViewFormReply>;
   /** Revoke the approval that lets this chat read `origin` without asking; the next request asks again. */
   onRevokeWebsite?: (origin: string) => Promise<void>;
   onFrontendToolResult?: FrontendToolResultHandler;

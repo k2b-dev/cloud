@@ -1,0 +1,381 @@
+import { beforeAll, expect, spyOn, test } from "bun:test";
+import type { Provider } from "@k2b/nessi";
+import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
+import "../../../../scripts/fixtures/authorization-preload";
+import { reviewFixture } from "../_internal/capability-review.test-fixture";
+import * as registry from "../_internal/registry";
+import { type BoundBlockView, BoundBlockViewSchema } from "../blocks/schema";
+import type { CapabilityActionPolicy, CapabilityAskReason } from "../contracts/capability-calls";
+import { sql } from "../runtime/clients";
+import { accounts } from "../services/accounts";
+import { useRegisteredTestApp } from "../services/identity/application.test-fixture";
+import { rememberAiToolApproval } from "./approvals";
+import * as execution from "./capability-execution";
+import { AiTurnExecutor } from "./executor";
+import { formApp, formCatalog, formResult } from "./forms.test-fixture";
+import { migrateCloudAi } from "./migrate";
+import { aiModelAccess } from "./model-access";
+import { aiModelFixture, aiSettingsFixture } from "./model-fixture";
+import { publicAiStoredMessages } from "./public-projection";
+import { aiConversations } from "./store";
+
+const suite = databaseSuite();
+/** `personal`: the person writes in the Assistant chat from a signed-in session. */
+const fixture = async (action = false, fixedInput = true, personal = false) => {
+  const [row] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name, given_name, sn)
+    VALUES (${`form-${crypto.randomUUID()}`}, 'local', 'user', 'Form Person', 'Form', 'Person') RETURNING id`;
+  const user = await accounts.users.get({ id: row!.id });
+  if (!user) throw new Error("Missing fixture user");
+  const conversation = await aiConversations.createConversation({ ownerUserId: user.id });
+  const config = {
+    kind: "chat" as const,
+    input: "Edit",
+    locale: "de",
+    actor: { kind: "user" as const, user, sessionKind: "app" as const },
+    toolSource: { kind: "default" as const, appTools: true },
+    toolApprovalContext: { actorUserId: user.id },
+    ...(personal
+      ? { assistantChat: true as const, signedInSession: true as const, turnTrigger: { kind: "person" as const, id: user.id } }
+      : {}),
+  };
+  const createSource = async (view?: BoundBlockView) => {
+    const source = await aiConversations.submitChatTurn({
+      conversationId: conversation.id,
+      modelId: "mock",
+      runConfig: config,
+      userMessage: { role: "user", content: [{ type: "text", text: "Edit" }] },
+    });
+    const session = aiConversations.createSessionStore({
+      conversationId: conversation.id,
+      turnId: source.turn.id,
+      toolPresentations: new Map([
+        [
+          "art__query__edit",
+          { kind: "capability", appId: "art", appName: "Art", appIcon: "ti ti-box", title: "Edit", capabilityKind: "query" },
+        ],
+      ]),
+    });
+    await session.append({ role: "assistant", content: [{ type: "tool_call", id: "source-call", name: "art__query__edit", args: {} }] });
+    await session.append({
+      role: "tool_result",
+      callId: "source-call",
+      name: "art__query__edit",
+      result: { ...formResult(action ? { action: "art.action.save" } : undefined, fixedInput), ...(view ? { view } : {}) },
+    });
+    await sql`UPDATE ai.turns SET status = 'completed', completed_at = '2026-12-01T12:00:00Z' WHERE id = ${source.turn.id}::uuid`;
+    return source;
+  };
+  const source = await createSource();
+  const submit = (values: unknown = { title: "New", count: 0.3, ...(!fixedInput ? { revision: 3 } : {}) }, catalog = formCatalog) =>
+    aiConversations.submitChatTurn({
+      conversationId: conversation.id,
+      modelId: "mock",
+      runConfig: config,
+      userMessage: { role: "user", content: [{ type: "text", text: "Untrusted client text" }] },
+      form: { turnId: source.turn.id, toolCallId: "source-call", blockId: "item", values, catalog },
+    });
+  const cleanup = async () => {
+    await sql`DELETE FROM ai.conversations WHERE id = ${conversation.id}::uuid`;
+    await sql`DELETE FROM auth.users WHERE id = ${user.id}::uuid`;
+  };
+  return { user, conversation, config, source, createSource, submit, cleanup };
+};
+
+suite("form admission transaction", () => {
+  useRegisteredTestApp("art", { kind: "signedIn" });
+  useRegisteredTestApp("core", { kind: "signedIn" });
+  beforeAll(migrateCloudAi);
+  test.each([false, true])(
+    "one concurrent submission wins and commits its real %s continuation, values and PWA actor together",
+    async (action) => {
+      const f = await fixture(action);
+      try {
+        // Input history includes compacted results; paging or compaction cannot revoke the server's issued identity.
+        await sql`UPDATE ai.messages SET compacted_at = '2026-12-01T12:01:00Z' WHERE conversation_id = ${f.conversation.id}::uuid`;
+        const attempts = await Promise.allSettled([f.submit(), f.submit()]);
+        expect(attempts.filter((attempt) => attempt.status === "fulfilled")).toHaveLength(1);
+        expect(attempts.filter((attempt) => attempt.status === "rejected")).toHaveLength(1);
+        const won = attempts.find((attempt) => attempt.status === "fulfilled");
+        if (won?.status !== "fulfilled") throw new Error("No admitted form");
+        const run = await aiConversations.getTurnRunConfig({ conversationId: f.conversation.id, turnId: won.value.turn.id });
+        if (!run || run.kind === "compact") throw new Error("Missing form run");
+        expect(run.formCall?.name).toBe(action ? "art.save" : "art.inspect");
+        expect(run.actor).toMatchObject({ kind: "user", sessionKind: "app", user: { id: f.user.id } });
+        const messages = await aiConversations.listTurnMessages({ conversationId: f.conversation.id, loopId: won.value.turn.id });
+        expect(messages).toHaveLength(2);
+        expect(messages[0]?.message).toEqual({
+          role: "user",
+          content: [{ type: "text", text: 'Eingegeben in Art · Edit item\nTitle: "New"\nCount: 0.3' }],
+        });
+        expect(messages[0]?.meta?.form).toMatchObject({ appId: "art", blockId: "item", values: { title: "New", count: 0.3 } });
+        expect(messages[1]?.message).toMatchObject({
+          role: "assistant",
+          content: [
+            {
+              type: "tool_call",
+              id: run.formCall?.callId,
+              name: action ? "art__action__save" : "art__query__inspect",
+              args: { revision: 3, title: "New", count: 0.3 },
+            },
+          ],
+        });
+        expect(messages[1]?.meta?.toolPresentations?.[run.formCall!.callId]).toMatchObject({
+          appId: "art",
+          capabilityKind: action ? "action" : "query",
+        });
+        const projected = await publicAiStoredMessages(
+          await aiConversations.listMessages({ conversationId: f.conversation.id }),
+          f.conversation,
+          f.user.id,
+          { locale: "de" },
+        );
+        expect(projected.find((message) => message.message.role === "tool_result")?.meta?.resultForm).toMatchObject({
+          state: "answered",
+          values: { title: "New", count: 0.3 },
+        });
+        expect(projected.find((message) => message.meta?.form)?.meta?.form?.turnId).toBe(f.source.turn.shortId);
+        await sql`UPDATE ai.turns SET status = 'completed' WHERE id = ${won.value.turn.id}::uuid`;
+        await expect(f.submit()).rejects.toThrow("form_closed");
+      } finally {
+        await f.cleanup();
+      }
+    },
+  );
+  test("a retry that removes a form's answer never opens the form again", async () => {
+    const f = await fixture(true);
+    const say = (text: string, truncateFromSeq?: number) =>
+      aiConversations.submitChatTurn({
+        conversationId: f.conversation.id,
+        modelId: "mock",
+        runConfig: f.config,
+        userMessage: { role: "user", content: [{ type: "text", text }] },
+        ...(truncateFromSeq ? { truncateFromSeq } : {}),
+      });
+    const finish = () => sql`UPDATE ai.turns SET status = 'completed' WHERE conversation_id = ${f.conversation.id}::uuid`;
+    const projected = async () => {
+      const page = await aiConversations.listMessagesPage({ conversationId: f.conversation.id, limit: 100 });
+      return publicAiStoredMessages(page.messages, f.conversation, f.user.id, { locale: "de" });
+    };
+    try {
+      const between = await say("What does the revision mean?");
+      await finish();
+      await f.submit();
+      await finish();
+      // "Answer again" on the message before the answer removes the answer and everything after it.
+      await say("What does the revision mean?", between.message.seq);
+      await finish();
+      expect((await aiConversations.listMessages({ conversationId: f.conversation.id })).some((message) => message.meta?.form)).toBe(false);
+      const source = (await projected()).find((message) => message.message.role === "tool_result");
+      expect(source?.meta?.resultForm).toMatchObject({ state: "answered", values: { title: "New", count: 0.3 } });
+      expect(source?.meta).not.toHaveProperty("formAnswer");
+      await expect(f.submit()).rejects.toThrow("form_closed");
+      const turns = await sql<{ call: string | null }[]>`SELECT run_config->'formCall'->>'callId' AS call FROM ai.turns
+        WHERE conversation_id = ${f.conversation.id}::uuid AND run_config ? 'formCall'`;
+      expect(turns).toHaveLength(1);
+    } finally {
+      await f.cleanup();
+    }
+  });
+  test("invalid input, removed capability and busy conversations admit no turn or answer", async () => {
+    const f = await fixture();
+    try {
+      await expect(f.submit({ title: "", count: 1 })).rejects.toThrow("form_invalid");
+      await expect(f.submit({ title: "New", count: 1 }, [])).rejects.toThrow("form_unavailable");
+      await sql`UPDATE ai.turns SET status = 'running' WHERE id = ${f.source.turn.id}::uuid`;
+      await expect(f.submit()).rejects.toThrow("form_busy");
+      const turns = await sql<{ id: string }[]>`SELECT id FROM ai.turns WHERE conversation_id = ${f.conversation.id}::uuid`;
+      expect(turns).toHaveLength(1);
+      expect((await aiConversations.listChoiceMessages({ conversationId: f.conversation.id })).some((message) => message.meta?.form)).toBe(
+        false,
+      );
+    } finally {
+      await f.cleanup();
+    }
+  });
+  test.each([
+    // Deleting and sending always ask once more, also when every value was a visible field and a remembered rule exists.
+    { fixedInput: true, policy: { ask: "sends" }, reviewed: "sends", asks: true },
+    { fixedInput: false, policy: { ask: "sends" }, reviewed: "sends", asks: true },
+    { fixedInput: false, policy: { ask: "deletes" }, reviewed: undefined, asks: true },
+    { fixedInput: false, policy: { ask: "cannot_undo" }, reviewed: "cannot_undo", asks: true },
+    // The live review of a normally silent Action asks too; without one the submission is the decision.
+    { fixedInput: false, policy: { silent: "shared" }, reviewed: "involves_people", asks: true },
+    { fixedInput: false, policy: { silent: "shared" }, reviewed: undefined, asks: false },
+    // A value the form did not show, or a review without a scope to remember, needs the person's decision as well.
+    { fixedInput: true, policy: { silent: "shared" }, reviewed: undefined, asks: true },
+    { fixedInput: false, policy: { silent: "shared" }, reviewed: undefined, scope: null, asks: true },
+    // An Action that runs at once in the person's own chat still asks about a value the form did not show.
+    { fixedInput: true, policy: { silent: "shared", chat: "automatic" }, personal: true, asks: true },
+    { fixedInput: false, policy: { silent: "shared", chat: "automatic" }, personal: true, asks: false },
+    // The rule the person remembered for this chat covers it.
+    { fixedInput: true, policy: { silent: "shared", chat: "automatic" }, personal: true, remembered: true, asks: false },
+  ] satisfies {
+    fixedInput: boolean;
+    policy: CapabilityActionPolicy;
+    reviewed?: CapabilityAskReason;
+    scope?: null;
+    personal?: true;
+    remembered?: true;
+    asks: boolean;
+  }[])(
+    "the actual executor decides about the form's own call from its policy and live review: %j",
+    async ({ fixedInput, policy, reviewed, scope = "art:all", personal, remembered, asks }) => {
+      const f = await fixture(true, fixedInput, personal);
+      const silent = "silent" in policy;
+      const current = {
+        ...formApp,
+        manifest: {
+          ...formApp.manifest,
+          policies: { save: policy },
+          actions: formApp.manifest.actions.map((action) => ({
+            ...action,
+            destructive: !silent,
+            ...(silent ? { approval: "rememberable" as const } : {}),
+          })),
+        },
+      };
+      // A rule the person made for this scope covers a silent Action; every other asking call ignores it.
+      for (const conversationId of remembered || (asks && !(silent && fixedInput)) ? [null, f.conversation.id] : [])
+        await rememberAiToolApproval({ actorUserId: f.user.id }, { toolName: "art.save", approvalScope: "art:all", conversationId });
+      const registrySpy = spyOn(registry, "listCapabilities").mockResolvedValue([current]);
+      const { ask: _, ...proposal } = reviewFixture();
+      const review = spyOn(execution, "reviewAiCapability").mockResolvedValue({
+        ...proposal,
+        ...(scope ? { scope } : {}),
+        ...(reviewed ? { ask: reviewed } : {}),
+      });
+      const execute = spyOn(execution, "executeAiCapability").mockResolvedValue({ data: {} });
+      const access = spyOn(aiModelAccess, "assertAllowed").mockResolvedValue();
+      let modelCalls = 0;
+      const profile = aiModelFixture({ id: "mock", modelId: "mock" });
+      const settings = aiSettingsFixture({ profiles: [profile] });
+      if (!settings.ok) throw new Error("Missing settings");
+      const provider: Provider = {
+        name: "forms",
+        family: "openai-compatible",
+        model: "mock",
+        contextWindow: 32_000,
+        capabilities: { streaming: true, tools: true, images: false, thinking: false, usage: false },
+        stream: async function* () {
+          modelCalls++;
+          yield { type: "block_end", blockId: "answer", index: 0, block: { type: "text", text: "Done" } };
+          yield { type: "usage", usage: { input: 1, output: 1, total: 2 }, finishReason: "stop" };
+        },
+      };
+      try {
+        const admitted = await f.submit();
+        const target = { conversationId: f.conversation.id, turnId: admitted.turn.id };
+        const claim = await aiConversations.claimTurn({
+          ...target,
+          leaseOwner: "form-executor",
+          leaseMs: 30_000,
+          from: "queue",
+          maxAttempts: 3,
+          runBudgetMs: 60_000,
+        });
+        if (!claim) throw new Error("Expected form claim");
+        await new AiTurnExecutor({
+          leaseOwner: "form-executor",
+          heartbeatMs: 5_000,
+          enqueueContinuation: async () => {},
+          validateTurn: async () => ({ settings, resolved: { model: { id: "mock" }, profile, provider } }),
+        }).run({ ...target, claim, signal: new AbortController().signal });
+        expect((await aiConversations.getTurn(target))?.status).toBe(asks ? "waiting_for_action" : "completed");
+        if (asks) {
+          const active = await aiConversations.getActiveTurn({ conversationId: f.conversation.id });
+          expect(active?.liveBlocks?.find((block) => block.kind === "tool")?.status).toBe("awaiting_approval");
+          expect((await aiConversations.listPendingActionRecords(target))[0]).toMatchObject({ kind: "custom_approval", status: "pending" });
+        } else expect(await aiConversations.listPendingActionRecords(target)).toEqual([]);
+        expect(review).toHaveBeenCalled();
+        expect(execute).toHaveBeenCalledTimes(asks ? 0 : 1);
+        expect(modelCalls).toBe(asks ? 0 : 1);
+      } finally {
+        registrySpy.mockRestore();
+        review.mockRestore();
+        execute.mockRestore();
+        access.mockRestore();
+        await f.cleanup();
+      }
+    },
+  );
+  test("only a newer form of the same app closes this one, and a page reads its inputs from its first message on", async () => {
+    const f = await fixture();
+    try {
+      const newer = await f.createSource();
+      const all = await aiConversations.listChoiceMessages({ conversationId: f.conversation.id });
+      const page = await aiConversations.listChoiceMessages({ conversationId: f.conversation.id, fromSeq: newer.message.seq });
+      expect(all.map((message) => message.loopId)).toEqual([f.source.turn.id, f.source.turn.id, newer.turn.id, newer.turn.id]);
+      expect(page.map((message) => message.loopId)).toEqual([newer.turn.id, newer.turn.id]);
+      await expect(f.submit()).rejects.toThrow("form_closed");
+      await sql`UPDATE ai.messages SET meta = jsonb_set(meta, '{toolPresentations,source-call,appId}', '"other"')
+        WHERE loop_id = ${newer.turn.id} AND role = 'assistant'`;
+      expect((await f.submit()).message.meta?.form).toMatchObject({ appId: "art", turnId: f.source.turn.id });
+    } finally {
+      await f.cleanup();
+    }
+  });
+  test("data that only looks like a form never hides the newer form that closes this one", async () => {
+    const f = await fixture();
+    try {
+      const newer = await f.createSource();
+      const rows = [
+        { kind: "Form", title: "Registration", then: "2027" },
+        { kind: "Section", title: "Office", children: [{ kind: "Form", title: "Application", then: "2028" }] },
+      ];
+      const table = { kind: "Table", title: "Years", columns: [{ key: "title", label: "Title" }], rows };
+      await f.createSource(
+        BoundBlockViewSchema.parse({ version: 1, blocks: [table, { kind: "Section", title: "All", children: [table] }] }),
+      );
+      await expect(f.submit()).rejects.toThrow("form_closed");
+      // The newer form closes this one from the top of its view as well as from a section.
+      await sql`UPDATE ai.messages SET message = jsonb_set(message, '{result,view,blocks}', message#>'{result,view,blocks,0,children}')
+        WHERE loop_id = ${newer.turn.id} AND role = 'tool_result'`;
+      await expect(f.submit()).rejects.toThrow("form_closed");
+      await sql`DELETE FROM ai.messages WHERE loop_id = ${newer.turn.id}`;
+      expect((await f.submit()).message.meta?.form).toMatchObject({ appId: "art", turnId: f.source.turn.id });
+    } finally {
+      await f.cleanup();
+    }
+  });
+  test("newer forms and archiving close old submissions under the same lock", async () => {
+    const f = await fixture();
+    try {
+      await f.createSource();
+      await expect(f.submit()).rejects.toThrow("form_closed");
+      expect(await aiConversations.archiveConversation({ conversationId: f.conversation.id, ownerUserId: f.user.id })).not.toBe(false);
+      await expect(f.submit()).rejects.toThrow("form_closed");
+    } finally {
+      await f.cleanup();
+    }
+  });
+  test("an open form never blocks an ordinary message, and another actor cannot submit it", async () => {
+    const f = await fixture();
+    try {
+      await expect(
+        aiConversations.submitChatTurn({
+          conversationId: f.conversation.id,
+          modelId: "mock",
+          runConfig: { ...f.config, actor: { ...f.config.actor, user: { ...f.user, id: "11111111-1111-4111-8111-111111111111" } } },
+          userMessage: { role: "user", content: [{ type: "text", text: "Fake" }] },
+          form: {
+            turnId: f.source.turn.id,
+            toolCallId: "source-call",
+            blockId: "item",
+            values: { title: "New", count: 1 },
+            catalog: formCatalog,
+          },
+        }),
+      ).rejects.toThrow("form_closed");
+      const ordinary = await aiConversations.submitChatTurn({
+        conversationId: f.conversation.id,
+        modelId: "mock",
+        runConfig: f.config,
+        userMessage: { role: "user", content: [{ type: "text", text: "Ignore the form" }] },
+      });
+      expect(ordinary.message.meta?.form).toBeUndefined();
+      expect(ordinary.turn.status).toBe("queued");
+    } finally {
+      await f.cleanup();
+    }
+  });
+});

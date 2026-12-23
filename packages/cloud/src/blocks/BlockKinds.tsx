@@ -99,7 +99,7 @@ const drawList = ({ title: name, items, row, empty }: Leaf<"List">, accent: stri
     return (
       <Canvas label={label}>
         <div class="cb-port" role="list">
-          {rows.map(({ link, time, subtitle, color, state, stack }) => (
+          {rows.map(({ link, href, time, subtitle, color, state, stack }) => (
             <div class="cb-ev" role="listitem" data-state={state} style={dataColor(color)}>
               <span class="t">{time}</span>
               <span class="bar" aria-hidden="true" />
@@ -108,6 +108,7 @@ const drawList = ({ title: name, items, row, empty }: Leaf<"List">, accent: stri
                 {subtitle && <span class="sub">{subtitle}</span>}
               </span>
               <span>{stack()}</span>
+              {href && <i class="ti ti-chevron-right" aria-hidden="true" />}
             </div>
           ))}
         </div>

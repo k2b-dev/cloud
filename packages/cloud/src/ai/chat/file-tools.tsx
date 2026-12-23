@@ -114,8 +114,7 @@ function LegacyPresentedView(props: { block: ToolBlock }) {
             at={props.block.at}
             data={props.block.result}
           >
-            {/* A chart, table, group or explorer is an island, as in an app's view; the island is the table's frame, so the
-              table drops its own. Key figures and details stay flat. */}
+            {/* Share the layout of an app result. Chat removes the frame's decoration and the table uses its plain surface. */}
             <Show when={ISLANDS.has(view.summary.view)} fallback={<CloudViewBlock path={view.path} summary={view.summary} file={file} />}>
               <Paper class="k2b-dashboard-frame">
                 <CloudViewBlock path={view.path} summary={view.summary} island file={file} />
