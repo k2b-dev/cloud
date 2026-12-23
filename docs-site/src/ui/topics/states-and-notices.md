@@ -62,7 +62,7 @@ short status line. Leave those states to the control.
 - The data loaded, and there is nothing (yet), or nothing that matches the filter.
 - Write a short title and one sentence with an underlined action. Use a second action only when people regularly need it.
 - It always shows a motif, in the middle of its place. There is no icon and no coloured circle. `illustration` names the situation; without it the motif is `welcome`, the first entry of a place.
-- In a menu, a list of suggestions, a lookup and the sidebar it is one quiet line in the middle, without a motif. The library does this by itself.
+- In a menu, a list of suggestions, a lookup and the sidebar it is one quiet line in the middle, without a motif. The library does this by itself. Set `quiet` for that line only where content stays in sight, such as a calendar that keeps its empty days.
 - A place that is empty because something went wrong and that cannot be loaded again from there, such as an error page, takes `<Illustration name="error" />` and no retry; data to load again is `Failed`.
 
 ### Failed

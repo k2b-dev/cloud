@@ -568,9 +568,9 @@ export default function MailMessageCard(props: {
                   props.message.hydrationStatus === "body" || props.message.hydrationStatus === "complete" ? (
                     <Placeholder state="empty" variant="inline" title={messages().noBody} />
                   ) : (
-                    // Every pending state has an icon, a title, one hint and one action in a reserved
-                    // height, so switching between them moves nothing below the body.
-                    <div class="min-h-44" data-mail-body-state>
+                    // Every pending state has a motif, a title, one hint and one action in a reserved height (its
+                    // tallest, a hint of two lines), so switching between them moves nothing below the body.
+                    <div class="min-h-56" data-mail-body-state>
                       {props.message.hydrationStatus === "failed" ? (
                         <Placeholder
                           state="error"
