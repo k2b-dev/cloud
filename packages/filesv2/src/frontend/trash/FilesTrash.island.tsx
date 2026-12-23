@@ -7,6 +7,7 @@ import {
   type Column,
   Dialog,
   Field,
+  Illustration,
   Inline,
   Input,
   Mark,
@@ -225,7 +226,7 @@ export default function FilesTrash(props: FilesTrashProps) {
               rows={entries()}
               loading={!loaded() && pages.loading()}
               paging={pages}
-              empty={{ icon: "trash", text: t().empty }}
+              empty={{ illustration: <Illustration name="done" />, text: t().empty }}
               phone={(entry) => ({
                 lines: [entry.name, entry.original === null ? (entry.deletedAt ? time(entry.deletedAt) : "") : placeWords(entry)],
                 mark: entrySign(entry),

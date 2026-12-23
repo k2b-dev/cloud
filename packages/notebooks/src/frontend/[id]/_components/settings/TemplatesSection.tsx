@@ -1,6 +1,6 @@
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
 import { toast } from "@k2b/ui";
-import { Button, Failed, Input, List, Loading, Menu, Row, Section, Setting, Text, useLocale } from "@k2b/ui/v2";
+import { Button, Empty, Failed, Input, List, Loading, Menu, Row, Section, Setting, useLocale } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { apiClient } from "@/api/client";
@@ -113,7 +113,7 @@ export function TemplatesSection(props: { settings: import("@k2b/ui/v2").Setting
         </Setting>
       </Show>
       <Section level={3} title={t().ownTemplates}>
-        <Show when={own().length} fallback={<Text muted>{t().noOwnTemplates}</Text>}>
+        <Show when={own().length} fallback={<Empty quiet text={t().noOwnTemplates} />}>
           <List label={t().ownTemplates}>
             <For each={own()}>
               {(template) => (

@@ -381,7 +381,7 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
       {/* By identity, not by place: an entry that moves (rows came before it) keeps its element; only entries that come
           into the window are made. */}
       <Show when={windowed.previousFailed()}>
-        <Failed text={t().failed} onRetry={windowed.retryPrevious} />
+        <Failed quiet text={t().failed} onRetry={windowed.retryPrevious} />
       </Show>
       <ListRows messages={messages} from={() => root}>
         <For each={shown()}>

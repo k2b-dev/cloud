@@ -1,4 +1,4 @@
-import { Bar, Button, Empty, HeadSearch, List, Menu, Pane, Row, Text } from "@k2b/ui/v2";
+import { Bar, Button, Empty, HeadSearch, Illustration, List, Menu, Pane, Row, Text } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { showcase } from "../showcase";
 
@@ -66,7 +66,7 @@ export default showcase(HeadSearch, {
             ))}
           </List>
         ) : (
-          <Empty icon="search" text="Nobody by that name." />
+          <Empty illustration={<Illustration name="search" />} text="Nobody by that name." />
         )}
       </Pane>
     );
