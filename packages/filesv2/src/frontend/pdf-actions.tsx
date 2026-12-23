@@ -3,7 +3,7 @@ import { createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "../api/client";
 import type { EntryResult, FileEntry } from "../contracts";
 import { useBrowserMessages } from "./browser-messages";
-import { apiFailure, readPreview } from "./file-preview";
+import { apiFailure, readContent } from "./file-preview";
 import { previewRevision } from "./preview-client";
 
 export type PdfOperationRequest =
@@ -75,12 +75,14 @@ function usePdfBytes(baseId: string, files: readonly FileEntry[], fallback: stri
   onCleanup(() => abort.abort());
   const [bytes, setBytes] = createSignal<ReadonlyMap<string, Blob | null>>(new Map());
   for (const file of files)
-    void readPreview(baseId, file, abort.signal, fallback).then(
-      (blob) => setBytes((all) => new Map(all).set(file.path, blob)),
-      () => {
-        if (!abort.signal.aborted) setBytes((all) => new Map(all).set(file.path, null));
-      },
-    );
+    void readContent(baseId, file.path, abort.signal, fallback)
+      .then((response) => response.blob())
+      .then(
+        (blob) => setBytes((all) => new Map(all).set(file.path, blob)),
+        () => {
+          if (!abort.signal.aborted) setBytes((all) => new Map(all).set(file.path, null));
+        },
+      );
   return bytes;
 }
 
