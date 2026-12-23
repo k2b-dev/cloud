@@ -11,6 +11,19 @@ type Page = Awaited<ReturnType<Browser["newPage"]>>;
 export const showcaseMounted = () =>
   [...document.querySelectorAll("solid-island")].every((island) => island.firstChild?.nodeType !== Node.COMMENT_NODE);
 
+/**
+ * The controls that say their name in the browser's own hint: buttons and links without words, or whose title repeats
+ * their name. A symbol speaks through the shared tip (`data-k2-tip`). A disabled one may keep the reason as its title
+ * until the reason's tip has loaded.
+ */
+const browserHints = () =>
+  [...document.querySelectorAll<HTMLElement>(".ui-stage :is(button, a, summary, [role=button])[title]")]
+    .filter((control) => {
+      if (control.getAttribute("aria-disabled") === "true" || !control.title) return false;
+      return control.textContent?.trim() === "" || control.title === control.getAttribute("aria-label");
+    })
+    .map((control) => `a symbol names itself in the browser's hint: ${control.title}`);
+
 export async function visitPreview(page: Page, address: string) {
   await page.goto(address, { waitUntil: "domcontentloaded" });
   await page.waitForFunction(showcaseMounted);
@@ -54,6 +67,7 @@ export function testVariants(
                 if (parts < 2) found.push("draws nothing");
                 const beyond = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
                 if (beyond) found.push(`scrolls sideways by ${beyond} px`);
+                if (group === "components") found.push(...(await page.evaluate(browserHints)));
               } catch (error) {
                 found.push(String(error));
               }

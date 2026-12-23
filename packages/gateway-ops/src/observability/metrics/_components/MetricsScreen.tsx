@@ -226,7 +226,7 @@ function TokenRow(props: { token: MetricsTokenRow; onRevoked: (id: string) => vo
           variant="ghost"
           icon="key-off"
           label={t().revokeNamedToken({ name: props.token.name })}
-          title={t().revokeMetricsToken}
+          tip={t().revokeMetricsToken}
           mutation={revocation}
           failed={(error) => error.message}
           action={() => void revoke(props.token)}

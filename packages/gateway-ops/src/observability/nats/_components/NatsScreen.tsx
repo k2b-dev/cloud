@@ -160,7 +160,7 @@ export default function NatsScreen(props: NatsScreenProps) {
       head={
         <Bar
           start={<InfrastructureTabs current="nats" />}
-          end={<Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={props.refreshHref} />}
+          end={<Button variant="ghost" icon="refresh" label={t().refresh} href={props.refreshHref} />}
         />
       }
     >

@@ -80,14 +80,7 @@ export function Preview(props: PreviewProps) {
           </div>
           <Show when={props.reset}>
             <div class="k2-ui">
-              <Button
-                icon="refresh"
-                label="Reset preview"
-                title="Reset preview"
-                variant="ghost"
-                disabled={!preview()}
-                onClick={props.reset}
-              />
+              <Button icon="refresh" label="Reset preview" variant="ghost" disabled={!preview()} onClick={props.reset} />
             </div>
           </Show>
           <Show when={props.open}>

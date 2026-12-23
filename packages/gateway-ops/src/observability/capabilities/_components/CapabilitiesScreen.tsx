@@ -384,15 +384,7 @@ export default function CapabilitiesScreen(props: CapabilitiesScreenProps) {
               ]}
             />
           }
-          end={
-            <Button
-              variant="ghost"
-              icon="refresh"
-              label={t().refresh}
-              title={t().refresh}
-              href={href(props.state, { cursor: props.cursor })}
-            />
-          }
+          end={<Button variant="ghost" icon="refresh" label={t().refresh} href={href(props.state, { cursor: props.cursor })} />}
         />
       }
     >

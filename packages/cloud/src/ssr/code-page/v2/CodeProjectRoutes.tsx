@@ -1,5 +1,5 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
-import { useToast, VirtualTableBody, VisuallyHidden } from "@k2b/ui/v2";
+import { tipText, useToast, VirtualTableBody, VisuallyHidden } from "@k2b/ui/v2";
 import { createMemo, For, Match, Show, Switch } from "solid-js";
 import type { CodePageAutomation, CodePageReady } from "../data";
 import { opensPage, pagesReachable, routeKind, routeTitle } from "../launch";
@@ -250,7 +250,12 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
                             </a>
                           </Match>
                           <Match when={kind() === "download" && pagesReachable(props.state) && links().get(automation().entrypoint)}>
-                            <a class="cp-routes-act" href={links().get(automation().entrypoint)!} download="" title={v().download}>
+                            <a
+                              class="cp-routes-act"
+                              href={links().get(automation().entrypoint)!}
+                              download=""
+                              data-k2-tip={tipText(v().download)}
+                            >
                               <i class="ti ti-download" aria-hidden="true" />
                               <VisuallyHidden>{v().download}</VisuallyHidden>
                             </a>
@@ -259,7 +264,7 @@ export function CodeProjectRoutes(props: { state: CodePageReady; text: CodeProje
                             <button
                               type="button"
                               class="cp-routes-act"
-                              title={v().copyAddress}
+                              data-k2-tip={tipText()}
                               aria-label={v().copyAddress}
                               onClick={() => void copyText(absolute(links().get(automation().entrypoint)!), toast, v())}
                             >

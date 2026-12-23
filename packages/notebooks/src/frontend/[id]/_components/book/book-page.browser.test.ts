@@ -475,7 +475,7 @@ for (const width of [1440, 390]) {
       expect(await page.evaluate(() => (window as BookWindow).serverArticle === document.getElementById("notebook-book-content"))).toBe(
         true,
       );
-      expect(await tabs(page).evaluateAll((links) => links.map((link) => link.getAttribute("title")))).toEqual(["Bearbeiten"]);
+      expect(await tabs(page).evaluateAll((links) => links.map((link) => link.getAttribute("aria-label")))).toEqual(["Bearbeiten"]);
       expect(await tabs(page).first().getAttribute("href")).toBe("/app/notebooks/book01/notes/note01?mode=write");
 
       if (width === 1440) {
@@ -508,7 +508,7 @@ for (const width of [1440, 390]) {
       // the note's open comments: their sign and number, named in words, leading into Read at the first one
       // k2b-ui gap: a v2 Button with words takes `label` only as its title, not as its name, so the name is the number until
       // the Button names it in words as its contract says
-      const comments = page.locator('[data-k2-workspace] a[title="2 offene Kommentare"]');
+      const comments = page.locator('[data-k2-workspace] a[data-k2-tip="2 offene Kommentare"]');
       expect(await comments.getAttribute("href")).toBe("/app/notebooks/book01/notes/note02?mode=readonly&annotation=first");
       expect(await comments.textContent()).toContain("2");
       if (width > 600) await comments.waitFor({ state: "visible" });
@@ -552,11 +552,11 @@ for (const width of [1440, 390]) {
       const named = await head.locator('[data-k2-part="Avatar"]').boundingBox();
       // the small face of the mockup's line of words, not a record's 32 px identity
       expect([named!.width, named!.height]).toEqual([24, 24]);
-      const count = await head.locator('a[title="2 offene Kommentare"]').boundingBox();
+      const count = await head.locator('a[data-k2-tip="2 offene Kommentare"]').boundingBox();
       expect(Math.abs(named!.y + named!.height / 2 - (count!.y + count!.height / 2))).toBeLessThanOrEqual(2);
       expect(count!.y + count!.height).toBeLessThanOrEqual(row!.y + row!.height);
       // the comments: their sign and number in sight, named in words, also on the phone
-      const comments = page.locator('[data-k2-workspace] a[title="2 offene Kommentare"]');
+      const comments = page.locator('[data-k2-workspace] a[data-k2-tip="2 offene Kommentare"]');
       await comments.waitFor({ state: "visible" });
       expect(await comments.locator(".ti-message-circle").count()).toBe(1);
       expect((await comments.textContent())?.trim()).toBe("2");

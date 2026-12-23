@@ -27,6 +27,7 @@ import {
   Slider,
   Tabs,
   Text,
+  tipText,
   VirtualList,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Index, type JSX, onCleanup, onMount, Show } from "solid-js";
@@ -1261,8 +1262,8 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
         >
           {/* more photos come in through the strip's "+" under the stage */}
           <Menu label={t().moreImageActions} items={imageDeeds(activeIndex())} />
-          <Button icon="arrow-back-up" label={t().undoMarkup} title={t().undo} onClick={undoMarkup} disabled={!canUndoMarkup()} />
-          <Button icon="arrow-forward-up" label={t().redoMarkup} title={t().redo} onClick={redoMarkup} disabled={!canRedoMarkup()} />
+          <Button icon="arrow-back-up" label={t().undoMarkup} tip={t().undo} onClick={undoMarkup} disabled={!canUndoMarkup()} />
+          <Button icon="arrow-forward-up" label={t().redoMarkup} tip={t().redo} onClick={redoMarkup} disabled={!canRedoMarkup()} />
           <Button variant="primary" floats icon="download" onClick={openExport} disabled={cropActive() || cropBusy()}>
             {t().exportAction}
           </Button>
@@ -1605,7 +1606,7 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                             disabled={cropActive()}
                             aria-label={t().openImage({ name: image.name })}
                             aria-current={activeIndex() === index() ? "true" : undefined}
-                            title={image.name}
+                            data-k2-tip={tipText(image.name)}
                             style={{
                               width: "52px",
                               height: "52px",
@@ -1643,7 +1644,7 @@ export function ImageProcessorView(props: ImageProcessorViewProps = {}) {
                       onClick={() => void selectFiles()}
                       disabled={cropActive() || cropBusy()}
                       aria-label={t().addImages}
-                      title={t().addImages}
+                      data-k2-tip={tipText()}
                       style={{
                         width: "52px",
                         height: "52px",

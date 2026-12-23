@@ -1,5 +1,5 @@
 import { Link } from "@k2b/ssr/nav";
-import type { OnNavigate } from "@k2b/ui/v2";
+import { type OnNavigate, tipText } from "@k2b/ui/v2";
 import { type Accessor, children, createMemo, createSignal, For, Index, type JSX, Show } from "solid-js";
 import { methodColors } from "../tools-colors";
 import type { WebhookMessages } from "./webhook-messages";
@@ -176,7 +176,7 @@ const EndpointCell = (props: { id: string; cell: WebhookEndpointCell; menu: JSX.
     </div>
     <div class="wht-bot">
       <span class="wht-addr">{props.cell.address}</span>
-      <button type="button" class="wht-ib" aria-label={props.t.copyUrl} title={props.t.copyUrl} onClick={() => props.cell.copy()}>
+      <button type="button" class="wht-ib" aria-label={props.t.copyUrl} data-k2-tip={tipText()} onClick={() => props.cell.copy()}>
         <i class="ti ti-copy" aria-hidden="true" />
       </button>
     </div>
@@ -474,7 +474,7 @@ const Value = (props: { value: unknown }) => (
 );
 
 const CopyButton = (props: { label: string; onClick: () => void }) => (
-  <button type="button" class="wht-ib" data-size="26" aria-label={props.label} title={props.label} onClick={props.onClick}>
+  <button type="button" class="wht-ib" data-size="26" aria-label={props.label} data-k2-tip={tipText()} onClick={props.onClick}>
     <i class="ti ti-copy" aria-hidden="true" />
   </button>
 );

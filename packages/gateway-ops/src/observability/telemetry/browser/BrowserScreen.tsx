@@ -55,7 +55,7 @@ export default function BrowserScreen(props: BrowserScreenProps) {
               ]}
             />
           }
-          end={<Button variant="ghost" icon="refresh" label={t().reload} title={t().reload} href={browserHref(query(), props.state)} />}
+          end={<Button variant="ghost" icon="refresh" label={t().reload} href={browserHref(query(), props.state)} />}
         />
       }
     >
