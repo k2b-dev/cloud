@@ -54,7 +54,7 @@ export function createSpaceAccess(props: { spaceId: string; spaceName: string; a
     props.settings,
   );
   return () => (
-    <PortSection id="access" title={m.peopleAndGroups} description={m.accessDescription}>
+    <PortSection id="access" title={m.peopleAndGroups} description={m.accessDescription} edge>
       <Editor />
     </PortSection>
   );

@@ -7,11 +7,12 @@ import { Avatar, Button, confirm, Dialog, Failed, Field, Input, Loading, Menu, N
 import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceComment } from "@/contracts";
-import { createRetryToasts } from "../../../lib/feedback";
 import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 
 type Props = {
+  /** Unsent comments by item and occurrence; they live as long as the page. */
+  drafts?: Map<string, string>;
   spaceId: string;
   itemId: string;
   recurrenceId: string | null;
@@ -35,7 +36,6 @@ type Props = {
 export default function CommentsSection(props: Props) {
   const t = useSpaceMessages();
   const toast = useToast();
-  const retryToast = createRetryToasts(toast);
   const createCommentMutation = mutations.create({
     mutation: async (content: string) => {
       const res = await apiClient[":id"].items[":itemId"].comments.$post({
@@ -74,8 +74,8 @@ export default function CommentsSection(props: Props) {
     onError: (err) => toast(err.message, { status: "bad" }),
   });
   type CommentEdit = { itemId: string; id: string; content: string };
-  const updateCommentMutation = mutations.create<void, CommentEdit, { edit: CommentEdit }>({
-    onBefore: (edit) => ({ edit }),
+  const [editError, setEditError] = createSignal<string>();
+  const updateCommentMutation = mutations.create<void, CommentEdit>({
     mutation: async ({ itemId, id, content }) => {
       const res = await apiClient[":id"].items[":itemId"].comments[":commentId"].$patch({
         param: { id: props.spaceId, itemId, commentId: id },
@@ -84,14 +84,20 @@ export default function CommentsSection(props: Props) {
       if (!res.ok) throw new Error(await readResponseError(res, t.updateCommentFailed));
       await res.json();
     },
+    onError: (err) => setEditError(err.message),
     onSuccess: () => {
       announce(t.commentUpdated);
       props.onUpdate();
     },
-    // The edit dialog has closed, so Retry saves the captured text again instead of losing it, and stays until closed.
-    onError: (err, context) => retryToast(err.message, () => context && updateCommentMutation.mutate(context.edit), { keep: true }),
   });
-  const [draft, setDraft] = createSignal("");
+  const key = JSON.stringify([props.itemId, props.recurrenceId]);
+  const drafts = props.drafts;
+  const [draft, setText] = createSignal(drafts?.get(key) ?? "");
+  const setDraft = (value: string) => {
+    setText(value);
+    if (value) drafts?.set(key, value);
+    else drafts?.delete(key);
+  };
   const [editing, setEditing] = createSignal<SpaceComment | null>(null);
   const [edited, setEdited] = createSignal("");
   const post = async () => {
@@ -99,14 +105,13 @@ export default function CommentsSection(props: Props) {
     if (!content || createCommentMutation.loading()) return;
     // A failure keeps the draft and says so below the field.
     const outcome = await createCommentMutation.mutate(content);
-    if (outcome === "success") setDraft("");
+    if (outcome === "success" && (!drafts || drafts.get(key)?.trim() === content)) setDraft("");
   };
   const saveEdit = async () => {
     const comment = editing();
     const content = edited().trim();
-    if (!comment || !content) return;
-    setEditing(null);
-    await updateCommentMutation.mutate({ itemId: props.itemId, id: comment.id, content });
+    if (!comment || !content || updateCommentMutation.loading()) return;
+    if ((await updateCommentMutation.mutate({ itemId: props.itemId, id: comment.id, content })) === "success") setEditing(null);
   };
   const deleteComment = async (id: string) => {
     if (deleteCommentMutation.loading()) return;
@@ -169,6 +174,7 @@ export default function CommentsSection(props: Props) {
                                   label: t.editComment,
                                   icon: "pencil",
                                   onClick: () => {
+                                    setEditError(undefined);
                                     setEdited(comment.content);
                                     setEditing(comment);
                                   },
@@ -230,18 +236,20 @@ export default function CommentsSection(props: Props) {
         <Dialog
           title={t.editComment}
           open
-          onOpenChange={(open) => !open && setEditing(null)}
+          onOpenChange={(open) => !open && !updateCommentMutation.loading() && setEditing(null)}
           foot={
             <>
-              <Button onClick={() => setEditing(null)}>{t.cancel}</Button>
-              <Button variant="primary" disabled={!edited().trim()} onClick={() => void saveEdit()}>
+              <Button disabled={updateCommentMutation.loading()} onClick={() => setEditing(null)}>
+                {t.cancel}
+              </Button>
+              <Button variant="primary" busy={updateCommentMutation.loading()} disabled={!edited().trim()} onClick={() => void saveEdit()}>
                 {t.saveComment}
               </Button>
             </>
           }
         >
-          <Field label={t.comment} name="comment-edit" required>
-            <Input multiline value={edited()} onInput={setEdited} />
+          <Field label={t.comment} name="comment-edit" required error={editError()}>
+            <Input multiline disabled={updateCommentMutation.loading()} value={edited()} onInput={setEdited} />
           </Field>
         </Dialog>
       </Show>

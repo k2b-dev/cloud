@@ -580,11 +580,12 @@ export function TemplatesSection(props: {
         title={kind === "task" ? t.taskTemplates : t.eventTemplates}
         description={kind === "task" ? t.taskTemplatesDescription : t.eventTemplatesDescription}
         count={list().length}
-        action={
-          <Button icon="plus" disabled={editing() !== null} onClick={() => setEditing({ kind })}>
-            {kind === "task" ? t.newTaskTemplate : t.newEventTemplate}
-          </Button>
-        }
+        action={{
+          icon: "plus",
+          disabled: editing() !== null,
+          onClick: () => setEditing({ kind }),
+          label: kind === "task" ? t.newTaskTemplate : t.newEventTemplate,
+        }}
       >
         <Show
           when={list().length > 0}

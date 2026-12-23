@@ -21,10 +21,8 @@ here or in maintainer documentation, not in the public skills.
 Use `cloud-cli` instead when the task only operates an existing Cloud
 installation and does not change its code.
 
-Cloud can be ambitious; an individual change should still have one clear
-owner and the smallest model that makes the right behavior unsurprising. Do
-not make built-in apps privileged special cases. A third-party app using the
-public package should get the same coherent platform contract.
+Give each change one owner. Built-in and third-party applications must use
+the same public platform contract.
 
 ## Know the roles and owners
 
@@ -56,8 +54,7 @@ Use these words consistently:
 - **deployment** means placement, networking, configuration, and runtime
   infrastructure.
 
-Put behavior in the lowest shared layer that truly owns it. An application is
-evidence for a shared contract, not the authority for one.
+Put shared behavior in the lowest layer that owns it.
 
 Cloud and every Cloud application are consumers of `@k2b/ui`. The component
 library is independently usable by other SolidJS projects and must not depend
@@ -65,18 +62,18 @@ on Cloud packages, routes, permissions, or domain state.
 
 ## Start from the live checkout
 
-1. Inspect `git status` and preserve unrelated or parallel work. This checkout
-   is often busy; never broad-format, stage, discard, or rewrite foreign files.
+1. Inspect `git status`. Never format, stage, discard or rewrite others' work.
 2. Read public exports and types, their implementation and focused tests, then
    the current documentation. Real applications are examples, not contracts.
 3. Name the owning layer and observable behavior before choosing files.
 4. Search every real caller of the affected contract before changing or
    deleting it.
 
-Read the current checkout's documentation from its own site: search with
-`http://localhost:4187/api/search?q=WORDS` and read the smallest relevant pages
-with `http://localhost:4187/api/pages/PATH` (`Accept: text/markdown`), or use
-`list_collections`, `search_docs`, and `read_doc` of `cloud-dev-mcp`.
+Use the checkout's loopback HTTP origin on port `${FIBEL_PORT:-4187}`. Search
+`/api/search?q=WORDS` and read the returned path at `/api/pages/PATH` with
+`Accept: text/markdown`.
+Use `list_collections`, `search_docs` and `read_doc`
+only on an MCP connection to this checkout's `/_fibel/mcp`.
 
 If the site does not answer, start it with
 `docker compose -f docs-site/compose.yml up --build -d --wait --renew-anon-volumes`. If that
@@ -94,68 +91,63 @@ Create a branch and worktree for each task without asking for approval.
 Use the current branch if the maintainer explicitly requests it.
 
 - Branch names are `type/short-slug` (`fix/recovery-401`, `feat/grids-export`).
-- Keep worktrees outside the repository under `../cloud-wt/<slug>`.
+- From the main checkout, set `slug` and `type` for the task. For example,
 
   ```bash
+  slug=recovery-401
+  type=fix
   git fetch origin
-  git worktree add ../cloud-wt/<slug> -b type/<slug> origin/main
-  cd ../cloud-wt/<slug> && bun install --frozen-lockfile && bun run --cwd packages/ui build
+  git worktree add -b "$type/$slug" "../cloud-wt/$slug" origin/main
+  cd "../cloud-wt/$slug" && bun install --frozen-lockfile && bun run --cwd packages/ui build
   ```
 
-- `dev:*` and `dev:cld` belong to this checkout; Compose mounts its sources.
-  In a worktree, run the local checks from "Verify the seam you changed",
+- Run `dev:*` only from the checkout mounted by the development stack.
+  In a worktree, run the local checks below,
   browser and integration tests included, and `docker build` when the image
-  changed. Checks against the running development stack wait for this
-  checkout or for CI.
-- Commit as you go, following the rules below; commits need no approval.
-  Pushing, opening the pull request, and enabling auto-merge are one block
-  that needs one approval: `gh pr create --fill`, then
-  `gh pr merge --auto` (the queue applies the squash), which places the green pull request in the
-  merge queue; the queue re-runs the gate on the merge result and merges.
-  After the merge, `git worktree remove` the worktree; merged branches are
-  deleted automatically.
+  changed. Verify the running stack in its checkout or in CI.
+- Commit as you go without separate approval. One approval covers pushing
+  the branch, opening the PR and enabling auto-merge. Run `gh pr create --fill` after pushing.
+  Wait for the ready PR's full `gate` to pass before `gh pr merge --auto`.
+  The queue checks the merge result again. After merge, remove the clean
+  worktree with `git worktree remove "../cloud-wt/$slug"` from the main checkout.
 
 The PR title becomes the squash commit and must be a Conventional Commit of
 the form `type(scope): outcome`. `feat` produces a minor release, `fix` a
-patch, and `feat!` or a `BREAKING CHANGE:` footer a major release. Use `!`
-only with explicit maintainer approval.
+patch. Both `!` and a `BREAKING CHANGE:` footer require explicit maintainer
+approval for a major release. Avoid HTML-like placeholders in PR titles and
+bodies. Follow [Branch and merge](docs-site/docs/en/contributing/release-process.md#branch-and-merge).
+Use demo data for screenshots. Use light mode unless reviewing dark rendering.
 
 Never edit `version` fields, `CHANGELOG.md`, or `.release-please-manifest.json`;
 release-please owns them.
 
 ## Track work
 
-GitHub Issues are the public list of work: bugs, tracked debts, and concrete
-tasks that someone can pick up. A pull request closes its issue with
-`Closes #n`. Dex holds the plan inside one piece of work: slices, status, and
-handoff between sessions; a Dex task names its issue number and is discarded
-after the merge.
+Use GitHub Issues as the only task tracker. Keep the scope and acceptance
+criteria in the issue. For work in progress, use an issue checklist or a
+comment with the remaining steps and links to the relevant pull requests.
+A pull request closes its issue with `Closes #n` when it resolves the whole
+issue.
 
 - An issue describes one problem in at most four short sections: what is
   wrong, how to reproduce it (a command), the suspected cause with
-  `file:line`, and a proposal. Analysis, plans, and progress belong in Dex.
+  `file:line`, and a proposal. Keep private operational details out of GitHub.
 - Use the "Agent report" issue form for issues an agent files; the "Bug
   report" form is for people.
 - Ideas and feature requests go to Discussions, not Issues.
-- A one-commit fix needs neither an issue nor a Dex task, only a pull request.
+- A one-commit fix needs only a pull request.
 
 ## Keep the model small
 
-A new behavior rides an existing mechanism before it may add a new one:
-
-- a new environment variable is one entry in the config registry
-  (`packages/cloud/src/config/env.ts` or the application's `src/env.ts`),
-  never a hand edit of `.env.example`, documentation, or Compose;
-- a new integration test needs zero configuration; it gates itself on
-  `CLOUD_TEST_*` through `scripts/fixtures/test-infra.ts`;
-- a new application has exactly three source inputs: the workspace list and
-  `scripts/templates/compose.dev.yml` and `scripts/templates/compose.prod.yml`;
-  regenerate Compose files and development keys with
-  `bun scripts/generate-app-deployments.ts`;
-- a new repository rule is one module under `scripts/checks/`, never a new
-  `package.json` script or workflow;
-- a new script is a file with `--help`, not a `package.json` entry, unless CI
-  or documentation invokes it.
+- Declare infrastructure variables in `packages/cloud/src/config/env.ts`
+  or the application's `src/env.ts`. Run `bun scripts/generate-config-docs.ts`.
+  Keep direct environment reads there. Leave generated files to the generators.
+- For a new application, update the root workspace list and both
+  `scripts/templates/compose.dev.yml` and `scripts/templates/compose.prod.yml`.
+  Run `bun scripts/generate-app-deployments.ts` before generating configuration docs.
+- Add a repository rule in `scripts/checks/<name>.ts`. Export `rule` with that
+  name. Find applicable rules with `bun scripts/check.ts --help`.
+- Give new scripts `--help`. Add a package script only if CI or docs use it.
 
 ## Hit every affected boundary
 
@@ -167,10 +159,11 @@ Before calling a change complete, decide which of these apply:
 - **Identity and access:** route policy controls entry; every API, SSR path,
   background action, and CLI reaches the same permission-aware service. Use
   `actor` for request identity and audit context, and `accessSubject` for
-  grants. Navigation visibility is never authorization.
-- **Public application contract:** built-in and third-party apps use the same
-  supported exports. Keep conversions at transport boundaries and domain
-  rules in the owning application.
+  grants. After locking, recheck access in the same transaction. Test all
+  callers of shared policy, including workspace tests. Visibility grants nothing.
+- **Public application contract:** use documented exports. Keep feature code
+  independent of other applications. Discover providers through the platform.
+  Keep conversions at transport boundaries and domain rules in the owning app.
 - **Server and browser:** SSR owns initial data and permissions. Solid islands
   own only the interaction that needs a browser. Reload, navigation, and URL
   state preserve the same result.
@@ -198,7 +191,9 @@ Before calling a change complete, decide which of these apply:
   contracts. If no shared primitive fits, explain the gap and agree with the
   maintainer whether to extend `@k2b/ui` or create app-owned UI. Custom UI must
   follow the same tokens, semantics, interaction, accessibility, responsive,
-  and theme principles.
+  and theme principles. Use the shared access dialog with `target: { type, id }`
+  for resource grants. Keep it mounted during refetches. Use human names
+  for principals. Use `Lightbox` for file previews.
 - **Application set:** the application list is derived from the workspace
   through `scripts/workspace.ts`; the `app-set` check fails on drift between
   the workspace, Compose files, and CI.
@@ -224,7 +219,9 @@ Before calling a change complete, decide which of these apply:
   bubble menu, slash menu) on `@k2b/ui`, with no Cloud dependencies;
 - `packages/stdlib` — standalone `@k2b/stdlib` library with no Cloud or UI
   dependencies, also used by projects outside Cloud;
-- other `packages/*` — independently owned built-in applications;
+- `packages/cloud-cli` — the `cld` host. `packages/speedtest` is a separate tool.
+  See `appIds()` in `scripts/workspace.ts` for deployable applications.
+  `runner` consumes leases without an HTTP entry point.
 - `docs-site/docs/en` — canonical developer and operations documentation;
 - `docs-site/src/ui/context` and `docs-site/src/ui/demo-sections` — canonical
   UI guidance and representative live states;
@@ -250,44 +247,41 @@ After a fresh clone or lockfile change, run `bun install --frozen-lockfile`.
 
 - `bun run dev` starts the infrastructure and core stack; use `dev:full` only
   when every optional application is needed.
-- Use `dev:start`, `dev:stop`, `dev:restart`, and `dev:rebuild` for specific
-  applications; use `dev:logs` and `dev:status` to inspect them. Application
-  source and `packages/core` changes restart only their owning service;
-  `packages/cloud/src`, `packages/cloud/scripts`, and root `styles.css` changes
-  restart all running Cloud services with `dev:restart --running`. UI,
-  dependency, package-manifest, and Dockerfile changes rebuild only the
-  consumers needed for the task.
+- Containers do not watch source files. Restart the owner of changed app
+  source with `bun run dev:restart ID`. For `packages/gateway/src`, run
+  `bun run dev:restart gateway gateway-ops`. For `packages/cloud/src`,
+  `packages/cloud/scripts` or root `styles.css`, run `bun run dev:restart --running`.
+- Use `dev:rebuild` for affected consumers of UI, SSR, stdlib, dependency,
+  manifest or Dockerfile changes. Check readiness with `dev:status`.
 - `dev:down` removes the app stack but keeps its infrastructure available.
 - The documentation service runs from `docs-site/compose.yml`; see
   [Monorepo development](docs-site/docs/en/operations/monorepo-development.md).
 - Run `bun run dev:help` for the complete current command catalog.
 
-The root commands are `dev`, `dev:full`, `dev:down`, `dev:start`, `dev:stop`,
-`dev:restart`, `dev:rebuild`, `dev:logs`, `dev:status`, `dev:help`, `dev:cld`,
-`check`, `format`, `test`, and `release:preflight`.
-
-Integration suites run only when `CLOUD_TEST_DATABASE_URL`,
-`CLOUD_TEST_NATS_SERVERS`, and `CLOUD_TEST_VALKEY_URL` (and, where needed,
-`CLOUD_TEST_FILEGATE_URL`, `CLOUD_TEST_GOTENBERG_URL`, `CLOUD_TEST_RSQL_URL`)
-are set explicitly. They refuse a database whose name does not end in `_test`
-and fail loudly when a target is unreachable. Never point them at the
-development database. `bun run test` without these variables runs unit,
-render, and behavior tests and reports the skipped integration files;
-`bun run test --integration` runs only the integration files.
+Integration files must import the gate through a path containing
+`scripts/fixtures/test-infra`. Never list files manually. Set only the
+`CLOUD_TEST_*` targets each suite needs. Use a dedicated database ending in
+`_test` and a test bucket ending in `-test`. Never use development data.
+`bun run test` reports skipped integration files without those targets.
+`bun run test --integration` selects integration files and requires a target.
+See [Integration testing](docs-site/docs/en/contributing/testing-integration.md)
+for credentials, `connectTestNats()`, `testSyncNamespace()` and isolated fixtures.
 
 Reuse a healthy existing stack when possible. Start only what the task needs,
 and stop only processes or containers you started and can identify exactly.
 
 When testing the current checkout against the development server, use
-`bun run dev:cld -- <args>`. It runs the workspace CLI source against
-`http://localhost:3000` and keeps its own configuration under `.local/cld/`,
+`bun run dev:cld -- --profile NAME <args>`. It runs the workspace CLI source against
+the loopback development server on port 3000 and keeps its own configuration under `.local/cld/`,
 separate from the installed `cld`. Do not use an installed `cld` for this path
 because it may lag behind the checkout. Installed `cld` remains the right choice when the
 task only operates a deployed Cloud installation.
 
-Dependency changes belong to the package that imports them. Shared versions
-use the root catalog; published packages must resolve to concrete versions.
-Update `bun.lock` with the manifest; `bun run check` verifies the result.
+Declare dependencies in the importing package. Pin exact versions. Use
+`catalog:` for catalog entries in private packages and matching exact versions
+in published packages. Peer ranges must include the workspace version.
+Update `bun.lock` with the manifest. Keep the platform's `sideEffects` list
+exact. Check published entries in a packed consumer outside the workspace.
 
 Do not add speculative hooks, aliases, compatibility paths, casts,
 placeholders, or adjacent cleanup. Preserve identity, permission, lifecycle,
@@ -305,7 +299,9 @@ Keep detailed API knowledge in canonical documentation. Change `cloud-dev`
 or `cloud-ui` only when the stable development workflow or a cross-cutting
 platform invariant changes. Read
 [Document Cloud core changes](docs-site/docs/en/contributing/document-cloud-core-changes.md)
-for exact ownership and documentation checks.
+for exact ownership. Run `bun run --cwd docs-site verify:docs` for site changes.
+Update `docs-site/evals/<skill>/evals.json` when the public workflow changes.
+Use `bun scripts/check.ts skills` for structure, required terms and local paths.
 
 ## Verify the seam you changed
 
@@ -319,14 +315,16 @@ A fix pull request answers "How do we prevent this next time?" with a guard
 Follow [Add a lesson](docs-site/docs/en/contributing/lessons-learned.md#add-a-lesson);
 never insert entries into the shared page, which Fibel assembles at runtime.
 
-Draft pull requests run light checks in `check`; their required `gate` is red
-by design, even when those checks pass. After marking a PR ready for review,
-wait for the **new full gate run** to pass before merging or enabling auto-merge.
-The full `gate` check runs `bun run check`, `bun run test`, and the integration
-suites with `CLOUD_TEST_*`, plus path-filtered jobs such as Grids
-certification, WebKit browser tests, documentation checks, and an image boot
-smoke when their inputs changed. It runs on the pull request and again in the
-merge queue, and its result is authoritative.
+Draft PRs run setup, `bun run check` and PR metadata checks. Their `gate`
+fails by design. Marking a PR ready starts a new run. PR test shards select
+affected workspaces and consumers. Integration can skip on a PR. The merge
+queue runs the full workspace selection. WebKit, Grids, docs, packed consumers
+and image checks have their own path filters. The queue's gate is authoritative.
+
+In workflows use `./.github/actions/install`, `.github/psql.sh` and
+`.github/start-playwright.sh`. Give cleanup steps their own timeouts.
+Use the pinned GHCR mirror for Docker Hub images. Install image dependencies
+with `bun scripts/ci-install.ts --image`. Set `INSTALL_LIMIT_SECONDS=120` in CI.
 
 Locally, run `bun run --cwd packages/<package> typecheck` and
 `bun run test --filter packages/<package>` for each package you touched; the
@@ -334,8 +332,19 @@ focused run includes the package's behavior and Chromium browser tests. Add
 `bun run test --integration --filter packages/<package>` against the local
 test infrastructure when server code changed. Run the full `bun run check` and
 `bun run test` only when a change touches the repository checks, the build or
-test system, or many packages. Testing owns this rule; see
-[What CI runs](docs-site/docs/en/contributing/testing.md#what-ci-runs).
+test system, or many packages. See [What CI runs](docs-site/docs/en/contributing/testing-ci.md#what-ci-runs).
+
+Read [Testing](docs-site/docs/en/contributing/testing.md) before adding tests.
+Use `testShortId()` for short IDs and freeze clocks. Avoid `.only`, downloads
+at import time and module mocks outside isolated suites. Gate SQL in hooks.
+Call `.execute()` before passing lazy SQL to promise matchers.
+Name DOM tests `*.behavior.test.ts(x)`. Read SSR props with `islandProps()`.
+For [browser tests](docs-site/docs/en/contributing/testing-browsers.md), use
+`launchBrowser()`, at least `launchHookMs` for launch hooks and `pageErrors(page)`.
+Wait for observable state with a deadline.
+Bound child processes and cleanup. Split growing suites by measured CI times.
+Test upgrades with existing data and queued work. Verify denied requests
+against an existing target. For SQL budgets, assert the whole batch ran.
 
 Review only the owned diff and run `git diff --check`. A finished handoff says
 what behavior changed, which boundaries were checked, what ran, what passed,
