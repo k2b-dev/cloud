@@ -152,6 +152,7 @@ for (const view of [wide, phone]) {
               icon: "ti ti-check",
               sentence: "Robin completed the task",
               summary: "Completed task",
+              details: [],
               by: "Robin",
               count: 2,
             },

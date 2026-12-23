@@ -274,6 +274,10 @@
 .it-sec.it-fold {
   padding-block: 0;
 }
+/* A note keeps its own lines. */
+.it-was {
+  white-space: pre-line;
+}
 .it-chk.it-on {
   color: var(--k2-n500);
 }

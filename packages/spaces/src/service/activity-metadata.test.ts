@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
-import { assigneeChangeMetadata, itemChangeMetadata } from "./activity-metadata";
+import { assigneeChange, changeFacts, hasChanges, itemChangeMetadata, listDifference, tagChange } from "./activity-metadata";
 
 const before: Parameters<typeof itemChangeMetadata>[0] = {
-  columnId: "column",
   title: "Before",
   description: "Old private content",
   location: null,
@@ -17,28 +16,61 @@ const before: Parameters<typeof itemChangeMetadata>[0] = {
   recurringEventId: null,
   recurrenceId: null,
 };
-test("records changed field names and presentation dates without copying text", () => {
+test("records the values before and after, and of a description only that it changed", () => {
   const metadata = itemChangeMetadata(before, {
     ...before,
     title: "New title",
     description: "New private content",
+    url: "https://private.example",
     deadline: "2026-10-23",
+    priority: "high",
+    estimatedDurationMinutes: 30,
   });
-  expect(metadata).toEqual({ changed: ["title", "description", "deadline"], deadline: "2026-10-23" });
-  expect(JSON.stringify(metadata)).not.toContain("private content");
-  expect(JSON.stringify(metadata)).not.toContain("New title");
-  expect(itemChangeMetadata(before, before)).toEqual({ changed: [] });
-});
-test("records removed dates and all-day schedule facts", () => {
-  expect(itemChangeMetadata({ ...before, deadline: "2026-10-23" }, before)).toEqual({ changed: ["deadline"], deadline: null });
-  expect(itemChangeMetadata({ ...before, allDay: true }, { ...before, allDay: true, startsAt: "2026-10-24T00:00:00Z" })).toEqual({
-    changed: ["startsAt"],
-    startsAt: "2026-10-24T00:00:00Z",
-    allDay: true,
+  expect(metadata).toEqual({
+    changed: ["description", "url"],
+    changes: {
+      title: { from: "Before", to: "New title" },
+      deadline: { from: null, to: "2026-10-23" },
+      priority: { from: null, to: "high" },
+      estimate: { from: null, to: 30 },
+    },
   });
+  expect(JSON.stringify(metadata)).not.toContain("private");
 });
-test("records only added and removed principals", () => {
-  expect(assigneeChangeMetadata([{ id: "retained" }, { id: "removed" }], [{ id: "added" }, { id: "retained" }])).toEqual({
+test("the same values are no change, in whatever order a list comes", () => {
+  const [a, b] = [
+    { id: "a", name: "A" },
+    { id: "b", name: "B" },
+  ];
+  const same = itemChangeMetadata(before, before, {
+    tags: tagChange([a!, b!], [b!, a!]),
+    assignees: assigneeChange([{ id: "x" }, { id: "y" }], [{ id: "y" }, { id: "x" }]),
+  });
+  expect(same).toEqual({ changed: [], changes: {} });
+  expect(hasChanges(same)).toBeFalse();
+  expect(hasChanges(itemChangeMetadata(before, before, { tags: tagChange([a!], []) }))).toBeTrue();
+});
+test("an event's start and end are one value, and its facts name the fields that moved", () => {
+  const event = { ...before, startsAt: "2026-10-24T08:00:00.000Z", endsAt: "2026-10-24T09:00:00.000Z" };
+  const { changes } = itemChangeMetadata(event, { ...event, endsAt: "2026-10-24T10:00:00.000Z" });
+  expect(changes).toEqual({
+    schedule: {
+      from: { startsAt: event.startsAt, endsAt: event.endsAt, allDay: false },
+      to: { startsAt: event.startsAt, endsAt: "2026-10-24T10:00:00.000Z", allDay: false },
+    },
+  });
+  expect(changeFacts(changes)).toEqual({
+    changed: ["endsAt"],
+    startsAt: event.startsAt,
+    endsAt: "2026-10-24T10:00:00.000Z",
+    allDay: false,
+  });
+  expect(itemChangeMetadata(event, before).changes.schedule?.to).toBeNull();
+});
+test("names what a list gained and lost", () => {
+  expect(
+    listDifference(assigneeChange([{ id: "retained" }, { id: "removed" }], [{ id: "added" }, { id: "retained" }]), (id) => id),
+  ).toEqual({
     added: ["added"],
     removed: ["removed"],
   });

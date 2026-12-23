@@ -1,7 +1,7 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { query } from "@k2b/stdlib/solid";
 import { Button, Digest, Disclosure, Failed, Loading, Notice } from "@k2b/ui/v2";
-import { createMemo, createSignal, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { readResponseError } from "../../../lib/response";
 import { avatarOf } from "../../../overview-rows";
@@ -25,6 +25,8 @@ type Row = {
   summary: string;
   by: string;
   count: number;
+  /** What the summary leaves out, a line each; a row without it does not open. */
+  details: string[];
   person?: { name: string; image?: string };
   origin?: { name: string; href: string | null; runHref: string | null };
 };
@@ -88,6 +90,7 @@ export default function ItemHistorySection(props: Props) {
               person: row.person,
               actor: row.by,
               text: row.summary,
+              detail: row.details.length ? () => <For each={row.details}>{(line) => <div class="it-was">{line}</div>}</For> : undefined,
               tag: row.count > 1 ? `×${row.count}` : undefined,
               at: row.at,
               time: dates.formatDateTime(row.at, props.dateConfig),
