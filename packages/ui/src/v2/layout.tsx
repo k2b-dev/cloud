@@ -21,6 +21,8 @@ import {
   useContext,
 } from "solid-js";
 import { Dynamic, isServer } from "solid-js/web";
+import { MotifFrame } from "../internal/motif-frame";
+import { previewDrawing } from "../internal/state-drawings";
 import { useLocale } from "../intl/locale";
 import type { PageAccent } from "./accent";
 import { Announcer } from "./announce";
@@ -49,7 +51,7 @@ import { FabMenu, Menu, type MenuEntry, type MenuItem } from "./menu";
 import { useOverlayMessages } from "./overlay-messages";
 import { createPaneFloat, PaneFloatContext } from "./pane-float";
 import { safeProps } from "./safe-props";
-import { Empty, HeldValue, LoadingRows } from "./states";
+import { EmptyFrame, HeldValue, LoadingRows } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
 import { watchTouch } from "./touch";
@@ -282,10 +284,9 @@ export type WorkspaceProps = {
    */
   detail?: true | number;
   /**
-   * What stands in the detail's place while none is open: the same placeholder in every app, the `click` sign in a
-   * grey circle over the localized message "Nothing selected", in the middle of the free
-   * place. Leave it out; an app passes no `icon` or `text` of its own unless the place is no choice of an entry (say
-   * why where it does). Not on the phone, where the list is the page. `hero` stands above the sentence: a picture of
+   * What stands in the detail's place while none is open: the same placeholder in every app, the motif `preview`
+   * over the localized message "Nothing selected", in the middle of the free place. Leave it out; an app passes no
+   * `text` of its own unless the place is no choice of an entry (say why where it does). `icon` is not drawn any more. Not on the phone, where the list is the page. `hero` stands above the sentence: a picture of
    * the place as a whole, such as a `Heat` of the mails received per day with a line that sums it up.
    *
    * With `widen` nothing stands in the place: while no detail is open, the column before it takes the free width, and
@@ -452,7 +453,6 @@ export const Workspace = (incoming: WorkspaceProps) => {
     declared() === undefined || columns().some((column) => column.detail)
       ? undefined
       : {
-          icon: detailEmpty()?.icon ?? "click",
           text: detailEmpty()?.text ?? words().nothingSelected,
           hero: emptyHero(),
           widen: detailEmpty()?.widen === true,
@@ -713,6 +713,12 @@ const SplitContext = createContext<(entry: SplitEntry) => void>();
 const ContextualContext = createContext<Accessor<boolean>>();
 /** What a list of resolved children holds that renders something (`Show` and `{open && …}` leave the rest). */
 const rendered = (item: unknown) => item !== undefined && item !== null && typeof item !== "boolean" && item !== "";
+/** The motif of a place that waits for a choice; alone, so an island with a Workspace loads no other. */
+const Preview = () => (
+  <MotifFrame name="preview" auto>
+    <g innerHTML={previewDrawing} />
+  </MotifFrame>
+);
 /** What a column that is for a wide screen only says on the phone (`Pane wideOnly`). */
 export type WideOnlyNote = {
   /** A few words above the sentence, such as "Set up tables on a computer". */
@@ -861,7 +867,7 @@ export type PaneProps = {
   center?: boolean;
   /**
    * A task for a wide screen only, such as setting up a table, which is done on a computer: on the phone the column
-   * shows this one sentence (`Empty` with a screen's sign, the app's mark) in place of its content, under its head and its way back.
+   * shows this one sentence (`Empty` with the motif `preview`) in place of its content, under its head and its way back.
    * Server and phone draw the same; the stylesheet chooses, so nothing moves when the page comes alive. Its head stays
    * above the column (`headScrolls` does not apply), so the phone keeps it while the column gives way. With a
    * `title`, the sign, the title, the sentence and a way out (`action`, such as "Go to table") stand in the middle of
@@ -1230,7 +1236,7 @@ const PaneColumn = (incoming: PaneProps) => {
       <Show when={props.wideOnly}>
         {(note) => (
           <div class="k2-wide-note">
-            <Empty icon="device-desktop" tone="app" {...wideNote(note())} />
+            <EmptyFrame {...wideNote(note())} picture={<Preview />} />
           </div>
         )}
       </Show>
@@ -1509,7 +1515,7 @@ const SplitBody = (props: {
               <Show when={empty().hero}>
                 <div class="k2-detail-hero">{empty().hero}</div>
               </Show>
-              <Empty icon={empty().icon} text={empty().text} />
+              <EmptyFrame text={empty().text} picture={<Preview />} />
             </div>
           </section>
         )}
@@ -1861,7 +1867,7 @@ export type Tile = {
   /** Media only: the type on the picture's corner, such as `PDF`, or a video's length. */
   kind?: string;
   /** Media only: a separate shortcut on the picture, with the same icon, label and target as a Table rowAction. */
-  action?: RowAction;
+  action?: RowAction & { danger?: never };
   /** Media only: a quiet symbol at the end of the second line with its name, such as the sharing state. */
   sign?: { icon: string; label: string };
   /** The stable key of the tile, which a selection names; its `href` or title when not set. */
@@ -2243,7 +2249,7 @@ const TileEnd = (props: Pick<TilesProps, "items" | "paging"> & { visible: readon
     <Show when={props.paging?.hasMore()}>
       <div class="k2-tile-end-page" role="listitem" ref={watch}>
         <Show when={paging.failed()} fallback={<LoadingRows rows={3} />}>
-          <Failed text={words().failed} onRetry={() => void paging.retry(end)} />
+          <Failed quiet text={words().failed} onRetry={() => void paging.retry(end)} />
         </Show>
       </div>
     </Show>

@@ -151,7 +151,9 @@ export function FileTags(props: {
         <Show when={invalid()}>
           <span role="alert">{t().tagInvalid(ENTRY_TAG_LENGTH)}</span>
         </Show>
-        <Show when={failed()}>{(change) => <Failed text={t().tagSaveFailedFor(change().tag)} onRetry={() => void save(change())} />}</Show>
+        <Show when={failed()}>
+          {(change) => <Failed quiet text={t().tagSaveFailedFor(change().tag)} onRetry={() => void save(change())} />}
+        </Show>
         <pages.FirstPage />
         <Show when={current().length < ENTRY_TAG_LIMIT && (pages.paging.hasMore() || suggestions().length > ENTRY_TAG_LIMIT || browse())}>
           <Button variant="text" disabled={pending()} onClick={() => setBrowse(true)}>

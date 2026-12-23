@@ -136,7 +136,11 @@ for (const width of [1440, 390])
       await clear.waitFor();
       await settled(page);
       const place = () =>
-        state.locator(".k2-sign, .k2-state-text").evaluateAll((parts) => parts.map((part) => part.getBoundingClientRect().top));
+        state.locator(".k2-ill, .k2-state-text").evaluateAll((parts) => {
+          const tops = parts.map((part) => part.getBoundingClientRect().top);
+          // the state stands in the middle of its place: without the button both move by the same half of its room
+          return tops[1]! - tops[0]!;
+        });
       const stands = await place();
       await clear.focus();
       await page.keyboard.press("Enter");

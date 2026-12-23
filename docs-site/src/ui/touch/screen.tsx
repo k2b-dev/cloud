@@ -7,6 +7,7 @@ import {
   Dialog,
   Empty,
   Icon,
+  Illustration,
   Inline,
   Input,
   List,
@@ -147,7 +148,13 @@ function Navigation() {
       />
       <Show
         when={results().length}
-        fallback={<Empty icon="search-off" text="No matches." action={{ label: "Clear search", onClick: () => search("") }} />}
+        fallback={
+          <Empty
+            illustration={<Illustration name="search" />}
+            text="No matches."
+            action={{ label: "Clear search", onClick: () => search("") }}
+          />
+        }
       >
         <For each={groups}>
           {([id, title]) => {

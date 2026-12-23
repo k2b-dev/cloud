@@ -111,10 +111,16 @@ for (const width of [1440, 1024, 390])
         const own = document.querySelector<HTMLElement>('[data-probe="own"]')!;
         const left = (root: HTMLElement, selector: string) =>
           Math.round(root.querySelector(selector)!.getBoundingClientRect().left - root.getBoundingClientRect().left);
+        // a state has its motif and words in the middle of the column: how far off it they stand
+        const middle = (root: HTMLElement, selector: string) => {
+          const column = root.getBoundingClientRect();
+          const motif = root.querySelector(`${selector} > .k2-ill`)!.getBoundingClientRect();
+          return Math.abs(Math.round(motif.left + motif.width / 2 - column.left - column.width / 2));
+        };
         const notice = col.querySelector(".k2-notice")!.getBoundingClientRect();
         return {
           facts: left(col, ":scope > .k2-facts dt"),
-          empty: left(col, ":scope > .k2-state > .k2-sign"),
+          empty: middle(col, ":scope > .k2-state"),
           notice: left(col, ":scope > .k2-notice"),
           noticeEnd: Math.round(col.getBoundingClientRect().right - notice.right),
           title: left(col, ":scope > .k2-sec .k2-sh > h2"),
@@ -126,10 +132,10 @@ for (const width of [1440, 1024, 390])
           row: left(col, ":scope > .k2-sec .k2-row-lead"),
           sectionFacts: left(col, ":scope > .k2-sec .k2-facts dt"),
           // at the root of a port, and in a v2 List
-          own: left(own, ":scope > .k2-state > .k2-sign"),
+          own: middle(own, ":scope > .k2-state"),
           // in a folded Group of the Section: on the Group's own text edge inside its frame
           // (a notice is a band across the Group's body: its sign stands on that edge)
-          group: [".k2-row-lead", ".k2-facts dt", ".k2-state > .k2-sign", ".k2-notice > .k2-icon"].map((selector) => {
+          group: [".k2-row-lead", ".k2-facts dt", ".k2-notice > .k2-icon"].map((selector) => {
             const frame = col.querySelector<HTMLElement>(".k2-group")!;
             const part = frame.querySelector(`.k2-group-body ${selector}`)!.getBoundingClientRect();
             return Math.round(part.left - frame.getBoundingClientRect().left - frame.clientLeft);
@@ -148,7 +154,7 @@ for (const width of [1440, 1024, 390])
         row: 0,
         sectionFacts: 0,
         own: 0,
-        group: Array(4).fill(width < 1024 ? 12 : 16),
+        group: Array(3).fill(width < 1024 ? 12 : 16),
         list: width < 1024 ? 16 : 20,
       });
       // a dialog opened from that Section keeps the edge of a dialog

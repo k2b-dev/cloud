@@ -285,14 +285,13 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
     return [...listed];
   };
   // Where Files shows no file (none running, or loading failed), the way to all versions stands under the message.
-  const versions = () => ({ label: v().versionsAll, href: withQuery(props.data.href, { tab: "versions" }), icon: "history" });
+  const versions = () => ({ label: v().versionsAll, href: withQuery(props.data.href, { tab: "versions" }) });
   return (
     <Show
       when={view() && view()!.state !== "error"}
       fallback={
         <Empty
-          icon="alert-triangle"
-          tone="bad"
+          motif="error"
           title={v().filesFailed}
           text={v().filesFailedHint}
           retry={{ label: v().tryAgain, onClick: () => void retry() }}
@@ -300,7 +299,7 @@ function Files(props: { data: CodePageData; state: CodePageReady; text: CodeProj
         />
       }
     >
-      <Show when={ready()} fallback={<Empty icon="code" title={v().filesNone} text={null} link={versions()} />}>
+      <Show when={ready()} fallback={<Empty motif="welcome" title={v().filesNone} text={null} link={versions()} />}>
         {(current) => (
           <div class="cp-repo">
             <nav class="cp-tree" aria-label={v().filesLabel}>

@@ -67,7 +67,7 @@ for (const view of [wide, phone]) {
       await dialog.getByRole("option").filter({ hasNotText: "Night shift" }).first().waitFor({ state: "detached" });
       expect(await dialog.getByRole("option").allTextContents()).toEqual(["Night shift"]);
       await field.fill("zzz");
-      await dialog.getByText("Nothing matches “zzz”.").waitFor();
+      await dialog.getByText("No matches.").waitFor();
       expect(await visibleCount(dialog.getByRole("option"))).toBe(0);
       await field.fill("ware");
       await dialog.getByRole("option", { name: "Warehouse" }).click();
