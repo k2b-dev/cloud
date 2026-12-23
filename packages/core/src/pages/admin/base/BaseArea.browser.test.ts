@@ -229,7 +229,7 @@ test("the PDF test reports in a toast and a failure in place; the legacy setting
   await page.getByText("No legacy settings found.").waitFor({ state: "visible" });
 
   await button("Clear settings cache").click();
-  await page.getByText("Cache cleared", { exact: true }).waitFor();
+  await page.getByRole("region", { name: "Notifications" }).getByText("Cache cleared", { exact: true }).waitFor();
   expect(errors).toEqual([]);
 }, 30_000);
 
