@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { text as streamText } from "node:stream/consumers";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import { launchHookMs, settled } from "../../../../../ui/test/browser";
 import { WERKSTATT_BASE } from "../_fixtures/bases";
 import {
@@ -26,6 +26,7 @@ import {
   v2BuildMs,
   wide,
 } from "../v2.browser-fixture";
+import { listOf, type SqlRun } from "./model";
 
 beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(process.env.GRIDS_V2_SHOTS), launchHookMs);
@@ -33,17 +34,18 @@ afterAll(stopV2Browser);
 
 const laptop: View = { width: 1024, height: 768, touch: false, name: "1024" };
 const CONSOLE = `/app/grids/${WERKSTATT_BASE.id}/-/sql`;
-/** The page as Cloud serves it: on the phone the shell's bar names the page and carries its one "…" (`page.tsx`). */
+/** The page as Cloud serves it: on the phone the shell's bar names the page (`page.tsx`). */
 const openConsole = (view: View, address: string, configure: (tab: Page) => Promise<void>) =>
-  openV2(view, address, configure, { title: "SQL-Konsole", headTitle: "page" }, { pageMenu: true });
+  openV2(view, address, configure, { title: "SQL-Konsole", headTitle: "page" });
 type Call = { method: string; path: string; query: string; body: unknown };
 
 /**
  * Stands in for the console's API: a query with `json_each` is cut, one naming the table "kunde" fails, and one with
- * "-- langsam" answers only once `slow` is done.
+ * "-- langsam" answers only once `slow` is done. It keeps each run, as the server does, for the next look at the history.
  */
 const serve = async (tab: Page, slow?: Promise<void>) => {
   const calls: Call[] = [];
+  const ran: SqlRun[] = [];
   await tab.route(`${origin}/api/grids/bases/**`, async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -57,6 +59,12 @@ const serve = async (tab: Page, slow?: Promise<void>) => {
     const path = calls.at(-1)!.path;
     if (path === "" && request.method() === "POST") {
       const sql = String(body?.sql ?? "");
+      ran.unshift({
+        id: String(100 + ran.length),
+        sql,
+        at: "2026-11-30T09:45:00.000Z",
+        summary: { outcome: "rows", rows: 18, ms: 12, bytes: 2150, truncated: null },
+      });
       if (sql.includes("-- langsam")) {
         await slow;
         // the console may have let go of the request meanwhile
@@ -72,7 +80,7 @@ const serve = async (tab: Page, slow?: Promise<void>) => {
               : openInvoicesOutcome,
       });
     }
-    if (path === "/runs") return route.fulfill({ json: sqlConsoleFixture().runs });
+    if (path === "/runs") return route.fulfill({ json: listOf([...ran, ...sqlConsoleFixture().runs.items]) });
     if (path === "/saved" && request.method() === "GET")
       return route.fulfill({
         json: {
@@ -112,6 +120,12 @@ const serve = async (tab: Page, slow?: Promise<void>) => {
 
 const editor = (tab: Page) => tab.getByRole("textbox", { name: "SQL-Abfrage", exact: true });
 const runButton = (tab: Page) => tab.getByRole("button", { name: /^Ausführen/ }).first();
+/** Shows a tab of the side; on the phone the side first takes the place of the editor. */
+const showSide = async (tab: Page, view: View, which: "Tabellen" | "Gemerkt" | "Verlauf") => {
+  if (view === phone) await tab.getByRole("button", { name: "Tabellen, gemerkte Abfragen und Verlauf", exact: true }).click();
+  await tab.locator(".sq-seg").getByText(which, { exact: true }).click();
+};
+const isFocused = (target: Locator) => target.evaluate((element) => element === document.activeElement);
 
 describe("Grids v2 SQL console", () => {
   test("the context column has a full-height draggable separator", async () => {
@@ -174,12 +188,12 @@ describe("Grids v2 SQL console", () => {
           headLine: "0px",
           resultLine: [0, "1px"],
         });
-        // the head holds only "Ausführen" and the menu of the other ways
-        expect(await tab.locator(".sq-bar button").filter({ visible: true }).count()).toBe(2);
+        // the head holds only "Ausführen" and the menu of the other ways, on the phone also the way to the side
+        expect(await tab.locator(".sq-bar button").filter({ visible: true }).count()).toBe(view === phone ? 3 : 2);
         expect(
           await tab.locator('.sq-bar [data-k2-part="SplitButton"]').getByRole("button", { name: "Ausführen", exact: true }).count(),
         ).toBe(1);
-        expect(await tab.getByText("Noch nichts ausgeführt", { exact: true }).count()).toBe(1);
+        expect(await tab.getByText("Noch nichts ausgeführt.", { exact: true }).count()).toBe(1);
         expect(await tab.locator('[data-k2-part="Loading"]').count()).toBe(0);
         expect(calls).toEqual([]);
         await shoot(tab, `sql-open-${view.name}`);
@@ -387,7 +401,6 @@ describe("Grids v2 SQL console", () => {
 
       const cancel = naming.getByRole("button", { name: "Abbrechen", exact: true });
       const name = naming.getByRole("textbox", { name: "Name", exact: true });
-      const isFocused = (target: typeof cancel) => target.evaluate((element) => element === document.activeElement);
 
       // on the phone the dialog starts on its first action, not in the text field, so no keyboard opens unasked
       await openNaming();
@@ -477,11 +490,14 @@ describe("Grids v2 SQL console", () => {
       expect(await tab.locator(".sq-side .h.sv").filter({ hasText: "Umsatz je Kunde" }).count()).toBe(0);
 
       await tab.locator(".sq-seg").getByText("Verlauf", { exact: true }).click();
-      const previous = tab.locator('.sq-side [data-k2-part="Digest.Entry"]').nth(1);
-      expect(await previous.locator("time").getAttribute("datetime")).toBeTruthy();
-      await previous.getByRole("button").click();
+      // a run is named as its query names itself, under the day it ran on
+      const previous = tab.getByRole("group", { name: "Heute", exact: true }).getByRole("button").nth(1);
+      expect(await previous.innerText()).toContain("Umsatz je Kunde");
+      expect(await previous.innerText()).toContain("Fehler in Zeile 3");
+      expect(await previous.locator("time").getAttribute("datetime")).toBe("2026-11-30T09:38:00.000Z");
+      await previous.click();
       expect(await editor(tab).inputValue()).toStartWith("-- Umsatz je Kunde");
-      expect(await tab.getByText("Noch nichts ausgeführt", { exact: true }).count()).toBe(1);
+      expect(await tab.getByText("Noch nichts ausgeführt.", { exact: true }).count()).toBe(1);
       await shoot(tab, "sql-history-1440");
       expect(errors).toEqual([]);
     } finally {
@@ -507,8 +523,10 @@ describe("Grids v2 SQL console", () => {
         .getByText(/^Gemerkt/)
         .click();
       await tab.locator(".sq-side").getByText("Umsatz je Kunde", { exact: true }).click();
+      // what was typed stands nowhere else yet: the console asks before the other query takes its place
+      await tab.getByRole("alertdialog").getByRole("button", { name: "Verwerfen und öffnen", exact: true }).click();
+      await tab.getByText("Noch nichts ausgeführt.", { exact: true }).waitFor();
       expect(await editor(tab).inputValue()).toStartWith("-- Umsatz je Kunde");
-      expect(await tab.getByText("Noch nichts ausgeführt", { exact: true }).count()).toBe(1);
       // Run answers at once, for the query now in the editor
       await runButton(tab).click();
       await tab.locator(".sq-err").waitFor();
@@ -589,6 +607,17 @@ describe("Grids v2 SQL console", () => {
         const cell = await rows.nth(1).locator("td").nth(2).boundingBox();
         expect(cell?.width).toBeLessThanOrEqual(481);
         await shoot(tab, `sql-worst-${view.name}`);
+        // 200 tables, each with its label and its name in SQL to read, however long they are
+        await showSide(tab, view, "Tabellen");
+        const lines = await tab.locator(".sq-tree .tb").evaluateAll((all) =>
+          all.map((line) => {
+            const box = line.getBoundingClientRect();
+            const [label, name] = [line.querySelector("b")!, line.querySelector(".tb-name")!].map((each) => each.getBoundingClientRect());
+            return box.height === 36 && label!.width >= 40 && name!.width >= 40 && label!.right <= name!.left && name!.right < box.right;
+          }),
+        );
+        expect(lines).toEqual(Array.from({ length: 200 }, () => true));
+        await shoot(tab, `sql-worst-tables-${view.name}`);
         if (view === wide) {
           await tab
             .locator(".sq-seg")
@@ -608,24 +637,192 @@ describe("Grids v2 SQL console", () => {
     }
   }, 30_000);
 
-  test("on the phone the side opens from the bar's menu as a sheet", async () => {
+  // the way of the approved mockup: find a table, open it, put a column in, run, and take the query back from the history
+  for (const view of [wide, phone]) {
+    test(`a table is found and opened, its column goes into the query, and the run comes back from the history (${view.name})`, async () => {
+      let calls: Call[] = [];
+      const { context, tab, errors } = await openConsole(view, CONSOLE, async (tab) => {
+        calls = await serve(tab);
+      });
+      try {
+        const side = tab.getByRole("complementary", { name: "Tabellen, gemerkte Abfragen und Verlauf", exact: true });
+        const parts = side.getByRole("group", { name: "Ersatzteile", exact: true });
+        const line = side.getByRole("button", { name: "Ersatzteile", exact: true });
+        await editor(tab).fill("SELECT  FROM ersatzteile");
+        await editor(tab).evaluate((area: HTMLTextAreaElement) => area.setSelectionRange(7, 7));
+        await settled(tab);
+        await showSide(tab, view, "Tabellen");
+
+        // the drawing's numbers: the side 300 px wide or the whole phone, its tabs 48, the search 36, a table 36, a column 32
+        const edge = view === phone ? 16 : 20;
+        const at = await tab.evaluate(() => {
+          const place = document.querySelector(".sq-side")!.getBoundingClientRect();
+          const of = (part: string) => {
+            const box = document.querySelector(`.sq-side ${part}`)!.getBoundingClientRect();
+            return [box.left - place.left, box.top - place.top, place.right - box.right, box.height].map(Math.round);
+          };
+          return {
+            width: place.width,
+            head: of(".sq-seg"),
+            search: of(".sq-find > *"),
+            table: of(".tb"),
+            sign: of(".tb-open > :first-child"),
+            chevron: of(".tb-chev"),
+            column: of(".fl"),
+            name: of(".fl-name").slice(0, 1),
+            type: of(".fl-type").slice(2, 3),
+          };
+        });
+        const field = view === phone ? 44 : 36;
+        const first = 48 + edge + field + edge;
+        expect(at).toEqual({
+          width: view === phone ? 390 : 300,
+          head: [0, 0, 0, 48],
+          search: [edge, 48 + edge, edge, field],
+          table: [0, first, 0, 36],
+          sign: [edge, first + 10, (view === phone ? 390 : 300) - edge - 17, 17],
+          chevron: [(view === phone ? 390 : 300) - edge - 17, first + 10, edge, 17],
+          column: [0, first + 36, 0, 32],
+          name: [44],
+          type: [edge],
+        });
+        await shoot(tab, `sql-tables-${view.name}`);
+        expect(await axeViolations(tab)).toEqual([]);
+
+        // the search opens what it finds and shows only the columns meant; a line folds it again
+        const search = side.getByRole("searchbox", { name: "Tabelle oder Feld", exact: true });
+        await search.fill("mindest");
+        expect(await side.locator(".tb").count()).toBe(1);
+        expect(await parts.getByRole("button").allInnerTexts()).toEqual(["mindestbestand\nText"]);
+        await line.click();
+        expect(await line.getAttribute("aria-expanded")).toBe("false");
+        await search.fill("");
+        expect(await side.locator(".tb").count()).toBe(6);
+        expect(await line.getAttribute("aria-expanded")).toBe("false");
+        await line.click();
+        expect(await line.getAttribute("aria-expanded")).toBe("true");
+
+        // a column goes in where the caret stands, and the person writes on
+        await parts.getByRole("button", { name: /^mindestbestand/ }).click();
+        const query = "SELECT mindestbestand FROM ersatzteile";
+        expect(await editor(tab).inputValue()).toBe(query);
+        expect(await isFocused(editor(tab))).toBe(true);
+        expect(await side.isVisible()).toBe(view !== phone);
+
+        await runButton(tab).click();
+        await tab.getByText("Campus-Café Nord", { exact: true }).waitFor();
+        expect(calls.filter((call) => call.path === "").map((call) => call.body)).toEqual([{ sql: query }]);
+        await editor(tab).fill("SELECT 2");
+        // the result stays, and says that it answers the query as it was
+        expect(await tab.locator(".sq-meta").innerText()).toContain("vor der Änderung");
+        await showSide(tab, view, "Verlauf");
+        const last = side.getByRole("group", { name: "Heute", exact: true }).getByRole("button").first();
+        expect(await last.innerText()).toContain(query);
+        await shoot(tab, `sql-runs-${view.name}`);
+        expect(await axeViolations(tab)).toEqual([]);
+        // "SELECT 2" is neither run nor saved: it stays until the person lets it go
+        await last.click();
+        const question = tab.getByRole("alertdialog", { name: "Änderungen an der Abfrage verwerfen?" });
+        await question.getByRole("button", { name: "Abbrechen", exact: true }).click();
+        await question.waitFor({ state: "hidden" });
+        expect(await editor(tab).inputValue()).toBe("SELECT 2");
+        await last.click();
+        await question.getByRole("button", { name: "Verwerfen und öffnen", exact: true }).click();
+        await question.waitFor({ state: "hidden" });
+        await settled(tab);
+        expect(await editor(tab).inputValue()).toBe(query);
+        expect(await isFocused(editor(tab))).toBe(true);
+        expect(await side.isVisible()).toBe(view !== phone);
+        await expectClean(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+  }
+
+  test("on the phone the side takes the place of the editor; Escape and its × bring the editor and the focus back", async () => {
     const { context, tab, errors } = await openConsole(phone, CONSOLE, async (tab) => {
       await serve(tab);
     });
     try {
-      await tab.getByRole("button", { name: "SQL-Konsole", exact: true }).click();
-      await tab.getByRole("menuitem", { name: "Gemerkt", exact: true }).click();
-      const sheet = tab.getByRole("dialog", { name: "Gemerkt" });
-      await sheet.waitFor();
-      expect(await sheet.getByText("Ersatzteile unter Mindestbestand", { exact: true }).count()).toBe(1);
-      // the sheet's own line says who sees the list; its end does not say it again
-      expect(await sheet.getByText("Nur für dich", { exact: true }).count()).toBe(1);
+      const way = tab.getByRole("button", { name: "Tabellen, gemerkte Abfragen und Verlauf", exact: true });
+      const main = tab.locator(".sq-main");
+      await way.click();
+      expect(await main.isVisible()).toBe(false);
+      expect(await isFocused(tab.locator(".sq-seg").getByRole("button", { name: "Tabellen", exact: true }))).toBe(true);
+      await tab.keyboard.press("Escape");
+      expect(await main.isVisible()).toBe(true);
+      expect(await isFocused(way)).toBe(true);
+      await showSide(tab, phone, "Gemerkt");
+      expect(await tab.getByText("Ersatzteile unter Mindestbestand", { exact: true }).isVisible()).toBe(true);
       await shoot(tab, "sql-saved-390");
-      await sheet.getByText("Umsatz je Kunde", { exact: true }).click();
+      await tab.getByRole("button", { name: "Zurück zum Editor", exact: true }).click();
+      expect(await isFocused(way)).toBe(true);
+      await showSide(tab, phone, "Gemerkt");
+      await tab.locator(".sq-side").getByText("Umsatz je Kunde", { exact: true }).click();
       expect(await editor(tab).inputValue()).toStartWith("-- Umsatz je Kunde");
+      expect(await main.isVisible()).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
     }
   }, 30_000);
+
+  test("nothing found, no tables, a query that was not sent and a history that did not load each say so, with a way on", async () => {
+    const { context, tab } = await openConsole(wide, CONSOLE, async (tab) => {
+      await serve(tab);
+    });
+    try {
+      const search = tab.getByRole("searchbox", { name: "Tabelle oder Feld", exact: true });
+      await search.fill("gibt es nicht");
+      await tab.getByText("Keine Tabelle und kein Feld passt.").waitFor();
+      await tab.getByRole("button", { name: "Suche zurücksetzen", exact: true }).click();
+      expect(await tab.locator(".sq-side .tb").count()).toBe(6);
+      expect(await isFocused(search)).toBe(true);
+
+      let down = true;
+      await tab.route(/\/sql$/, (route) =>
+        down ? route.fulfill({ status: 500, json: { code: "INTERNAL", message: "x" } }) : route.fallback(),
+      );
+      await tab.route(/\/sql\/runs/, (route) =>
+        down ? route.fulfill({ status: 500, json: { code: "INTERNAL", message: "x" } }) : route.fallback(),
+      );
+      await runButton(tab).click();
+      await tab.getByText("Die Abfrage ließ sich nicht senden.").waitFor();
+      await shoot(tab, "sql-failed-1440");
+      down = false;
+      await tab.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
+      await tab.getByText("Campus-Café Nord", { exact: true }).waitFor();
+
+      // the query runs, but its run does not come into the history
+      await tab.unroute(/\/sql$/);
+      down = true;
+      await runButton(tab).click();
+      await showSide(tab, wide, "Verlauf");
+      await tab.getByText("Der Verlauf ließ sich nicht aktualisieren.").waitFor();
+      await shoot(tab, "sql-runs-failed-1440");
+      down = false;
+      await tab.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
+      await tab.getByText("Der Verlauf ließ sich nicht aktualisieren.").waitFor({ state: "detached" });
+    } finally {
+      await context.close();
+    }
+
+    for (const view of [wide, phone]) {
+      const empty = await openConsole(view, `${CONSOLE}?leer`, async (tab) => {
+        await serve(tab);
+      });
+      try {
+        await showSide(empty.tab, view, "Tabellen");
+        expect(await empty.tab.getByText("Diese Base hat noch keine Tabellen.", { exact: true }).isVisible()).toBe(true);
+        expect(await empty.tab.getByRole("searchbox", { name: "Tabelle oder Feld" }).count()).toBe(0);
+        await shoot(empty.tab, `sql-no-tables-${view.name}`);
+        expect(await axeViolations(empty.tab)).toEqual([]);
+        expect(empty.errors).toEqual([]);
+      } finally {
+        await empty.context.close();
+      }
+    }
+  }, 60_000);
 });

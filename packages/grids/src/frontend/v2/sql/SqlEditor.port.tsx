@@ -42,9 +42,11 @@ const iconOf = (field: SqlFieldInfo): string => {
 
 export type Completion = { label: string; detail: string; icon: string };
 
-/** What the page can do with the editor: put a name where the caret stands, and the caret at an error's place. */
+/** What the page can do with the editor: write on in it, put a name where the caret stands, and the caret at an error's place. */
 export type SqlEditorHandle = {
-  /** Types a name at the caret, as if it were typed: undo takes it back. */
+  /** Puts the caret at the end of the query. */
+  focus: () => void;
+  /** Types a name at the caret or over what is selected, as if it were typed: undo takes it back. */
   insert: (word: string) => void;
   /** Puts the caret at a line and character (from 1, as the server counts them) and returns its offset in the text. */
   goTo: (line: number, column: number) => number;
@@ -75,8 +77,9 @@ export type SqlEditorProps = {
  */
 export default function SqlEditor(props: SqlEditorProps) {
   let field: CodeFieldHandle | undefined;
-  // the caret as an offset in the text, where a name from the side goes in
-  const [at, setAt] = createSignal(0);
+  let host: HTMLDivElement | undefined;
+  // the caret as an offset in the text; until it was in the field once, a name from the side goes in at the end
+  const [at, setAt] = createSignal<number | null>(null);
   // the names offered, and the table whose fields they are after "alias."
   const [choices, setChoices] = createSignal<{ start: number; items: Completion[]; table?: string } | null>(null);
   const [active, setActive] = createSignal(0);
@@ -136,13 +139,17 @@ export default function SqlEditor(props: SqlEditorProps) {
     if (!open) return;
     setChoices(null);
     // typed by the field itself: onInput brings the new text, the caret stands after the name, and undo takes it back
-    field?.replace(open.start, at(), item.label);
+    field?.replace(open.start, at() ?? props.text.length, item.label);
   };
 
   props.ref?.({
-    insert: (word) => {
+    focus: () => {
       field?.focus();
-      field?.replace(at(), at(), word);
+      field?.setSelection(props.text.length);
+    },
+    insert: (word) => {
+      const area = at() === null ? null : host?.querySelector("textarea");
+      field?.replace(area?.selectionStart ?? props.text.length, area?.selectionEnd ?? props.text.length, word);
     },
     goTo: (line, column) => {
       const offset = offsetOfPlace(props.text, line, column);
@@ -153,11 +160,11 @@ export default function SqlEditor(props: SqlEditorProps) {
   });
 
   return (
-    <div class="sq-ed" data-port="">
+    <div class="sq-ed" data-port="" ref={host}>
       <CodeField
         value={props.text}
         label={props.label}
-        rows={3}
+        rows={8}
         markedLine={props.problem?.line}
         plain
         ref={(handle) => {

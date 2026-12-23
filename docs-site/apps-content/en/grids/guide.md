@@ -125,17 +125,24 @@ running numbers stay read-only.
 ## Query a base with SQL
 
 Open **SQL console** in the base navigation. View access is enough: queries
-only read data and omit trashed records. Each table uses its stored name, with
-fields in display order. Run a small query, for example on the CRM template:
+only read data and omit trashed records. The column on the right lists every
+table with its fields and their types, in display order. Use **Table or field**
+to find one, open a table by its row, and choose a name to insert it at the
+caret. On a phone, the table button in the header shows this column in place of
+the editor.
+
+Run a small query, for example on the CRM template:
 
 ```sql
 SELECT * FROM firmen LIMIT 10
 ```
 
 The result shows up to ten companies without changing them. Queries run for at
-most 30 seconds and return at most 1 MB; truncated results say so. Save a query
-under a name to reuse it. Saved queries and your last 50 runs are private to you.
-See [SQL limits and failure codes](/en/docs/reference/grids-v2-sql).
+most 30 seconds and return at most 1 MB; truncated results say so. If you edit
+the query, its last result stays and is marked **before the change**. Save a
+query under a name to reuse it. Saved queries and your last 50 runs are private
+to you. Opening one asks first if it would replace text that you have neither
+run nor saved. See [SQL limits and failure codes](/en/docs/reference/grids-v2-sql).
 
 ## Bring back a backup
 

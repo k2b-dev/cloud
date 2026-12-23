@@ -59,8 +59,11 @@ GROUP BY k.name ORDER BY umsatz DESC`;
 const SAVED_IDS = ["1", "2", "3", "4"].map((n) => `9c7e1f20-3a4b-4c5d-8e6f-00000000000${n}`);
 
 /** The console of "Werkstatt" for Anna: four saved queries, five runs, the open invoices open. */
-export const sqlConsoleFixture = (options: { empty?: boolean; open?: boolean; worst?: boolean } = {}): SqlConsoleData => {
+export const sqlConsoleFixture = (
+  options: { empty?: boolean; open?: boolean; worst?: boolean; noTables?: boolean } = {},
+): SqlConsoleData => {
   if (options.worst) return worstConsole();
+  if (options.noTables) return { ...sqlConsoleFixture({ empty: true }), tables: [], text: "SELECT 1" };
   const saved = options.empty
     ? []
     : [
@@ -253,7 +256,8 @@ const worstConsole = (): SqlConsoleData => ({
   ...sqlConsoleFixture(),
   tables: [
     { ...SQL_TABLES[0]!, label: `${LONG} 🧾`, name: LONG.toLowerCase() },
-    ...Array.from({ length: 40 }, (_, i) => ({
+    // as many tables as a base may have
+    ...Array.from({ length: 199 }, (_, i) => ({
       name: `t${i}_${LONG.toLowerCase().slice(0, 20 + i)}`,
       label: i % 2 ? `Tabelle ${i}` : `中文表格名称 ${i} — ${LONG}`,
       fields: [{ name: `f_${LONG.toLowerCase()}`, kind: "text" as const }],
