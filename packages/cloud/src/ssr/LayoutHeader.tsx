@@ -39,6 +39,8 @@ export default function LayoutHeader(props: LayoutHeaderProps) {
     <header
       class={`layout-header paper min-h-[2.875rem] shrink-0 items-center max-lg:px-2 max-lg:py-1.5 lg:px-3 lg:py-2 ${props.authenticated ? "max-lg:flex lg:hidden" : "flex"}`}
       style="box-shadow: var(--ui-shadow-surface)"
+      // read by the shell in the browser; here it costs no island props
+      data-names-page={props.namesPage ? "" : undefined}
     >
       {/* A long title must not squeeze the button; `shrink-0` sits on a wrapper because the button's own
           styles would win over a utility on the link. */}
@@ -56,7 +58,6 @@ export default function LayoutHeader(props: LayoutHeaderProps) {
         // only a v2 page sends it, so the island's props of every other page stay as they were
         {...(props.pageSearch ? { pageSearch: true } : {})}
         title={props.title}
-        {...(props.namesPage ? { namesPage: true } : {})}
         // only a signed-in v2 page sends it, so the island's props of every other page stay as they were
         {...(props.up !== undefined ? { up: props.up } : {})}
         launchpad={props.launchpad}

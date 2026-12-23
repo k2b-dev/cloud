@@ -13,11 +13,12 @@ test("the phone's bar follows a page that changes in place, and keeps the name o
     const { layout } = await import("./layout-runtime");
     const data: ShellData = { apps: [], legalLinks: [], profile: { name: "Fixture" }, theme: "system", searchLinks: {} };
     dom.root.innerHTML = `<div class="cloud-app-canvas" data-app-base="/app/files"><script type="application/json" data-k2b-page-trail>{"title":"Personal","ancestors":[]}</script></div><script type="application/json" id="cloud-shell-data">${JSON.stringify(data)}</script>`;
-    const [page, app] = [document.createElement("div"), document.createElement("div")];
+    const [page, app] = [document.createElement("header"), document.createElement("header")];
+    page.dataset.namesPage = "";
     dom.root.append(page, app);
     const header = { slot: "header", authenticated: true, pageSearch: true, launchpad: true, up: null } as const;
     const dispose = [
-      render(() => createComponent(CloudShell, { ...header, title: "Personal", namesPage: true }), page),
+      render(() => createComponent(CloudShell, { ...header, title: "Personal" }), page),
       render(() => createComponent(CloudShell, { ...header, title: "Files" }), app),
     ];
     try {
