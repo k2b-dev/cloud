@@ -101,31 +101,6 @@
   font: var(--k2-t-meta);
   color: var(--k2-n600);
 }
-.nb-vhead .nb-ometa > .nb-narrow {
-  display: none;
-}
-.nb-vhead .nb-facts {
-  display: flex;
-  flex: none;
-  gap: 32px;
-  margin: 0 0 0 auto;
-}
-/* the quiet words on the tint take the quiet tone that keeps 4.5:1 there (the mockup's n500 does not) */
-.nb-vhead .nb-facts dt {
-  font: var(--k2-t-meta);
-  color: var(--k2-muted);
-}
-.nb-vhead .nb-facts dd {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 2px 0 0;
-  white-space: nowrap;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 20px;
-  color: var(--k2-n950);
-}
 .nb-vhead .nb-otabs {
   display: flex;
   align-items: flex-end;
@@ -162,7 +137,7 @@
   outline-offset: 2px;
   border-radius: var(--k2-r-mark);
 }
-/* the phone: the list is the page under a smaller head, which counts the versions in its meta line instead of facts */
+/* the phone: the list is the page under a smaller head, which keeps the note's views and their count */
 @media not all and (min-width: 1024px) {
   .nb-vhead {
     padding: 14px var(--k2-edge);
@@ -179,12 +154,7 @@
     font-size: 17px;
     line-height: 22px;
   }
-  .nb-vhead .nb-ometa > .nb-wide,
-  .nb-vhead .nb-facts,
   .nb-vhead .nb-otabs {
-    display: none;
-  }
-  .nb-vhead .nb-ometa > .nb-narrow {
-    display: inline;
+    margin-top: 8px;
   }
 }
