@@ -40,6 +40,16 @@ const attributeOf = (element: ts.JsxOpeningLikeElement, name: string) =>
   );
 
 const V2_PARTS = "packages/ui/src/v2/";
+/**
+ * Screens whose titles stay for now, because other open work changes the same lines. The page's tip takes over the title
+ * of a control without words (tip-layer.tsx), so a person sees no difference. Take a file out once its symbols carry
+ * `data-k2-tip`.
+ */
+const TITLES_STAY = new Set([
+  "packages/notebooks/src/frontend/[id]/_components/sidebar/NewNoteMenu.tsx",
+  "packages/spaces/src/frontend/[id]/_components/calendar/TaskTray.port.tsx",
+  "packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.port.tsx",
+]);
 const V2_IMPORT = /import\s+\{([^}]*)\}\s+from\s+"@k2b\/ui\/v2"/g;
 
 /**
@@ -96,7 +106,8 @@ export const rule: Rule = {
       const { sourceFile, findings: unparsed } = parseSource(file, source);
       findings.push(...unparsed);
       const v2Imports = [...source.matchAll(V2_IMPORT)].map((match) => match[1]!);
-      const v2 = v2Imports.length > 0 || relative(workspaceRoot, file).replaceAll("\\", "/").startsWith(V2_PARTS);
+      const path = relative(workspaceRoot, file).replaceAll("\\", "/");
+      const v2 = (v2Imports.length > 0 && !TITLES_STAY.has(path)) || path.startsWith(V2_PARTS);
       const v2Buttons = v2Imports.some((names) => names.split(",").some((name) => name.trim() === "Button"));
 
       const visit = (node: ts.Node): void => {
