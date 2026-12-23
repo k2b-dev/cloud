@@ -1,6 +1,20 @@
 import type { DateContext } from "@k2b/stdlib";
 import { announce } from "@k2b/ui";
-import { Avatar, Band, Button, Dialog, Empty, Failed, Icon, Illustration, List, Menu, type OnNavigate, Row } from "@k2b/ui/v2";
+import {
+  Avatar,
+  Band,
+  Button,
+  Dialog,
+  Empty,
+  Failed,
+  Icon,
+  Illustration,
+  List,
+  Menu,
+  type OnNavigate,
+  Row,
+  VisuallyHidden,
+} from "@k2b/ui/v2";
 import { createEffect, For, Show } from "solid-js";
 import type { DraftFolderItem, DraftFolderPage } from "../../../contracts";
 import { mailDraftFolderHref } from "../mail-compose-route";
@@ -130,7 +144,15 @@ export default function MailDraftsListV2(props: {
                     onNavigate={props.canWrite && !item.conversationId ? props.onOpenWindow : undefined}
                     // the row of a message (mockup 05): the face of whom it goes to, where a message shows its sender
                     avatar={names()[0] ? { name: names()[0]! } : { name: t().noRecipients, initials: "?" }}
-                    lines={[names()[0] ?? t().noRecipients, item.subject || t().noSubject, item.bodyPreview || " "]}
+                    // the link is named by its first line: with the subject, two drafts to one person stay apart
+                    lines={[
+                      <>
+                        {names()[0] ?? t().noRecipients}
+                        <VisuallyHidden> · {item.subject || t().noSubject}</VisuallyHidden>
+                      </>,
+                      item.subject || t().noSubject,
+                      item.bodyPreview || " ",
+                    ]}
                     meta={names().length > 1 ? `+${names().length - 1}` : undefined}
                     time={mailV2RowTime(item.updatedAt, props.dateConfig)}
                     // the folder already says "Entwurf": the row carries no mark of it

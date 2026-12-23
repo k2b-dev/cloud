@@ -48,6 +48,8 @@ type Attachment = KeptMessage["attachments"][number];
 type DeliveryState = NonNullable<KeptMessage["delivery"]>["state"];
 
 export type MailAdminKeptRecordProps = {
+  /** The list as the person left it: with its search and page. */
+  listHref: string;
   /** The admin bar, as the page built it with `adminNavigation(c, mailAdminSections(…))`. */
   nav: NavProps;
   /** The kept conversation; absent when it is not kept (any more) or could not be loaded. */
@@ -57,7 +59,6 @@ export type MailAdminKeptRecordProps = {
   dateConfig: DateContext;
 };
 
-const LIST_PATH = "/admin/mail/kept";
 const REASON_MAX_LENGTH = 500;
 
 const addressText = (addresses: readonly Address[]): string =>
@@ -126,7 +127,7 @@ export default function MailAdminKeptRecord(props: MailAdminKeptRecordProps) {
     onSuccess: () => {
       setAsking(false);
       toast(t().stopKeepingDone, { status: "ok" });
-      void swapPage(LIST_PATH, { replace: true });
+      void swapPage(props.listHref, { replace: true });
     },
     onError: (error) => setRefusal(error.message),
   });
@@ -183,7 +184,7 @@ export default function MailAdminKeptRecord(props: MailAdminKeptRecordProps) {
                 <Empty
                   illustration={<Illustration name="missing" />}
                   text={t().detailNotFound}
-                  inlineAction={{ label: t().backToList, href: LIST_PATH }}
+                  inlineAction={{ label: t().backToList, href: props.listHref }}
                 />
               }
             >
@@ -205,7 +206,7 @@ export default function MailAdminKeptRecord(props: MailAdminKeptRecordProps) {
             <Pane
               detail
               // the record is a page of its own: on the phone the way back to the list stands above its head
-              back={{ label: t().backToList, href: LIST_PATH }}
+              back={{ label: t().backToList, href: props.listHref }}
               head={
                 <Bar
                   start={

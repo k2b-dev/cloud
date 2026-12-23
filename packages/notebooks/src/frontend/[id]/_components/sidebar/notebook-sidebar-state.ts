@@ -43,7 +43,9 @@ export type NotebookSidebarProps = {
 
 /** The filter in the address; showing a hidden navigation mounts the sidebar again after the address may have changed. */
 const currentFilter = (ctx: NotebookContext): SidebarFilter =>
-  isServer ? ctx.sidebarFilter : parseSidebarFilter(new URLSearchParams(window.location.search));
+  isServer
+    ? ctx.sidebarFilter
+    : parseSidebarFilter(new URLSearchParams(window.location.search), window.location.pathname.endsWith("/notes"));
 
 const sameFilter = (left: SidebarFilter, right: SidebarFilter) => left.view === right.view && left.tag === right.tag;
 
@@ -140,7 +142,8 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     // The editor announces another note before the history shows its address, so the event names that address.
     const onSoftNavigated = (event: Event) => {
       const { href } = (event as CustomEvent<{ href: string }>).detail;
-      follow(parseSidebarFilter(new URL(href, window.location.href).searchParams));
+      const url = new URL(href, window.location.href);
+      follow(parseSidebarFilter(url.searchParams, url.pathname.endsWith("/notes")));
     };
     const onPopState = () => follow(currentFilter(props.ctx));
     // The detail panel's "Manage access" opens the settings this sidebar owns.
@@ -402,6 +405,17 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
             section: true,
             children: [
               { id: "filter:clear", label: t().clearFilter, icon: "ti ti-x", action: "filter:clear", keepOpen: true },
+              ...(!list.error() && listedNotes().length === 0
+                ? [
+                    {
+                      id: "filter:status",
+                      disabled: true,
+                      action: "filter:status",
+                      label: !list.loaded() ? t().loadingNotes : filter().view === "favorites" ? t().noFavorites : t().noNotesHere,
+                      icon: !list.loaded() ? "ti ti-loader-2 animate-spin" : "ti ti-file-text",
+                    },
+                  ]
+                : []),
               ...listedNotes().map((note) => noteEntry(note, null, listMeta(note))),
               ...(list.hasMore()
                 ? [

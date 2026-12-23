@@ -16,7 +16,16 @@ import {
   pressMissedEditor,
 } from "@k2b/editor/markdown";
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
-import { linkClick, listenPopState, navigate, onBeforeLeave, protectUnsavedInput, refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
+import {
+  linkClick,
+  listenPopState,
+  navigate,
+  onBeforeLeave,
+  protectUnsavedInput,
+  refreshCurrentPath,
+  swapPage,
+  trackNavigation,
+} from "@k2b/ssr/nav";
 import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
 import { type DropdownItem, prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
@@ -302,15 +311,8 @@ export default function NoteEditor(props: NoteEditorProps) {
     },
     load: (href, { abortSignal }) => loadNote(href, abortSignal),
   });
-  const [showRouteLoading, setShowRouteLoading] = createSignal(false);
-  createEffect(() => {
-    if (!routeState.loading() && !routeState.refreshing()) {
-      setShowRouteLoading(false);
-      return;
-    }
-    const timer = setTimeout(() => setShowRouteLoading(true), 150);
-    onCleanup(() => clearTimeout(timer));
-  });
+  // Another note loads under the page's own progress line; the open note stays as it is until then.
+  trackNavigation(() => routeState.loading() || routeState.refreshing());
 
   createEffect(() => {
     const loaded = routeState.data();
@@ -499,14 +501,6 @@ export default function NoteEditor(props: NoteEditorProps) {
           </EditorNotice>
         )}
       </Show>
-      <Show when={showRouteLoading()}>
-        <div class="pointer-events-none absolute inset-0 z-30 flex items-start justify-center pt-4" aria-live="polite" aria-busy="true">
-          <div class="inline-flex items-center gap-2 rounded-md bg-white/95 px-3 py-1.5 text-xs font-medium text-zinc-700 shadow-[var(--k2b-shadow-toolbar)] ring-1 ring-zinc-950/10 dark:bg-zinc-900/95 dark:text-zinc-200 dark:ring-white/10">
-            <i class="ti ti-loader-2 animate-spin text-blue-600 dark:text-blue-400" aria-hidden="true" />
-            <span>{t().loadingNote}</span>
-          </div>
-        </div>
-      </Show>
     </div>
   );
 }
@@ -555,7 +549,7 @@ function EditorInstance(
   let leaving: Promise<boolean> | undefined;
   /** One wait and one question at a time, whether a note link or the page navigation asks. */
   const confirmLeave = (): Promise<boolean> => {
-    leaving ??= (holdsLeave() ? leaveAfterSent() : syncEnded.confirmLeave()).finally(() => {
+    leaving ??= (holdsLeave() || comments.ui.unsavedDraft() ? leaveAfterSent() : syncEnded.confirmLeave()).finally(() => {
       leaving = undefined;
     });
     return leaving;
@@ -671,12 +665,14 @@ function EditorInstance(
       }),
     );
   }
+  /** Edits get a moment to arrive; a comment nobody saved yet is asked about, with the edits or alone. */
   const leaveAfterSent = async (): Promise<boolean> => {
-    await Promise.race([
-      new Promise<void>((resolve) => sentWaiters.add(resolve)),
-      new Promise((resolve) => setTimeout(resolve, FIRST_EDITS_LEAVE_WAIT_MS)),
-    ]);
-    if (!holdsLeave()) return syncEnded.confirmLeave();
+    if (holdsLeave())
+      await Promise.race([
+        new Promise<void>((resolve) => sentWaiters.add(resolve)),
+        new Promise((resolve) => setTimeout(resolve, FIRST_EDITS_LEAVE_WAIT_MS)),
+      ]);
+    if (!holdsLeave() && !comments.ui.unsavedDraft()) return syncEnded.confirmLeave();
     const text = t();
     return (
       (await prompts.confirm(text.leaveUnsavedConfirm, {
@@ -1487,7 +1483,7 @@ function EditorInstance(
       savedTextRequest?.abort();
     });
     protectUnsavedInput({
-      dirty: () => holdsLeave() || syncEnded.shouldConfirmLeave(),
+      dirty: () => holdsLeave() || comments.ui.unsavedDraft() || syncEnded.shouldConfirmLeave(),
       leaves: props.leavesNote,
       confirm: confirmLeave,
     });
