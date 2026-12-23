@@ -9,10 +9,10 @@ import {
   Field,
   Illustration,
   Input,
-  Lookup,
   Menu,
   Notice,
   Pane,
+  Select,
   StatusRow,
   Table,
   Text,
@@ -39,14 +39,14 @@ function AddTargetDialog(props: {
   signal: AbortSignal;
   close: (created: InternalTarget | null) => void;
 }) {
-  const [baseId, setBaseId] = createSignal<string[]>([]);
+  const [baseId, setBaseId] = createSignal("");
   const [entry, setEntry] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [baseError, setBaseError] = createSignal("");
   const [entryError, setEntryError] = createSignal("");
   const [error, setError] = createSignal("");
   const reset = () => {
-    setBaseId([]);
+    setBaseId("");
     setEntry("");
     setBaseError("");
     setEntryError("");
@@ -59,7 +59,7 @@ function AddTargetDialog(props: {
   };
   const submit = async () => {
     if (busy()) return;
-    const chosen = baseId()[0];
+    const chosen = baseId();
     setBaseError(chosen ? "" : props.t.errorBaseRequired);
     setEntryError(entry().trim() ? "" : props.t.errorInvalidTarget);
     setError("");
@@ -105,12 +105,13 @@ function AddTargetDialog(props: {
         )}
       </Show>
       <Field name="base" label={props.t.targetBase} required error={baseError() || undefined}>
-        <Lookup
-          label={props.t.targetBase}
+        <Select
+          placeholder={props.t.findBase}
+          noResults={props.t.noBaseFound}
           value={baseId()}
-          limit={1}
+          disabled={busy()}
           onChange={(value) => {
-            setBaseId(value.slice(-1));
+            setBaseId(value);
             setBaseError("");
           }}
           load={async (query, context) => ({

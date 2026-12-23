@@ -1,11 +1,11 @@
-import { createEffect, createMemo, createSignal, createUniqueId, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
 import { useCoreBehaviorMessages } from "./behavior/core-messages";
 import { useListbox } from "./behavior/lists";
 import { useBehaviorMessages } from "./behavior/messages";
 import { Button } from "./button";
 import { useFilterMessages } from "./filter-messages";
 import type { LookupItem } from "./list-query";
-import { type LookupLoad, useLookupSearch } from "./lookup-search";
+import { type LookupLoad, type LookupResolve, useLookupNames, useLookupSearch } from "./lookup-search";
 import type { MarkProps } from "./marks";
 import { Avatar, custom, Icon, Mark } from "./marks";
 import { noMemo } from "./no-memo";
@@ -13,10 +13,7 @@ import { safeProps } from "./safe-props";
 import { Failed, QuietState } from "./states";
 import type { Person } from "./types";
 
-export { type LookupLoad, lookupTiming } from "./lookup-search";
-
-/** Names the given codes, such as those a link carries; a code it does not name stays a code with a warning. */
-export type LookupResolve = (values: readonly string[], context: { signal: AbortSignal }) => Promise<readonly LookupItem[]>;
+export { type LookupLoad, type LookupResolve, lookupTiming } from "./lookup-search";
 
 export type LookupProps = {
   /** The name of what is looked up, such as "Consignor"; the search field is named after it. */
@@ -62,16 +59,11 @@ export const Lookup = (incoming: LookupProps) => {
   const said = useBehaviorMessages();
   const shared = useCoreBehaviorMessages();
   const limit = () => Math.min(Math.max(props.limit ?? 8, 1), 50);
-  const [names, setNames] = createSignal<ReadonlyMap<string, LookupItem>>(new Map((props.known ?? []).map((item) => [item.value, item])));
-  const [missing, setMissing] = createSignal<ReadonlySet<string>>(new Set());
-  const remember = (list: readonly LookupItem[]) => {
-    if (list.length === 0) return;
-    setNames((before) => {
-      const next = new Map(before);
-      for (const item of list) next.set(item.value, item);
-      return next;
-    });
-  };
+  const { names, missing, remember } = useLookupNames({
+    values: () => props.value,
+    known: () => props.known,
+    resolve: () => props.resolve,
+  });
 
   const { query, phase, slow, items, counts, loadedFor, answered, run, search } = useLookupSearch({
     load: () => props.load,
@@ -82,31 +74,6 @@ export const Lookup = (incoming: LookupProps) => {
   onMount(() => {
     if ((props.minChars ?? 0) === 0) run("");
   });
-
-  // Codes without a name (from a link) are named once; a code the app cannot name stays a code with a warning and is
-  // not asked for again while this lookup is open.
-  const asked = new Set<string>();
-  createEffect(
-    on(
-      () => props.value.filter((value) => !untrack(names).has(value) && !asked.has(value)),
-      (unknown) => {
-        for (const value of unknown) asked.add(value);
-        const resolve = props.resolve;
-        if (unknown.length === 0 || !resolve) return;
-        const controller = new AbortController();
-        onCleanup(() => controller.abort());
-        resolve(unknown, { signal: controller.signal }).then(
-          (found) => {
-            if (controller.signal.aborted) return;
-            remember(found);
-            const named = new Set(found.map((item) => item.value));
-            setMissing(new Set(unknown.filter((value) => !named.has(value))));
-          },
-          () => undefined,
-        );
-      },
-    ),
-  );
 
   const chosen = createMemo(() => props.value.map((value) => names().get(value) ?? { value, label: value }));
   const [touch, setTouch] = createSignal(false);

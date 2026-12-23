@@ -1,4 +1,4 @@
-import { Band, Bar, Button, Field, Input, Lookup, Notice, Pane, Text } from "@k2b/ui/v2";
+import { Band, Bar, Button, Field, Input, Notice, Pane, Select, Text } from "@k2b/ui/v2";
 import { Show } from "solid-js";
 import { audienceLookup } from "../audit/entities";
 import { useAccountsMessages } from "../messages";
@@ -49,13 +49,15 @@ export default function NewBatchPane(props: { closeHref: string }) {
       <Band>
         {/* one search over users and groups, as the v1 dialog searched them; members of chosen groups are included */}
         <Field name="audience" label={t().audience} hint={words().audienceHint} error={audienceError()}>
-          <Lookup
-            label={t().recipients}
+          <Select
+            multiple
+            placeholder={words().findAudience}
+            noResults={words().nobodyFound}
             value={form.audience()}
             onChange={form.setAudience}
             load={audience.load}
             resolve={audience.resolve}
-            minChars={2}
+            disabled={form.saving()}
           />
         </Field>
       </Band>
