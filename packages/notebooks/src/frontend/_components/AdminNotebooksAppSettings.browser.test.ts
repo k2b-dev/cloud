@@ -170,3 +170,117 @@ test("snapshot targets are edited as a list, and a target the server refuses kee
   expect(errors.filter((error) => !error.includes("ViewTransition opt-in disabled"))).toEqual([]);
   await page.context().close();
 }, 60_000);
+
+const openBook = async (width: number, tab: string) => {
+  const page = await browser.newPage({
+    viewport: { width, height: width === 390 ? 844 : 900 },
+    isMobile: width === 390,
+    hasTouch: width === 390,
+  });
+  page.setDefaultTimeout(8000);
+  await page.addInitScript((at) => {
+    globalThis.Date = new Proxy(Date, {
+      construct: (target, args) => Reflect.construct(target, args.length ? args : [at]),
+      get: (target, key) => (key === "now" ? () => at : Reflect.get(target, key)),
+    });
+  }, Date.parse("2026-08-10T10:00:00.000Z"));
+  await page.route("**/api/notebooks/Book01/access", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/notebooks/Book01/snapshots/**", (route) =>
+    route.fulfill({
+      json: route.request().url().includes("/logs")
+        ? []
+        : {
+            enabled: true,
+            endpoint: "https://storage.example.org",
+            region: "eu-west-1",
+            bucket: "archive",
+            configured: true,
+            accessKeyIdSet: true,
+            secretAccessKeySet: true,
+            missing: [],
+            target: "archive/notebooks/Book01/",
+            scheduleCron: "0 3 * * *",
+          },
+    }),
+  );
+  await page.goto(server.url.href);
+  await page.evaluate((tab) => window.openBookSettings(tab), tab);
+  return page;
+};
+test("unsaved snapshot destinations cannot run and all fields wait for the save", async () => {
+  const page = await openBook(1280, "export");
+  const pending = Promise.withResolvers<void>();
+  const refresh = Promise.withResolvers<void>();
+  try {
+    const upload = page.getByRole("button", { name: "Upload now" });
+    await upload.waitFor();
+    await page.getByText("daily 03:00", { exact: true }).waitFor();
+    expect(await upload.isEnabled()).toBe(true);
+    const bucket = page.getByRole("textbox", { name: "Bucket" });
+    await bucket.fill("new-archive");
+    expect(await upload.isDisabled()).toBe(true);
+    await page.route("**/snapshots/config", async (route) => {
+      await pending.promise;
+      await route.fallback();
+    });
+    await page.route("**/snapshots/logs*", async (route) => {
+      await refresh.promise;
+      await route.fallback();
+    });
+    const request = page.waitForRequest((request) => request.method() === "PUT");
+    await page.getByRole("button", { name: /^Save/ }).click();
+    await request;
+    expect(await bucket.isDisabled()).toBe(true);
+    expect(await page.getByRole("textbox", { name: "Region" }).isDisabled()).toBe(true);
+    expect(await upload.isDisabled()).toBe(true);
+    const logs = page.waitForRequest((req) => req.url().includes("/snapshots/logs"));
+    pending.resolve();
+    await logs;
+    expect(await bucket.isDisabled()).toBe(true);
+    expect(await upload.isDisabled()).toBe(true);
+    refresh.resolve();
+    await upload.and(page.locator(":enabled")).waitFor();
+    expect(await bucket.isEnabled()).toBe(true);
+  } finally {
+    pending.resolve();
+    refresh.resolve();
+    await page.context().close();
+  }
+}, 30000);
+
+test("a confirmed notebook name replaces trailing whitespace and clears the change count", async () => {
+  const page = await openBook(1280, "general");
+  try {
+    await page.route("**/api/notebooks/Book01", (route) => route.fulfill({ json: { id: "Book01", ...route.request().postDataJSON() } }));
+    const name = page.getByRole("textbox", { name: "Name", exact: true });
+    await name.fill("New name  ");
+    const save = page.getByRole("button", { name: /^Save/ });
+    await save.click();
+    // nothing is left to save: the bar leaves, and the field holds the stored name
+    await save.waitFor({ state: "hidden" });
+    expect(await name.inputValue()).toBe("New name");
+  } finally {
+    await page.context().close();
+  }
+}, 30000);
+
+test("application settings cannot be edited during a pending save", async () => {
+  const dialog = await open(desktop);
+  const pending = Promise.withResolvers<void>();
+  try {
+    const targets = dialog.getByRole("textbox", { name: /^Snapshot allowed targets/ });
+    await targets.fill("storage.example.org");
+    await targets.blur();
+    await page.route("**/admin/settings/*", async (route) => {
+      await pending.promise;
+      await route.fulfill({ json: { message: "Updated" } });
+    });
+    const request = page.waitForRequest((request) => request.method() === "PUT");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await request;
+    expect(await targets.isDisabled()).toBe(true);
+  } finally {
+    pending.resolve();
+    await page.context().close();
+  }
+}, 30000);

@@ -3463,11 +3463,12 @@ const app = new Hono<AuthContext>()
     describeRoute({
       tags: ["Notebooks"],
       summary: "Get version with content",
-      description: "Get the Yjs snapshot and markdown content for a specific version.",
+      description: "Get the save time, Yjs snapshot and markdown content for a specific version.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(
           z.object({
+            createdAt: z.string(),
             yjsSnapshot: z.string(),
             contentMd: z.string().nullable(),
           }),
@@ -3500,6 +3501,7 @@ const app = new Hono<AuthContext>()
       return respond(
         c,
         ok({
+          createdAt: version.createdAt,
           yjsSnapshot: Buffer.from(version.yjsSnapshot).toString("base64"),
           contentMd: version.contentMd,
         }),

@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { meterSql } from "../../../../scripts/fixtures/sql-meter";
 import { testFor, testInfra } from "../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../scripts/fixtures/test-short-id";
+import { bookPager } from "../lib/book-pager";
 import { migrate } from "../migrate";
 import { type InsertedFixtureNotebook, insertFixtureNotebook, removeFixtureNotebooks } from "./large-notebook.test-fixture";
 import { firstSidebarNote, loadBookNavigation, loadSidebarLevels } from "./sidebar-tree";
@@ -143,4 +144,22 @@ postgresTest("a refresh shares ordering keys and reads details only for the open
   } finally {
     await meter.close();
   }
+});
+
+postgresTest("Book supplies the last sub-page of the previous chapter without opening it", async () => {
+  const load = () => loadBookNavigation({ notebookId, homepageId: null, locale: "de", selectedNoteId: ids.k10 });
+  const navigation = await load();
+  const meter = await meterSql();
+  try {
+    // The count, the way down (ancestors, keys, rows), the page's own level, and one public-ID mapping; Back adds the
+    // keys and the row of one level for each step into the chapter before.
+    expect(await meter.during(load)).toHaveLength(6 + 2);
+  } finally {
+    await meter.close();
+  }
+  const chapter = navigation.levels[0]!.items.find((row) => row.title === "Kapitel 10")!;
+  expect(navigation.expandedIds).toEqual([]);
+  expect(navigation.levels).toHaveLength(1);
+  expect(navigation.previousLevels[0]?.items).toHaveLength(1);
+  expect(bookPager(navigation.levels, chapter.id, navigation.previousLevels)?.previous?.title).toBe("Überblick");
 });

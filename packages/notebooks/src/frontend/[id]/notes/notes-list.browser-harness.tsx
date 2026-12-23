@@ -1,5 +1,6 @@
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
+import { parseSidebarFilter } from "../../../lib/sidebar-filter";
 import { listingContext } from "../_components/sidebar/listing-context";
 import ListingWorkspace from "../ListingWorkspace.island";
 import { filterNotes, intlNotes, NOTES_NOW, notesContext, sampleNotes, tagsOf, worstNotes } from "./notes-list.fixture";
@@ -34,7 +35,11 @@ render(
   () => (
     <LocaleProvider locale="de">
       <ListingWorkspace
-        ctx={listingContext(notesContext(all, permission))}
+        ctx={listingContext({
+          ...notesContext(all, permission),
+          favoriteNoteIds: address.state.filters.favorite === undefined ? [] : favorites,
+          sidebarFilter: parseSidebarFilter(params, true),
+        })}
         listing={{
           kind: "notes",
           state: address.state,
