@@ -168,6 +168,7 @@ for (const width of [390, 1200])
       width,
       false,
       async (page) => {
+        const muted = "rgb(76, 80, 89)";
         const days = await page.evaluate(() =>
           [...document.querySelectorAll<HTMLElement>('[data-k2-part="Digest"]')].map((digest) => {
             const head = digest.querySelector<HTMLElement>(":scope > .k2-list-group")!;
@@ -180,15 +181,15 @@ for (const width of [390, 1200])
               words: head.textContent,
               line: style.borderTopWidth,
               air: style.paddingTop,
-              muted: style.color === getComputedStyle(digest.querySelector(".k2-event-time")!).color,
+              colour: style.color,
               // only the newest entry of the day carries the app's colour
               newest: colours.map((colour) => colour !== colours[2]),
             };
           }),
         );
         expect(days).toEqual([
-          { name: "Heute", words: "Heute", line: "0px", air: "24px", muted: true, newest: [true, false, false] },
-          { name: "Gestern", words: "Gestern", line: "0px", air: "16px", muted: true, newest: [true, false, false] },
+          { name: "Heute", words: "Heute", line: "0px", air: "24px", colour: muted, newest: [true, false, false] },
+          { name: "Gestern", words: "Gestern", line: "0px", air: "16px", colour: muted, newest: [true, false, false] },
         ]);
         const middle = async (locator: ReturnType<Page["getByRole"]>) => {
           const box = (await locator.boundingBox())!;
