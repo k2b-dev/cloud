@@ -139,7 +139,10 @@
 .cloud-capability-view .cb-ev a.nm:is(:hover, :focus-visible) {
   text-underline-offset: 3px;
 }
-.cloud-capability-view .cb-ev:has(a.nm:is(:hover, :focus-visible)) :is(.nm, .ti-chevron-right) {
+/* The link covers its row, so the row's hover is the link's. Safari does not redraw the arrow for a hover inside :has(). */
+.cloud-capability-view .cb-ev a.nm:is(:hover, :focus-visible),
+.cloud-capability-view .cb-ev:hover > .ti-chevron-right,
+.cloud-capability-view .cb-ev:has(a.nm:focus-visible) > .ti-chevron-right {
   color: var(--k2-ai);
 }
 
