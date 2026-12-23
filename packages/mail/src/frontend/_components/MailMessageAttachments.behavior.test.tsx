@@ -33,7 +33,7 @@ describe("Mail attachment preview", () => {
     globalThis.fetch = originalFetch;
   });
 
-  test("opens every attachment in the Lightbox with the document title, quiet facts, Copy text and one download", async () => {
+  test("opens every attachment in the Lightbox with its name, quiet facts, Copy text and one download", async () => {
     const dom = createDomTestHarness();
     dom.document.body.style.setProperty("--k2b-surface", "white");
     globalThis.fetch = Object.assign(
@@ -53,7 +53,8 @@ describe("Mail attachment preview", () => {
       dom.root,
     );
     const lightbox = () => dom.document.querySelector<HTMLDialogElement>("dialog.k2-lightbox")!;
-    const actions = () => [...lightbox().querySelectorAll(".k2-lightbox-wide button")].map((button) => button.textContent);
+    /** Mail's own commands in the head. */
+    const actions = () => [...lightbox().querySelectorAll(".k2-lightbox-own button")].map((button) => button.getAttribute("aria-label"));
     const step = async () => {
       lightbox().querySelector<HTMLButtonElement>('button[aria-label="Next file"]')!.click();
       await settle();
@@ -66,15 +67,14 @@ describe("Mail attachment preview", () => {
       expect(dom.root.querySelector("[data-mail-download-all]")?.textContent).toContain("Download all 4");
       preview(0).click();
       await settle();
-      // The leading heading becomes the name and leaves the document; the file name moves into the facts.
-      expect(lightbox().getAttribute("aria-label")).toBe("Summer party 2026");
-      const facts = lightbox().querySelector(".k2-lightbox-name span")?.textContent;
-      expect(facts).toContain("Summer_party.md");
+      // The head names the file, with its facts as the hint; the leading heading stays in the document.
+      expect(lightbox().getAttribute("aria-label")).toBe("Summer_party.md");
+      const facts = lightbox().querySelector(".k2-lightbox-name")?.getAttribute("title");
       expect(facts).toContain("519 B");
       expect(facts).not.toContain("text/plain");
-      expect(lightbox().querySelector(".k2b-content-markdown h1")).toBeNull();
+      expect(lightbox().querySelector(".k2b-content-markdown h1")?.textContent).toBe("Summer party 2026");
       expect(lightbox().querySelector(".k2b-content-file-view")?.getAttribute("data-variant")).toBe("plain");
-      // Download lives in the action pill only, not again as an overlay on the content; Markdown needs no Copy text.
+      // Download lives in the head only, not again as an overlay on the content; Markdown needs no Copy text.
       const download = lightbox().querySelectorAll<HTMLAnchorElement>("a[download]");
       expect(download).toHaveLength(1);
       expect(download[0]?.getAttribute("href")).toBe("/api/mail/mailboxes/Box001/messages/Msg001/attachments/Att001");
@@ -85,8 +85,7 @@ describe("Mail attachment preview", () => {
       expect(lightbox()?.querySelector(".k2-lightbox-strip")?.textContent).toContain("1 / 4");
       await step();
       expect(lightbox().getAttribute("aria-label")).toBe("Packing_list.txt");
-      expect(lightbox().querySelector(".k2-lightbox-name span")?.textContent ?? "").not.toContain("Packing_list.txt");
-      // Plain text has no code box with its own copy header; Copy text sits in the action pill and copies the text.
+      // Plain text has no code box with its own copy header; Copy text sits in the head and copies the text.
       expect(lightbox().querySelector(".k2b-content-code-display__header")).toBeNull();
       expect(actions()).toEqual(["Copy text", "Save to…"]);
       const copied: string[] = [];
@@ -94,15 +93,15 @@ describe("Mail attachment preview", () => {
         configurable: true,
         value: { writeText: (text: string) => (copied.push(text), Promise.resolve()) },
       });
-      lightbox().querySelector<HTMLButtonElement>(".k2-lightbox-wide button")!.click();
+      lightbox().querySelector<HTMLButtonElement>(".k2-lightbox-own button")!.click();
       expect(copied).toEqual(["Packing list\n- Pavilion\n"]);
 
-      // A table's raw view has no code box either, so Copy text stays in the pill.
+      // A table's raw view has no code box either, so Copy text stays in the head.
       await step();
       expect(lightbox().getAttribute("aria-label")).toBe("Stands.csv");
       expect(actions()).toEqual(["Copy text", "Save to…"]);
 
-      // JSON that does not parse falls back to text without a code box; the pill still copies it.
+      // JSON that does not parse falls back to text without a code box; the head still copies it.
       await step();
       expect(lightbox().querySelector(".k2b-content-code-display__header")).toBeNull();
       expect(actions()).toEqual(["Copy text", "Save to…"]);

@@ -154,9 +154,12 @@ describe("Chat attachments", () => {
         if (name === "phone") {
           await dialog.getByRole("button", { name: "More actions" }).click();
           await page.getByRole("menuitem", { name: /Save/ }).waitFor();
+          await page.getByRole("menuitem", { name: "Download" }).waitFor();
           await page.keyboard.press("Escape");
-        } else await dialog.getByRole("button", { name: /Save/ }).waitFor();
-        await dialog.getByRole("link", { name: "Download" }).waitFor();
+        } else {
+          await dialog.getByRole("button", { name: /Save/ }).waitFor();
+          await dialog.getByRole("link", { name: "Download" }).waitFor();
+        }
         await page.keyboard.press("ArrowRight");
         await page.waitForFunction(() => document.querySelector("dialog.k2-lightbox")?.getAttribute("aria-label") === "Raumplan.pdf");
         await page.keyboard.press("Escape");

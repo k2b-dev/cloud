@@ -700,8 +700,10 @@ describe("Approval scenes", () => {
       const lightbox = page.locator(".k2-lightbox[open]");
       await lightbox.locator(".k2-lightbox-view .k2b-dashboard-frame__content table").first().waitFor();
       const name = () => lightbox.locator(".k2-lightbox-name").textContent();
+      // the origin is the hint of the name
+      const origin = () => lightbox.locator(".k2-lightbox-name").getAttribute("title");
       expect(await name()).toContain("PayPal-Buchungen im November");
-      expect(await name()).toContain("Mail · Tabelle · Stand");
+      expect(await origin()).toContain("Mail · Tabelle · Stand");
       // Only a picture needs the Lightbox at rest: under its blur a frame takes about two seconds in WebKit without a GPU.
       if (process.env.CAPBLOCKS_SHOTS) {
         await settled(page);
@@ -720,7 +722,7 @@ describe("Approval scenes", () => {
       const shows = (text: string) => lightbox.locator(".k2-lightbox-name", { hasText: text }).waitFor();
       await page.keyboard.press("ArrowRight");
       await shows("PayPal-Umsatz");
-      expect(await name()).toContain("Gustav · Diagramm");
+      expect(await origin()).toContain("Gustav · Diagramm");
       await page.keyboard.press("ArrowLeft");
       await shows("PayPal-Buchungen im November");
       await page.keyboard.press("ArrowLeft");
@@ -730,7 +732,7 @@ describe("Approval scenes", () => {
     }
   });
 
-  test("Copy in the Lightbox answers in place, there is no zoom pill, and Escape gives the focus back to Maximize", async () => {
+  test("Copy in the Lightbox answers in place, there are no tools, and Escape gives the focus back to Maximize", async () => {
     const page = await open("baustein", 1440);
     try {
       await page.locator(".cloud-capability-view .k2b-dashboard-frame__content table").first().waitFor();
@@ -740,15 +742,15 @@ describe("Approval scenes", () => {
       await lightbox.locator(".k2-lightbox-name", { hasText: "PayPal-Buchungen im November" }).waitFor();
       // As in the block's head: its sign turns into a check, its width stays.
       await useClipboard(page);
-      const copy = lightbox.locator(" .k2-lightbox-wide button", { hasText: "Kopieren" });
+      const copy = lightbox.locator(".k2-lightbox-actions").getByRole("button", { name: "Kopieren" });
       await settled(page);
       const before = await copy.boundingBox();
       await copy.click();
       await copy.locator("i.ti-check").waitFor();
       expect(await copy.boundingBox()).toEqual(before);
       expect(await lightbox.locator(".k2-lightbox-view [role=status]").first().textContent()).toBe("Kopiert");
-      // No zoom pill for a block.
-      expect(await lightbox.locator(".k2-lightbox-bar").evaluate((bar) => getComputedStyle(bar).visibility)).toBe("hidden");
+      // A block has no scale, so it has no tools.
+      expect(await lightbox.locator(".k2-lightbox-tools").count()).toBe(0);
       await page.keyboard.press("Escape");
       await lightbox.waitFor({ state: "detached" });
       expect(await opener.evaluate((button) => button === document.activeElement)).toBe(true);

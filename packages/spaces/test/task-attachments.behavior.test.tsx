@@ -29,7 +29,7 @@ const mount = async (attachments: SpaceItemAttachment[], canWrite: boolean) => {
     },
   };
 };
-/** The names of the Lightbox pill's deeds. */
+/** The names of the commands in the Lightbox's head. */
 const deeds = (dialog: HTMLElement | null | undefined) =>
   [...(dialog?.querySelectorAll<HTMLElement>(".k2-lightbox-actions :is(a, button)") ?? [])].map(
     (deed) => deed.getAttribute("aria-label") ?? deed.textContent?.trim() ?? "",
@@ -64,8 +64,8 @@ describe("Spaces task attachments", () => {
     expect(dialog?.querySelector<HTMLImageElement>('img[alt="broken-dialog.webp"]')?.src).toContain(
       "/api/spaces/Space1/items/Item01/attachments/File01/content",
     );
-    // the Lightbox repeats the same kind and size
-    expect(dialog?.textContent).toContain("Image · 41");
+    // the Lightbox repeats the same kind and size in the hint of the name
+    expect(dialog?.querySelector(".k2-lightbox-name")?.getAttribute("title")).toContain("Image · 41");
     expect(dialog?.querySelector<HTMLAnchorElement>('a[aria-label="Download"]')?.href).toContain(
       "/attachments/File01/content?download=true",
     );
