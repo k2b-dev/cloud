@@ -247,7 +247,7 @@ export default function SystemThreadDirectory(props: {
         <Show when={status() === "ready" && page()?.items.length === 0 && page()?.nextCursor == null}>
           <Placeholder
             description={input() || filter() ? t().noThreadMatches : t().noItemThreads}
-            illustration={<Illustration name={input() ? "search" : filter() ? "filter" : "inbox"} />}
+            illustration={<Illustration name={input() ? "search" : filter() ? "filter" : "welcome"} />}
           />
         </Show>
         <Show when={page()?.nextCursor != null}>

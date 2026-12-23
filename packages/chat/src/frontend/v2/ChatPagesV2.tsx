@@ -284,7 +284,7 @@ export function SystemThreadDirectoryV2(props: {
       </Match>
       <Match when={pages.status() === "ready" && pages.page()?.items.length === 0 && pages.page()?.nextCursor == null}>
         <Empty
-          illustration={<Illustration name={state().search ? "search" : state().filters.filter ? "filter" : "inbox"} />}
+          illustration={<Illustration name={state().search ? "search" : state().filters.filter ? "filter" : "welcome"} />}
           text={state().search || state().filters.filter ? t().noThreadMatches : t().noItemThreads}
         />
       </Match>
