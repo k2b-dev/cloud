@@ -42,16 +42,24 @@ export default ssr<AuthContext>(async (c) => {
       after: location.view === "directories" && !location.name ? location.after : undefined,
     });
     initial = { source: activityFilters ? adminActivityHref(activityFilters) : adminHref(location), result, archives: null, browse: null };
-    if (!result.issue && (location.name || location.archiveId))
-      initial.browse = await filesService.adminList(requestCall(c), {
-        area: location.area,
-        kind: location.kind,
-        name: location.name,
-        archiveId: location.archiveId,
-        path: location.path,
-        after: location.after,
-      });
-    else if (!result.issue && location.view === "archive")
+    // The figures above come from Filegate. When only it is unreachable, storage in the bucket still opens.
+    const filegateDown = location.area === "cloud" && result.issue === "unavailable";
+    if ((!result.issue || filegateDown) && (location.name || location.archiveId))
+      initial.browse = await filesService
+        .adminList(requestCall(c), {
+          area: location.area,
+          kind: location.kind,
+          name: location.name,
+          archiveId: location.archiveId,
+          path: location.path,
+          after: location.after,
+        })
+        .catch((error) => {
+          // This storage is on Filegate too: the page keeps saying that it is unreachable.
+          if (filegateDown && !(error instanceof FilesError && error.status !== 503)) return null;
+          throw error;
+        });
+    else if ((!result.issue || filegateDown) && location.view === "archive")
       initial.archives = await filesService.archives(requestCall(c), {
         area: location.area,
         q: location.q,

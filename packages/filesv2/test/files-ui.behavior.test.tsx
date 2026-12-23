@@ -119,8 +119,9 @@ describe("Filesv2 interactions", () => {
     const secret = dom.root.querySelector<HTMLInputElement>('input[type="password"]')!;
     expect(secret.value).toBe("");
     expect(dom.root.textContent).toContain("Leave empty to keep it");
-    expect(dom.root.textContent).toContain("Personal directories and local POSIX group folders need local Linux identities");
-    expect(dom.root.textContent).toContain("machine storages use explicit path grants and need none");
+    expect(dom.root.textContent).toContain(
+      "Without a Filegate address, new storage goes to object storage. Existing storage stays where it is",
+    );
     const type = (input: HTMLInputElement, value: string) => {
       input.value = value;
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -170,6 +171,37 @@ describe("Filesv2 interactions", () => {
     await flush();
     expect(dom.root.querySelector<HTMLInputElement>('input[type="password"]')!.value).toBe("");
     expect(refreshes).toBe(1);
+  });
+
+  test("new storage stays on a connected Filegate until object storage is chosen, and has no choice without one", async () => {
+    const { default: SettingsView } = await import("../src/frontend/admin-v2/SettingsView");
+    const mounted = (url: string) => {
+      const dom = createDomTestHarness();
+      delegateEvents(["click"]);
+      const dispose = render(
+        () =>
+          createComponent(SettingsView, {
+            nav: { title: "Administration", icon: "settings", groups: [] },
+            configuration: { ...configuration, url },
+            availability: { localLinuxEnabled: true, freeipaEnabled: true },
+            root: null,
+            issue: null,
+          }),
+        dom.root,
+      );
+      cleanup = () => {
+        dispose();
+        dom.cleanup();
+      };
+      return { dom, choice: () => dom.root.querySelector<HTMLButtonElement>('[role="combobox"][aria-label="New storage"]')! };
+    };
+    const alone = mounted("");
+    expect(alone.choice().textContent).toContain("Object storage");
+    expect(alone.choice().disabled).toBe(true);
+    cleanup();
+    const both = mounted(configuration.url);
+    expect(both.choice().textContent).toContain("Filegate");
+    expect(both.choice().disabled).toBe(false);
   });
 
   test("downloads ask Cloud for an exact path once and preserve the directory on failure", async () => {

@@ -20,7 +20,7 @@ import { readConfiguration, resetConfiguration, writeConfiguration } from "./con
 import { connectFilegate } from "./filegate-facade";
 import { filePreviewSource, readFilePreview } from "./previews";
 import { S3_ROOT, S3RootClient } from "./s3-root";
-import { handleS3SessionRequest } from "./s3-sessions";
+import { handleS3SessionRequest, S3_SEGMENT_BYTES } from "./s3-sessions";
 
 /** The browser's requests, delivered to the session route as the gateway would. */
 const browser: typeof fetch = Object.assign(
@@ -178,6 +178,9 @@ suite("A Cloud base on S3, from upload to preview", () => {
       await sql`
         INSERT INTO filesv2.bases (area, kind, identity_id, identity_name, root, path)
         VALUES ('cloud', 'users', ${user.id}, ${user.uid}, ${S3_ROOT}, ${`users/${user.uid}`})`;
+    } else {
+      await sql`INSERT INTO filesv2.bases (area,kind,identity_id,identity_name,root,path)
+        VALUES ('cloud','users',${user.id},${user.uid},'cloud',${`users/${user.uid}`})`;
     }
     return { actor, baseId: `cloud:users:${user.id}` };
   };
@@ -337,6 +340,87 @@ suite("A Cloud base on S3, from upload to preview", () => {
     ).rejects.toMatchObject({ status: 404 });
 
     expect(filegateRequests).toEqual([]);
+  });
+
+  test("a capability stream writes a file of several segments into the person's own S3 base only", async () => {
+    filegateRequests.length = 0;
+    const alice = await s3Person();
+    const bob = await s3Person();
+    const bytes = new Uint8Array(S3_SEGMENT_BYTES + 5).map((_, index) => index % 251);
+    const opened = await service.upload(testCall(alice.actor), {
+      baseId: alice.baseId,
+      path: "saved.bin",
+      size: bytes.byteLength,
+      onConflict: "error",
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const write = (who: typeof alice, body: Uint8Array<ArrayBuffer>) =>
+      service.capabilityUpload(
+        testCall(who.actor),
+        { baseId: alice.baseId, id: opened.id },
+        new Blob([body]).stream(),
+        AbortSignal.timeout(20_000),
+      );
+    // The reservation belongs to Alice, and a short body publishes nothing.
+    await expect(write(bob, bytes)).rejects.toMatchObject({ code: "not_found" });
+    await expect(write(alice, bytes.slice(0, 9))).rejects.toThrow("Incomplete upload");
+    const root = new S3RootClient(S3_ROOT);
+    const path = `users/${self(alice.actor).uid}/saved.bin`;
+    await expect(root.stat(path)).rejects.toMatchObject({ status: 404 });
+
+    const saved = await write(alice, bytes);
+    expect(saved.entry).toMatchObject({ path: "saved.bin", size: bytes.byteLength });
+    expect(new Uint8Array(await (await root.contentRaw(path)).arrayBuffer())).toEqual(bytes);
+    expect(await service.capabilityUploadStatus(testCall(alice.actor), { baseId: alice.baseId, id: opened.id })).toMatchObject({
+      state: "completed",
+      entry: { path: "saved.bin" },
+    });
+    // A repeat after a lost answer returns the same file.
+    expect((await write(alice, bytes)).entry).toEqual(saved.entry);
+    expect(filegateRequests).toEqual([]);
+  });
+
+  test("a capability upload that stopped between the finished object and its publication is completed by a repeat", async () => {
+    const alice = await s3Person();
+    const bytes = new Uint8Array(S3_SEGMENT_BYTES + 5).map((_, index) => index % 249);
+    const opened = await service.upload(testCall(alice.actor), {
+      baseId: alice.baseId,
+      path: "joined.bin",
+      size: bytes.byteLength,
+      onConflict: "error",
+      idempotencyKey: crypto.randomUUID(),
+    });
+    const write = (body: Uint8Array<ArrayBuffer>) =>
+      service.capabilityUpload(
+        testCall(alice.actor),
+        { baseId: alice.baseId, id: opened.id },
+        new Blob([body]).stream(),
+        AbortSignal.timeout(20_000),
+      );
+    const root = new S3RootClient(S3_ROOT);
+    const path = `users/${self(alice.actor).uid}/joined.bin`;
+    await sql`CREATE FUNCTION filesv2.reject_publication() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected publication failure'; END $$`.simple();
+    await sql`CREATE TRIGGER reject_publication BEFORE UPDATE ON filesv2.s3_upload_sessions FOR EACH ROW WHEN (NEW.state='committed') EXECUTE FUNCTION filesv2.reject_publication()`.simple();
+    try {
+      await expect(write(bytes)).rejects.toThrow();
+    } finally {
+      await sql`DROP TRIGGER reject_publication ON filesv2.s3_upload_sessions`.simple();
+      await sql`DROP FUNCTION filesv2.reject_publication()`.simple();
+    }
+    // S3 has joined the segments, and the file is not there yet.
+    const [session] = await sql<{ state: string; object_key: string }[]>`SELECT state,object_key FROM filesv2.s3_upload_sessions
+      WHERE size=${bytes.byteLength} AND path=${path}`;
+    expect(session).toMatchObject({ state: "open" });
+    expect((await storage.file(session!.object_key).stat()).size).toBe(bytes.byteLength);
+    await expect(root.stat(path)).rejects.toMatchObject({ status: 404 });
+    // Only the bytes that were sent count as a repeat.
+    await expect(write(bytes.map((byte) => byte ^ 1))).rejects.toMatchObject({ code: "idempotency_conflict" });
+    await expect(root.stat(path)).rejects.toMatchObject({ status: 404 });
+
+    const saved = await write(bytes);
+    expect(saved.entry).toMatchObject({ path: "joined.bin", size: bytes.byteLength });
+    expect(new Uint8Array(await (await root.contentRaw(path)).arrayBuffer())).toEqual(bytes);
+    expect((await write(bytes)).entry).toEqual(saved.entry);
   });
 
   test("a download is a short presigned GET for the file in the person's own base, and Filegate hears nothing of it", async () => {

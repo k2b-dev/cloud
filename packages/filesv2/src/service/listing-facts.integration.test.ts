@@ -272,9 +272,9 @@ suite("Files listing facts in one batched page read", () => {
           expect(result.items.every((item) => item.facts?.author?.name === "Live Bob")).toBe(true);
         });
         expect(statements).toEqual([
-          "SELECT EXISTS(SELECT 1 FROM filesv2.machine_storage) AS exists, ARRAY(SELECT o.kind || ':' || o.identity_id FROM filesv2",
+          "SELECT EXISTS(SELECT 1 FROM filesv2.machine_storage) AS exists, COALESCE((SELECT jsonb_agg(to_jsonb(o)) FROM filesv2.bas",
           "SELECT id,lifecycle,area,kind,identity_id,identity_name,root,path,uid_number::double precision AS uid_number,gid_number:",
-          "SELECT * FROM filesv2.operations WHERE root=$1 AND source=$2 AND state='pending'",
+          "SELECT * FROM filesv2.operations WHERE root=$1 AND state='pending' AND (source=$2 OR target=$3 ) ORDER BY created_at,id ",
           "WITH page AS ( SELECT * FROM unnest( $1 ::text[], $2 ::text[], $3 ::text[], $4 ::boolean[] ) AS entry(path,target,item_i",
           "SELECT id, display_name, uid, avatar_hash FROM auth.users WHERE id = ANY($1 ::uuid[])",
         ]);

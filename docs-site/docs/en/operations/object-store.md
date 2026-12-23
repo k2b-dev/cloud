@@ -15,6 +15,88 @@ Garage connection in **Administration > Storage**. Storage is an
 optional runtime dependency: applications that do not use it need no S3
 configuration. Existing Grids, Notebooks, and Spaces storage does not move.
 
+## Files storage for local accounts
+
+Files can keep the storage of local accounts and groups in the default bucket.
+It uses the connection, keys, and limits on this page. FreeIPA storage and
+machine storage always need Filegate.
+
+| Filegate | Default bucket | A new local account or group gets |
+| --- | --- | --- |
+| Connected | Not connected | A Filegate directory. Local Linux identities must be enabled. |
+| Connected | Connected | A Filegate directory, until you choose object storage |
+| Not connected | Connected | Storage in the bucket. No Linux identity is needed. |
+| Not connected | Not connected | Nothing. Files reports `not_configured`. |
+
+An installation that has both keeps its behavior at an upgrade. To send new
+storage to the bucket, open the Files administration, select **Settings**, and
+set **New storage** to **Object storage**. Files then creates storage in the
+bucket after Filegate confirms that no directory exists at that path. The
+Filegate root of the Cloud storages must still answer.
+
+Existing storage stays where it is. No setting moves or copies it. If you clear
+the bucket settings, new storage goes to Filegate, and files in the bucket are
+unavailable until you restore the settings.
+
+Files creates storage automatically only when automatic creation is on for the
+Cloud area. The setting is off by default.
+
+A name keeps its storage. While Files has a record of a storage, also of an
+archived or deleted one, another account or group with the same name gets no
+storage in either store, even after you change the paths for homes and groups.
+The step is refused with `binding_conflict`.
+
+Permanent deletion by name needs the key of the storage that was shown
+(`locationKey` in the inventory) when the storage is in object storage. Before
+you choose object storage, add the key to scripts that delete storage, entries,
+or versions through the API or the CLI: without it, the deletion is refused with
+`location_key_required`. Storage on Filegate accepts the name alone.
+
+### Before new storage goes to the bucket
+
+Check these points before you choose object storage, or before you enable Files
+without Filegate:
+
+1. **Set the largest file.** **Maximum object size (bytes)** also limits files
+   in the bucket. The default of 32 MiB is small for personal files; Filegate
+   accepts 10 GiB by default. Files accepts at most 10 GiB in either store. A
+   larger file is refused before the upload starts, and the message says why. If
+   you lower the limit later, larger files that are already stored can still be
+   downloaded one by one, but not in a ZIP or as a preview.
+2. **Back up both parts together.** File names, folders, versions, and trash are
+   in the Files tables in PostgreSQL; the contents are in the bucket. See
+   [Back up and restore with the database](#back-up-and-restore-with-the-database).
+3. **Keep Filegate connected** while it holds directories. With a Filegate
+   connection, Files asks it before it creates storage in the bucket. If
+   Filegate does not answer, or if it has an unassigned directory at that path,
+   the creation stops and is tried again later. An administrator can assign the
+   directory in the Files administration.
+4. **Update every Files process.** An older version can still read storage in
+   the bucket but cannot archive, restore, or delete it, and it hides groups
+   without a Linux group number. It also creates new storage in Filegate only. A
+   return to the older version does not move files back to Filegate.
+
+### Limits of a mixed installation
+
+- A person cannot copy files between storage in the bucket and storage on
+  Filegate. Files says so; the person downloads the file and uploads it again.
+- Creating, archiving, restoring, and deleting storage in the bucket runs one
+  step at a time for the whole bucket. A second administrator action at the same
+  moment is refused with `operation_busy` and can be repeated.
+- Moving, archiving, or deleting a folder in the bucket takes at most 10 minutes.
+  A longer step changes nothing and is refused with `limit_exceeded`; a pending
+  archive or deletion can be retried.
+- Each Files process streams at most four ZIP downloads from the bucket at the
+  same time. A ZIP contains at most 10,000 entries and 100 GiB.
+
+### Interrupted uploads and deleted files
+
+A browser upload to the bucket runs in parts of 8 MiB and can continue for 24
+hours after the last part. Maintenance then ends it and removes its parts. If the
+bucket does not confirm the end of an upload, maintenance tries again until it
+does. Deleted files leave the bucket after the number of days in
+**Keep deleted objects (days)**.
+
 ## Configure Garage
 
 Cloud targets **Garage 2.3.0**. It uses Put/Get/Head/Delete, ListObjectsV2,
@@ -209,15 +291,14 @@ Changing the declaration or metadata alone does not move data.
 
 The default byte limit covers 25 MB documents and 1–5 MB images. It is the
 ceiling of every write, copy and read; an app can only lower it for one call.
-If an app needs larger objects, raise the setting. Streamed writes and copies
-use bounded memory (a streamed write holds two parts of 8–64 MiB and one
-chunk, a copy none), but reads that load a whole object into memory use the
-full limit. Increase the limit only with a matching application memory and
-concurrency budget.
+If an app needs larger objects, check its memory and connection budgets
+before raising the limit. Each streamed write can send two parts to S3
+at once and buffers at most two parts of 8–64 MiB plus one source chunk.
+Copies stay in S3. Reads that load a whole object can use the full limit.
 
-Writes larger than one part use S3 multipart uploads. Cloud aborts the uploads
-it starts when a write fails or is cancelled. A process crash can leave an
-incomplete upload: it never becomes a visible object, but its parts use space.
+A stream that fills its first part uses an S3 multipart upload.
+Cloud aborts the upload if the write fails or you cancel it. A process crash
+can leave an incomplete upload. Its parts use space but remain invisible.
 Remove those with Garage's supported administration tools, for example
 `garage bucket cleanup-incomplete-uploads --older-than 8d <bucket>` on a
 schedule. Keep the age above any resumable-upload window an app documents.

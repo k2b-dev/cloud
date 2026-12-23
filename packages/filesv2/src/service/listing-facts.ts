@@ -6,6 +6,7 @@ import { type ListingFactRow, type ListingFactsInput, type ListingFactTarget, re
 import { type ActivityReadBudget, withActivityReadBudget } from "./activity-read-budget";
 import type { ActivityReadCall, ActivityReaderDependencies, HistoryAccess } from "./activity-reader";
 import { FilesError } from "./errors";
+import { storageServer } from "./s3-root";
 
 type Dependencies = Pick<ActivityReaderDependencies, "requestContext" | "displayNames"> & {
   data?: (input: ListingFactsInput) => PromiseLike<ListingFactRow[]> & { cancel?(): void };
@@ -44,7 +45,7 @@ export function createListingFactsReader(deps: Dependencies) {
         bindingId: binding.id,
         basePath: binding.path,
         root: binding.root,
-        serverUrl: context.config.url,
+        serverUrl: storageServer(context.config, binding.root),
         userId: context.userId,
         history,
         items: page.items,
