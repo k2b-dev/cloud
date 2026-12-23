@@ -18,6 +18,7 @@ registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../.."), c
 const { defineApp } = await import("../_internal/define-app");
 const { person } = await import("../_internal/define-app.test-fixture");
 const { default: Layout } = await import("./Layout");
+const { default: V2WorkspaceNavigation } = await import("./V2WorkspaceNavigation");
 const rail = await import("../services/rail-snapshot");
 const settings = await import("../server/middleware/settings");
 const consent = await import("./panel-consent");
@@ -115,10 +116,21 @@ const app = defineApp({
   baseUrl: "http://phone:3000",
   routes: ["/app/phone"],
 });
+/** An app with a panel of its own, so the bar carries the panel's button too. */
+const panelApp = defineApp({
+  id: "helper",
+  name: "Assistant",
+  icon: "ti ti-sparkles",
+  description: "Panel fixture",
+  baseUrl: "http://helper:3000",
+  routes: ["/app/helper"],
+  panel: { href: "/app/helper/panel?base=1", label: "Assistant", icon: "ti ti-sparkles" },
+});
 type Env = { Variables: { runtime: RuntimeContext; user: User | undefined } };
 const server = new Hono<Env>()
   .use(async (c, next) => {
-    c.set("runtime", { apps: [{ ...app.meta, nav: { href: "/app/phone", section: "primary" } }] });
+    const own = { ...app.meta, nav: { href: "/app/phone", section: "primary" as const } };
+    c.set("runtime", { apps: c.req.query("menu") === "1" ? [own, panelApp.meta] : [own] });
     c.set("user", person);
     await next();
   })
@@ -137,7 +149,11 @@ const server = new Hono<Env>()
               : [{ title: "Start", href: "/" }, { title: "Mail", href: "/app/phone" }, { title: "Kontakt" }],
           get children() {
             if (c.req.query("code") === "1") return codePage();
-            return workspace(c.req.query("open") === "1", c.req.query("list") ?? "Posteingang", c.req.query("record") === "1");
+            const page = workspace(c.req.query("open") === "1", c.req.query("list") ?? "Posteingang", c.req.query("record") === "1");
+            // a page that hands its menu to the shell, as a Space does
+            if (c.req.query("menu") !== "1") return page;
+            const menu = { label: "Weitere Aktionen", items: [{ label: "Bearbeiten", icon: "pencil", href: "/app/phone/edit" }] };
+            return [createComponent(V2WorkspaceNavigation, { label: "Posteingang", groups: [], menu }), page];
           },
         }),
     ),
@@ -156,16 +172,28 @@ afterAll(async () => {
   for (const spy of spies) spy.mockRestore();
 });
 
-type Shell = { open?: boolean; list?: string; trail?: "up"; banner?: boolean; width?: number; record?: boolean; code?: boolean };
+type Shell = {
+  open?: boolean;
+  list?: string;
+  trail?: "up";
+  banner?: boolean;
+  width?: number;
+  record?: boolean;
+  code?: boolean;
+  /** The page hands its own menu to the bar, beside an app with a panel: the bar at its fullest. */
+  menu?: boolean;
+};
 
 /** The real page from Layout's server HTML with the global stylesheet; `banner` adds one below the bar, as Layout's warnings stand. */
-const open = async ({ open = true, list, trail, banner = false, width = 390, record = false, code = false }: Shell): Promise<Page> => {
+const open = async (shell: Shell): Promise<Page> => {
+  const { open = true, list, trail, banner = false, width = 390, record = false, code = false, menu = false } = shell;
   const query = new URLSearchParams({
     open: open ? "1" : "0",
     ...(list ? { list } : {}),
     ...(trail ? { trail } : {}),
     ...(record ? { record: "1" } : {}),
     ...(code ? { code: "1" } : {}),
+    ...(menu ? { menu: "1" } : {}),
   });
   const response = await server.request(`/app/phone?${query}`);
   expect(response.status).toBe(200);
@@ -393,6 +421,23 @@ test("a record whose head scrolls away keeps its way back, with the head's deeds
     });
     expect(room).toEqual({ nameEndsBeforeDeeds: true, deedsInRow: true });
     if (process.env.CLOUD_SHELL_SHOTS) await page.screenshot({ path: resolve(process.env.CLOUD_SHELL_SHOTS, "record-390.png") });
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+// With the page's own menu the bar carries four buttons: the record's deeds step aside for all of them (a Space's open
+// task, whose "…" ran under the search).
+test("a record's deeds end before a bar with search, page menu, panel and apps", async () => {
+  const page = await open({ record: true, menu: true });
+  try {
+    await page.evaluate(() => {
+      for (const line of document.querySelectorAll<HTMLElement>(".k2-ohead-line")) line.inert = false;
+    });
+    const row = await barRow(page);
+    expect(row).toHaveLength(7);
+    expect(row.slice(0, 4)).toEqual(["Posteingang at 8", "Laufzettel at 156", "Weitere Aktionen at 198", "Search at 242"]);
+    expect(row.filter((control) => control.includes("("))).toEqual([]);
   } finally {
     await page.close();
   }
