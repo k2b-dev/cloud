@@ -345,7 +345,9 @@ describe("Datensatz", () => {
               const value = label.nextElementSibling;
               const [own, its] = [baseline(label), value ? baseline(value) : undefined];
               // a list of rows has no first line: it stands whole beside its label
-              return own === undefined || its === undefined || value?.matches(".gv-blk") ? [] : [{ label: label.textContent, off: Math.round((own - its) * 10) / 10 }];
+              return own === undefined || its === undefined || value?.matches(".gv-blk")
+                ? []
+                : [{ label: label.textContent, off: Math.round((own - its) * 10) / 10 }];
             }),
           );
         });
