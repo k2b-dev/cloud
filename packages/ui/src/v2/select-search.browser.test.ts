@@ -226,7 +226,7 @@ test("a list of many options can be looked through, not only searched", async ()
   await withPage({ scene: "long" }, async (page) => {
     await field(page, "Themen").click();
     await opened(page);
-    expect(await page.getByRole("option").count()).toBe(50);
+    expect((await rows(page)).length).toBe(50);
     expect(await list(page).locator(".k2-select-note").textContent()).toBe("Nur die ersten 50. Genauer suchen zeigt andere.");
   });
 }, 30_000);
