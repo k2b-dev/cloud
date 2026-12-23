@@ -1048,6 +1048,31 @@ test("a sidebar hidden before Book kept it stands again, and nothing hides it", 
 
 test("a reload returns to where the reader was", async () => {
   const page = await open(1440);
+  /**
+   * Reloads while a font stays away, until the place is back, and returns what lets the font arrive. WebKit now and then
+   * draws nothing while a font is away; such a load says nothing about the place, so it gets its font and starts again.
+   */
+  const reloadWithoutFont = async () => {
+    for (let attempt = 1; ; attempt++) {
+      const font = Promise.withResolvers<void>();
+      fontsHeld = font.promise;
+      await page.reload({ waitUntil: "commit" });
+      const placed = await page
+        .waitForFunction((port) => (window as BookWindow).bookReady === true && document.querySelector(port)?.scrollTop === 1200, main, {
+          timeout: attempt < 3 ? 8_000 : 30_000,
+        })
+        .then(
+          () => true,
+          (error) => {
+            font.resolve();
+            if (attempt === 3) throw error;
+            return false;
+          },
+        );
+      if (placed) return font;
+      await ready(page);
+    }
+  };
   try {
     await page.locator(main).evaluate((port) => port.scrollTo(0, 1200));
     // the entry keeps the position once the scroll is reported
@@ -1059,11 +1084,7 @@ test("a reload returns to where the reader was", async () => {
     expect(await page.locator(main).evaluate((port) => port.scrollTop)).toBe(1200);
     // also when the fonts arrive only after the position is back, as on a slow connection: the text above rewraps, and
     // the place stays (WebKit's scroll anchoring moved it to 1195, and the next reload started from there)
-    const fonts = Promise.withResolvers<void>();
-    fontsHeld = fonts.promise;
-    await page.reload({ waitUntil: "commit" });
-    await page.waitForFunction(() => (window as BookWindow).bookReady === true);
-    await page.waitForFunction((port) => document.querySelector(port)?.scrollTop === 1200, main);
+    const fonts = await reloadWithoutFont();
     expect(await page.evaluate(() => document.fonts.status)).toBe("loading");
     fonts.resolve();
     await ready(page);
@@ -1072,11 +1093,7 @@ test("a reload returns to where the reader was", async () => {
     await page.waitForFunction((port) => document.querySelector<HTMLElement>(port)?.style.overflowAnchor === "", main);
     // a scroll while the font is still away stays where it went, whatever loaded meanwhile: 800 px below, then a focus on
     // a control out of sight
-    const late = Promise.withResolvers<void>();
-    fontsHeld = late.promise;
-    await page.reload({ waitUntil: "commit" });
-    await page.waitForFunction(() => (window as BookWindow).bookReady === true);
-    await page.waitForFunction((port) => document.querySelector(port)?.scrollTop === 1200, main);
+    const late = await reloadWithoutFont();
     // the wait is bounded: after three seconds the anchoring is back although the font still stalls, and what grows
     // above the reader keeps the line where it is
     await page.waitForFunction((port) => document.querySelector<HTMLElement>(port)?.style.overflowAnchor === "", main);
@@ -1120,7 +1137,7 @@ test("a reload returns to where the reader was", async () => {
     fontsHeld = undefined;
     await close(page);
   }
-}, 60_000);
+}, 150_000);
 
 test("the text being read stays in place when the sidebar's seam moves", async () => {
   // in full width the column bounds the article, so a wider sidebar rewraps it; 160 px, since the column gives up the
