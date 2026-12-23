@@ -19,6 +19,14 @@ if (host) {
   const props = spaceScreenProps(`${location.pathname}${location.search}`);
   const state = props.state;
   if (state.kind === "ok" && state.selectedItemDetail) state.selectedItemDetail.item.reactions = initialReactions;
+  if (state.kind === "ok" && state.selectedItemDetail && document.documentElement.dataset.state === "dependencies") {
+    state.selectedItemDetail.blockedBy = [
+      {
+        blocker: { id: "Task00", spaceId: "Space1", title: "Get a quote", completedAt: null },
+        createdAt: state.selectedItemDetail.item.createdAt,
+      },
+    ];
+  }
   render(
     () => (
       <LocaleProvider locale={document.documentElement.lang}>

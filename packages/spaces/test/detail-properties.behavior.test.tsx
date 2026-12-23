@@ -134,7 +134,10 @@ describe("Spaces detail planning rows", () => {
       tags: [{ id: "Tag001", spaceId: item.spaceId, name: "Ops", color: "#ef4444" }],
     });
     expect(labels(editor)).toEqual(["Status", "Assigned", "Due", "Priority", "Estimate", "Tags", "Reactions", "Depends on"]);
-    const values = () => Array.from(editor.root.querySelectorAll(".it-dfacts > div > dd > button"), (value) => value.textContent?.trim());
+    const values = () =>
+      Array.from(editor.root.querySelectorAll(".it-dfacts > div > dd > button"), (value) =>
+        value.querySelector(".it-fv")?.textContent?.trim(),
+      );
     expect(values()).toEqual(expect.arrayContaining(["Nobody", "No deadline", "No priority", "Add estimate", "Add tags"]));
     expect(editor.root.querySelector(".it-dfacts")?.textContent).not.toContain("——");
     disposeEditor();
@@ -171,12 +174,14 @@ describe("Spaces detail planning rows", () => {
     // the key facts stand in the open item's identity head (item.port.css)
     expect(Array.from(dom.root.querySelectorAll(".it-dfacts dt"), (label) => label.textContent)).toContain("Participants");
     const picker = Array.from(dom.root.querySelectorAll<HTMLButtonElement>(".it-dfacts button")).find(
-      (button) => button.textContent?.trim() === "Nobody",
+      (button) => button.querySelector(".it-fv")?.textContent?.trim() === "Nobody",
     )!;
+    const fetch = spyOn(globalThis, "fetch").mockResolvedValue(Response.json([]));
     picker.click();
     await _flush();
-    const title = dom.document.querySelector('[data-k2-part="Popover"] .k2-pop-title');
-    expect(title?.textContent).toBe("Participants");
+    const panel = dom.document.querySelector('[data-k2-part="Picker"]');
+    expect(panel?.getAttribute("aria-label")).toBe("Participants");
+    fetch.mockRestore();
     dispose();
     // The popover settles its focus after it leaves; the document stays until then.
     await dom.settlePopupTimers();
@@ -201,7 +206,7 @@ describe("Spaces detail planning rows", () => {
     const dispose = await mount(dom, { tags: [tag("Tag001", "Shelf"), tag("Tag002", "Stock")] });
     const choose = async (name: string) => {
       const entry = () =>
-        [...dom.document.querySelectorAll<HTMLElement>('[role="menuitemcheckbox"]')].find((option) => option.textContent?.trim() === name);
+        [...dom.document.querySelectorAll<HTMLElement>('[role="option"]')].find((option) => option.textContent?.trim() === name);
       if (!entry()) {
         const facts = [...dom.root.querySelectorAll<HTMLButtonElement>(".it-dfacts > div")];
         facts
@@ -215,12 +220,13 @@ describe("Spaces detail planning rows", () => {
     };
     await choose("Shelf");
     await choose("Stock");
+    await choose("Shelf");
     expect(patches).toEqual([["Item01", { tagIds: ["Tag001"] }]]);
     open("Item02");
     await _flush();
     answers[0]!();
     await _flush();
-    expect(patches[1]).toEqual(["Item01", { tagIds: ["Tag001", "Tag002"] }]);
+    expect(patches[1]).toEqual(["Item01", { tagIds: ["Tag002"] }]);
     answers[1]!();
     await _flush();
     dispose();
