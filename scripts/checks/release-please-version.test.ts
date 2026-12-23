@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
+import { z } from "zod";
 import { releasePleasePins, rule } from "./release-please-version";
 
 const sha = "45996ed1f6d02564a971a2fa1b5860e934307cf7";
@@ -42,4 +43,40 @@ test("rejects a pin comment without the release-please version and a missing dev
 test("reads the pin of the repository's main.yml", async () => {
   const text = await Bun.file(join(import.meta.dir, "../../.github/workflows/main.yml")).text();
   expect(releasePleasePins(text).map((pin) => pin.version)).toEqual(["17.6.0"]);
+});
+
+test("only release-please requests the app token and uses it to write the release PR", async () => {
+  const text = await Bun.file(join(import.meta.dir, "../../.github/workflows/main.yml")).text();
+  const step = z.object({
+    id: z.string().optional(),
+    uses: z.string().optional(),
+    if: z.string().optional(),
+    with: z.record(z.string(), z.unknown()).optional(),
+  });
+  const job = z.object({
+    environment: z.union([z.string(), z.object({ name: z.string(), deployment: z.boolean().optional() })]).optional(),
+    permissions: z.record(z.string(), z.string()),
+    steps: z.array(step).optional(),
+  });
+  const { jobs } = z.object({ jobs: z.record(z.string(), job) }).parse(Bun.YAML.parse(text));
+  const release = jobs["release-please"]!;
+  expect(release.environment).toEqual({ name: "release-please", deployment: false });
+  expect(release.permissions["id-token"]).toBe("write");
+  for (const [name, other] of Object.entries(jobs)) {
+    if (name === "release-please") continue;
+    expect(typeof other.environment === "string" ? other.environment : other.environment?.name).not.toBe("release-please");
+  }
+  const token = release.steps?.find((item) => item.uses?.startsWith("actions/create-github-app-token@"));
+  expect(token?.if).toBe("github.event_name == 'push' && vars.RELEASE_PLEASE_APP_CLIENT_ID != ''");
+  // Omitting owner and repositories scopes the token to this repository.
+  expect(token?.with).toEqual({
+    "client-id": "${{ vars.RELEASE_PLEASE_APP_CLIENT_ID }}",
+    "permission-contents": "write",
+    "permission-issues": "write",
+    "permission-pull-requests": "write",
+  });
+  const use = `steps.${token?.id}.outputs.token`;
+  const credential = release.steps?.find((item) => item.uses?.startsWith("googleapis/release-please-action@"))?.with?.token;
+  expect(credential).toEqual(expect.stringContaining(`\${{ ${use} ||`));
+  expect(text.split(use)).toHaveLength(2);
 });

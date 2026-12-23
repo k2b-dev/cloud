@@ -8,7 +8,6 @@ const launch: MarkdownLaunch = {
   kind: "markdown",
   managed: true,
   canWrite: true,
-  url: "https://filegate.test/direct",
   base: {
     id: "cloud:users:test",
     name: "test",
@@ -23,7 +22,11 @@ const launch: MarkdownLaunch = {
 };
 const saves: Array<{ options: { expectedRevision?: string }; content: string }> = [];
 let failSave = true;
-mock.module("../src/api/client", () => ({ apiClient: { bases: { ":baseId": { editor: { $post: async () => Response.json(launch) } } } } }));
+/** What Cloud answers for the bytes of the document; the editor saves against the version they carry. */
+const content = async () => new Response("hello", { headers: { etag: '"loaded-revision"' } });
+mock.module("../src/api/client", () => ({
+  apiClient: { bases: { ":baseId": { editor: { $post: async () => Response.json(launch) }, content: { $post: content } } } },
+}));
 mock.module("../src/frontend/uploads", () => ({
   uploadFile: async (_base: string, _path: string, body: Blob, options: { expectedRevision?: string }) => {
     saves.push({ options, content: await body.text() });
@@ -42,10 +45,6 @@ afterEach(() => {
 });
 test("Markdown saves the revision of loaded bytes and preserves a draft after conflict", async () => {
   const dom = createDomTestHarness();
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = Object.assign(async () => new Response("hello", { headers: { etag: '"loaded-revision"' } }), {
-    preconnect: originalFetch.preconnect,
-  });
   const { default: MarkdownDocument } = await import("../src/frontend/MarkdownDocument");
   let guard: (() => Promise<boolean>) | null = null;
   const dispose = render(
@@ -62,7 +61,6 @@ test("Markdown saves the revision of loaded bytes and preserves a draft after co
   );
   cleanup = () => {
     dispose();
-    globalThis.fetch = originalFetch;
     dom.cleanup();
   };
   await flush();

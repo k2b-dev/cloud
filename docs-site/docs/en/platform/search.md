@@ -5,7 +5,7 @@ section: Platform services
 order: 560
 description: Project focused application Queries into the shared Cloud search.
 tags: [search, capabilities, authorization]
-updated: 2026-12-08
+updated: 2026-12-22
 ---
 
 # Universal search
@@ -277,7 +277,14 @@ person through the normal Action pipeline, with the result as the Action's
   Action's review in the preview; only a click approves it, never a key. A
   click on a button is no consent of its own; a form the person sends is
   ([#4784](https://github.com/k2b-dev/cloud/issues/4784)).
-- After the Action ran, the preview reads the result again.
+- After the Action runs, a message shows the result's `summary`, or the
+  Action's label without one, and the preview reads the result again. Pressing
+  the Action again sends the same idempotency key until the search answers
+  anew; a refusal (4xx) starts a new request. To continue in
+  an editor, return an `edit` link under `/app/<appId>/` in the Action result.
+  For example, a reply opens the new draft for editing. The search follows
+  this link only while the same hit is still in the preview. An `open` link
+  alone leaves the person in the search.
 
 ## Authorize every result
 
@@ -351,6 +358,13 @@ Suggestions list each canonical tag once and match its aliases. Enter or a
 click applies a filter; Tab keeps normal focus navigation. A typed tag is
 committed with whitespace. An unfinished tag does not trigger an
 unsupported-filter warning.
+
+The browser waits 200 milliseconds after the last keystroke before requesting
+results. Pasting a search term starts the request immediately. During the wait,
+Enter still opens a selected page or runs a selected command. If no result is
+selected or the selection belongs to an earlier query, Enter starts the pending
+search. Press Enter again to open the new result. Holding the key down cannot
+open an incoming result.
 
 Results are grouped by application, and each application's section appears as
 soon as that application answers. New sections are appended below the ones
