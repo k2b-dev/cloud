@@ -112,7 +112,7 @@ const formMessageRows = (db: SQL, conversationId: string, source: { turnId: stri
     SELECT result.id, result.seq, call.id AS call_id, call.meta->'toolPresentations'->${source.toolCallId}::text->>'appId' AS app_id
     FROM ai.messages result JOIN ai.messages call ON call.conversation_id = result.conversation_id AND call.loop_id = result.loop_id
       AND call.role = 'assistant' AND call.meta->'toolPresentations' ? ${source.toolCallId}::text
-    WHERE result.conversation_id = ${conversationId}::uuid AND result.loop_id = ${source.turnId}::uuid AND result.role = 'tool_result'
+    WHERE result.conversation_id = ${conversationId}::uuid AND result.loop_id = ${source.turnId}::text AND result.role = 'tool_result'
       AND result.message->>'callId' = ${source.toolCallId}
   ), newer AS (
     SELECT result.id, call.id AS call_id
