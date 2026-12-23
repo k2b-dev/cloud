@@ -142,6 +142,12 @@ export const confirmDangerFindings = (file: string, source: string, messages: Me
     if (!decided(object))
       report(object, "This question", deed(valueOf(property(object, "confirm"))) ?? deed(valueOf(property(object, "title"))));
   };
+  /** The confirm of an app's own settings dialog: `confirm(body, { title, confirmText })`, a `SettingsQuestion` in the end. */
+  const questionOfSettings = (call: ts.CallExpression) => {
+    const options = call.arguments[1] && unwrap(call.arguments[1]);
+    if (!options || !ts.isObjectLiteralExpression(options) || !property(options, "confirmText") || decided(options)) return;
+    report(options, "This question", deed(valueOf(property(options, "confirmText"))) ?? deed(valueOf(property(options, "title"))));
+  };
   const questionV1 = (call: ts.CallExpression) => {
     const given = call.arguments[1] && unwrap(call.arguments[1]);
     const options = given && ts.isObjectLiteralExpression(given) ? given : undefined;
@@ -171,7 +177,11 @@ export const confirmDangerFindings = (file: string, source: string, messages: Me
 
   const visit = (node: ts.Node): void => {
     if (isCatalog(node)) return;
-    if (ts.isCallExpression(node) && node.expression.getText(sourceFile) === "prompts.confirm") questionV1(node);
+    if (ts.isCallExpression(node)) {
+      const asked = node.expression.getText(sourceFile);
+      if (asked === "prompts.confirm") questionV1(node);
+      else if (/(?:^|\.)confirm$/.test(asked)) questionOfSettings(node);
+    }
     // a question is told by its shape, so one that a helper builds or a call spreads is seen where it is written
     if (asks && ts.isObjectLiteralExpression(node) && property(node, "confirm")) question(node);
     if (v2 && ts.isJsxElement(node) && node.openingElement.tagName.getText(sourceFile) === "Button") button(node);

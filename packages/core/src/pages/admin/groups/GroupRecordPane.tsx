@@ -306,13 +306,13 @@ const GroupDialogs = (props: {
 /** Asks, then takes an entry out; the record reads the group again. */
 const removal =
   (
-    question: { title: string; description: string; confirm: string; cancel: string },
+    question: { title: string; description: string; confirm: string; cancel: string; danger: true },
     run: () => Promise<DeedResult>,
     failed: (text: string) => void,
     done: () => void,
   ) =>
   async () => {
-    if (!(await Dialog.confirm({ ...question, danger: true }))) return;
+    if (!(await Dialog.confirm(question))) return;
     const result = await run();
     if (result.ok) done();
     else failed(result.message);

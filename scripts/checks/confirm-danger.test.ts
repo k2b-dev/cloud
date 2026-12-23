@@ -61,6 +61,12 @@ test("a v1 question needs its danger variant", () => {
   expect(check(`await prompts.confirm(t().body, { title: t().rename, confirmText: t().save });`)).toEqual([]);
 });
 
+test("a question of an app's own settings dialog needs danger as well", () => {
+  expect(check(`await settings.confirm(t().body, { title: t().sure, confirmText: t().deleteView });`)).toHaveLength(1);
+  expect(check(`await settings.confirm(t().body, { title: t().sure, confirmText: t().deleteView, danger: true });`)).toEqual([]);
+  expect(check(`await settings.confirm(t().body, { title: t().sure, confirmText: t().pause });`)).toEqual([]);
+});
+
 test("a primary button and a menu entry that take something away are red too", () => {
   expect(check(`const foot = <Button variant="primary" onClick={go}>{t().deleteForever}</Button>;`)).toHaveLength(1);
   expect(check(`const foot = <Button variant="primary" onClick={go}>Delete</Button>;`)).toHaveLength(1);

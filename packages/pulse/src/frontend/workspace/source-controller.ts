@@ -18,7 +18,7 @@ type SourceControllerDeps = {
   /** Reports a finished or failed deed in one sentence (the screen's toast). */
   notify: (text: string, status: "ok" | "bad") => void;
   /** Asks before something that cannot be taken back; resolves true when the person agrees. */
-  confirm: (question: { title: string; description: string; confirm: string }) => Promise<boolean>;
+  confirm: (question: { title: string; description: string; confirm: string; danger: true }) => Promise<boolean>;
   loading: Accessor<boolean>;
   setLoading: Setter<boolean>;
   selectedSourceId: Accessor<string>;
