@@ -391,6 +391,26 @@ describe("Files administration on UI v2", () => {
     expect(text(dom)).toContain("Alice Example");
   });
 
+  test("a Filegate outage keeps the archive, which the database lists", async () => {
+    const archived: ArchiveEntry = {
+      id: "archive-s3",
+      area: "cloud",
+      kind: "users",
+      operationId: null,
+      canRetry: false,
+      name: "former-user",
+      path: "archive/former-user",
+      originalPath: "users/former-user",
+      state: "archived",
+      createdAt: "2026-09-17T00:00:00Z",
+      canRestore: true,
+      canDelete: true,
+    };
+    const dom = await storages({ location: { view: "archive" }, archives: [archived], issue: "unavailable", root: null });
+    expect(text(dom)).toContain("former-user");
+    expect(text(dom)).not.toContain("Filegate cannot be reached");
+  });
+
   test("an old name-only link never opens a different backend on a collision", async () => {
     const items = [row({ name: "alice", backend: "s3" }), row({ name: "alice" })];
     const dom = await storages({ items, location: { open: "alice" } });

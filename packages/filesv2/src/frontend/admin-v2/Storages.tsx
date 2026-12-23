@@ -403,8 +403,12 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
   const MachineDialogs = machines.Dialogs;
 
   const issue = () => result().issue;
-  /** One storage backend answered: its rows stay, and the end of the list says that the rest failed and tries again. */
-  const partial = () => view() === "directories" && issue() === "unavailable" && rows().length > 0;
+  /**
+   * One storage backend answered: its rows stay, and the end of the list says that the rest failed and tries again. The
+   * archive list comes from the database and is whole without either.
+   */
+  const partial = () =>
+    issue() === "unavailable" && (view() === "archive" ? !!props.archives : view() === "directories" && rows().length > 0);
   /** The area is switched off in the settings: nothing is broken, it only has to be turned on. */
   const areaOff = () => ["area_disabled", "local_linux_disabled", "freeipa_disabled"].includes(issue() ?? "");
   /** How far the figures of the root can be trusted: no scan, an incomplete one, one the index did not confirm. */
