@@ -60,11 +60,34 @@
   margin-inline-start: calc(-1 * var(--it-air));
 }
 .it-h1 {
+  display: flow-root;
   font-size: 18px;
   font-weight: 600;
   line-height: 24px;
   color: var(--k2-n950);
   overflow-wrap: anywhere;
+}
+/* The name is changed where it stands: its box reaches past the words on every side, so they keep their place while they
+   are read, pointed at and changed. */
+.it-h1-edit {
+  display: block;
+  min-height: 24px;
+  margin: -4px -7px;
+  padding: 4px 7px;
+  border-radius: var(--k2-r-control);
+  cursor: text;
+}
+@media (hover: hover) {
+  .it-h1-edit:hover {
+    background: var(--k2-n50);
+  }
+}
+.it-h1-edit:focus {
+  outline: 2px solid var(--k2-blue);
+  background: var(--k2-surface);
+}
+.it-h1-note {
+  margin-top: 10px;
 }
 .it-ometa {
   font: var(--k2-t-meta);

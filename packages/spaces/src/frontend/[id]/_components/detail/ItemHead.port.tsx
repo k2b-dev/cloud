@@ -3,7 +3,8 @@ import { type JSX, Show } from "solid-js";
 
 export default function ItemHead(props: {
   space: string;
-  title: string;
+  /** The item's name, as `ItemTitle` draws it. */
+  title: JSX.Element;
   mark: JSX.Element;
   meta: JSX.Element;
   actions: JSX.Element;
@@ -20,9 +21,7 @@ export default function ItemHead(props: {
       <div class="it-top">
         <span class="it-mark">{props.mark}</span>
         <div>
-          <h2 class="it-h1" tabIndex={-1}>
-            {props.title}
-          </h2>
+          {props.title}
           <Show when={props.meta}>
             <p class="it-ometa">{props.meta}</p>
           </Show>

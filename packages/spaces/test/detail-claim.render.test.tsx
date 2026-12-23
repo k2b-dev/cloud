@@ -52,3 +52,29 @@ for (const [locale, label, since, earlier] of [
     });
   }
 }
+
+test("the server's picture carries the title, escaped, and only a writer gets the field that changes it", () => {
+  const state = spaceScreenProps("/app/spaces/Space1?view=list&item=Item05").state;
+  if (state.kind !== "ok" || !state.selectedItemDetail) throw new Error("Expected detail fixture");
+  const detail = state.selectedItemDetail;
+  detail.item.title = "Shelves <b>A & B</b>";
+  const heading = (canWrite: boolean) => {
+    const html = renderToString(() =>
+      createComponent(DetailPaneFixture, {
+        detail: () => detail,
+        canWrite,
+        currentUserId: "reader",
+        tags: detail.item.tags,
+        locale: "de",
+        now: SPACE_NOW,
+        dateConfig: { timeZone: "Europe/Berlin", locale: "de" },
+      }),
+    );
+    return html.match(/<h2[^>]*class="it-h1[^>]*>.*?<\/h2>/s)?.[0] ?? "";
+  };
+  expect(heading(true)).toMatch(
+    /<span[^>]*contenteditable="plaintext-only"[^>]*aria-label="Titel"[^>]*>Shelves &lt;b>A &amp; B&lt;\/b><\/span>/,
+  );
+  expect(heading(false)).toContain("Shelves &lt;b>A &amp; B&lt;/b>");
+  expect(heading(false)).not.toContain("contenteditable");
+});

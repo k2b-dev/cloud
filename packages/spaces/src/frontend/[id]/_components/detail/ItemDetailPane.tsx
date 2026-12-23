@@ -79,6 +79,7 @@ import ItemDescription from "./ItemDescription.port";
 import ItemHead from "./ItemHead.port";
 import ItemHistorySection from "./ItemHistorySection.port";
 import ItemLinksSection from "./ItemLinksSection.port";
+import ItemTitle from "./ItemTitle.port";
 import type { useItemDetailRoute } from "./item-detail-route";
 import TaskAttachmentsSection from "./TaskAttachmentsSection.port";
 import TaskChecklistSection from "./TaskChecklistSection.port";
@@ -254,6 +255,15 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     const res = await apiClient[":id"].items[":itemId"].$patch({ param: { id: spaceId, itemId }, json: data });
     if (!res.ok) throw new Error(await readResponseError(res, t.updateItemFailed));
     return (await res.json()) as SpaceItem;
+  };
+  /** Never overwrites a name someone else gave meanwhile: it is read, and the notice at the title names it. */
+  const saveTitle = async (itemId: string, title: string, expectedTitle: string) => {
+    const res = await apiClient[":id"].items[":itemId"].$patch({ param: { id: spaceId, itemId }, json: { title, expectedTitle } });
+    if (res.ok) return reconcileAfterWrite();
+    if (res.status !== 409) throw new Error(await readResponseError(res, t.updateItemFailed));
+    await invalidateSpacesData().catch(() => undefined);
+    const current = item().id === itemId ? item().title : expectedTitle;
+    throw new Error(current === expectedTitle ? t.updateItemFailed : t.titleChangedMeanwhile({ title: current }));
   };
   const updateMutation = mutations.create<SpaceItem, Record<string, unknown>>({
     mutation: (data) => patchItem(item().id, data),
@@ -1115,7 +1125,15 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                 />
               </Show>
             }
-            title={item().title}
+            title={
+              <ItemTitle
+                itemId={item().id}
+                value={item().title}
+                canEdit={canEditItem()}
+                drafts={props.route.commentDrafts}
+                save={saveTitle}
+              />
+            }
             meta={
               quietLine() && (
                 <>

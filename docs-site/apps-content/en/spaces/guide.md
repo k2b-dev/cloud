@@ -168,6 +168,11 @@ people who can only read see the values that are set. Only open dependencies
 count as outstanding. Events show their schedule, location and invitations in
 the same place.
 
+Select the title of a task or an event to change it where it stands. **Enter**
+or a click elsewhere saves it, **Escape** keeps the old one. An empty title is
+not saved. If saving fails, your text stays and **Retry** saves it again. For a
+repeating event, use **… → Edit**.
+
 Select the description to edit it where you read it. An item without one shows
 **Add description** below its facts.
 
