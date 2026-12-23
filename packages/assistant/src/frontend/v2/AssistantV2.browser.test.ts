@@ -3858,6 +3858,37 @@ describe("Assistant on v2", () => {
       }
     }, 60_000);
 
+  // Inside a page-high `Canvas` a state is drawn small unless it says `fill`: easy to forget in a new pane.
+  for (const view of [wide, phone])
+    for (const [screen, address, title] of [
+      ["project", "/app/assistant?project=Prj03", "Noch keine Chats"],
+      ["code", "/app/assistant/code", "Noch kein Code"],
+      ["skill", "/app/assistant?skill=gone01", "Skill nicht geladen"],
+    ] as const)
+      test(`${view.name} ${screen}: the state of a whole pane is drawn at the size of a page`, async () => {
+        const { context, page } = await open(view, address, { state: "empty", open: false, now: APPS_NOW });
+        try {
+          const state = page.locator(".k2-state", { has: page.getByRole("heading", { name: title, exact: true }) });
+          await state.waitFor();
+          await settled(page);
+          await shoot(page, `${view.name}-state-${screen}`);
+          expect(
+            await state.evaluate((element) => {
+              const box = (selector: string) => element.querySelector(selector)!.getBoundingClientRect();
+              const [picture, heading, sentence] = [box(".k2-ill"), box(".k2-state-title"), box(".k2-state-text")];
+              return {
+                picture: [Math.round(picture.width), Math.round(picture.height)],
+                toTitle: Math.round(heading.top - picture.bottom),
+                toSentence: Math.round(sentence.top - heading.bottom),
+              };
+            }),
+          ).toEqual({ picture: [160, 120], toTitle: 4, toSentence: 6 });
+          expect(await layoutProblems(page)).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
   /** break-ui: every screen with the worst realistic data and with none; each break is named, by screen and width. */
   const SCREENS = [
     { name: "apps", address: "/app/assistant/code", pane: "Code", states: ["worst", "empty"] },

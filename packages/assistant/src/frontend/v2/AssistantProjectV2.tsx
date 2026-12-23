@@ -187,6 +187,7 @@ export default function AssistantProjectV2(
                     {/* A failed read with no chats to show; with chats, the list says so at its end with its retry. */}
                     <Show when={p.chatItems().length === 0 && p.chats.error()}>
                       <Failed
+                        fill
                         title={t().projectChatsFailedTitle}
                         text={p.text("You can {action}.")}
                         retryLabel={p.text("try again")}
@@ -197,7 +198,12 @@ export default function AssistantProjectV2(
                       when={p.chatItems().length > 0}
                       fallback={
                         <Show when={!p.chats.error() && !p.chats.loading()}>
-                          <Empty illustration={<Illustration name="welcome" />} title={t().projectNoChatsTitle} text={t().projectNoChats} />
+                          <Empty
+                            fill
+                            illustration={<Illustration name="welcome" />}
+                            title={t().projectNoChatsTitle}
+                            text={t().projectNoChats}
+                          />
                         </Show>
                       }
                     >

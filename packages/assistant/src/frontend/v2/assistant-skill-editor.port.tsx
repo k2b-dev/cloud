@@ -440,6 +440,7 @@ export function SkillEditorView(props: { editor: SkillEditor; onBack?: () => voi
         fallback={
           <Show when={e.failed() && !e.loading()} fallback={<Loading rows={3} lines={2} />}>
             <Failed
+              fill
               title={text("Skill not loaded")}
               text={text("You can {action}.")}
               retryLabel={text("try again")}

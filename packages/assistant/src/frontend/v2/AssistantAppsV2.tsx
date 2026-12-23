@@ -203,6 +203,7 @@ export default function AssistantAppsV2(
             when={o.page() !== null}
             fallback={
               <Failed
+                fill
                 illustration={<Illustration name="error" />}
                 title={t().codeLoadFailedTitle}
                 text={t().codeLoadFailedHint}
@@ -215,7 +216,7 @@ export default function AssistantAppsV2(
               fallback={
                 // The first project: two example sentences that start a chat, so it is clear how to begin without an IDE.
                 <div class="cp-empty">
-                  <Empty illustration={<Illustration name="welcome" />} title={v2().codeEmptyTitle} text={v2().codeEmptyText} />
+                  <Empty fill illustration={<Illustration name="welcome" />} title={v2().codeEmptyTitle} text={v2().codeEmptyText} />
                   <div class="cp-sugg">
                     <For each={[v2().codeExample1, v2().codeExample2]}>
                       {(example) => (
