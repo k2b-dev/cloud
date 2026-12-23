@@ -2621,7 +2621,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   nothing is chosen: its room stays at the end of the list, so nothing
   moves when it comes. Below 600 px of the pane the actions keep their
   symbols; what has no room goes into "…" from the end, before `more`. A
-  deed that destroys stands only in `more`, `danger`, and asks first. While
+  deed that destroys stands best in `more`, `danger`, and asks first; on the solid
+  bar an action with `danger` keeps the bar's ink and is red in the "…". While
   an action is busy the views and filters rest in place. Keep the same
   `createCollectionSelection` across views. Its optional `scope` returns the
   confirmed result key and eligible total. Change the key on a filter or

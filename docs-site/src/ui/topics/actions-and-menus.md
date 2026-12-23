@@ -144,7 +144,7 @@ Place it last in the `Pane` of the list and keep it there while `count` is `0`. 
 #### Details
 
 - **Too little room:** the actions lose their words first and then move into the “…” menu, the last one first. The words stay as a hint, so every action needs an `icon`.
-- **Deleting:** put it in `more` with `danger` and ask first.
+- **Deleting:** put it in `more` with `danger` and ask first. Among the `actions` it keeps the ink of the blue bar and turns red only in the “…” menu.
 - **Keyboard:** the bar is one Tab stop and the arrow keys move inside it. Escape calls `onClear`, but closes an open menu or dialog first.
 - **While an action is `busy`**, the rest of the bar and the filters of the list are locked.
 - **Failure:** keep the selection and pass `failure` with the reason and a retry. The bar shows it in place of the actions.

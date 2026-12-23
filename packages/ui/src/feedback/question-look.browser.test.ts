@@ -11,6 +11,9 @@ import { demoBundle } from "../../test/v2-behavior/harness";
 const ui = resolve(import.meta.dir, "../..");
 const css = `${readFileSync(resolve(ui, "dist/styles.css"), "utf8")}\n${readFileSync(resolve(ui, "src/v2/v2.css"), "utf8")}`;
 const shots = process.env.UI_QUESTION_SHOTS;
+/** What every app's page starts from (Tailwind's base layer): without it a paragraph keeps the browser's own margins. */
+const reset =
+  "@layer base{*,::before,::after,::backdrop{box-sizing:border-box;margin:0;padding:0;border:0 solid}h1,h2,h3{font-size:inherit;font-weight:inherit}button,input{font:inherit;color:inherit;background:transparent}}";
 
 let browser: Browser;
 let client: string;
@@ -72,7 +75,7 @@ for (const theme of ["light", "dark"] as const)
           return path === "/"
             ? route.fulfill({
                 contentType: "text/html",
-                body: `<!doctype html><html lang="en" class="${theme === "dark" ? "dark" : ""}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style><style>:root{--k2b-font-sans:Onest}html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2b-ui k2-ui" data-theme="${theme}"><div id="root"></div></body></html>`,
+                body: `<!doctype html><html lang="en" class="${theme === "dark" ? "dark" : ""}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${reset}</style><style>${css}</style><style>:root{--k2b-font-sans:Onest}html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}</style></head><body class="k2b-ui k2-ui" data-theme="${theme}"><div id="root"></div></body></html>`,
               })
             : route.fulfill({ path: resolve(ui, "dist", `.${path}`) });
         });

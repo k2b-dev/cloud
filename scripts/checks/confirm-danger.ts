@@ -206,7 +206,9 @@ export const confirmDangerFindings = (file: string, source: string, messages: Me
     if (seen.has(node)) return;
     seen.add(node);
     if (ts.isObjectLiteralExpression(node) && property(node, "label")) {
-      const about = () => deed(valueOf(property(node, "label")));
+      const icon = valueOf(property(node, "icon"));
+      const bin = icon && ts.isStringLiteral(icon) && /^trash(?:-x)?$/.test(icon.text) && !property(node, "href");
+      const about = () => deed(valueOf(property(node, "label"))) ?? (bin ? `the symbol "${icon.text}"` : undefined);
       if ((property(node, "onClick") || property(node, "href")) && !decided(node)) report(node, `This ${what}`, about());
       const variant = property(node, "variant");
       if (property(node, "action") && !(variant && (/"danger"/.test(variant.getText(sourceFile)) || explained(variant))))

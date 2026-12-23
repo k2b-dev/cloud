@@ -97,6 +97,7 @@ export default function MailboxCodeV2(props: {
             {
               label: overviewText().deletedMailboxes,
               icon: "trash",
+              danger: false, // shows what is deleted
               disabled: management.restoring(),
               onClick: () => void management.openDeletedMailboxes(),
             },

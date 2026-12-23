@@ -1364,6 +1364,9 @@ describe("Mail on the v2", () => {
       await startSelection(page);
       expect(await row(page, "Holzwerk Brandt").getByRole("checkbox").isChecked()).toBe(true);
       expect(await status.getByRole("checkbox").evaluate((box) => (box as HTMLInputElement).indeterminate)).toBe(true);
+      // what deletes is red in the bar, its neighbours are not
+      expect(await status.getByRole("button", { name: "Löschen", exact: true }).getAttribute("data-danger")).toBe("");
+      expect(await status.getByRole("button", { name: "Archivieren", exact: true }).getAttribute("data-danger")).toBeNull();
       // the bar's box: a part selection grows to all, all of them clear it and the bar goes
       await status.getByRole("checkbox").click();
       for (let index = 0; index < count; index += 1) expect(await boxes.nth(index).isChecked()).toBe(true);

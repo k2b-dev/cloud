@@ -401,7 +401,7 @@
 }
 
 .k2b-ui .k2b-dialog--question .k2b-dialog__body {
-  padding-block: 21px calc(var(--k2b-question-edge) * 1.5 + 13px);
+  padding-block: 8px calc(var(--k2b-question-edge) * 1.5);
   color: var(--k2b-question-ink);
   font-size: 13px;
   line-height: 20px;
