@@ -508,7 +508,7 @@ test("on the phone the only version waits in the list until it is opened", async
     const row = page.locator(".nb-versions .k2-event a.k2-row-open");
     await row.waitFor();
     await settled(page);
-    expect(await page.locator("article").isVisible()).toBe(false);
+    await page.locator("article").waitFor({ state: "hidden" });
     expect(await row.getAttribute("aria-current")).toBeNull();
     await shot(page, "single-390");
     await row.click();
@@ -516,7 +516,7 @@ test("on the phone the only version waits in the list until it is opened", async
     expect(new URL(page.url()).searchParams.get("version")).toBe("Version01");
     await page.getByRole("link", { name: labels.de.back }).click();
     await row.waitFor();
-    expect(await page.locator("article").isVisible()).toBe(false);
+    await page.locator("article").waitFor({ state: "hidden" });
     expect(new URL(page.url()).searchParams.get("version")).toBeNull();
   } finally {
     await page.context().close();

@@ -183,17 +183,17 @@ describe("the templates of a notebook", () => {
     const words = (element: HTMLElement) => element.textContent?.replace(/\s+/g, " ").trim();
     const dispose = render(() => <TemplatesSection settings={createSettings()} notebook={notebook} canWrite />, dom.root);
     try {
-      const failed = await until('.k2b-placeholder[data-state="error"]');
+      const failed = await until('[data-k2-part="Failed"]');
       expect(failed.querySelector('.k2-ill[data-name="error"]')).not.toBeNull();
       expect(failed.getAttribute("role")).toBe("alert");
-      // one sentence of ours and one underlined way on: no button, no words of the server
-      expect(words(failed)).toBe("Templates could not be loaded. Retry");
-      expect(failed.querySelector(".k2b-button")).toBeNull();
+      // one sentence of ours and one underlined way on, no words of the server
+      expect(words(failed)).toBe("Templates could not be loaded. Try again");
+      expect(failed.querySelectorAll("button.k2-state-inline")).toHaveLength(1);
 
       online = true;
       failed.querySelector<HTMLButtonElement>("button")!.click();
-      // the collection of the shared library says it in one line
-      const empty = await until('.k2b-placeholder[data-state="empty"]');
+      // a small list in the settings says it in one quiet line
+      const empty = await until('[data-k2-part="Empty"][data-quiet]');
       expect(words(empty)).toBe("No own templates yet: open a note’s menu and choose “Save as template…”.");
     } finally {
       dispose();
