@@ -554,6 +554,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
     treeSortOptions,
     changeTreeSort,
     canWrite,
+    canDeleteNotes: () => canWrite && canDeleteOrLockNotes(),
     orderable,
     attachmentsHref,
     notesHref,

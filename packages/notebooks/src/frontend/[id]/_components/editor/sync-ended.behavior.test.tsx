@@ -1336,6 +1336,7 @@ describe("sync ended editor recovery", () => {
     expect(editor.bar()).toBe(originalBar);
     const signIn = code === "SESSION_EXPIRED" || code === "LOGIN_REQUIRED";
     expect(editor.bar().querySelectorAll(".k2b-toolbar__action")).toHaveLength(signIn ? 1 : 2);
+    await flush();
     expect(document.activeElement).toBe(editor.button(signIn ? "Sign in again" : "Copy text"));
     if (signIn) {
       editor.button("Sign in again").click();
@@ -1442,9 +1443,10 @@ describe("sync ended editor recovery", () => {
     expect(editor.sync.ended()).toBeNull();
   });
 
-  test("resuming hands focus from the bar back to the note", () => {
+  test("resuming hands focus from the bar back to the note", async () => {
     using editor = mount();
     editor.end("SESSION_EXPIRED");
+    await flush();
     expect(document.activeElement).toBe(editor.button("Sign in again"));
     editor.sync.ready();
     expect(editor.mirror.editorView()!.hasFocus).toBe(true);
@@ -1452,6 +1454,7 @@ describe("sync ended editor recovery", () => {
     const outside = document.createElement("button");
     editor.dom.root.append(outside);
     editor.end("SESSION_EXPIRED");
+    await flush();
     outside.focus();
     editor.sync.ready();
     expect(document.activeElement).toBe(outside);
