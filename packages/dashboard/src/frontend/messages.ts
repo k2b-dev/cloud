@@ -81,8 +81,7 @@ export const dashboardMessages = i18n.define({
       entryDiscardTitle: "Discard your entry?",
       entryDiscardText: "A form belongs to the settings of its widget. What you entered there will be lost.",
       entryDiscard: "Discard",
-      entryUnclear: ({ name }: { name: string }) =>
-        `It's unclear whether your entry in ${name} went through. Check in the app before you enter it again.`,
+      entryUnclear: ({ name }: { name: string }) => `Check in the app whether your entry in ${name} went through`,
       galleryDescription: "Only widgets you may use. The previews show your own data.",
       searchWidgets: "Search widgets",
       suggestedForYou: "Suggested for you",
@@ -176,7 +175,7 @@ export const dashboardMessages = i18n.define({
       entryDiscardTitle: "Eingabe verwerfen?",
       entryDiscardText: "Ein Formular gehört zu den Einstellungen seines Widgets. Deine Eingaben darin gehen verloren.",
       entryDiscard: "Verwerfen",
-      entryUnclear: ({ name }) => `Unklar, ob deine Eingabe in ${name} angekommen ist. Vor einer erneuten Eingabe in der App prüfen.`,
+      entryUnclear: ({ name }) => `Prüfe in der App, ob deine Eingabe in ${name} angekommen ist`,
       galleryDescription: "Nur Widgets, die du nutzen darfst. Die Vorschau zeigt deine echten Daten.",
       searchWidgets: "Widgets suchen",
       suggestedForYou: "Vorschläge für dich",

@@ -203,8 +203,9 @@ export default function DashboardHome(props: DashboardHomeProps) {
   const formHost = (id: string): ViewFormHost | undefined => {
     const state = tiles()[id];
     const form = formOf(state);
-    if (!form || state?.status !== "ok") return undefined;
-    const { formId: _answered, ...shown } = state.widget;
+    const widget = state?.status === "ok" ? state.widget : undefined;
+    if (!form || !widget?.view) return undefined;
+    const { formId: _answered, ...shown } = widget;
     /** The tile moved on, such as to other settings, or left: a late answer of this form is news, never the tile's content. */
     const gone = () => tiles()[id] !== state || !board().some((entry) => entry.id === id);
     const askAgain = () => {
