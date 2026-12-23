@@ -148,7 +148,8 @@ describe("Chat in the panel beside a resource", () => {
     locateSpy.mockResolvedValue(ok({ conversation: null, thread: null, item: false, title: "Lager Ost", canWrite: false }));
     const { document } = await render(`/app/chat/panel/resource?${PANEL_CONTEXT_PARAM}=${context(notebook)}`);
     const view = document.querySelector(".chat-resource-start")!;
-    expect(view.textContent).toContain("People who may edit it can start the discussion.");
+    expect(view.textContent).toContain("Only people who may edit this can start the discussion.");
+    expect(view.querySelector('.k2-ill[data-name="lock"]')).not.toBeNull();
     expect(view.querySelector("textarea")).toBeNull();
   });
 

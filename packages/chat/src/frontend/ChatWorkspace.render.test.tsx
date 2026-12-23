@@ -170,6 +170,8 @@ describe("ChatWorkspace server render", () => {
         const html = render(locale, data);
         expect(html).toContain(conversation.title);
         expect(html).toContain(t.members({ count: 3 }));
+        // a view without a single message, such as an item's thread nobody has answered in
+        expect(html).toMatch(new RegExp(`k2b-virtual-feed__empty[\\s\\S]*data-name="welcome"[\\s\\S]*${t.resourceChatEmpty}`));
         // Readers get a quiet line in the composer's place instead of a field they cannot use.
         if (permission === "read") {
           expect(html).not.toContain("<textarea");
@@ -532,7 +534,7 @@ test("an empty and a failed For you page show a motif, one sentence and at most 
           onBack: async () => {},
         }),
       );
-    const empty = page({ items: [], nextCursor: "", incomplete: false });
+    const empty = page({ items: [], nextCursor: "" });
     expect(empty).toMatch(/data-state="empty"[\s\S]*data-name="inbox"/);
     expect(empty).toContain(t.forYouEmpty);
     expect(empty).not.toContain("k2-state-inline");

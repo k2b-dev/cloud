@@ -804,7 +804,7 @@
 }
 /* Beside the list, a chat nobody may see needs no way back to it. */
 @container k2b-app-area (min-width: 64rem) {
-  .chat-app .chat-no-access .k2-state-inline {
+  .chat-app .chat-no-access a {
     display: none;
   }
 }
