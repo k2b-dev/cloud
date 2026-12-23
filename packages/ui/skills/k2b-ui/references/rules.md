@@ -72,7 +72,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | more actions behind "…", or a choice of actions behind a button; a shortcut (⌘ K, Ctrl + K) | `Menu` with `items` (submenus, ticks, `danger`, one `accent` entry in a palette colour, `keys: menuKeys("mod+d")`); a column's keys ("↑ ↓ Move") `StatusRow shortcuts` (not on touch); elsewhere `Kbd keys="mod+k"`; the page's head runs `keyboardPlatformScript` so a Mac shows ⌘ from the first paint | `actions.tsx`, `list-keys.tsx` |
 | the same actions on a right-click or a long press on a row | `Menu.Context` around the `Row`, plus a `Menu` in its `end` | `actions.tsx` |
 | a small panel behind a button (a preview, details) | `Popover` with `title` and `content` | `actions.tsx` |
-| a short hint on a button | `Popover tip` around the `Button` | `actions.tsx` |
+| a short hint on a button | an icon button says its `label` by itself; other words: `Button tip`; a small preview: `Popover tip` around the `Button`; a symbol you draw yourself: `data-k2-tip={tipText()}`, never `title` | `actions.tsx` |
 | "done" after an action, with a way back | `useToast()`, then `toast(text, { undo })` | `dialogs.tsx` |
 | a short task above the page (invite, save as a template) | `Dialog` with `title`, `foot`, `open`; a sheet on the phone | `dialogs.tsx` |
 | a question before something that cannot be taken back; one that takes something away (delete, remove, revoke, disconnect, discard), also when a trash can bring it back | `await Dialog.confirm({ title, confirm })`; `danger: true` for the red button (the `confirm-danger` check asks for it) | `dialogs.tsx` |

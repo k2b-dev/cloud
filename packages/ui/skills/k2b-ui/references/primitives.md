@@ -1475,9 +1475,13 @@ screens. Compact buttons keep 28 px.
   it leaves the head on the phone, where the floating button stands for it), `wideOnly` (a deed for a wide screen
   only, such as opening a table's settings, or a head's deed that the app keeps elsewhere there, such as in its "…" or
   its foot: on the phone the button is not there, by the stylesheet alone; `Menu wideOnly` and `Popover wideOnly` as
-  well), `title` (a hint under the pointer, for a button
-  whose words give way to its symbol in a narrow place). Without children
-  it needs `label`. With children, `label` is its name only where the
+  well), `tip` (what its tip says). Without children
+  it needs `label`, which is its name and its tip: on hover after a moment,
+  on a neighbour at once, on the keyboard's focus at once, never on a touch,
+  and gone with a press, Escape or an open menu. Give `tip` where the name
+  says more than the eye needs (`label="Open invoice IN-1840"`, `tip="Open"`),
+  or on a button with words for what they leave out; there `title` is the
+  same. The browser's own hint is never used: no `title` on a symbol. With children, `label` is its name only where the
   words alone do not say enough, and it begins with the words.
   Bind `mutation.create()` from `@k2b/stdlib/solid`: `<Button mutation={save} action={() => save.mutate(vars)}>Save</Button>`.
   Pending/loading is busy; each new failure reports once in the page toaster (a detached region without Workspace).
@@ -2423,6 +2427,13 @@ For a button whose only deed is its menu, use `Menu` with words or an
 - `overlayParent()`: where an overlay that brings its own host mounts, such as
   a dialog opened from code: the focused control's nearest open auto or hint popover within the current native modal, otherwise that modal, else `<body>`; temporary manual popovers such as menus are skipped.
   Nesting keeps a native auto popover's draft open; staying inside the native modal keeps the overlay interactive.
+- `tipText(words?)`: the shared tip for a symbol a screen draws itself, where no
+  `Button` fits (a drag grip, a colour in a grid of colours, a mark in a row):
+  `<button type="button" aria-label="Copy address" data-k2-tip={tipText()}>`.
+  Without words the tip says the `aria-label`; with words, those. It costs one
+  attribute, loads with the first hover and works in the server's markup. The
+  `icon-controls` check reports a `title` on such a symbol. A `title` stays right
+  only for the whole of words that a narrow place cuts.
 
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). `hosted` marks the page's own "…" in its head:
@@ -2435,7 +2446,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   head it stays on the phone. With words, the words are its name and
   `label` is not used; `name` says what they name before them ("Text style"
   with the words "Normal" gives "Text style: Normal", the words stay in the
-  name). A menu named by a value keeps the width of the longest value it can
+  name). `tip` is the words of its tip where the "…" stands without words and
+  its name says more than the eye needs, as on `Button`. A menu named by a value keeps the width of the longest value it can
   show, so a new value moves nothing beside it: by itself when its words are
   the chosen option of one of its `choice` sections ("Month ▾"), or with
   `values` (every value it can show, such as "Normal", "H1" … "H6" while it
@@ -2513,8 +2525,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   and a press outside close it. Like the menu's "…", a button without words
   stays in a head on the phone; there the panel is a sheet from the bottom,
   which a swipe down also closes. `open` and `onOpenChange` let the caller
-  close it itself, such as after a pick. With `tip` instead, a short hint on its one
-  child (a `Button`) after a moment on hover or focus.
+  close it after a pick. For a hint on one child, pass text or a short,
+  non-interactive JSX preview to `tip`. It follows the child's theme and
+  stays open as the pointer moves onto it. Keep the control accessible
+  without the hint. An icon button needs none: its `label` is its tip.
 - `ActionBar`: `label` (for assistive technology, "Actions for …") and
   `actions`: `{ label, icon?, primary?, keys?, short?, folds?, href? |
   onClick?, disabled?, busy? }`. The actions on one thing as a floating
