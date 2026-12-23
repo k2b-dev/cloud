@@ -56,6 +56,18 @@
   overflow: auto;
   padding: 0.25rem var(--filesv2-history-edge) 1.25rem;
 }
+/* A state stands in the middle of what the head leaves free. */
+.filesv2-history-body:has(> :is(.filesv2-history-list, .filesv2-history-result) > .filesv2-history-state),
+:is(.filesv2-history-list, .filesv2-history-result):has(> .filesv2-history-state) {
+  display: flex;
+  max-width: none;
+  flex: 1;
+  flex-direction: column;
+}
+.filesv2-history-state {
+  flex: 1 0 auto;
+  justify-content: center;
+}
 .filesv2-history-body:has(> .filesv2-history-list--feed),
 .filesv2-history-list--feed {
   display: flex;
@@ -107,6 +119,12 @@
 }
 .filesv2-history-row__lead {
   margin-inline-end: 0.5rem;
+  white-space: nowrap;
+}
+/* Behind the sentence; it wraps as one piece. */
+.filesv2-history-row__standing {
+  display: inline-block;
+  margin-inline-start: 0.25rem;
   white-space: nowrap;
 }
 .k2b-ui .k2b-status-badge.filesv2-history-row__status {
@@ -182,11 +200,6 @@
   vertical-align: middle;
 }
 
-.filesv2-history-scanned {
-  margin: 0.75rem 0 0;
-  font-size: 0.875rem;
-  color: var(--k2b-text-muted);
-}
 .filesv2-history-more {
   display: flex;
   flex-direction: column;

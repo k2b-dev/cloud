@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { appHostCss } from "../../../ui/test/app-host-fixture";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { statePlaces } from "../../test/state-place";
 
 // The real Browser in its search states, with fictional data; marks, chips and row geometry need a layout engine.
 const ui = new URL("../../../ui/", import.meta.url).pathname;
@@ -179,18 +180,55 @@ describe("Files search in a browser", () => {
     });
   }
 
-  test("filter chips ask for the next search and keep the query; an empty filtered search offers Reset filters", async () => {
+  for (const [device, options] of [
+    ["desktop", desktop],
+    ["phone", phone],
+  ] as const)
+    test(`${device}: a search without hits, a long one and a failed one stand in the middle with one sentence`, async () => {
+      const { tab, errors } = await open(options, "empty", "de");
+      const noHits = "Keine Treffer für „rechnung“";
+      try {
+        for (const [state, motif, ...words] of [
+          ["empty", "search", noHits, "Probiere ein anderes Wort oder suche ab einem übergeordneten Ordner."],
+          ["empty?kind=pdf", "filter", noHits, "Du kannst die Filter zurücksetzen und deine Suche behalten."],
+          ["limited", "search", "Diese Suche dauert zu lange", "Du kannst genaue Namen suchen oder in einem kleineren Ordner suchen."],
+          [
+            "limited?match=exact",
+            "search",
+            "Diese Suche dauert zu lange",
+            "Suche nach einem genaueren Namen, setze einen Filter oder suche in einem kleineren Ordner.",
+          ],
+          [
+            "busy",
+            "error",
+            "Die Suche ist fehlgeschlagen",
+            "Die Ablage ist mit anderen Suchen beschäftigt, du kannst es gleich erneut versuchen.",
+          ],
+        ]) {
+          await show(tab, state!);
+          await tab
+            .locator(".k2b-placeholder")
+            .filter({ hasText: words.at(-1)! })
+            .waitFor();
+          expect(await statePlaces(tab)).toEqual([{ motifs: 1, motif: motif!, words, centred: true }]);
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await tab.context().close();
+      }
+    });
+
+  test("filter chips ask for the next search and keep the query; an empty filtered search offers to reset the filters", async () => {
     const { tab } = await open(desktop, "results");
     try {
       await tab.getByRole("button", { name: "Type" }).click();
       await tab.getByRole("menuitemradio", { name: "PDFs" }).click();
       expect(await requested(tab)).toMatchObject({ q: "rechnung", kind: "pdf" });
       await show(tab, "empty?kind=pdf&modified=week");
-      const message = tab.getByText("Nothing below this folder matches the search and its filters.");
-      await message.waitFor();
+      await tab.getByText("You can reset the filters and keep your search.").waitFor();
       const filtered = tab.locator('.k2b-placeholder[data-state="no-results"]');
       expect(await filtered.locator('svg[data-name="filter"]').count()).toBe(1);
-      const reset = filtered.getByRole("button", { name: "Reset filters" });
+      const reset = filtered.getByRole("button", { name: "reset the filters", exact: true });
       expect(await reset.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe("underline");
       await reset.click();
       const next = await requested(tab);
@@ -202,17 +240,17 @@ describe("Files search in a browser", () => {
     }
   });
 
-  test("a spent search budget explains itself and offers exact names or the folder; other failures offer a retry", async () => {
+  test("a spent search budget explains itself and offers exact names; other failures offer a retry", async () => {
     const { tab } = await open(phone, "limited");
     try {
       expect(await tab.getByText("This search takes too long").isVisible()).toBe(true);
       // A failure shows no count of zero results.
       expect(await tab.locator(".filesv2-toolbar").textContent()).not.toContain("result");
-      await tab.getByRole("button", { name: "Search exact names" }).click();
+      await tab.getByRole("button", { name: "search exact names" }).click();
       expect(await requested(tab)).toMatchObject({ q: "rechnung", exact: true });
-      await tab.getByRole("button", { name: "Show folder" }).click();
+      // The way back to the folder is the field itself; until the folder arrives, it keeps its words.
+      await tab.getByRole("button", { name: "Clear search" }).click();
       expect(await requested(tab)).toBeNull();
-      expect(await tab.getByRole("searchbox").inputValue()).toBe("rechnung");
       await show(tab, "error");
       await tab.getByText("The search failed").waitFor();
       const failure = tab.getByRole("alert").filter({ hasText: "The search failed" });

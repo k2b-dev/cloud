@@ -33,7 +33,7 @@ import {
   viaLabel,
 } from "./history-actions";
 import { type HistoryMessages, useHistoryMessages } from "./history-messages";
-import { MetaLine, Sentence } from "./history-text";
+import { HistoryStatus, MetaLine, Sentence } from "./history-text";
 import { filesUrl } from "./urls";
 
 /**
@@ -185,7 +185,8 @@ export function HistoryRow(props: HistoryRowProps) {
   });
   const runner = useRowAction(() => props.onChanged?.());
   const members = () => (props.row.kind === "batch" ? props.row.entries : []);
-  const facts = createMemo(() => meta().filter((part) => part.kind !== "via" && part.kind !== "time"));
+  const status = () => meta().find((part) => part.kind === "status");
+  const facts = createMemo(() => meta().filter((part) => part.kind !== "via" && part.kind !== "time" && part.kind !== "status"));
   const at = () => meta().find((part) => part.kind === "time");
   const via = () => meta().find((part) => part.kind === "via");
   return (
@@ -203,7 +204,13 @@ export function HistoryRow(props: HistoryRowProps) {
               ? "warn"
               : undefined,
         actor: showsActor() ? plain(actorParts(actor(), h())) : undefined,
-        text: <Sentence parts={parts()} compact={compact()} onNavigate={props.env.onNavigate} />,
+        text: (
+          <>
+            <Sentence parts={parts()} compact={compact()} onNavigate={props.env.onNavigate} />
+            {/* how it stands follows the sentence, so an upload under way is one line like every other row */}
+            <Show when={status()}>{(state) => <HistoryStatus status={state()} />}</Show>
+          </>
+        ),
         at: at()?.iso,
         time: at()?.text ?? "",
         place: via()?.text,

@@ -3,6 +3,7 @@ import {
   Button,
   bottomSheetOptions,
   dialogCore,
+  Illustration,
   InlineGuidance,
   PanelDialog,
   Placeholder,
@@ -16,6 +17,7 @@ import { baseLabel } from "./base-label";
 import { useBrowserMessages } from "./browser-messages";
 import { apiFailure } from "./file-preview";
 import { useFilesMessages } from "./messages";
+import { useStateMessages } from "./state-messages";
 
 export type Destination = { baseId: string; folder: string };
 type Location = { baseId: string | null; folder: string };
@@ -56,6 +58,7 @@ function DestinationPicker(props: {
   const b = useBrowserMessages();
   const locale = useLocale();
   const t = useFilesMessages();
+  const s = useStateMessages();
   const [location, setLocation] = createSignal<Location>({ baseId: props.sourceBaseId, folder: props.initialFolder });
   const bases = () => props.bases.filter((base) => base.status === "existing");
   const base = () => bases().find((item) => item.id === location().baseId) ?? null;
@@ -213,19 +216,34 @@ function DestinationPicker(props: {
               {(entry) => tile("ti ti-folder", entry.name, () => setLocation({ baseId: location().baseId, folder: entry.path }))}
             </For>
             <Show when={loading() && !next()}>
-              <Placeholder state="loading" align="left" class="col-span-full" description={t().loadingFiles} />
+              <Placeholder state="loading" class="filesv2-picker__state" description={t().loadingFiles} />
             </Show>
             <Show when={error()}>
-              <Placeholder
-                state="error"
-                align="left"
-                class="col-span-full"
-                description={b().loadFailed}
-                action={<Button onClick={() => void load(next() ?? undefined)}>{b().retry}</Button>}
-              />
+              {/* the folders already listed stay, so a further page that failed is one line under them */}
+              <Show
+                when={folders().length}
+                fallback={
+                  <Placeholder
+                    state="error"
+                    class="filesv2-picker__state"
+                    title={b().folderNotLoaded}
+                    description={s().againText}
+                    illustration={<Illustration name="error" />}
+                    inlineAction={{ label: s().again, onClick: () => void load(next() ?? undefined) }}
+                  />
+                }
+              >
+                <Placeholder
+                  state="error"
+                  variant="inline"
+                  class="filesv2-picker__state"
+                  description={b().loadFailed}
+                  inlineAction={{ label: b().retry, onClick: () => void load(next() ?? undefined) }}
+                />
+              </Show>
             </Show>
             <Show when={!loading() && !error() && !folders().length && !next()}>
-              <p class="col-span-full text-xs text-dimmed">{b().subfolders}: 0</p>
+              <Placeholder class="filesv2-picker__state" description={b().noSubfolders} illustration={<Illustration name="folder" />} />
             </Show>
           </Show>
         </div>

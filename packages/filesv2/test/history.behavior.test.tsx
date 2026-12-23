@@ -87,10 +87,10 @@ describe("Files history components", () => {
       locale,
     );
     await flush();
-    expect(dom.root.textContent).toContain(historyMessages(locale).historyUnavailable);
+    const place = dom.root.querySelector(".k2b-placeholder");
+    expect(place?.textContent).toBe(historyMessages(locale).historyLocalOnly);
+    expect(place?.querySelector("button")).toBeNull();
     expect(dom.root.textContent).not.toContain("Transport text");
-    expect(buttonNamed(dom.root, historyMessages(locale).retry)).toBeUndefined();
-    expect(dom.root.querySelector('[role="status"]')).not.toBeNull();
     setItem(true);
     await flush();
     expect(dom.root.textContent).toContain(historyMessages(locale).historyUnavailable);
@@ -120,9 +120,11 @@ describe("Files history components", () => {
       locale,
     );
     await flush();
-    expect(dom.root.textContent).toContain(historyMessages(locale).historyUnavailable);
+    const places = dom.root.querySelectorAll(".k2b-placeholder");
+    expect(places).toHaveLength(1);
+    expect(places[0]!.textContent).toBe(historyMessages(locale).historyLocalOnly);
+    expect(places[0]!.querySelectorAll('[data-k2-part="Illustration"]')).toHaveLength(1);
     expect(dom.root.textContent).not.toContain(historyMessages(locale).historyOverviewUnavailable);
-    expect(dom.root.querySelectorAll('[role="status"]')).toHaveLength(1);
   });
 
   test.each(["de", "en"])("mixed-area overview keeps POSIX guidance through loading, data, search and errors in %s", async (locale) => {
@@ -306,15 +308,17 @@ describe("Files history components", () => {
     expect(dom.root.querySelector("[aria-busy='true']")).not.toBeNull();
     replies[0]!.reject(new Error("down"));
     await flush();
-    expect(dom.root.textContent).toContain("Die Aktivität konnte nicht geladen werden");
-    buttonNamed(dom.root, "Erneut versuchen")!.click();
+    expect(dom.root.textContent).toContain("Aktivität nicht geladen");
+    expect(dom.root.querySelectorAll('.k2b-placeholder [data-k2-part="Illustration"]')).toHaveLength(1);
+    buttonNamed(dom.root, "erneut versuchen")!.click();
     await flush();
     replies.at(-1)!.resolve(page([]));
     await flush();
     expect(dom.root.textContent).toContain("Keine Einträge für diese Filter");
-    expect(dom.root.textContent).toContain("In Team Vertrieb gab es in den letzten 7 Tagen nichts dazu.");
+    expect(dom.root.textContent).toContain("Du kannst die Filter zurücksetzen.");
+    expect(dom.root.querySelectorAll('.k2b-placeholder [data-k2-part="Illustration"]')).toHaveLength(1);
     expect(changes).toEqual([]);
-    buttonNamed(dom.root, "Filter zurücksetzen")!.click();
+    buttonNamed(dom.root, "die Filter zurücksetzen")!.click();
     // Reset leads back to where Activity starts: "Me".
     expect(changes).toEqual([{}]);
   });
@@ -789,6 +793,8 @@ describe("Files history components", () => {
             })
           }
           retentionDays={365}
+          filtered={false}
+          onResetFilters={() => {}}
           onClearSearch={() => {}}
         />
         <ItemHistory
@@ -1422,6 +1428,48 @@ describe("Files history components", () => {
     expect(buttonNamed(dom.root, "Dorthin springen")).toBeDefined();
   });
 
+  test("a history search under a filter offers to take the filter back, and older entries say that they load", async () => {
+    const { default: MissingItemView } = await import("../src/frontend/MissingItemView");
+    const did: string[] = [];
+    const [state, setState] = createSignal<"ready" | "error">("ready");
+    const [older, setOlder] = createSignal({ hasMore: false, loadingMore: false });
+    const dom = await mount(() => (
+      <MissingItemView
+        query="Angebote"
+        entries={[]}
+        state={state()}
+        onRetry={() => did.push("retry")}
+        hasMore={older().hasMore}
+        loadingMore={older().loadingMore}
+        moreFailed={false}
+        onLoadMore={() => did.push("more")}
+        limitReached={false}
+        env={env}
+        loadChain={async () => chain({})}
+        retentionDays={365}
+        filtered
+        onResetFilters={() => did.push("reset")}
+        onClearSearch={() => did.push("clear")}
+      />
+    ));
+    const words = () => [...dom.root.querySelectorAll(".k2b-placeholder > :not(svg)")].map((element) => element.textContent);
+    expect(words()).toEqual(["Auch im Verlauf nichts zu „Angebote“", "Du kannst die Filter zurücksetzen und deine Suche behalten."]);
+    buttonNamed(dom.root, "die Filter zurücksetzen")!.click();
+    setOlder({ hasMore: true, loadingMore: false });
+    expect(words()).toEqual(["Bisher nichts Passendes", "Du kannst ältere Einträge laden."]);
+    const more = buttonNamed(dom.root, "ältere Einträge laden")!;
+    more.click();
+    setOlder({ hasMore: true, loadingMore: true });
+    expect(words()).toEqual(["Bisher nichts Passendes", "Ältere Einträge laden …"]);
+    // the same button, so the focus stays; a second press waits
+    expect(buttonNamed(dom.root, "Ältere Einträge laden …")).toBe(more);
+    more.click();
+    setState("error");
+    expect(words()).toEqual(["Der Verlauf konnte nicht durchsucht werden", "Du kannst es mit denselben Filtern erneut versuchen."]);
+    buttonNamed(dom.root, "erneut versuchen")!.click();
+    expect(did).toEqual(["reset", "more", "retry"]);
+  });
+
   test("missing-item batch context retries a failed read, marks a lower bound, and aborts on disposal", async () => {
     const { default: MissingItemView } = await import("../src/frontend/MissingItemView");
     const moved = entry({
@@ -1448,6 +1496,8 @@ describe("Files history components", () => {
           env={env}
           loadChain={async () => chain({})}
           retentionDays={365}
+          filtered={false}
+          onResetFilters={() => {}}
           onClearSearch={() => {}}
           loadBatch={(_entry, signal) => {
             const reply = deferred<ActivityBatchContext>();

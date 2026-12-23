@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { statePlaces } from "../../test/state-place";
 import type { ActivityPage } from "../activity-contracts";
 import {
   historyActivity,
@@ -334,12 +335,51 @@ async function metrics(tab: Page) {
   });
 }
 
+for (const width of [1440, 390])
+  test(`a search of the history without a hit, with older entries and after a failure stands in the middle at ${width} px`, async () => {
+    const { context, tab, errors } = await open(width, "light");
+    let answer: { status?: number; json: unknown } = { json: historyPage([]) };
+    await tab.route("**/api/filesv2/activity?**", (route) => route.fulfill(answer));
+    const field = tab.getByRole("searchbox", { name: "Aktivität nach Name oder altem Pfad durchsuchen", exact: true });
+    const search = async (words: string) => {
+      await field.fill(words);
+      await field.press("Enter");
+      await tab.waitForURL((url) => url.searchParams.get("q") === words);
+    };
+    const place = async (motif: string, ...words: string[]) => {
+      await tab.locator(".k2b-placeholder").filter({ hasText: words[0]! }).waitFor();
+      expect(await statePlaces(tab)).toEqual([{ motifs: 1, motif, words, centred: true }]);
+    };
+    try {
+      await search("Entwurf $&");
+      await place("search", "Auch im Verlauf nichts zu „Entwurf $&“", "Der Verlauf reicht 365 Tage zurück, du kannst die Suche leeren.");
+      answer = { json: { ...historyPage([]), next: "older", exhausted: false } };
+      await search("Plan");
+      await place("search", "Bisher nichts Passendes", "Du kannst ältere Einträge laden.");
+      answer = { status: 503, json: { code: "unavailable", message: "Temporarily unavailable" } };
+      await tab.getByRole("button", { name: "ältere Einträge laden", exact: true }).click();
+      await place("error", "Ältere Einträge nicht geladen", "Du kannst es erneut versuchen.");
+      await search("Vertrag");
+      await place("error", "Der Verlauf konnte nicht durchsucht werden", "Du kannst es erneut versuchen.");
+      answer = { json: historyPage([]) };
+      await tab.getByRole("button", { name: "erneut versuchen", exact: true }).click();
+      // the words that emptied the search leave with it, and the field keeps the focus
+      await tab.getByRole("button", { name: "die Suche leeren", exact: true }).click();
+      await tab.waitForURL((url) => !url.searchParams.has("q"));
+      await focused(tab, field);
+      expect(await field.inputValue()).toBe("");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
 for (const language of [
   {
     locale: "en",
     search: "Search activity by name or old path",
     clear: "Clear search",
-    retry: "Try again",
+    retry: "try again",
     filter: "Filter",
     storage: "Storage",
     moveBack: "Move back",
@@ -351,7 +391,7 @@ for (const language of [
     locale: "de",
     search: "Aktivität nach Name oder altem Pfad durchsuchen",
     clear: "Suche leeren",
-    retry: "Erneut versuchen",
+    retry: "erneut versuchen",
     filter: "Filter",
     storage: "Ablage",
     moveBack: "Zurückverschieben",
@@ -802,10 +842,10 @@ test("a failed search keeps its address and retries in place", async () => {
     await search.fill("Angebote 2025");
     await search.press("Enter");
     await tab.waitForURL((url) => url.searchParams.get("q") === "Angebote 2025");
-    await tab.getByRole("button", { name: "Try again", exact: true }).waitFor();
+    await tab.getByRole("button", { name: "try again", exact: true }).waitFor();
     expect(new URL(tab.url()).searchParams.get("q")).toBe("Angebote 2025");
     fail(false);
-    await tab.getByRole("button", { name: "Try again", exact: true }).click();
+    await tab.getByRole("button", { name: "try again", exact: true }).click();
     await tab
       .locator(".filesv2-history-hit")
       .first()
@@ -814,6 +854,24 @@ test("a failed search keeps its address and retries in place", async () => {
         throw new Error(JSON.stringify({ requests, errors, text: await tab.locator("body").innerText() }), { cause });
       });
     expect(await search.inputValue()).toBe("Angebote 2025");
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 30_000);
+
+test("an upload under way is one line: its state follows the sentence", async () => {
+  const { context, tab, errors } = await open(1440, "light", "");
+  try {
+    const row = tab.locator(".filesv2-history-rows .k2-row", { hasText: "Preisliste.pdf" });
+    await row.getByText("Läuft", { exact: true }).waitFor();
+    const lines = await row.evaluate((element) => {
+      const name = element.querySelector("strong")!.getBoundingClientRect();
+      const state = element.querySelector(".k2b-status-badge")!.getBoundingClientRect();
+      const sentence = element.querySelector(".k2-row-l1")!.getBoundingClientRect();
+      return { beside: state.left > name.right && state.top < name.bottom && state.bottom > name.top, oneLine: sentence.height < 30 };
+    });
+    expect(lines).toEqual({ beside: true, oneLine: true });
     expect(errors).toEqual([]);
   } finally {
     await context.close();
@@ -1076,7 +1134,7 @@ test("phone activity keeps the menu beside the search and never leaves a dot at 
     expect(facts.every((fact) => fact.below && fact.inside)).toBe(true);
     // A badge is already visually separate. Narrow widths must never strand a separator beside one.
     expect(await tab.locator(".filesv2-history-row__lead + .filesv2-history-row__dot").count()).toBe(0);
-    expect(await tab.locator(".filesv2-history-row__meta .k2b-status-badge").count()).toBeGreaterThanOrEqual(1);
+    expect(await tab.locator(".filesv2-history-row__standing .k2b-status-badge").count()).toBeGreaterThanOrEqual(1);
     const lines = await tab.evaluate(() => {
       // A narrow facts column forces the facts to wrap.
       for (const text of document.querySelectorAll<HTMLElement>(".filesv2-history-row__meta")) text.style.width = "110px";
@@ -1122,9 +1180,11 @@ for (const lang of ["de", "en"] as const) {
       const { context, tab, errors } = await open(width, "light", "", lang);
       try {
         await tab.goto("http://files-history.test/app/filesv2?view=activity&base=freeipa:groups:10000000-0000-4000-8000-000000000001");
-        const notice = tab.locator('.filesv2-history-body [role="status"]');
+        const notice = tab.locator(".filesv2-history-body .filesv2-history-state");
         await notice.waitFor({ state: "visible" });
-        expect(await notice.textContent()).toContain(lang === "de" ? "Unix-Rechte" : "Unix permissions");
+        expect(await notice.textContent()).toBe(
+          lang === "de" ? "Den Verlauf gibt es nur für lokale Cloud-Ablagen." : "History is available only for local Cloud storage.",
+        );
         expect(await tab.locator(".filesv2-history-rows .k2-event").count()).toBe(0);
         expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         expect(errors).toEqual([]);

@@ -8,6 +8,7 @@ import { apiFailure } from "./file-preview";
 import { formatWhen, type HistoryEnvironment } from "./history-actions";
 import { loadFavorites } from "./history-api";
 import { useHistoryMessages } from "./history-messages";
+import { useStateMessages } from "./state-messages";
 
 /** Where a favorite sits: its storage label, then its folders. */
 export const favoritePlace = (item: MarkedEntry, bases: readonly { id: string; label: string }[]) =>
@@ -31,6 +32,7 @@ export default function FavoritesPage(props: {
 }) {
   const b = useBrowserMessages();
   const h = useHistoryMessages();
+  const s = useStateMessages();
   const locale = useLocale();
   const favorites = query.create({
     source: () => "favorites",
@@ -63,8 +65,9 @@ export default function FavoritesPage(props: {
             variant="panel"
             state="error"
             illustration={<Illustration name="error" />}
-            description={b().favoritesFailed}
-            inlineAction={{ label: b().retry, onClick: () => void favorites.refresh() }}
+            title={b().favoritesNotLoaded}
+            description={s().againText}
+            inlineAction={{ label: s().again, onClick: () => void favorites.refresh() }}
           />
         </Match>
         <Match when={!favorites.data()}>

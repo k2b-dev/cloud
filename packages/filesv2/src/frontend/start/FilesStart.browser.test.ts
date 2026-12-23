@@ -9,6 +9,7 @@ import { createComponent } from "solid-js";
 import { stubRailSnapshot } from "../../../../../tests/fixtures/rail-snapshot";
 import { launchBrowser, pageErrors, settled } from "../../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../ui/test/ssr-test-plugin";
+import { statePlaces } from "../../../test/state-place";
 
 // "Zuletzt", the start of Files, as the server sends it: the real `Layout ui="v2"` with the Cloud shell around the
 // page (cloud-dev/files-v2-mockup v4, image 14). Every state keeps the v2 layout rules at 1440 and 390 px. With
@@ -153,7 +154,7 @@ afterAll(async () => {
   for (const spy of spies) spy.mockRestore();
 });
 
-const open = async (state: string, width: number, height: number) => {
+const open = async (state: string, width: number, height: number, pictureless = false) => {
   const response = await server.request(`/app/filesv2?state=${state}`, { headers: { "accept-language": "de" } });
   expect(response.status).toBe(200);
   const html = await new HTMLRewriter()
@@ -176,6 +177,7 @@ const open = async (state: string, width: number, height: number) => {
     }
     // the preview service draws stand-ins: a photo as a soft gradient, a page as lines on white
     const preview = path.match(/^\/api\/filesv2\/bases\/[^/]+\/preview$/);
+    if (preview && pictureless) return route.fulfill({ status: 404, json: { code: "not_found" } });
     if (preview) return route.fulfill({ contentType: "image/svg+xml", body: standIn(url.searchParams.get("path") ?? "") });
     if (path === "/branding/logo")
       return route.fulfill({
@@ -209,6 +211,10 @@ const shoot = async (page: Page, name: string, width: number) => {
   await page.screenshot({ path: join(shots, `${name}-light-${width}.png`) });
 };
 
+/** An empty or failed place is one motif in the middle with its words: a heading and one sentence, or one line alone. */
+const onePlace = async (page: Page, motif: string, words: string[]) =>
+  expect(await statePlaces(page)).toEqual([{ motifs: 1, motif, words, centred: true }]);
+
 /** What each state must show, beyond the layout rules. */
 const expectations: Record<string, (page: Page) => Promise<void>> = {
   zuletzt: async (page) => {
@@ -239,7 +245,21 @@ const expectations: Record<string, (page: Page) => Promise<void>> = {
     else await page.locator(".fz-what", { hasText: "bearbeitet" }).first().waitFor({ state: "visible" });
   },
   leer: async (page) => {
-    await page.getByText("Noch keine Favoriten").filter({ visible: true }).first().waitFor({ state: "visible" });
+    // the favorites are one section: a quiet line under their heading; the page's own place has the motif
+    await page
+      .getByText("Markiere Dateien oder Ordner in ihren Details mit dem Stern.")
+      .filter({ visible: true })
+      .waitFor({ state: "visible" });
+    await onePlace(page, "folder", ["Dateien, die du öffnest oder herunterlädst, erscheinen hier."]);
+  },
+  fehler: async (page) => {
+    await onePlace(page, "error", ["Favoriten und letzte Dateien nicht geladen", "Du kannst es erneut versuchen."]);
+  },
+  "aenderungen-fehler": async (page) => {
+    // the lists stay, so the failure is one quiet line beside them
+    await page.getByText("Ansicht Front Eiche.jpg").filter({ visible: true }).first().waitFor({ state: "visible" });
+    await page.getByText("Deine letzten Änderungen ließen sich nicht laden.").waitFor({ state: "visible" });
+    expect(await statePlaces(page)).toEqual([]);
   },
   alle: async (page) => {
     await page.getByText("Weniger anzeigen").filter({ visible: true }).first().waitFor({ state: "visible" });
@@ -287,6 +307,18 @@ for (const state of Object.keys(expectations))
       }
     }, 60_000);
 
+test("a photo whose preview does not come shows the sign of its kind, never a broken picture", async () => {
+  const { page, context } = await open("zuletzt", 1440, 900, true);
+  try {
+    await mountStart(page, "zuletzt");
+    const photo = page.locator(".fz-row", { hasText: ".jpg" }).first();
+    await photo.locator(".fz-th > i.ti-photo").waitFor({ state: "visible" });
+    await page.waitForFunction(() => document.querySelectorAll(".fz img").length === 0);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
 async function mountStart(page: Page, state: string) {
   await page.addScriptTag({ url: "https://files.test/harness/entry.js", type: "module" });
   await page.waitForFunction(() => typeof window.mountFilesStart === "function");
@@ -316,7 +348,13 @@ const pageExpectations: Record<string, (page: Page, width: number) => Promise<vo
     }
   },
   "papierkorb-leer": async (page) => {
-    await page.getByText("Der Papierkorb dieser Ablage ist leer.", { exact: false }).first().waitFor({ state: "visible" });
+    await onePlace(page, "done", ["Der Papierkorb dieser Ablage ist leer."]);
+  },
+  "freigaben-leer": async (page) => {
+    await onePlace(page, "welcome", ["Keine aktiven Links", "Teile eine Datei oder einen Ordner über sein Menü."]);
+  },
+  "freigaben-kein-treffer": async (page) => {
+    await onePlace(page, "search", ["Kein Link passt zu „Lagerhalle“", "Du kannst die Suche leeren."]);
   },
   "papierkorb-ohne-ort": async (page) => {
     // the day it was deleted stands once, on the phone too

@@ -82,8 +82,8 @@ describe("shared history requests", () => {
     expect(sharePeriod("2026-10-20T12:30:00.000Z")).toEqual({ from: "2026-09-21", to: "2026-10-20" });
   });
 
-  test("approved current and disappearance sides use the storage label and relative folders; snapshots stay raw", () => {
-    const describe = placeDescriber([base], { personal: "Persönlich" }, "de");
+  test("approved current and disappearance sides use the storage label and relative folders; a place outside them never shows the server's folders", () => {
+    const describe = placeDescriber([base], { personal: "Persönlich", otherStorage: "anderer Ablage" }, "de");
     expect(describe({ kind: "endpoint", endpoint: { baseId: base.id, path: "Archiv/2025/Angebote 2025", itemId: null } })).toEqual([
       "Team Vertrieb",
       "Archiv",
@@ -114,13 +114,15 @@ describe("shared history requests", () => {
     const namedSnapshot = { ...recorded, publicBaseId: base.id, relativePath: "Kunden/A" };
     expect(describe({ kind: "side", side: namedSnapshot })).toEqual(["Team Vertrieb", "Kunden"]);
     expect(isCurrent(namedSnapshot)).toBe(false);
-    expect(describe({ kind: "side", side: { ...recorded, relativePath: null } })).toBeUndefined();
-    expect(describe({ kind: "side", side: { ...full("users/raw-id/A"), publicBaseId: "unknown", relativePath: "A" } })).toBeUndefined();
+    expect(describe({ kind: "side", side: { ...recorded, relativePath: null } })).toEqual(["anderer Ablage"]);
+    expect(describe({ kind: "side", side: { ...full("users/raw-id/A"), publicBaseId: "unknown", relativePath: "A" } })).toEqual([
+      "anderer Ablage",
+    ]);
     expect(
       describe({
         kind: "side",
         side: { visibility: "disappearance", name: "A", path: "vertrieb/Kunden/A", directory: true, publicBaseId: base.id },
       }),
-    ).toBeUndefined();
+    ).toEqual(["anderer Ablage"]);
   });
 });

@@ -9,6 +9,8 @@ type LayoutHeaderProps = {
   pageSearch?: boolean;
   panelOpen?: boolean;
   title?: string;
+  /** The title is the page's own name (`headTitle="page"`), so it follows the page when that changes in place. */
+  namesPage?: boolean;
   /** A signed-in v2 page: the page above it (`null`: none), which the phone bar names as its way up in the title's place. */
   up?: PageTrailLink | null;
   launchpad: boolean;
@@ -54,6 +56,7 @@ export default function LayoutHeader(props: LayoutHeaderProps) {
         // only a v2 page sends it, so the island's props of every other page stay as they were
         {...(props.pageSearch ? { pageSearch: true } : {})}
         title={props.title}
+        {...(props.namesPage ? { namesPage: true } : {})}
         // only a signed-in v2 page sends it, so the island's props of every other page stay as they were
         {...(props.up !== undefined ? { up: props.up } : {})}
         launchpad={props.launchpad}

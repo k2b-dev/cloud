@@ -244,6 +244,13 @@ export const storageStates: Record<string, () => FilesAdminData> = {
     archives: { items: [], next: null },
     browse: null,
   }),
+  "archiv-kein-treffer": () => ({
+    view: "storages",
+    location: at({ view: "archive", q: "Lagerhalle" }),
+    result: result([]),
+    archives: { items: [], next: null },
+    browse: null,
+  }),
   "ablagen-inhalt": () => ({
     view: "storages",
     location: at({ name: "mira.sommer", path: "Projekte" }),
@@ -289,6 +296,27 @@ export const storageStates: Record<string, () => FilesAdminData> = {
     browse: null,
   }),
   leer: () => ({ view: "storages", location: at({ q: "Lagerhalle" }), result: result([]), archives: null, browse: null }),
+  "ablagen-gefiltert": () => ({
+    view: "storages",
+    location: at({ status: "orphaned" }),
+    result: result([]),
+    archives: null,
+    browse: null,
+  }),
+  "ordner-leer": () => ({
+    view: "storages",
+    location: at({ name: "mira.sommer", path: "Projekte" }),
+    result: result([]),
+    archives: null,
+    browse: { ...browse, items: [] },
+  }),
+  "bereich-aus": () => ({
+    view: "storages",
+    location: at({}),
+    result: { ...result([]), root: null, issue: "area_disabled" },
+    archives: null,
+    browse: null,
+  }),
 };
 
 const share = (
@@ -410,6 +438,12 @@ export const shareStates: Record<string, () => FilesAdminData> = {
     shares: { items: [], next: null },
     uploads: { items: [], next: null },
   }),
+  "uploads-leer": () => ({
+    view: "shares",
+    location: at({ view: "shares", tab: "uploads" }),
+    shares: { items: shares, next: null },
+    uploads: { items: [], next: null },
+  }),
 };
 
 const template = (name: string, filename: string, size: number, names: string[], count: number, updatedAt: string) => ({
@@ -439,6 +473,11 @@ export const templateRange = (offset: number, count: number) =>
 export const templateStates: Record<string, () => FilesAdminData> = {
   vorlagen: () => ({ view: "templates", location: at({ view: "templates" }), templates: { items: templates, next: null } }),
   "vorlagen-leer": () => ({ view: "templates", location: at({ view: "templates" }), templates: { items: [], next: null } }),
+  "vorlagen-kein-treffer": () => ({
+    view: "templates",
+    location: at({ view: "templates", q: "Lieferschein" }),
+    templates: { items: [], next: null },
+  }),
 };
 
 export const settingsStates: Record<string, () => FilesAdminData> = {
@@ -600,6 +639,20 @@ export const activityStates: Record<string, () => FilesAdminData> = {
     baseLabels: bases,
     initial: { filters: { baseId: bases[3]!.id, when: "today" }, page: activityPage([]) },
   }),
+  // the first scan found nothing yet, older entries may still match
+  "aktivitaet-weiter": () => ({
+    view: "activity",
+    filters: { action: "item.purge" },
+    now: fixtureNow,
+    timeZone: "Europe/Berlin",
+    retentionDays: 365,
+    bases: { items: bases, next: null },
+    baseLabels: bases,
+    initial: {
+      filters: { action: "item.purge" },
+      page: { ...activityPage([]), next: "older", exhausted: false, scanLimitReached: true },
+    },
+  }),
 };
 
 const machine = (name: string, kind: "agent" | "standalone", state: string) => ({
@@ -645,6 +698,14 @@ export const machineStates: Record<string, () => FilesAdminData> = {
         next: null,
       },
     },
+  }),
+  "maschinen-leer": () => ({
+    view: "storages",
+    location: at({ view: "machines" }),
+    result: result([]),
+    archives: null,
+    browse: null,
+    machines: { storages: { items: [], next: null } },
   }),
 };
 

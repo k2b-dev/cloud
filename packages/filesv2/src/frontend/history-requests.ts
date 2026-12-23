@@ -84,20 +84,20 @@ export function movedEntry(page: ActivityPage, oldPath: string): ActivityEntry |
 }
 
 /**
- * Names approved places with their current storage label and base-relative folders. Unknown snapshots retain
- * their raw recorded path through the caller's fallback; matching a name or suffix never establishes authority.
+ * Names approved places with their current storage label and base-relative folders. A place outside the person's
+ * storages is recorded with the server's own folders, which say nothing to them: it reads "another storage". Matching a
+ * name or suffix never establishes authority.
  */
 export function placeDescriber(
   bases: readonly BaseSummary[],
-  messages: { personal: string },
+  messages: { personal: string; otherStorage: string },
   locale: string,
 ): NonNullable<HistoryEnvironment["describePlace"]> {
   return (place: HistoryPlace) => {
     const baseId = place.kind === "endpoint" ? place.endpoint.baseId : place.side.publicBaseId;
     const path = place.kind === "endpoint" ? place.endpoint.path : place.side.relativePath;
-    if (!baseId || path == null) return undefined;
     const base = bases.find((item) => item.id === baseId);
-    if (!base) return undefined;
+    if (!base || path == null) return [messages.otherStorage];
     return [baseLabel(base, messages, locale), ...path.split("/").filter(Boolean).slice(0, -1)];
   };
 }

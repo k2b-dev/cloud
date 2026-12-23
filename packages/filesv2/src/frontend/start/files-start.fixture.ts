@@ -78,6 +78,10 @@ const props = (patch: Partial<FilesStartProps>): FilesStartProps => ({
 export const startStates: Record<string, () => FilesStartProps> = {
   zuletzt: () => props({}),
   leer: () => props({ favorites: [], favoriteCount: 0, recent: [], shareCount: 0, quick: [] }),
+  "alle-leer": () => props({ allFavorites: true, favorites: [], favoriteCount: 0, quick: [] }),
+  // one read brings the favorites and the opened files
+  fehler: () => props({ favorites: null, recent: null, quick: [] }),
+  "aenderungen-fehler": () => props({ changesFailed: true }),
   // every favorite (`?favorites=all`): nine, so one stands alone in its row on the phone and is shown all the same
   alle: () =>
     props({

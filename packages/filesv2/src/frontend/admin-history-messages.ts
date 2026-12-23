@@ -36,8 +36,6 @@ export const adminHistoryCatalog = i18n.define({
       viaApp: "via {app}",
       itemAndMore: "{name} and {count} more",
       countSuffix: "{label} ({count})",
-      emptyAll: "There was nothing across all storage with these filters.",
-      emptyAllRange: "There was nothing across all storage with these filters {range}.",
 
       "what.folder.create": "Folder created",
       "what.item.rename": "Renamed",
@@ -122,8 +120,6 @@ export const adminHistoryCatalog = i18n.define({
       viaApp: "über {app}",
       itemAndMore: "{name} und {count} weitere",
       countSuffix: "{label} ({count})",
-      emptyAll: "In allen Ablagen gab es mit diesen Filtern nichts.",
-      emptyAllRange: "In allen Ablagen gab es mit diesen Filtern {range} nichts.",
 
       "what.folder.create": "Ordner angelegt",
       "what.item.rename": "Umbenannt",
