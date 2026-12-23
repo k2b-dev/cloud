@@ -1,7 +1,7 @@
-import { IconButton, lightboxRenderers, toast, useLocale } from "@k2b/ui";
+import { Button, IconButton, lightboxRenderers, toast, useLocale } from "@k2b/ui";
 import { Lightbox, type LightboxItem } from "@k2b/ui/v2";
 import { createContext, createMemo, createSignal, type JSX, onCleanup, Show, useContext } from "solid-js";
-import { type BlockCopy, writeBlockCopy } from "./block-copy";
+import { type BlockCopy, blockFileName, saveBlob, tableCsv, type tableExport, writeBlockCopy } from "./block-copy";
 import { blockWords } from "./messages";
 
 /**
@@ -231,5 +231,29 @@ export function BlockFoot(props: { query: string; shown: number; total: number; 
     <p class="cloud-block-foot" role="status">
       {props.query ? words().matches({ count: props.shown }) : (props.idle ?? words().rowCount({ count: props.total }))}
     </p>
+  );
+}
+
+/** Export just the table's projected cells. A raw tool result may contain other fields or entire other blocks. */
+export function TableDownloads(props: { title: string; read?: () => ReturnType<typeof tableExport> }) {
+  const frame = useBlockFrame();
+  const large = useBlockIsLarge();
+  const download = (extension: "csv" | "json") => {
+    const data = props.read?.();
+    if (!data) return;
+    const blob = extension === "csv" ? tableCsv(data) : new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    saveBlob(blob, blockFileName(props.title, extension));
+  };
+  return (
+    <Show when={frame && !large}>
+      <div class="cloud-table-downloads">
+        <Button size="sm" variant="secondary" disabled={!props.read} onClick={() => download("csv")}>
+          <i class="ti ti-file-type-csv" aria-hidden="true" /> CSV
+        </Button>
+        <Button size="sm" variant="secondary" disabled={!props.read} onClick={() => download("json")}>
+          <i class="ti ti-file-code" aria-hidden="true" /> JSON
+        </Button>
+      </div>
+    </Show>
   );
 }

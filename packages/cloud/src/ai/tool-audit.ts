@@ -48,6 +48,7 @@ export const aiToolAudit = {
     /** Correlates this call with its capabilities.executions row. */
     requestId: string;
     idempotencyKey?: string | null;
+    actionApproval?: "approved";
   }): Promise<boolean> =>
     sql.begin(async (tx) => {
       const [turn] = await tx<{ cancellation_reason: string | null }[]>`SELECT cancellation_reason FROM ai.turns
@@ -57,7 +58,7 @@ export const aiToolAudit = {
       INSERT INTO ai.tool_calls (
         turn_id, conversation_id, call_id, tool_name, location, status, approval_state, request_id, idempotency_key, started_at
       ) VALUES (
-        ${input.turnId}, ${input.conversationId}, ${input.callId}, ${input.toolName}, 'server', 'running', 'approved_once',
+        ${input.turnId}, ${input.conversationId}, ${input.callId}, ${input.toolName}, 'server', 'running', ${input.actionApproval ? "approved_once" : "not_required"},
         ${input.requestId}, ${input.idempotencyKey ?? null}, now()
       )
       ON CONFLICT (turn_id, call_id)

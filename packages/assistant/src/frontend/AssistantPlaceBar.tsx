@@ -195,7 +195,8 @@ function WhatHere(props: { view: Available; onClose: () => void }) {
     const text = placePolicyText(policy);
     const reach =
       text.reach === "you" ? t().reachYou : text.reach === "draft" ? t().reachDraft : text.reach === "shared" ? t().reachShared : null;
-    const asks = text.asks === "once" ? t().asksOnce : text.asks === "always" ? t().asksAlways : null;
+    const asks =
+      text.asks === "automatic" ? t().asksIfNeeded : text.asks === "once" ? t().asksOnce : text.asks === "always" ? t().asksAlways : null;
     return [reach, asks].filter(Boolean).join(" · ");
   };
   const Section = (section: { title: string; children: JSX.Element }) => (

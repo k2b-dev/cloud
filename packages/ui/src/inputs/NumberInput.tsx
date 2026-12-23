@@ -308,7 +308,7 @@ export function NumberInput(props: NumberInputProps): JSX.Element {
       data-filled={raw() ? "true" : undefined}
       type="text"
       role="spinbutton"
-      inputmode={places() === 0 ? "numeric" : "decimal"}
+      inputmode={rest.inputmode ?? (places() === 0 ? "numeric" : "decimal")}
       value={raw()}
       placeholder={suggested() ?? rest.placeholder}
       required={local.required}

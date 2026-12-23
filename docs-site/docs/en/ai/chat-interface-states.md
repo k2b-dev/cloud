@@ -120,14 +120,23 @@ order:
    takes a place once its arguments have arrived, so a new version never shows
    a frame of its own first. A capability table shows the summary and links of
    its result above it. An approved call or a Cloud action that returns a table
-   shows the table here and its receipt in place 4. A chart draws in full with
-   its first frame, at a fixed height, with its title, a Diagram/Table switch,
-   and Copy data; the table scrolls inside the same height, so neither the
-   finished call nor the switch moves anything. While the model still writes a
+   shows the table here and its receipt in place 4. Charts and tables sit on the
+   same surface as the answer. Use **Copy** or **Maximize** beside the title.
+   The enlarged chart also offers a table of its data.
+
+   A single line with increasing dates can show the latest value and its
+   change since the first point. If the last 15 days contain at least two
+   points and exclude earlier data, choose **15 days** to narrow the chart
+   and recalculate the change. **All** restores the full series. The enlarged
+   chart shows the selected range. Groups, forecasts and charts with a fixed
+   horizontal range keep their original axes.
+
+   While the model still writes a
    chart's arguments, the work line says it prepares a chart. Text output of
    `cld assistant`, interactive or not, prints chart data tables (one per chart
    for a group) and a card's title and value instead. Series legends wrap below
-   the chart inside its fixed viewport: 18rem for ordinary charts, 8rem for
+   the chart. A dated line with a summary uses 11 to 18rem depending on the
+   available width. Other charts use 18rem by default, 8rem for
    sparkline, 10rem for stat and 12rem for barGauge. A single chart whose
    drawing is taller, such as a bar chart with many rows, takes that height up
    to 40rem and scrolls inside beyond it; charts of a group and chart views that
@@ -173,7 +182,10 @@ order:
    a notice offers to reload the page. Stats also keep their reserved tiles while
    loading; if their display cannot download, the same notice offers a reload.
    Search matches the shown cells and never leaves the browser; Copy data keeps
-   every row. A column's `priority` hides it on a narrow table, and each row's
+   every row. **CSV** and **JSON** download all rows of that table, including
+   any totals. The export uses the declared columns and reference titles.
+   JSON keeps numbers as numbers and lists totals separately in `footer`.
+   A column's `priority` hides it on a narrow table, and each row's
    details button shows the hidden values.
    Readers validate the file again; missing or invalid data shows unavailable
    in that frame. A group chart that cannot be drawn shows unavailable in its

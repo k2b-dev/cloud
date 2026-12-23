@@ -26,6 +26,7 @@ test("page discussion events expose only public comment and notebook references"
 
 test("only comment and note creation gain shared silent policies", () => {
   const manifest = compileCapabilityManifest("notebooks", notebooksCapabilities);
-  for (const name of ["comment.create", "note.create"]) expect(manifest.policies?.[name]).toEqual({ silent: "shared" });
+  expect(manifest.policies?.["comment.create"]).toEqual({ silent: "shared" });
+  expect(manifest.policies?.["note.create"]).toEqual({ silent: "shared", chat: "automatic" });
   for (const name of ["comment.delete", "note.move", "note.delete"]) expect(manifest.policies?.[name]).toBeUndefined();
 });

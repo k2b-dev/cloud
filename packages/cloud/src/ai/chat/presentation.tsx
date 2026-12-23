@@ -434,7 +434,8 @@ const storedItems = (
     const lastAssistant = segments.findLastIndex((segment) => segment.type === "assistant");
     const scheduledTask = item.entries.find((entry) => entry.meta?.scheduledTask)?.meta?.scheduledTask ?? null;
     // Only the answer right after the person's message can be given again; a delivered routine result has no prompt.
-    const answerPrompt = scheduledTask ? null : prompt;
+    // A form's answer ran its Action already; answering it again could repeat that.
+    const answerPrompt = scheduledTask || prompt?.meta?.form ? null : prompt;
     prompt = null;
     let firstSegment = true;
     let opener = leadingSteerOpener(item.blocks) ?? "start";

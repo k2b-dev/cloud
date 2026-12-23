@@ -19,9 +19,31 @@ export const figuresCopy = (items: readonly { label: string; value: string }[]):
   text: items.map((item) => `${tsvCell(item.label)}\t${tsvCell(item.value)}`).join("\n"),
 });
 
-const csvCell = (value: string) => (/[",\r\n;]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value);
-export const tableCsv = (columns: readonly string[], rows: readonly (readonly string[])[]) =>
-  new Blob([`﻿${[columns, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n")}`], { type: "text/csv;charset=utf-8" });
+/** Keep reference titles, never their identifiers, row targets or fields outside the declared columns. */
+export function tableExport(
+  columns: readonly { id: string; label: string }[],
+  rows: readonly Record<string, unknown>[],
+  footer?: Record<string, unknown>,
+) {
+  const cells = (row: Record<string, unknown>) =>
+    columns.map(({ id }) => {
+      const value = Object.hasOwn(row, id) ? row[id] : null;
+      return typeof value === "number" || typeof value === "string" || typeof value === "boolean" ? value : null;
+    });
+  return { columns: columns.map(({ label }) => label), rows: rows.map(cells), ...(footer ? { footer: cells(footer) } : {}) };
+}
+
+const csvCell = (value: string | number | boolean | null) => {
+  const raw = String(value ?? "");
+  // Preserve signed amounts, including localized grouping, but never accept a formula after the number.
+  const signed = /^[+-](?:\s*\d[\d.,'’\s]*(?:[%‰]|\p{Sc}|[A-Z]{3})?)?$/u.test(raw);
+  const text = !signed && /^(?:[\t\r\n]|\s*[=+@-])/.test(raw) ? `'${raw}` : raw;
+  return /[",\r\n;]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+};
+export const tableCsv = ({ columns, rows, footer }: ReturnType<typeof tableExport>) =>
+  new Blob([`\uFEFF${[columns, ...rows, ...(footer ? [footer] : [])].map((row) => row.map(csvCell).join(",")).join("\r\n")}`], {
+    type: "text/csv;charset=utf-8",
+  });
 
 /** A drawn chart's SVG as a PNG at twice its size, on the page's surface so it reads on any paste target. */
 export const chartImage = async (svg: string, size: { width: number; height: number }): Promise<Blob> => {

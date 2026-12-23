@@ -5,7 +5,7 @@ section: Operations
 order: 1260
 description: Dashboard widgets can be declared by capability Queries without operator migration.
 tags: [operations, dashboard, capabilities]
-updated: 2026-12-02
+updated: 2026-12-13
 ---
 
 # Capability widgets
@@ -34,3 +34,14 @@ and the platform health have moved; the endpoints
 `/api/venue/widget/today`, `/api/spaces/widget/today` and
 `/api/gateway/widget/health` are gone. The platform health stays visible to
 administrators only.
+
+## Forms in search and on the dashboard
+
+Update Core, Dashboard and Assistant together when enabling interactive
+forms. Search previews and dashboard widgets submit forms to
+`POST /api/capabilities/v1/forms` on Core. Core keeps each issued form in
+Valkey for up to 15 minutes and binds it to the session that received it.
+If the entry expires or Valkey loses it, reopen the preview or refresh
+the widget to get a new form. Gustav uses the form in the conversation.
+
+No database migration or new environment variable is required.
