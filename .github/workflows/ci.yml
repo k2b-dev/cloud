@@ -391,9 +391,8 @@ jobs:
     strategy:
       fail-fast: false
       # Mail runs each integration file as its own suite (#2055). Maxima from
-      # runs 43941042251, 43935309663, 43930423302, 43935202021, 43928309130,
-      # 43926823665, 43925976959 and 43925118899 total 70.9 min: 5 shards
-      # need 14.2 min, 6 need 11.8 min and leave room for growth.
+      # runs 51448749420, 51445890280, 51442307889, 51440456656 and 51440208908
+      # total 99.8 min: 7 shards need 14.3 min.
       matrix:
         # The full set's 7 shards are fullShards.integration in scripts/affected-workspaces.ts.
         shard: ${{ fromJSON(needs.changes.outputs.integrationshards) }}
