@@ -3154,10 +3154,6 @@ describePart("cards", "Spaces Kanban cards", () => {
             cards: state.closest(".sp-col")!.querySelectorAll("[data-spaces-kanban-card]").length,
           };
         });
-        if (process.env.SPACES_SCREENSHOTS)
-          await page.screenshot({
-            path: resolve(import.meta.dir, "../../../../../../..", process.env.SPACES_SCREENSHOTS, `board-no-server-${view.width}.png`),
-          });
         expect(placed).toMatchObject({ inside: true, overlaps: false, cards: 3 });
         expect(placed.lines).toBeLessThanOrEqual(3);
         await page.unroute(filter);
