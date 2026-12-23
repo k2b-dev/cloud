@@ -187,7 +187,7 @@ describe("the templates of a notebook", () => {
       expect(failed.querySelector('.k2-ill[data-name="error"]')).not.toBeNull();
       expect(failed.getAttribute("role")).toBe("alert");
       // one sentence of ours and one underlined way on, no words of the server
-      expect(words(failed)).toBe("Templates could not be loaded. Try again");
+      expect(words(failed)).toBe("Templates could not be loaded. Retry");
       expect(failed.querySelectorAll("button.k2-state-inline")).toHaveLength(1);
 
       online = true;
