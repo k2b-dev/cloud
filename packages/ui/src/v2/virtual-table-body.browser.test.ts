@@ -130,6 +130,19 @@ test("a fresh browser render does not build two screens of rows before measuring
   }
 });
 
+test("a column that the app hides on a narrow page leaves its room to the others, with spacers above and below", async () => {
+  // the demo's last row spans both columns itself, so it stays out
+  const page = await open(390, `${appCss}.vt :is(th,td):nth-child(2),.vt>tbody:last-child{display:none}`);
+  try {
+    await scrollTo(page, 2_000);
+    expect(await page.locator(".k2-virtual-gap").count()).toBe(2);
+    const table = await page.locator(".vt").evaluate((element) => element.getBoundingClientRect().width);
+    expect(await headWidths(page)).toEqual([table, 0]);
+  } finally {
+    await page.close();
+  }
+});
+
 for (const width of [1440, 390])
   test(`${width}: 10,000 rows keep a bounded body, a true scroll height and reach the end`, async () => {
     const page = await open(width);

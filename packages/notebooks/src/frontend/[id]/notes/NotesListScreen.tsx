@@ -345,9 +345,13 @@ export default function NotesListScreen(
                             <NoteSymbolGlyph icon={note().icon} fallback="ti ti-file-text" />
                           </Show>
                         </span>
-                        <a class="nb-t" href={noteHref(note())}>
-                          {note().title}
-                        </a>
+                        <span class="nb-name">
+                          <a class="nb-t" href={noteHref(note())}>
+                            {note().title}
+                          </a>
+                          {/* a phone has no column for the time: it stands under the name, which gets the row */}
+                          <span class="nb-at">{timeOf(note())}</span>
+                        </span>
                         <span class="nb-about">{note().lockedAt ? t().lockedNote : (note().preview ?? "")}</span>
                       </span>
                     </td>

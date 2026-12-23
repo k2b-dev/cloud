@@ -48,6 +48,20 @@ const newNote = async (notebookId: string, title: string, parentId?: string, pos
   return result.data;
 };
 
+postgresTest("a note without a title is named in the language of the person who creates it", async () => {
+  await withNotebook(async (notebookId) => {
+    const untitled = async (locale: string) => {
+      const dateConfig = { timeZone: "Europe/Berlin", locale, firstDayOfWeek: 1 as const };
+      const result = await create({ data: { notebookId }, creatorId: null, dateConfig });
+      if (!result.ok) throw new Error(result.error);
+      return result.data.title;
+    };
+    expect([await untitled("de"), await untitled("en")]).toEqual(["Neue Notiz", "New Document"]);
+    await sql`UPDATE notebooks.notebooks SET default_note_title_template = 'Protokoll' WHERE id = ${notebookId}::uuid`;
+    expect(await untitled("de")).toBe("Protokoll");
+  });
+});
+
 const placed = async (id: string, placement: NotePlacement, parentId?: string | null): Promise<Note> => {
   const result = await move({ id, parentId, placement, locale: "en" });
   expect(result.ok).toBe(true);
