@@ -4,7 +4,7 @@
    (SearchDialog, Seam with useGrip, Button, Menu); the search itself is `createResourceSearch`. */
 import { dates } from "@k2b/stdlib";
 import { formatShortcut, toast } from "@k2b/ui";
-import { Button, Menu, Seam, usePhone } from "@k2b/ui/v2";
+import { Button, Menu, menuKeys, Seam, usePhone } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { isOwnAppPath } from "../_internal/app-path";
@@ -418,7 +418,7 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
     {
       label: tt().keyNewTab,
       icon: "external-link",
-      keys: "shift+mod+enter",
+      keys: menuKeys("shift+mod+enter"),
       disabled: !s.selectable(item),
       onClick: () => s.openNewTab(item),
     },

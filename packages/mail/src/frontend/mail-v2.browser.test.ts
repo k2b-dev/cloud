@@ -932,6 +932,26 @@ describe("Mail on the v2", () => {
     }
   }, 30_000);
 
+  test("on the phone the mailbox menu is a sheet, and the list mode is its next step inside the window", async () => {
+    const page = await open(MAIL_V2_PATH, 390);
+    try {
+      await page.locator('.k2-ws-main > [data-slot="head"]').getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.locator('.k2-menu[data-presentation="sheet"]').waitFor();
+      await page.getByRole("menuitem", { name: "Darstellung" }).click();
+      const choices = page.getByRole("menuitemradio");
+      await choices.first().waitFor();
+      await settled(page);
+      expect(await choices.allTextContents()).toEqual(["Unterhaltungsansicht", "Nachrichtenansicht"]);
+      for (const choice of await choices.all()) {
+        const place = (await choice.boundingBox())!;
+        expect(place.x).toBeGreaterThanOrEqual(0);
+        expect(place.x + place.width).toBeLessThanOrEqual(390);
+      }
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   // One page per test: a whole Mail page boots in about 2 s in WebKit, so two in one test left no room in its 5 s (#5595).
   test("a failed list says what failed in words and offers to try again", async () => {
     const failed = await open(`${MAIL_V2_PATH}?listError=load_failed`);
