@@ -290,7 +290,8 @@ else {
     expect(changes.at(-1)).toEqual({ mine: true, tagIds: [], search: "" });
     // The chips and the last rows stay while the narrower list loads.
     expect(root.querySelector(".spaces-pwa-space__filters")).not.toBeNull();
-    await waitFor(() => root.textContent?.includes("No task is assigned to you") ?? false, "the empty filter");
+    await waitFor(() => root.textContent?.includes("No task is assigned to you.") ?? false, "the filter without a match");
+    expect(root.querySelector('[data-k2-part="Illustration"]')?.getAttribute("data-name")).toBe("search");
     expect(button(root, "Reset filters")).toBeDefined();
     expect(button(root, "Reset")).toBeDefined();
     button(root, "Reset filters")!.click();
@@ -321,11 +322,8 @@ else {
     route = () => "offline";
     const loading = mount(undefined, { online: false });
     expect(loading.root.querySelector('[aria-busy="true"]')).not.toBeNull();
-    await waitFor(
-      () => loading.root.textContent?.includes("Offline. The Space loads again with a connection.") ?? false,
-      "the offline state",
-    );
-    expect(loading.root.textContent).toContain("“Summer fair” could not be loaded");
+    await waitFor(() => loading.root.textContent?.includes("“Summer fair” loads once you are online again.") ?? false, "the offline state");
+    expect(loading.root.querySelector('[data-k2-part="Illustration"]')?.getAttribute("data-name")).toBe("offline");
     route = () => Response.json(space([inbox([row("Item01", "Order the tents")])]));
     button(loading.root, "Try again")!.click();
     await waitFor(() => titles(loading.root).includes("Order the tents"), "the Space after Retry");

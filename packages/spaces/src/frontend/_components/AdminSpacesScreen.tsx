@@ -357,7 +357,8 @@ export default function AdminSpacesScreen(props: AdminSpacesScreenProps) {
                 count={detail().accessTotal}
                 actions={[{ label: t().permissions, icon: "shield", onClick: () => editAccess(detail()) }]}
               >
-                <For each={detail().access} fallback={<Text muted>{t().noAccessEntries}</Text>}>
+                {/* The notice above says that nobody has access and carries the way out. */}
+                <For each={detail().access} fallback={<Empty quiet text={t().noAccessEntries} />}>
                   {(entry) => (
                     <Row
                       avatar={entry.principal.kind === "user" ? face(entry.principal) : undefined}
@@ -368,7 +369,7 @@ export default function AdminSpacesScreen(props: AdminSpacesScreenProps) {
                 </For>
               </Section>
               <Section title={t().writers} count={detail().writers.length || undefined}>
-                <For each={detail().writers} fallback={<Text muted>{t().noWriters}</Text>}>
+                <For each={detail().writers} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noWriters} />}>
                   {(writer) => (
                     <Row
                       avatar={face(writer)}
@@ -389,7 +390,7 @@ export default function AdminSpacesScreen(props: AdminSpacesScreenProps) {
       fallback={
         <AdminWorkspace nav={props.nav}>
           <Pane label={t().spaces}>
-            <Failed text={t().accessLost} onRetry={refreshCurrentPath} />
+            <Failed illustration={<Illustration name="lock" />} text={t().accessLost} onRetry={refreshCurrentPath} />
           </Pane>
         </AdminWorkspace>
       }

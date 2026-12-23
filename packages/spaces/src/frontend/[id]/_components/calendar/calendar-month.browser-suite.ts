@@ -676,7 +676,9 @@ describe(`Spaces month view in ${browserName}`, () => {
       await page.locator('.sp-cal-phone .sp-cal-pd[href*="cd=2026-10-16"]').tap();
       await page.waitForURL(/cd=2026-10-16/);
       expect(await page.locator('.sp-cal-phone .sp-cal-pd[aria-current="date"]').getAttribute("href")).toContain("cd=2026-10-16");
-      await page.locator(".sp-cal-phone .xp-gh").first().waitFor();
+      // nothing stands from the chosen day to the end of its week: one motif with its sentence takes the agenda's place
+      await page.locator('.sp-cal-agenda [data-k2-part="Empty"]', { hasText: /^Nothing planned for Fri 16 – Sun / }).waitFor();
+      expect(await page.locator('.sp-cal-agenda [data-k2-part="Illustration"]').getAttribute("data-name")).toBe("calendar");
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
     } finally {
       await page.context().close();

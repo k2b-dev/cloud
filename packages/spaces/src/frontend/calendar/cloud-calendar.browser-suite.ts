@@ -255,6 +255,9 @@ const illustration = (page: Page) =>
       days: document.querySelectorAll("[data-calendar-body]").length,
     };
   });
+/** Where the calendar itself starts, below everything the pane says about it. */
+const daysTop = (page: Page) =>
+  page.locator('[data-k2-part="Canvas"]').evaluate((canvas) => Math.round(canvas.getBoundingClientRect().top));
 /** The first match inside the window, so a click never scrolls the strip to another week. */
 const onScreen = async (page: Page, name: RegExp) => {
   await settled(page);
@@ -805,26 +808,39 @@ describe("calendar of all Spaces and apps", () => {
 
   test("no calendar, no event, and no catalog each say what happened and offer the way on", async () => {
     const none = await open(desktop, "/app/spaces/calendar?view=week&date=2026-10-27&cal=", { locale: "de" });
+    let filledTop = 0;
     try {
       await none.page.getByText("Kein Kalender gewählt").waitFor();
-      // nothing could stand in the days: the calendar's picture takes their place, at 1:1
-      expect(await illustration(none.page)).toEqual({ motif: "calendar", size: [160, 120], days: 0 });
+      // nothing could stand in the days: the picture of a choice not made takes their place, at 1:1
+      expect(await illustration(none.page)).toEqual({ motif: "preview", size: [160, 120], days: 0 });
       await shoot(none.page, "09-no-calendar-de");
       await none.page.getByRole("button", { name: "Standard-Kalender laden" }).click();
       await none.page.getByText("Forklift inspection").first().waitFor();
       expect(new URL(none.page.url()).searchParams.has("cal")).toBe(false);
+      filledTop = await daysTop(none.page);
     } finally {
       await none.close();
     }
     const empty = await open(desktop, "/app/spaces/calendar?view=week&date=2026-11-16", { locale: "de", items: [] });
     try {
-      await empty.page.getByText("Keine Termine in dieser Woche").waitFor();
-      expect(await empty.page.getByRole("link", { name: "Zu heute" }).getAttribute("href")).toContain("date=2026-10-27");
-      // a free week keeps its days, which page on: one quiet line stands above them
+      await empty.page.locator(STATUS, { hasText: "Keine Termine in dieser Woche" }).waitFor();
+      // a free week keeps its days, which page on: the row above them says it, and they stand where a full week has them
       expect((await illustration(empty.page)).motif).toBeNull();
+      expect(await daysTop(empty.page)).toBe(filledTop);
       await shoot(empty.page, "10-empty-week-de");
     } finally {
       await empty.close();
+    }
+    // The list has no days to keep: its picture and the way to today take the place of its entries.
+    const list = await open(desktop, "/app/spaces/calendar?view=list&date=2026-11-16", { locale: "de", items: [] });
+    try {
+      await list.page.getByText("Keine Termine in den nächsten 14 Tagen.").waitFor();
+      expect((await illustration(list.page)).motif).toBe("calendar");
+      expect(await list.page.locator('[data-k2-part="Empty"]').count()).toBe(1);
+      expect(await list.page.locator('[data-k2-part="Empty"] a').getAttribute("href")).toContain("date=2026-10-27");
+      await shoot(list.page, "10b-empty-list-de");
+    } finally {
+      await list.close();
     }
     const first = await open(desktop, "/app/spaces/calendar?view=week&date=2026-10-27", { locale: "de", sources: [] });
     try {
@@ -861,12 +877,12 @@ describe("calendar of all Spaces and apps", () => {
     try {
       const notice = page.locator(NOTICE, { hasText: "Absences antwortet nicht." });
       await notice.waitFor();
-      expect(await illustration(page)).toEqual({ motif: "calendar", size: [160, 120], days: 0 });
+      expect(await illustration(page)).toEqual({ motif: "preview", size: [160, 120], days: 0 });
       // the app answers again: its retry lists its calendars, and the notice leaves; the choice stays empty
       data.sources = undefined;
       await notice.getByRole("button", { name: "Erneut versuchen" }).click();
       await notice.waitFor({ state: "detached" });
-      expect((await illustration(page)).motif).toBe("calendar");
+      expect((await illustration(page)).motif).toBe("preview");
       await page.getByRole("button", { name: "Standard-Kalender laden" }).click();
       await page.getByText("Forklift inspection").first().waitFor();
       expect(errors).toEqual([]);

@@ -439,7 +439,18 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     if (loading() || status()?.kind === "failed" || status()?.kind === "truncated" || shownCount() > 0) return null;
     return "events";
   };
-  const noEventsTitle = () => ({ day: t.noEventsDay, week: t.noEventsWeek, month: t.noEventsMonth, list: t.noEventsList })[view()];
+  /**
+   * A free day, week or month keeps its days, which page on and say what lies around it. Its sentence stands in the row
+   * above them, which is always there, so the days never move. The list has no days to keep: its picture says it.
+   */
+  const statement = () => {
+    if (empty() !== "events") return lead();
+    const current = view();
+    return current === "list" ? "" : { day: t.noEventsDay, week: t.noEventsWeek, month: t.noEventsMonth }[current];
+  };
+  /** The way out of a free list, where today lies outside it; above the days the calendar's own "Today" is that way. */
+  const toToday = () =>
+    todayKey() < shownDays().first || todayKey() > shownDays().last ? { label: t.goToday, href: viewHref("list", todayKey()) } : undefined;
 
   // ---------------------------------------------------------------- navigation
   const viewHref = (next: CloudCalendarView, day = date()) => cloudCalendarHref(route({ view: next, date: day }));
@@ -521,18 +532,8 @@ export default function CloudCalendar(props: CloudCalendarProps) {
         />
       }
     >
-      <Pane label={t.calendar} status={<StatusRow lead={lead()} loading={loading()} facts={statusFacts()} />}>
-        <Show
-          when={!catalogFailed()}
-          fallback={
-            <Failed
-              illustration={<Illustration name="error" />}
-              title={t.catalogFailed}
-              text={t.catalogFailedBody}
-              onRetry={() => void retryCatalog()}
-            />
-          }
-        >
+      <Pane label={t.calendar} status={<StatusRow lead={statement()} loading={loading()} facts={statusFacts()} />}>
+        <Show when={!catalogFailed()} fallback={<Failed text={`${t.catalogFailed}.`} onRetry={() => void retryCatalog()} />}>
           {/* Apps that did not answer are named above every state, also above an empty choice, with their retry. */}
           <Show when={readProblem()}>
             {(current) => (
@@ -544,33 +545,21 @@ export default function CloudCalendar(props: CloudCalendarProps) {
               </Notice>
             )}
           </Show>
-          {/* No calendar at all, or none chosen: nothing could stand in the days, so the picture takes their place. A
-              free range keeps its days, which page on and say what lies around it; it gets one quiet line above them. */}
+          {/* No calendar at all, or none chosen: nothing could stand in the days, so the picture takes their place. */}
           <Switch>
             <Match when={empty() === "sources"}>
-              <Empty illustration={<Illustration name="calendar" />} title={t.noSources} text={t.noSourcesBody} />
+              <Empty fill illustration={<Illustration name="calendar" />} text={`${t.noSources}.`} />
             </Match>
             <Match when={empty() === "selection"}>
               <Empty
-                illustration={<Illustration name="calendar" />}
-                title={t.noCalendarChosen}
-                text={t.noCalendarChosenBody}
+                fill
+                illustration={<Illustration name="preview" />}
+                text={`${t.noCalendarChosen}.`}
                 inlineAction={defaults().length > 0 ? { label: t.restoreDefault, onClick: () => choose(defaults()) } : undefined}
               />
             </Match>
           </Switch>
           <Show when={empty() !== "sources" && empty() !== "selection"}>
-            <Show when={empty() === "events"}>
-              <Empty
-                quiet
-                text={`${noEventsTitle()}. ${t.noEventsBody({ count: selection().length })}`}
-                inlineAction={
-                  todayKey() < shownDays().first || todayKey() > shownDays().last
-                    ? { label: t.goToday, href: viewHref(view(), todayKey()) }
-                    : undefined
-                }
-              />
-            </Show>
             {/* The calendar draws, scrolls and pages its days itself; its list view is the agenda of the next days. */}
             <Canvas label={t.calendar} height="fill">
               {/* the calendar takes the drawing's whole height: its days scroll inside it */}
@@ -611,15 +600,25 @@ export default function CloudCalendar(props: CloudCalendarProps) {
                   }}
                 >
                   <Show when={view() === "list"}>
-                    <AgendaList
-                      date={date()}
-                      items={shownItems()}
-                      lookup={lookup()}
-                      today={todayKey()}
-                      selectedKey={detail() ?? undefined}
-                      dateConfig={props.dateConfig}
-                      onOpen={(item) => openDetail(item)}
-                    />
+                    <Show
+                      when={empty() !== "events"}
+                      fallback={
+                        <div class="spaces-calendar-free">
+                          <Empty illustration={<Illustration name="calendar" />} text={`${t.noEventsList}.`} inlineAction={toToday()} />
+                        </div>
+                      }
+                    >
+                      <AgendaList
+                        date={date()}
+                        items={shownItems()}
+                        lookup={lookup()}
+                        today={todayKey()}
+                        loading={loading()}
+                        selectedKey={detail() ?? undefined}
+                        dateConfig={props.dateConfig}
+                        onOpen={(item) => openDetail(item)}
+                      />
+                    </Show>
                   </Show>
                 </Calendar>
               </div>

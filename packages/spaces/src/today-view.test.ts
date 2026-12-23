@@ -131,7 +131,7 @@ test("a day without a clock lists its entries with sign and due day, two in medi
 
 test("an entry leads to its Space, and a day with nothing on says so in one sentence", () => {
   const { blocks, answer } = draw({ openTodoCount: 0, urgentCount: 0 }, "medium");
-  expect(blocksText(blocks, { locale: "de" })).toBe("Heute steht nichts an. Keine Termine und keine offenen Aufgaben.");
+  expect(blocksText(blocks, { locale: "de" })).toBe("Heute steht nichts an.");
   expect(answer.widget).toEqual({ icon: "ti ti-checklist" });
   expect(blocksText(draw({ todos: [todo(1)] }, "medium").blocks, { locale: "de" })).toContain("/app/spaces/sp1?item=td1");
 });

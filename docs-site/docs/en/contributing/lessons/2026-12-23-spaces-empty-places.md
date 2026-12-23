@@ -1,0 +1,6 @@
+### Empty places in Spaces named the wrong reason
+
+- **What happened:** An empty Space that was only sorted or grouped in another way said that no item matches the filter, and offered to reset one. The settings showed two states for one empty section. The list of all calendars said "No events" while a calendar still loaded, and its line above a free week pushed the days down. Other places drew their own gray line, icon or second sentence.
+- **Root cause:** Each screen decided by itself when a place is empty and how that looks. The items view asked whether any part of the address differs from its default, and the order and the groups are such parts, although they hide nothing.
+- **Error class:** A state that names the wrong cause, because its condition is close to the question but is not the question.
+- **Guard:** `narrowsItems` answers whether the search or a filter can hide an item. `space-screen.browser.test.ts` checks the list and the table: a search without a match shows the motif `search` with **Clear filters**; an empty Space with another order, other groups or every status shows `welcome` without an action. `cloud-calendar.browser-suite.ts` checks that a free week starts where a full week does. The rule `state-motifs` no longer lists these places in its baseline, so a new private line fails the check.

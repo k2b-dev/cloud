@@ -460,7 +460,10 @@ describe(`Spaces task tray in ${browserName}`, () => {
       const empty = await open(view, { tray: emptyTray() });
       expect(await rounded(empty, DAY)).toEqual(day);
       expect(await rounded(empty, TRAY)).toEqual(tray);
-      await empty.getByText("Nichts überfällig und keine Aufgaben ohne Datum für dich").waitFor();
+      const words = empty.getByText("Nichts überfällig und nichts ohne Datum für dich");
+      await words.waitFor();
+      // the row keeps its height, so its sentence has one line at every width
+      expect(await words.evaluate((text) => text.getClientRects().length)).toBe(1);
       await empty.context().close();
     }, 120_000);
   }

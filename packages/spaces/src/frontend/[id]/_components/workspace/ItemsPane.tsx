@@ -20,7 +20,7 @@ import type { ItemListResult, SpaceDetail, SpaceItem } from "@/contracts";
 import { subscribeToDetailSelection } from "../../../lib/detail";
 import { useSpaceMessages } from "../../messages";
 import { listStateOf, type SpaceListState, type SpaceTableState, spaceListQuery, spaceTableQuery, tableStateOf } from "../filter/query";
-import { type FilterState, hasActiveFilters, parseFilterFromUrl, QueryParams } from "../filter/types";
+import { type FilterState, narrowsItems, parseFilterFromUrl, QueryParams } from "../filter/types";
 import ItemList from "../list/ItemList.port";
 import { createLeavingItems } from "../shared/leaving";
 import ItemsTable from "../table/ItemsTable";
@@ -270,22 +270,21 @@ function createItemsContent(props: Props, currentView: Props["currentView"]) {
           <Show
             when={!empty()}
             fallback={
-              hasActiveFilters(filter()) ? (
+              narrowsItems(filter()) ? (
                 <Empty
-                  illustration={<Illustration name="filter" />}
-                  title={t.noMatchingItems}
-                  text={t.noMatchingItemsDescription}
                   fill
-                  inlineAction={{ label: t.resetActiveFilters, onClick: clearFilters }}
+                  illustration={<Illustration name="search" />}
+                  text={`${t.noMatchingItems}.`}
+                  inlineAction={{ label: t.clearFiltersButton, onClick: clearFilters }}
                 />
               ) : (
                 // The page's one "New task" (head, and the floating button on the phone) creates the first task; a second one
-                // here would say the same twice (design review 26.11.).
+                // here would say the same twice (design review 26.11.). The default scope reads open items only, so a Space
+                // whose work is all done says that nothing is open, not that nothing was ever there.
                 <Empty
                   fill
                   illustration={<Illustration name="welcome" />}
-                  title={t.noItems}
-                  text={props.canWrite ? t.noItemsWritableDescription : t.noItemsReadonlyDescription}
+                  text={`${filter().status === "all" ? t.noItemsYet : t.noOpenItems}.`}
                 />
               )
             }

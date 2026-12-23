@@ -9,7 +9,6 @@ import {
   Failed,
   Field,
   Illustration,
-  Loading,
   type LookupLoad,
   Menu,
   Notice,
@@ -125,7 +124,7 @@ function WormholeForm(props: {
         />
       </Field>
       <Field label={m.destinationStatus} name="wormhole-status" hint={m.destinationStatusDescription} required>
-        <Show when={!target.error()} fallback={<Failed text={m.loadDestinationsFailed} onRetry={() => void target.refresh()} />}>
+        <Show when={!target.error()} fallback={<Failed quiet text={m.loadDestinationsFailed} onRetry={() => void target.refresh()} />}>
           <Select
             value={selectedColumnId()}
             options={columns().map((column) => ({ value: column.id, label: column.name }))}
@@ -280,6 +279,8 @@ export function WormholesSection(props: {
   const label = (wormhole: SpaceWormhole) =>
     wormhole.target ? `${wormhole.target.spaceName} / ${wormhole.target.columnName}` : m.unavailableDestination;
   const editable = () => editingId() === null && !destinationsQuery.loading() && destinations().length > 0;
+  const destinationsUnread = () => destinationsQuery.data() === undefined && !destinationsQuery.loading() && Boolean(destinationsFailed());
+  const noDestination = () => !destinationsQuery.loading() && destinationsQuery.data() !== undefined && destinations().length === 0;
   return (
     <PortSection
       id="wormholes"
@@ -294,26 +295,27 @@ export function WormholesSection(props: {
           {m.wormholesUnavailable}
         </Notice>
       </Show>
-      <Show when={destinationsQuery.loading()}>
-        <Loading rows={1} lines={2} />
-      </Show>
       <Show when={destinationsQuery.data() !== undefined && destinationsReadFailed()}>
         <Notice tone="bad" actions={[{ label: m.retry, icon: "refresh", onClick: retryDestinations }]}>
           {m.destinationsUnavailable}
         </Notice>
       </Show>
-      <Show when={destinationsQuery.data() === undefined && !destinationsQuery.loading() && destinationsFailed()}>
-        <Failed
-          illustration={<Illustration name="error" />}
-          text={`${m.destinationsUnavailable}. ${m.destinationsUnavailableDescription}`}
-          onRetry={retryDestinations}
-        />
+      {/* Beside wormholes that stay, what is wrong with the destinations is one line. Without any, the section has one
+          state in one place: the read failed, there is nowhere to lead to, or nothing is there yet. */}
+      <Show when={wormholes().length > 0 && destinationsUnread()}>
+        <Failed quiet text={`${m.destinationsUnavailable}.`} onRetry={retryDestinations} />
       </Show>
-      <Show when={!destinationsQuery.loading() && destinationsQuery.data() !== undefined && destinations().length === 0}>
-        {/* A card on the column's edge, where its facts and its empty state start too. */}
+      <Show when={wormholes().length > 0 && noDestination()}>
         <Notice tone="note">{m.noWormholeDestination}</Notice>
       </Show>
-      <Show when={wormholes().length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={m.noWormholes} />}>
+      <Show
+        when={wormholes().length > 0}
+        fallback={
+          <Show when={!destinationsUnread()} fallback={<Failed text={`${m.destinationsUnavailable}.`} onRetry={retryDestinations} />}>
+            <Empty illustration={<Illustration name="welcome" />} text={noDestination() ? m.noWormholeDestination : m.noWormholes} />
+          </Show>
+        }
+      >
         <For each={wormholes()}>
           {(wormhole, index) => {
             const removal = removals(wormhole.id);

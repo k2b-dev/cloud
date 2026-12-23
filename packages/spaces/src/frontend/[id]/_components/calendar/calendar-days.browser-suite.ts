@@ -1204,6 +1204,39 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     await small.context().close();
   }, 20_000);
 
+  test(`[${calendarDaysGroups.phoneWeek}] a free week on the phone is one motif in the free height; free days beside others are one line`, async () => {
+    const free = await open(phone, { href: hrefOf("2027-03-10", "week"), items: [], ready: ".k2b-calendar-header__today" });
+    try {
+      const state = free.locator('.sp-cal-phone [data-k2-part="Empty"]');
+      await state.waitFor();
+      expect(await state.count()).toBe(1);
+      expect(await state.textContent()).toBe("Nichts geplant für Mo 8 – So 14. März.");
+      const found = await state.evaluate((element) => {
+        const motif = element.querySelector<SVGElement>('[data-k2-part="Illustration"]')!;
+        const agenda = element.parentElement!.getBoundingClientRect();
+        const calendar = element.closest(".sp-cal-phone")!.getBoundingClientRect();
+        return {
+          motif: motif.dataset.name,
+          days: document.querySelectorAll(".sp-cal-phone .xp-gh").length,
+          gap: calendar.bottom - agenda.bottom,
+        };
+      });
+      // the agenda reaches the bottom, so the motif stands in the middle of the room under the days
+      expect({ motif: found.motif, days: found.days }).toEqual({ motif: "calendar", days: 0 });
+      expect(Math.abs(found.gap)).toBeLessThanOrEqual(1);
+      await free.screenshot({ path: join(shots, "week-free-phone-390.png") });
+    } finally {
+      await free.context().close();
+    }
+    const some = await open(phone, { href: hrefOf(TODAY, "week") });
+    try {
+      await some.locator(".sp-cal-phone .xp-gh").first().waitFor();
+      expect(await some.locator('.sp-cal-phone [data-k2-part="Illustration"]').count()).toBe(0);
+    } finally {
+      await some.context().close();
+    }
+  }, 30_000);
+
   test(`[${calendarDaysGroups.phoneWeek}] the phone agenda's tick checks a task off as the grid's box does, with Undo; a reader's tick stays closed`, async () => {
     const page = await open(phone, { href: hrefOf(TODAY, "week") });
     try {
