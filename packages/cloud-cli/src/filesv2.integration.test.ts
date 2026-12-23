@@ -723,6 +723,7 @@ describe("Filesv2 CLI integration", () => {
       ["directories", "archive", "alumni", "--yes"],
       ["directories", "retire", "cloud/groups/alumni"],
       ["directories", "delete", "cloud/groups/alumni", "--yes"],
+      ["directories", "delete", "cloud/groups/alumni", "--confirm-path", "prefix/groups/alumni", "--yes"],
       ["archives", "restore", identityId, "--yes"],
       ["archives", "delete", identityId, "--confirm-path", "prefix/archive/alumni"],
       ["root", "rebuild"],
@@ -751,10 +752,19 @@ describe("Filesv2 CLI integration", () => {
         body: { area: "cloud", kind: "groups", name: "alumni" },
       },
       {
-        args: ["directories", "delete", "cloud/groups/alumni", "--confirm-path", "prefix/groups/alumni", "--yes"],
+        args: [
+          "directories",
+          "delete",
+          "cloud/groups/alumni",
+          "--confirm-path",
+          "prefix/groups/alumni",
+          "--location-key",
+          "shown-storage",
+          "--yes",
+        ],
         path: "/directories/delete",
         method: "POST",
-        body: { area: "cloud", kind: "groups", name: "alumni", confirmPath: "prefix/groups/alumni" },
+        body: { area: "cloud", kind: "groups", name: "alumni", confirmPath: "prefix/groups/alumni", locationKey: "shown-storage" },
       },
       {
         args: ["archives", "restore", identityId, "--confirm-path", "prefix/groups/alumni", "--yes"],
@@ -857,6 +867,7 @@ describe("Filesv2 CLI integration", () => {
       ["ls", "alumni:/trash"],
       ["rm", "freeipa/groups/alumni:/trash/file.txt", "--yes"],
       ["rm", "freeipa/groups/alumni:/trash/file.txt", "--confirm-path", "prefix/groups/alumni/trash/file.txt"],
+      ["rm", "freeipa/groups/alumni:/trash/file.txt", "--confirm-path", "prefix/groups/alumni/trash/file.txt", "--yes"],
     ]) {
       const result = await run(["filesv2", "admin", "files", ...args], options);
       expect(result.exitCode).not.toBe(0);
@@ -872,6 +883,8 @@ describe("Filesv2 CLI integration", () => {
         "freeipa/groups/alumni:/trash/file.txt",
         "--confirm-path",
         "prefix/groups/alumni/trash/file.txt",
+        "--location-key",
+        "shown-storage",
         "--yes",
       ],
       options,
@@ -889,6 +902,7 @@ describe("Filesv2 CLI integration", () => {
           name: "alumni",
           path: "trash/file.txt",
           confirmPath: "prefix/groups/alumni/trash/file.txt",
+          locationKey: "shown-storage",
         },
       },
     ]);
@@ -1179,6 +1193,7 @@ test("new administration and inbox settings use the authenticated API without st
         path: "a.txt",
         id: "v1",
         confirmPath: "home/alice/a.txt",
+        locationKey: "shown-storage",
         area: "cloud",
         kind: "users",
         name: "alice",
@@ -1205,7 +1220,18 @@ test("new administration and inbox settings use the authenticated API without st
     ["admin", "shares", "list"],
     ["admin", "uploads", "list"],
     ["admin", "shares", "revoke", "abc", "--yes"],
-    ["admin", "versions", "delete", "cloud/users/alice:/a.txt", "v1", "--confirm-path", "home/alice/a.txt", "--yes"],
+    [
+      "admin",
+      "versions",
+      "delete",
+      "cloud/users/alice:/a.txt",
+      "v1",
+      "--confirm-path",
+      "home/alice/a.txt",
+      "--location-key",
+      "shown-storage",
+      "--yes",
+    ],
     [
       "shares",
       "add",
