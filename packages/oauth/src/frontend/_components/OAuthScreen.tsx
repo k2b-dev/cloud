@@ -254,6 +254,8 @@ export default function OAuthScreen(props: OAuthScreenProps) {
   const unusedMark = (words: string) => <Text tone="warn">{`● ${words}`}</Text>;
 
   // ── Directory: people and groups for "only these" ─────────────────────────────────────────────────────────────
+  /** The names of the people and groups found so far: the field goes when "Everybody" is chosen and comes back with them. */
+  const found = new Map<string, LookupItem>();
   const loadPrincipals = async (text: string, context: { signal: AbortSignal; limit: number }) => {
     const url = new URL("/api/accounts/entities", location.origin);
     url.searchParams.set("search", text);
@@ -264,11 +266,11 @@ export default function OAuthScreen(props: OAuthScreenProps) {
     const data: {
       items?: { kind: string; user?: { id: string; uid: string; displayName: string | null }; group?: { id: string; name: string } }[];
     } = await response.json();
-    return {
-      items: (data.items ?? []).flatMap((item): LookupItem[] =>
-        item.kind === "user" && item.user ? [personItem(item.user)] : item.kind === "group" && item.group ? [groupItem(item.group)] : [],
-      ),
-    };
+    const items = (data.items ?? []).flatMap((item): LookupItem[] =>
+      item.kind === "user" && item.user ? [personItem(item.user)] : item.kind === "group" && item.group ? [groupItem(item.group)] : [],
+    );
+    for (const item of items) found.set(item.value, item);
+    return { items };
   };
   const personItem = (user: { id: string; uid: string; displayName: string | null }): LookupItem => {
     const name = user.displayName || user.uid;
@@ -1044,7 +1046,7 @@ export default function OAuthScreen(props: OAuthScreenProps) {
               value={draft().principals}
               onChange={(principals) => change({ principals })}
               load={loadPrincipals}
-              known={knownPrincipals(editingClient())}
+              known={[...knownPrincipals(editingClient()), ...found.values()]}
             />
           </Field>
         </Show>

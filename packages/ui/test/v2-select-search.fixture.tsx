@@ -73,7 +73,9 @@ const priorities: SelectOption[] = [
   { value: "low", label: "Niedrig", icon: "arrow-down", color: "#2563eb" },
 ];
 
-export type Scene = "form" | "empty" | "many";
+/** `long`: the form with sixty topics to look through. */
+export type Scene = "form" | "empty" | "many" | "long";
+const sixty: SelectOption[] = Array.from({ length: 60 }, (_, index) => ({ value: `t${index}`, label: `Thema ${index + 1}` }));
 
 const Form = (props: { scene: Scene }) => {
   const [team, setTeam] = createSignal<string[]>(
@@ -129,7 +131,13 @@ const Form = (props: { scene: Scene }) => {
         </Field.Row>
         <Field.Row>
           <Field label="Themen" name="topics">
-            <Select multiple search placeholder="Themen suchen" options={topics} value={props.scene === "empty" ? [] : ["launch"]} />
+            <Select
+              multiple
+              search
+              placeholder="Themen suchen"
+              options={props.scene === "long" ? sixty : topics}
+              value={props.scene === "form" || props.scene === "many" ? ["launch"] : []}
+            />
           </Field>
           <Field label="Priorität" name="priority">
             <Select options={priorities} value={props.scene === "empty" ? "none" : "urgent"} />

@@ -818,7 +818,10 @@ export type SelectProps = SelectShared & {
 export type SelectSearchProps = SelectShared & {
   /** The words in the empty field say what is searched, such as "Search people". */
   placeholder: string;
-  /** How many matches the list shows at once: 8 by default, at most 50. A line says so when there are more. */
+  /**
+   * How many options the list shows at once, at most 50: 8 for a search with `load`, 50 for a list of `options`. A line
+   * says so when there are more.
+   */
   limit?: number;
   /** The one line when nothing matches, such as "Nobody found". */
   noResults?: string;

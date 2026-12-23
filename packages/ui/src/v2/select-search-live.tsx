@@ -35,7 +35,8 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   const words = useUiMessages();
   const many = select.multiple === true;
   const remote = isSearched(select);
-  const limit = () => Math.min(Math.max(select.limit ?? 8, 1), 50);
+  // a list the page has is there to look through; a search shows its best matches
+  const limit = () => Math.min(Math.max(select.limit ?? (remote ? 8 : 50), 1), 50);
   const least = () => (select.load ? Math.max(select.minChars ?? 1, 1) : 0);
   const found = useLookupSearch({
     load: () => select.load ?? nothing,
@@ -67,7 +68,11 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   const view = createMemo<View | undefined>((before) => {
     if (!open()) return before;
     if (!remote) return settled(matches(), matches().length > limit());
-    if (text().length < least()) return { kind: "short" };
+    if (text().length < least()) {
+      // the line that asks for more letters stays until the first answer
+      fresh = false;
+      return { kind: "short" };
+    }
     const phase = found.phase();
     if (phase === "error" || phase === "done") {
       fresh = false;
@@ -108,13 +113,38 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
     if (select.disabled) end();
   });
 
+  const labelOf = (value: string) => untrack(() => model.entry(value).label);
   const taken = (next: readonly string[], reason: string | undefined) => {
+    // the list goes with the choice, so what it changed is said
+    if (remote && many && reason === "item-press") {
+      const added = next.find((value) => !values().includes(value));
+      const gone = values().find((value) => !next.includes(value));
+      if (added !== undefined) announce(t().valueAdded({ label: labelOf(added) }));
+      else if (gone !== undefined) announce(t().valueRemoved({ label: labelOf(gone) }));
+    }
     // only a press or Enter on an option takes it, and only Backspace takes a chip; emptied text chooses nothing
     if (reason === "item-press" || reason === "remove-press") model.choose(next);
     // a search has its answer with the choice: the list closes, and the next letter starts another
     if (remote && reason === "item-press") end();
   };
-  const labelOf = (value: string) => untrack(() => model.entry(value).label);
+  /** The quiet line of the list. */
+  const note = () => {
+    const now = view();
+    if (now?.kind === "none") return select.noResults ?? t().nothingFound;
+    if (now?.kind === "short") return t().typeMore({ count: least() });
+    if (now?.kind === "list" && now.more) return t().firstOnly({ count: now.options.length });
+    return undefined;
+  };
+  /** The keys Home and End move the mark themselves. */
+  let walking = false;
+  // Core marks the first match, so Enter takes it. For a chosen one that Enter would take it out again, unasked: the next
+  // one is marked instead, or none. The arrows and the pointer still reach it.
+  const marked = (value: string | null) =>
+    untrack(() => {
+      if (!many || !remote || walking || value === null || !values().includes(value)) return;
+      const next = options().find((option) => !option.disabled && !values().includes(option.value));
+      combo.highlight(next ? { value: next.value } : null);
+    });
   const combo = useCombobox(() => {
     const kind = view()?.kind;
     const common = {
@@ -137,6 +167,11 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
           setDraft(undefined);
           combo.highlight(null);
         }
+      },
+      // a failure is said by itself (below), and too few letters found nothing
+      empty: kind === "failed" ? "" : note(),
+      onHighlight: (value: string | null, { event }: { event?: Event }) => {
+        if (!event) marked(value);
       },
       disabled: select.disabled,
       required: field?.required,
@@ -192,7 +227,9 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
       } else if ((event.key === "Home" || event.key === "End") && kind === "list" && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
         event.preventDefault();
         event.stopPropagation();
+        walking = true;
         combo.highlight(event.key === "Home" ? "first" : "last");
+        walking = false;
       }
     };
     const leave = (event: FocusEvent) => {
@@ -224,13 +261,6 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
   });
 
   const noteId = createUniqueId();
-  const note = () => {
-    const now = view();
-    if (now?.kind === "none") return select.noResults ?? t().nothingFound;
-    if (now?.kind === "short") return t().typeMore({ count: least() });
-    if (now?.kind === "list" && now.more) return t().firstOnly({ count: now.options.length });
-    return undefined;
-  };
   // core says how many match a typed text; what else the list says is heard as well
   createEffect(
     on(

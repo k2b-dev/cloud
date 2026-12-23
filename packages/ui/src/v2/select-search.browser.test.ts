@@ -76,9 +76,9 @@ const opened = async (page: Page) => {
   await list(page).waitFor({ state: "visible" });
   await settled(page);
 };
-/** Types and waits until the list answers this very text. */
+/** Sets the text at once, so one search answers it, and waits for that answer. */
 const search = async (page: Page, name: string, text: string, first: string) => {
-  await field(page, name).pressSequentially(text);
+  await field(page, name).fill(text);
   await page.getByRole("option", { name: first, exact: true }).waitFor();
   await page.waitForFunction((words) => window.__k2Loads!.at(-1)!.startsWith(`${words}|`), text);
   await settled(page);
@@ -188,6 +188,49 @@ test("people are searched: nothing opens or loads before the first letter, and a
   });
 }, 30_000);
 
+test("Enter on a name that is chosen already never takes it out: the next match is marked, or none", async () => {
+  await withPage({ scene: "empty" }, async (page) => {
+    const said = (words: string) =>
+      page.waitForFunction(
+        (text) => [...document.querySelectorAll("[data-k2-news]")].some((news) => news.textContent?.includes(text)),
+        words,
+      );
+    const marked = () => page.locator("[role='option'][data-highlighted] .k2-mi-label").allTextContents();
+    await search(page, "Zuständig", "ada", "Ada Alt");
+    expect(await marked()).toEqual(["Ada Alt"]);
+    await page.keyboard.press("Enter");
+    await list(page).waitFor({ state: "detached" });
+    await said("Ada Alt hinzugefügt");
+    // the same letters and Enter once more add the next person
+    await search(page, "Zuständig", "ada", "Ada Alt");
+    expect(await marked()).toEqual(["Ada Brandt"]);
+    await page.keyboard.press("Enter");
+    await list(page).waitFor({ state: "detached" });
+    expect(await chips(page, "Zuständig")).toEqual(["Ada Alt", "Ada Brandt"]);
+    // the only match is chosen: nothing is marked, and Enter leaves it
+    await search(page, "Zuständig", "ada al", "Ada Alt");
+    expect(await marked()).toEqual([]);
+    await page.keyboard.press("Enter");
+    expect(await chips(page, "Zuständig")).toEqual(["Ada Alt", "Ada Brandt"]);
+    // the arrow reaches it, and then Enter takes it out as a press does
+    await page.keyboard.press("ArrowDown");
+    expect(await marked()).toEqual(["Ada Alt"]);
+    await page.keyboard.press("Enter");
+    await list(page).waitFor({ state: "detached" });
+    expect(await chips(page, "Zuständig")).toEqual(["Ada Brandt"]);
+    await said("Ada Alt entfernt");
+  });
+}, 30_000);
+
+test("a list of many options can be looked through, not only searched", async () => {
+  await withPage({ scene: "long" }, async (page) => {
+    await field(page, "Themen").click();
+    await opened(page);
+    expect((await rows(page)).length).toBe(50);
+    expect(await list(page).locator(".k2-select-note").textContent()).toBe("Nur die ersten 50. Genauer suchen zeigt andere.");
+  });
+}, 30_000);
+
 test("options the page has are a list: a press opens it, it stays for more, and a colour is the ground of its chip", async () => {
   await withPage({}, async (page) => {
     const topics = field(page, "Themen");
@@ -197,7 +240,8 @@ test("options the page has are a list: a press opens it, it stays for more, and 
     await opened(page);
     expect(await rows(page)).toEqual(["Markteinführung", "Papierlieferanten", "Café im Erdgeschoss"]);
     await topics.pressSequentially("papier");
-    await page.waitForFunction(() => document.querySelectorAll("[role=option]").length === 1);
+    await page.getByRole("option", { name: "Markteinführung", exact: true }).waitFor({ state: "detached" });
+    expect(await rows(page)).toEqual(["Papierlieferanten"]);
     await page.keyboard.press("Enter");
     // the text is empty again, the list open with every option, and nothing is marked: Enter changes nothing
     await page.getByRole("option", { name: "Markteinführung", exact: true }).waitFor();
@@ -314,6 +358,10 @@ test("nothing found is one line, a failure says so once and can be tried again, 
     await list(page).getByText("Niemand gefunden").waitFor();
     await settled(page);
     expect(await list(page).textContent()).toBe("Niemand gefunden");
+    // assistive technology hears the same line
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("[aria-live]")].some((region) => region.textContent?.trim() === "Niemand gefunden"),
+    );
     expect((await list(page).boundingBox())!.height).toBeLessThan(48);
     await shot(page, "people-none");
     await page.keyboard.press("Escape");
