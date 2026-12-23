@@ -1,11 +1,13 @@
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { Button, DatePicker, Dialog, Menu, Popover, SegmentedControl } from "../src/v2";
 
 declare global {
   interface Window {
     /** Renames the button "Abspielen". */
-    __k2Rename?: (name: string) => void;
+    __k2TipsName?: (name: string) => void;
+    /** Puts the focus on "Einstellungen" from an effect, as a screen does that shows a failed load. */
+    __k2TipsFocus?: () => void;
     /** Takes the button "Abspielen" out of the page, under the pointer. */
     __k2TipsRemove?: () => void;
     /** What the pointer entered and what the tip said, with the time of each. */
@@ -22,7 +24,12 @@ function Tips() {
   const [there, setThere] = createSignal(true);
   const [open, setOpen] = createSignal(false);
   const [view, setView] = createSignal("list");
-  window.__k2Rename = setName;
+  const [failed, setFailed] = createSignal(false);
+  createEffect(() => {
+    if (failed()) document.querySelector<HTMLElement>("#bar > button")?.focus();
+  });
+  window.__k2TipsName = setName;
+  window.__k2TipsFocus = () => setFailed(true);
   window.__k2TipsRemove = () => setThere(false);
   return (
     <main style={{ padding: "60px 40px", display: "grid", gap: "24px", "justify-items": "start" }}>

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup } from "solid-js";
+import { createEffect, createSignal, onCleanup, runWithOwner, untrack } from "solid-js";
 import { render } from "solid-js/web";
 import { hasTip, useTip } from "./behavior/tip";
 import { PageLayer } from "./page-layer";
@@ -81,8 +81,9 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
     () => ({
       delay: DELAY,
       open: open(),
-      onPayloadChange: (payload) => show(bound.get(String(payload))?.element),
-      onOpenChange: change,
+      // a screen may focus the control in an effect of its own: what the tip reads must not make that effect run again
+      onPayloadChange: (payload) => untrack(() => show(bound.get(String(payload))?.element)),
+      onOpenChange: (next) => untrack(() => change(next)),
     }),
     "shared",
   );
@@ -183,14 +184,17 @@ const mounted = (): Layer | undefined => {
   if (!current) {
     const made: { layer?: Layer } = {};
     // the tip stands at the end of the page (PageLayer); this root only holds it
-    const end = render(() => <Tip ready={(layer) => (made.layer = layer)} />, document.createElement("div"));
-    if (made.layer) current = { layer: made.layer, end };
+    const end = runWithOwner(null, () => render(() => <Tip ready={(layer) => (made.layer = layer)} />, document.createElement("div")));
+    if (made.layer && end) current = { layer: made.layer, end };
   }
   return current?.layer;
 };
 
-/** The pointer or the focus is about to enter this control. */
-export const aimTip = (element: HTMLElement) => mounted()?.aim(element);
+/**
+ * The pointer or the focus is about to enter this control. Untracked: `focus()` in an effect of a screen comes here
+ * before it returns, and an effect that read the tip would take the focus back with the next hover.
+ */
+export const aimTip = (element: HTMLElement) => untrack(() => mounted()?.aim(element));
 
 /** The pointer or the focus entered this control while the tip was loading. */
 export const wakeTip = (element: HTMLElement) => {

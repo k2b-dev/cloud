@@ -237,8 +237,8 @@ describe("Image Processor crop drag", () => {
       gates[3]!.resolve({ width: 1200, height: 800 });
       await waitFor(() => !dom.root.querySelector("[data-stage-busy]"));
       expect(
-        Array.from(dom.root.querySelectorAll<HTMLButtonElement>('nav[aria-label="Images"] button[aria-label^="Open"]')).map(
-          (button) => button.title,
+        Array.from(dom.root.querySelectorAll<HTMLButtonElement>('nav[aria-label="Images"] button[aria-label^="Open"]')).map((button) =>
+          button.getAttribute("data-k2-tip"),
         ),
       ).toEqual(["second.png", "fourth.png"]);
       drop(dom.root, [files[4]!]);

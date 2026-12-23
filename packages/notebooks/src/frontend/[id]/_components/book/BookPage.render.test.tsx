@@ -167,7 +167,7 @@ describe("Book on v2", () => {
   test("authors can switch to Edit from the cover only on unlocked notes", async () => {
     const views = async (html: string) =>
       (await selectHtml(html, "[data-nb-book-view] a")).map((tab) => [
-        tab.attributes.title,
+        tab.attributes["aria-label"],
         tab.attributes.href,
         tab.attributes["aria-current"],
       ]);

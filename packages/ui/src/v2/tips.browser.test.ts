@@ -237,6 +237,20 @@ test("a press closes the tip and keeps it away, also while its menu is open", as
   });
 });
 
+test("a screen that sets the focus in an effect keeps no hold of it: the next Tab stays on the next button", async () => {
+  await withPage(async (page) => {
+    // the tip is there already, so the focus reaches it while the effect runs
+    await button(page, "Suchen").hover();
+    await tip(page).waitFor();
+    await away(page);
+    await page.evaluate(() => window.__k2TipsFocus?.());
+    await tip(page).filter({ hasText: "Einstellungen" }).waitFor();
+    await page.keyboard.press("Tab");
+    await tip(page).filter({ hasText: "Suchen" }).waitFor();
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Suchen");
+  });
+});
+
 test("a touch opens no tip", async () => {
   await withPage(
     async (page) => {
@@ -269,7 +283,7 @@ test("an open tip follows its button's new name and goes with the button", async
   await withPage(async (page) => {
     await button(page, "Abspielen").hover();
     await tip(page).waitFor();
-    await page.evaluate(() => window.__k2Rename?.("Anhalten"));
+    await page.evaluate(() => window.__k2TipsName?.("Anhalten"));
     await page.waitForFunction(() => document.querySelector(".k2-tip:not([hidden])")?.textContent === "Anhalten");
     await page.evaluate(() => window.__k2TipsRemove?.());
     await page.waitForFunction(() => !document.querySelector(".k2-tip:not([hidden])"));
