@@ -1,11 +1,11 @@
 import type { AiDraftContentPart } from "@k2b/cloud/ai";
 import { prompts, useLocale } from "@k2b/ui";
 import type { Accessor, JSX, Setter } from "solid-js";
-import { assistantApi } from "../api/client";
+import { AssistantApiError, assistantApi } from "../api/client";
 import AssistantQueue, { type AssistantQueueEntry } from "./AssistantQueue";
 import { assistantMessages } from "./messages";
 import { queueMessages } from "./queue-messages";
-import { sendQueuedEntryNow } from "./queue-send";
+import { type QueueRemoval, removeQueuedEntry, sendQueuedEntryNow } from "./queue-send";
 import AssistantQueueBoxV2 from "./v2/AssistantQueueBoxV2";
 
 /**
@@ -17,7 +17,8 @@ export type AssistantQueueHost = {
   content: (id: string) => readonly AiDraftContentPart[] | undefined;
   reload: () => Promise<unknown>;
   hasDraft: (conversationId: string) => boolean;
-  putIntoField: (conversationId: string, content: readonly AiDraftContentPart[]) => void;
+  generation: (conversationId: string) => number;
+  putIntoField: (conversationId: string, content: readonly AiDraftContentPart[], preserve: boolean) => void;
   fail: (message: string) => void;
   sendingId: Accessor<string | null>;
   setSendingId: Setter<string | null>;
@@ -28,9 +29,9 @@ export type AssistantQueueHost = {
 };
 
 /**
- * The queue with its actions, loaded with it on first use so the chat's own bundle carries none of them. "Send now"
- * settles a lost answer through `sendQueuedEntryNow`; "Remove" and "Edit" read the queue again afterwards, and "Edit"
- * asks before it replaces a draft in the field.
+ * The queue with its actions, loaded with it on first use so the chat's own bundle carries none of them. "Send now",
+ * "Remove" and "Edit" settle a lost answer through the entry's receipt (`queue-send.ts`) and read the queue again
+ * afterwards. "Edit" asks before it replaces a draft in the field.
  */
 export default function AssistantQueueConnected(props: {
   host: AssistantQueueHost;
@@ -83,13 +84,25 @@ export default function AssistantQueueConnected(props: {
       host().setSendingId(null);
     }
   };
+  const takeOut = (conversationId: string, entry: AssistantQueueEntry) =>
+    removeQueuedEntry({
+      remove: () => assistantApi.cancelQueuedMessage(conversationId, entry.id),
+      receipt: () => assistantApi.queuedMessageSendReceipt(conversationId, entry.id),
+    });
+  /** Says what kept an entry from leaving the queue; a refusal has its own words. */
+  const explain = (result: QueueRemoval, unknown: string) => {
+    if (result.state === "sent") host().fail(texts().alreadySent);
+    else if (result.state === "unknown") host().fail(unknown);
+    else if (result.state === "queued") host().fail(result.error instanceof AssistantApiError ? result.error.message : texts().stillQueued);
+  };
   const remove = async (entry: AssistantQueueEntry) => {
     const conversationId = ready();
     if (!conversationId) return;
     await change(async () => {
-      await assistantApi.cancelQueuedMessage(conversationId, entry.id);
-      markFailed(entry.id, false);
+      const result = await takeOut(conversationId, entry);
+      if (result.state === "removed") markFailed(entry.id, false);
       await host().reload();
+      explain(result, texts().removalUnknown);
     });
   };
   /** "Edit" takes one's own entry out of the queue and puts it into the field. */
@@ -97,15 +110,20 @@ export default function AssistantQueueConnected(props: {
     const conversationId = ready();
     const content = host().content(entry.id);
     if (!conversationId || !content) return;
+    const generation = host().generation(conversationId);
     if (
       host().hasDraft(conversationId) &&
       !(await prompts.confirm(texts().replaceDraft, { title: texts().edit, confirmText: texts().edit }))
     )
       return;
+    if (ready() !== conversationId) return;
     await change(async () => {
-      await assistantApi.cancelQueuedMessage(conversationId, entry.id);
-      if (host().conversationId() === conversationId) host().putIntoField(conversationId, content);
+      const result = await takeOut(conversationId, entry);
+      // While nobody can say what became of the entry, its text may exist only here: the field takes it, and says so.
+      if (result.state === "removed" || result.state === "unknown")
+        host().putIntoField(conversationId, content, generation !== host().generation(conversationId));
       await host().reload();
+      explain(result, texts().restoredUnknown);
     });
   };
 

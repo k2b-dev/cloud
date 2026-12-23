@@ -74,7 +74,6 @@
 /* The same compact rows as Activity, with Activity's narrow layout on a phone. */
 .filesv2-overview__recent {
   container: filesv2-history / inline-size;
-  margin-inline: -0.5rem;
 }
 /* The favorites page reads like a short list: inset from the edges, at a comfortable width. */
 .filesv2-favorites > .k2b-file-grid,
