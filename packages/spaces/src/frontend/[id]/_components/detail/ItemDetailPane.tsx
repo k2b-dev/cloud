@@ -65,8 +65,9 @@ import {
 } from "../shared/claim/claim";
 import { setItemCompleted } from "../shared/completion";
 import { openEditItemDialog } from "../shared/editItem";
+import { assigneeChoice } from "../shared/item-form/assignee-choice";
 import { dateOnlyRange, datePart, instantFromLocalDateTime } from "../shared/item-form/date";
-import { assigneeChoice, priorityChoices } from "../shared/item-form/options";
+import { priorityChoices } from "../shared/item-form/options";
 import ItemReactions from "../shared/reactions/ItemReactions.port";
 import { createReactionToasts } from "../shared/reactions/reaction-toasts";
 import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace/workspace-events";
