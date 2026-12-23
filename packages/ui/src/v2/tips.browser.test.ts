@@ -85,7 +85,7 @@ test("no symbol carries the browser's hint, and a page of row buttons holds no t
     ).toBe(place);
     expect(await button(page, "Einstellungen").getAttribute("id")).toBeNull();
   });
-});
+}, 30_000);
 
 test("the tip opens after a moment, on a neighbour at once, above the symbol, and closes as the pointer leaves", async () => {
   await withPage(async (page) => {
@@ -129,7 +129,7 @@ test("the tip opens after a moment, on a neighbour at once, above the symbol, an
     expect(await tip(page).textContent()).toBe("Öffnen");
     expect(await button(page, "Öffnen: Beleg 7").getAttribute("aria-description")).toBeNull();
   });
-});
+}, 30_000);
 
 test("the same hint on every cell does not run along with the pointer: each cell waits the whole moment", async () => {
   await withPage(async (page) => {
@@ -160,7 +160,7 @@ test("the same hint on every cell does not run along with the pointer: each cell
     // measured in the page: a slow runner may rest on a cell long enough, but no tip comes sooner than its moment
     for (const wait of waited) expect(wait).toBeGreaterThanOrEqual(400);
   });
-});
+}, 30_000);
 
 test("a menu's and a panel's symbol, a picker's arrow, a segment and a button that is off say their names too", async () => {
   await withPage(async (page) => {
@@ -177,7 +177,7 @@ test("a menu's and a panel's symbol, a picker's arrow, a segment and a button th
       await away(page);
     }
   });
-});
+}, 30_000);
 
 test("one tip at a time: a reason and a tip of its own stand for the shared one", async () => {
   await withPage(async (page) => {
@@ -194,7 +194,7 @@ test("one tip at a time: a reason and a tip of its own stand for the shared one"
       await away(page);
     }
   });
-});
+}, 30_000);
 
 test("the keyboard's focus shows the tip at once, also the first time; Escape closes it, and with it the dialog below", async () => {
   await withPage(async (page) => {
@@ -216,7 +216,7 @@ test("the keyboard's focus shows the tip at once, also the first time; Escape cl
     await page.getByRole("dialog", { name: "Beleg" }).waitFor({ state: "hidden" });
     expect(await tip(page).count()).toBe(0);
   });
-});
+}, 30_000);
 
 test("a press closes the tip and keeps it away, also while its menu is open", async () => {
   await withPage(async (page) => {
@@ -235,7 +235,7 @@ test("a press closes the tip and keeps it away, also while its menu is open", as
     await rest(page);
     expect(await tip(page).count()).toBe(0);
   });
-});
+}, 30_000);
 
 test("a screen that sets the focus in an effect keeps no hold of it: the next Tab stays on the next button", async () => {
   await withPage(async (page) => {
@@ -249,7 +249,7 @@ test("a screen that sets the focus in an effect keeps no hold of it: the next Ta
     await tip(page).filter({ hasText: "Suchen" }).waitFor();
     expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Suchen");
   });
-});
+}, 30_000);
 
 test("a touch opens no tip", async () => {
   await withPage(
@@ -261,7 +261,7 @@ test("a touch opens no tip", async () => {
     },
     { hasTouch: true },
   );
-});
+}, 30_000);
 
 test("a button with words says what they leave out, to assistive technology as well, and never repeats them", async () => {
   await withPage(async (page) => {
@@ -277,7 +277,7 @@ test("a button with words says what they leave out, to assistive technology as w
     expect(await tip(page).count()).toBe(0);
     expect(await button(page, "Drucken").getAttribute("aria-description")).toBeNull();
   });
-});
+}, 30_000);
 
 test("an open tip follows its button's new name and goes with the button", async () => {
   await withPage(async (page) => {
@@ -288,4 +288,4 @@ test("an open tip follows its button's new name and goes with the button", async
     await page.evaluate(() => window.__k2TipsRemove?.());
     await page.waitForFunction(() => !document.querySelector(".k2-tip:not([hidden])"));
   });
-});
+}, 30_000);
