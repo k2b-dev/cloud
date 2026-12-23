@@ -1,6 +1,6 @@
 import { CopyButton, Skeleton, useLocale } from "@k2b/ui";
 import { Show } from "solid-js";
-import { BlockActions, BlockFoot, useBlockFrame } from "../../blocks/block-actions";
+import { BlockActions, BlockFoot, TableDownloads, useBlockFrame } from "../../blocks/block-actions";
 import { tableCopy, wholeTable } from "../../blocks/block-copy";
 import { blockWords } from "../../blocks/messages";
 import { SearchToggle } from "../../blocks/search-toggle";
@@ -104,6 +104,9 @@ export function CloudTablePlaceholder(props: { id: string; summary: TableSummary
               : undefined
           }
         />
+      </Show>
+      <Show when={props.summary.rows}>
+        <TableDownloads title={props.summary.title} />
       </Show>
     </section>
   );

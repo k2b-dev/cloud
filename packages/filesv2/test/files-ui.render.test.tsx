@@ -106,6 +106,7 @@ describe("Filesv2 server-rendered feedback", () => {
       area: "cloud",
       status: "existing",
       reason: null,
+      backend: "filegate",
       baseId: null,
       operationId: null,
       uid: null,

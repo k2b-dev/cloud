@@ -3120,6 +3120,55 @@ describePart("cards", "Spaces Kanban cards", () => {
     }
   }, 30_000);
 
+  for (const view of [desktop, phone])
+    test(`${view.width}: a column whose next page finds no server says so in the page's language, whole, and loads it on retry`, async () => {
+      const buckets = unfiltered().map((bucket) => (bucket.columnId === "Col001" ? { ...bucket, total: 4, totalPages: 2 } : bucket));
+      const page = await open(view, { locale: "de", buckets });
+      const filter = "**/api/spaces/Space1/items/filter";
+      try {
+        const column = page.locator(".sp-col", { has: page.getByText("Order banners for the spring fair") });
+        await page.route(filter, (route) => route.abort("internetdisconnected"));
+        await column.locator(".sp-colmore button").click();
+        const failed = column.locator('[data-k2-part="Failed"]');
+        await failed.waitFor();
+        expect(await failed.innerText()).toMatch(/Die Einträge konnten nicht geladen werden\.\s+Erneut versuchen/);
+        const placed = await failed.evaluate((state) => {
+          const box = state.getBoundingClientRect();
+          const retry = state.querySelector("button")!;
+          const words = document.createRange();
+          words.setStartBefore(retry.parentElement!.firstChild!);
+          words.setEndBefore(retry);
+          const lines = [...words.getClientRects()].filter((line) => line.width > 0);
+          const presses = [...retry.getClientRects()];
+          const height = Number.parseFloat(getComputedStyle(retry.parentElement!).lineHeight);
+          return {
+            inside: [...lines, ...presses].every((line) => line.left >= box.left - 0.5 && line.right <= box.right + 0.5),
+            overlaps: lines.some((line) =>
+              presses.some(
+                (press) =>
+                  Math.min(line.right, press.right) - Math.max(line.left, press.left) > 1 &&
+                  Math.min(line.bottom, press.bottom) - Math.max(line.top, press.top) > 4,
+              ),
+            ),
+            lines: Math.round(retry.parentElement!.getBoundingClientRect().height / height),
+            cards: state.closest(".sp-col")!.querySelectorAll("[data-spaces-kanban-card]").length,
+          };
+        });
+        expect(placed).toMatchObject({ inside: true, overlaps: false, cards: 3 });
+        expect(placed.lines).toBeLessThanOrEqual(3);
+        await page.unroute(filter);
+        const late = { ...items[1]!, id: "Item91", title: "Print the site plan" };
+        await page.route(filter, (route) =>
+          route.fulfill({ json: { items: [late], total: 4, page: 2, pageSize: 3, totalPages: 2, unfilteredTotal: 4 } }),
+        );
+        await failed.getByRole("button", { name: "Erneut versuchen" }).click();
+        await column.getByText("Print the site plan").waitFor();
+        expect(await failed.count()).toBe(0);
+      } finally {
+        await page.context().close();
+      }
+    }, 60_000);
+
   test("the server frame and hydrated board agree with reactions in light and dark", async () => {
     for (const theme of ["light", "dark"] as const) {
       const scenario = reactionScenario();

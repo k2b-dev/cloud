@@ -41,6 +41,7 @@ export function BookGraphFixture(props: BookGraphFixtureProps) {
         historyIncomplete: false,
         cursor: null,
         now: "2026-10-16T17:30:00.000Z",
+        timeZone: "Europe/Berlin",
       });
 }
 

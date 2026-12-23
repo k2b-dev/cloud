@@ -8,6 +8,7 @@ import { queryBlockMessages } from "../../../lib/editor/query-block-messages";
 import { changesBetween } from "../../../lib/yjs/lazy-collab";
 import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
+import { TITLE_LINE } from "../title-meta";
 import { EditorNotice } from "./editor-controls";
 import {
   NOTE_PREVIEW_BUDGET,
@@ -32,6 +33,8 @@ type Props = {
   /** The editor could not load: says so above the text and tries again. */
   onRetry?: () => void;
   retrying?: boolean;
+  /** The quiet line under the title (`titleMetaHtml`), as the editor draws it under a title line. */
+  titleMeta?: string | null;
   /** Trying again did not help: the notice offers a fresh page in the retry's place. */
   onReload?: () => void;
 };
@@ -73,8 +76,8 @@ const PreviewPart = (props: { part: NotePreviewPart }) =>
   );
 
 /** CodeMirror draws an empty line as a `<br>`, which gives it the line height. */
-const PreviewLine = (props: { line: NotePreviewLine }) => (
-  <div class="notebook-note-preview__line">
+const PreviewLine = (props: { line: NotePreviewLine; class?: string }) => (
+  <div class={props.class ? `notebook-note-preview__line ${props.class}` : "notebook-note-preview__line"}>
     {props.line.parts.length ? props.line.parts.map((part) => <PreviewPart part={part} />) : <br />}
   </div>
 );
@@ -97,6 +100,11 @@ export default function NotePreview(props: Props) {
   const blocks = () => queryBlockMessages.resolve([locale()]).t;
   // CodeMirror sizes the gutter with a hidden spacer for the note's last line number, which can lie past the preview.
   const lastNumber = "9".repeat(String((props.text.match(/\r\n?|\n/g)?.length ?? 0) + 1).length);
+  // the formatted text only: Markdown shows the note's source as it is
+  const titled = props.mode === "rich" && TITLE_LINE.test(props.text.split(/\r\n?|\n/, 1)[0] ?? "");
+  const blankAfterTitle = titled && !!props.titleMeta && (props.text.split(/\r\n?|\n/, 2)[1] ?? "x").trim() === "";
+  const lineClass = (index: number) =>
+    index === 0 && titled ? "nb-title-line" : index === 1 && blankAfterTitle ? "nb-title-gap" : undefined;
   return (
     <div id={NOTE_PREVIEW_ID} data-mode={props.mode} class="relative flex-1 min-w-0 flex flex-col overflow-hidden">
       <div class="flex-1 min-w-0 flex flex-col overflow-hidden">
@@ -131,8 +139,10 @@ export default function NotePreview(props: Props) {
                   </button>
                 </div>
               </Show>
-              {lines.map((line, index) =>
-                props.mode === "source" ? (
+              {lines.map((line, index) => {
+                // the title line and the quiet line under it, as the editor draws them (title-line.ts)
+                const title = index === 0 && titled;
+                return props.mode === "source" ? (
                   <>
                     <div class="notebook-note-preview__number" aria-hidden="true">
                       {index + 1}
@@ -140,9 +150,14 @@ export default function NotePreview(props: Props) {
                     <PreviewLine line={line} />
                   </>
                 ) : (
-                  <PreviewLine line={line} />
-                ),
-              )}
+                  <>
+                    <PreviewLine line={line} class={lineClass(index)} />
+                    {title && props.titleMeta && (
+                      <div class="nb-title-meta-block" data-blank-after={blankAfterTitle ? "" : undefined} innerHTML={props.titleMeta} />
+                    )}
+                  </>
+                );
+              })}
               {chart && (
                 // The editor's chart widget while its drawing loads (query-blocks.tsx), inert until the editor runs.
                 <div class="cm-query-block-widget" role="group" aria-label={blocks().chart} inert>

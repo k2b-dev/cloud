@@ -49,7 +49,9 @@ export default function FileInspector(props: {
   initial?: EntryResult | null;
   busy?: boolean;
   onClose: () => void;
-  onMarksChanged?: () => void;
+  onMarksChanged?: (entry: FileEntry, favorite: boolean) => void;
+  /** Whether the mark of this path was taken away elsewhere on the page since these details loaded. */
+  unmarked?: (path: string) => boolean;
   onNavigate: (event: LinkNavigateEvent) => Promise<void>;
   onOpen: (entry: FileEntry) => void;
   /** Opens the large preview. */
@@ -82,7 +84,8 @@ export default function FileInspector(props: {
     alive = false;
   });
   const favorite = (item: FileEntry) =>
-    favoriteOverride()?.key === source() ? favoriteOverride()!.favorite : (details.data()?.result.favorite ?? false);
+    !props.unmarked?.(item.path) &&
+    (favoriteOverride()?.key === source() ? favoriteOverride()!.favorite : (details.data()?.result.favorite ?? false));
   const toggleFavorite = async (entry: FileEntry, value: boolean) => {
     const baseId = props.base.id;
     const key = identity(entry.path);
@@ -92,7 +95,7 @@ export default function FileInspector(props: {
       const response = await apiClient.bases[":baseId"].favorite.$post({ param: { baseId }, json: { path: entry.path, favorite: value } });
       if (!response.ok) await apiFailure(response, f().unavailable);
       const result = await response.json();
-      props.onMarksChanged?.();
+      props.onMarksChanged?.(entry, result.favorite ?? value);
       if (!alive || identity(entry.path) !== key || paths()[0] !== entry.path) return;
       setFavoriteOverride({ key: source(), favorite: result.favorite ?? value });
       toast.success(value ? t().favoriteAdded : t().favoriteRemoved);
@@ -203,7 +206,7 @@ export default function FileInspector(props: {
     },
   ];
   return (
-    <DetailPanel class="filesv2-inspector">
+    <DetailPanel surface="plain" class="filesv2-inspector">
       <Show
         when={paths().length > 1}
         fallback={

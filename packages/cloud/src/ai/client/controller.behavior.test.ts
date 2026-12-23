@@ -74,6 +74,85 @@ describe("AI controller choice submission", () => {
   });
 });
 
+describe("AI controller form submission", () => {
+  test.each(["done", "invalid", "expired", "unknown"] as const)(
+    "transports only issued identity and values, and recovers %s",
+    async (status) => {
+      const current = conversation("Chat01");
+      const posts: unknown[] = [];
+      let reloads = 0;
+      globalThis.fetch = Object.assign(
+        async (request: RequestInfo | URL, init?: RequestInit) => {
+          if (String(request).endsWith("/forms")) {
+            posts.push(JSON.parse(String(init?.body)));
+            if (status === "unknown") throw new TypeError("Connection lost after admission");
+            return Response.json(status === "invalid" ? { status, errors: { title: "required" } } : { status });
+          }
+          reloads++;
+          return Response.json({ conversation: current, messages: [], activeTurn: null });
+        },
+        { preconnect: originalFetch.preconnect },
+      );
+      let dispose!: () => void;
+      const controller = createRoot((cleanup) => {
+        dispose = cleanup;
+        return createAiChatController({
+          baseUrl: "/api/ai",
+          initialConversationId: current.id,
+          initialDetail: { conversation: current, messages: [], activeTurn: null },
+          streamTransport: { subscribe: () => ({ close() {} }) },
+        });
+      });
+      try {
+        const reply = await controller.submitForm({ turnId: "Trn234", toolCallId: "call" }, "item", { title: "New" });
+        expect(reply).toEqual(status === "invalid" ? { status, errors: { title: "required" } } : { status });
+        expect(posts).toEqual([{ turnId: "Trn234", toolCallId: "call", blockId: "item", values: { title: "New" } }]);
+        expect(reloads).toBe(status === "invalid" ? 0 : 1);
+      } finally {
+        dispose();
+      }
+    },
+  );
+  test("rejects concurrent browser sends while the first submission is in flight", async () => {
+    const current = conversation("Chat01");
+    let complete!: (response: Response) => void;
+    let posts = 0;
+    globalThis.fetch = Object.assign(
+      async (request: RequestInfo | URL) => {
+        if (String(request).endsWith("/forms")) {
+          posts++;
+          return new Promise<Response>((resolve) => {
+            complete = resolve;
+          });
+        }
+        return Response.json({ conversation: current, messages: [], activeTurn: null });
+      },
+      { preconnect: originalFetch.preconnect },
+    );
+    let dispose!: () => void;
+    const controller = createRoot((cleanup) => {
+      dispose = cleanup;
+      return createAiChatController({
+        baseUrl: "/api/ai",
+        initialConversationId: current.id,
+        initialDetail: { conversation: current, messages: [], activeTurn: null },
+        streamTransport: { subscribe: () => ({ close() {} }) },
+      });
+    });
+    try {
+      const first = controller.submitForm({ turnId: "Trn234", toolCallId: "call" }, "item", { title: "New" });
+      expect(await controller.submitForm({ turnId: "Trn234", toolCallId: "call" }, "item", { title: "Other" })).toEqual({
+        status: "failed",
+      });
+      complete(Response.json({ status: "done" }));
+      expect(await first).toEqual({ status: "done" });
+      expect(posts).toBe(1);
+    } finally {
+      dispose();
+    }
+  });
+});
+
 describe("AI controller draft submission", () => {
   test("sends a draft containing only a Cloud resource", () => {
     expect(isComposerDraftSendable({ resources: [{ ref: { type: "mail.message", id: "m1" } }] })).toBe(true);

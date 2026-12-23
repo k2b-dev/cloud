@@ -2,7 +2,7 @@ import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import type { OverviewView, OverviewWork } from "../overview-contracts";
 import { listOf } from "./paths";
-import { summerFair } from "./pwa-layout.browser-fixture";
+import { stageTemplate, summerFair } from "./pwa-layout.browser-fixture";
 import SpacesPwa from "./SpacesPwa.island";
 
 /** Spaces in the Cloud app for a browser test, as the page renders it for the address; invented data. */
@@ -32,6 +32,8 @@ const work: OverviewWork = {
 };
 const viewOf = (value: string | null): OverviewView => (value === "today" || value === "upcoming" ? value : "mine");
 const list = listOf(new URL(window.location.href), viewOf);
+// `data-state="template"` gives the Space a task template
+const space = { ...summerFair(), templates: document.documentElement.dataset.state === "template" ? [stageTemplate()] : [] };
 render(
   () => (
     <LocaleProvider locale="en">
@@ -39,7 +41,7 @@ render(
         userId={me.id}
         initialList={list}
         // the page brings the Space its address names, as the server reads it
-        initialSpace={list.kind === "space" ? summerFair() : undefined}
+        initialSpace={list.kind === "space" ? space : undefined}
         me={me}
         initialWork={work}
         spaces={{

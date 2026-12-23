@@ -1,5 +1,5 @@
-import { Chart, createChartCursor, prepareChartSnapshot, useLocale } from "@k2b/ui";
-import { createMemo, createUniqueId, Index, type JSX, Show } from "solid-js";
+import { Chart, createChartCursor, prepareChartSnapshot, SegmentedControl, useLocale } from "@k2b/ui";
+import { type ComponentProps, createMemo, createUniqueId, Index, type JSX, Show } from "solid-js";
 import {
   cloudAiChartLegend,
   cloudAiChartMarkKey,
@@ -11,10 +11,27 @@ import {
 } from "../chart-block";
 import type { CloudAiChartInput } from "../default-tool-contracts";
 import { type CloudGroupDescription, parseCloudAiChartToolView } from "../view-block";
-import { type DrawnChart, type GroupSummary, ChartFrame as SharedChartFrame } from "./chart-frame";
+import { type ChartPeriodValue, type DrawnChart, type GroupSummary, ChartFrame as SharedChartFrame } from "./chart-frame";
 import { aiChatMessages } from "./messages";
 
 type Kind = CloudAiChartInput["kind"];
+
+function ChartPeriod(props: Parameters<NonNullable<ComponentProps<typeof SharedChartFrame>["period"]>>[0]) {
+  const locale = useLocale();
+  const t = () => aiChatMessages(locale());
+  return (
+    <SegmentedControl<ChartPeriodValue>
+      size="sm"
+      ariaLabel={t().chartPeriod}
+      options={[
+        { value: "all", label: t().chartAll },
+        { value: "recent", label: t().chartRecent },
+      ]}
+      value={props.value}
+      onValueChange={props.onChange}
+    />
+  );
+}
 
 // This module is the lazy Chat drawing boundary; the shared placeholder never imports a renderer.
 function ChartFrame(props: Parameters<typeof SharedChartFrame>[0]) {
@@ -146,7 +163,16 @@ export function CloudChartBlock(props: { args: unknown; completed: boolean }) {
           }
         >
           {(value) => (
-            <ChartFrame title={value().input.title} subtitle={value().input.subtitle} kind={value().input.kind} chart={value()} grow />
+            <ChartFrame
+              title={value().input.title}
+              subtitle={value().input.subtitle}
+              kind={value().input.kind}
+              chart={value()}
+              input={value().input}
+              redraw={drawChart}
+              period={(period) => <ChartPeriod {...period} />}
+              grow
+            />
           )}
         </Show>
       }

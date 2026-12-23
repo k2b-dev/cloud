@@ -13,6 +13,7 @@ import {
 } from "../activity-contracts";
 import { type ActivityReadBudget, withActivityReadBudget } from "../service/activity-read-budget";
 import { FilesError } from "../service/errors";
+import { S3_ROOT } from "../service/s3-root";
 import type { Binding } from "./bases";
 
 /** Deliberately excludes raw detail, tokens, journal IDs and error messages. */
@@ -184,12 +185,12 @@ export const activityReaderData = {
         AND b.root=${root} AND ${path} IS NOT NULL
         AND (${input.scope.admin} OR ${path}=b.path OR starts_with(${path},b.path || '/'))
         AND (${input.scope.admin} OR (b.lifecycle='active' AND b.id=ANY(${toPgUuidArray(input.scope.bindingIds)}::uuid[])
-          AND activity.server_url=${input.scope.serverUrl}))
+          AND (activity.server_url=${input.scope.serverUrl} OR b.root=${S3_ROOT})))
         AND (${input.baseId ?? null}::text IS NULL OR b.area || ':' || b.kind || ':' || b.identity_id::text=${input.baseId ?? null}))`;
     };
     const indexedScope = input.scope.admin
       ? sql`TRUE`
-      : sql`server_url=${input.scope.serverUrl} AND (base_id=ANY(${toPgUuidArray(input.scope.bindingIds)}::uuid[])
+      : sql`server_url IN (${input.scope.serverUrl},${S3_ROOT}) AND (base_id=ANY(${toPgUuidArray(input.scope.bindingIds)}::uuid[])
           OR base_after_id=ANY(${toPgUuidArray(input.scope.bindingIds)}::uuid[]))`;
     const scope = sql`${indexedScope} AND (${visibleSide(false)} OR ${visibleSide(true)})
       AND action=ANY(${toPgTextArray(HistoryAction.options)}::text[])`;

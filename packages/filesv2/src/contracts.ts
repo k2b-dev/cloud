@@ -28,7 +28,12 @@ export const CollaboraConfigurationSchema = z.object({
 export const ConfigurationSchema = z.object({
   activityRetentionDays: z.number().int().min(30).max(3650).default(365),
   url: z.string().url().or(z.literal("")),
-  cloud: AreaConfigurationSchema.extend({ autoCreate: z.boolean().default(false), autoArchive: z.boolean().default(true) }),
+  cloud: AreaConfigurationSchema.extend({
+    autoCreate: z.boolean().default(false),
+    autoArchive: z.boolean().default(true),
+    /** Where new storage goes while Filegate is connected; `filegate` when absent. Existing storage stays where it is. */
+    newStorage: z.enum(["filegate", "s3"]).optional(),
+  }),
   freeipa: AreaConfigurationSchema.extend({ autoCreate: z.boolean().default(false) }),
   collabora: CollaboraConfigurationSchema.default({ url: "", internalUrl: "", wopiOrigin: "", documentFormat: "odf" }),
 });
@@ -123,6 +128,8 @@ export type MarkedEntry = {
   /** Recent entries: whether the person last opened or downloaded it. */
   kind?: "opened" | "downloaded";
 };
+/** A folder the person marked as a favorite, as the sidebar's quick access names it. */
+export type QuickPlace = { baseId: string; path: string; name: string };
 export const FavoriteInputSchema = z.object({ path: z.string().min(1).max(4096), favorite: z.boolean() });
 /** A file ID: a stable `n:<baseId>:<fileId>` ref, an inline `filesv2.entry` ref, or a persisted `p:<sha256>` one. */
 export const EntryIdSchema = z.object({ id: z.string().min(1).max(512) });
@@ -318,6 +325,8 @@ export type RootSummary = {
   capacity: number;
 };
 export type InventoryEntry = {
+  /** Storage inspected for this row. An incomplete lookup can leave the backend unknown. */
+  backend: "s3" | "filegate" | null;
   identityId: string | null;
   name: string;
   /** Account or group display name; null when no identity exists for `name`. */
@@ -331,6 +340,11 @@ export type InventoryEntry = {
   operationId: string | null;
   uid: number | null;
   gid: number | null;
+  /** Opaque: this storage's backend, root, path and binding. A lifecycle request that carries it reaches only this storage. */
+  locationKey?: string;
+  /** The directory shown here, as a deletion for good confirms it. */
+  entryId?: string;
+  revision?: string;
   actions: DirectoryActions;
 };
 export type AdminResult = {
@@ -500,9 +514,40 @@ export const ErrorSchema = z.object({ code: z.string(), message: z.string() });
 
 export type DirectoryActions = { create: boolean; adopt: boolean; archive: boolean; browse: boolean; delete: boolean; retire: boolean };
 export const DirectoryIdentitySchema = z.object({ area: AreaSchema, kind: KindSchema, identityId: z.string().uuid() });
-export const DirectoryTargetSchema = z.object({ area: AreaSchema, kind: KindSchema, name: z.string().min(1).max(255) });
+/** A name can come to mean another storage while someone confirms; the key of the shown row or page refuses that. */
+const LocationKeySchema = z
+  .string()
+  .max(64)
+  .optional()
+  .describe("locationKey of the inventory row or directory page; the request fails when the name means another storage now.");
+export const DirectoryTargetSchema = z.object({
+  area: AreaSchema,
+  kind: KindSchema,
+  name: z.string().min(1).max(255),
+  locationKey: LocationKeySchema,
+});
+/** What a deletion for good confirms. The service refuses one by name without `locationKey` when the storage is in object storage. */
+export const DeletionConfirmationSchema = z.object({
+  confirmPath: z.string().min(1).max(4096),
+  locationKey: LocationKeySchema.describe(
+    "locationKey of the inventory row or directory page. Required when kind and name lead to a storage in object storage; the request fails when the name means another storage now.",
+  ),
+});
+/** The entry an administrator saw. Without it a repeated request never deletes what changed after an interrupted deletion. */
+const EntryConfirmationSchema = z.object({
+  entryId: z
+    .string()
+    .max(256)
+    .optional()
+    .describe("entryId of the shown row or entry; with revision it confirms exactly this entry, and another one refuses the request."),
+  revision: z
+    .string()
+    .max(256)
+    .optional()
+    .describe("revision of the shown row or entry, where it has one; an entry changed since refuses."),
+});
 export const ArchiveInputSchema = DirectoryTargetSchema.extend({ archivePath: z.string().min(1).max(1024).optional() });
-export const DeleteDirectorySchema = DirectoryTargetSchema.extend({ confirmPath: z.string().min(1).max(4096) });
+export const DeleteDirectorySchema = DirectoryTargetSchema.extend(DeletionConfirmationSchema.shape).extend(EntryConfirmationSchema.shape);
 export const ConfirmPathSchema = z.object({ confirmPath: z.string().min(1).max(4096) });
 export const ArchiveQuerySchema = z.object({ area: AreaSchema, after: z.string().uuid().optional(), q: z.string().max(200).optional() });
 export const AdminLocatorSchema = z.object({
@@ -511,20 +556,25 @@ export const AdminLocatorSchema = z.object({
   name: z.string().min(1).max(255).optional(),
   archiveId: z.string().uuid().optional(),
   path: z.string().max(4096).default(""),
+  locationKey: LocationKeySchema,
 });
 export const AdminBrowseSchema = AdminLocatorSchema.extend({ after: z.string().max(4096).optional() });
-export const AdminDeleteSchema = AdminLocatorSchema.extend({ confirmPath: z.string().min(1).max(4096) });
+export const AdminDeleteSchema = AdminLocatorSchema.extend(DeletionConfirmationSchema.shape).extend(EntryConfirmationSchema.shape);
 export const RootActionSchema = z.object({ area: AreaSchema });
 export type DirectoryTarget = z.infer<typeof DirectoryTargetSchema>;
 export type AdminLocator = z.infer<typeof AdminLocatorSchema>;
+export type EntryConfirmation = z.infer<typeof EntryConfirmationSchema>;
+export type AdminEntry = FileEntry & { entryId?: string };
 export type AdminBrowseResult = {
+  /** Opaque: the browsed storage, as on an inventory row. */
+  locationKey?: string;
   area: Area;
   kind: BaseKind;
   name: string;
   archiveId: string | null;
   basePath: string;
   path: string;
-  items: FileEntry[];
+  items: AdminEntry[];
   next: string | null;
   versioningEnabled?: boolean;
 };

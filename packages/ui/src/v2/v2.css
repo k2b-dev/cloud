@@ -14717,10 +14717,19 @@
   z-index: 69;
   background: rgb(9 9 11 / 0.32);
 }
-/* The header is 48px high. The zoom bar and the optional strip reserve space below the file. */
+/* ── Lightbox: one flat viewer for every file ─────────────────────────────────────────────────────────────────
+   Top to bottom: the head (54 px, 49 on the phone), the file, and the strip of files (57 px, 52). The tools of a file
+   with a scale stand in the middle of the head; where the viewer is 880 px wide or less they are a strip of their own
+   (50 px) between the file and the files. Nothing floats over the file. Every width asks the viewer, never the window,
+   so a viewer inside a pane lays itself out as on a phone. */
 .k2-ui .k2-lightbox {
-  --k2-lightbox-top: 60px;
-  --k2-lightbox-bottom: 60px;
+  /* the signs of a file's type, and the marked column and row of a table; every neutral is the page's own */
+  --k2-lightbox-paper: #c74438;
+  --k2-lightbox-table: #166f60;
+  --k2-lightbox-table-tint: #e1f3ed;
+  --k2-lightbox-words: var(--k2-data-blue);
+  --k2-lightbox-sound: #af65c8;
+  --k2-lightbox-ground: var(--k2-n100);
   --k2-lightbox-pull: 0;
   position: fixed;
   inset: 0;
@@ -14733,24 +14742,36 @@
   padding: 0;
   border: 0;
   color: var(--k2-text);
-  background: var(--k2-canvas);
+  background: var(--k2-lightbox-ground);
   container: k2-lightbox / inline-size;
   overflow: hidden;
   outline: none;
 }
-.k2-ui .k2-lightbox:has(> .k2-lightbox-strip) {
-  --k2-lightbox-bottom: 112px;
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-lightbox,
+  .k2-ui.dark .k2-lightbox,
+  .k2-ui[data-theme="dark"] .k2-lightbox {
+    --k2-lightbox-paper: #fc9585;
+    --k2-lightbox-table: #79dbc6;
+    --k2-lightbox-table-tint: #143e38;
+    --k2-lightbox-ground: var(--k2-canvas);
+  }
 }
 .k2-ui .k2-lightbox[open] {
   display: flex;
   flex-direction: column;
 }
-.k2-ui .k2-lightbox::backdrop {
-  background: color-mix(in srgb, var(--k2-canvas) 94%, transparent);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
+.k2-ui .k2-lightbox[data-inline] {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  isolation: isolate;
 }
-/* a large surface: it fades in with its veil; it leaves at once, so its owner can open the next file right away */
+.k2-ui .k2-lightbox::backdrop {
+  background: var(--k2-canvas);
+}
+/* a large surface: it fades in; it leaves at once, so its owner can open the next file right away */
 .k2-ui .k2-lightbox[open],
 .k2-ui .k2-lightbox[open]::backdrop {
   opacity: 1;
@@ -14767,138 +14788,311 @@
   opacity: calc(1 - var(--k2-lightbox-pull) * 0.5);
   transition: none;
 }
-.k2-ui .k2-lightbox-main {
-  position: absolute;
-  inset: 0;
+
+/* The head: the page column and the name at the start, the tools in the exact middle, the commands at the end. */
+.k2-ui .k2-lightbox-head {
+  display: flex;
+  flex: none;
+  box-sizing: border-box;
+  height: 54px;
+  align-items: center;
+  gap: 3px;
+  padding: 0 12px 0 14px;
+  border-bottom: var(--k2-hairline);
+  background: var(--k2-surface);
 }
-/* File navigation lives in the strip. A narrow pane leaves only a small inset around text and video. */
+.k2-ui .k2-lightbox-start {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  align-items: center;
+  gap: 3px;
+}
+.k2-ui .k2-lightbox-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+}
+/* a command folds into "…" with its button's place */
+.k2-ui :is(.k2-lightbox-open, .k2-lightbox-tab, .k2-lightbox-download, .k2-lightbox-fit) {
+  display: contents;
+}
+/* A control of the head, the tools and the strips: 34 px, a sign of 19 px, a quiet ground under the pointer. */
+.k2-ui :is(.k2-lightbox-head, .k2-lightbox-strip, .k2-lightbox-search) .k2-btn {
+  width: auto;
+  min-width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: var(--k2-text-2);
+}
+.k2-ui :is(.k2-lightbox-head, .k2-lightbox-strip, .k2-lightbox-search) .k2-btn > .k2-icon {
+  font-size: 19px;
+}
+.k2-ui :is(.k2-lightbox-head, .k2-lightbox-strip, .k2-lightbox-search) .k2-btn:is(:hover, [aria-expanded="true"], [aria-pressed="true"]):not(:disabled) {
+  background: var(--k2-secondary);
+  color: var(--k2-text);
+}
+.k2-ui :is(.k2-lightbox-head, .k2-lightbox-strip, .k2-lightbox-search) .k2-btn:disabled {
+  opacity: 0.36;
+}
+/* the shown file, the shown page and the focus wear the same blue */
+.k2-ui :is(.k2-lightbox-head, .k2-lightbox-strip, .k2-lightbox-search, .k2-lightbox-pages) :focus-visible {
+  outline-color: var(--k2-data-blue);
+}
+.k2-ui .k2-lightbox-separator {
+  flex: none;
+  width: 1px;
+  height: 17px;
+  margin: 0 6px;
+  background: var(--k2-line);
+}
+/* nothing stands before Close: no line either */
+.k2-ui .k2-lightbox-actions > .k2-lightbox-separator:first-child {
+  display: none;
+}
+/* The name opens the list of files; a single file shows it as plain words. It yields to the tools first. */
+.k2-ui .k2-lightbox-name {
+  display: flex;
+  min-width: 0;
+  height: 34px;
+  align-items: center;
+  margin: 0;
+}
+.k2-ui .k2-lightbox-name > .k2-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+  gap: 8px;
+  padding: 0 9px;
+}
+.k2-ui .k2-lightbox-name > .k2-btn > .k2-btn-label,
+.k2-ui .k2-lightbox-name:has(> b) {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+.k2-ui .k2-lightbox-name:has(> b) {
+  padding: 0 9px;
+}
+.k2-ui .k2-lightbox-name :is(.k2-btn-label, .k2-lightbox-name) > .k2-icon,
+.k2-ui .k2-lightbox-name > .k2-icon {
+  flex: none;
+  font-size: 19px;
+}
+.k2-ui .k2-lightbox-name > .k2-btn > .k2-icon {
+  color: var(--k2-subtle);
+  font-size: 14px;
+}
+.k2-ui .k2-lightbox-name b {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--k2-text);
+  font: 550 14px/20px var(--k2-font);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The tools: the page, the scale, the width and the turn. They keep their place, unseen, while the file loads. */
+.k2-ui .k2-lightbox-tools {
+  display: flex;
+  flex: none;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 3px;
+  padding: 5px;
+  font: var(--k2-t-row);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.k2-ui .k2-lightbox-tools:not([data-ready]) {
+  visibility: hidden;
+}
+.k2-ui .k2-lightbox-jump {
+  box-sizing: border-box;
+  height: 29px;
+  margin: 0 0 0 5px;
+  padding: 0;
+  border: var(--k2-hairline);
+  border-radius: 5px;
+  background: var(--k2-lightbox-ground);
+  color: var(--k2-text);
+  font: inherit;
+  text-align: center;
+}
+.k2-ui .k2-lightbox-total {
+  padding: 0 5px 0 3px;
+  color: var(--k2-subtle);
+}
+/* the page in words, for assistive technology alone */
+.k2-ui .k2-lightbox-page {
+  position: absolute;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+.k2-ui .k2-lightbox-scale > .k2-btn {
+  min-width: 58px;
+  font: var(--k2-t-row);
+}
+.k2-ui .k2-lightbox-percent {
+  font-weight: 500;
+}
+/* the scale and the count are values that open their list; the value alone says so */
+.k2-ui :is(.k2-lightbox-scale, .k2-lightbox-count) > .k2-btn > .k2-icon {
+  display: none;
+}
+@container k2-lightbox (width > 880px) {
+  /* the same room on both sides puts the tools in the middle of the viewer, whatever stands beside them */
+  .k2-ui .k2-lightbox[data-tools] > .k2-lightbox-head > .k2-lightbox-actions {
+    flex: 1 0 0;
+  }
+}
+
+/* The file has the whole room between the head and the strips. */
+.k2-ui .k2-lightbox-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
 .k2-ui .k2-lightbox-stage {
   container-type: size;
   position: absolute;
   inset: 0;
-  display: grid;
-  box-sizing: border-box;
   overflow: auto;
-  place-items: center;
-  padding: var(--k2-lightbox-top) min(24px, 4cqw) var(--k2-lightbox-bottom);
   outline: none;
 }
-.k2-ui .k2-lightbox:is([data-kind="image"], [data-kind="pdf"], [data-kind="office"], [data-kind="table"]) .k2-lightbox-stage {
-  padding: 48px 0 var(--k2-lightbox-bottom);
-}
-/* a zoomed picture pans by its drag, never by scroll bars */
-.k2-ui .k2-lightbox[data-kind="image"] .k2-lightbox-stage {
-  overflow: hidden;
-}
-/* Every file sits in the same box, so a placeholder, a failure and the file share one place and nothing moves. */
+/* Every file sits in the same box, so its loading, its failure and the file itself share one place and nothing moves. */
 .k2-ui .k2-lightbox-content {
   position: relative;
   display: grid;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  place-items: center;
-}
-.k2-ui .k2-lightbox:is([data-kind="pdf"], [data-kind="office"]) .k2-lightbox-content {
-  overflow: hidden;
+  min-height: 100%;
+  grid-template-columns: minmax(0, 1fr);
 }
 .k2-ui .k2-lightbox-content > * {
   grid-area: 1 / 1;
 }
+.k2-ui .k2-lightbox:is([data-kind="image"], [data-kind="pdf"], [data-kind="office"], [data-kind="table"]) .k2-lightbox-content {
+  height: 100%;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
 .k2-ui .k2-lightbox-content[data-state="loading"] > :not(.k2-lightbox-placeholder) {
   visibility: hidden;
 }
-/* The placeholder holds the place of what comes: a picture or video in 4:3, an audio file's strip, a document's first
-   A4 page below the head. */
-.k2-ui .k2-lightbox-placeholder {
-  display: grid;
-  align-self: start;
+
+/* A sheet: a page or a picture lies on the ground like paper, a text on a plain one. A page is paper in both themes. */
+.k2-ui :is(.k2-lightbox-sheet, .k2-lightbox-text, .k2-lightbox-view, .k2-lightbox-pages span) {
+  border-radius: 3px;
+}
+.k2-ui :is(.k2-lightbox-sheet, .k2-lightbox-pages span) {
+  outline: 1px solid rgb(20 36 58 / 0.05);
+  /* shadow-tokens: allow a sheet of paper on its ground, softer than what floats */
+  box-shadow: 0 1px 3px rgb(30 50 66 / 0.11), 0 3px 14px rgb(30 50 66 / 0.05);
+}
+.k2-ui .k2-lightbox-sheet {
+  --k2-lightbox-height: 0px;
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  background: var(--k2-white);
+}
+
+/* A picture: larger than its view it scrolls under the finger or the dragging mouse. */
+.k2-ui .k2-lightbox-picture {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y;
+}
+.k2-ui .k2-lightbox-picture-stack {
+  --k2-lightbox-inset: 24px;
+  --k2-lightbox-lift: 58px;
+  display: flex;
   box-sizing: border-box;
-  width: min(calc(100% - 24px), 793px);
-  aspect-ratio: 1 / 1.4142;
-  place-items: end center;
-  padding-bottom: 16px;
-  border-radius: var(--k2-r-mark);
-  background: var(--k2-n100);
-  color: var(--k2-muted);
-  font: var(--k2-t-meta);
+  width: max-content;
+  min-width: 100%;
+  min-height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--k2-lightbox-inset);
 }
-.k2-ui .k2-lightbox-placeholder:is([data-kind="pdf"], [data-kind="office"]) {
-  margin-top: var(--k2-lightbox-top);
+/* a picture smaller than its view stands a little above the middle; the lift goes where the picture needs the room */
+.k2-ui .k2-lightbox-picture-stack > .k2-lightbox-sheet {
+  margin-bottom: clamp(0px, 100cqh - 2 * var(--k2-lightbox-inset) - var(--k2-lightbox-height), var(--k2-lightbox-lift));
 }
-.k2-ui .k2-lightbox-placeholder:is([data-kind="image"], [data-kind="video"]) {
-  align-self: center;
-  width: min(100%, 960px, calc(100cqh * 4 / 3));
-  aspect-ratio: 4 / 3;
-  border-radius: var(--k2-r-control);
+.k2-ui .k2-lightbox-sheet[data-larger] {
+  cursor: grab;
 }
-.k2-ui .k2-lightbox-placeholder[data-kind="audio"] {
-  align-self: center;
-  width: min(100%, 448px);
-  aspect-ratio: 4 / 1;
+.k2-ui .k2-lightbox-sheet[data-dragging] {
+  cursor: grabbing;
 }
 .k2-ui .k2-lightbox-image {
+  position: absolute;
+  top: 50%;
+  left: 50%;
   display: block;
-  max-width: 100%;
-  max-height: 100cqh;
-  object-fit: contain;
-  transition: transform 120ms ease;
+  max-width: none;
   user-select: none;
 }
-.k2-ui .k2-lightbox-image[data-sideways] {
-  max-width: 100cqh;
-  max-height: 100cqw;
-}
-.k2-ui .k2-lightbox-stage[data-zoomed] .k2-lightbox-image {
-  cursor: grab;
-  touch-action: none;
-}
-.k2-ui .k2-lightbox-image[data-dragging] {
-  cursor: grabbing;
-  transition: none;
-}
-/* the video keeps its 16:9 frame between the bars, so its own controls stay free */
+
+/* A video keeps its own ratio; what is left over of the view stays ground. */
 .k2-ui .k2-lightbox-video {
+  --k2-lightbox-ratio: calc(16 / 9);
   display: block;
-  width: min(100%, calc(100cqh * 16 / 9));
-  max-height: 100cqh;
-  border-radius: var(--k2-r-control);
-  background: var(--k2-n950);
+  width: min(100% - 48px, 980px, (100cqh - 74px) * var(--k2-lightbox-ratio));
+  aspect-ratio: var(--k2-lightbox-ratio);
+  place-self: center;
+  margin: 24px 24px 50px;
+}
+/* unseen until it knows its ratio, so its frame never changes before the eyes */
+.k2-ui .k2-lightbox-video:not([data-sized]) {
+  opacity: 0;
+}
+.k2-ui :is(.k2-lightbox-video, .k2-lightbox-audio > audio):focus-visible {
+  outline: 2px solid var(--k2-data-blue);
+  outline-offset: 3px;
 }
 .k2-ui .k2-lightbox-audio {
-  display: grid;
-  width: min(100%, 448px);
-  justify-items: center;
-  gap: 20px;
+  display: flex;
+  box-sizing: border-box;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 24px 24px 50px;
+  font: var(--k2-t-body);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-lightbox-audio > .k2-icon {
+  font-size: 64px;
 }
 .k2-ui .k2-lightbox-audio > audio {
-  width: 100%;
+  width: min(100%, 460px);
 }
-/* a file's sign in a tile, for audio and for a file without a preview */
-.k2-ui .k2-lightbox-tile {
-  display: grid;
-  width: 64px;
-  height: 64px;
-  place-items: center;
-  border-radius: var(--k2-r-card);
-  background: var(--k2-surface);
-  box-shadow: 0 0 0 1px var(--k2-line);
-  color: var(--k2-muted);
-  font-size: 32px;
+
+/* A PDF: the pages one under the other, and the column of small pages at the start. Fitted, the pages scroll only
+   down; larger, sideways too, and each narrower page stands in the middle (lightbox-pdf.tsx). */
+.k2-ui .k2-lightbox-document {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
 }
-/* A PDF's pages scroll across the whole screen, on the veil: they start below the head and end above the bars. Fitted,
-   the pages scroll only down; zoomed in, sideways too, and each narrower page stands centred (lightbox-pdf.tsx). */
 .k2-ui .k2-lightbox-pdf {
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
+  flex: 1;
+  min-width: 0;
   overflow: auto;
   outline: none;
   touch-action: pan-x pan-y;
-}
-.k2-ui .k2-lightbox-pdf[data-fit] {
-  overflow-x: hidden;
 }
 .k2-ui .k2-lightbox-pdf:not([data-drawn]) {
   opacity: 0;
@@ -14909,26 +15103,76 @@
   width: max-content;
   min-width: 100%;
   flex-direction: column;
-  gap: 12px;
-  padding: var(--k2-lightbox-top) 12px var(--k2-lightbox-bottom);
+  gap: 16px;
+  padding: 24px;
 }
-/* a page is paper in both themes, with the card's edge */
 .k2-ui .k2-lightbox-pdf-page {
-  position: relative;
-  flex: none;
   margin-inline: auto;
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--k2-white);
-  box-shadow: 0 0 0 1px var(--k2-card-edge);
 }
-.k2-ui .k2-lightbox-sheet > img {
+.k2-ui .k2-lightbox-pdf-turn {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+}
+.k2-ui .k2-lightbox-pdf-turn > img {
   position: absolute;
   inset: 0;
   display: block;
   width: 100%;
   height: 100%;
   user-select: none;
+}
+.k2-ui .k2-lightbox-pages {
+  flex: none;
+  box-sizing: border-box;
+  width: 156px;
+  overflow: auto;
+  overflow-anchor: none;
+  overscroll-behavior: contain;
+  padding: 10px 8px 20px;
+  border-inline-end: var(--k2-hairline);
+  background: color-mix(in srgb, var(--k2-surface) 60%, var(--k2-lightbox-ground));
+}
+.k2-ui .k2-lightbox-pages button {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  height: 184px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin-bottom: 4px;
+  padding: 10px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  cursor: pointer;
+}
+.k2-ui .k2-lightbox-pages button:hover {
+  background: var(--k2-secondary);
+}
+.k2-ui .k2-lightbox-pages span {
+  display: block;
+  flex: none;
+  background: var(--k2-white);
+}
+.k2-ui .k2-lightbox-pages button[aria-current] {
+  color: var(--k2-data-blue);
+  font-weight: 600;
+}
+.k2-ui .k2-lightbox-pages button[aria-current] span {
+  outline: 2px solid var(--k2-data-blue);
+  outline-offset: 3px;
+}
+.k2-ui .k2-lightbox-pages img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: contain;
 }
 /* The text layer: the rules of `.textLayer` in pdfjs-dist/web/pdf_viewer.css (the version in package.json), as for
    `PdfViewer` of @k2b/ui. Its spans lie invisibly over the page image, placed in percent of the page and sized by
@@ -15003,359 +15247,660 @@
 .k2-ui .k2-lightbox-pdf-text[data-selecting] > .k2-lightbox-pdf-text-end {
   top: 0;
 }
-.k2-ui .k2-lightbox-text {
-  --k2-lightbox-text-scale: 1;
-  align-self: start;
+/* the search marks its matches on the page by name; the shown one is stronger */
+.k2-ui .k2-lightbox-pdf-text ::highlight(k2-lightbox-match) {
+  background-color: rgb(255 221 76 / 0.53);
+}
+.k2-ui .k2-lightbox-pdf-text ::highlight(k2-lightbox-current-match) {
+  background-color: rgb(255 147 40 / 0.53);
+}
+/* the search and a short word of the viewer float over the pages, for as long as they are needed */
+.k2-ui :is(.k2-lightbox-search, .k2-lightbox-status) {
+  position: absolute;
+  z-index: 5;
+  display: flex;
   box-sizing: border-box;
-  width: min(100%, 736px);
-  padding: 32px 40px;
-  border-radius: var(--k2-r-card);
+  align-items: center;
+  border: var(--k2-hairline);
+  border-radius: 13px;
   background: var(--k2-surface);
-  box-shadow: 0 0 0 1px var(--k2-line);
+  box-shadow: var(--k2-float);
+  font: var(--k2-t-row);
 }
-/* the renderers set their own sizes, so zoom scales what they draw: text, line height, tables and code alike */
+.k2-ui .k2-lightbox-search {
+  top: 8px;
+  right: 12px;
+  width: 374px;
+  max-width: calc(100% - 24px);
+  gap: 3px;
+  padding: 5px;
+}
+.k2-ui .k2-lightbox-search > input {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--k2-text);
+  font: inherit;
+}
+.k2-ui .k2-lightbox-search > input::-webkit-search-cancel-button {
+  display: none;
+}
+.k2-ui .k2-lightbox-search > span {
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.k2-ui .k2-lightbox-status {
+  bottom: 29px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 10px 14px;
+  transform: translateX(-50%);
+}
+
+/* A text on its sheet: the reading measure and the type of a page, with its own first heading. */
+.k2-ui .k2-lightbox-text {
+  --k2-lightbox-scale: 1;
+  box-sizing: border-box;
+  width: min(100% - 48px, 780px);
+  place-self: start center;
+  margin: 24px 0;
+  padding: clamp(20px, 5cqw, 58px);
+  background: var(--k2-surface);
+  overflow-wrap: anywhere;
+}
+/* the renderers set their own sizes, so the scale of the keys takes what they draw: text, line height and code alike */
 .k2-ui .k2-lightbox-text > * {
-  zoom: var(--k2-lightbox-text-scale);
+  zoom: var(--k2-lightbox-scale);
 }
-/* content the page already holds, such as a chart or a table, on its own surface in the middle of the stage */
+/* The sheet is a page of its own, so its Markdown takes the type of a page and not the small one of a preview. The
+   repeated class outranks the type that `FileView` brings along. */
+.k2-ui .k2-lightbox-text.k2-lightbox-text > [data-variant] [data-heading-scale] {
+  max-width: none;
+  color: var(--k2-text);
+  font-size: 16px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-lightbox-text.k2-lightbox-text > [data-variant] [data-heading-scale] :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.5em 0 0.6em;
+  color: inherit;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  line-height: 1.3;
+}
+.k2-ui .k2-lightbox-text.k2-lightbox-text > [data-variant] [data-heading-scale] h1 {
+  font-size: 1.95em;
+}
+.k2-ui .k2-lightbox-text.k2-lightbox-text > [data-variant] [data-heading-scale] h2 {
+  font-size: 1.35em;
+}
+.k2-ui .k2-lightbox-text.k2-lightbox-text > [data-variant] [data-heading-scale] h3 {
+  font-size: 1.15em;
+}
+.k2-ui .k2-lightbox-text.k2-lightbox-text > [data-variant] [data-heading-scale] :is(h4, h5, h6) {
+  font-size: 1em;
+  letter-spacing: normal;
+}
+.k2-ui .k2-lightbox-text.k2-lightbox-text > [data-variant] [data-heading-scale] :is(p, ul, ol) {
+  margin-block: 1em;
+}
+.k2-ui .k2-lightbox-text.k2-lightbox-text > [data-variant] [data-heading-scale] :is(ul, ol) {
+  padding-inline-start: 40px;
+}
+.k2-ui .k2-lightbox-text.k2-lightbox-text > [data-variant] [data-heading-scale] :is(li, li > p, li > ul, li > ol) {
+  margin-block: 0;
+}
+.k2-ui .k2-lightbox-text.k2-lightbox-text > [data-variant] [data-heading-scale] blockquote {
+  margin: 1.7em 0;
+  padding-inline-start: 1em;
+  border-inline-start: 2px solid var(--k2-line-control);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-lightbox-text.k2-lightbox-text > [data-variant] [data-heading-scale] pre {
+  font-size: 14px;
+  white-space: pre-wrap;
+}
+.k2-ui .k2-lightbox-text.k2-lightbox-text > [data-variant] [data-heading-scale] > :first-child,
+.k2-ui .k2-lightbox-text.k2-lightbox-text > [data-variant] [data-heading-scale] blockquote > :first-child {
+  margin-block-start: 0;
+}
+.k2-ui .k2-lightbox-text.k2-lightbox-text > [data-variant] [data-heading-scale] blockquote > :last-child {
+  margin-block-end: 0;
+}
+/* what the page already holds, such as a chart or a table, on a sheet in the middle */
+.k2-ui .k2-lightbox-stage:has(> .k2-lightbox-view) {
+  display: grid;
+}
 .k2-ui .k2-lightbox-view {
   box-sizing: border-box;
-  width: min(1152px, 100%);
-  max-height: 100%;
+  width: min(1152px, 100% - 48px);
+  max-height: calc(100cqh - 48px);
+  place-self: center;
   overflow: auto;
   padding: 20px;
-  border-radius: var(--k2-r-card);
   background: var(--k2-surface);
-  box-shadow: 0 0 0 1px var(--k2-line), var(--k2-float);
 }
+/* A file that loads, one that failed and one without a preview: its sign, what is the case, and what to do. */
 .k2-ui .k2-lightbox-notice {
-  display: grid;
-  max-width: 448px;
-  justify-items: center;
-  gap: 6px;
-  color: var(--k2-muted);
+  display: flex;
+  box-sizing: border-box;
+  width: min(100%, 468px);
+  flex-direction: column;
+  align-items: center;
+  place-self: center;
+  padding: 24px 24px 50px;
+  color: var(--k2-subtle);
   font: var(--k2-t-body);
   text-align: center;
-}
-.k2-ui .k2-lightbox-notice > b {
-  color: var(--k2-text);
-  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .k2-ui .k2-lightbox-notice > .k2-icon {
-  color: var(--k2-muted);
-  font-size: 40px;
+  font-size: 42px;
 }
-.k2-ui .k2-lightbox-notice > .k2-lightbox-tile {
-  margin-bottom: 10px;
+.k2-ui .k2-lightbox-notice > b {
+  margin-top: 15px;
+  color: var(--k2-text);
+  font: 500 18px/24px var(--k2-font);
+}
+.k2-ui .k2-lightbox-notice > span {
+  margin-top: 12px;
+}
+.k2-ui .k2-lightbox-notice > span + span {
+  margin-top: 2px;
 }
 .k2-ui .k2-lightbox-notice-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px;
-  margin-top: 12px;
+  margin-top: 16px;
 }
-/* The file name yields to the commands first. */
-.k2-ui .k2-lightbox-head {
-  position: absolute;
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  inset: 0 0 auto;
-  height: 48px;
-  padding-inline: 8px;
-  gap: 4px;
+.k2-ui .k2-lightbox-notice-actions > .k2-btn {
+  height: 38px;
+  padding: 0 14px;
+}
+/* the quiet fill of a second command is nearly the colour of the ground, so here it is white like a sheet */
+.k2-ui .k2-lightbox-notice-actions > .k2-btn:not([data-variant], :hover) {
   background: var(--k2-surface);
+}
+
+/* A table fills the view: the format of a CSV file above it, the sheets of a workbook below. */
+.k2-ui .k2-lightbox-table {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--k2-surface);
+  font: var(--k2-t-row);
+}
+.k2-ui :is(.k2-lightbox-format, .k2-lightbox-tabs) {
+  display: flex;
+  flex: none;
+  box-sizing: border-box;
+  height: 42px;
+  align-items: center;
+  overflow-x: auto;
+  padding: 5px 14px;
+  white-space: nowrap;
+}
+.k2-ui .k2-lightbox-format {
+  gap: 20px;
   border-bottom: var(--k2-hairline);
 }
-.k2-ui .k2-lightbox-name {
+.k2-ui .k2-lightbox-tabs {
+  gap: 10px;
+  border-top: var(--k2-hairline);
+}
+.k2-ui .k2-lightbox-field {
   display: flex;
-  height: 44px;
-  flex: 1;
   min-width: 0;
   align-items: center;
   gap: 8px;
-  margin: 0;
-  padding-inline: 6px;
-  font: var(--k2-t-row);
-  white-space: nowrap;
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
 }
-.k2-ui .k2-lightbox-name > b {
+.k2-ui .k2-lightbox-field > .k2-btn {
   min-width: 0;
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
+  height: 31px;
+  gap: 4px;
+  padding: 0 7px;
+  border: var(--k2-hairline);
+  border-radius: 7px;
+  background: var(--k2-surface);
+  font: var(--k2-t-row);
 }
-.k2-ui .k2-lightbox-name > span {
-  flex: none;
-  color: var(--k2-muted);
+.k2-ui .k2-lightbox-field > .k2-btn > .k2-icon {
+  color: var(--k2-subtle);
+  font-size: 14px;
+}
+.k2-ui .k2-lightbox-rows {
+  margin-inline-start: auto;
+  padding-inline: 8px;
+  color: var(--k2-subtle);
   font: var(--k2-t-meta);
 }
-/* The floating bars of the Lightbox: controls of 32 px, 6 px inside 44 px, so the corner is concentric (8 + 6). */
-.k2-ui :is(.k2-lightbox-actions, .k2-lightbox-tools, .k2-lightbox-strip) {
-  display: flex;
+.k2-ui .k2-lightbox-tabs > button {
   flex: none;
-  box-sizing: border-box;
-  height: 44px;
-  align-items: center;
-  gap: 2px;
-  padding: 0 6px;
-  border-radius: var(--k2-r-card);
-}
-.k2-ui .k2-lightbox-separator {
-  flex: none;
-  width: 1px;
-  height: 18px;
-  margin: 0 4px;
-  background: var(--k2-line);
-}
-.k2-ui .k2-lightbox-separator:first-child {
-  display: none;
-}
-/* the item's own commands: with their words on a wide screen, behind "…" on the phone */
-.k2-ui .k2-lightbox-wide {
-  display: contents;
-}
-.k2-ui .k2-lightbox-narrow {
-  display: none;
-}
-.k2-ui .k2-lightbox-bar {
-  position: relative;
-  z-index: 3;
-  display: flex;
-  justify-content: center;
-  margin: auto 8px 8px;
-  pointer-events: none;
-}
-.k2-ui .k2-lightbox-bar > * {
-  pointer-events: auto;
-}
-.k2-ui .k2-lightbox-tools {
-  font: var(--k2-t-meta);
-  font-variant-numeric: tabular-nums;
-}
-.k2-ui .k2-lightbox-percent {
-  min-width: 52px;
-  text-align: center;
-}
-.k2-ui .k2-lightbox-page {
-  min-width: 92px;
-  padding: 0 4px;
-  text-align: center;
-}
-/* The film strip: one 32 px tile per file, the shown one framed in the focus colour; it scrolls sideways. */
-.k2-ui .k2-lightbox-strip {
-  position: relative;
-  z-index: 3;
-  align-self: center;
-  max-width: calc(100% - 48px);
-  margin: 0 0 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.k2-ui .k2-lightbox-thumb {
-  display: grid;
-  flex: none;
-  width: 32px;
-  height: 32px;
-  box-sizing: border-box;
-  place-items: center;
-  padding: 0;
-  overflow: hidden;
+  height: 31px;
+  padding: 0 12px;
   border: 0;
-  border-radius: var(--k2-r-control);
-  background: var(--k2-n100);
-  color: var(--k2-muted);
-  font-size: 18px;
-  opacity: 0.72;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--k2-subtle);
+  font: var(--k2-t-row);
+  font-weight: 500;
   cursor: pointer;
 }
-.k2-ui .k2-lightbox-thumb > img {
+.k2-ui .k2-lightbox-tabs > button:hover {
+  background: var(--k2-secondary);
+  color: var(--k2-text);
+}
+.k2-ui .k2-lightbox-tabs > button[aria-pressed="true"] {
+  background: var(--k2-lightbox-table-tint);
+  color: var(--k2-lightbox-table);
+}
+.k2-ui .k2-lightbox-blank {
+  margin: auto;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-lightbox-grid {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.k2-ui .k2-lightbox-grid table {
+  border-spacing: 0;
+  table-layout: fixed;
+}
+.k2-ui .k2-lightbox-grid thead {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.k2-ui .k2-lightbox-grid tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+.k2-ui .k2-lightbox-grid td {
+  padding: 0;
+}
+.k2-ui .k2-lightbox-grid :is(th, .k2-lightbox-row button) {
+  box-sizing: border-box;
+  height: 31px;
+  padding: 0 13px;
+  border: 0;
+  border-right: var(--k2-hairline);
+  border-bottom: var(--k2-hairline);
+}
+.k2-ui .k2-lightbox-grid th {
+  background: var(--k2-lightbox-ground);
+  color: var(--k2-subtle);
+  font: var(--k2-t-meta);
+  font-variant-numeric: tabular-nums;
+  font-weight: 450;
+  text-align: center;
+}
+.k2-ui .k2-lightbox-row button {
+  display: block;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  overflow: hidden;
+  background: transparent;
+  color: var(--k2-text-2);
+  font: var(--k2-t-row);
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: pre;
+  /* clear of the headings when the arrow keys bring it into view */
+  scroll-margin: 34px 0 0 60px;
 }
-.k2-ui .k2-lightbox-thumb:hover {
-  opacity: 1;
+.k2-ui .k2-lightbox-row button[data-numeric] {
+  text-align: end;
 }
-.k2-ui .k2-lightbox-thumb[aria-current="true"] {
-  opacity: 1;
-  box-shadow: inset 0 0 0 2px var(--k2-blue);
+.k2-ui .k2-lightbox-row:hover {
+  background: var(--k2-secondary);
 }
-.k2-ui .k2-lightbox-thumb:focus-visible {
-  outline: 2px solid var(--k2-blue);
-  outline-offset: 1px;
+.k2-ui .k2-lightbox-row[data-first] button {
+  background: color-mix(in srgb, var(--k2-surface) 60%, var(--k2-lightbox-ground));
+  color: var(--k2-text);
+  font-weight: 600;
+}
+.k2-ui .k2-lightbox-grid th[data-axis] {
+  background: var(--k2-lightbox-table-tint);
+  color: var(--k2-lightbox-table);
+  font-weight: 550;
+}
+.k2-ui .k2-lightbox-row button[aria-pressed="true"] {
+  outline: 2px solid var(--k2-lightbox-table);
+  outline-offset: -2px;
 }
 
-.k2-ui .k2-lightbox[data-inline] {
+/* The strip: the files around the shown one, the way back and on, and where it stands among them. */
+.k2-ui .k2-lightbox-strip {
   position: relative;
-  width: 100%;
-  height: 100%;
+  display: flex;
+  flex: none;
+  box-sizing: border-box;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  padding: 7px 12px max(7px, env(safe-area-inset-bottom));
+  border-top: var(--k2-hairline);
+  background: var(--k2-surface);
+}
+.k2-ui .k2-lightbox-film {
+  display: flex;
   min-width: 0;
-  isolation: isolate;
+  align-items: center;
+  gap: 6px;
+  padding: 2px;
 }
-.k2-ui .k2-lightbox-actions {
-  box-shadow: none;
-  padding-inline: 0;
+.k2-ui .k2-lightbox-thumb {
+  display: flex;
+  flex: none;
+  box-sizing: border-box;
+  width: 45px;
+  height: 38px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  overflow: hidden;
+  padding: 0;
+  border: var(--k2-hairline);
+  border-radius: 7px;
+  background: var(--k2-lightbox-ground);
+  color: var(--k2-text-2);
+  cursor: pointer;
 }
-.k2-ui .k2-lightbox[data-kind="table"] {
-  --k2-lightbox-bottom: 0px;
+.k2-ui :is(.k2-lightbox-thumb, .k2-lightbox-edge) > .k2-icon {
+  font-size: 19px;
 }
-.k2-ui .k2-lightbox[data-kind="table"]:has(> .k2-lightbox-strip) {
-  --k2-lightbox-bottom: 52px;
+.k2-ui .k2-lightbox-thumb:hover {
+  border-color: var(--k2-line-control);
+  background: var(--k2-secondary);
 }
-.k2-ui .k2-lightbox-document {
-  display:flex;
-  width:100%;
-  height:100%;
-  min-width:0;
-  min-height:0;
-  position:relative;
-  overflow:hidden;
+.k2-ui .k2-lightbox-thumb > img {
+  box-sizing: border-box;
+  height: 27px;
+  border: var(--k2-hairline);
+  border-radius: 2px;
 }
-.k2-ui .k2-lightbox-document .k2-lightbox-pdf-stack {padding-block:12px}
-.k2-ui .k2-lightbox-sheet {position:absolute;top:50%;left:50%}
-.k2-ui .k2-lightbox-pages {
-  flex:none;
-  width:158px;
-  background:var(--k2-surface);
-  border-inline-end:var(--k2-hairline);
-  padding:12px;
-  overflow:auto;
-  overscroll-behavior:contain;
+.k2-ui .k2-lightbox-thumb[data-picture] > img {
+  width: 35px;
+  object-fit: cover;
 }
-.k2-ui .k2-lightbox-pages button {
-  display:grid;
-  justify-items:center;
-  gap:6px;
-  width:100%;
-  padding:10px;
-  border:none;
-  border-radius:var(--k2-r-control);
-  color:var(--k2-muted);
-  background:transparent;
-  font:var(--k2-t-meta);
-  cursor:pointer;
+/* the frame is an outline, which lies over the small picture; an inset shadow would lie under it */
+.k2-ui .k2-lightbox-thumb:is([aria-current="true"], :focus-visible) {
+  outline: 2px solid var(--k2-data-blue);
+  outline-offset: -2px;
 }
-.k2-ui .k2-lightbox-pages button:hover {background:var(--k2-n50)}
-.k2-ui .k2-lightbox-pages button[aria-current] {background:var(--k2-n100);color:var(--k2-text)}
-.k2-ui .k2-lightbox-pages button span {display:block;width:94px;max-height:160px;background:var(--k2-white);box-shadow:0 0 0 1px var(--k2-line)}
-.k2-ui .k2-lightbox-pages button[aria-current] span {box-shadow:0 0 0 2px var(--k2-blue)}
-.k2-ui .k2-lightbox-pages img {width:100%;height:100%;object-fit:contain}
-.k2-ui .k2-lightbox-search,.k2-ui .k2-lightbox-status {
-  position:absolute;
-  right:8px;
-  top:8px;
-  display:flex;
-  align-items:center;
-  box-sizing:border-box;
-  max-width:calc(100% - 16px);
-  z-index:2;
-  background:var(--k2-surface);
-  padding:6px;
-  box-shadow:var(--k2-float);
-  border:var(--k2-hairline);
-  border-radius:var(--k2-r-overlay);
-  white-space:nowrap;
-  font:var(--k2-t-meta);
+.k2-ui .k2-lightbox-thumb[aria-current="true"] {
+  background: var(--k2-secondary);
 }
-.k2-ui .k2-lightbox-status {padding:10px;white-space:normal}
-.k2-ui .k2-lightbox-search input,.k2-ui .k2-lightbox-jump {
-  min-width:0;
-  border:var(--k2-hairline);
-  border-radius:var(--k2-r-control);
-  padding:4px;
-  margin-right:6px;
-  color:var(--k2-text);
-  background:var(--k2-n50);
-  font:var(--k2-t-row);
+/* more files than the strip shows: each carries its number */
+.k2-ui .k2-lightbox[data-strip="numbered"] .k2-lightbox-thumb {
+  height: 46px;
 }
-.k2-ui .k2-lightbox-jump {width:4ch;text-align:center;margin-right:2px}
-.k2-ui .k2-lightbox-page {position:absolute;clip-path:inset(50%);pointer-events:none}
-.k2-ui .k2-lightbox-percent {min-width:0}
-.k2-ui .k2-lightbox-tools {white-space:nowrap}
-.k2-ui .k2-lightbox-strip {max-width:calc(100% - 8px);overflow:visible}
+.k2-ui .k2-lightbox[data-strip="numbered"] .k2-lightbox-thumb > img {
+  height: 21px;
+}
+.k2-ui .k2-lightbox[data-strip="numbered"] .k2-lightbox-thumb > .k2-icon {
+  font-size: 17px;
+}
+.k2-ui .k2-lightbox-thumb > small {
+  color: var(--k2-subtle);
+  font: 550 10px/12px var(--k2-font);
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-lightbox-thumb[aria-current="true"] > small {
+  color: var(--k2-data-blue);
+}
 .k2-ui .k2-lightbox-edge {
-  display:grid;
-  width:30px;
-  height:32px;
-  place-items:center;
-  padding:0;
-  border:none;
-  border-radius:var(--k2-r-control);
-  color:var(--k2-text);
-  background:transparent;
-  font-size:18px;
-  cursor:pointer;
+  display: grid;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--k2-text-2);
+  cursor: pointer;
 }
-.k2-ui .k2-lightbox-edge:hover {background:var(--k2-n100)}
-.k2-ui .k2-lightbox-table {
-  display:flex;
-  flex-direction:column;
-  width:100%;
-  height:100%;
-  min-height:0;
-  min-width:0;
-  background:var(--k2-surface);
-  font:var(--k2-t-row);
+.k2-ui .k2-lightbox-edge:hover {
+  background: var(--k2-secondary);
 }
-.k2-ui .k2-lightbox-format,.k2-ui .k2-lightbox-tabs {
-  flex:none;
-  display:flex;
-  align-items:center;
-  overflow-x:auto;
-  gap:4px;
-  padding:4px 8px;
-  white-space:nowrap;
-  border-block:var(--k2-hairline);
+.k2-ui .k2-lightbox-edge:focus-visible {
+  outline: 2px solid var(--k2-data-blue);
+  outline-offset: -2px;
 }
-.k2-ui .k2-lightbox-tabs button {
-  padding:8px 12px;
-  background:transparent;
-  border:none;
-  border-radius:var(--k2-r-control);
-  color:var(--k2-muted);
-  cursor:pointer;
-  font:inherit;
+.k2-ui .k2-lightbox-count {
+  position: absolute;
+  right: 16px;
 }
-.k2-ui .k2-lightbox-tabs button[aria-pressed=true] {color:var(--k2-text);background:var(--k2-n100)}
-.k2-ui .k2-lightbox-grid {flex:1;overflow:auto;min-height:0}
-.k2-ui .k2-lightbox-grid table{table-layout:fixed;border-spacing:0;min-width:100%}
-.k2-ui .k2-lightbox-grid thead{position:sticky;top:0;z-index:2}
-.k2-ui .k2-lightbox-grid tr>:first-child{width:54px;position:sticky;left:0;z-index:1}
-.k2-ui .k2-lightbox-grid :is(th,td){padding:0}
-.k2-ui .k2-lightbox-grid th,.k2-ui .k2-lightbox-row button{
-  display:table-cell;
-  text-align:left;
-  height:32px;
-  font:inherit;
-  text-overflow:ellipsis;
-  overflow:hidden;
-  white-space:nowrap;
-  padding:6px 10px;
-  box-sizing:border-box;
-  background:var(--k2-surface);
-  color:var(--k2-text);
-  border:0;
-  border-right:var(--k2-hairline);
-  border-bottom:var(--k2-hairline);
+.k2-ui .k2-lightbox-count > .k2-btn {
+  padding: 0 7px;
+  color: var(--k2-subtle);
+  font: var(--k2-t-row);
+  font-variant-numeric: tabular-nums;
 }
-.k2-ui .k2-lightbox-row button{display:block;width:100%}
-.k2-ui .k2-lightbox-grid th{background:var(--k2-n50);color:var(--k2-muted);font:var(--k2-t-meta);text-align:center}
-.k2-ui .k2-lightbox-row button:hover {background:var(--k2-n50)}
-.k2-ui .k2-lightbox-row button[aria-pressed=true] {box-shadow:inset 0 0 0 2px var(--k2-blue)}
-@container k2-lightbox (max-width: 880px) {
-  .k2-ui .k2-lightbox-pages {position:absolute;inset:0 auto 0 0;z-index:1;box-shadow:var(--k2-float)}
-  .k2-ui .k2-lightbox-name>span,.k2-ui .k2-lightbox-wide {display:none}
-  .k2-ui .k2-lightbox-narrow {display:contents}
+
+/* Between a phone and a wide screen the head keeps its middle free: these commands stand in "…" alone. */
+@container k2-lightbox (880px < width <= 1040px) {
+  .k2-ui :is(.k2-lightbox-tab, .k2-lightbox-download) {
+    display: none;
+  }
 }
-@container k2-lightbox (max-width: 520px) {
-  .k2-ui .k2-lightbox-head {padding-inline:4px;gap:0}
-  .k2-ui .k2-lightbox-actions {gap:0}
-  .k2-ui .k2-lightbox-actions .k2-btn,.k2-ui .k2-lightbox-tools .k2-btn {min-width:29px;padding-inline:4px}
-  .k2-ui .k2-lightbox-separator {margin-inline:2px}
-  .k2-ui .k2-lightbox-thumb {width:29px;height:29px}
-  .k2-ui .k2-lightbox-strip {padding-inline:3px}
+@container k2-lightbox (880px < width <= 990px) {
+  .k2-ui .k2-lightbox-open {
+    display: none;
+  }
+}
+/* The tools as a strip of their own between the file and the files, on the ground of the head. */
+@container k2-lightbox (width <= 880px) {
+  .k2-ui .k2-lightbox-tab {
+    display: none;
+  }
+  .k2-ui .k2-lightbox[data-tools] > .k2-lightbox-main {
+    margin-bottom: 50px;
+  }
+  .k2-ui .k2-lightbox-tools {
+    --k2-lightbox-below: env(safe-area-inset-bottom);
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 1;
+    height: calc(50px + var(--k2-lightbox-below));
+    justify-content: center;
+    padding: 0 0 var(--k2-lightbox-below);
+    border-top: var(--k2-hairline);
+    background: var(--k2-surface);
+    visibility: visible;
+  }
+  .k2-ui .k2-lightbox-tools:not([data-ready]) > * {
+    visibility: hidden;
+  }
+  .k2-ui .k2-lightbox-tools .k2-btn {
+    min-width: 40px;
+    height: 42px;
+  }
+  .k2-ui .k2-lightbox-tools .k2-lightbox-scale > .k2-btn {
+    min-width: 58px;
+  }
+  .k2-ui .k2-lightbox:not([data-strip], [data-touch-gallery])[data-tools] > .k2-lightbox-main {
+    margin-bottom: calc(50px + env(safe-area-inset-bottom));
+  }
+  .k2-ui .k2-lightbox[data-strip] .k2-lightbox-tools {
+    --k2-lightbox-below: 0px;
+    bottom: calc(50px + max(7px, env(safe-area-inset-bottom)));
+  }
+  .k2-ui .k2-lightbox[data-strip="numbered"] .k2-lightbox-tools {
+    bottom: calc(58px + max(7px, env(safe-area-inset-bottom)));
+  }
+  .k2-ui .k2-lightbox-pages {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 4;
+    background: var(--k2-surface);
+    box-shadow: var(--k2-float-large);
+  }
+  .k2-ui .k2-lightbox-pdf-stack {
+    gap: 10px;
+    padding: 10px;
+  }
+  .k2-ui .k2-lightbox-picture-stack {
+    --k2-lightbox-inset: 10px;
+    --k2-lightbox-lift: 72px;
+  }
+  .k2-ui .k2-lightbox-text {
+    width: calc(100% - 20px);
+    margin: 10px 0;
+  }
+  .k2-ui .k2-lightbox-view {
+    width: calc(100% - 20px);
+    max-height: calc(100cqh - 20px);
+  }
+  .k2-ui .k2-lightbox-video {
+    width: min(100% - 20px, 980px, (100cqh - 60px) * var(--k2-lightbox-ratio));
+    margin: 10px 10px 50px;
+  }
+  .k2-ui .k2-lightbox-audio {
+    gap: 10px;
+  }
+}
+@container k2-lightbox (width <= 660px) {
+  .k2-ui .k2-lightbox-format {
+    height: auto;
+    gap: 8px;
+    padding: 6px 9px;
+  }
+  .k2-ui .k2-lightbox-format > .k2-lightbox-rows:not([role]) {
+    display: none;
+  }
+  .k2-ui .k2-lightbox-field {
+    display: grid;
+    flex: 1;
+    gap: 3px;
+  }
+  .k2-ui .k2-lightbox-field > .k2-btn {
+    justify-content: space-between;
+  }
+  .k2-ui .k2-lightbox-tabs {
+    gap: 4px;
+    padding: 5px;
+  }
+  .k2-ui .k2-lightbox-tabs > button {
+    padding: 0 8px;
+  }
+}
+@container k2-lightbox (width <= 620px) {
+  .k2-ui .k2-lightbox-strip {
+    gap: 4px;
+    padding-inline: 5px;
+  }
+  .k2-ui .k2-lightbox-film {
+    gap: 5px;
+  }
+  .k2-ui .k2-lightbox-thumb {
+    width: 37px;
+    height: 33px;
+  }
+  .k2-ui .k2-lightbox[data-strip="numbered"] .k2-lightbox-thumb {
+    height: 40px;
+  }
+  .k2-ui .k2-lightbox-edge {
+    width: 33px;
+  }
+  .k2-ui .k2-lightbox-count {
+    position: static;
+    flex: none;
+  }
+  .k2-ui .k2-lightbox-count > .k2-btn {
+    min-width: 50px;
+    padding: 0;
+    font-size: 11px;
+  }
+  .k2-ui .k2-lightbox[data-strip] .k2-lightbox-tools {
+    bottom: calc(46px + max(7px, env(safe-area-inset-bottom)));
+  }
+  .k2-ui .k2-lightbox[data-strip="numbered"] .k2-lightbox-tools {
+    bottom: calc(52px + max(7px, env(safe-area-inset-bottom)));
+  }
+  .k2-ui .k2-lightbox-tools .k2-btn {
+    min-width: 34px;
+  }
+  .k2-ui .k2-lightbox-jump {
+    max-width: 31px;
+  }
+}
+@container k2-lightbox (width <= 600px) {
+  .k2-ui .k2-lightbox-head {
+    height: 49px;
+    gap: 0;
+    padding: 0 6px;
+  }
+  .k2-ui :is(.k2-lightbox-start, .k2-lightbox-actions, .k2-lightbox-tools) {
+    gap: 0;
+  }
+  .k2-ui :is(.k2-lightbox-open, .k2-lightbox-download, .k2-lightbox-actions > .k2-lightbox-separator) {
+    display: none;
+  }
+  .k2-ui .k2-lightbox-name > .k2-btn,
+  .k2-ui .k2-lightbox-name:has(> b) {
+    gap: 4px;
+    padding: 0 6px;
+  }
+  .k2-ui .k2-lightbox-name > .k2-btn > .k2-btn-label {
+    gap: 4px;
+  }
+  .k2-ui .k2-lightbox-name > .k2-btn > .k2-icon {
+    display: none;
+  }
+  .k2-ui .k2-lightbox-name b {
+    font-size: 13px;
+  }
+  .k2-ui .k2-lightbox-jump {
+    margin-left: 0;
+  }
+  .k2-ui .k2-lightbox-total {
+    padding-right: 2px;
+  }
+  .k2-ui .k2-lightbox-tools .k2-lightbox-scale > .k2-btn {
+    min-width: 53px;
+  }
+  .k2-ui .k2-lightbox-tools > .k2-lightbox-separator {
+    margin: 0 4px;
+  }
+  .k2-ui .k2-lightbox-search {
+    top: 4px;
+  }
+  .k2-ui :is(.k2-lightbox-notice, .k2-lightbox-audio) {
+    padding: 22px;
+  }
+  .k2-ui .k2-lightbox-video {
+    width: min(100% - 44px, (100cqh - 44px) * var(--k2-lightbox-ratio));
+    margin: 22px;
+  }
+}
+@container k2-lightbox (width <= 370px) {
+  .k2-ui .k2-lightbox-fit,
+  .k2-ui .k2-lightbox-name :is(.k2-btn-label, .k2-lightbox-name) > .k2-icon,
+  .k2-ui .k2-lightbox-name > .k2-icon {
+    display: none;
+  }
 }
 /* The frame that could not load: a small dialog with the failure, "Try again" and Close. */
 .k2-ui .k2-lightbox-failed[open] {
@@ -15372,30 +15917,9 @@
 .k2-ui .k2-lightbox-failed::backdrop {
   background: rgb(9 9 11 / 0.32);
 }
-/* The phone: the file has the whole screen, a swipe steps, so the edge buttons go; the facts after the name and the
-   words of the item's commands give way, which stand in the "…" menu instead. */
-@media not all and (min-width: 1024px) {
-  .k2-ui .k2-lightbox-stage {
-    padding-inline: 0;
-  }
-  .k2-ui .k2-lightbox-name > span {
-    display: none;
-  }
-  .k2-ui .k2-lightbox-wide {
-    display: none;
-  }
-  .k2-ui .k2-lightbox-narrow {
-    display: contents;
-  }
-  .k2-ui .k2-lightbox-text {
-    padding: 20px;
-    border-radius: 0;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .k2-ui .k2-lightbox[open],
-  .k2-ui .k2-lightbox[open]::backdrop,
-  .k2-ui .k2-lightbox-image {
+  .k2-ui .k2-lightbox[open]::backdrop {
     transition: none;
   }
 }
@@ -22829,7 +23353,8 @@
   font-size: 22px;
 }
 
-/* A photograph fills the touch workspace. File actions and embedded viewers keep their header. */
+/* A photograph fills the touch workspace, and its controls float over it. File actions and embedded viewers keep their
+   head. */
 .k2-ui .k2-lightbox[data-touch-gallery] {
   --k2-gallery-edge: clamp(8px, 1.5vmin, 18px);
   --k2-gallery-left: max(var(--k2-gallery-edge), env(safe-area-inset-left));
@@ -22838,45 +23363,63 @@
   background: #151718;
   overscroll-behavior: contain;
 }
+.k2-ui .k2-lightbox[data-touch-gallery] > .k2-lightbox-main {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+}
 .k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-stage {
-  padding: 0;
   touch-action: none;
 }
-.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-head {
-  inset: var(--k2-gallery-top) var(--k2-gallery-right) auto auto;
-  height: auto;
-  background: transparent;
-  padding: 0;
-  border: none;
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-picture-stack {
+  --k2-lightbox-inset: 0px;
+  --k2-lightbox-lift: 0px;
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-sheet {
+  outline: none;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.k2-ui .k2-lightbox[data-touch-gallery] > .k2-lightbox-head {
+  display: contents;
+}
+.k2-ui .k2-lightbox[data-touch-gallery] :is(.k2-lightbox-start, .k2-lightbox-separator) {
+  display: none;
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-actions {
+  position: absolute;
+  top: var(--k2-gallery-top);
+  right: var(--k2-gallery-right);
   z-index: 5;
 }
-.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-name,
-.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-separator {
-  display: none;
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-tools {
+  position: absolute;
+  inset: auto auto max(var(--k2-gallery-edge), env(safe-area-inset-bottom)) 50%;
+  z-index: 5;
+  width: max-content;
+  translate: -50% 0;
 }
 .k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-strip {
   position: absolute;
   inset: 0;
-  width: 100%;
-  max-width: none;
-  height: 100%;
-  margin: 0;
-  padding: var(--k2-gallery-top) var(--k2-gallery-right) 0 var(--k2-gallery-left);
-  background: none;
-  box-shadow: none;
-  border: none;
+  z-index: 3;
   align-items: flex-start;
   justify-content: flex-start;
   gap: 6px;
+  padding: var(--k2-gallery-top) var(--k2-gallery-right) 0 var(--k2-gallery-left);
+  border: 0;
+  background: none;
   pointer-events: none;
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-film {
+  gap: 6px;
+  padding: 0;
 }
 .k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-strip > * {
   pointer-events: auto;
 }
-.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-bar {
-  margin-bottom: max(var(--k2-gallery-edge), env(safe-area-inset-bottom));
-}
-.k2-ui .k2-lightbox[data-touch-gallery] :is(.k2-lightbox-actions, .k2-lightbox-tools, .k2-lightbox-edge, .k2-lightbox-strip > .k2-btn) {
+.k2-ui .k2-lightbox[data-touch-gallery] :is(.k2-lightbox-actions, .k2-lightbox-tools, .k2-lightbox-edge, .k2-lightbox-count) {
   height: 48px;
   background: color-mix(in srgb, var(--k2-surface) 94%, transparent);
   padding: 0;
@@ -22884,12 +23427,15 @@
   border-radius: var(--k2-r-round);
   box-shadow: var(--k2-float);
 }
-.k2-ui .k2-lightbox[data-touch-gallery] .k2-btn {
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-count {
+  position: static;
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-btn.k2-btn {
   height: 48px;
   min-width: 48px;
   border-radius: var(--k2-r-round);
 }
-.k2-ui .k2-lightbox[data-touch-gallery] .k2-btn:not([data-icon-only]) {
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-btn.k2-btn:not([data-icon-only]) {
   padding-inline: 12px;
   font: var(--k2-t-row);
 }
@@ -22909,21 +23455,24 @@
 .k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-thumb {
   height: 48px;
   width: 48px;
-  opacity: 1;
   box-shadow: var(--k2-float);
   border: 2px solid var(--k2-surface);
 }
-.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-thumb[aria-current] {
-  border-color: var(--k2-blue);
-  outline: 2px solid var(--k2-surface);
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-thumb > :is(img, small) {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-thumb > small {
+  display: none;
 }
 @container k2-lightbox (width < 600px) {
-  .k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-thumb {
+  .k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-film {
     display: none;
   }
 }
 @media (max-height: 480px) {
-  .k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-thumb {
+  .k2-ui .k2-lightbox[data-touch-gallery] .k2-lightbox-film {
     display: none;
   }
 }

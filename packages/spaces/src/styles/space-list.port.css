@@ -57,7 +57,7 @@
 /* ── rows: when · sign · title and note · people · urgency · deeds ── */
 .sl-it {
   display: grid;
-  grid-template-columns: 48px 18px minmax(0, 1fr) 88px 68px 36px;
+  grid-template-columns: 68px 18px minmax(0, 1fr) 88px 68px 36px;
   align-items: center;
   column-gap: 10px;
   height: var(--k2-h-row-mark);
@@ -286,7 +286,7 @@
 .sl-now {
   position: relative;
   height: 0;
-  margin: 0 var(--k2-edge) 0 calc(var(--k2-edge) + 58px);
+  margin: 0 var(--k2-edge) 0 calc(var(--k2-edge) + 78px);
   border-top: 1.5px solid var(--sl-c, var(--k2-app, var(--k2-blue)));
   z-index: 2;
 }
@@ -302,7 +302,7 @@
 }
 .sl-now b {
   position: absolute;
-  left: -58px;
+  left: -78px;
   top: -9px;
   font-size: 11.5px;
   line-height: 16px;
@@ -320,7 +320,7 @@
 
 /* ── beside an open item: the people column leaves (the mockup's list beside a task) ── */
 .sl-detail .sl-it {
-  grid-template-columns: 48px 18px minmax(0, 1fr) 68px 36px;
+  grid-template-columns: 68px 18px minmax(0, 1fr) 68px 36px;
 }
 .sl-detail .sl-people {
   display: none;

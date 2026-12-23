@@ -38,11 +38,21 @@ export type OpenNotebookSettingsEventDetail = { tab: string };
 /**
  * Dispatched by the panel's "Copy content" / "Download as .md" actions when
  * the editor is mounted (edit mode) so the action operates on the editor's
- * current `ytext` rather than the SSR-time `contentMd` snapshot.
+ * current `ytext` rather than the SSR-time `contentMd` snapshot. The
+ * editor takes the request with `preventDefault`; a request nobody takes
+ * (the editor still loads, or could not load) is answered by the panel.
  */
 export const EDITOR_COPY_EVENT = "notebooks.editor.copy";
 export const EDITOR_DOWNLOAD_EVENT = "notebooks.editor.download";
 export const EDITOR_PDF_EVENT = "notebooks.editor.pdf";
+
+/**
+ * The bar's "⋯" → panel: copy the note's text or export it. The panel holds the note's current text and asks
+ * the editor where one runs, so the bar and the panel's own menu do the same. It answers while the tap still runs,
+ * because a phone's clipboard and a download take the request only then.
+ */
+export const NOTE_ACTION_EVENT = "notebooks.note.action";
+export type NoteActionEventDetail = { action: "copy" | "markdown" | "pdf" };
 
 export type EditorPdfEventDetail = {
   open: (markdown: string) => void;
@@ -85,7 +95,7 @@ export const NOTE_TITLE_CHANGED_EVENT = "notebooks.note.titleChanged";
 export const SYNC_STATE_EVENT = "notebooks.editor.syncState";
 /** `ended`: the session stopped for good (access or storage); the editor's recovery bar owns what comes next. */
 export type SyncStateEventDetail = { connected: boolean; lastSavedAt: string | null; ended?: boolean };
-/** Panel → editor and workspace bridge: request sync, heading, participants and cursor locations on mount. */
+/** Panel and bar → editor and workspace bridge: request sync, text mode, heading, participants and cursor locations on mount. */
 export const SYNC_STATE_REQUEST_EVENT = "notebooks.editor.syncStateRequest";
 export type SyncStateRequestEventDetail = undefined;
 /** Panel → editor: retry a dropped connection; terminal sync-ended states stay stopped. */

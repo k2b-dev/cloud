@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { sql, storage } from "@k2b/cloud";
 import { type ObjectStoreFile, redactSensitivePath } from "@k2b/cloud/services";
+import { set } from "@k2b/cloud/services/settings";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import { FilegateError } from "@k2b/filegate";
 import { DirectSession } from "@k2b/filegate/utils";
@@ -57,6 +58,8 @@ suite("Files S3 upload sessions against Postgres and S3", () => {
     await sql`CREATE TABLE IF NOT EXISTS settings.entries (key text PRIMARY KEY, value text NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), updated_by uuid)`.simple();
     await sql`CREATE SCHEMA IF NOT EXISTS filesv2`.simple();
     await migrateS3Store();
+    // Maintenance asks the reservations whether a finished session is still needed; these sessions have none.
+    await sql`CREATE TABLE IF NOT EXISTS filesv2.uploads (id text PRIMARY KEY, state text NOT NULL)`.simple();
   });
   useTestSettings({
     "storage.endpoint": process.env.CLOUD_TEST_S3_ENDPOINT,
@@ -254,6 +257,57 @@ suite("Files S3 upload sessions against Postgres and S3", () => {
       code: "session_closed",
     });
     expect(await (await root.contentRaw("in/raced.bin")).text()).toBe("race");
+  });
+
+  test("a limit lowered during an upload refuses every commit without touching the parts; a raised limit lets it finish", async () => {
+    const file = pattern(S3_SEGMENT_BYTES + 10, 6);
+    const created = await root.createSession("in/limited.bin", file.size, { expiresIn: 300 });
+    await new DirectSession(created.lease!.url, browser).upload(file);
+    const tooLarge = { status: 413, code: "limit_exceeded" };
+    try {
+      await set("storage.max_object_bytes", S3_SEGMENT_BYTES);
+      expect(await Promise.all([1, 2, 3].map(() => failure(root.commitSession(created.session.id))))).toEqual([
+        tooLarge,
+        tooLarge,
+        tooLarge,
+      ]);
+      expect(await failure(root.stat("in/limited.bin"))).toEqual({ status: 404, code: "not_found" });
+      // The limit falls after this commit has read it: the store refuses the known total and keeps the parts.
+      const late = withUpload((upload) => ({
+        complete: async (...args) => {
+          await set("storage.max_object_bytes", S3_SEGMENT_BYTES);
+          return upload.complete(...args);
+        },
+      }));
+      await set("storage.max_object_bytes", 32 * 1024 ** 2);
+      expect(await failure(new S3RootClient(root.name, late).commitSession(created.session.id))).toEqual(tooLarge);
+    } finally {
+      await set("storage.max_object_bytes", 32 * 1024 ** 2);
+    }
+    expect(await root.session(created.session.id)).toMatchObject({ state: "open", received: file.size });
+    expect(await root.commitSession(created.session.id)).toMatchObject({ path: "in/limited.bin", size: file.size });
+    expect(await (await root.contentRaw("in/limited.bin")).bytes()).toEqual(await file.bytes());
+  });
+
+  test("an abort that S3 does not confirm ends the session now and its parts with later maintenance", async () => {
+    const created = await root.createSession("in/unconfirmed.bin", S3_SEGMENT_BYTES + 1, { expiresIn: 300, allowAbort: true });
+    await new DirectSession(created.lease!.url, browser).put(0, pattern(S3_SEGMENT_BYTES, 5));
+    const silent = withUpload(() => ({ abort: async () => "unknown" }));
+    const row = async () =>
+      (
+        await sql<{ state: string; terminal_at: Date | null; object_key: string; upload_id: string }[]>`
+          SELECT state, terminal_at, object_key, upload_id FROM filesv2.s3_upload_sessions WHERE id = ${created.session.id}`
+      )[0]!;
+    await new S3RootClient(root.name, silent).abortSession(created.session.id);
+    expect(await root.session(created.session.id)).toMatchObject({ state: "aborted" });
+    expect(await failure(root.commitSession(created.session.id))).toEqual({ status: 409, code: "session_closed" });
+    // A sweep that still gets no answer keeps the upload for the next one.
+    await sweepS3Sessions({ signal: new AbortController().signal }, silent);
+    expect(await row()).toMatchObject({ state: "aborted", terminal_at: null });
+    await sweepS3Sessions({ signal: new AbortController().signal });
+    const ended = await row();
+    expect(ended).toMatchObject({ state: "aborted", terminal_at: expect.any(Date) });
+    expect(await storage.file(ended.object_key).upload.abort(ended.upload_id)).toBe("absent");
   });
 
   test("one segment costs three statements, its status one", async () => {

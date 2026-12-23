@@ -196,13 +196,15 @@ The target provider repeats the Action review immediately before execution;
 a failed review or a per-call `ask` blocks the call. The chat remembering
 scope is not additional authority for Code.
 
-For example, Spaces declares `task.create` and `task.update` as
-`policy: { silent: "shared" }`. An approved version with the matching mandate
-and Space access can create or update tasks unattended. Creating from a
-template or with assignees still requires confirmation for that call.
-In chat, these policies keep the existing behavior: the first call asks and
-the person may remember the Space scope. A per-call confirmation cannot be
-remembered. Deletes and sends continue to require confirmation.
+Spaces declares `silent: "shared"` on both `task.create` and `task.update`.
+An approved version with the matching mandate and Space access can create
+or update tasks unattended. Creating from a template or with assignees
+still requires confirmation for that call.
+
+Only `task.create` of these two Actions adds `chat: "automatic"`. It allows
+a person to create ordinary tasks in a signed-in chat without another prompt.
+For task edits the person can remember approval for the Space. A per-call
+confirmation cannot be remembered. Deletes and sends still require confirmation.
 
 The signed invocation carries empty credential scopes. Once the platform has
 verified its current version mandate and Code principal, the mandate replaces

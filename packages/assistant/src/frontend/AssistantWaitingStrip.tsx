@@ -243,11 +243,12 @@ const questionElement = (content: HTMLElement | undefined, anchor: string): HTML
 
 /**
  * Where the focus lands on a card: the field of a question that asks for a value, while this window may answer it; its
- * sentence; its outcome once answered; else its main button.
+ * sentence; its outcome once answered; else its main button. An approval in the conversation marks its sentence and its
+ * answers with `data-chat-question` and `data-chat-answers`.
  */
 const landingTarget = (element: HTMLElement): HTMLElement | null =>
   element.querySelector<HTMLElement>(".k2b-chat-decision__field input:not(:disabled)") ??
-  element.querySelector<HTMLElement>(".k2b-notice-card__title, .k2b-chat-decision__sentence") ??
+  element.querySelector<HTMLElement>("[data-chat-question], .k2b-notice-card__title, .k2b-chat-decision__sentence") ??
   element.querySelector<HTMLElement>(".k2b-chat-outcome") ??
   element.querySelector<HTMLElement>('[data-chat-primary]:not(:disabled), .k2b-button[data-variant="primary"]:not(:disabled)') ??
   element.querySelector<HTMLElement>("button:not(:disabled), a[href]");
@@ -290,7 +291,7 @@ export const createWaitingQuestionFocus = (input: {
       frame = undefined;
       const answers =
         questionElement(content, anchor)?.querySelector(
-          ".k2b-notice-card__actions, .k2b-chat-decision__answers, .k2b-chat-decision__entry",
+          "[data-chat-answers], .k2b-notice-card__actions, .k2b-chat-decision__answers, .k2b-chat-decision__entry",
         ) ?? null;
       if (answers === observed) return;
       if (observed) observer.unobserve(observed);
@@ -346,7 +347,7 @@ export const createWaitingQuestionFocus = (input: {
     const target = found.target ?? element;
     // A card without anything to focus still takes the focus, so the jump never ends on the page itself.
     if (!found.target && !element.hasAttribute("tabindex")) element.tabIndex = -1;
-    if (target.matches(".k2b-notice-card__title") && !target.hasAttribute("tabindex")) target.tabIndex = -1;
+    if (target.matches("[data-chat-question], .k2b-notice-card__title") && !target.hasAttribute("tabindex")) target.tabIndex = -1;
     target.focus({ preventScroll: true });
   };
 

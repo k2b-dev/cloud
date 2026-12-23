@@ -134,14 +134,17 @@ describe("Notebook attachment preview", () => {
       try {
         await page.locator(".notebooks-attachment-tile__open").first().click();
         const lightbox = page.locator("dialog.k2-lightbox[open]");
-        // Markdown lifts its first heading into the name pill; the file name moves into the facts.
+        // The head names the file; the Markdown keeps its first heading on the sheet.
         await lightbox.locator(".k2b-content-markdown").waitFor();
-        expect(await shownName(page)).toBe("Summer party 2026");
-        expect(await lightbox.locator(".k2-lightbox-name").textContent()).toContain("Summer_party.md");
-        // The dialog's former buttons sit in the action pill: Save to Files, Download and Close.
+        expect(await shownName(page)).toBe("Summer_party.md");
+        expect(await lightbox.locator(".k2b-content-markdown h1").textContent()).toBe("Summer party 2026");
+        // The dialog's former buttons: Download and Close in the head, Save to Files in "…".
         const download = lightbox.locator('a[aria-label="Download"]');
         expect(await download.getAttribute("href")).toBe("/api/notebooks/nb0001/attachments/Att001/content?v=1");
-        expect(await lightbox.locator(" .k2-lightbox-wide button").count()).toBe(1);
+        await lightbox.getByRole("button", { name: "More actions" }).click();
+        await page.getByRole("menuitem", { name: "Save to…" }).waitFor();
+        await page.keyboard.press("Escape");
+        await page.getByRole("menu").waitFor({ state: "detached" });
         // The film strip names all four attachments of the list.
         expect(await lightbox.locator(".k2-lightbox-thumb").count()).toBe(4);
 

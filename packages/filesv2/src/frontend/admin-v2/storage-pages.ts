@@ -19,11 +19,12 @@ export function createStoragePages(props: StoragesData, failed: () => string) {
     return createAdminPages(props.result, after, async (cursor, signal) => {
       // Only the initial overview needs the separate provisioning counters.
       const response = await apiClient.admin.$get(
-        { query: { view: "directories", area, kind, status, q, after: cursor } },
+        { query: { view: "directories", area, kind, status, q, after: cursor || undefined } },
         { init: { signal } },
       );
       const page = await readPage<AdminResult>(response, signal);
-      if (page.issue) throw new Error(failed());
+      // Rows that arrived before a storage backend failed stay. The next page then fails without rows and offers a retry.
+      if (page.issue && page.items.length === 0) throw new Error(failed());
       return page;
     });
   });

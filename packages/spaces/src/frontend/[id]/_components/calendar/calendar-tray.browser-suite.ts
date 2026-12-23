@@ -881,6 +881,41 @@ describe(`Spaces task tray in ${browserName}`, () => {
   }, 60_000);
 });
 
+test("Enter in the duration plans the task, and a second try takes the first one's error away", async () => {
+  const page = await open(desktop);
+  try {
+    let answers = 0;
+    await page.route("**/api/spaces/Space1/items/Late01", (handler) =>
+      handler.request().method() === "PATCH" && ++answers === 1 ? handler.abort("internetdisconnected") : handler.fulfill({ json: {} }),
+    );
+    await page
+      .locator('[data-spaces-tray-item="Late01"]')
+      .getByRole("button", { name: /einplanen/ })
+      .click();
+    const dialog = page.getByRole("dialog");
+    const minutes = dialog.locator('input[type="number"]');
+    await minutes.fill("45");
+    await minutes.press("Enter");
+    // the message a person sees; the hidden live region for assistive technology keeps its last words
+    const error = page.getByText("Keine Verbindung zum Server.", { exact: false }).and(page.locator(":not([data-ui-sdk-announcer])"));
+    await error.waitFor();
+    // the dialog and what was typed stay for the next try
+    expect(await minutes.inputValue()).toBe("45");
+    // and so does the focus: Enter tries again
+    await dialog.locator('input[type="number"]:focus').waitFor();
+    await page.keyboard.press("Enter");
+    await dialog.waitFor({ state: "detached" });
+    await page
+      .getByText(/eingeplant/)
+      .first()
+      .waitFor();
+    await error.waitFor({ state: "detached" });
+    expect(answers).toBe(2);
+  } finally {
+    await page.context().close();
+  }
+}, 60_000);
+
 test("planning a tray task with the keyboard preserves the deadline", async () => {
   const page = await open(phone);
   try {

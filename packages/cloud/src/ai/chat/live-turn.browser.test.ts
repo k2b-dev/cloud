@@ -157,6 +157,199 @@ const emit = async (page: Page, event: AiWireEvent) => {
   await frames(page);
 };
 
+for (const width of [390, 1280]) {
+  test(`only an open chat approval has the wash, including the remember choice (${width}px)`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: "reduce" });
+    try {
+      const errors = pageErrors(page);
+      await page.addInitScript(pinPageDate, testNow);
+      await page.goto(`http://127.0.0.1:${server.port}/?lang=en`);
+      await emit(page, { ...base, seq: 1, type: "turn_started", modelId: "m", providerModel: "m", blocks: [] });
+      const block = actionFixtures("en").note!.block;
+      await emit(page, { ...base, seq: 2, type: "block_set", block });
+      const frame = page.locator("[data-chat-approval]");
+      const background = () => frame.evaluate((node) => getComputedStyle(node).backgroundColor);
+      await settled(page, "[data-chat-approval]");
+      expect(await frame.locator("h3").innerText()).toBe("Week 42");
+      expect(await background()).not.toBe("rgba(0, 0, 0, 0)");
+      expect(await frame.evaluate((node) => getComputedStyle(node).borderWidth)).toBe("0px");
+      expect((await layout(page)).overflowX).toBeLessThanOrEqual(0);
+      await frame.getByRole("checkbox", { name: "Don't ask again in this chat" }).click();
+      await frame.getByRole("button", { name: "Add it", exact: true }).click();
+      await frames(page);
+      expect(await page.evaluate(() => (window as unknown as { approvals: unknown[] }).approvals)).toEqual([
+        { callId: block.callId, approved: true, remember: "chat" },
+      ]);
+      await settled(page, "[data-chat-approval]");
+      expect(await background()).toBe("rgba(0, 0, 0, 0)");
+      expect(await frame.evaluate((node) => node === document.activeElement)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+}
+
+test("a form stays on the chat's background, pairs its number fields on one level and stacks them where they would not fit", async () => {
+  for (const width of [320, 390, 1280]) {
+    const page = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: "reduce" });
+    try {
+      const errors = pageErrors(page);
+      await page.addInitScript(pinPageDate, testNow);
+      await page.goto(`http://127.0.0.1:${server.port}/?lang=en`);
+      await emit(page, { ...base, seq: 1, type: "turn_started", modelId: "m", providerModel: "m", blocks: [] });
+      await emit(page, {
+        ...base,
+        seq: 2,
+        type: "block_set",
+        block: {
+          id: "costs",
+          kind: "tool",
+          name: "demo__query__costs",
+          callId: "costs",
+          status: "completed",
+          args: {},
+          result: { data: {} },
+          form: { state: "open" },
+          view: {
+            version: 1,
+            blocks: [
+              {
+                kind: "Form",
+                id: "costs",
+                title: "Work out the costs",
+                submit: "Work out",
+                then: { query: "demo.query.costs" },
+                fields: [
+                  { kind: "number", name: "guests", label: "Guests", hint: "1 to 80 people", value: 48 },
+                  { kind: "number", name: "drinks", label: "Drinks per person", hint: "Without the buffet", value: 8 },
+                  { kind: "number", name: "budget", label: "Budget", hint: "For everything", value: 2000 },
+                ],
+              },
+            ],
+          },
+        },
+      });
+      const form = page.locator(".cloud-blocks__form");
+      await form.waitFor();
+      await settled(page, ".cloud-blocks__form");
+      const seen = await form.evaluate((node) => ({
+        inputs: [...node.querySelectorAll("input")].map((input) => {
+          const box = input.closest(".k2b-number-input")!.getBoundingClientRect();
+          return { left: Math.round(box.left), top: Math.round(box.top), right: Math.round(box.right) };
+        }),
+        button: Math.round(node.querySelector("button")!.getBoundingClientRect().right),
+        align: getComputedStyle(node.querySelector("input")!).textAlign,
+        font: getComputedStyle(node.querySelector("input")!).fontFamily === getComputedStyle(node).fontFamily,
+        background: getComputedStyle(node).backgroundColor,
+        width: Math.round(node.getBoundingClientRect().width),
+      }));
+      const [guests, drinks, budget] = seen.inputs;
+      expect({ align: seen.align, font: seen.font, background: seen.background }).toEqual({
+        align: "left",
+        font: true,
+        background: "rgba(0, 0, 0, 0)",
+      });
+      expect(budget!.left).toBe(guests!.left);
+      expect(budget!.top).toBeGreaterThan(drinks!.top);
+      expect(seen.button).toBe(budget!.right);
+      expect(drinks!.right).toBe(budget!.right);
+      if (width === 320) {
+        expect(drinks!.left).toBe(guests!.left);
+        expect(drinks!.top).toBeGreaterThan(guests!.top);
+      } else {
+        expect(drinks!.top).toBe(guests!.top);
+        expect(drinks!.left).toBeGreaterThan(guests!.right);
+      }
+      if (width === 1280) {
+        expect(budget!.right - budget!.left).toBe(620);
+        expect(seen.width).toBeGreaterThan(620);
+      }
+      expect(await page.locator("[data-chat-approval]").count()).toBe(0);
+      expect((await layout(page)).overflowX).toBeLessThanOrEqual(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }
+}, 30_000);
+
+test("a live agenda links the full row and only emphasizes the title and arrow", async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, reducedMotion: "reduce" });
+  try {
+    const errors = pageErrors(page);
+    await page.addInitScript(pinPageDate, testNow);
+    await page.goto(`http://127.0.0.1:${server.port}/?lang=en`);
+    await emit(page, { ...base, seq: 1, type: "turn_started", modelId: "m", providerModel: "m", blocks: [] });
+    await emit(page, {
+      ...base,
+      seq: 2,
+      type: "block_set",
+      block: {
+        id: "agenda",
+        kind: "tool",
+        name: "spaces__query__today",
+        callId: "agenda",
+        status: "completed",
+        args: {},
+        result: { data: [] },
+        view: {
+          version: 1,
+          blocks: [
+            {
+              kind: "List",
+              items: [
+                { id: "a", title: "Meet", at: "09:00", href: "/open/spaces.item/~A12345" },
+                { id: "b", title: "Lunch", at: "12:00" },
+              ],
+              row: { id: ["id"], title: ["title"], time: ["at"], href: ["href"] },
+            },
+            {
+              kind: "Choice",
+              id: "place",
+              title: "Where?",
+              mode: "one",
+              options: [{ id: "c", title: "Courtyard" }],
+              option: { id: ["id"], title: ["title"] },
+              submit: "Choose",
+            },
+            {
+              kind: "Table",
+              title: "Guests",
+              columns: [{ label: "Name", path: ["name"] }],
+              rows: [{ name: "Aria" }],
+            },
+          ],
+        },
+      },
+    });
+    await page.getByText("Courtyard", { exact: true }).first().waitFor({ timeout: 5000 });
+    await page.getByText("Aria", { exact: true }).first().waitFor({ state: "attached", timeout: 5000 });
+    const row = page.locator(".cb-ev").first();
+    const style = () =>
+      row.evaluate((node) => ({
+        background: getComputedStyle(node).backgroundColor,
+        time: getComputedStyle(node.querySelector(".t")!).color,
+        title: getComputedStyle(node.querySelector(".nm")!).textDecorationLine,
+        arrow: getComputedStyle(node.querySelector("i")!).color,
+      }));
+    const before = await style();
+    await row.hover({ position: { x: 4, y: 12 } });
+    await settled(page, ".cb-ev");
+    const after = await style();
+    expect(after.background).toBe(before.background);
+    expect(after.time).toBe(before.time);
+    expect(after.title).toBe("underline");
+    expect(after.arrow).not.toBe(before.arrow);
+    expect(await row.locator("a:hover").getAttribute("href")).toBe("/open/spaces.item/~A12345");
+    expect(await page.locator(".cb-ev").last().locator("a, .ti-chevron-right").count()).toBe(0);
+    expect(await page.locator("[data-chat-approval]").count()).toBe(0);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
 test("thinking details show only duration, including legacy model text, in both request languages", async () => {
   const raw = "INTERNAL_INSTRUCTION code_Open42 22222222-2222-4222-8222-222222222222 code_run({code: 'return 42'})";
   for (const locale of ["de", "en"])

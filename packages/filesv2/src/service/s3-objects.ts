@@ -18,14 +18,18 @@ export async function lockObjects(tx: typeof sql, keys: readonly string[]): Prom
     FROM (SELECT DISTINCT key COLLATE "C" AS key FROM unnest(${sql.array([...keys], "text")}::text[]) AS given(key) ORDER BY 1) ordered`;
 }
 
+/** How long an object without a revision stays, for statements that queue the objects of the rows they delete. */
+export const deletionDelayDays = (): Promise<number> => coreSettings.get<number>("storage.deleted_object_retention_days");
+
 /**
  * Queue objects that may have lost their last revision. Deletion waits for `storage.deleted_object_retention_days`, so a
  * database restored from a backup of that age still finds its bytes; the sweep deletes an object only if no revision
- * names it then.
+ * names it then. Every lost reference adds its own row and with it a later deadline: a backup from before the last one
+ * was lost needs the bytes for the full delay after that.
  */
 export async function scheduleObjectDeletions(tx: typeof sql, keys: readonly string[]): Promise<void> {
   if (keys.length === 0) return;
-  const days = await coreSettings.get<number>("storage.deleted_object_retention_days");
+  const days = await deletionDelayDays();
   await tx`INSERT INTO filesv2.s3_object_deletions (object_key, due_at)
     SELECT key, now() + make_interval(days => ${days}) FROM unnest(${sql.array([...new Set(keys)], "text")}::text[]) AS key`;
 }
@@ -37,7 +41,7 @@ export async function scheduleObjectDeletions(tx: typeof sql, keys: readonly str
  * queued. No object lock: the sweep locks rows before objects, and this would lock them the other way round.
  */
 export async function postponeObjectDeletion(key: string): Promise<void> {
-  const days = await coreSettings.get<number>("storage.deleted_object_retention_days");
+  const days = await deletionDelayDays();
   await sql`
     WITH moved AS (
       UPDATE filesv2.s3_object_deletions SET due_at = now() + make_interval(days => ${days}) WHERE object_key = ${key} RETURNING 1
@@ -47,8 +51,8 @@ export async function postponeObjectDeletion(key: string): Promise<void> {
 }
 
 /**
- * Delete due objects that no revision names, in bounded batches. A failed delete stays queued with a growing delay and
- * its error, so the next maintenance run retries it.
+ * Delete due objects that no revision names and that no later row keeps longer, in bounded batches. A failed delete stays
+ * queued with a growing delay and its error, so the next maintenance run retries it.
  */
 export async function sweepObjectDeletions(
   input: { signal: AbortSignal; heartbeat?: () => Promise<unknown> },
@@ -66,10 +70,13 @@ export async function sweepObjectDeletions(
       if (rows.length === 0) return 0;
       const keys = [...new Set(rows.map((row) => row.object_key))];
       await lockObjects(tx, keys);
+      // One statement, so one snapshot: a removal that commits meanwhile shows its revision or its later row, never neither.
       const used = new Set(
         (
           await tx<{ object_key: string }[]>`
-            SELECT DISTINCT object_key FROM filesv2.s3_revisions WHERE object_key = ANY(${sql.array(keys, "text")}::text[])`
+            SELECT object_key FROM filesv2.s3_revisions WHERE object_key = ANY(${sql.array(keys, "text")}::text[])
+            UNION
+            SELECT object_key FROM filesv2.s3_object_deletions WHERE object_key = ANY(${sql.array(keys, "text")}::text[]) AND due_at > now()`
         ).map((row) => row.object_key),
       );
       const errors = new Map<string, string>();

@@ -202,6 +202,10 @@ describe("policy declarations and mixed manifests", () => {
       { approval: "rememberable" },
       { review: undefined },
       { policy: { silent: "you", routines: true } },
+      { policy: { silent: "you", chat: true } },
+      { policy: { silent: "shared", chat: "automatic" }, idempotency: "none" },
+      { policy: { ask: "sends", chat: "automatic" } },
+      { policy: { ask: "deletes", chat: "automatic" } },
       { policy: { ask: "sensitive", routines: false } },
       { policy: { silent: "unknown" } },
       { policy: { ask: "unknown" } },
@@ -220,6 +224,31 @@ describe("policy declarations and mixed manifests", () => {
     const localized = resolveCapabilityManifestPresentation(compiled.manifest, compiled.presentation, "de");
     expect(localized.policies).toEqual(compiled.manifest.policies);
     expect(capabilityActionPolicy(localized, "send")).toEqual({ ask: "sends" });
+  });
+  test("automatic chat actions must carry an idempotency key even in a remote manifest", () => {
+    const source = compileReviewFixture({ silent: "shared", chat: "automatic" }).manifest;
+    expect(CapabilityManifestSchema.parse(source).actions).toHaveLength(1);
+    expect(
+      CapabilityManifestSchema.parse({ ...source, actions: source.actions.map((action) => ({ ...action, idempotency: "none" })) }).actions,
+    ).toEqual([]);
+  });
+  test("a remote manifest cannot make a deleting or sending Action silent, rememberable or free of approval", () => {
+    const silent = compileReviewFixture({ silent: "shared" }).manifest;
+    const legacy = compileReviewFixture(null).manifest;
+    for (const source of [silent, legacy])
+      for (const effect of [{ destructive: true }, { openWorld: true }])
+        for (const approval of ["rememberable", "none"] as const)
+          expect(
+            CapabilityManifestSchema.parse({ ...source, actions: source.actions.map((action) => ({ ...action, ...effect, approval })) })
+              .actions,
+          ).toEqual([]);
+    // The same Actions without the claim stay: they ask every time.
+    expect(
+      CapabilityManifestSchema.parse({
+        ...legacy,
+        actions: legacy.actions.map((action) => ({ ...action, openWorld: true, approval: undefined })),
+      }).actions,
+    ).toHaveLength(1);
   });
   test("policy lookup ignores inherited object properties", () => {
     const manifest = compile(definition()).manifest;

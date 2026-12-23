@@ -8,7 +8,7 @@ export const S3_MAX_PARTS = 10_000;
 export const S3_MAX_COPY_OBJECT_BYTES = 5 * 1024 ** 3;
 /** Part size when the object is small enough; S3 tooling commonly uses 8 MiB. */
 export const DEFAULT_PART_BYTES = 8 * MiB;
-/** Memory budget of one part. A streamed write holds at most two parts (one sending, one reading). */
+/** Memory budget of one part. A streamed write holds at most two parts, including requests in flight. */
 export const MAX_PART_BYTES = 64 * MiB;
 /** Largest object a streamed write accepts: 10,000 parts of the part budget (625 GiB). */
 export const MAX_STREAMED_OBJECT_BYTES = S3_MAX_PARTS * MAX_PART_BYTES;

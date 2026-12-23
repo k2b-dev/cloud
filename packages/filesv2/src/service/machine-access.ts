@@ -33,7 +33,6 @@ import { machineStorage } from "../data/machine-storage";
 import type { MachineOwner, MachineStorage } from "../machine-contracts";
 import { FilesError } from "./errors";
 import { relativePath } from "./paths";
-import { S3_ROOT } from "./s3-root";
 
 const requestIds = new WeakMap<RequestActor, string>();
 /** Each transport call gets its own actor object, so concurrent requests cannot share audit context. */
@@ -108,27 +107,23 @@ const principalCondition = (actor: RequestActor) =>
       authenticatedOnly: sql`a.authenticated_only`,
     },
   });
-/**
- * Which of the actor's own Cloud bases live in S3, as `kind:identity_id`. Every request reads the bases it may use from
- * other storage anyway; this rides in that statement, so knowing the backend costs no statement of its own. Without own
- * identities, as for a service account, there is nothing to look up.
- */
-const s3Bases = (identityIds: readonly string[]) =>
+/** Own Cloud bindings share the storage-grants read; backend selection adds no hot-path statement. */
+const ownBases = (identityIds: readonly string[]) =>
   identityIds.length
-    ? sql`ARRAY(SELECT o.kind || ':' || o.identity_id FROM filesv2.bases o
-      WHERE o.area = 'cloud' AND o.root = ${S3_ROOT} AND o.identity_id = ANY(${toPgUuidArray([...identityIds])}::uuid[]))`
-    : sql`'{}'::text[]`;
+    ? sql`COALESCE((SELECT jsonb_agg(to_jsonb(o)) FROM filesv2.bases o
+      WHERE o.area = 'cloud' AND o.identity_id = ANY(${toPgUuidArray([...identityIds])}::uuid[])), '[]'::jsonb)`
+    : sql`'[]'::jsonb`;
 type LookedUpStorage = Binding & { server_url: string; owner: MachineOwner };
 /** Search resolves only its requested storage bases, with presentation facts in the same statement. */
 export async function lookupStorageCandidates(
   actor: RequestActor,
   baseIds: string[],
   ownIdentityIds: readonly string[] = [],
-): Promise<{ rows: LookedUpStorage[]; s3: Set<string> }> {
+): Promise<{ rows: LookedUpStorage[]; own: Binding[] }> {
   const principal = principalCondition(actor);
-  // One row at least, which carries the S3 bases even when no storage matches.
-  const rows = await sql<((LookedUpStorage | { [key in keyof LookedUpStorage]: null }) & { s3: string[] })[]>`
-    SELECT own.s3, granted.* FROM (SELECT ${s3Bases(ownIdentityIds)} AS s3) own
+  // One row at least, which carries the own bindings even when no storage matches.
+  const rows = await sql<((LookedUpStorage | { [key in keyof LookedUpStorage]: null }) & { own: Binding[] })[]>`
+    SELECT own.bindings AS own, granted.* FROM (SELECT ${ownBases(ownIdentityIds)} AS bindings) own
     LEFT JOIN LATERAL (
       SELECT b.*, m.server_url,
         jsonb_build_object('id', m.owner_id, 'kind', m.owner_kind, 'name', COALESCE(sa.name, m.owner_name)) AS owner
@@ -141,18 +136,18 @@ export async function lookupStorageCandidates(
     ) granted ON true
   `;
   return {
-    rows: rows.flatMap(({ s3: _s3, ...row }) => (row.id === null ? [] : [row])),
-    s3: new Set(rows[0]?.s3 ?? []),
+    rows: rows.flatMap(({ own: _own, ...row }) => (row.id === null ? [] : [row])),
+    own: rows[0]?.own ?? [],
   };
 }
 export async function storageCandidates(
   actor: RequestActor,
   ownIdentityIds: readonly string[] = [],
-): Promise<{ rows: Binding[]; s3: Set<string> }> {
-  const [facts] = await sql<{ exists: boolean; s3: string[] }[]>`
-    SELECT EXISTS(SELECT 1 FROM filesv2.machine_storage) AS exists, ${s3Bases(ownIdentityIds)} AS s3`;
-  const s3 = new Set(facts?.s3 ?? []);
-  if (!facts?.exists) return { rows: [], s3 };
+): Promise<{ rows: Binding[]; own: Binding[] }> {
+  const [facts] = await sql<{ exists: boolean; own: Binding[] }[]>`
+    SELECT EXISTS(SELECT 1 FROM filesv2.machine_storage) AS exists, ${ownBases(ownIdentityIds)} AS own`;
+  const own = facts?.own ?? [];
+  if (!facts?.exists) return { rows: [], own };
   const principal = principalCondition(actor);
   const result: Binding[] = [];
   let after: string | null = null;
@@ -166,7 +161,7 @@ export async function storageCandidates(
     result.push(...rows);
     after = rows.length === 50 ? rows.at(-1)!.id : null;
   } while (after);
-  return { rows: result, s3 };
+  return { rows: result, own };
 }
 /** Trash retains the authority of its original path, rather than acquiring an unrelated grant. */
 export async function storageTrashPath(bindingId: string, path: string): Promise<string> {

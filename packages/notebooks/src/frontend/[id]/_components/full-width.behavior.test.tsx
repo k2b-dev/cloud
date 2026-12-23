@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import { createRoot, onCleanup, onMount } from "solid-js";
-import { isServer, render } from "solid-js/web";
+import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../ui/test/dom";
 import { FULL_WIDTH_PREFERENCE_EVENT } from "./detail/events";
 import { readFullWidth, setFullWidth } from "./settings/NotebookSettingsStore";
@@ -168,6 +168,48 @@ describe("personal full-width bridge", () => {
       expect(view.command()).toBeUndefined();
     } finally {
       view.cleanup();
+    }
+  });
+
+  // The bar leaves out the comments and the title's pickers where the app is as narrow as a phone, whatever the window.
+  test("an app narrower than 600 px has the phone's entries in ⋯, also in a wide window", async () => {
+    const dom = createDomTestHarness();
+    delegateEvents(["click"], dom.document);
+    const { LocaleProvider } = await import("@k2b/ui");
+    const { default: NoteViewMenu } = await import("./NoteViewMenu");
+    const layout = hostLayout(dom, 601);
+    const dispose = render(
+      () => (
+        <LocaleProvider locale="de">
+          <div class="notebook-document-surface" />
+          <NoteViewMenu
+            mode="edit"
+            fullWidth={false}
+            initialRich
+            compact
+            look={() => ({ icon: null, cover: null })}
+            comments={{ open: 2, onOpen: () => {} }}
+            host={() => document.querySelector(".notebook-document-surface")}
+          />
+        </LocaleProvider>
+      ),
+      dom.root,
+    );
+    const entries = () => [...document.querySelectorAll('[role="menuitem"]')].map((entry) => entry.textContent?.trim());
+    try {
+      expect(window.innerWidth).toBe(1680);
+      document.querySelector<HTMLButtonElement>('button[aria-label="Weitere Aktionen"]')!.click();
+      while (!document.querySelector('[role="menuitemcheckbox"]')) await Bun.sleep(5);
+      expect(entries()).toEqual([]);
+      layout.resize(599);
+      expect(entries()).toEqual(["Symbol", "Titelbild", "Kommentare, 2 offen"]);
+      layout.resize(601);
+      expect(entries()).toEqual([]);
+    } finally {
+      dispose();
+      await dom.settlePopupTimers();
+      layout.cleanup();
+      dom.cleanup();
     }
   });
 

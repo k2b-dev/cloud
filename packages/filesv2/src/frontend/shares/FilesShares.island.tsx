@@ -13,6 +13,7 @@ import {
   Inline,
   Menu,
   Notice,
+  navRail,
   Pane,
   Prose,
   RecordHead,
@@ -34,6 +35,7 @@ import { useStartMessages } from "../start/start-messages";
 import { filesUrl } from "../urls";
 import { entrySign, pictureOf } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
+import { createQuickAccess } from "../v2/quick-access";
 import { useSharesMessages } from "./shares-messages";
 import { ACCESS_DAYS, CONTENT_SHOWN, type FilesSharesProps, hasShareStorage } from "./shares-model";
 
@@ -65,6 +67,7 @@ export default function FilesShares(props: FilesSharesProps) {
   const locale = useLocale();
   const toast = useToast();
   const now = () => new Date(props.now).getTime();
+  const quick = createQuickAccess(() => props.quick);
 
   // a first page the server could not read loads in the browser, and a failure there offers to try again
   const pages = query.createInfinite({
@@ -320,7 +323,8 @@ export default function FilesShares(props: FilesSharesProps) {
 
   return (
     <Workspace
-      sidebar={<FilesNav bases={props.bases ?? []} shareCount={props.shareCount} current="shares" />}
+      sidebar={<FilesNav bases={props.bases ?? []} shareCount={props.shareCount} quick={quick} current="shares" />}
+      collapsible={navRail}
       primary={createAction(props.bases ?? [], s().create)}
       // the open link stands beside the list; without one the list has the whole width
       detail={props.open ? 400 : undefined}

@@ -1,6 +1,7 @@
 import { createMemo, For, type JSX, Show } from "solid-js";
 import { isV2Block, V2Block } from "./BlockKinds";
 import { BlockLeaf } from "./BlockTree";
+import type { ViewFormHost } from "./forms";
 import type { Block } from "./schema";
 
 export type WidgetBlockTreeProps = {
@@ -9,6 +10,8 @@ export type WidgetBlockTreeProps = {
   accent?: string;
   locale: string;
   timeZone: string;
+  /** Where the view's one form is answered; the dashboard replaces the view with the answer. */
+  form?: ViewFormHost;
 };
 
 /**
@@ -38,10 +41,10 @@ export function WidgetBlockTree(props: WidgetBlockTreeProps): JSX.Element {
           {block.title}
         </h4>
         <Show when={block.description}>{(description) => <p class="cloud-blocks__hint">{description()}</p>}</Show>
-        <WidgetBlockTree blocks={block.children} accent={props.accent} locale={props.locale} timeZone={props.timeZone} />
+        <WidgetBlockTree blocks={block.children} accent={props.accent} locale={props.locale} timeZone={props.timeZone} form={props.form} />
       </section>
     ) : (
-      <BlockLeaf block={block} host="result" locale={props.locale} timeZone={props.timeZone} />
+      <BlockLeaf block={block} host="result" locale={props.locale} timeZone={props.timeZone} form={props.form} />
     );
   return (
     <For each={groups()}>

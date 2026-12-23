@@ -174,7 +174,7 @@ export default function TaskAttachmentsSection(props: {
       if (itemId === props.itemId && props.canWrite) await removal.mutate({ attachment, itemId });
   };
 
-  /** Every shown attachment in the Lightbox, in the order of the rows, with its deeds in the Lightbox's pill. */
+  /** Every shown attachment in the Lightbox, in the order of the rows, with its deeds in the Lightbox's menu. */
   const lightboxItems = createMemo<LightboxItem[]>(() =>
     media().map((attachment) => ({
       name: attachment.filename,
@@ -185,7 +185,9 @@ export default function TaskAttachmentsSection(props: {
       downloadUrl: contentUrl(attachment, true),
       actions: [
         { label: saveFilesLabel(locale()), icon: SAVE_FILES_ICON, onClick: () => void saveFiles([saveSource(attachment)]) },
-        ...(props.canWrite ? [{ label: t.deleteAttachment, icon: "ti ti-trash", onClick: () => void deleteAttachment(attachment) }] : []),
+        ...(props.canWrite
+          ? [{ label: t.deleteAttachment, icon: "ti ti-trash", danger: true, onClick: () => void deleteAttachment(attachment) }]
+          : []),
       ],
     })),
   );

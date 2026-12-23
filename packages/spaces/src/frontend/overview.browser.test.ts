@@ -2,7 +2,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { launchHookMs, settled } from "../../../ui/test/browser";
-import { createScreenBrowser, layoutProblems, narrow, phone, type View, wide } from "../../test/v2-screen-browser";
+import { createScreenBrowser, layoutProblems, narrow, ORIGIN, phone, type View, wide } from "../../test/v2-screen-browser";
+import type { OverviewWork } from "../overview-contracts";
 import { OVERVIEW_NOW, overviewSpaces, overviewWorkFor } from "./overview.fixture";
 
 // The Spaces home on v2: the work of a view, what changed lately, the Spaces in the sidebar and a new Space. The test
@@ -125,6 +126,87 @@ describe("the Spaces home on v2", () => {
           });
         expect(await layoutProblems(tab)).toEqual([]);
         expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  // Every word the time column can hold, in both languages: it stands on one line, clear of the circle beside it and of
+  // the now line's own time.
+  for (const locale of ["de", "en"])
+    test(`1440 ${locale}: the time column holds its longest words on one line`, async () => {
+      const row = (shortId: string, title: string, extra: Partial<OverviewWork["items"][number]>): OverviewWork["items"][number] => ({
+        shortId,
+        title,
+        spaceShortId: "Space1",
+        spaceName: "Planning",
+        spaceColor: "#6366f1",
+        priority: null,
+        startsAt: null,
+        endsAt: null,
+        deadline: null,
+        deadlineAllDay: false,
+        canWrite: true,
+        ...extra,
+      });
+      const { context, tab } = await screen.open(wide, "/app/spaces", {
+        pages: ["/app/spaces"],
+        now: OVERVIEW_NOW,
+        locale,
+        api: (url) =>
+          url.pathname === "/api/spaces/overview/work"
+            ? {
+                view: "upcoming",
+                nextOffset: null,
+                counts: { mine: 0, today: 0, upcoming: 5 },
+                day: { at: "2026-10-15T07:00:00.000Z", overdue: 0 },
+                items: [
+                  row("Item31", "Whole day", { deadline: "2026-10-15", deadlineAllDay: true }),
+                  row("Item32", "Night shift", { startsAt: "2026-10-14T22:00:00+02:00", endsAt: "2026-10-15T09:30:00+02:00" }),
+                  row("Item33", "Next shift", { startsAt: "2026-10-15T22:00:00+02:00", endsAt: "2026-10-16T06:00:00+02:00" }),
+                  row("Item34", "September", { deadline: "2027-09-30", deadlineAllDay: true }),
+                  row("Item35", "Undated", {}),
+                ],
+              }
+            : { data: [], nextCursor: null },
+      });
+      try {
+        await tab.locator('[data-k2-part="Tabs"] .k2-tab[href*="view=upcoming"]').click();
+        await tab.getByText("Undated").waitFor();
+        // the widths count only in the typeface the page has
+        await tab.addStyleTag({ url: `${ORIGIN}/onest.css` });
+        await tab.evaluate(async () => {
+          await Promise.all(["400", "600"].map((weight) => document.fonts.load(`${weight} 12.5px Onest`)));
+          await document.fonts.ready;
+        });
+        const rows = await tab.evaluate(() => {
+          const wordsOf = (element: Element) => {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            return range.getBoundingClientRect();
+          };
+          const now = wordsOf(document.querySelector(".xp-now b")!);
+          return [...document.querySelectorAll(".xp-it")].map((entry) => {
+            const when = entry.querySelector(".xp-when")!;
+            const words = wordsOf(when);
+            const mark = entry.querySelector(".xp-tick, .xp-evm")!.getBoundingClientRect();
+            return {
+              text: when.textContent,
+              width: Math.round(words.width),
+              oneLine: words.height < 24,
+              clear: mark.left - words.right >= 8,
+              offNow: words.bottom <= now.top || words.top >= now.bottom,
+            };
+          });
+        });
+        if (process.env.SPACES_SCREENSHOTS) {
+          const directory = resolve(import.meta.dir, "../../../..", process.env.SPACES_SCREENSHOTS);
+          await mkdir(directory, { recursive: true });
+          await tab.screenshot({ path: resolve(directory, `overview-times-${locale}.png`) });
+        }
+        expect(rows).toHaveLength(5);
+        expect(rows.filter((entry) => !entry.oneLine || !entry.clear || !entry.offNow)).toEqual([]);
+        expect(rows.at(-1)?.text).toBe("–");
       } finally {
         await context.close();
       }

@@ -1,13 +1,12 @@
 import { openCommand } from "@k2b/cloud/browser/commands";
 import { publishPageContext } from "@k2b/cloud/browser/panel";
-import { WorkspaceNavigationProvider } from "@k2b/cloud/ssr/islands";
 import { layout } from "@k2b/cloud/ssr/layout-runtime";
 import { beginNavigation, navigate as commitHistory, type LinkNavigateEvent, listenPopState, swapPage } from "@k2b/ssr/nav";
-import { AppWorkspace, ButtonLink, createNavigation, Dropdown, Illustration, InlineGuidance, Placeholder, toast, useLocale } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { AppWorkspace, ButtonLink, Illustration, InlineGuidance, Placeholder, toast, useLocale } from "@k2b/ui";
+import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
 import type { ActivityEntry } from "../activity-contracts";
 import { apiClient } from "../api/client";
-import { ErrorSchema, type FileEntry, type MarkedEntry } from "../contracts";
+import { ErrorSchema, type FileEntry, type MarkedEntry, type QuickPlace } from "../contracts";
 import ActivityView from "./ActivityView";
 import { createActivityVersionLoader } from "./activity-versions";
 import Browser from "./Browser";
@@ -47,13 +46,11 @@ import TrashView from "./TrashView";
 import { snapshotTitle } from "./trail";
 import { UploadSurface } from "./UploadPanel";
 import { activityUrl, editorUrl, filesUrl, leavesWorkspace, parseActivityFilters, showsOverview } from "./urls";
-import { FilesNavTitle } from "./v2/files-nav";
+import { FilesColumns, FilesFrame } from "./v2/FilesFrame";
+import { FilesPhoneNav, type FilesPlace } from "./v2/files-nav";
+import { createQuickAccess } from "./v2/quick-access";
 import { createWorkspaceState, type MovedSnapshot, type WorkspaceSnapshot } from "./workspace-state";
 
-const ancestors = (path: string) => {
-  const parts = path.split("/").filter(Boolean);
-  return parts.map((_, index) => parts.slice(0, index + 1).join("/"));
-};
 const viewOf = (source: string) => new URL(source, "https://files.invalid").searchParams.get("view");
 const viewUrl = (baseId: string | null | undefined, view: "trash" | "shares" | "recent" | "favorites") =>
   `${filesUrl(baseId ?? undefined)}${baseId ? "&" : "?"}view=${view}`;
@@ -68,6 +65,12 @@ export default function Workspace(props: {
   timeZone?: string;
   /** Configured history retention, named when a history search finds nothing. */
   retentionDays?: number;
+  /** Active links of the person, counted in the sidebar; null when it could not be read. */
+  shareCount?: number | null;
+  /** The folders the person marked as favorites, as the sidebar lists them. */
+  quick?: readonly QuickPlace[];
+  /** The kept widths of the frame's columns from the request's cookie, so the first frame stands at them. */
+  widths?: readonly (number | null)[];
 }) {
   const t = useFilesMessages();
   const b = useBrowserMessages();
@@ -149,13 +152,13 @@ export default function Workspace(props: {
                 async (after) => {
                   const response = search
                     ? await apiClient.bases[":baseId"].search.$get(
-                        { param: { baseId: selected.id }, query: { ...page, after, ...searchRequest(search) } },
+                        { param: { baseId: selected.id }, query: { ...page, after, facts: "1", ...searchRequest(search) } },
                         { init: { signal } },
                       )
                     : await apiClient.bases[":baseId"].entries.$get(
                         {
                           param: { baseId: selected.id },
-                          query: { ...page, after, ...browseQuery(browseOptions(url.searchParams, preference(selected.id))) },
+                          query: { ...page, after, facts: "1", ...browseQuery(browseOptions(url.searchParams, preference(selected.id))) },
                         },
                         { init: { signal } },
                       );
@@ -220,7 +223,6 @@ export default function Workspace(props: {
     previousSnapshot = snapshot();
   });
   const overview = () => showsOverview(new URL(snapshot().source, "https://files.invalid").searchParams, snapshot().bases.items.length);
-  const hasOverview = () => snapshot().bases.items.length > 1;
   // Uploads belong to the workspace, not to a folder view: navigating or opening the editor keeps them running.
   const uploads = createFilesUploads();
   const [preserveSelection, setPreserveSelection] = createSignal(false);
@@ -228,21 +230,13 @@ export default function Workspace(props: {
   createEffect(() => {
     if (workspace.pending()) activePoll?.abort();
   });
-  // Every load returns fresh base objects; the sidebar tree only re-renders when a base really changed.
-  const heading = useStartMessages();
-  const bases = createMemo<WorkspaceSnapshot["bases"]["items"]>((previous = []) => {
-    const next = snapshot().bases.items.map((base) => {
-      const known = previous.find((item) => item.id === base.id);
-      return known &&
-        known.name === base.name &&
-        known.status === base.status &&
-        known.kind === base.kind &&
-        known.locationKey === base.locationKey
-        ? known
-        : base;
-    });
-    return previous.length === next.length && previous.every((item, index) => item === next[index]) ? previous : next;
-  });
+  const start = useStartMessages();
+  // The one state of the quick access: it outlives the sidebar, which leaves while a document is open.
+  const quick = createQuickAccess(() => props.quick ?? []);
+  // A star set in the details changes the sidebar at once.
+  const noteFavorite = (baseId: string, entry: FileEntry, favorite: boolean) => {
+    if (entry.directory) quick.note({ baseId, path: entry.path, name: entry.name }, favorite);
+  };
   const selected = () => snapshot().bases.items.find((base) => base.id === snapshot().selectedId);
   const currentPath = () => snapshot().directory?.path ?? "";
   const currentView = () => viewOf(snapshot().source);
@@ -322,6 +316,8 @@ export default function Workspace(props: {
     onRestoreTrash: (entry, options) => restoreActivity(entry, options?.name, h().actionFailed),
     onMoveBack: async (entry) => {
       await moveActivityBack(entry, h().actionFailed);
+      if (isCurrent(entry.after) && entry.after.publicBaseId && entry.after.relativePath)
+        quick.leave(entry.after.publicBaseId, [entry.after.relativePath]);
     },
     onRecheck: async (entry) => {
       await recheckActivity(entry, h().actionFailed);
@@ -398,39 +394,18 @@ export default function Workspace(props: {
   };
   const dialogLifetime = new AbortController();
   onCleanup(() => dialogLifetime.abort());
-  // The sidebar's Activity replaces Recent: it always opens "Me" across all storage (approved 08.11.); inside Activity
-  // the entry keeps the current filters. A storage's own history is "Activity of this storage" in its menu.
-  const activityHref = () => (currentView() === "activity" ? activityUrl(activityFilters()) : activityUrl({ actor: "me" }));
-  const navigation = createNavigation({
-    items: () => [
-      // "Zuletzt" is a page of @k2b/ui v2 of its own: a plain link, never opened in place here.
-      { id: "recent", label: b().recent, icon: "ti ti-clock", href: filesUrl(), active: false },
-      {
-        id: "activity",
-        label: b().activity,
-        icon: "ti ti-history",
-        href: activityHref(),
-        active: currentView() === "activity",
-        navigation: "enhanced" as const,
-        scroll: "manual" as const,
-      },
-      {
-        id: "shares",
-        label: b().shares,
-        icon: "ti ti-world-share",
-        href: viewUrl(snapshot().selectedId, "shares"),
-        navigation: "enhanced" as const,
-      },
-      ...snapshot().bases.items.map((base) => ({
-        id: base.id,
-        label: baseLabel(base, b(), locale()),
-        icon: base.kind === "users" ? "ti ti-home" : "ti ti-users",
-        href: filesUrl(base.id),
-        active: snapshot().selectedId === base.id && currentView() !== "activity",
-        navigation: "enhanced" as const,
-        scroll: "manual" as const,
-      })),
-    ],
+  /** The place the sidebar marks: a page across the storages, or the open folder; none where no storage is there. */
+  const place = (): FilesPlace | null => {
+    const view = currentView();
+    if (view === "activity" || view === "trash" || view === "favorites") return view;
+    const baseId = snapshot().selectedId;
+    return baseId ? { baseId, path: snapshot().moved?.path ?? currentPath() } : null;
+  };
+  const navigation = () => ({
+    bases: snapshot().bases.items,
+    shareCount: props.shareCount ?? null,
+    quick,
+    current: place(),
     onNavigate,
   });
   onMount(() =>
@@ -471,115 +446,7 @@ export default function Workspace(props: {
     ),
   );
 
-  /*
-   * Sidebar tree: subfolders are loaded on demand and lists are swapped only once fresh data arrived.
-   * After every navigation exactly the current path is expanded; the user may then open or close
-   * any branch until the next navigation.
-   */
-  const [folders, setFolders] = createSignal<Record<string, FileEntry[]>>({});
-  const treeId = (baseId: string, path: string) =>
-    JSON.stringify([baseId, snapshot().bases.items.find((base) => base.id === baseId)?.locationKey ?? null, path]);
-  const pathIds = (baseId: string | null, path: string) =>
-    baseId ? [treeId(baseId, ""), ...ancestors(path).map((item) => treeId(baseId, item))] : [];
-  const [expanded, setExpanded] = createSignal<readonly string[]>(pathIds(props.initial.selectedId, props.initial.directory?.path ?? ""));
-  const mergeFolders = (key: string, dirs: FileEntry[]) =>
-    setFolders((current) => {
-      const previous = current[key] ?? [];
-      const next = dirs.map((entry) => previous.find((item) => item.path === entry.path && item.name === entry.name) ?? entry);
-      if (previous.length === next.length && previous.every((item, index) => item === next[index])) return current;
-      return { ...current, [key]: next };
-    });
-  const inFlight = new Map<string, AbortController>();
-  const folderPages = new Map<string, number>();
-  const [folderCursors, setFolderCursors] = createSignal<Record<string, string | null>>({});
-  onCleanup(() => {
-    for (const request of inFlight.values()) request.abort();
-  });
-  const loadFolders = async (baseId: string, path: string, force = false, after?: string, background?: AbortSignal) => {
-    const key = treeId(baseId, path);
-    if (background && inFlight.has(key)) return;
-    if ((!force && inFlight.has(key)) || (!force && !after && folders()[key] !== undefined)) return;
-    inFlight.get(key)?.abort();
-    const request = new AbortController();
-    inFlight.set(key, request);
-    const signal = background ? AbortSignal.any([background, request.signal]) : request.signal;
-    try {
-      const items = after ? [...(folders()[key] ?? [])] : [];
-      let next = after;
-      let pages = after ? (folderPages.get(key) ?? 1) : 0;
-      const pageCount = background ? (folderPages.get(key) ?? 1) : 1;
-      for (let index = 0; index < pageCount; index++) {
-        signal.throwIfAborted();
-        const response = await apiClient.bases[":baseId"].entries.$get(
-          { param: { baseId }, query: { path, after: next, type: "directories" } },
-          { init: { signal } },
-        );
-        if (!response.ok) {
-          const error = ErrorSchema.safeParse(await response.clone().json());
-          if (next && error.success && error.data.code === "cursor_invalid" && !signal.aborted) {
-            inFlight.delete(key);
-            folderPages.delete(key);
-            mergeFolders(key, []);
-            setCursorNotice(true);
-            await loadFolders(baseId, path, true, undefined, background);
-            return;
-          }
-          if (!signal.aborted && key === treeId(baseId, path) && (Number(response.status) === 403 || Number(response.status) === 404)) {
-            mergeFolders(key, []);
-            setFolderCursors((value) => ({ ...value, [key]: null }));
-          }
-          return;
-        }
-        const page = await response.json();
-        if (signal.aborted || key !== treeId(baseId, path)) return;
-        items.push(...page.items.filter((entry) => entry.directory));
-        next = page.next ?? undefined;
-        pages++;
-        if (!next) break;
-      }
-      mergeFolders(key, items);
-      folderPages.set(key, pages);
-      setFolderCursors((value) => ({ ...value, [key]: next ?? null }));
-    } catch {
-      // Keep whatever the tree showed before; the listing itself reports failures.
-    } finally {
-      if (inFlight.get(key) === request) inFlight.delete(key);
-    }
-  };
-  const ensureLoaded = (ids: readonly string[], force = false) => {
-    for (const id of ids) {
-      const [baseId, locationKey, path] = JSON.parse(id);
-      const base = snapshot().bases.items.find((item) => item.id === baseId && (item.locationKey ?? null) === locationKey);
-      if (!base || base.status !== "existing") continue;
-      void loadFolders(base.id, path, force);
-    }
-  };
-  createEffect(() => {
-    const directory = snapshot().directory;
-    if (!directory || directory.query !== undefined) return;
-    if (!directory.next && !after() && currentBrowse().type !== "files") {
-      mergeFolders(
-        treeId(directory.base.id, directory.path),
-        directory.items.filter((entry) => entry.directory),
-      );
-      setFolderCursors((value) => ({ ...value, [treeId(directory.base.id, directory.path)]: null }));
-    } else void loadFolders(directory.base.id, directory.path, true);
-  });
-  createEffect(
-    on(
-      () => JSON.stringify([snapshot().selectedId, selected()?.locationKey, currentPath(), currentView()]),
-      () => {
-        const baseId = snapshot().selectedId;
-        if (!baseId || !snapshot().directory) return;
-        const needed = pathIds(baseId, currentPath());
-        setExpanded(needed);
-        ensureLoaded(needed.filter((id) => id !== treeId(baseId, currentPath())));
-      },
-      { defer: true },
-    ),
-  );
-  onMount(() => ensureLoaded(expanded()));
-  // Poll the current page and the branches visible in the sidebar. A root's mtime says nothing about deeper files.
+  // Poll the current page while it is on screen.
   onMount(() => {
     let polling = false;
     const timer = setInterval(async () => {
@@ -605,7 +472,10 @@ export default function Workspace(props: {
           async (cursor) => {
             const response = await apiClient.bases[":baseId"].entries
               .$get(
-                { param: { baseId: directory.base.id }, query: { path: directory.path, after: cursor, ...browseQuery(currentBrowse()) } },
+                {
+                  param: { baseId: directory.base.id },
+                  query: { path: directory.path, after: cursor, facts: "1", ...browseQuery(currentBrowse()) },
+                },
                 { init: { signal: request.signal } },
               )
               .catch(() => null);
@@ -628,30 +498,6 @@ export default function Workspace(props: {
           page.next === directory.next &&
           page.base.locationKey === directory.base.locationKey &&
           page.actions?.create === directory.actions?.create;
-        const currentTreeId = treeId(directory.base.id, directory.path);
-        const reuseCurrent = !after && !page.next && currentBrowse().type !== "files" && (folderPages.get(currentTreeId) ?? 1) <= 1;
-        if (reuseCurrent) {
-          mergeFolders(
-            treeId(directory.base.id, directory.path),
-            page.items.filter((entry) => entry.directory),
-          );
-          setFolderCursors((value) => ({ ...value, [treeId(directory.base.id, directory.path)]: page.next }));
-        }
-        for (const id of [...expanded()]) {
-          if (request.signal.aborted || workspace.pending() || snapshot().directory !== directory) return;
-          const [baseId, locationKey, path] = JSON.parse(id);
-          if (!expanded().includes(id) || (reuseCurrent && id === currentTreeId)) continue;
-          if (path && !expanded().includes(treeId(baseId, ""))) continue;
-          if (
-            ancestors(path)
-              .slice(0, -1)
-              .some((parent) => !expanded().includes(treeId(baseId, parent)))
-          )
-            continue;
-          const base = snapshot().bases.items.find((item) => item.id === baseId && (item.locationKey ?? null) === locationKey);
-          if (base?.status === "existing") await loadFolders(baseId, path, true, undefined, request.signal);
-        }
-        if (request.signal.aborted || workspace.pending() || snapshot().directory !== directory) return;
         if (unchanged || request.signal.aborted || workspace.pending() || snapshot().directory !== directory) return;
         setPreserveSelection(true);
         polledDirectory = { source: workspace.committedSource(), value: page };
@@ -680,61 +526,6 @@ export default function Workspace(props: {
         ? filesUrl(item.base.id, item.entry.path)
         : filesUrl(item.base.id, item.entry.path.split("/").slice(0, -1).join("/"), null, item.entry.path),
     );
-  // The tree row being navigated to shows a spinner until the workspace has moved there.
-  const [navigating, setNavigating] = createSignal<string | null>(null);
-  const withSpinner = async (id: string, run: () => Promise<void>) => {
-    setNavigating(id);
-    try {
-      await run();
-    } finally {
-      setNavigating((current) => (current === id ? null : current));
-    }
-  };
-  const goTree = (id: string, target: string) => void withSpinner(id, () => go(target));
-  // Item props are read once by the tree; the spinner marker lives inside the label so only this row updates.
-  const treeLabel = (id: string, name: string) => (
-    <span class="filesv2-nav-label">
-      <Show when={navigating() === id}>
-        <i class="filesv2-nav-spinner" aria-hidden="true" />
-      </Show>
-      {name}
-    </span>
-  );
-  const MoreFolders = (moreProps: { baseId: string; path: string }) => {
-    const id = () => treeId(moreProps.baseId, moreProps.path);
-    return (
-      <Show when={folderCursors()[id()]}>
-        {(cursor) => (
-          <AppWorkspace.NavTree.Item
-            id={`${id()}:more`}
-            label={b().more}
-            icon="ti ti-dots"
-            onSelect={() => void loadFolders(moreProps.baseId, moreProps.path, false, cursor())}
-          />
-        )}
-      </Show>
-    );
-  };
-  const Folder = (folderProps: { baseId: string; entry: FileEntry }) => {
-    const id = () => treeId(folderProps.baseId, folderProps.entry.path);
-    const children = () => folders()[id()];
-    return (
-      <AppWorkspace.NavTree.Item
-        id={id()}
-        label={treeLabel(id(), folderProps.entry.name)}
-        icon="ti ti-folder"
-        expandedIcon="ti ti-folder-open"
-        href={filesUrl(folderProps.baseId, folderProps.entry.path)}
-        navigation="enhanced"
-        onNavigate={(event) => withSpinner(id(), () => onNavigate(event))}
-      >
-        <Show when={children()?.length}>
-          <For each={children()}>{(child) => <Folder baseId={folderProps.baseId} entry={child} />}</For>
-        </Show>
-        <MoreFolders baseId={folderProps.baseId} path={folderProps.entry.path} />
-      </AppWorkspace.NavTree.Item>
-    );
-  };
   const after = () => new URL(snapshot().source, "https://files.invalid").searchParams.get("after") ?? undefined;
   const problem = () => workspace.failure()?.message ?? snapshot().errorCode;
   const retryHref = () => workspace.failure()?.source ?? snapshot().source;
@@ -772,7 +563,7 @@ export default function Workspace(props: {
   };
   const editorView = () => (
     <AppWorkspace mobileSurface="flush">
-      <WorkspaceNavigationProvider label={t().files} navigation={navigation} />
+      <FilesPhoneNav {...navigation()} />
       <AppWorkspace.Content>
         <Show
           when={snapshot().editor}
@@ -815,361 +606,228 @@ export default function Workspace(props: {
       </AppWorkspace.Content>
     </AppWorkspace>
   );
+  /** A page beside the sidebar that keeps its own head and scroll inside the column. */
+  const page = (label: string, content: () => JSX.Element) => <FilesColumns label={label}>{content()}</FilesColumns>;
+  const activityView = () => (
+    <ActivityView
+      env={historyEnv()}
+      actions={activityActions}
+      filters={activityFilters()}
+      onFiltersChange={changeActivityFilters}
+      bases={snapshot().bases.items.map((base) => ({ id: base.id, label: baseLabel(base, b(), locale()) }))}
+      people={peopleOptions()}
+      initial={snapshot().activity}
+      load={async (request, signal) => {
+        const loaded = await loadActivity(request, signal, h().errorTitle);
+        notePeople(loaded.items);
+        return loaded;
+      }}
+      loadChain={(entry, signal) => loadChain(entry, signal, h().chainFailed)}
+      loadBatch={(entry, signal) => loadBatchContext(entry, signal, h().batchFailed)}
+      retentionDays={props.retentionDays ?? 365}
+      opened={{ initial: snapshot().marks ?? null, load: (signal) => loadRecent(signal, b().loadFailed) }}
+    />
+  );
+  const favoritesView = () => (
+    <FavoritesPage
+      initial={snapshot().marks ?? null}
+      bases={snapshot().bases.items.map((base) => ({ id: base.id, label: baseLabel(base, b(), locale()) }))}
+      timeZone={props.timeZone ?? "UTC"}
+      now={snapshot().now ?? new Date().toISOString()}
+      onOpen={openMarked}
+    />
+  );
+  const trashView = () => (
+    <TrashView
+      base={selected()!}
+      onNavigate={onNavigate}
+      onRestored={(path) => void go(filesUrl(selected()!.id, path.split("/").slice(0, -1).join("/"), null, path))}
+    />
+  );
+  const overviewView = () => (
+    <StorageOverview
+      bases={snapshot().bases.items}
+      issues={snapshot().bases.issues}
+      favorites={snapshot().favoritesPreview}
+      env={historyEnv()}
+      onNavigate={onNavigate}
+    />
+  );
+  const noStorage = () =>
+    centered(() => (
+      <Placeholder
+        variant="panel"
+        title={t().noStorage}
+        description={
+          <div class="flex flex-col gap-2">
+            <p>{t().noStorageDescription}</p>
+            <For each={snapshot().bases.issues}>
+              {(issue) => (
+                <p>
+                  <strong>{t()[issue.area]}: </strong>
+                  {issueMessage(issue.code, t)}
+                </p>
+              )}
+            </For>
+          </div>
+        }
+        action={
+          <ButtonLink size="sm" variant="text" href={retryHref()} replace navigation="enhanced" onNavigate={onNavigate}>
+            {t().refresh}
+          </ButtonLink>
+        }
+        illustration={<Illustration name="folder" />}
+      />
+    ));
+  /** A place without a listing: it loads, could not be read, moved away, or its storage is not there. */
+  const stateView = () => (
+    <AppWorkspace.Main class="flex min-h-0 flex-col gap-3 p-[var(--ui-space-shell)]" aria-busy={workspace.pending()}>
+      <Show
+        when={!workspace.pending()}
+        fallback={centered(() => <Placeholder state="loading" variant="panel" description={t().loadingFiles} />)}
+      >
+        <Show
+          when={!problem()}
+          fallback={centered(() => (
+            <Placeholder
+              state="error"
+              variant="panel"
+              title={t().loadFailed}
+              description={workspace.failure()?.message ?? issueMessage(snapshot().errorCode, t)}
+              inlineAction={{ href: retryHref(), replace: true, label: t().refresh, onNavigate }}
+              illustration={<Illustration name="error" />}
+            />
+          ))}
+        >
+          <Show
+            when={snapshot().moved}
+            keyed
+            fallback={
+              <Show when={selected()} fallback={noStorage()}>
+                {(base) => (
+                  <Show
+                    when={base().status === "existing"}
+                    fallback={centered(() => (
+                      <Placeholder
+                        variant="panel"
+                        state={base().status === "conflict" || base().status === "unknown" ? "error" : "empty"}
+                        title={t()[base().status]}
+                        description={issueMessage(base().reason ?? base().status, t)}
+                        inlineAction={{ href: retryHref(), replace: true, label: t().refresh, onNavigate }}
+                        illustration={<Illustration name={base().status === "missing" ? "missing" : "error"} />}
+                      />
+                    ))}
+                  >
+                    <For each={snapshot().bases.issues}>
+                      {(issue) => (
+                        <InlineGuidance tone="info">
+                          <strong>{t()[issue.area]}: </strong>
+                          {issueMessage(issue.code, t)}
+                        </InlineGuidance>
+                      )}
+                    </For>
+                  </Show>
+                )}
+              </Show>
+            }
+          >
+            {(moved) => <MovedHere moved={moved} />}
+          </Show>
+        </Show>
+      </Show>
+    </AppWorkspace.Main>
+  );
+  const listing = (directory: () => NonNullable<WorkspaceSnapshot["directory"]>) => (
+    <Browser
+      directory={directory()}
+      bases={snapshot().bases.items}
+      after={after()}
+      source={snapshot().source}
+      onLoadMore={async () => {
+        const url = new URL(workspace.committedSource(), window.location.origin);
+        url.searchParams.set("pages", String((snapshot().directory?.loadedPages ?? 1) + 1));
+        setPreserveSelection(true);
+        try {
+          await go(`${url.pathname}${url.search}`, true);
+        } finally {
+          setPreserveSelection(false);
+        }
+        if (workspace.failure()) throw new Error(workspace.failure()!.message);
+      }}
+      detail={snapshot().detail}
+      preferences={props.preferences}
+      issues={snapshot().bases.issues}
+      onSelectionSource={(source) => {
+        workspace.rememberSource(source);
+        setContextSource(source);
+      }}
+      onMarksChanged={(entry, favorite) => noteFavorite(directory().base.id, entry, favorite)}
+      unmarked={(path) => quick.gone({ baseId: directory().base.id, path })}
+      onPathsLeft={quick.leave}
+      pending={workspace.pending()}
+      preserveSelection={preserveSelection()}
+      error={workspace.failure()?.message}
+      notice={cursorNotice() ? b().cursorReset : undefined}
+      onRetry={() => void go(retryHref(), true)}
+      onOpenDirectory={(path) => void go(filesUrl(directory().base.id, path, null, null, null, currentBrowse()))}
+      pendingSearch={pendingSearch()}
+      onSearch={(search) => go(filesUrl(directory().base.id, directory().path, null, null, search, currentBrowse()), true)}
+      onSearchHistory={(query) => void go(activityUrl({ q: query }))}
+      history={{
+        env: historyEnv(),
+        initial: snapshot().history,
+        actions: { onOpen: openHistoryTarget, onRecheck: activityActions.onRecheck },
+        activityHref: (baseId, path, scope) => activityUrl({ baseId, path, ...(scope === "folder" ? { scope } : {}) }),
+      }}
+      onBrowseChange={(options) => void go(filesUrl(directory().base.id, directory().path, null, null, null, options), true)}
+      onChanged={(selectPath) => {
+        // An in-place change keeps the selected file, its search and all loaded directory pages.
+        const source = workspace.committedSource();
+        if (selectPath && new URL(source, window.location.origin).searchParams.get("file") === selectPath) return go(source, true);
+        return go(filesUrl(directory().base.id, directory().path, null, selectPath ?? null, currentSearch(), currentBrowse()), true);
+      }}
+      onShare={(paths) =>
+        void openShareDialog({
+          baseId: directory().base.id,
+          kind: "download",
+          paths,
+          defaultTitle:
+            paths.length === 1
+              ? paths[0]!.split("/").at(-1)!
+              : `${directory().path.split("/").at(-1) || baseLabel(directory().base, b(), locale())} (${paths.length})`,
+        })
+      }
+      onShareInbox={(folder) =>
+        void openShareDialog({
+          baseId: directory().base.id,
+          kind: "inbox",
+          folder,
+          defaultTitle: folder.split("/").at(-1) || baseLabel(directory().base, b(), locale()),
+        })
+      }
+      editor={snapshot().bases.editor}
+      onEdit={(entry) => void go(editorUrl(directory().base.id, entry.path))}
+      onNavigate={onNavigate}
+      uploads={uploads}
+    />
+  );
   return (
     <>
       <UploadSurface queue={uploads} />
       <Show when={currentView() !== "edit"} fallback={editorView()}>
-        <AppWorkspace
-          class={`filesv2-workspace ${currentView() === "activity" ? "filesv2-workspace--activity" : snapshot().moved ? "filesv2-workspace--moved" : ""}`}
-          mobileSurface="flush"
-        >
-          <WorkspaceNavigationProvider label={t().files} navigation={navigation} />
-          <AppWorkspace.Sidebar label={t().storage} collapsible defaultSize={248}>
-            <AppWorkspace.SidebarDesktop>
-              <div class="k2-ui filesv2-nav-heading">
-                <FilesNavTitle bases={bases()} onNavigate={onNavigate} />
-              </div>
-              <AppWorkspace.SidebarBody scrollPreserveKey="filesv2-storage">
-                {/* Places across all storage first, as approved: overview, recent, favorites, links and activity. */}
-                <AppWorkspace.SidebarSection>
-                  {/* "Zuletzt" (with the favorites) is a page of @k2b/ui v2 of its own: a plain link. */}
-                  <AppWorkspace.SidebarItem href={filesUrl()}>
-                    <AppWorkspace.SidebarItemIcon icon="ti ti-clock" />
-                    <AppWorkspace.SidebarItemLabel>{b().recent}</AppWorkspace.SidebarItemLabel>
-                  </AppWorkspace.SidebarItem>
-                  {/* Activity takes Recent's place: "Me" is what Recent listed, and the files you changed. */}
-                  <AppWorkspace.SidebarItem
-                    class="filesv2-sidebar-activity"
-                    href={activityHref()}
-                    navigation="enhanced"
-                    scroll="manual"
-                    onNavigate={onNavigate}
-                    active={currentView() === "activity"}
-                  >
-                    <AppWorkspace.SidebarItemIcon icon="ti ti-history" />
-                    <AppWorkspace.SidebarItemLabel>{b().activity}</AppWorkspace.SidebarItemLabel>
-                  </AppWorkspace.SidebarItem>
-                  <AppWorkspace.SidebarItem href={viewUrl(snapshot().selectedId, "shares")} navigation="enhanced" onNavigate={onNavigate}>
-                    <AppWorkspace.SidebarItemIcon icon="ti ti-world-share" />
-                    <AppWorkspace.SidebarItemLabel>{b().shares}</AppWorkspace.SidebarItemLabel>
-                  </AppWorkspace.SidebarItem>
-                </AppWorkspace.SidebarSection>
-                <AppWorkspace.SidebarSection title={t().storage}>
-                  <AppWorkspace.NavTree
-                    ariaLabel={t().storage}
-                    selectedId={
-                      // The trash opens from its storage root's listing, so that root stays highlighted while it is open.
-                      snapshot().selectedId && (!currentView() || currentView() === "trash")
-                        ? treeId(snapshot().selectedId!, currentPath())
-                        : null
-                    }
-                    expandedIds={expanded()}
-                    onExpandedIdsChange={(ids) => {
-                      setExpanded(ids);
-                      ensureLoaded(ids);
-                    }}
-                  >
-                    <For each={bases()}>
-                      {(base) => (
-                        <AppWorkspace.NavTree.Item
-                          id={treeId(base.id, "")}
-                          label={treeLabel(treeId(base.id, ""), baseLabel(base, b(), locale()))}
-                          icon={base.kind === "users" ? "ti ti-home" : "ti ti-users"}
-                          href={filesUrl(base.id)}
-                          navigation="enhanced"
-                          title={`${baseLabel(base, b(), locale())} (${t()[base.area]})`}
-                          onNavigate={(event) => withSpinner(treeId(base.id, ""), () => onNavigate(event))}
-                          actions={
-                            // A storage's own history: everyone's changes there. Activity in the sidebar is "Me".
-                            <Show when={base.area === "cloud"}>
-                              <Dropdown.Root
-                                items={[
-                                  {
-                                    label: b().activityOfStorage,
-                                    icon: "ti ti-history",
-                                    action: () => void go(activityUrl({ baseId: base.id })),
-                                  },
-                                ]}
-                                align="end"
-                              >
-                                <Dropdown.Trigger
-                                  iconOnly
-                                  size="xs"
-                                  variant="ghost"
-                                  label={`${b().moreActions}: ${baseLabel(base, b(), locale())}`}
-                                >
-                                  <i class="ti ti-dots" aria-hidden="true" />
-                                </Dropdown.Trigger>
-                              </Dropdown.Root>
-                            </Show>
-                          }
-                        >
-                          <Show when={base.status === "existing"}>
-                            <For each={folders()[treeId(base.id, "")] ?? []}>{(entry) => <Folder baseId={base.id} entry={entry} />}</For>
-                            <MoreFolders baseId={base.id} path="" />
-                          </Show>
-                        </AppWorkspace.NavTree.Item>
-                      )}
-                    </For>
-                  </AppWorkspace.NavTree>
-                </AppWorkspace.SidebarSection>
-              </AppWorkspace.SidebarBody>
-              <AppWorkspace.SidebarFooter>
-                <AppWorkspace.SidebarItem href="/app/filesv2?view=trash" icon="ti ti-trash" active={currentView() === "trash"}>
-                  {heading().trash}
-                </AppWorkspace.SidebarItem>
-              </AppWorkspace.SidebarFooter>
-            </AppWorkspace.SidebarDesktop>
-          </AppWorkspace.Sidebar>
-          <AppWorkspace.Content>
-            <Show
-              when={currentView() !== "activity"}
-              fallback={
-                <AppWorkspace.Main class="flex min-h-0 flex-col">
-                  <ActivityView
-                    env={historyEnv()}
-                    actions={activityActions}
-                    filters={activityFilters()}
-                    onFiltersChange={changeActivityFilters}
-                    bases={snapshot().bases.items.map((base) => ({ id: base.id, label: baseLabel(base, b(), locale()) }))}
-                    people={peopleOptions()}
-                    initial={snapshot().activity}
-                    load={async (request, signal) => {
-                      const page = await loadActivity(request, signal, h().errorTitle);
-                      notePeople(page.items);
-                      return page;
-                    }}
-                    loadChain={(entry, signal) => loadChain(entry, signal, h().chainFailed)}
-                    loadBatch={(entry, signal) => loadBatchContext(entry, signal, h().batchFailed)}
-                    retentionDays={props.retentionDays ?? 365}
-                    opened={{ initial: snapshot().marks ?? null, load: (signal) => loadRecent(signal, b().loadFailed) }}
-                  />
-                </AppWorkspace.Main>
-              }
-            >
-              <Show
-                when={currentView() !== "favorites"}
-                fallback={
-                  <FavoritesPage
-                    initial={snapshot().marks ?? null}
-                    bases={snapshot().bases.items.map((base) => ({ id: base.id, label: baseLabel(base, b(), locale()) }))}
-                    timeZone={props.timeZone ?? "UTC"}
-                    now={snapshot().now ?? new Date().toISOString()}
-                    onOpen={openMarked}
-                  />
-                }
-              >
-                <Show
-                  when={!(currentView() === "trash" && selected()?.status === "existing")}
-                  fallback={
-                    <TrashView
-                      base={selected()!}
-                      onNavigate={onNavigate}
-                      onRestored={(path) => void go(filesUrl(selected()!.id, path.split("/").slice(0, -1).join("/"), null, path))}
-                    />
-                  }
-                >
-                  <Show
-                    when={!overview() || !!problem()}
-                    fallback={
-                      <StorageOverview
-                        bases={snapshot().bases.items}
-                        issues={snapshot().bases.issues}
-                        favorites={snapshot().favoritesPreview}
-                        env={historyEnv()}
-                        onNavigate={onNavigate}
-                      />
-                    }
-                  >
-                    <Show
-                      when={snapshot().directory}
-                      fallback={
-                        <AppWorkspace.Main class="flex min-h-0 flex-col gap-3 p-[var(--ui-space-shell)]" aria-busy={workspace.pending()}>
-                          <Show
-                            when={!workspace.pending()}
-                            fallback={centered(() => <Placeholder state="loading" variant="panel" description={t().loadingFiles} />)}
-                          >
-                            <Show
-                              when={!problem()}
-                              fallback={centered(() => (
-                                <Placeholder
-                                  state="error"
-                                  variant="panel"
-                                  title={t().loadFailed}
-                                  description={workspace.failure()?.message ?? issueMessage(snapshot().errorCode, t)}
-                                  inlineAction={{ href: retryHref(), replace: true, label: t().refresh, onNavigate }}
-                                  illustration={<Illustration name="error" />}
-                                />
-                              ))}
-                            >
-                              <Show
-                                when={snapshot().moved}
-                                keyed
-                                fallback={
-                                  <Show
-                                    when={selected()}
-                                    fallback={centered(() => (
-                                      <Placeholder
-                                        variant="panel"
-                                        title={t().noStorage}
-                                        description={
-                                          <div class="flex flex-col gap-2">
-                                            <p>{t().noStorageDescription}</p>
-                                            <For each={snapshot().bases.issues}>
-                                              {(issue) => (
-                                                <p>
-                                                  <strong>{t()[issue.area]}: </strong>
-                                                  {issueMessage(issue.code, t)}
-                                                </p>
-                                              )}
-                                            </For>
-                                          </div>
-                                        }
-                                        action={
-                                          <ButtonLink
-                                            size="sm"
-                                            variant="text"
-                                            href={retryHref()}
-                                            replace
-                                            navigation="enhanced"
-                                            onNavigate={onNavigate}
-                                          >
-                                            {t().refresh}
-                                          </ButtonLink>
-                                        }
-                                        illustration={<Illustration name="folder" />}
-                                      />
-                                    ))}
-                                  >
-                                    {(base) => (
-                                      <Show
-                                        when={base().status === "existing"}
-                                        fallback={centered(() => (
-                                          <Placeholder
-                                            variant="panel"
-                                            state={base().status === "conflict" || base().status === "unknown" ? "error" : "empty"}
-                                            title={t()[base().status]}
-                                            description={issueMessage(base().reason ?? base().status, t)}
-                                            inlineAction={{ href: retryHref(), replace: true, label: t().refresh, onNavigate }}
-                                            illustration={<Illustration name={base().status === "missing" ? "missing" : "error"} />}
-                                          />
-                                        ))}
-                                      >
-                                        <For each={snapshot().bases.issues}>
-                                          {(issue) => (
-                                            <InlineGuidance tone="info">
-                                              <strong>{t()[issue.area]}: </strong>
-                                              {issueMessage(issue.code, t)}
-                                            </InlineGuidance>
-                                          )}
-                                        </For>
-                                      </Show>
-                                    )}
-                                  </Show>
-                                }
-                              >
-                                {(moved) => <MovedHere moved={moved} />}
-                              </Show>
-                            </Show>
-                          </Show>
-                        </AppWorkspace.Main>
-                      }
-                    >
-                      {(directory) => (
-                        <Browser
-                          directory={directory()}
-                          bases={snapshot().bases.items}
-                          after={after()}
-                          source={snapshot().source}
-                          onLoadMore={async () => {
-                            const url = new URL(workspace.committedSource(), window.location.origin);
-                            url.searchParams.set("pages", String((snapshot().directory?.loadedPages ?? 1) + 1));
-                            setPreserveSelection(true);
-                            try {
-                              await go(`${url.pathname}${url.search}`, true);
-                            } finally {
-                              setPreserveSelection(false);
-                            }
-                            if (workspace.failure()) throw new Error(workspace.failure()!.message);
-                          }}
-                          detail={snapshot().detail}
-                          preferences={props.preferences}
-                          issues={snapshot().bases.issues}
-                          onSelectionSource={(source) => {
-                            workspace.rememberSource(source);
-                            setContextSource(source);
-                          }}
-                          pending={workspace.pending()}
-                          preserveSelection={preserveSelection()}
-                          error={workspace.failure()?.message}
-                          notice={cursorNotice() ? b().cursorReset : undefined}
-                          onRetry={() => void go(retryHref(), true)}
-                          onOpenDirectory={(path) =>
-                            goTree(
-                              treeId(directory().base.id, path),
-                              filesUrl(directory().base.id, path, null, null, null, currentBrowse()),
-                            )
-                          }
-                          onOpenOverview={hasOverview() ? () => void go(filesUrl()) : undefined}
-                          onOpenTrash={() => void go(viewUrl(directory().base.id, "trash"))}
-                          pendingSearch={pendingSearch()}
-                          onSearch={(search) =>
-                            go(filesUrl(directory().base.id, directory().path, null, null, search, currentBrowse()), true)
-                          }
-                          onSearchHistory={(query) => void go(activityUrl({ q: query }))}
-                          history={{
-                            env: historyEnv(),
-                            initial: snapshot().history,
-                            actions: { onOpen: openHistoryTarget, onRecheck: activityActions.onRecheck },
-                            activityHref: (baseId, path, scope) => activityUrl({ baseId, path, ...(scope === "folder" ? { scope } : {}) }),
-                          }}
-                          onBrowseChange={(options) =>
-                            void go(filesUrl(directory().base.id, directory().path, null, null, null, options), true)
-                          }
-                          onChanged={(selectPath) => {
-                            // Refresh every loaded tree level in place; lists are swapped only when fresh data arrives.
-                            ensureLoaded(Object.keys(folders()), true);
-                            // An in-place change keeps the selected file, its search and all loaded directory pages.
-                            const source = workspace.committedSource();
-                            if (selectPath && new URL(source, window.location.origin).searchParams.get("file") === selectPath)
-                              return go(source, true);
-                            return go(
-                              filesUrl(directory().base.id, directory().path, null, selectPath ?? null, currentSearch(), currentBrowse()),
-                              true,
-                            );
-                          }}
-                          onShare={(paths) =>
-                            void openShareDialog({
-                              baseId: directory().base.id,
-                              kind: "download",
-                              paths,
-                              defaultTitle:
-                                paths.length === 1
-                                  ? paths[0]!.split("/").at(-1)!
-                                  : `${directory().path.split("/").at(-1) || baseLabel(directory().base, b(), locale())} (${paths.length})`,
-                            })
-                          }
-                          onShareInbox={(folder) =>
-                            void openShareDialog({
-                              baseId: directory().base.id,
-                              kind: "inbox",
-                              folder,
-                              defaultTitle: folder.split("/").at(-1) || baseLabel(directory().base, b(), locale()),
-                            })
-                          }
-                          editor={snapshot().bases.editor}
-                          onEdit={(entry) => void go(editorUrl(directory().base.id, entry.path))}
-                          onNavigate={onNavigate}
-                          uploads={uploads}
-                        />
-                      )}
-                    </Show>
+        <FilesFrame nav={navigation()} widths={props.widths}>
+          <Show when={currentView() !== "activity"} fallback={page(b().activity, activityView)}>
+            <Show when={currentView() !== "favorites"} fallback={page(b().favorites, favoritesView)}>
+              <Show when={!(currentView() === "trash" && selected()?.status === "existing")} fallback={page(start().trash, trashView)}>
+                <Show when={!overview() || !!problem()} fallback={page(b().allStorage, overviewView)}>
+                  <Show when={snapshot().directory} fallback={page(t().files, stateView)}>
+                    {listing}
                   </Show>
                 </Show>
               </Show>
             </Show>
-          </AppWorkspace.Content>
-        </AppWorkspace>
+          </Show>
+        </FilesFrame>
       </Show>
     </>
   );

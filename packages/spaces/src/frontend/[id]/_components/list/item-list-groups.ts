@@ -14,6 +14,19 @@ export type ItemListGroup = {
 /** Events use their start, tasks use their deadline. */
 export const getEffectiveSchedule = (item: SpaceItem): string | null => (item.startsAt && item.endsAt ? item.startsAt : item.deadline);
 
+/**
+ * The day (YYYY-MM-DD) an item stands under in the schedule: a task's due day, an event's first day. An event that began
+ * earlier and still runs on `today` stands under today. An end at midnight belongs to the day before. The service groups
+ * its pages by the same day (`itemListSql`).
+ */
+export const scheduleDay = (item: SpaceItem, today: string, dateConfig?: DateContext): string | null => {
+  const schedule = getEffectiveSchedule(item);
+  if (!schedule) return null;
+  const day = deadlineDayKey(schedule, dateConfig);
+  if (day >= today || !item.startsAt || !item.endsAt) return day;
+  return dates.formatDateKey(new Date(Date.parse(item.endsAt) - 1), dateConfig) >= today ? today : day;
+};
+
 /** The next seven days have a group each (mockup v6, frame "list"); every day after them stands in one "Later". */
 const DAYS_OWN_GROUP = 7;
 
@@ -60,8 +73,7 @@ const groupBySchedule = (items: SpaceItem[], dateConfig?: DateContext) => {
   };
 
   for (const item of items) {
-    const schedule = getEffectiveSchedule(item);
-    const day = schedule ? deadlineDayKey(schedule, dateConfig) : "";
+    const day = scheduleDay(item, todayKey, dateConfig) ?? "";
     let key = "none";
     if (day && day < todayKey && !item.completedAt) key = item.startsAt && item.endsAt ? "past-events" : "overdue";
     else if (day) key = day >= laterKey ? "later" : `date:${day}`;

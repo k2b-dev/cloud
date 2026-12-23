@@ -108,37 +108,45 @@ describe("Notebook attachment preview", () => {
       // Audio plays only from an inline address, which the content endpoint does not serve, so it keeps the download.
       expect(tile(5).getAttribute("aria-label")).toBe("Download Welcome.mp3");
 
-      const actions = () => [...(lightbox()?.querySelectorAll(".k2-lightbox-wide button") ?? [])].map((button) => button.textContent);
+      // The notebook's own commands: the entries of "…" above the viewer's Download, with the menu closed again.
+      const toggleMenu = async () => {
+        lightbox()?.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')?.click();
+        await settle();
+      };
+      const actions = async () => {
+        await toggleMenu();
+        const labels = [...dom.document.querySelectorAll('[role="menuitem"]')].map((entry) => entry.textContent?.trim());
+        await toggleMenu();
+        return labels.slice(0, labels.indexOf("Download"));
+      };
       tile(0).click();
       await settle();
-      // The leading heading becomes the name and leaves the document; the file name moves into the facts.
-      expect(lightbox()?.getAttribute("aria-label")).toBe("Summer party 2026");
-      const facts = lightbox()?.querySelector(".k2-lightbox-name span")?.textContent;
-      expect(facts).toContain("Summer_party.md");
-      expect(facts).toContain("120 B");
-      expect(lightbox()?.querySelector(".k2b-content-markdown h1")).toBeNull();
+      // The head names the file, with its facts as the hint; the leading heading stays in the document.
+      expect(lightbox()?.getAttribute("aria-label")).toBe("Summer_party.md");
+      expect(lightbox()?.querySelector(".k2-lightbox-name")?.getAttribute("title")).toContain("120 B");
+      expect(lightbox()?.querySelector(".k2b-content-markdown h1")?.textContent).toBe("Summer party 2026");
       expect(lightbox()?.querySelector(".k2b-content-file-view")?.getAttribute("data-variant")).toBe("plain");
-      // Save to Files and Download sit once in the action pill; Markdown has its own copy, so no Copy text.
+      // Download sits once in the head and Save to Files in the menu; Markdown has its own copy, so no Copy text.
       const download = lightbox()?.querySelectorAll<HTMLAnchorElement>(".k2-lightbox-actions a[download]");
       expect(download).toHaveLength(1);
       expect(download?.[0]?.getAttribute("href")).toBe("/api/notebooks/nb0001/attachments/Att001/content?v=1");
-      expect(actions()).toEqual(["Save to…"]);
+      expect(await actions()).toEqual(["Save to…"]);
       // Every attachment of the list is in the strip; the arrow key steps on to the plain text.
       expect(lightbox()?.querySelectorAll(".k2-lightbox-thumb")).toHaveLength(3);
       expect(lightbox()?.querySelector(".k2-lightbox-strip")?.textContent).toContain(`1 / ${attachments.length}`);
       dom.document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
       await settle();
-      // Plain text has no code box with its own Copy, so Copy text sits in the action pill.
+      // Plain text has no code box with its own Copy, so the menu offers Copy text.
       expect(lightbox()?.getAttribute("aria-label")).toBe("Packing_list.txt");
       expect(lightbox()?.querySelector(".k2b-content-code-display__header")).toBeNull();
-      expect(actions()).toEqual(["Copy text", "Save to…"]);
+      expect(await actions()).toEqual(["Copy text", "Save to…"]);
       await closeAll();
 
       // A PDF loads from the inline address, which also opens in a new tab.
       tile(2).click();
       await settle();
       expect(lightbox()?.getAttribute("aria-label")).toBe("Floor_plan.pdf");
-      expect(actions()).toEqual(["Open in new tab", "Save to…"]);
+      expect(await actions()).toEqual(["Open in new tab", "Save to…"]);
       expect(requests).toContain("/api/notebooks/nb0001/attachments/Att003/content?v=1&inline=true");
       // pdf.js cannot draw this stub here; the Lightbox then offers Try again and Download in its place.
       expect(lightbox()?.querySelector(".k2-lightbox-pdf, .k2-lightbox-notice a[download]")).not.toBeNull();
@@ -154,14 +162,14 @@ describe("Notebook attachment preview", () => {
       await closeAll();
       expect(lightbox()).toBeNull();
 
-      // A table keeps its original bytes, so its encoding setting can read a Windows-1252 export. The pill offers no
+      // A table keeps its original bytes, so its encoding setting can read a Windows-1252 export. The menu offers no
       // Copy text, which could not follow that setting.
       tile(6).click();
       await settle();
-      expect(actions()).toEqual(["Save to…"]);
-      const encodingSelect = [...dom.document.querySelectorAll<HTMLElement>(".k2-lightbox-format button")].find((control) =>
-        control.textContent?.includes("Encoding"),
-      );
+      expect(await actions()).toEqual(["Save to…"]);
+      const encodingSelect = [...dom.document.querySelectorAll<HTMLElement>(".k2-lightbox-field")]
+        .find((field) => field.textContent?.includes("Encoding"))
+        ?.querySelector<HTMLElement>("button");
       expect(encodingSelect).toBeDefined();
       expect(encodingSelect?.hasAttribute("disabled")).toBeFalse();
       await closeAll();
