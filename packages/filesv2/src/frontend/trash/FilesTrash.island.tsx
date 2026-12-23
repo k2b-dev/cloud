@@ -6,6 +6,7 @@ import {
   Button,
   type Column,
   Dialog,
+  Failed,
   Field,
   Illustration,
   Inline,
@@ -27,6 +28,7 @@ import type { BaseSummary, TrashEntry } from "../../contracts";
 import { baseLabel } from "../base-label";
 import { apiFailure, FilesApiError } from "../file-preview";
 import { useStartMessages } from "../start/start-messages";
+import { useStateMessages } from "../state-messages";
 import { filesUrl } from "../urls";
 import { entrySign } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
@@ -45,6 +47,7 @@ const trashUrl = (baseId: string) => `${filesUrl(baseId)}&view=trash`;
 export default function FilesTrash(props: FilesTrashProps) {
   const t = useTrashMessages();
   const s = useStartMessages();
+  const again = useStateMessages();
   const locale = useLocale();
   const toast = useToast();
   const label = (base: BaseSummary) => baseLabel(base, { personal: s().personal }, locale());
@@ -231,9 +234,7 @@ export default function FilesTrash(props: FilesTrashProps) {
         {issues()}
         <Switch>
           <Match when={pages.error() && !loaded()}>
-            <Notice tone="bad" actions={[{ label: t().retry, onClick: () => void pages.refresh() }]}>
-              {t().failed}
-            </Notice>
+            <Failed title={t().failed} text={again().againText} retryLabel={again().again} onRetry={() => void pages.refresh()} />
           </Match>
           <Match when={true}>
             <Table

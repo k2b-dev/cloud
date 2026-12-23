@@ -285,16 +285,7 @@ export default function AssistantPrefsV2(props: {
   return (
     <Pane label={assistantMessages.resolve([locale()]).t.personalize}>
       <Show when={!read.loading} fallback={<Loading rows={4} lines={2} />}>
-        <Show
-          when={data()}
-          fallback={
-            <Failed
-              illustration={<Illustration name="error" />}
-              text={text("Failed to load AI preferences")}
-              onRetry={() => void refetch()}
-            />
-          }
-        >
+        <Show when={data()} fallback={<Failed text={text("Failed to load AI preferences.")} onRetry={() => void refetch()} />}>
           {(loaded) => (
             <Canvas label={v2().prefsTitle} height="fill">
               <div class="gp">
@@ -435,11 +426,7 @@ export default function AssistantPrefsV2(props: {
                                 when={memory.items()}
                                 fallback={
                                   <Show when={memory.memories.error()} fallback={<Loading rows={3} lines={2} />}>
-                                    <Failed
-                                      illustration={<Illustration name="error" />}
-                                      text={text("Could not load personalization")}
-                                      onRetry={() => void memory.refetch()}
-                                    />
+                                    <Failed text={text("Could not load personalization.")} onRetry={() => void memory.refetch()} />
                                   </Show>
                                 }
                               >

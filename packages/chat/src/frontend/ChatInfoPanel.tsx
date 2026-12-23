@@ -5,6 +5,7 @@ import {
   type DropdownItem,
   IconButton,
   InlineGuidance,
+  Placeholder,
   prompts,
   Section,
   SelectChip,
@@ -286,7 +287,7 @@ export default function ChatInfoPanel(props: ChatInfoPanelProps): JSX.Element {
       <DetailPanel.Body scrollPreserveKey={`chat-info-${props.conversation.id}`}>
         <Show when={!system()}>
           <Section title={t().purpose}>
-            <Show when={props.conversation.purpose} fallback={<p class="chat-info__none">{t().noPurpose}</p>}>
+            <Show when={props.conversation.purpose} fallback={<Placeholder variant="inline" description={t().noPurpose} />}>
               {(purpose) => <p class="chat-info__purpose">{purpose()}</p>}
             </Show>
           </Section>
@@ -304,18 +305,18 @@ export default function ChatInfoPanel(props: ChatInfoPanelProps): JSX.Element {
                 onValueChange={setInput}
               />
               <Show when={status() === "error"}>
-                <InlineGuidance tone="danger" icon="ti ti-alert-circle" role="alert">
-                  {t().membersFailed}{" "}
-                  <Button variant="text" size="xs" onClick={() => void load()}>
-                    {t().retry}
-                  </Button>
-                </InlineGuidance>
+                <Placeholder
+                  variant="inline"
+                  state="error"
+                  description={t().membersFailed}
+                  inlineAction={{ label: t().retry, onClick: () => void load() }}
+                />
               </Show>
               <Show when={status() === "loading" && rows.length === 0}>
                 <InlineGuidance loading>{t().membersLoading}</InlineGuidance>
               </Show>
               <Show when={status() === "ready" && rows.length === 0 && query()}>
-                <p class="text-sm text-dimmed">{t().noMemberMatches({ q: query() })}</p>
+                <Placeholder variant="inline" description={t().noMemberMatches({ q: query() })} />
               </Show>
               <ul ref={list} tabindex="-1" aria-label={t().membersTitle} class="flex flex-col outline-none">
                 <For each={rows}>

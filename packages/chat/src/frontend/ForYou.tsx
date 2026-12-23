@@ -1,6 +1,6 @@
 import { Link, type LinkNavigateEvent } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
-import { Button, IconButtonLink, InlineGuidance, ScrollArea, Skeleton, useLocale } from "@k2b/ui";
+import { Button, IconButtonLink, Illustration, InlineGuidance, Placeholder, ScrollArea, Skeleton, useLocale } from "@k2b/ui";
 import { createEffect, createSignal, For, type JSX, on, onCleanup, Show } from "solid-js";
 import type { z } from "zod";
 import { chatMessages } from "../messages";
@@ -129,17 +129,17 @@ export default function ForYou(props: {
             </InlineGuidance>
           </Show>
           <Show when={status() === "failed"}>
-            <InlineGuidance tone="danger" icon="ti ti-alert-circle" role="alert">
-              {t().forYouFailed}{" "}
-              <Button variant="text" size="xs" onClick={() => void load()}>
-                {t().retry}
-              </Button>
-            </InlineGuidance>
+            <Placeholder
+              variant={items().length > 0 ? "inline" : "compact"}
+              state="error"
+              description={t().forYouFailed}
+              inlineAction={{ label: t().retry, onClick: () => void load() }}
+            />
           </Show>
           <Show when={status() === "ready" && items().length === 0 && !incomplete()}>
-            <p class="py-2 text-sm text-secondary" role="status">
-              {t().forYouEmpty}
-            </p>
+            <div role="status">
+              <Placeholder description={t().forYouEmpty} illustration={<Illustration name="inbox" />} />
+            </div>
           </Show>
           <ul class="chat-for-you__list" aria-label={t().forYou}>
             <For each={items()}>

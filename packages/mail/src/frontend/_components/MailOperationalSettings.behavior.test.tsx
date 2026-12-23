@@ -80,7 +80,11 @@ describe("Mail folder maintenance", () => {
     const { dom, dispose } = renderStatus(async () => Response.json({ ...operations, sync: { ...operations.sync, lastAt: null } }));
     try {
       await Bun.sleep(0);
-      expect(dom.root.querySelector('[data-k2-part="Empty"]')?.textContent).toContain("No maintenance activity yet.");
+      // no provider to name limits of, and nothing done yet: each section says its own
+      expect(Array.from(dom.root.querySelectorAll('[data-k2-part="Empty"]'), (place) => place.textContent)).toEqual([
+        "Connect a mail provider to inspect its published limits.",
+        "No maintenance activity yet.",
+      ]);
       expect(dom.root.textContent).not.toContain("Mailbox synchronized");
     } finally {
       dispose();

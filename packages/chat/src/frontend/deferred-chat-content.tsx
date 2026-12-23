@@ -1,5 +1,5 @@
 import { importOnDemand } from "@k2b/cloud/browser/reload";
-import { Button, InlineGuidance } from "@k2b/ui";
+import { Placeholder } from "@k2b/ui";
 import { type Component, createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { useChatMessages } from "./chat-dialog";
@@ -55,14 +55,13 @@ export function DeferredChatContent<P extends object>(props: {
         when={component()}
         fallback={
           <div class="chat-deferred-feedback">
-            <InlineGuidance loading={!failed()} tone={failed() ? "danger" : "neutral"} role={failed() ? "alert" : "status"}>
-              {failed() ? t().requestFailed : t().loadingCode}
-              <Show when={failed()}>
-                <Button size="sm" variant="ghost" onClick={() => void load()}>
-                  {t().retry}
-                </Button>
-              </Show>
-            </InlineGuidance>
+            <Placeholder
+              class="flex-1"
+              state={failed() ? "error" : "loading"}
+              title={failed() ? undefined : t().loadingCode}
+              description={failed() ? t().viewFailed : ""}
+              inlineAction={failed() ? { label: t().retry, onClick: () => void load() } : undefined}
+            />
           </div>
         }
       >

@@ -273,7 +273,7 @@ describe("notebook sidebar", () => {
     );
     try {
       expect(view.rows(null)).toEqual([]);
-      expect(view.dom.root.textContent).toContain("No favorites yet. Add notes from their menu.");
+      expect(view.dom.root.textContent).toContain("No favorites yet: add notes from their menu.");
     } finally {
       view.cleanup();
     }

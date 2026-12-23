@@ -1,10 +1,10 @@
 import type { AiConversation, AiProject } from "@k2b/cloud/ai";
 import { Link } from "@k2b/ssr/nav";
 import { useLocale, VirtualFeed } from "@k2b/ui";
-import { Canvas, Dialog, Empty, Failed, Input, Loading, Menu, Text, useToast } from "@k2b/ui/v2";
+import { Canvas, Dialog, Empty, Failed, Illustration, Input, Loading, Menu, Text, useToast } from "@k2b/ui/v2";
 import { createResource, createSignal, For, Show } from "solid-js";
 import { assistantApi } from "../../api/client";
-import { type ChatView, createAllChatsFeed, emptyViewText } from "../all-chats-state";
+import { type ChatView, createAllChatsFeed, emptyViewMotif, emptyViewText } from "../all-chats-state";
 import { assistantConversationHref, type ConversationOpenResult, shouldCommitConversationNavigation } from "../assistant-navigation";
 import { contextBoxWhen } from "../chat-context-box";
 import { useAssistantText } from "../ui-copy";
@@ -105,11 +105,7 @@ export default function AssistantAllChatsDialogV2(props: {
         if (!open) props.onClose();
       }}
       // No pages to turn: the list loads on as it scrolls; the foot says how many chats the view holds.
-      foot={
-        <Show when={all.total() !== undefined}>
-          <Text muted>{t().allCount({ count: all.total() ?? 0 })}</Text>
-        </Show>
-      }
+      foot={<Show when={all.total()}>{(total) => <Text muted>{t().allCount({ count: total() })}</Text>}</Show>}
     >
       <Canvas label={text("All chats")}>
         <div class="gc">
@@ -161,13 +157,18 @@ export default function AssistantAllChatsDialogV2(props: {
             when={all.feed.pages().length > 0}
             fallback={
               <Show when={all.feed.error()} fallback={<Loading rows={6} lines={1} />}>
-                {(error) => <Failed text={`${text("Could not load chats")} ${error().message}`} onRetry={() => void all.feed.refresh()} />}
+                <Failed text={text("Could not load chats.")} onRetry={() => void all.feed.refresh()} />
               </Show>
             }
           >
             <Show
               when={all.items().length > 0}
-              fallback={<Empty icon="messages" text={emptyViewText(all.view(), all.query().trim(), text)} />}
+              fallback={
+                <Empty
+                  illustration={<Illustration name={emptyViewMotif(all.view(), all.query().trim())} />}
+                  text={emptyViewText(all.view(), all.query().trim(), text)}
+                />
+              }
             >
               <VirtualFeed
                 class="gc-list"
@@ -183,7 +184,7 @@ export default function AssistantAllChatsDialogV2(props: {
                 onLoadMore={async () => {
                   // Infinite queries expose errors as state. VirtualFeed expects a rejection to retry the same page.
                   await all.feed.loadMore();
-                  if (all.feed.error()) throw new Error(text("Could not load chats"));
+                  if (all.feed.error()) throw new Error(text("Could not load chats."));
                 }}
                 // A day's head above its first chat, as the mockup groups them.
                 separator={(chat, previous) =>

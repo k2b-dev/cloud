@@ -638,6 +638,25 @@ describe("global search v2 (mockup port)", () => {
     }
   }, 30000);
 
+  test("a menu entry's keys stand in one chip with one edge, without the search's own key frame in it", async () => {
+    const { page, close } = await open(desktop, "q=reply");
+    try {
+      await waitForRows(page, 2);
+      await page.locator(".gs-actions").getByRole("button", { name: "Weitere Aktionen" }).click();
+      const keys = page.locator('[data-port="global-search"] [role="menuitem"] [data-k2-part="Kbd"]').first();
+      await keys.waitFor();
+      // the shared chip draws its edge itself, as a shadow; a border on it or in it is the search's own key rule
+      const drawn = await keys.evaluate((chip) => ({
+        edge: getComputedStyle(chip).boxShadow !== "none",
+        borders: [chip, ...chip.querySelectorAll("*")].filter((node) => Number.parseFloat(getComputedStyle(node).borderTopWidth) > 0)
+          .length,
+      }));
+      expect(drawn).toEqual({ edge: true, borders: 0 });
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
   test("an Action's editor never drops an entry the person has not sent, and says what happened when they stay", async () => {
     const { page, close } = await open(desktop, "q=reply");
     try {

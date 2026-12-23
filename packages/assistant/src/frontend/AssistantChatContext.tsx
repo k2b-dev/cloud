@@ -290,15 +290,8 @@ function AssistantChatContextView(
       fallback={
         <Placeholder
           state={props.state.error() ? "error" : "loading"}
-          title={props.state.error() ? text("Could not load context") : undefined}
-          description={props.state.error()?.message}
-          action={
-            props.state.error() ? (
-              <Button size="sm" variant="secondary" onClick={() => void props.state.refresh()}>
-                {text("Retry")}
-              </Button>
-            ) : undefined
-          }
+          description={props.state.error() ? text("Could not load context.") : ""}
+          inlineAction={props.state.error() ? { label: text("Retry"), onClick: () => void props.state.refresh() } : undefined}
         />
       }
     >
@@ -420,9 +413,12 @@ function AssistantChatContextView(
                       : 0)
               }
             >
-              <p role="status" class="text-sm text-secondary">
-                {text(search() ? "No matching items." : "No items yet.")}
-              </p>
+              <div role="status">
+                <Placeholder
+                  state={search() ? "no-results" : "empty"}
+                  description={text(search() ? "No matching items." : "No items yet.")}
+                />
+              </div>
             </Show>
             <Show when={section("knowledge") && value().project}>
               {(project) => (

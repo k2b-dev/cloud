@@ -1,6 +1,6 @@
 import { Link, type LinkNavigateEvent } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
-import { AppWorkspace, Button, IconButton, useLocale } from "@k2b/ui";
+import { AppWorkspace, IconButton, Placeholder, useLocale } from "@k2b/ui";
 import { createSignal, For, type JSX, Show } from "solid-js";
 import type { z } from "zod";
 import { chatMessages } from "../messages";
@@ -110,12 +110,12 @@ export default function ChatThreadColumn(props: {
               <Show
                 when={props.status !== "failed"}
                 fallback={
-                  <div class="chat-threads__error" role="status">
-                    <span>{t().threadsLoadFailed}</span>
-                    <Button size="xs" variant="ghost" onClick={() => props.onRetry()}>
-                      {t().retry}
-                    </Button>
-                  </div>
+                  <Placeholder
+                    variant="inline"
+                    state="error"
+                    description={t().threadsLoadFailed}
+                    inlineAction={{ label: t().retry, onClick: () => props.onRetry() }}
+                  />
                 }
               >
                 {row("all", t().allThreads, t().allThreadsHint, props.conversation.unread, props.conversation.lastMessage)}
@@ -128,15 +128,7 @@ export default function ChatThreadColumn(props: {
                 )}
                 <For each={activeThreads(props.threads)}>{thread}</For>
                 <Show when={props.status === "ready" && activeThreads(props.threads).length === 0}>
-                  <p class="chat-threads-page__empty">
-                    {(
-                      props.conversation.kind === "system"
-                        ? props.conversation.permission !== "read"
-                        : props.conversation.permission === "admin"
-                    )
-                      ? t().noThreadsYetAdmin
-                      : t().noThreadsYet}
-                  </p>
+                  <Placeholder variant="inline" description={t().noThreadsYet} />
                 </Show>
                 <Show when={archivedThreads(props.threads).length > 0}>
                   <AppWorkspace.SidebarItem

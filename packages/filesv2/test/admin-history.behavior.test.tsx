@@ -219,7 +219,7 @@ describe("Files administration history", () => {
   };
   const text = () => dom.document.body.textContent ?? "";
 
-  test.each(["de", "en"])("POSIX administration history shows its notice and disables export in %s", async (locale) => {
+  test.each(["de", "en"])("POSIX administration history says so in one sentence and disables export in %s", async (locale) => {
     const { historyMessages } = await import("../src/frontend/history-messages");
     let metadata = 0;
     await history({
@@ -231,9 +231,10 @@ describe("Files administration history", () => {
         throw new Error("POSIX labels must not be queried");
       },
     });
-    expect(text()).toContain(historyMessages(locale).historyUnavailable);
-    expect(dom.root.querySelector('[role="status"]')).not.toBeNull();
-    expect(buttonNamed(dom.root, historyMessages(locale).retry)).toBeUndefined();
+    const place = dom.root.querySelector('[data-k2-part="Empty"]');
+    expect(place?.textContent).toBe(historyMessages(locale).historyLocalOnly);
+    expect(place?.querySelectorAll('[data-k2-part="Illustration"]')).toHaveLength(1);
+    expect(place?.querySelector("button")).toBeNull();
     const download = buttonNamed(dom.root, locale === "de" ? "Exportieren" : "Export");
     expect(download).toBeDefined();
     expect(download?.disabled).toBe(true);
@@ -268,7 +269,7 @@ describe("Files administration history", () => {
     loads[0]!.reply.reject(new Error("offline"));
     await flush();
     expect(text()).not.toContain("Old result");
-    buttonNamed(dom.root, "Erneut versuchen")!.click();
+    buttonNamed(dom.root, "erneut versuchen")!.click();
     await flush();
     expect(loads[1]!.request.q).toBe("New result");
     loads[1]!.reply.resolve(page([entry({ action: "item.move", after: side("groups/vertrieb/New result") })]));
@@ -353,32 +354,34 @@ describe("Files administration history", () => {
     const loads: Load[] = [];
     await history({ loads });
     expect(loads).toHaveLength(0);
-    expect(dom.root.querySelector('[data-k2-part="Failed"]')).not.toBeNull();
-    buttonNamed(dom.root, "Erneut versuchen")!.click();
+    expect(dom.root.querySelector('[data-k2-part="Failed"] [data-k2-part="Illustration"]')).not.toBeNull();
+    buttonNamed(dom.root, "erneut versuchen")!.click();
     await flush();
     expect(dom.root.querySelector('.fa-events[aria-busy="true"]')).not.toBeNull();
     expect(dom.root.querySelector('[data-k2-part="Failed"]')).toBeNull();
     expect(loads[0]!.request).toEqual({ from: "2026-09-20T12:30:00.000Z" });
     loads[0]!.reply.reject(new Error("offline"));
     await flush();
-    expect(text()).toContain("Die Aktivität konnte nicht geladen werden");
-    expect(text()).toContain("Deine Filter bleiben stehen.");
+    expect(text()).toContain("Aktivität nicht geladen");
+    expect(text()).toContain("Du kannst es mit denselben Filtern erneut versuchen.");
     expect(dom.root.textContent).toContain("Wann");
-    buttonNamed(dom.root, "Erneut versuchen")!.click();
+    buttonNamed(dom.root, "erneut versuchen")!.click();
     await flush();
     expect(loads).toHaveLength(2);
     loads[1]!.reply.resolve(page([]));
     await flush();
-    expect(text()).toContain("Nichts gefunden");
-    expect(text()).toContain("In allen Ablagen gab es mit diesen Filtern in den letzten 30 Tagen nichts.");
-    buttonNamed(dom.root, "Filter zurücksetzen")!.click();
+    expect(text()).toContain("Keine Einträge für diese Filter");
+    expect(text()).toContain("Du kannst die Filter zurücksetzen.");
+    buttonNamed(dom.root, "die Filter zurücksetzen")!.click();
     await flush();
     expect(changes()).toEqual([{}]);
     expect(dom.root.querySelector('.fa-events[aria-busy="true"]')).not.toBeNull();
-    expect(text()).not.toContain("Nichts gefunden");
+    expect(text()).not.toContain("Keine Einträge für diese Filter");
     expect(text()).not.toContain("Noch keine Aktivität");
     loads[2]!.reply.resolve(page([]));
     await flush();
+    // nothing to reset any more: one line, no action
+    expect(dom.root.querySelector('[data-k2-part="Empty"]')?.textContent).toBe("Noch keine Aktivität.");
 
     cleanup();
     dom = createDomTestHarness();
@@ -414,14 +417,15 @@ describe("Files administration history", () => {
     const loads: Load[] = [];
     await history({ loads, initial: { ...page([], "scan-limit"), scanLimitReached: true } });
     expect(loads).toHaveLength(0);
-    expect(text()).not.toContain("Nichts gefunden");
-    buttonNamed(dom.root, "Ältere Einträge laden")!.click();
+    expect(text()).not.toContain("Keine Einträge für diese Filter");
+    expect(text()).toContain("Bisher nichts Passendes");
+    buttonNamed(dom.root, "ältere Einträge laden")!.click();
     await flush();
     expect(loads.map((load) => load.request.cursor)).toEqual(["scan-limit"]);
     loads[0]!.reply.resolve(page([entry({ action: "item.trash", before: side("groups/vertrieb/missing.pdf", false) })]));
     await flush();
     expect(text()).toContain("missing.pdf");
-    expect(buttonNamed(dom.root, "Ältere Einträge laden")).toBeUndefined();
+    expect(buttonNamed(dom.root, "ältere Einträge laden")).toBeUndefined();
   });
 
   test("load more reserves three timeline slots while keeping every visible entry", async () => {

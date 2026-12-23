@@ -271,27 +271,18 @@ const SettingsBody = (props: { close: () => void }) => {
       <PanelDialog.Header title={t().notebookSettings} subtitle={t().settingsSubtitle} icon="ti ti-settings" close={close} />
       <PanelDialog.Body>
         <PanelDialog.Section title={t().settings} subtitle={t().settingsSectionSubtitle} icon="ti ti-adjustments">
-          <Show when={!entries.loading()} fallback={<Placeholder state="loading" align="left" title={t().loadingSettings} />}>
+          <Show when={!entries.loading()} fallback={<Placeholder state="loading" title={t().loadingSettings} />}>
             <Show
               when={!entries.error()}
               fallback={
                 <Placeholder
                   state="error"
-                  align="left"
-                  title={t().settingsLoadFailed}
-                  description={entries.error()?.message}
-                  action={
-                    <Button size="sm" variant="secondary" onClick={() => void entries.refresh()}>
-                      {t().retry}
-                    </Button>
-                  }
+                  description={t().settingsLoadFailed}
+                  inlineAction={{ label: t().retry, onClick: () => void entries.refresh() }}
                 />
               }
             >
-              <Show
-                when={(entries.data() ?? []).length > 0}
-                fallback={<Placeholder align="left" class="px-0 py-2" description={t().noSettings} />}
-              >
+              <Show when={(entries.data() ?? []).length > 0} fallback={<Placeholder description={t().noSettings} />}>
                 <div class="flex flex-col gap-3">
                   <For each={entries.data() ?? []}>
                     {(entry) => (

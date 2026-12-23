@@ -1,4 +1,5 @@
 import { children, createMemo, For, type JSX, Show } from "solid-js";
+import { RowPicture } from "./RowPicture";
 
 /**
  * PORT of the approved mockup cloud-dev/core-besucherseiten-v2, Empfang direction A, motifs 20 (datei), 21 (ordner), 22
@@ -86,7 +87,7 @@ export function PublicRow(props: {
     <>
       <span class="fp-mark" style={{ "--fp-c": props.sign.color }} aria-hidden="true">
         <i class={`ti ti-${props.sign.icon}`} />
-        <Show when={props.picture}>{(src) => <img src={src()} alt="" loading="lazy" decoding="async" />}</Show>
+        <RowPicture src={props.picture} />
       </span>
       <span class="fp-row-text">
         <span class="fp-row-name">{props.name}</span>
@@ -206,16 +207,14 @@ export function PublicPasswordForm(props: {
 }
 
 /** A link that no longer opens its share: what happened and what the visitor can do, without a button into nothing. */
-export function PublicGone(props: { title: string; text: string }) {
+export function PublicGone(props: { picture: JSX.Element; title: string; text: string }) {
   return (
     <PublicTask>
-      <span class="fp-mark" data-size="l" data-tone="quiet" aria-hidden="true">
-        <i class="ti ti-link-off" />
-      </span>
-      <h1 id="fp-task-title" class="fp-stop-title">
-        {props.title}
-      </h1>
-      <p class="fp-lede">{props.text}</p>
+      <div class="fp-stop">
+        {props.picture}
+        <h1 id="fp-task-title">{props.title}</h1>
+        <p class="fp-lede">{props.text}</p>
+      </div>
     </PublicTask>
   );
 }

@@ -414,6 +414,16 @@ describe("filesv2 share pages on v2", () => {
               "/share/filesv2/s/tok_Example01/api/preview?size=small&path=B%C3%BChne-Totale-01.jpg",
             );
           }
+          if (state === "gone") {
+            // one motif in the middle, the heading of the page and one sentence
+            const stop = tab.locator(".fp-stop");
+            const motif = (await stop.locator(".k2-ill").boundingBox())!;
+            expect(await stop.locator(".k2-ill").count()).toBe(1);
+            expect(Math.abs(motif.x + motif.width / 2 - (column!.x + column!.width / 2))).toBeLessThanOrEqual(1);
+            expect(await stop.locator("p").allTextContents()).toEqual([
+              "Frag die Person, die dir den Link geschickt hat, nach einem neuen.",
+            ]);
+          }
           if (state === "uploads") {
             // the failed file keeps its reason and its own way to try again; the batch's action is Cancel while it runs
             expect(await tab.locator('.fp-up-row[data-status="failed"] .fp-up-reason').textContent()).toBe("Keine Antwort vom Dateiserver");

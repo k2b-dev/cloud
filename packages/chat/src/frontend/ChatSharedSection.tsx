@@ -1,5 +1,5 @@
 import type { DateContext } from "@k2b/stdlib";
-import { Button, FilterToggle, InlineGuidance, Section, Select, Skeleton, useLocale } from "@k2b/ui";
+import { Button, FilterToggle, InlineGuidance, Placeholder, Section, Select, Skeleton, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, Show, Switch } from "solid-js";
 import type { z } from "zod";
 import { chatMessages } from "../messages";
@@ -195,12 +195,12 @@ export default function ChatSharedSection(props: ChatSharedSectionProps): JSX.El
         </Show>
         <Switch>
           <Match when={status() === "failed"}>
-            <InlineGuidance tone="danger" icon="ti ti-alert-circle" role="alert">
-              {t().sharedFailed}{" "}
-              <Button variant="text" size="xs" onClick={() => refresh()}>
-                {t().retry}
-              </Button>
-            </InlineGuidance>
+            <Placeholder
+              variant="inline"
+              state="error"
+              description={t().sharedFailed}
+              inlineAction={{ label: t().retry, onClick: () => refresh() }}
+            />
           </Match>
           <Match when={status() === "loading"}>
             <div class="chat-shared__loading" aria-hidden="true">
@@ -210,7 +210,7 @@ export default function ChatSharedSection(props: ChatSharedSectionProps): JSX.El
             </div>
           </Match>
           <Match when={items().length === 0 && !incomplete()}>
-            <p class="text-sm text-dimmed">{kind() === "all" && thread() === "all" ? t().nothingShared : t().nothingForFilter}</p>
+            <Placeholder variant="inline" description={kind() === "all" && thread() === "all" ? t().nothingShared : t().nothingForFilter} />
           </Match>
           <Match when={kind() === "images"}>
             {/* Images as a grid of squares; each opens its message. */}

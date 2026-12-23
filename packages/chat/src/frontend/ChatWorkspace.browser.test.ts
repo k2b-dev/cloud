@@ -156,7 +156,7 @@ describe("ChatWorkspace browser full view", () => {
     test(`${viewport.name}: the PWA no-access view keeps Back only while the chat list is hidden`, async () => {
       const { page, errors } = await load(viewport.options, { chat: "Gone01", app: true });
       try {
-        const back = page.locator(".chat-app__to-list");
+        const back = page.locator(".chat-no-access a");
         expect(await back.getAttribute("href")).toBe("/pwa/chat");
         expect(await back.isVisible()).toBe(viewport.name === "phone");
         expect(await page.locator(".chat-app__list").isVisible()).toBe(viewport.name === "desktop");
@@ -251,7 +251,7 @@ describe("ChatWorkspace browser full view", () => {
       try {
         if (name === "phone") {
           expect(await page.locator(`.chat-list-page a[href="/app/chat/c/${chat}"]`).isVisible()).toBe(true);
-          expect(await page.getByText("Choose a chat", { exact: true }).isVisible()).toBe(false);
+          expect(await page.getByText("Choose a chat from the list on the left.", { exact: true }).isVisible()).toBe(false);
           await page.locator(`.chat-list-page a[href="/app/chat/c/${chat}"]`).click();
           await page.waitForURL(`**/app/chat/c/${chat}`);
           await settled(page);
@@ -272,7 +272,7 @@ describe("ChatWorkspace browser full view", () => {
           expect(await page.evaluate(() => window.chatNavigationMarker)).toBe("survives");
         } else {
           expect(await page.locator(".k2b-app-workspace__sidebar").isVisible()).toBe(true);
-          expect(await page.getByText("Choose a chat", { exact: true }).isVisible()).toBe(true);
+          expect(await page.getByText("Choose a chat from the list on the left.", { exact: true }).isVisible()).toBe(true);
           expect(await page.locator(".chat-list-page").isVisible()).toBe(false);
         }
         expect(errors).toEqual([]);
@@ -429,7 +429,7 @@ describe("ChatWorkspace browser full view", () => {
       await page.locator(".chat-conversation__header", { hasText: "After rename" }).waitFor();
       harness.revoke(chat);
       await page.waitForFunction(() => document.title === "Thread unavailable");
-      await page.locator(".k2b-app-workspace__main", { hasText: "Thread unavailable" }).waitFor();
+      await page.locator(".k2b-app-workspace__main", { hasText: "This chat does not exist, or you are not a member of it." }).waitFor();
       expect(await page.locator(".k2b-app-workspace__main").innerText()).not.toContain("After rename");
       expect(errors).toEqual([]);
     } finally {

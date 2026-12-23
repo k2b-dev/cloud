@@ -2,7 +2,19 @@ import { invokeCapabilityWithDataSchema } from "@k2b/cloud/capabilities";
 import { type CodeEventCatchupInput, CodeEventCatchupInputSchema, CodeEventCatchupStatusSchema } from "@k2b/cloud/code/events";
 import type { CodePageData } from "@k2b/cloud/ssr/code-page";
 import { navigate, swapPage } from "@k2b/ssr/nav";
-import { Button, ButtonLink, DatePicker, NoticeCard, ProgressBar, Section, Select, StatusBadge, useLocale } from "@k2b/ui";
+import {
+  Button,
+  ButtonLink,
+  DatePicker,
+  Illustration,
+  NoticeCard,
+  Placeholder,
+  ProgressBar,
+  Section,
+  Select,
+  StatusBadge,
+  useLocale,
+} from "@k2b/ui";
 import { createEffect, createSignal, type JSX, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import { z } from "zod";
 import { MailCodeSelectionSchema } from "../mail-code-contracts";
@@ -535,7 +547,7 @@ export default function MailCodeCatchUp(props: {
       size="md"
       title={t().pickTitle}
       footer={
-        <p class="mail-code-catchup__quiet">
+        <p class="mail-code-catchup__hint">
           <i class="ti ti-eye" aria-hidden="true" />
           <span>{t().pickHint}</span>
         </p>
@@ -596,7 +608,7 @@ export default function MailCodeCatchUp(props: {
           </>
         }
       >
-        <Show when={count() > 0} fallback={<p class="mail-code-catchup__entry">{t().previewEmpty}</p>}>
+        <Show when={count() > 0} fallback={<Placeholder illustration={<Illustration name="filter" />} description={t().previewEmpty} />}>
           <p class="mail-code-catchup__scope">{scope(count())}</p>
           <ul class="mail-code-catchup__rows">
             <Row icon="ti-circle-check" tone="ok">

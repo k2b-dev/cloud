@@ -73,6 +73,7 @@ const result = ({ state, search }: ReturnType<typeof address>): DirectoryView =>
     total: state === "unknown" ? null : items.length,
     ...(state === "limited" ? { items: [], total: null, failure: "search_limited" } : {}),
     ...(state === "error" ? { items: [], total: null, failure: "unavailable" } : {}),
+    ...(state === "busy" ? { items: [], total: null, failure: "search_busy" } : {}),
   };
 };
 const [current, setCurrent] = createSignal(address(location.hash));

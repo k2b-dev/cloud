@@ -64,11 +64,18 @@ export default function NotebookSidebarBody(props: {
         <AppWorkspace.SidebarSwitcher {...switcher()} />
         {/* Search and New note stand at the top of the nav, side by side; no head repeats them (head rule, 29.11.).
             Search opens the global search with this notebook as its scope. */}
-        <IconButton label={t().searchNotes} tooltip={t().searchNotes} onClick={() => openNoteSearchPrompt(notebook().id, notebook().name)}>
+        <IconButton
+          size="sm"
+          label={t().searchNotes}
+          tooltip={t().searchNotes}
+          onClick={() => openNoteSearchPrompt(notebook().id, notebook().name)}
+        >
           <i class="ti ti-search" aria-hidden="true" />
         </IconButton>
         <Show when={canWrite}>
-          <NewNoteMenu templates={pageTemplates()} choose={chooseNewNote} pending={actions.loading()} />
+          <div class="notebook-new-note">
+            <NewNoteMenu templates={pageTemplates()} choose={chooseNewNote} pending={actions.loading()} />
+          </div>
         </Show>
       </div>
 

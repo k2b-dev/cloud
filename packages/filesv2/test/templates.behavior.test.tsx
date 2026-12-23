@@ -144,7 +144,7 @@ test("a new search hides the old templates and cursor, and clearing no matches r
   await next();
   expect(body.textContent).toContain("No matching templates");
   expect(body.textContent).not.toContain("No templates available");
-  button("Clear search")!.click();
+  button("clear the search")!.click();
   await next();
   expect(queries[2]!.q).toBe("");
   expect(queries[2]!.after).toBeUndefined();

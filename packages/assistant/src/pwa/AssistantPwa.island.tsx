@@ -849,7 +849,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
   const StartList = () => (
     <Switch>
       <Match when={listState() === "failed" && !list()}>
-        <Placeholder state="error" icon="ti ti-alert-circle" description={t().listFailed} onRetry={retryList} />
+        <Placeholder state="error" description={t().listFailed} inlineAction={{ label: t().retry, onClick: retryList }} />
       </Match>
       <Match when={listState() === "loading" && !list()}>
         <h2 class="assistant-pwa-section">{t().recent}</h2>
@@ -857,9 +857,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
       </Match>
       <Match when={recent().length === 0}>
         <div class="assistant-pwa-empty">
-          <Mark large />
-          <h2>{t().emptyTitle}</h2>
-          <p>{t().emptyText({ name: props.name })}</p>
+          <Placeholder illustration={<Illustration name="welcome" />} description={t().noChats} />
           <div class="assistant-pwa-starters">
             <For
               each={[
@@ -978,11 +976,7 @@ export default function AssistantPwa(props: AssistantPwaProps) {
           <Placeholder
             variant="panel"
             description={t().chatUnavailableText}
-            action={
-              <Button variant="secondary" class="assistant-pwa-narrow-only" onClick={() => go({ level: "start" })}>
-                {t().backToChats}
-              </Button>
-            }
+            inlineAction={{ label: t().backToChats, onClick: () => go({ level: "start" }) }}
             illustration={<Illustration name="lock" />}
             state="no-access"
           />
@@ -1007,9 +1001,8 @@ export default function AssistantPwa(props: AssistantPwaProps) {
               <Match when={openFailed()}>
                 <Placeholder
                   state="error"
-                  icon="ti ti-alert-circle"
                   description={t().chatFailed}
-                  onRetry={() => void openChat(chat.activeConversationId()!)}
+                  inlineAction={{ label: t().retry, onClick: () => void openChat(chat.activeConversationId()!) }}
                 />
               </Match>
               <Match when={chat.loadingConversation()}>

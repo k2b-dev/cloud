@@ -209,8 +209,10 @@ describe("Zuletzt, the start of Files", () => {
 
   test("each part says when it is empty; a storage area that failed says so", () => {
     const html = render({ issues: [{ area: "freeipa", code: "unavailable" }] });
-    expect(html).toContain("Noch keine Favoriten");
+    // the favorites are one section of the page: one quiet line under their heading; the page's own place has the motif
+    expect(html).toContain("Markiere Dateien oder Ordner in ihren Details mit dem Stern.");
     expect(html).toContain("Dateien, die du öffnest oder herunterlädst, erscheinen hier.");
+    expect(html.match(/data-k2-part="Illustration"/g)).toHaveLength(1);
     expect(html).toContain("Deine FreeIPA-Ablagen sind gerade nicht erreichbar und fehlen unten.");
   });
 
@@ -256,19 +258,19 @@ describe("Zuletzt, the start of Files", () => {
     expect(failing?.favorites).toBeNull();
     // one read brings favorites and opened files: its failure says so once, never as two empty lists
     const lost = render(failing!);
-    expect(lost).toContain("Deine Favoriten und die zuletzt geöffneten Dateien ließen sich nicht laden.");
-    expect(lost).toContain("Erneut versuchen");
-    expect(lost).not.toContain("Noch keine Favoriten");
+    expect(lost).toContain("Favoriten und letzte Dateien nicht geladen");
+    expect(lost).toContain("erneut versuchen");
+    expect(lost.match(/data-k2-part="Illustration"/g)).toHaveLength(1);
+    expect(lost).not.toContain("Markiere Dateien oder Ordner");
     expect(lost).not.toContain("erscheinen hier");
     expect(failing?.issues).toEqual([{ area: "freeipa", code: "unavailable" }]);
     expect((await loadStart(call, options, service({ failShares: true })))?.shareCount).toBeNull();
     // Own changes that could not be read are said to be missing; the opened files stay, and an empty list claims nothing.
     const partly = await loadStart(call, options, service({ failOwn: true, recent: [mark("Aufmaß.dxf", "2026-12-01T10:00:00Z")] }));
     expect(partly).toMatchObject({ changesFailed: true, recent: [{ what: "opened" }] });
-    const missing = "Deine letzten Änderungen ließen sich nicht laden; sie fehlen unten.";
-    expect(render({ recent: partly!.recent, changesFailed: true })).toContain(missing);
+    expect(render({ recent: partly!.recent, changesFailed: true })).toContain("Deine letzten Änderungen ließen sich nicht laden.");
     const nothing = render({ recent: [], changesFailed: true });
-    expect(nothing).toContain(missing);
+    expect(nothing).toContain("Deine letzten Änderungen nicht geladen");
     expect(nothing).not.toContain("erscheinen hier");
     expect(await loadStart(call, options, service({ bases: { items: [], issues: [], editor: null } }))).toBeNull();
   });

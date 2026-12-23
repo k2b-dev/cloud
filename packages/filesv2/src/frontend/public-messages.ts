@@ -10,7 +10,7 @@ export const publicMessages = i18n.define({
     en: {
       inboxSentence: "Upload files here. They go straight to the person who shared this link and never replace a file of the same name.",
       goneTitle: "This link no longer works",
-      goneText: "The share has expired, or it was withdrawn. Ask the person who sent you the link for a new one.",
+      goneText: "Ask the person who sent you the link for a new one.",
       unlockLede: "Enter the password you got from the person who sent you the link.",
       passwordHint: "Upper and lower case count.",
       noteFrom: ({ name }: { name: string }) => `Note from ${name}`,
@@ -29,6 +29,7 @@ export const publicMessages = i18n.define({
       preview: "Preview",
       back: "Back",
       empty: "This folder is empty.",
+      previewNotLoaded: "Preview not loaded",
       chooseFiles: "Choose files",
       orDrop: "or drop them anywhere on this page",
       dropHere: "Drop to upload",
@@ -43,8 +44,7 @@ export const publicMessages = i18n.define({
       inboxSentence:
         "Lade hier Dateien hoch. Sie landen direkt bei der Person, die den Link geteilt hat, und ersetzen nie eine Datei mit gleichem Namen.",
       goneTitle: "Dieser Link gilt nicht mehr",
-      goneText:
-        "Die Freigabe ist abgelaufen, oder sie wurde zurückgezogen. Frag die Person, die dir den Link geschickt hat, nach einem neuen.",
+      goneText: "Frag die Person, die dir den Link geschickt hat, nach einem neuen.",
       unlockLede: "Gib das Passwort ein, das du von der Person bekommen hast, die dir den Link geschickt hat.",
       passwordHint: "Groß- und Kleinschreibung zählt.",
       noteFrom: ({ name }: { name: string }) => `Notiz von ${name}`,
@@ -64,6 +64,7 @@ export const publicMessages = i18n.define({
       preview: "Vorschau",
       back: "Zurück",
       empty: "Dieser Ordner ist leer.",
+      previewNotLoaded: "Vorschau nicht geladen",
       chooseFiles: "Dateien auswählen",
       orDrop: "oder irgendwo auf diese Seite ziehen",
       dropHere: "Zum Hochladen loslassen",

@@ -7,6 +7,7 @@ import {
   Button,
   type Column,
   confirm,
+  Failed,
   HeadSearch,
   Icon,
   Illustration,
@@ -31,7 +32,9 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { ShareView } from "../../contracts";
 import { apiFailure } from "../file-preview";
+import { focusSearch } from "../search-focus";
 import { useStartMessages } from "../start/start-messages";
+import { useStateMessages } from "../state-messages";
 import { filesUrl } from "../urls";
 import { entrySign, rowPicture } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
@@ -64,6 +67,7 @@ const nameOf = (path: string, fallback: string) => path.split("/").at(-1) || fal
 export default function FilesShares(props: FilesSharesProps) {
   const t = useSharesMessages();
   const s = useStartMessages();
+  const again = useStateMessages();
   const locale = useLocale();
   const toast = useToast();
   const quick = createQuickAccess(() => props.quick);
@@ -287,14 +291,7 @@ export default function FilesShares(props: FilesSharesProps) {
       }
     >
       <Section title={t().accessesTitle} level={3} meta={t().accessesDays}>
-        <Show
-          when={props.access}
-          fallback={
-            <Notice tone="warn" actions={[retry()]}>
-              {t().accessesFailed}
-            </Notice>
-          }
-        >
+        <Show when={props.access} fallback={<Failed quiet text={t().accessesFailed} onRetry={retry().onClick} />}>
           <Inline>
             <Spark values={accessDays()} label={t().accessesLabel(accessDays().reduce((sum, value) => sum + value, 0))} />
           </Inline>
@@ -407,9 +404,7 @@ export default function FilesShares(props: FilesSharesProps) {
           <Show
             when={!(pages.error() && !loaded())}
             fallback={
-              <Notice tone="bad" actions={[{ label: t().retry, onClick: () => void pages.refresh() }]}>
-                {t().failed}
-              </Notice>
+              <Failed title={t().failed} text={again().againText} retryLabel={again().again} onRetry={() => void pages.refresh()} />
             }
           >
             <Table
@@ -421,10 +416,25 @@ export default function FilesShares(props: FilesSharesProps) {
               current={props.open?.id}
               open={(share) => ({ href: sharesUrl(props.tab, share.id, search()) })}
               paging={pages}
-              empty={{
-                illustration: <Illustration name={search() ? "search" : "welcome"} />,
-                text: search() ? t().noMatch(search()) : props.tab === "ended" ? t().emptyEnded : t().emptyActive,
-              }}
+              empty={
+                search()
+                  ? {
+                      fill: true,
+                      illustration: <Illustration name="search" />,
+                      title: t().noMatch(search()),
+                      text: again().can,
+                      inlineAction: {
+                        label: again().clearSearch,
+                        onClick: () => {
+                          find("");
+                          focusSearch(document);
+                        },
+                      },
+                    }
+                  : props.tab === "ended"
+                    ? { fill: true, illustration: <Illustration name="welcome" />, text: t().emptyEnded }
+                    : { fill: true, illustration: <Illustration name="welcome" />, title: t().emptyActive, text: t().emptyActiveText }
+              }
               // on the phone too, with its lock and its "…" (mockup v4, image 18 at 390)
               phone={(share) => ({
                 lines: [titled(share), `${kindWord(share)} · ${content(share).name}`],

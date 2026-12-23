@@ -7,6 +7,7 @@ import { createComponent } from "solid-js";
 import { Dynamic, renderToString } from "solid-js/web";
 import { launchBrowser, pageErrors, settled, waitInPage } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { statePlaces } from "../../test/state-place";
 
 registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../..") });
 const { MinimalLayout } = await import("@k2b/cloud/ssr");
@@ -391,6 +392,8 @@ test("a picture that fails keeps its place and the download, and loads again on 
   try {
     const failure = page.locator(".fp-preview-failed");
     await failure.waitFor({ timeout: 20_000 });
+    // it stands in the middle of the picture's place, not of the page
+    expect(await statePlaces(page)).toMatchObject([{ motifs: 1, motif: "error", words: ["Preview not loaded", "You can try again."] }]);
     expect(await page.getByRole("button", { name: "Download", exact: true }).isEnabled()).toBe(true);
     await failure.getByRole("button").click();
     await page.waitForFunction(() => document.querySelector<HTMLImageElement>(".fp-preview img")?.naturalWidth);

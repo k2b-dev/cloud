@@ -2,7 +2,7 @@ import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { swapPage } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Failed, type NavProps, Pane } from "@k2b/ui/v2";
+import { Failed, Illustration, type NavProps, Pane } from "@k2b/ui/v2";
 import { createMemo } from "solid-js";
 import { mailPageMessages } from "../../pages-messages";
 
@@ -39,7 +39,7 @@ export function MailAdminAccessLost(props: { nav: NavProps }) {
   return (
     <AdminWorkspace nav={props.nav}>
       <Pane label={t().breadcrumbMail}>
-        <Failed text={t().adminAccessLost} onRetry={() => void swapPage(location.href)} />
+        <Failed illustration={<Illustration name="lock" />} text={t().adminAccessLost} onRetry={() => void swapPage(location.href)} />
       </Pane>
     </AdminWorkspace>
   );

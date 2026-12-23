@@ -34,6 +34,7 @@ import {
 import { publicClient } from "./public-client";
 import { singleFile } from "./public-facts";
 import { usePublicMessages } from "./public-messages";
+import { useStateMessages } from "./state-messages";
 
 /** The sign of an entry: its symbol in the colour of its kind (a folder amber, a PDF red, a picture green, …). */
 const CATEGORY_COLORS: Record<ReturnType<typeof fileIcons.getFileCategory>, string> = {
@@ -67,6 +68,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
   const b = useBrowserMessages();
   const t = useFilesMessages();
   const p = usePublicMessages();
+  const s = useStateMessages();
   const locale = useLocale();
   const toast = useToast();
   const bytes = (value: number) => text.pprintBytes(value, { mode: "si", locale: locale() });
@@ -310,7 +312,7 @@ export default function PublicShareList(props: { token: string; share: PublicSha
               when={previewTry() < PREVIEW_TRIES}
               fallback={
                 <div class="fp-preview fp-preview-failed">
-                  <Failed text={b().previewFailed} illustration={<Illustration name="error" />} onRetry={() => setPreviewTry(0)} />
+                  <Failed title={p().previewNotLoaded} text={s().againText} retryLabel={s().again} onRetry={() => setPreviewTry(0)} />
                 </div>
               }
             >

@@ -13,9 +13,9 @@
 
 
 /* The Project choice sits under the composer, its icon in line with the composer's own controls. */
-.assistant-empty-project { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-block-start: .375rem; padding-inline: .5rem; }
-.k2b-ui .assistant-empty-project-trigger { min-width: 0; max-width: 100%; color: var(--k2b-text-secondary); }
-.k2b-ui .assistant-empty-project-trigger > .k2b-button__label { min-width: 0; gap: .375rem; }
+.assistant-start-project { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-block-start: .375rem; padding-inline: .5rem; }
+.k2b-ui .assistant-start-project-trigger { min-width: 0; max-width: 100%; color: var(--k2b-text-secondary); }
+.k2b-ui .assistant-start-project-trigger > .k2b-button__label { min-width: 0; gap: .375rem; }
 /* The side panel's quiet row under the composer, in the same text style as the Project choice. */
 .assistant-panel-row { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding-inline: .5rem; }
 .assistant-panel-history, .assistant-panel-row-end { display: flex; flex-shrink: 0; align-items: center; gap: .25rem; }
@@ -211,8 +211,7 @@
 }
 .k2b-ui .assistant-context-box__new[data-pending="true"] { visibility: visible; }
 .k2b-ui .assistant-context-box__new:focus-visible,
-.k2b-ui .assistant-context-box__all:focus-visible,
-.k2b-ui .assistant-context-box__retry:focus-visible {
+.k2b-ui .assistant-context-box__all:focus-visible {
   outline: var(--k2b-focus-width) solid var(--k2b-focus-ring);
   outline-offset: var(--k2b-focus-offset);
 }
@@ -246,17 +245,6 @@
   padding-block-start: 0.25rem;
   border-block-start: 1px solid color-mix(in srgb, var(--k2b-border) 72%, transparent);
 }
-.k2b-ui .assistant-context-box__none,
-.k2b-ui .assistant-context-box__empty {
-  display: flex;
-  height: 1.75rem;
-  align-items: center;
-  margin: 0;
-  padding: 0 0.5rem;
-  color: var(--assistant-context-meta);
-  font-size: 0.75rem;
-}
-.k2b-ui .assistant-context-box__empty { height: auto; padding: 0.25rem 0.5rem 0.375rem; line-height: 1.45; }
 /* One row per thing: 28 px, sign, title, and at the end a fixed place for a word or the one action. */
 .k2b-ui .assistant-context-box__row { position: relative; height: 1.75rem; border-radius: 0.4375rem; }
 .k2b-ui .assistant-context-box__row:hover,
@@ -345,18 +333,6 @@
 .k2b-ui .assistant-context-box__skeleton { height: 0.6875rem; margin-block: 0.53125rem; border-radius: 999px; }
 .k2b-ui .assistant-context-box__skeleton:nth-child(2) { width: 72%; }
 .k2b-ui .assistant-context-box__skeleton:nth-child(3) { width: 54%; }
-.k2b-ui .assistant-context-box__failed { display: grid; gap: 0.25rem; justify-items: start; padding: 0.375rem 0.5rem 0.5rem; }
-.k2b-ui .assistant-context-box__failed p { margin: 0; }
-.k2b-ui .assistant-context-box__meta { display: block; color: var(--assistant-context-meta); font-size: 0.75rem; }
-.k2b-ui .assistant-context-box__retry {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--k2b-action);
-  font: inherit;
-  cursor: pointer;
-}
-.k2b-ui .assistant-context-box__retry:hover { text-decoration: underline; }
 .k2b-ui .assistant-context-popover { padding: 0; }
 
 /* One surface, shared with the chat; sections are separated by space. */
@@ -416,9 +392,7 @@
 /* Waiting results raise a count in the heading; the control is always there, so the heading never changes height. */
 .k2b-ui .k2b-button.assistant-sidebar-new { visibility: hidden; font-variant-numeric: tabular-nums; }
 .k2b-ui .k2b-button.assistant-sidebar-new[data-pending="true"] { visibility: visible; color: var(--k2b-detail-panel-accent, var(--k2b-accent-600)); }
-.k2b-ui .assistant-sidebar-empty,
-.k2b-ui .assistant-sidebar-hint { margin: 0; color: var(--k2b-text-muted); font-size: 0.8125rem; line-height: 1.45; }
-.k2b-ui .assistant-sidebar-hint { font-size: 0.75rem; }
+.k2b-ui .assistant-sidebar-hint { margin: 0; color: var(--k2b-text-muted); font-size: 0.75rem; line-height: 1.45; }
 
 .k2b-ui .assistant-sidebar-results__list { display: flex; min-width: 0; flex-direction: column; gap: 0.25rem; }
 .k2b-ui .assistant-result { display: flex; min-width: 0; flex-direction: column; gap: 0.375rem; padding-block: 0.375rem 0.5rem; }
@@ -647,9 +621,6 @@
 .web-reader__skeleton { height: 0.75rem; border-radius: 999px; }
 .web-reader__skeleton--title { width: 55%; height: 1.125rem; }
 .web-reader__skeleton--short { width: 40%; }
-.web-reader__notice { display: grid; gap: 0.25rem; justify-items: start; max-width: 40rem; padding: 0.75rem 0.5rem; font-size: 0.8125rem; }
-.web-reader__notice p { margin: 0; }
-.k2b-ui .web-reader__link { color: var(--k2b-action); }
 /* Asking before an address from outside the chat is fetched: the approval's shape, in plum. */
 .k2b-ui .web-reader__ask {
   display: grid;
@@ -1228,7 +1199,7 @@
 .assistant-place-what__list > li { display: flex; align-items: flex-start; gap: .5rem; }
 .assistant-place-what__list > li > i { margin-block-start: .125rem; color: var(--k2b-ai-accent); }
 .assistant-place-what__list small { display: block; color: var(--k2b-text-secondary); font-size: .75rem; }
-.assistant-place-what__muted { color: var(--k2b-text-secondary); }
+.assistant-place-what__list > li > .k2b-placeholder { flex: 1; }
 
 /* The empty chat at a place: what Gustav knows here and up to three suggestions from the place's app. */
 .assistant-place-starters { display: flex; flex-direction: column; gap: .25rem; margin-block-start: 1.25rem; padding-inline: .5rem; }

@@ -1,5 +1,5 @@
 import type { DateContext } from "@k2b/stdlib";
-import { Button, Placeholder, useLocale } from "@k2b/ui";
+import { Placeholder, useLocale } from "@k2b/ui";
 import { createEffect, createResource, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { MailDraft, SenderIdentity } from "../../contracts";
@@ -94,15 +94,9 @@ export default function MailInlineDraft(props: {
           <Placeholder
             state={data.error ? "error" : "loading"}
             variant="panel"
-            title={data.error ? t().editorFailed : t().preparingDraft}
-            description={data.error instanceof Error ? data.error.message : undefined}
-            action={
-              data.error ? (
-                <Button variant="secondary" size="sm" type="button" onClick={() => void refetch()}>
-                  {t().retry}
-                </Button>
-              ) : undefined
-            }
+            title={data.error ? undefined : t().preparingDraft}
+            description={data.error ? (data.error instanceof Error ? data.error.message : t().editorFailed) : ""}
+            inlineAction={data.error ? { label: t().retry, onClick: () => void refetch() } : undefined}
           />
         </div>
       }

@@ -353,7 +353,7 @@ describe("Notebook sidebar homepage in the tree", () => {
     }, 30_000);
   }
 
-  test("a long note title uses just the tree's fade and stays on one line beside its menu", async () => {
+  test("a long note title uses just the tree's fade, stays on one line beside its menu and reads in full in the hint", async () => {
     const title = "Planning the spring exhibition ".repeat(6).trim();
     const rows = [note("Short1", "Plan"), note("Long01", title), { ...note("Lock01", title), lockedAt: "2026-02-01T00:00:00.000Z" }];
     const page = await open(desktop, { ...ctx(null), sidebarTree: stateOf(rows, null) });
@@ -369,6 +369,17 @@ describe("Notebook sidebar homepage in the tree", () => {
         await row(id).hover();
         await settled(page);
         expect(await row(id).evaluate((node) => node.clientHeight)).toBe(height);
+        // the browser shows the hint of what is under the pointer
+        const hint = await row(id)
+          .locator(".k2b-app-workspace__sidebar-item-label-text")
+          .evaluate((node) => {
+            const { left, top, width, height } = node.getBoundingClientRect();
+            return document
+              .elementFromPoint(left + width / 2, top + height / 2)
+              ?.closest("[title]")
+              ?.getAttribute("title");
+          });
+        expect(hint).toBe(title);
       }
       expect(await row("Lock01").getByRole("img", { name: "Locked" }).count()).toBe(1);
     } finally {

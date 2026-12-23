@@ -205,8 +205,7 @@ describe("Mail conversation reader", () => {
     const html = renderReader([], { messages: [{ ...message, hydrationStatus: "envelope", plainText: null, sanitizedHtml: null }] });
     expect(html).toContain("data-mail-body-state");
     expect(html).toContain('data-state="loading"');
-    expect(html).toContain("Body is still synchronizing");
-    expect(html).toContain("Mail loads it from the mailbox first.");
+    expect(html).toContain("Mail loads the body from the mailbox first.");
     expect(html).not.toContain("data-mail-body-waiting");
     expect(html).not.toContain("Waiting for the mailbox");
   });
@@ -214,7 +213,8 @@ describe("Mail conversation reader", () => {
   test("renders a failed body as an error with its retry", () => {
     const html = renderReader([], { messages: [{ ...message, hydrationStatus: "failed", plainText: null, sanitizedHtml: null }] });
     expect(html).toContain('data-state="error"');
-    expect(html).toContain("The message body could not be synchronized");
+    expect(html).toContain('data-name="error"');
+    expect(html).toContain("The message body could not be synchronized.");
     expect(html).toContain("Try again");
   });
 

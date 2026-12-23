@@ -9,6 +9,8 @@ type LayoutHeaderProps = {
   pageSearch?: boolean;
   panelOpen?: boolean;
   title?: string;
+  /** The title is the page's own name (`headTitle="page"`), so it follows the page when that changes in place. */
+  namesPage?: boolean;
   /** A signed-in v2 page: the page above it (`null`: none), which the phone bar names as its way up in the title's place. */
   up?: PageTrailLink | null;
   launchpad: boolean;
@@ -37,6 +39,8 @@ export default function LayoutHeader(props: LayoutHeaderProps) {
     <header
       class={`layout-header paper min-h-[2.875rem] shrink-0 items-center max-lg:px-2 max-lg:py-1.5 lg:px-3 lg:py-2 ${props.authenticated ? "max-lg:flex lg:hidden" : "flex"}`}
       style="box-shadow: var(--ui-shadow-surface)"
+      // read by the shell in the browser; here it costs no island props
+      data-names-page={props.namesPage ? "" : undefined}
     >
       {/* A long title must not squeeze the button; `shrink-0` sits on a wrapper because the button's own
           styles would win over a utility on the link. */}

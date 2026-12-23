@@ -5,6 +5,7 @@ import {
   Empty,
   Icon,
   Illustration,
+  type IllustrationName,
   type MarkProps,
   Menu,
   type MenuEntry,
@@ -48,7 +49,7 @@ export type ChatRowsContext = {
 export type ChatListModel = {
   rows: readonly Conversation[];
   /** Shown in place of the rows when there are none and its paging has no more to load. */
-  empty?: string;
+  empty?: { text: string; motif: IllustrationName };
   /** The way to more rows at its end, one continuation for the chats' pages and then the discussions'; made once. */
   paging?: VirtualPaging;
   /** Names what the list shows, for its scroll on reload and Back: the panel's or the page's list and its view. */
@@ -146,7 +147,9 @@ export default function ChatListV2(props: { list: Accessor<ChatListModel>; conte
       fallback={
         <>
           <Show when={props.list().lead}>{(lead) => <LeadRow lead={lead()} />}</Show>
-          <Show when={props.list().empty}>{(empty) => <Row lines={[empty()]} />}</Show>
+          <Show when={props.list().empty}>
+            {(empty) => <Empty illustration={<Illustration name={empty().motif} />} text={empty().text} />}
+          </Show>
         </>
       }
     >
