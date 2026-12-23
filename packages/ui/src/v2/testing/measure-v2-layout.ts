@@ -501,6 +501,12 @@ function measureInPage(options: InPage): DomResult {
     };
     const horizontal: Line[] = [];
     const vertical: Line[] = [];
+    // An open menu and the shade behind a dialog stand over the page: their lines and grounds end at their own edges, not
+    // at those of the column below. A dialog keeps its measure: its frame gives its lines their edges.
+    const overPage = (element: Element) => {
+      const over = element.closest("[popover]");
+      return !!over && !over.contains(root) && !over.matches("[role=dialog], [role=alertdialog]");
+    };
     const add = (
       element: Element,
       how: string,
@@ -515,9 +521,7 @@ function measureInPage(options: InPage): DomResult {
       // Lines inside a figure (the track of steps, a progress bar) are marks, not dividers; lines inside reading text
       // (the rows of a table in Prose) belong to the text, which keeps its own measure, not to the layout.
       if (element.closest(options.figure) || element.closest(options.prose)) return;
-      // An open menu or panel stands over the page: its lines end at its own edges, not at those of the column below.
-      const over = element.closest("[popover]");
-      if (over && !over.contains(root)) return;
+      if (overPage(element)) return;
       const clip = clipOf(element);
       const [cx0, cx1, cy0, cy1] = [Math.max(x0, clip.left), Math.min(x1, clip.right), Math.max(y0, clip.top), Math.min(y1, clip.bottom)];
       if (cx1 - cx0 <= 0.25 || cy1 - cy0 <= 0.25) return;
@@ -664,6 +668,7 @@ function measureInPage(options: InPage): DomResult {
       const style = getComputedStyle(element);
       const color = style.backgroundColor;
       if (clear(color) || color === fillBelow(element) || control(element) || Number.parseFloat(style.borderTopLeftRadius) > 0) continue;
+      if (overPage(element)) continue;
       let box = element.getBoundingClientRect();
       // A table row is tinted cell by cell (a sticky cell must be opaque), so a tinted row is measured as the band of
       // all its cells, once; a single tinted cell (an error, the cell under edit) is a state of that cell, no band.

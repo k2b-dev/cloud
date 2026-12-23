@@ -370,6 +370,29 @@ describe("measureV2Layout", () => {
   );
 
   test(
+    "green: the shade behind a dialog covers the window, not the column it is written in; red: a short band in the dialog",
+    async () => {
+      const layer = "position:fixed;margin:0;padding:0;border:0";
+      const page = await open(
+        columns(
+          `<div style="overflow-x:clip"><div popover="manual" class="shade" style="${layer};inset:0;width:auto;height:auto;background:rgba(0,0,0,.2)"></div><div popover="manual" role="dialog" style="${layer};inset:100px auto auto 40px;width:300px;background:#fff"><div class="tint" style="margin:0 20px"></div></div></div>`,
+        ),
+      );
+      try {
+        await page
+          .locator("[popover]")
+          .evaluateAll((elements) => elements.forEach((element) => element instanceof HTMLElement && element.showPopover()));
+        const { edge } = await measureV2Layout(page);
+        expect(edge.filter((line) => line.includes("shade"))).toEqual([]);
+        expect(edge.filter((line) => line.startsWith("band div.tint"))).toHaveLength(1);
+      } finally {
+        await page.close();
+      }
+    },
+    TEST_TIMEOUT,
+  );
+
+  test(
     "green: a row's own line from its text on (a nav's list); red: the same line starting anywhere else",
     async () => {
       const row = (inset: string) =>
