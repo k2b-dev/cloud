@@ -20,6 +20,8 @@ export type FilesStartProps = {
   allFavorites: boolean;
   /** null: the list could not be read. */
   recent: StartRow[] | null;
+  /** The person's own changes could not be read: `recent` then holds only what they opened. */
+  changesFailed: boolean;
   /** The person's active links, beside "Freigaben"; null when they could not be counted. */
   shareCount: number | null;
   /** The marked folders, for the sidebar's quick access. */

@@ -90,7 +90,7 @@ export async function loadStart(
     service
       .activity(call, { actor: "me" })
       .then((page) => page.items)
-      .catch(() => []),
+      .catch(() => null),
     loadPlaces(call, service),
   ]);
   return {
@@ -99,7 +99,8 @@ export async function loadStart(
     favorites: marks ? marks.favorites : null,
     favoriteCount: marks ? marks.favoriteCount : null,
     allFavorites: options.allFavorites,
-    recent: marks ? recentRows(marks.recent, own, bases.items) : null,
+    recent: marks ? recentRows(marks.recent, own ?? [], bases.items) : null,
+    changesFailed: own === null,
     ...places,
     now: options.now,
     timeZone: options.timeZone,

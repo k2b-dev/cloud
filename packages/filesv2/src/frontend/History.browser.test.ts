@@ -679,7 +679,7 @@ for (const touch of [false, true])
       expect(await older.getAttribute("aria-expanded")).toBe("false");
       expect(await current.getAttribute("aria-expanded")).toBe("true");
       expect(await history.getByRole("button", { name: "Restore", exact: true }).count()).toBe(0);
-      expect(await history.getByRole("button", { name: "Download", exact: true }).isVisible()).toBe(true);
+      await history.getByRole("button", { name: "Download", exact: true }).waitFor({ state: "visible" });
       await settled(tab);
       expect(await host.evaluate((element) => element.getBoundingClientRect().width)).toBe(900);
       expect(new Set(await edges()).size).toBe(1);

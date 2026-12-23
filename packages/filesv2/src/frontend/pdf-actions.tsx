@@ -1,5 +1,5 @@
 import { Button, PdfThumbnails, prompts, SortableList, TextInput } from "@k2b/ui";
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "../api/client";
 import type { EntryResult, FileEntry } from "../contracts";
 import { useBrowserMessages } from "./browser-messages";
@@ -256,52 +256,56 @@ function ExtractDialog(props: { baseId: string; files: readonly FileEntry[]; clo
       <p class="filesv2-pdf-dialog__hint">{b().pdfExtractHint(files().length > 1)}</p>
       <div class="filesv2-pdf-pick">
         <For each={files()}>
-          {(file) => (
-            <section class="filesv2-pdf-pick__file" aria-label={file.name}>
-              <Show when={files().length > 1}>
-                <h3 class="filesv2-pdf-pick__name" title={file.name}>
-                  {file.name}
-                </h3>
-              </Show>
-              <Show
-                when={bytes().get(file.path) !== null}
-                fallback={
-                  <div class="filesv2-pdf-pick__failed" role="alert">
-                    <span class="filesv2-pdf-order__failed">{b().pdfFileUnreadable}</span>
-                    <Button type="button" size="sm" variant="secondary" onClick={() => read(file)}>
-                      {b().retry}
-                    </Button>
-                    <Show when={files().length > 1}>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => {
-                          forget(file.path);
-                          setFiles((all) => all.filter((item) => item.path !== file.path));
-                        }}
-                      >
-                        {b().opWithout}
+          {(file) => {
+            // reading one file again leaves the pages of the others as they are
+            const data = createMemo(() => bytes().get(file.path));
+            return (
+              <section class="filesv2-pdf-pick__file" aria-label={file.name}>
+                <Show when={files().length > 1}>
+                  <h3 class="filesv2-pdf-pick__name" title={file.name}>
+                    {file.name}
+                  </h3>
+                </Show>
+                <Show
+                  when={data() !== null}
+                  fallback={
+                    <div class="filesv2-pdf-pick__failed" role="alert">
+                      <span class="filesv2-pdf-order__failed">{b().pdfFileUnreadable}</span>
+                      <Button type="button" size="sm" variant="secondary" onClick={() => read(file)}>
+                        {b().retry}
                       </Button>
-                    </Show>
-                  </div>
-                }
-              >
-                <PdfThumbnails
-                  data={bytes().get(file.path) ?? null}
-                  title={file.name}
-                  size="md"
-                  selected={chosen().get(file.path) ?? new Set()}
-                  onToggle={(index) => toggle(file.path, index)}
-                  onError={() => {
-                    forget(file.path);
-                    failed(file);
-                  }}
-                  onPages={(count) => setCounts((all) => new Map(all).set(file.path, count))}
-                />
-              </Show>
-            </section>
-          )}
+                      <Show when={files().length > 1}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            forget(file.path);
+                            setFiles((all) => all.filter((item) => item.path !== file.path));
+                          }}
+                        >
+                          {b().opWithout}
+                        </Button>
+                      </Show>
+                    </div>
+                  }
+                >
+                  <PdfThumbnails
+                    data={data() ?? null}
+                    title={file.name}
+                    size="md"
+                    selected={chosen().get(file.path) ?? new Set()}
+                    onToggle={(index) => toggle(file.path, index)}
+                    onError={() => {
+                      forget(file.path);
+                      failed(file);
+                    }}
+                    onPages={(count) => setCounts((all) => new Map(all).set(file.path, count))}
+                  />
+                </Show>
+              </section>
+            );
+          }}
         </For>
       </div>
       <div class="filesv2-pdf-dialog__footer">

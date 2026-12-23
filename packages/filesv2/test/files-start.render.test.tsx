@@ -13,6 +13,7 @@ const { default: FilesStart } = await import("../src/frontend/start/FilesStart.i
 const { entrySign } = await import("../src/frontend/v2/entry-sign");
 const { FAVORITES_ROW } = await import("../src/frontend/start/start-model");
 const { loadStart, recentRows } = await import("../src/frontend/start/start-page");
+const { startMessages, startName } = await import("../src/frontend/start/start-messages");
 const { leavesWorkspace, showsStart, startRedirect } = await import("../src/frontend/urls");
 
 const base = (id: string, name: string, kind: BaseSummary["kind"] = "groups"): BaseSummary => ({
@@ -49,6 +50,7 @@ const render = (props: Partial<Parameters<typeof FilesStart>[0]> = {}) =>
           favoriteCount: 0,
           allFavorites: false,
           recent: [],
+          changesFailed: false,
           shareCount: null,
           quick: [],
           now: "2026-12-02T15:00:00.000Z",
@@ -72,7 +74,14 @@ const page = (items: ActivityPage["items"]): ActivityPage => ({
 });
 /** A service as the loader uses it; Activity checks its input against the reader's own schema. */
 const service = (
-  patch: { bases?: BasesResult; own?: ActivityPage; recent?: MarkedEntry[]; failMarks?: boolean; failShares?: boolean } = {},
+  patch: {
+    bases?: BasesResult;
+    own?: ActivityPage;
+    recent?: MarkedEntry[];
+    failMarks?: boolean;
+    failShares?: boolean;
+    failOwn?: boolean;
+  } = {},
 ) => {
   const asked: unknown[] = [];
   return {
@@ -85,6 +94,7 @@ const service = (
     activity: async (_call: unknown, input: unknown) => {
       const parsed = ActivityInput.parse(input);
       asked.push(parsed);
+      if (patch.failOwn) throw new Error("unavailable");
       return patch.own ?? page([]);
     },
     quickAccess: async () => [{ baseId: "b", path: "Projekte/Halle", name: "Halle" }],
@@ -139,6 +149,25 @@ describe("Zuletzt, the start of Files", () => {
     // only the first row beside "Alle n anzeigen" may give way on the phone; the list of all never hides a favorite
     expect(html).toContain("data-first-row");
     expect(all).not.toContain("data-first-row");
+  });
+
+  test("the page of every favorite is called so: in the sidebar, for assistive technology and in the browser's tab", () => {
+    const current = (html: string) =>
+      bare(html)
+        .match(/<a[^>]*aria-current="page"[^>]*>[\s\S]*?<\/a>/g)
+        ?.map((link) => link.replace(/<[^>]*>/g, ""));
+    const areas = (html: string) =>
+      [...html.matchAll(/data-k2-part="(?:Pane|Canvas)"[^>]*aria-label="([^"]*)"/g)].map(([, label]) => label);
+    const { t } = startMessages.resolve(["de"]);
+    for (const [allFavorites, name] of [
+      [true, "Favoriten"],
+      [false, "Zuletzt"],
+    ] as const) {
+      const html = render({ allFavorites });
+      expect(new Set(current(html))).toEqual(new Set([name]));
+      expect(areas(html)).toEqual([name, name]);
+      expect(startName(t, allFavorites)).toBe(name);
+    }
   });
 
   test("what was opened or changed stands by day in the person's zone with what was done; a file opens beside its folder", () => {
@@ -233,6 +262,14 @@ describe("Zuletzt, the start of Files", () => {
     expect(lost).not.toContain("erscheinen hier");
     expect(failing?.issues).toEqual([{ area: "freeipa", code: "unavailable" }]);
     expect((await loadStart(call, options, service({ failShares: true })))?.shareCount).toBeNull();
+    // Own changes that could not be read are said to be missing; the opened files stay, and an empty list claims nothing.
+    const partly = await loadStart(call, options, service({ failOwn: true, recent: [mark("Aufmaß.dxf", "2026-12-01T10:00:00Z")] }));
+    expect(partly).toMatchObject({ changesFailed: true, recent: [{ what: "opened" }] });
+    const missing = "Deine letzten Änderungen ließen sich nicht laden; sie fehlen unten.";
+    expect(render({ recent: partly!.recent, changesFailed: true })).toContain(missing);
+    const nothing = render({ recent: [], changesFailed: true });
+    expect(nothing).toContain(missing);
+    expect(nothing).not.toContain("erscheinen hier");
     expect(await loadStart(call, options, service({ bases: { items: [], issues: [], editor: null } }))).toBeNull();
   });
 

@@ -188,7 +188,7 @@ describe("Files history in the workspace", () => {
     expect(pending("activity").input).toEqual({ query: { actor: "me" } });
     pending("activity").resolve(Response.json(page([])));
     await flush();
-    // The files a person opened belong to "Me" too: only without any does the page say that nothing is there.
+    // The opened files may still fill the list, so it claims nothing before they are read.
     expect(main().textContent).not.toContain("No activity of yours yet");
     pending("recent").resolve(Response.json([]));
     await flush();

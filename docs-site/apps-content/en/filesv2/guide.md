@@ -41,7 +41,9 @@ file and use **Try again**; see [upload recovery](#recover-an-interrupted-upload
 The sidebar is the same on every page of Files. It leads to **Recent**,
 **Favorites**, **Shares** and **Activity**, to every storage location, and to
 the **Trash** at its foot. Folders with a star stand below the storage
-locations under **Quick access**.
+locations under **Quick access**. Drag the edge of the sidebar to the left, or
+press Enter on it, to show only its icons. Files keeps your choice for the next
+page.
 
 Click a folder in the list or the tiles to open it. The path at the top names
 the folders above; click one to go there. In a deep folder the ones in between
@@ -51,11 +53,13 @@ including in search results. On a phone the bar at the top names the folder
 and leads back.
 
 A file opens its details. For the details of a folder choose **Details** in
-the menu of its row. The buttons at the top switch between a list and tiles.
-In the tiles a photo fills its space, a document shows its first page, and other
-files show their symbol. The menu beside the buttons sets the tile size. View
-and tile size are remembered per storage location in a cookie. A saved Tree
-preference opens the list.
+the menu of its row. Drag the divider or use the arrow keys on it to adjust the
+width of the docked details panel. A cookie keeps this width.
+The buttons at the top switch between a list and tiles. In the tiles a photo
+fills its space, a document shows its first page, and other files show their
+symbol. The menu beside the buttons sets the tile size. View and tile size are
+remembered per storage location in a cookie. A saved Tree preference opens the
+list.
 
 Open a file to see its preview and history. Editable documents open in their editor.
 
@@ -114,8 +118,10 @@ opens it. A folder selected with its child is processed once.
 A batch reports each item's result. Successful changes remain if another item
 fails; retry only failed items. A batch is not an all-or-nothing transaction.
 The star in the details of a file or folder adds or removes a favorite. The
-sidebar shows up to 12 favorite folders under **Quick access**; the menu of an
-entry removes it there. Recent checks current access and existence before
+sidebar shows your first 12 favorite folders by name under **Quick access**.
+Choose **Remove from favorites** in the menu of an entry there to take its star
+away. A folder also loses its star when it is renamed, moved, or deleted.
+Recent checks current access and existence before
 showing favorites and recent files.
 
 Recent groups your latest actions by day in your time zone. **New from others**

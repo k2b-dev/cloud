@@ -193,6 +193,25 @@ describe("Files administration on UI v2", () => {
     expect(refreshes).toBe(2);
   });
 
+  test("the detail of a revoked link without an end says that it is revoked, as the list does", async () => {
+    const { shareStates, shares } = await import("../src/frontend/admin-v2/files-admin.fixture");
+    const initial = shareStates.freigaben!();
+    if (initial.view !== "shares") throw new Error("Expected shares");
+    const ended = { ...shares[0]!, state: "revoked" as const, expiresAt: null };
+    const items = initial.shares.items.map((share) => (share.id === ended.id ? ended : share));
+    const dom = mount(() =>
+      createComponent(admin.default, {
+        nav,
+        clock,
+        data: { ...initial, shares: { ...initial.shares, items }, location: { ...initial.location, open: ended.id } },
+      }),
+    );
+    await settle();
+    const detail = dom.root.querySelector(".fa-det")!;
+    expect(detail.textContent).toContain("Revoked");
+    expect(detail.textContent).not.toContain("no expiry");
+  });
+
   test("a failed share revocation retries its confirmed share after the detail closes", async () => {
     const { shareStates, shares } = await import("../src/frontend/admin-v2/files-admin.fixture");
     const initial = shareStates.freigaben!();

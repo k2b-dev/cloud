@@ -12,6 +12,7 @@ import {
   Mark,
   Menu,
   Notice,
+  navRail,
   Pane,
   Table,
   Text,
@@ -29,6 +30,7 @@ import { filesUrl } from "../urls";
 import { entrySign } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
 import { storageIcon } from "../v2/files-places";
+import { createQuickAccess } from "../v2/quick-access";
 import { useTrashMessages } from "./trash-messages";
 import type { FilesTrashProps } from "./trash-model";
 
@@ -45,6 +47,7 @@ export default function FilesTrash(props: FilesTrashProps) {
   const locale = useLocale();
   const toast = useToast();
   const label = (base: BaseSummary) => baseLabel(base, { personal: s().personal }, locale());
+  const quick = createQuickAccess(() => props.quick);
 
   // the first page came with the page; later ones load as the list reaches its end. A first page the server could not
   // read loads in the browser, and a failure there offers to try again.
@@ -219,7 +222,8 @@ export default function FilesTrash(props: FilesTrashProps) {
 
   return (
     <Workspace
-      sidebar={<FilesNav bases={props.bases} shareCount={props.shareCount} quick={props.quick} current="trash" />}
+      sidebar={<FilesNav bases={props.bases} shareCount={props.shareCount} quick={quick} current="trash" />}
+      collapsible={navRail}
       primary={createAction(props.bases, s().create)}
     >
       <Pane label={t().title(label(props.base))} head={head()}>

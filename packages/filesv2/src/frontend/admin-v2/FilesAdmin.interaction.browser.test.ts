@@ -1140,6 +1140,9 @@ for (const width of [1440, 390]) {
         // a list that begins somewhere in the middle has no total to show
         if (list === "uploads")
           expect((await page.getByRole("link", { name: /^Ungeklärte Uploads/ }).textContent())?.includes("50+")).toBe(width === 1440);
+        // nor does a part of the list say what all uploads hold
+        const budget = port.getByText(/^Diese Uploads halten .*Upload-Budget fest/);
+        if (list === "uploads") expect(await budget.textContent()).toStartWith("Diese Uploads halten Upload-Budget fest");
         if (list === "shares") {
           const first = await port.getByRole("link", { name: /Freigabe 1\b/ }).getAttribute("href");
           expect(new URL(first!, page.url()).searchParams.get("after")).toBe(width === 390 ? adminRowId(0) : null);
@@ -1157,6 +1160,8 @@ for (const width of [1440, 390]) {
         await port.getByText(label, { exact: true }).filter({ visible: true }).waitFor();
         expect(reads).toEqual([adminRowId(50)]);
         expect(await beginning.count()).toBe(0);
+        if (list === "uploads" && width === 1440)
+          expect(await budget.textContent()).toMatch(/^Diese Uploads halten [\d.,]+ \S*B Upload-Budget fest/);
         if (list === "shares") {
           const href = await port.getByRole("link", { name: label }).getAttribute("href");
           expect(href).toContain("after=" + adminRowId(50));

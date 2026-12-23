@@ -1,18 +1,46 @@
-import type { Action } from "@k2b/ui/v2";
-import { Canvas, Pane, Workspace } from "@k2b/ui/v2";
-import { type JSX, Show, untrack } from "solid-js";
+import type { Action, WidthPersistence } from "@k2b/ui/v2";
+import { Canvas, navRail, Pane, readWidthCookie, Workspace } from "@k2b/ui/v2";
+import { createContext, type JSX, onMount, Show, untrack, useContext } from "solid-js";
+import { useStartMessages } from "../start/start-messages";
 import { FolderHead, type FolderHeadProps } from "./FolderHead.port";
-import { FilesNav, type FilesNavProps } from "./files-nav";
+import { createAction, FilesNav, type FilesNavProps } from "./files-nav";
 
 /** The room a file's details keep beside the list, open or closed, so the sidebar never moves when they open. */
 const DETAIL = { min: 340, default: 418 };
+const DETAIL_MAX = 640;
+/** Where the width a person gave the details is kept; the server reads it back, so a page opens at it. */
+export const FRAME_WIDTHS = "filesv2";
+type Widths = WidthPersistence["widths"];
+const WidthsContext = createContext<() => Widths>(() => undefined);
 
 /** The frame of the pages the workspace draws in place: the one sidebar of Files and the columns beside it. */
-export function FilesFrame(props: { nav: FilesNavProps; children: JSX.Element }) {
+export function FilesFrame(props: {
+  nav: FilesNavProps;
+  /** The kept width of the details, as the server read it (`readWidthCookie`). */
+  widths?: Widths;
+  children: JSX.Element;
+}) {
+  const t = useStartMessages();
+  // The details come and go with what is chosen: each time they open at the width the person gave them last.
+  let live = false;
+  onMount(() => {
+    live = true;
+  });
+  const widths = () => (live ? readWidthCookie(document.cookie, FRAME_WIDTHS) : props.widths);
+  // a folder brings its own "Neu"; on every other page the phone's floating button leads to the own storage
+  const inFolder = () => typeof props.nav.current === "object" && props.nav.current !== null;
   return (
-    <Workspace sidebar={<FilesNav {...props.nav} />} detail={DETAIL.min} detailEmpty={{ widen: true }}>
-      {props.children}
-    </Workspace>
+    <WidthsContext.Provider value={widths}>
+      <Workspace
+        sidebar={<FilesNav {...props.nav} />}
+        collapsible={navRail}
+        primary={inFolder() ? undefined : createAction(props.nav.bases, t().create, props.nav.onNavigate)}
+        detail={DETAIL.min}
+        detailEmpty={{ widen: true }}
+      >
+        {props.children}
+      </Workspace>
+    </WidthsContext.Provider>
   );
 }
 
@@ -28,8 +56,9 @@ export function FilesColumns(props: {
   /** What is open beside the list; on the phone it is the page, with the way back to the list. */
   detail?: { label: string; back: Action; create: () => { tools: () => JSX.Element; content: () => JSX.Element } } | null;
 }) {
+  const widths = useContext(WidthsContext);
   return (
-    <Pane.Split>
+    <Pane.Split persist={{ key: FRAME_WIDTHS, widths: widths(), max: DETAIL_MAX }}>
       <Pane label={props.label}>
         <Canvas label={props.label} height="fill">
           <div class="filesv2-column">
@@ -43,7 +72,7 @@ export function FilesColumns(props: {
           // drawn once while something is open: a new way back or name must not mount the details again
           const { tools, content } = untrack(() => detail().create)();
           return (
-            <Pane detail ownHead label={detail().label} width={DETAIL} back={detail().back} backActions={tools()}>
+            <Pane detail ownHead label={detail().label} width={DETAIL} persistIndex={0} back={detail().back} backActions={tools()}>
               <Canvas label={detail().label} height="fill">
                 {content()}
               </Canvas>

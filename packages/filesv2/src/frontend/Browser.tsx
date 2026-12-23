@@ -120,6 +120,10 @@ export default function Browser(props: {
   onSelectionSource?: (source: string) => void;
   /** The person marked an entry as a favorite, or took the mark away. */
   onMarksChanged?: (entry: FileEntry, favorite: boolean) => void;
+  /** Whether the mark of this path was taken away in the sidebar. */
+  unmarked?: (path: string) => boolean;
+  /** These paths were renamed, moved or deleted: what pointed at them or below them leads nowhere. */
+  onPathsLeft?: (baseId: string, paths: readonly string[]) => void;
   onRetry?: () => void;
   onOpenDirectory?: (path: string) => void;
   /** The complete next search, or null to show the folder again; settles when that navigation commits, fails or is replaced. */
@@ -213,7 +217,8 @@ export default function Browser(props: {
   const visibleItems = () => props.directory.items;
   /** A running or failed search stands where the list was. */
   const listShown = () => !props.pendingSearch && !(searching() && props.directory.failure);
-  const filtered = () => typeFilter() !== "all" && !visibleItems().length;
+  // The filter of the list on screen: a reset that is still on its way does not make the folder look empty.
+  const filtered = () => activeBrowse().type !== "all" && !visibleItems().length;
   const folderState = () => (
     <Show
       when={filtered()}
@@ -653,6 +658,12 @@ export default function Browser(props: {
     }
     return results;
   };
+  /** What a move or a delete took from its place; a copy leaves its source where it was. */
+  const noteLeft = (base: string, results: readonly BatchItem[]) =>
+    props.onPathsLeft?.(
+      base,
+      results.flatMap((result) => (result.ok ? [result.path] : [])),
+    );
   const finishBatch = async (results: readonly BatchItem[], message: (count: number) => string, selectPath: string | null = null) => {
     const failures = results.filter((result) => !result.ok);
     const succeeded = results.length - failures.length;
@@ -677,6 +688,7 @@ export default function Browser(props: {
         if (!moved.ok) await apiFailure(moved, t().unavailable);
         return (await moved.json()).results;
       });
+      noteLeft(base, results);
       await finishBatch(results, b().moved, path);
     });
   };
@@ -702,6 +714,7 @@ export default function Browser(props: {
         if (!response.ok) await apiFailure(response, t().unavailable);
         return (await response.json()).results;
       });
+      if (!destination.copy) noteLeft(base, results);
       await finishBatch(results, destination.copy ? b().copied : b().moved);
     });
   };
@@ -721,6 +734,7 @@ export default function Browser(props: {
         if (!response.ok) await apiFailure(response, t().unavailable);
         return (await response.json()).results;
       });
+      noteLeft(base, results);
       await finishBatch(results, b().trashed);
     });
   };
@@ -728,8 +742,10 @@ export default function Browser(props: {
     const name = await askName(b().rename, b().newName, item.name);
     if (!name || name === item.name) return;
     runAction(async () => {
-      const response = await apiClient.bases[":baseId"].rename.$post({ param: { baseId: baseId() }, json: { path: item.path, name } });
+      const base = baseId();
+      const response = await apiClient.bases[":baseId"].rename.$post({ param: { baseId: base }, json: { path: item.path, name } });
       if (!response.ok) await apiFailure(response, t().unavailable);
+      props.onPathsLeft?.(base, [item.path]);
       toast.success(b().renamed);
       refresh((await response.json()).entry.path);
     });
@@ -871,6 +887,7 @@ export default function Browser(props: {
         if (!response.ok) await apiFailure(response, t().unavailable);
         return (await response.json()).results;
       });
+      noteLeft(base, results);
       await finishBatch(results, b().moved);
     });
 
@@ -1615,6 +1632,9 @@ export default function Browser(props: {
       onChanged: refresh,
       get onMarksChanged() {
         return props.onMarksChanged;
+      },
+      get unmarked() {
+        return props.unmarked;
       },
       get history() {
         return props.history;

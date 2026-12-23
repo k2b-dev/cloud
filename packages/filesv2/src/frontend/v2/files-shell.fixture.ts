@@ -121,7 +121,7 @@ const buildHarness = async (entry: string): Promise<Map<string, ArrayBuffer>> =>
  */
 export async function createFilesShell(options: {
   harness: string;
-  page: (state: string) => ShellPage;
+  page: (state: string, cookie?: string) => ShellPage;
   api?: (url: URL) => unknown | undefined;
 }) {
   const spies = [
@@ -138,7 +138,7 @@ export async function createFilesShell(options: {
     .get(
       "/app/filesv2",
       ...app.ssr<Env>((c) => () => {
-        const page = options.page(c.req.query("state") ?? "");
+        const page = options.page(c.req.query("state") ?? "", c.req.header("cookie"));
         return createComponent(Layout, {
           c,
           ui: "v2",
@@ -155,8 +155,14 @@ export async function createFilesShell(options: {
   const { css, fonts } = await buildStyles();
   const harness = await buildHarness(options.harness);
 
-  const open = async (browser: Browser, state: string, width: number, height: number) => {
-    const response = await server.request(`/app/filesv2?state=${state}`, { headers: { "accept-language": "de" } });
+  /** `cookies` are the ones a returning person's browser sends: the server's page and the browser both have them. */
+  const open = async (browser: Browser, state: string, width: number, height: number, cookies: Record<string, string> = {}) => {
+    const cookie = Object.entries(cookies)
+      .map(([name, value]) => `${name}=${value}`)
+      .join("; ");
+    const response = await server.request(`/app/filesv2?state=${state}`, {
+      headers: { "accept-language": "de", ...(cookie ? { cookie } : {}) },
+    });
     if (response.status !== 200) throw new Error(`The page "${state}" answered ${response.status}.`);
     const html = await new HTMLRewriter()
       .on("script", { element: (element) => void element.remove() })
@@ -164,6 +170,7 @@ export async function createFilesShell(options: {
       .text();
     const phone = width < 600;
     const context = await browser.newContext({ viewport: { width, height }, isMobile: phone, hasTouch: phone, reducedMotion: "reduce" });
+    await context.addCookies(Object.entries(cookies).map(([name, value]) => ({ name, value, url: "https://files.test" })));
     const page = await context.newPage();
     const errors = pageErrors(page);
     await page.route("https://files.test/**", async (route) => {

@@ -65,6 +65,7 @@ const props = (patch: Partial<FilesStartProps>): FilesStartProps => ({
   favorites,
   // six favorites came, one more than the row: more exist, and their number is known only under "Alle"
   favoriteCount: null,
+  changesFailed: false,
   allFavorites: false,
   recent,
   shareCount: 12,

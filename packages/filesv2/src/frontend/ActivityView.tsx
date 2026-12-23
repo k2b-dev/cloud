@@ -53,6 +53,7 @@ const WHAT: readonly HistoryAction[] = [
   "version.restore",
   "share.create",
   "share.revoke",
+  "admin.read",
   "item.differs",
   "item.missing",
 ];
@@ -318,6 +319,7 @@ export default function ActivityView(props: ActivityViewProps) {
       "version.restore": h().whatVersionRestored,
       "share.create": h().whatShareCreated,
       "share.revoke": h().whatShareRevoked,
+      "admin.read": h().whatAdminRead,
       "item.differs": h().whatDiffers,
       "item.missing": h().whatMissing,
     };

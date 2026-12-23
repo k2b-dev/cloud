@@ -1,7 +1,7 @@
 import { LocaleProvider, toast } from "@k2b/ui";
 import { render } from "solid-js/web";
 import { UploadTransferError, type UploadTransferKind } from "../upload-transfer";
-import { startArchiveDownload, startFileDownload } from "./downloads";
+import { leavesForDownload, startArchiveDownload, startFileDownload } from "./downloads";
 import { UploadSurface } from "./UploadPanel";
 import { createUploadQueue, type UploadOutcome, type UploadQueue } from "./upload-queue";
 
@@ -33,6 +33,8 @@ declare global {
       queue: UploadQueue<null>;
       /** Starts a download the way every page of Files does. */
       download: (kind: "file" | "archive", url: string) => void;
+      /** Whether a way out would pass as the start of a download. */
+      excused: () => boolean;
     };
   }
 }
@@ -73,6 +75,7 @@ render(
             kind === "file"
               ? startFileDownload(url, "Report.pdf")
               : startArchiveDownload({ url, method: "POST", expires: "", manifest: "{}" }),
+          excused: leavesForDownload,
         };
         return <UploadSurface queue={queue} />;
       })()}
