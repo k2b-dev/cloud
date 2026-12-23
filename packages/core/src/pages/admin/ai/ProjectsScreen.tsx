@@ -62,11 +62,11 @@ export default function ProjectsScreen(props: { nav: NavProps; data: AiProjectsD
   const removeMutation = mutation.create({
     onBefore: () => ({ intent: { listHref: listHref() } }),
     mutation: async ([project]: [project: AiProjectRow], { abortSignal, intent }) => {
-      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
       const agreed = await Dialog.confirm({
         title: s().deleteProject,
         description: s().deleteProjectConfirm({ name: project.name }),
         confirm: s().delete,
+        danger: true,
       });
       if (!agreed) return;
 

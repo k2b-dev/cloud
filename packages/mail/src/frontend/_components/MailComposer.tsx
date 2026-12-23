@@ -2630,6 +2630,7 @@ export default function MailComposer(props: {
                   {
                     label: quoteSource() ? r().removeQuote : r().attachQuote,
                     icon: "ti ti-quote",
+                    variant: undefined, // not red: the same entry puts the quote back
                     disabled: !editable(),
                     action: toggleQuote,
                   },

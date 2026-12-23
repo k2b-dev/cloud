@@ -4,6 +4,7 @@ import { isServer, render } from "solid-js/web";
 import { type ToasterParts, type ToastInput, type ToastKind, useToaster } from "./behavior/toast";
 import { Icon } from "./marks";
 import { type OverlayMessages, useOverlayMessages } from "./overlay-messages";
+import { tipText } from "./tips";
 import { hostKey, pageToaster } from "./toast-host";
 import { liftAboveBars, measureToasts } from "./tray-stack";
 
@@ -180,7 +181,7 @@ const ToastRegion = (props: { parts: ToasterParts; host?: (element: HTMLElement)
           {/* Closing never runs the action. Compact acknowledgements have no controls. */}
           <Show when={view().cancelLabel}>
             {(label) => (
-              <Close id={view().id} class="k2-btn" data-variant="text" data-icon-only="" aria-label={label()} title={label()}>
+              <Close id={view().id} class="k2-btn" data-variant="text" data-icon-only="" aria-label={label()} data-k2-tip={tipText()}>
                 <Icon name="x" />
               </Close>
             )}

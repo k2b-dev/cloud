@@ -60,6 +60,7 @@ export const deleteDeadLetter = async (target: DeadLetterTarget, locale: string)
     title: t.syncDeleteDeadLetter,
     description: t.syncDeleteConfirm({ messageId: target.messageId, store: target.store }),
     confirm: t.syncDeleteDeadLetter,
+    danger: true,
   });
   if (!agreed) return false;
   const response = await syncApiClient["dead-letters"][":app"][":kind"][":store"][":messageId"].$delete({

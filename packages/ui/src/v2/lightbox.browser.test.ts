@@ -392,7 +392,7 @@ describe("v2 Lightbox", () => {
         await page.keyboard.press("ArrowRight");
         await settled(page);
         expect(await name(page)).toBe("Quarterly-report-of-the-northern-region-2026.pdf");
-        await page.locator('.k2-lightbox-thumb[title="Facade.png"]').click();
+        await page.locator('.k2-lightbox-thumb[data-k2-tip="Facade.png"]').click();
         await settled(page);
         expect(await name(page)).toBe("Facade.png");
         if (!phone) expect(await edge(page, "next")).toBe("visible");
@@ -1026,7 +1026,7 @@ test("browser print isolates the picture or the text and clears it after printin
     await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
     expect(await page.locator("body > .k2-lightbox-paper > img").count()).toBe(1);
     await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
-    await page.locator('.k2-lightbox-thumb[title="Meeting-notes.md"]').click();
+    await page.locator('.k2-lightbox-thumb[data-k2-tip="Meeting-notes.md"]').click();
     await page.locator(".k2-lightbox-text").getByText("Gutter").first().waitFor();
     await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
     expect(await page.locator(".k2-lightbox-paper").textContent()).toContain("Gutter");

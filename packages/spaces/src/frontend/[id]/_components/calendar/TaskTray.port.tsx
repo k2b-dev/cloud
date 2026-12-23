@@ -1,6 +1,6 @@
 import { Link } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
-import { Check, useLocale, useToast } from "@k2b/ui/v2";
+import { Check, tipText, useLocale, useToast } from "@k2b/ui/v2";
 import { createComputed, createSignal, createUniqueId, For, type JSX, onCleanup, Show, untrack } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import type { SpaceItem } from "@/contracts";
@@ -265,7 +265,7 @@ export default function TaskTray(props: Props) {
                               type="button"
                               class="sp-tray-plan"
                               aria-label={t.scheduleTask({ title: item.title })}
-                              title={t.scheduleTask({ title: item.title })}
+                              data-k2-tip={tipText()}
                               disabled={busy(item.id) || leaving.held().has(item.id)}
                               onClick={() => props.onSchedule?.(item)}
                             >

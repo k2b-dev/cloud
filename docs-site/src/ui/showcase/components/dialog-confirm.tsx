@@ -36,6 +36,7 @@ export default showcase(AskButton, {
       title: "Discard your draft?",
       description: "The message to Northwind has not been sent.",
       confirm: "Discard draft",
+      danger: true,
       cancel: "Keep writing",
       action: "Discard draft",
       done: "Draft discarded",

@@ -301,6 +301,7 @@ export function MailConnectionSettings(props: ProviderSettingsProps) {
       const confirmed = await settings.confirm(messages().removeProviderConnectionDescription, {
         title: messages().removeProviderConnection,
         confirmText: messages().removeConnection,
+        danger: true,
       });
       if (!confirmed || abortSignal.aborted) return false;
       const response = await apiClient.mailboxes[":mailboxId"].connections[":connectionId"].$delete(

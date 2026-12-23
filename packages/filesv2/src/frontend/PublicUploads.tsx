@@ -293,7 +293,7 @@ function UploadRowView(props: {
           </Match>
           <Match when={props.row.status === "failed"}>
             <span class="fp-up-retry">
-              <Button variant="ghost" icon="refresh" label={u().retryFile(props.row.name)} title={u().retryHint} onClick={props.onRetry} />
+              <Button variant="ghost" icon="refresh" label={u().retryFile(props.row.name)} tip={u().retryHint} onClick={props.onRetry} />
             </span>
           </Match>
           <Match when={props.row.status === "pending"}>

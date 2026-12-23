@@ -782,7 +782,7 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
       if (
         clips &&
         control.matches(".k2-pane-back > .k2-btn") &&
-        control.getAttribute("title") === label.textContent &&
+        control.getAttribute("data-k2-tip") === label.textContent &&
         labelStyle.textOverflow === "ellipsis" &&
         labelStyle.whiteSpace.startsWith("nowrap") &&
         // Only a compact record head deliberately leaves the arrow alone.

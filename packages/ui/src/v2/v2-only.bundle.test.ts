@@ -275,6 +275,8 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // Measured 17.12.2026 on 4523521ed2: 69 441 bytes, with both 69 508 (67 more). The reserve stays.
 // Nav's search includes Input. The subtle variant marks its unit, keeps an empty field visible and focuses the
 // native control on a click beside it. Measured 17.12.2026 on b15943574f at 69 508 bytes, with it 69 831 (+323).
+// The tip of a symbol: every button carries `data-k2-tip`, and the first one starts the page's one listener (549 B; the
+// tip itself loads with the first hover). Measured 23.12.2026: 69 651 bytes, with it 70 718 (1 067 more). The reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -309,7 +311,8 @@ const leanBudget =
   55 +
   1_402 +
   67 +
-  323;
+  323 +
+  1_067;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);
@@ -462,7 +465,9 @@ test("Board brings the board along, and only it", async () => {
 // feat/ai-button-verbs fcdaa3de47: 6,093 B, as the check knows the word only as a word of its own; within the budget.
 // A `Button opensSide` marks itself for its split's rule and the workspace's drawer (#6194): measured 09.12.2026 on
 // main c4810efd4b: 6,188 B, with it 6,243 B (55 more).
-const buttonBudget = Math.ceil(5_187 * 1.1) + 512 + 55;
+// The tip of a symbol instead of the browser's title (its listener 549 B, the button's words for it 165 B): measured
+// 23.12.2026: 6,184 B, with it 6,898 B (714 more).
+const buttonBudget = Math.ceil(5_187 * 1.1) + 512 + 55 + 714;
 for (const bound of [false, true])
   test(`a Button ${bound ? "bound to a mutation" : "alone"} keeps failure reporting lazy and within its measure`, async () => {
     const source = bound
@@ -485,9 +490,9 @@ for (const bound of [false, true])
 const lightbox = `import { Lightbox } from ${v2Index};\nconsole.log(Lightbox);\n`;
 // Minified with Bun 1.4.4. The shell keeps its original allowance. The frame now includes embedded
 // controls, a bounded file reader, file navigation and printing. The table and PDF engines load separately.
-// Measured 23.12.2026: 16,224 B, as the failed state in the shell keeps the mark after its action beside it and can fill
-// its place.
-const lightboxShellBudget = Math.ceil(14_735 * 1.1) + 20;
+// Measured 23.12.2026: 16,817 B in the shell with the motif of a frame that failed to load (1.8 KB) and the tip of its
+// button (715 B).
+const lightboxShellBudget = Math.ceil(16_817 * 1.1);
 const lightboxFrameBudget = Math.ceil(62_059 * 1.1);
 /** The shared modules a lightbox can use, including the sentence in a failed preview. */
 const frameHelpers = [

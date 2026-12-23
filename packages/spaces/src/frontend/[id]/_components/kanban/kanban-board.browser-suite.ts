@@ -1325,7 +1325,7 @@ describePart("keyboard", "Spaces Kanban board in a browser", () => {
       });
       const workspaceEscapes = () => page.evaluate<unknown>(() => Reflect.get(window, "__workspaceEscapes"));
       await page.locator('[data-spaces-kanban-grip="Item01"]').focus();
-      expect(await page.locator('[data-spaces-kanban-grip="Item01"]').getAttribute("title")).toBe("Drag");
+      expect(await page.locator('[data-spaces-kanban-grip="Item01"]').getAttribute("data-k2-tip")).toBe("Drag");
       await page.keyboard.press("Space");
       await page.keyboard.press("ArrowDown");
       expect(await page.locator("[data-spaces-kanban-drop-indicator]").count()).toBe(1);

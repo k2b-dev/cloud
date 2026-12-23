@@ -316,7 +316,7 @@ export function ReviewSections(props: { review: CodeReview }) {
             <>
               <DecisionStatus review={review} codeHref={codeAreaHref({ sec: "code", id: p.codeId })} />
               <Show when={review.mayRevoke()}>
-                <Button variant="ghost" icon="arrow-back-up" disabled={review.busy()} onClick={() => void review.revoke()}>
+                <Button variant="ghost" danger icon="arrow-back-up" disabled={review.busy()} onClick={() => void review.revoke()}>
                   {t().revokeAction}
                 </Button>
               </Show>

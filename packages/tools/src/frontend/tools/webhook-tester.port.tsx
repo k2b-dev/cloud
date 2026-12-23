@@ -1,7 +1,7 @@
 import { Link } from "@k2b/ssr/nav";
-import type { OnNavigate } from "@k2b/ui/v2";
+import { type OnNavigate, tipText } from "@k2b/ui/v2";
 import { type Accessor, children, createMemo, createSignal, For, Index, type JSX, Show } from "solid-js";
-import { methodColors } from "../tools-colors";
+import { Mark, Method, type Sign } from "./webhook-marks.port";
 import type { WebhookMessages } from "./webhook-messages";
 import type { Endpoint, WebhookLog } from "./webhook-queries";
 import { durationOf, flatten, parseJsonLike, pathOf, rawText, sizeOf, summaryOf } from "./webhook-request";
@@ -11,21 +11,6 @@ import { durationOf, flatten, parseJsonLike, pathOf, rawText, sizeOf, summaryOf 
  * (MOCKUP-PORT STANDARD): the mockup's own markup, styled by `styles/webhook-tester.port.css` under `.wht`. This
  * module draws only: what behaves (menus, the segmented choice, buttons, notices) comes in as slots, built with @k2b/ui.
  */
-
-type Sign = { icon: string; color?: string };
-
-/** The method as a small code on a tint of its colour. */
-const Method = (props: { method: string }) => (
-  <span class="wht-meth" style={{ "--wht-m": methodColors[props.method] }}>
-    {props.method}
-  </span>
-);
-
-const Mark = (props: { sign: Sign; size?: "24" | "40" }) => (
-  <span class="wht-mark" data-size={props.size} style={{ "--wht-c": props.sign.color }} aria-hidden="true">
-    <i class={`ti ti-${props.sign.icon}`} />
-  </span>
-);
 
 /** The answer as a dot with its code and its word; colour only for what went wrong. */
 const Answer = (props: { log: WebhookLog; t: WebhookMessages; locale: string }) => {
@@ -176,7 +161,7 @@ const EndpointCell = (props: { id: string; cell: WebhookEndpointCell; menu: JSX.
     </div>
     <div class="wht-bot">
       <span class="wht-addr">{props.cell.address}</span>
-      <button type="button" class="wht-ib" aria-label={props.t.copyUrl} title={props.t.copyUrl} onClick={() => props.cell.copy()}>
+      <button type="button" class="wht-ib" aria-label={props.t.copyUrl} data-k2-tip={tipText()} onClick={() => props.cell.copy()}>
         <i class="ti ti-copy" aria-hidden="true" />
       </button>
     </div>
@@ -474,7 +459,7 @@ const Value = (props: { value: unknown }) => (
 );
 
 const CopyButton = (props: { label: string; onClick: () => void }) => (
-  <button type="button" class="wht-ib" data-size="26" aria-label={props.label} title={props.label} onClick={props.onClick}>
+  <button type="button" class="wht-ib" data-size="26" aria-label={props.label} data-k2-tip={tipText()} onClick={props.onClick}>
     <i class="ti ti-copy" aria-hidden="true" />
   </button>
 );

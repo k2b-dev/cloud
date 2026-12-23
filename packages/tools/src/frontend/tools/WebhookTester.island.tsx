@@ -351,6 +351,7 @@ function Received(props: { data: WebhookTesterData }) {
       title: t().deleteEndpointTitle({ name: endpoint.name }),
       description: t().deleteEndpointDescription,
       confirm: t().deleteConfirm,
+      danger: true,
       cancel: t().cancel,
     });
     if (!agreed) return;

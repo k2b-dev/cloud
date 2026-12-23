@@ -60,6 +60,7 @@ export default function DeleteBookButton(props: Props) {
         title: t().deleteBook,
         body: t().deleteBookConfirm({ name: bookName }),
         confirm: t().delete,
+        danger: true,
         cancel: t().cancel,
       });
       if (confirmed && !disposed) void mutation.mutate({ bookId });

@@ -87,7 +87,7 @@ export default function PostgresScreen(props: PostgresScreenProps) {
       head={
         <Bar
           start={<InfrastructureTabs current="postgres" />}
-          end={<Button variant="ghost" icon="refresh" label={t().refresh} title={t().refresh} href={postgresHref(query(), props.state)} />}
+          end={<Button variant="ghost" icon="refresh" label={t().refresh} href={postgresHref(query(), props.state)} />}
         />
       }
     >

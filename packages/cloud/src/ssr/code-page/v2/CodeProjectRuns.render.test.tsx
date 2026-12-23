@@ -185,7 +185,7 @@ describe("the v2 runs tab (mockup v4)", () => {
     const one = html(codeRunsFixture("usual", { automation: "offeneAngebotePruefen" }));
     const bar = part(one, 'class="cp-rfbar"', 'class="cp-rscroll"');
     expect(words(bar)).toBe("Automation: Offene Angebote prüfen Filter entfernen Zurücksetzen");
-    expect(bar).toContain(`href="${RUNS_HREF}?tab=runs" title="Filter entfernen"`);
+    expect(bar).toContain(`href="${RUNS_HREF}?tab=runs" data-k2-tip="Filter entfernen"`);
     expect(words(part(one, 'class="cp-lhead"', 'class="cp-rfbar"'))).not.toContain("Filter");
     expect(
       rows(one)

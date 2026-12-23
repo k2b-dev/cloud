@@ -187,7 +187,7 @@ export default function SyncScreen(props: SyncScreenProps) {
       head={
         <Bar
           start={<Text type="body">Sync</Text>}
-          end={<Button variant="ghost" icon="refresh" label={o().refresh} title={o().refresh} href={props.refreshHref} />}
+          end={<Button variant="ghost" icon="refresh" label={o().refresh} href={props.refreshHref} />}
         />
       }
     >

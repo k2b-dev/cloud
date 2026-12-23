@@ -286,7 +286,12 @@ export default function KeyRuleSection(props: Props) {
                           ...(editable(rule)
                             ? [{ label: t().edit, icon: "pencil", disabled: props.locked, onClick: () => startEdit(rule) }]
                             : []),
-                          { label: t().remove, icon: "trash", onClick: () => props.remove(props.kind, rule.name, rule.message) },
+                          {
+                            label: t().remove,
+                            icon: "trash",
+                            danger: true,
+                            onClick: () => props.remove(props.kind, rule.name, rule.message),
+                          },
                         ]}
                       />
                     </div>

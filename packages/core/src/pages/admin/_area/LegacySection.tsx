@@ -44,8 +44,7 @@ export default function LegacySection(props: { items: LegacyRow[] }) {
     onBefore: () => ({ intent: { items: items() } }),
     mutation: async (_: void, { abortSignal, intent }) => {
       const count = intent.items.length;
-      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-      if (!(await Dialog.confirm({ title: t().cleanUpConfirm({ count }), confirm: t().cleanUp }))) return;
+      if (!(await Dialog.confirm({ title: t().cleanUpConfirm({ count }), confirm: t().cleanUp, danger: true }))) return;
 
       const response = await coreClient.admin.core.settings.legacy.$delete(undefined, { init: { signal: abortSignal } });
       if (!response.ok) throw new Error(await message(response, t().cleanUpFailed));

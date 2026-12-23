@@ -200,8 +200,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
     mutation: async (_: void, { abortSignal, intent }) => {
       const current = intent.entry;
       if (!current) return;
-      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-      if (!(await Dialog.confirm({ title: t().deleteConfirm({ title: current.title }), confirm: t().delete }))) return;
+      if (!(await Dialog.confirm({ title: t().deleteConfirm({ title: current.title }), confirm: t().delete, danger: true }))) return;
 
       try {
         const response = await coreClient.admin.core.announcements[":id"].$delete(
@@ -358,6 +357,7 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
                 <Show when={entry()}>
                   <Button
                     variant="text"
+                    danger
                     icon="trash"
                     disabled={busy()}
                     mutation={removeMutation}

@@ -86,7 +86,7 @@ export default function WeatherScreen(props: WeatherScreenProps) {
   const add: Action = { label: t().addLocation, icon: "map-pin-plus", onClick: () => setAdding(true) };
 
   const remove = async (id: string) => {
-    if (!(await Dialog.confirm({ title: t().removeLocationConfirm, confirm: t().removeLocation }))) return;
+    if (!(await Dialog.confirm({ title: t().removeLocationConfirm, confirm: t().removeLocation, danger: true }))) return;
     let action = removals.get(id);
     if (!action) {
       action = createRemoval(id);

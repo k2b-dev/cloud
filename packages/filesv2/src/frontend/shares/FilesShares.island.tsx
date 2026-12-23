@@ -150,7 +150,13 @@ export default function FilesShares(props: FilesSharesProps) {
   const revoke = mutation.create<unknown, ShareView>({
     onBefore: async (share, { cancel }) => {
       if (
-        !(await confirm({ title: t().revokeQuestion(share.title), description: t().revokeText, confirm: t().revoke, cancel: t().cancel }))
+        !(await confirm({
+          title: t().revokeQuestion(share.title),
+          description: t().revokeText,
+          confirm: t().revoke,
+          danger: true,
+          cancel: t().cancel,
+        }))
       )
         return cancel();
     },

@@ -157,6 +157,7 @@ export default function DirectoryAccessSection(props: DirectoryAccessSectionProp
                         <Button
                           variant="ghost"
                           icon="x"
+                          danger
                           label={`${t().revoke}: ${entry.label}`}
                           disabled={blocked()}
                           onClick={() => void change.mutate({ id: entry.id })}

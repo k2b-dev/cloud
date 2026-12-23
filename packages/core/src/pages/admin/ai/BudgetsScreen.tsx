@@ -382,7 +382,6 @@ function BudgetDetail(props: { config: AiBudgetConfig; rule: string; models: Mod
           end={
             <>
               <Show when={!brake() && !isNew()}>
-                {/* k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true). */}
                 <Menu
                   label={t().moreActions}
                   items={[{ label: t().deleteRule, icon: "trash", danger: true, disabled: saving(), onClick: () => void remove() }]}

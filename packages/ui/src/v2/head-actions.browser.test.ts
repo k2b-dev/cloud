@@ -65,10 +65,10 @@ for (const width of [1440, 390])
       expect(await deeds(page)).toEqual(["Notiz", "Fehlt", "Teilen"]);
 
       // a deed with a symbol: its words are its hint, also where the phone shows the symbol alone (also a menu's)
-      expect(await page.getByRole("button", { name: "Hinzufügen", exact: true }).getAttribute("title")).toBe("Hinzufügen");
-      expect(await page.getByRole("button", { name: "Status", exact: true }).getAttribute("title")).toBeNull();
+      expect(await page.getByRole("button", { name: "Hinzufügen", exact: true }).getAttribute("data-k2-tip")).toBe("Hinzufügen");
+      expect(await page.getByRole("button", { name: "Status", exact: true }).getAttribute("data-k2-tip")).toBeNull();
       const check = page.getByRole("button", { name: "Prüfen", exact: true });
-      expect(await check.getAttribute("title")).toBe("Prüfen");
+      expect(await check.getAttribute("data-k2-tip")).toBe("Prüfen");
       expect(await check.getAttribute("aria-busy")).toBeNull();
       await check.focus();
       await page.evaluate(() => window.__k2Busy?.(true));

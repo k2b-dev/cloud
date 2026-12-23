@@ -249,11 +249,11 @@ const BucketView = (props: {
           : known.packages.length
             ? t().removeUsage({ list: names(known.packages) + (known.truncated ? `, ${t().usageMore}` : "") })
             : t().removeUsageNone;
-      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
       const confirmed = await Dialog.confirm({
         title: t().removeTitle({ name: stored.name }),
         description: [t().removeLead, where, t().removeLimits, t().removeReserved].join(" "),
         confirm: t().remove,
+        danger: true,
       });
       if (!confirmed) return;
 
@@ -289,7 +289,7 @@ const BucketView = (props: {
                 {t().edit}
               </Button>
               <Show when={!bucket().isDefault}>
-                <Button variant="ghost" mutation={removeMutation} failed={false} action={() => void removeMutation.mutate()}>
+                <Button variant="ghost" danger mutation={removeMutation} failed={false} action={() => void removeMutation.mutate()}>
                   {t().remove}
                 </Button>
               </Show>

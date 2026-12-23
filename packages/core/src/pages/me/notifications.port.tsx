@@ -1,6 +1,6 @@
 // Konto V5, Benachrichtigungen. The topic matrix and the side column use notifications.port.css.
 import type { UserNotificationPreference } from "@k2b/cloud/contracts";
-import { Button, Check, Empty, Icon, Illustration, Input, Select, useLocale } from "@k2b/ui/v2";
+import { Button, Check, Empty, Icon, Illustration, Input, Select, tipText, useLocale } from "@k2b/ui/v2";
 import { createMemo, For, type JSX, Show } from "solid-js";
 import { useAccountMessages } from "./AccountWorkspace";
 import { useNotificationMessages } from "./notification-messages";
@@ -63,7 +63,7 @@ const Topic = (props: { topics: Topics; id: string; columns: string[] }) => {
         <Show
           when={!item().requiredChannels.includes(channel)}
           fallback={
-            <span title={t().requiredChannel({ label: meta(channel).label })}>
+            <span data-k2-tip={tipText(t().requiredChannel({ label: meta(channel).label }))}>
               <Icon name="lock" label={t().requiredChannel({ label: label() })} />
             </span>
           }

@@ -1188,6 +1188,7 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
             <Button onClick={() => setDeleting(undefined)}>{t().cancel}</Button>
             <Button
               variant="primary"
+              danger
               disabled={typed() !== deleting()?.path || busy()}
               onClick={() => {
                 const next = deleting();

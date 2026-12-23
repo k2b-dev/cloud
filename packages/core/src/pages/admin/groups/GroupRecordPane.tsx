@@ -306,13 +306,13 @@ const GroupDialogs = (props: {
 /** Asks, then takes an entry out; the record reads the group again. */
 const removal =
   (
-    question: { title: string; description: string; confirm: string; cancel: string },
+    question: { title: string; description: string; confirm: string; cancel: string; danger: true },
     run: () => Promise<DeedResult>,
     failed: (text: string) => void,
     done: () => void,
   ) =>
   async () => {
-    if (!(await Dialog.confirm({ ...question, danger: true }))) return;
+    if (!(await Dialog.confirm(question))) return;
     const result = await run();
     if (result.ok) done();
     else failed(result.message);
@@ -468,6 +468,7 @@ const GroupBody = (props: {
                                     title: t().removeQuestion({ name: entry().name, group: name() }),
                                     description: t().removeText,
                                     confirm: t().remove,
+                                    danger: true,
                                     cancel: t().cancel,
                                   },
                                   () => removeEntry(props.record.id, "members", { type: kindOf(entry()), id: entry().id }),
@@ -503,6 +504,7 @@ const GroupBody = (props: {
                             title: t().removeQuestion({ name: groupDisplayName(child, locale()), group: name() }),
                             description: t().removeText,
                             confirm: t().remove,
+                            danger: true,
                             cancel: t().cancel,
                           },
                           () => removeEntry(props.record.id, "members", { type: "group", id: child.id }),
@@ -571,6 +573,7 @@ const GroupBody = (props: {
                                       title: t().removeManagerQuestion({ name: manager.name, group: name() }),
                                       description: t().removeManagerText,
                                       confirm: t().remove,
+                                      danger: true,
                                       cancel: t().cancel,
                                     },
                                     () => removeEntry(props.record.id, "managers", { type: kindOf(manager), id: manager.id }),
@@ -612,6 +615,7 @@ const GroupBody = (props: {
                                   title: t().leaveQuestion({ group: name(), parent: groupDisplayName(parent, locale()) }),
                                   description: t().removeText,
                                   confirm: t().remove,
+                                  danger: true,
                                   cancel: t().cancel,
                                 },
                                 () => removeEntry(parent.id, "members", { type: "group", id: props.record.id }),

@@ -948,7 +948,7 @@ for (const part of ["rail-hints.tsx", "rail-base.ts"])
       if (part === "rail-hints.tsx") await page.keyboard.press("Control+Alt+KeyS");
       await becomes(page, ".k2-ws-side", 56);
       const entry = page.locator(".k2-ws-side a.k2-ni", { hasText: "Eingang" });
-      expect(await entry.getAttribute("title")).toBe("Eingang");
+      expect(await entry.getAttribute("data-k2-tip")).toBe("Eingang");
       if (part === "rail-hints.tsx") {
         await entry.focus();
         await page.setViewportSize({ width: 390, height: 800 });
@@ -1087,13 +1087,13 @@ test("an entry's title follows its name, and a new entry has its own, also witho
     });
     await page.goto("https://k2.test/");
     await page.waitForFunction(() => window.__mounted === true);
-    // a sidebar that cannot narrow has no titles
-    expect(await page.locator(".k2-ni[title]").count()).toBe(0);
+    // the entries of a sidebar that cannot narrow have no tip
+    expect(await page.locator(".k2-ni[data-k2-tip]").count()).toBe(0);
     await page.evaluate(() => window.__collapsible(true));
-    await page.locator('.k2-ni[title="Eingang"]').waitFor({ state: "attached" });
+    await page.locator('.k2-ni[data-k2-tip="Eingang"]').waitFor({ state: "attached" });
     await page.evaluate(() => window.__entries(["Posteingang", "Entwürfe"]));
-    await page.locator('.k2-ni[title="Posteingang"]').waitFor({ state: "attached" });
-    await page.locator('.k2-ni[title="Entwürfe"]').waitFor({ state: "attached" });
+    await page.locator('.k2-ni[data-k2-tip="Posteingang"]').waitFor({ state: "attached" });
+    await page.locator('.k2-ni[data-k2-tip="Entwürfe"]').waitFor({ state: "attached" });
     expect(errors.filter((error) => !error.includes(built.liveChunk))).toEqual([]);
   } finally {
     await page.close();

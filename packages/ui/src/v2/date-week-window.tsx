@@ -4,6 +4,7 @@ import { addDays, addMonths, firstDayOfWeek, formatDate, formatDateRange, startO
 import { useDateMessages } from "./date-messages";
 import { windowDays, windowEnd, windowShowing, windowWeeks } from "./date-weeks";
 import { Icon } from "./marks";
+import { tipText } from "./tips";
 
 export type WeekWindowProps = {
   /** The chosen day, a date key. */
@@ -128,7 +129,7 @@ export const WeekWindow = (props: WeekWindowProps) => {
           data-variant="ghost"
           data-icon-only=""
           aria-label={t().previousWeeks}
-          title={t().previousWeeks}
+          data-k2-tip={tipText()}
           aria-disabled={pageBlocked(-1) ? "true" : undefined}
           onClick={() => page(-1)}
         >
@@ -144,7 +145,7 @@ export const WeekWindow = (props: WeekWindowProps) => {
           data-variant="ghost"
           data-icon-only=""
           aria-label={t().nextWeeks}
-          title={t().nextWeeks}
+          data-k2-tip={tipText()}
           aria-disabled={pageBlocked(1) ? "true" : undefined}
           onClick={() => page(1)}
         >

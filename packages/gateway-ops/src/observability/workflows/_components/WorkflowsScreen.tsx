@@ -194,15 +194,7 @@ export default function WorkflowsScreen(props: WorkflowsScreenProps) {
               ]}
             />
           }
-          end={
-            <Button
-              variant="ghost"
-              icon="refresh"
-              label={t().refresh}
-              title={t().refresh}
-              href={workflowsHref(new URLSearchParams(props.search))}
-            />
-          }
+          end={<Button variant="ghost" icon="refresh" label={t().refresh} href={workflowsHref(new URLSearchParams(props.search))} />}
         />
       }
     >

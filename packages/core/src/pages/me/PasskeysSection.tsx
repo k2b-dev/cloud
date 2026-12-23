@@ -169,6 +169,7 @@ export const usePasskeys = (props: {
       title: t().deletePasskey,
       description: t().deletePasskeyConfirm({ name: passkey.name }),
       confirm: t().delete,
+      danger: true,
       cancel: t().cancel,
     });
     if (agreed) return removeMutation.mutate([passkey]);

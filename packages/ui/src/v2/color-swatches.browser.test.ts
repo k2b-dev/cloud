@@ -245,7 +245,7 @@ test('`none`: no colour is the first swatch, named, chosen while the value is em
     // eleven swatches in one row, "Keine Farbe" first, of the same size and shape, with its name as a tip
     expect(await options.count()).toBe(11);
     expect(await options.first().getAttribute("aria-label")).toBe("Keine Farbe");
-    expect(await none.getAttribute("title")).toBe("Keine Farbe");
+    expect(await none.getAttribute("data-k2-tip")).toBe("");
     const sizes = await options.evaluateAll((items) =>
       items
         .slice(0, 2)

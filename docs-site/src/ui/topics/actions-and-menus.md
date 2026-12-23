@@ -43,7 +43,13 @@ Every control of a head stays on the phone, a `Popover` and a `Menu` alike. Only
 
 - The person looks at more about one thing next to the button: a short preview, details.
 - A panel of primitives (`Facts`, `Text`, `Check`) under a title. A filter is not one: a few filters are a `Menu` with ticked entries, and a list people really filter has a `FilterBar` ([Filter, sort, group](/en/ui/v2/filter-sort-group)).
-- With `tip` it is a short hint on one button instead.
+- Pass text or a short JSX preview to `tip`. The hint follows the button's light or dark theme on hover and keyboard focus. Keep the button's name and any essential facts available without the hint. Use a panel for links, buttons, or other controls.
+
+```tsx
+<Popover tip={<span><strong>Alex Chen</strong> · Purchasing</span>}>
+  <Button onClick={openContact}>Alex Chen</Button>
+</Popover>
+```
 
 ## Parts
 
@@ -53,11 +59,13 @@ Each part in one line. Props are generated from the types of `@k2b/ui/v2`, so th
 
 Give a page one `primary` button: the action most people came for. Everything beside it is `secondary`, and actions inside rows and heads are `ghost`.
 
-A button without words needs a `label`. If it can be disabled, say why with `reason`; the button then shows the reason on hover and focus.
+A button without words needs a `label`. It is the button's name and its tip. If the button can be disabled, say why with `reason`; the button then shows the reason on hover and focus.
 
 #### Details
 
 **Variants.** `secondary` is the default. `ghost` and `text` are for quiet actions. `ai` marks an action the assistant does with the person, such as “Investigate” on a failed run, and may stand beside the primary one. Write only the verb: assistive technology adds “Assistant” by itself.
+
+**Tip.** A button without words shows its `label` in a tip: on hover after a moment, on the next button at once, and on keyboard focus at once. A press, Escape or an open menu closes it, and a touch never opens it. Use `tip` for shorter words, such as `label="Open invoice IN-1840"` with `tip="Open"` in a list. On a button with words, `tip` adds what the words leave out. For a symbol you draw yourself, set `aria-label` and `data-k2-tip={tipText()}`; never use the browser's `title`.
 
 **Links.** Give a button that leads to an address an `href`, never an `onClick`. It is then a real link that also opens in a new tab. Add `onNavigate` when the page changes only a part of itself, such as another view of the same list.
 
@@ -79,7 +87,7 @@ A button without words needs a `label`. If it can be disabled, say why with `rea
 
 **The same action in every row.** Create one mutation per row with `mutation.keyed((id) => …)` in the component that holds the list. Rows then run side by side, and a row that is drawn again keeps its running call. Bind several buttons to one mutation only if one call at a time is right, such as a reorder: the pressed button turns busy and the others take no press.
 
-**Dangerous actions.** Use `danger` for what cannot be undone and ask first with [`Dialog.confirm`](/en/ui/v2/dialogs-and-overlays/dialog-confirm). Group several of them in a [`DangerZone`](/en/ui/v2/forms-and-input/danger-zone).
+**Dangerous actions.** Use `danger` for what deletes, removes or revokes something, also when a trash can bring it back, and ask first with [`Dialog.confirm`](/en/ui/v2/dialogs-and-overlays/dialog-confirm). Group several of them in a [`DangerZone`](/en/ui/v2/forms-and-input/danger-zone).
 
 **A button in place of a value.** Mark a `ghost` button that stands where a value would, such as “Add file” in a record's facts, with `flush`. Its words then line up with the values around it. `Menu` and `Popover` have the same prop. Do not use it in a head or a bar.
 
@@ -210,7 +218,7 @@ With `tip` it is a short hint on one element. Never put information there that p
 - **Closing:** Escape and a press outside close the panel, and the focus returns to the button. To close it yourself, for example after a choice, control it with `open` and `onOpenChange`.
 - **Long content** scrolls inside the panel. The buttons of a `foot` stay in view under it.
 - **Phone:** the panel is a sheet from the bottom.
-- **Icon buttons** already show their `label` as a hint and need no `tip`.
+- **Icon buttons** already show their `label` as their tip and need no `Popover`.
 - **Outside Cloud:** add `<script>${popupPropertiesScript}</script>` to the page's `<head>`. Without it everything works, but Safari recalculates the whole page once when the first menu, popover or drawer is used. Cloud pages already contain the script.
 
 <Props of="Popover" />

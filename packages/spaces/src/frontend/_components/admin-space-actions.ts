@@ -64,10 +64,10 @@ export const deleteSpace = async (target: AdminSpaceTarget, locale: string, toas
     title: t.deleteSpace,
     description: t.deleteQuestion({ name: target.spaceName }),
     confirm: t.delete,
+    danger: true,
     cancel: t.cancel,
   });
   if (!confirmed) return;
-  // k2b-ui gap: confirm has no danger tone yet (#4275); the question asks with its plain primary button meanwhile.
   const response = await apiClient.admin[":id"].$delete({ param: { id: target.spaceId } }).catch(() => null);
   if (!response?.ok) {
     // a failure says so in fixed words, also when the network fails
