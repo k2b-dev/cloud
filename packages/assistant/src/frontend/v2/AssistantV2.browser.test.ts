@@ -282,7 +282,7 @@ const contextOf = (chatId: string, results = false, alarms = false) => ({
   runs: [],
 });
 
-/** A chat of `count` questions, each with its answer, and the chapters the server reads from it. */
+/** A chat of `count` questions: every chapter, and the newest questions with their answers as the page opens with them. */
 const chaptersOf = (count: number) => {
   const messages = Array.from({ length: count }, (_, index) =>
     FIXTURE_MESSAGES.slice(0, 2).map((entry) => {
@@ -304,7 +304,7 @@ const chaptersOf = (count: number) => {
       toolCount: 0,
       createdAt: row.createdAt,
     }));
-  return { messages, timeline };
+  return { messages: messages.slice(-24), hasMoreMessages: messages.length > 24, timeline };
 };
 type Scene = {
   recording?: boolean;
@@ -630,7 +630,7 @@ const propsOf = (scene: Scene, url: URL) => {
             ...entry,
             conversationId: open.id,
           })),
-          hasMoreMessages: false,
+          hasMoreMessages: scene.chapters ? chaptersOf(scene.chapters).hasMoreMessages : false,
           activeTurn: scene.busy ? FIXTURE_RUNNING_TURN : null,
           timeline: scene.chapters ? chaptersOf(scene.chapters).timeline : [],
         }
@@ -1008,7 +1008,7 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
                   ]
                 : []),
             ],
-            hasMoreMessages: false,
+            hasMoreMessages: scene.chapters ? chaptersOf(scene.chapters).hasMoreMessages : false,
             activeTurn: scene.busy && !answered ? FIXTURE_RUNNING_TURN : null,
             timeline: scene.chapters ? chaptersOf(scene.chapters).timeline : [],
           },
