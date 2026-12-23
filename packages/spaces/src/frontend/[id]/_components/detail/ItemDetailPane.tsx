@@ -1171,7 +1171,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                         label={isEvent() ? t.participants : t.assignedPeople}
                         placeholder={t.findPerson}
                         noResults={t.nobodyFound}
-                        minChars={1}
                         value={people().map((assignee) => assignee.id)}
                         known={people().map(assigneeChoice)}
                         load={loadPeople}

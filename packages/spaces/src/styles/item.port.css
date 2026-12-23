@@ -101,7 +101,7 @@
 .it-tick.it-tick-title::before {
   inset: -11px;
 }
-.it-tick > :is(input, .it-tick-empty) {
+.it-tick > :is(input, .it-tick-blank) {
   appearance: none;
   box-sizing: border-box;
   width: 100%;
@@ -190,8 +190,10 @@
   white-space: normal;
   text-align: start;
 }
+/* text in the frame a control has, so both start on one edge */
 .it-plain {
-  padding-block: 6px;
+  box-sizing: border-box;
+  border: 1px solid transparent;
 }
 .it-fv {
   display: flex;
@@ -243,7 +245,7 @@
 .it-tasks {
   flex: 0 0 100%;
   min-width: 0;
-  padding-inline: calc(var(--it-inset) + 27px) var(--it-inset);
+  padding-inline: calc(var(--it-inset) + 28px) var(--it-inset);
 }
 .it-scope .it-tasks > li {
   display: flex;
@@ -378,6 +380,32 @@
 @media (hover: hover) {
   .it-crow:not(:hover, :focus-within) > .it-rowx {
     opacity: 0;
+  }
+}
+/* A finger's row is 38 px high. A subtask reads in the size of the facts; only while it is written the field takes the
+   16 px below which a phone zooms into the page. Every row can be edited, so a pencil on each would say nothing. */
+@media (pointer: coarse) {
+  .it-crow {
+    min-height: 38px;
+  }
+  .it-crow > .it-tick {
+    margin-top: 11px;
+  }
+  .it-crow > .it-rowx {
+    margin-block: 0;
+  }
+  .it-cwords {
+    padding-block: 9px;
+  }
+  :root .it-scope .it-cfield > * {
+    min-height: 38px;
+  }
+  :root .it-scope .it-cfield textarea:not(:focus) {
+    font-size: 13px;
+    line-height: 20px;
+  }
+  :root .it-scope .it-cfield > * > [aria-hidden="true"] {
+    display: none;
   }
 }
 
@@ -628,8 +656,5 @@ a.it-nm:hover {
   .it-rrow {
     min-height: 52px;
     padding-inline-start: var(--it-inset);
-  }
-  .it-crow {
-    min-height: 38px;
   }
 }

@@ -194,7 +194,7 @@ export default function TaskChecklistSection(props: Props) {
         <Show when={props.canWrite && props.adding}>
           <div class="it-crow it-cnew">
             <span class="it-tick" aria-hidden="true">
-              <span class="it-tick-empty" />
+              <span class="it-tick-blank" />
             </span>
             <span class="it-cfield">
               <Input

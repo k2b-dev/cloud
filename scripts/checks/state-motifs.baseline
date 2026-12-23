@@ -298,7 +298,6 @@ packages/spaces/src/frontend/[id]/_components/calendar/TaskTray.port.tsx | state
 packages/spaces/src/frontend/[id]/_components/detail/EventInvitations.port.tsx | icon | Empty icon
 packages/spaces/src/frontend/[id]/_components/detail/EventInvitations.port.tsx | state | it-quiet
 packages/spaces/src/frontend/[id]/_components/detail/ItemDetailPane.tsx | state | it-quiet
-packages/spaces/src/frontend/[id]/_components/detail/TaskChecklistSection.port.tsx | line | fallback p
 packages/spaces/src/frontend/[id]/_components/kanban/KanbanBoard.port.tsx | state | spaces-kanban-column-empty
 packages/spaces/src/frontend/calendar/AgendaList.tsx | line | fallback p
 packages/spaces/src/pwa/SpaceList.tsx | icon | Placeholder icon

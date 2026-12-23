@@ -254,18 +254,17 @@ const openOver = (view: "list" | "kanban", open: (typeof three)[number]) =>
     },
   });
 for (const view of ["list", "kanban"] as const) {
-  test(`an open task over ${view} renders the shared header and dependency details without step arrows or access data`, async () => {
+  test(`an open task over ${view} renders the shared header without step arrows, unset facts or access data`, async () => {
     spies.push(openOver(view, three[1]!));
     const html = await (await request(`/app/spaces/Space1?view=${view}&item=Item02`)).text();
     const head = html.slice(html.indexOf('class="it-dhead"'), html.indexOf("</header>", html.indexOf('class="it-dhead"')));
     expect(head).toContain("Write the notes");
     // A reader sees what is set, not what could be.
     expect(head).toContain("<dt>Status</dt>");
-    expect(head).not.toContain("Estimate");
+    for (const unset of ["Estimate", "Depends on"]) expect(head).not.toContain(unset);
     expect(head).not.toContain('class="it-pos"');
     expect(head).not.toContain("Previous task");
     expect(head).not.toContain("Next task");
-    expect(head).toContain("<dt>Depends on</dt>");
     expect(html).not.toContain('aria-label="Who has access"');
   });
 }
