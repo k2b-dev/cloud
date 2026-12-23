@@ -43,8 +43,8 @@ Each app leaves out what its object does not have:
 What people work with stands open without a click; context waits below
 (progressive disclosure). Each app decides which sections it has and which
 belong under "More about …"; the building blocks decide how they look. Every
-section has an icon, and every section's content starts on its title's text
-edge (see [One edge per section](#one-edge-per-section)).
+section has an icon, and every section's content starts on the same left edge
+as its heading (see [One edge per section](#one-edge-per-section)).
 
 Place it inside `AppWorkspace.Detail` for persistent selection context, or in
 another host when the same inspector content is reused. The host owns opening,
@@ -220,17 +220,18 @@ surface, sections keep their own surfaces and draw no line.
 ### One edge per section
 
 A section heading is its icon, title, and count. Everything below it starts
-on the title's text edge: chips, sub-labels such as "Linked from 3", rows
-with their icons and avatars, comments, properties, and the summary of a
-closed section, which follows the title on its row. Nothing sits under the
-section icon. Only a real sub-level, such as an H3 in an outline, indents
+on the heading's left edge, under its icon: chips, sub-labels such as "Linked
+from 3", rows with their icons and avatars, comments, properties, and the
+events of a history. The summary of a closed section follows the title on its
+row. Only a real sub-level, such as an H3 in an outline, indents
 further. Hover fills may reach past the edge into the panel gutter; text and
 icons never do. `Section`, `Discussion`, `DetailPanel.Action`,
 `DetailPanel.Row`, `FileGrid` in a section, and the shared sections below
 keep this edge on their own; app content inside a section must not add an
-indent or step back from it. To check it, measure: the left edge of every
+indent or step back from it. Parts from `@k2b/ui/v2` in a section body take the
+same edge. To check it, measure: the left edge of every
 visible text, icon, avatar, or chip in a section body equals the left edge of
-its title text, at desktop and phone width.
+the heading's icon, at desktop and phone width.
 
 ### Shared sections
 
@@ -306,9 +307,9 @@ related record, attachment, or in-panel jump. Pass `href` for native link
 semantics; omit it for a native button. `leading`, `title`, optional
 `description`, and `trailing` keep row geometry and interaction states
 consistent. An action row's optional leading icon or avatar starts on the
-section title's text edge and its title follows; without `leading` the title
+section's left edge and its title follows; without `leading` the title
 itself starts on that edge. All other content of a section with an icon inside
-a `DetailPanel` starts at that same text edge: comment authors, static text,
+a `DetailPanel` starts at that same edge: comment authors, static text,
 progress, and row titles. A section used outside a panel, such as a form
 section in an editor dialog, keeps its full width. Do not
 add a second indent around action rows. Hover fill extends 0.5rem into the

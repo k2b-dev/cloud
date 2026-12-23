@@ -12,7 +12,7 @@ import { useDetailSectionMessages } from "./detail-sections-messages";
 
 /*
  * Shared sections of an object's detail panel. Each one is a `Section` with its icon, title, and count, so
- * its content starts on the title's text edge, and each keeps its height while its data changes. Apps pass data; the
+ * its content starts on the heading's left edge, and each keeps its height while its data changes. Apps pass data; the
  * order of sections is a convention (see the DetailPanel UI context).
  */
 
