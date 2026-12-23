@@ -6,7 +6,6 @@ const messages = /* @__PURE__ */ i18n.define({
   baseLocale: "en",
   messages: {
     en: {
-      jumpInChat: "Jump in chat",
       chapterMessage: "Message",
       chapterSteering: "Steering message",
       chapterSteered: "Steered",
@@ -482,7 +481,6 @@ const messages = /* @__PURE__ */ i18n.define({
         `An answer longer than ${max} characters cannot be quoted. Remove the quote and send again.`,
     },
     de: {
-      jumpInChat: "Im Chat springen",
       chapterMessage: "Nachricht",
       chapterSteering: "Ergänzung",
       chapterSteered: "Ergänzt",

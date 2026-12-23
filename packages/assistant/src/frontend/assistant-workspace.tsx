@@ -3254,10 +3254,10 @@ export function createAssistantWorkspace(props: AssistantWorkspaceProps) {
           navigation={
             <AiChatTurnNavigator
               entries={chat.timeline()}
-              loading={chat.timelineLoading()}
               viewport={timelineViewport}
               content={timelineContent}
               loadThrough={chat.loadHistoryThroughSeq}
+              scrollToAnchor={(anchor) => scrollToMessageAnchor?.(anchor) ?? false}
             />
           }
         />

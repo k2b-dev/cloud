@@ -3,7 +3,7 @@ import { announce, personColor, prompts } from "@k2b/ui";
 import type { ShowToast } from "@k2b/ui/v2";
 import { type Accessor, batch, createMemo, createSignal } from "solid-js";
 import type { Annotation } from "../../../../lib/annotation-contracts";
-import { type CommentDraft, CommentRequestError, type CommentsStore } from "./comments-store";
+import { type CommentDraft, type CommentRequest, CommentRequestError, type CommentsStore } from "./comments-store";
 import type { commentMessages } from "./messages";
 
 type Words = ReturnType<typeof commentMessages.resolve>["t"];
@@ -16,6 +16,10 @@ export const MUTATION_WINDOW_MS = 10 * 60 * 1000;
 export type CommentsUi = ReturnType<typeof createCommentsUi>;
 
 export const isOpen = (item: Annotation) => item.state === "open";
+
+/** Answers that say a comment was not stored. A server error, a lost answer or a missing sign-in leaves it open. */
+const REFUSED = new Set([400, 404, 409, 413, 422]);
+const refused = (error: unknown) => error instanceof CommentRequestError && REFUSED.has(error.status);
 
 /**
  * What the margin and the editor share: which comment is open or pointed at, the comment being written, the
@@ -42,7 +46,22 @@ export const createCommentsUi = (options: {
   const [hover, setHover] = createSignal<string | null>(null);
   /** The suggestion previewed in the text: a thread's own, or one a reply carries. */
   const [preview, setPreview] = createSignal<{ id: string; replyId?: string } | null>(null);
-  const [draft, setDraft] = createSignal<CommentDraft | null>(null);
+  const [pending, setDraft] = createSignal<CommentDraft | null>(null);
+  const [hidden, setHidden] = createSignal(false);
+  const draft = () => (hidden() ? null : pending());
+  /** A comment with words or a suggestion that is not saved yet, also while it is put aside. */
+  const unsavedDraft = () => {
+    const current = pending();
+    return !!current && (!!current.body || current.suggestion !== null || current.saving);
+  };
+  const resumeDraft = () => {
+    if (!unsavedDraft()) return false;
+    batch(() => {
+      setActive(null);
+      setHidden(false);
+    });
+    return true;
+  };
   const [showResolved, setShowResolved] = createSignal(false);
   const [editing, setEditing] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal<ReadonlySet<string>>(new Set());
@@ -81,11 +100,14 @@ export const createCommentsUi = (options: {
 
   const startDraft = (from: number, to: number) => {
     if (!options.canWrite() || to <= from) return false;
+    if (resumeDraft()) return true;
     const text = options.text();
+    setHidden(false);
     batch(() => {
       setActive(null);
       setEditing(null);
       setDraft({
+        id: crypto.randomUUID(),
         from,
         to,
         quote: text.slice(from, to),
@@ -93,7 +115,7 @@ export const createCommentsUi = (options: {
         suffix: text.slice(to, to + CONTEXT_LENGTH),
         body: "",
         suggestion: null,
-        idempotencyKey: crypto.randomUUID(),
+        sent: null,
         saving: false,
         failed: false,
       });
@@ -103,21 +125,57 @@ export const createCommentsUi = (options: {
 
   const saveDraft = async () => {
     const current = draft();
-    if (!current || current.saving) return;
+    if (!current || current.saving || current.to <= current.from) return;
     const suggestion = current.suggestion !== null && current.suggestion !== current.quote ? current.suggestion : null;
     if (!current.body.trim() && suggestion === null) return;
-    setDraft({ ...current, saving: true, failed: false });
+    const wanted: CommentRequest = {
+      quote: current.quote,
+      prefix: current.prefix,
+      suffix: current.suffix,
+      offsetHint: current.from,
+      body: current.body.trim(),
+      suggestion,
+      idempotencyKey: crypto.randomUUID(),
+    };
+    const patch = (values: Partial<CommentDraft>) => setDraft((latest) => (latest?.id === current.id ? { ...latest, ...values } : latest));
+    const send = async (request: CommentRequest) => {
+      patch({ sent: request });
+      try {
+        return (await store.create(request)).id;
+      } catch (error) {
+        if (refused(error)) patch({ sent: null });
+        throw error;
+      }
+    };
+    patch({ saving: true, failed: false });
+    let created: string;
     try {
-      const created = await store.create({ ...current, suggestion }, current.from);
-      await store.reload();
-      batch(() => {
-        setDraft(null);
-        setActive(created.id);
-      });
+      // One draft makes one comment. A save without an answer may have arrived, so it goes out again unchanged, with
+      // its own passage and key, and words written since then change that comment. Only a refusal makes it a new save.
+      const { sent } = current;
+      const arrived = sent
+        ? await send(sent).catch((error) => {
+            if (refused(error)) return null;
+            throw error;
+          })
+        : null;
+      if (sent && arrived && (sent.body !== wanted.body || sent.suggestion !== wanted.suggestion))
+        await store.edit(arrived, wanted.body, wanted.suggestion);
+      created = arrived ?? (await send(wanted));
     } catch {
-      // The text stays in the composer; the button now says "Try again" with the same key.
-      setDraft((latest) => latest && { ...latest, saving: false, failed: true });
+      // The text stays in the composer; the button now says "Try again".
+      if (pending()?.id !== current.id) return;
+      patch({ saving: false, failed: true });
+      if (hidden()) toast(options.t().actionFailed, { status: "bad" });
+      return;
     }
+    // The comment is saved. A list that cannot load says so itself, with its own retry.
+    await store.reload().catch(() => undefined);
+    if (pending()?.id !== current.id) return;
+    batch(() => {
+      setDraft(null);
+      if (!hidden()) setActive(created);
+    });
   };
 
   const resolve = (item: Annotation, resolved: boolean) =>
@@ -172,7 +230,8 @@ export const createCommentsUi = (options: {
     return id;
   };
   const uncertain = (error: unknown) => error instanceof CommentRequestError && error.status >= 500;
-  const retryToast = (retry: () => void) => toast(options.t().actionFailed, { status: "bad", retry });
+  /** The toast's own button says "Try again", so its line only names the outcome. */
+  const retryToast = (retry: () => void) => toast(options.t().notDone, { status: "bad", retry });
 
   const undoAccept = (item: Annotation) =>
     working(item.id, async () => {
@@ -255,7 +314,7 @@ export const createCommentsUi = (options: {
     const current = active();
     const index = current ? ids.indexOf(current) : -1;
     batch(() => {
-      setDraft(null);
+      setHidden(true);
       setActive(ids[(index + 1) % ids.length] ?? null);
     });
   };
@@ -274,6 +333,8 @@ export const createCommentsUi = (options: {
     setPreview,
     draft,
     setDraft,
+    hideDraft: () => setHidden(true),
+    unsavedDraft,
     showResolved,
     setShowResolved,
     editing,
@@ -300,6 +361,8 @@ export const createCommentsUi = (options: {
     copyLink,
     activateFrom,
     listRequest,
-    requestList: () => setListRequest((value) => value + 1),
+    requestList: () => {
+      if (!resumeDraft()) setListRequest((value) => value + 1);
+    },
   };
 };

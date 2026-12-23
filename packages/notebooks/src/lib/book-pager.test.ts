@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { bookPager } from "./book-pager";
+import { bookPager, previousBookLevels } from "./book-pager";
 import type { SidebarLevel, SidebarNote } from "./sidebar-tree";
 
 const note = (id: string, parentId: string | null, title: string, hasChildren = false): SidebarNote => ({
@@ -73,4 +73,25 @@ test("sub-pages not loaded yet, or a level that goes on past its window, leave t
 test("no open page, or one the navigation does not hold, has no place", () => {
   expect(bookPager(state([top]), null)).toBeNull();
   expect(bookPager(state([top]), "zz9999")).toBeNull();
+});
+
+test("Back reverses Next across chapters, descending to the last page even in a partial window", () => {
+  expect(bookPager([top], "tp0003")?.previous).toBeNull();
+  expect(bookPager([top, { ...inbound, total: 5 }], "tp0003")?.previous).toBeNull();
+  expect(bookPager([top, inbound], "tp0003")?.previous?.id).toBe("li0005");
+  const branch = level("we0002", [note("li0005", "we0002", "B", true)], 4, 5);
+  const end = level("li0005", [note("end006", "li0005", "C")]);
+  expect(bookPager([top, branch, end], "tp0003")?.previous?.id).toBe("end006");
+  expect(bookPager([top, branch, end], "end006")?.next?.id).toBe("tp0003");
+});
+
+test("Back can cross a window boundary and a folded chapter without moving the open window", async () => {
+  const visible = level(null, [top.items[2]!], 2, 3);
+  const extra = await previousBookLevels([visible], "tp0003", async (parent, offset) => {
+    const source = parent === null ? top : inbound;
+    return level(parent, [source.items[offset]!], offset, source.total);
+  });
+  expect(extra).toHaveLength(2);
+  expect(bookPager([visible], "tp0003", extra)).toMatchObject({ chapter: 3, previous: { id: "li0005" } });
+  expect(visible.items).toHaveLength(1);
 });

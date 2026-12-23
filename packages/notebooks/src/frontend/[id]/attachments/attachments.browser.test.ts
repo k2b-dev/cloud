@@ -278,3 +278,33 @@ describe("the attachments page under worst-case data", () => {
         }
       }, 60_000);
 });
+
+test("a search counts the remaining matches after a deletion", async () => {
+  const { context, tab } = await open(wide, PATH + "?search=plan");
+  try {
+    const count = tab.locator('[data-k2-part="StatusRow"]');
+    expect(await count.textContent()).toContain("4 Anhänge");
+    await tab.getByRole("button", { name: "Aktionen für Lageplan_Halle_2.pdf" }).click();
+    await tab.getByRole("menuitem", { name: "Anhang löschen" }).click();
+    await tab.getByRole("alertdialog").getByRole("button", { name: "Löschen" }).click();
+    await count.getByText("3 Anhänge", { exact: true }).waitFor();
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("removing the only file on the second page returns to the first page", async () => {
+  const { context, tab } = await open(wide, PATH + "?page=2", { sample: "last" });
+  try {
+    const row = tab.locator(".nb-file");
+    expect(await row.count()).toBe(1);
+    await row.getByRole("button", { name: /Aktionen für/ }).click();
+    await tab.getByRole("menuitem", { name: "Anhang löschen" }).click();
+    await tab.getByRole("alertdialog").getByRole("button", { name: "Löschen" }).click();
+    await tab.waitForURL(origin + PATH);
+    await row.nth(199).waitFor();
+    expect(await row.count()).toBe(200);
+  } finally {
+    await context.close();
+  }
+}, 60_000);

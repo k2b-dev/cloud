@@ -11,7 +11,7 @@ const short = (quote: string) => (quote.length > 34 ? `${quote.slice(0, 32)} …
  * Comments on a phone: one sheet that shows what is going on, the comment being written, the comment opened from its
  * passage, or the list of comments. The margin opens it and closes it when there is nothing left to show. Where dots
  * stand beside the lines, the same list opens as a dialog, and a comment chosen there opens at its passage instead.
- * Closing it by hand lets go of the comment being written and of the open one.
+ * Closing it by hand keeps an unfinished draft for the next time the writer opens comments.
  */
 export function CommentSheet(props: { ui: CommentsUi; open: boolean; onOpenChange: (open: boolean) => void }) {
   const ui = props.ui;

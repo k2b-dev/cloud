@@ -22,24 +22,21 @@ const model = (templates: PageTemplateSummary[], locale = "en") => {
   return { chosen, ...newNoteMenuModel({ templates, t, choose: (choice) => chosen.push(choice) }) };
 };
 
-test("a blank note comes first, so Enter twice still makes one; own templates come before the built-in ones", () => {
+test("own templates come before the built-in ones, and no row repeats the button's blank note", () => {
   const menu = model([template("Own123", "Weekly"), ...builtIns]);
   expect(labels(menu.items)).toEqual([
-    "Blank note",
     ["Templates of this notebook", ["Weekly"]],
     ["Built-in templates", ["Meeting notes", "Project page"]],
     ["", ["Manage templates…"]],
   ]);
-  (menu.items[0] as DropdownAction).action?.();
-  ((menu.items[1] as DropdownSection).items[0] as DropdownAction).action?.();
-  ((menu.items[3] as DropdownSection).items[0] as DropdownAction).action?.();
-  expect(menu.chosen).toEqual([{ type: "blank" }, { type: "template", template: template("Own123", "Weekly") }, { type: "manage" }]);
+  ((menu.items[0] as DropdownSection).items[0] as DropdownAction).action?.();
+  ((menu.items[2] as DropdownSection).items[0] as DropdownAction).action?.();
+  expect(menu.chosen).toEqual([{ type: "template", template: template("Own123", "Weekly") }, { type: "manage" }]);
   expect(menu.search).toBeUndefined();
 });
 
 test("without own templates the menu names only the built-in ones, in German too", () => {
   expect(labels(model(builtIns, "de").items)).toEqual([
-    "Leere Notiz",
     ["Eingebaute Vorlagen", ["Meeting notes", "Project page"]],
     ["", ["Vorlagen verwalten …"]],
   ]);

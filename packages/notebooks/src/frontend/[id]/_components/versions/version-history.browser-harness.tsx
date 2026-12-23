@@ -85,7 +85,6 @@ window.mountVersionHistory = (locale, isLocked, open, sample = "normal") => {
           ctx={ctx}
           noteId="Note01"
           noteTitle={data.title}
-          noteCreatedAt="2025-10-02T08:00:00.000Z"
           isLocked={isLocked}
           currentContentMd={"# Current content\n\nThe runbook as it is now."}
           dateConfig={{ locale, timeZone: "UTC" }}

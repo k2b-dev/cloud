@@ -65,6 +65,22 @@ const answers = (url: URL): Record<string, SearchItem[]> => {
   const query = (url.searchParams.get("q") ?? "").toLowerCase();
   const appId = url.searchParams.get("app");
   // Mail searched as a whole for "berger": mails of three mailboxes
+  if (query === "reply") {
+    const [first, second] = invoiceRows.mail!;
+    return {
+      mail: [
+        {
+          ...first!,
+          actions: [
+            { action: "message.reply", input: { senderIdentityId: "sender" }, label: "Antworten", primary: true },
+            { action: "message.forward", input: { senderIdentityId: "sender" }, label: "Weiterleiten" },
+            { action: "message.archive", input: { sourceFolderId: "inbox" }, label: "Archivieren" },
+          ],
+        },
+        second!,
+      ],
+    };
+  }
   if (appId === "mail" && query.includes("berger")) return { mail: bergerMails };
   if (appId === "notebooks") return { notebooks: query.includes("mont") ? notesRows : [] };
   if (!query) return {};
@@ -550,6 +566,122 @@ describe("global search v2 (mockup port)", () => {
       await port(page).getByText("Neue Ansicht").waitFor();
       expect(await port(page).getByText("Notiz gespeichert").count()).toBe(0);
       expect([sent, issued]).toEqual([2, 2]);
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
+  test("a reply opens the new editor in the same app, never another app or a late result", async () => {
+    const { page, close } = await open(desktop, "q=reply");
+    try {
+      await waitForRows(page, 2);
+      const bar = page.locator(".gs-actions");
+      const button = bar.getByRole("button", { name: "Antworten" });
+      const api = "**/api/capabilities/v1/actions/mail/message.reply";
+      const result = (href: string) => ({
+        data: {},
+        links: [
+          { rel: "open", href: "/app/mail/inbox" },
+          { rel: "edit", href },
+        ],
+      });
+      const archiveApi = "**/api/capabilities/v1/actions/mail/message.archive";
+      const pressArchive = async (answer: { status?: number; json: unknown }, toast: string) => {
+        await page.route(archiveApi, (route) => route.fulfill(answer), { times: 1 });
+        const request = page.waitForRequest(archiveApi);
+        await bar.getByRole("button", { name: "Weitere Aktionen" }).click();
+        await page.getByRole("menuitem", { name: "Archivieren" }).click();
+        await page.locator("[data-k2b-toast]", { hasText: toast }).first().waitFor();
+        return (await request).headers()["idempotency-key"];
+      };
+      const first = await pressArchive(
+        { json: { ...result("/app/mail/../other/compose/bad"), summary: "„Rechnung“ wird ins Archiv verschoben." } },
+        "wird ins Archiv verschoben",
+      );
+      expect(first).toBeTruthy();
+      expect(await opened(page)).toEqual([]);
+      // Pressed again it is the same request, so nothing happens twice; only a refusal lets the next press ask anew.
+      expect(await pressArchive({ status: 503, json: { code: "APP_UNAVAILABLE", message: "Kurz nicht da" } }, "Kurz nicht da")).toBe(
+        first!,
+      );
+      expect(await pressArchive({ status: 409, json: { code: "CONFLICT", message: "Anderer Ordner" } }, "Anderer Ordner")).toBe(first!);
+      expect(await pressArchive({ json: { data: {}, summary: "Neu versucht" } }, "Neu versucht")).not.toBe(first!);
+      const late = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      await page.route(
+        api,
+        async (route) => {
+          started.resolve();
+          await late.promise;
+          await route.fulfill({ json: result("/app/mail/box/compose/old") });
+        },
+        { times: 1 },
+      );
+      await button.click();
+      await started.promise;
+      await rows(page).nth(1).click();
+      await port(page).locator(".gs-pvh h3").getByText("Rechnung 2026-118 für Ihre neue Küche").waitFor();
+      late.resolve();
+      await page.locator("[data-k2b-toast]", { hasText: "Antworten" }).first().waitFor();
+      await rows(page).nth(0).click();
+      await page.route(api, (route) => route.fulfill({ json: result("/app/mail/box/compose/new") }), { times: 1 });
+      const reply = page.waitForRequest(api);
+      await page.keyboard.press("ControlOrMeta+Enter");
+      expect((await reply).postDataJSON()).toEqual({
+        input: { senderIdentityId: "sender" },
+        target: { type: "mail.message", id: "message1" },
+      });
+      await page.locator('[data-k2-part="SearchDialog"]').waitFor({ state: "detached" });
+      expect(await opened(page)).toEqual(["/app/mail/box/compose/new"]);
+    } finally {
+      await close();
+    }
+  }, 30000);
+
+  test("an Action's editor never drops an entry the person has not sent, and says what happened when they stay", async () => {
+    const { page, close } = await open(desktop, "q=reply");
+    try {
+      const form = {
+        kind: "Form",
+        id: "note",
+        title: "Notiz",
+        fields: [{ kind: "text", name: "note", label: "Meine Notiz" }],
+        submit: "Speichern",
+        then: { action: "mail.message.note" },
+      };
+      await page.route("**/api/search/preview?*", (route) =>
+        new URL(route.request().url()).searchParams.get("id") === "message1"
+          ? route.fulfill({ json: { formId: crypto.randomUUID(), view: { version: 1, blocks: [form] } } })
+          : route.continue(),
+      );
+      await page.reload();
+      await waitForRows(page, 2);
+      const field = page.locator(".cloud-blocks__form").getByRole("textbox", { name: "Meine Notiz" });
+      await field.fill("Noch nicht gesendet");
+      const api = "**/api/capabilities/v1/actions/mail/message.reply";
+      await page.route(api, (route) =>
+        route.fulfill({ json: { data: {}, summary: "Entwurf angelegt", links: [{ rel: "edit", href: "/app/mail/box/compose/new" }] } }),
+      );
+      const discard = page.getByRole("button", { name: "Verwerfen", exact: true });
+      const press = async () => {
+        const request = page.waitForRequest(api);
+        await page.locator(".gs-actions").getByRole("button", { name: "Antworten" }).click();
+        await discard.waitFor();
+        return (await request).headers()["idempotency-key"];
+      };
+
+      const first = await press();
+      await page.keyboard.press("Escape");
+      await discard.waitFor({ state: "detached" });
+      await page.locator("[data-k2b-toast]", { hasText: "Entwurf angelegt" }).first().waitFor();
+      expect(await field.inputValue()).toBe("Noch nicht gesendet");
+      expect(await opened(page)).toEqual([]);
+
+      // the next press is the same request, and leaving is the person's word
+      expect(await press()).toBe(first!);
+      await discard.click();
+      await port(page).waitFor({ state: "detached" });
+      expect(await opened(page)).toEqual(["/app/mail/box/compose/new"]);
     } finally {
       await close();
     }

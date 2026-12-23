@@ -40,7 +40,6 @@ export const Blocks = (props: { blocks: readonly TopicBlock[]; render: Render; s
                 recipe={example.recipe}
                 anchor={props.sectionId === example.recipe ? undefined : example.recipe}
                 title={file.about}
-                path={file.path}
                 source={file.source}
                 states={exampleStates(example)}
                 height={example.height}

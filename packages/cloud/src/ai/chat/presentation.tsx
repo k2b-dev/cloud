@@ -1,5 +1,5 @@
-import type { ChatTimelineItem } from "@k2b/ui";
-import { useLocale } from "@k2b/ui";
+import type { ChatChapter, ChatTimelineItem } from "@k2b/ui";
+import { Chat, useLocale } from "@k2b/ui";
 import {
   type Accessor,
   createEffect,
@@ -36,8 +36,6 @@ import { aiChatMessages } from "./messages";
 import { type AiStopNotice, aiMessageStopNotice, stoppedByPerson } from "./stop-notice";
 import { type AiToolDisclosureState, createAiToolDisclosureState } from "./tool-disclosure";
 import { type AiTurnLayout, type AiTurnPhase, layoutAiTurn, showsNothing, storedPhase, waitsForUser } from "./turn-layout";
-import { TurnNavigator } from "./turn-navigator";
-import { activeTimelineSeq } from "./turn-navigator-utils";
 import { type AiTurnDuration, type AiTurnSegment, AiTurnView } from "./turn-view";
 import {
   AiUserMessageQuotes,
@@ -719,101 +717,49 @@ export function createAiChatTimeline(source: AiChatTimelineSource): Accessor<rea
 
 export type AiChatTurnNavigatorProps = {
   entries: readonly AiConversationTimelineEntry[];
+  /** @deprecated Without effect: the marks stay as they are while newer entries are read. */
   loading?: boolean;
   viewport: () => HTMLDivElement | undefined;
   content: () => HTMLDivElement | undefined;
   loadThrough: (seq: number) => Promise<boolean>;
+  /**
+   * The function `Chat.Timeline` hands to `scrollToAnchorRef`. With it, a jump also holds while an answer is being
+   * written; without it, the marks scroll `viewport` themselves.
+   */
+  scrollToAnchor?: (anchorId: string | number) => boolean;
 };
 
+/** The chapter marks of an assistant chat: `Chat.Chapters` with the turns of the stored timeline. */
 export function AiChatTurnNavigator(props: AiChatTurnNavigatorProps): JSX.Element {
-  const [activeSeq, setActiveSeq] = createSignal<number | null>(null);
-  const [loadingSeq, setLoadingSeq] = createSignal<number | null>(null);
-  const [height, setHeight] = createSignal(0);
-  let navigationRevision = 0;
-  let updateFrame: number | undefined;
-
-  const update = () => {
-    const viewport = props.viewport();
-    const content = props.content();
-    if (!viewport || !content || props.entries.length === 0) {
-      setActiveSeq(null);
-      return;
-    }
-    setHeight(viewport.clientHeight);
-    if (viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 8) {
-      setActiveSeq(props.entries.at(-1)?.seq ?? null);
-      return;
-    }
-    const anchors = Array.from(content.querySelectorAll<HTMLElement>("[data-chat-anchor]")).flatMap((node) => {
-      const seq = Number(node.dataset.chatAnchor);
-      return Number.isFinite(seq) ? [{ seq, top: node.getBoundingClientRect().top }] : [];
-    });
-    const rect = viewport.getBoundingClientRect();
-    setActiveSeq(activeTimelineSeq(anchors, rect.top, rect.height));
-  };
-
-  const scheduleUpdate = () => {
-    if (updateFrame !== undefined) return;
-    updateFrame = requestAnimationFrame(() => {
-      updateFrame = undefined;
-      update();
-    });
-  };
-
-  createEffect(() => {
-    const viewport = props.viewport();
-    const content = props.content();
-    if (!viewport || !content) return;
-    update();
-    viewport.addEventListener("scroll", scheduleUpdate, { passive: true });
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(scheduleUpdate);
-    observer?.observe(viewport);
-    observer?.observe(content);
-    onCleanup(() => {
-      viewport.removeEventListener("scroll", scheduleUpdate);
-      observer?.disconnect();
-      if (updateFrame !== undefined) cancelAnimationFrame(updateFrame);
-      updateFrame = undefined;
-    });
+  const locale = useLocale();
+  const chapters = createMemo((): ChatChapter[] => {
+    const t = aiChatMessages(locale());
+    return props.entries.map((entry) => ({
+      anchorId: entry.seq,
+      title: entry.userPreview,
+      kind: entry.isSteer ? t.chapterSteering : t.chapterMessage,
+      text: entry.assistantPreview,
+      minor: entry.isSteer,
+      details: [
+        ...(entry.isSteer ? [{ icon: "route", label: t.chapterSteered }] : []),
+        ...(entry.inputFileCount > 0 ? [{ icon: "paperclip", label: t.chapterFiles({ count: entry.inputFileCount }) }] : []),
+        ...(entry.outputFileCount > 0 ? [{ icon: "file-export", label: t.chapterOutputs({ count: entry.outputFileCount }) }] : []),
+        ...(entry.toolCount > 0 ? [{ icon: "tool", label: t.chapterTools({ count: entry.toolCount }) }] : []),
+      ],
+    }));
   });
-
-  const select = async (entry: AiConversationTimelineEntry) => {
-    const revision = ++navigationRevision;
-    const content = props.content();
-    let anchor = content?.querySelector<HTMLElement>(`[data-chat-anchor="${entry.seq}"]`) ?? null;
-    if (!anchor) {
-      setLoadingSeq(entry.seq);
-      const loaded = await props.loadThrough(entry.seq);
-      if (!loaded || revision !== navigationRevision) {
-        setLoadingSeq(null);
-        return;
-      }
-      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-      anchor = props.content()?.querySelector<HTMLElement>(`[data-chat-anchor="${entry.seq}"]`) ?? null;
-    }
+  const scrollViewport = (anchorId: string | number) => {
     const viewport = props.viewport();
-    if (!viewport || !anchor || revision !== navigationRevision) return;
-    const viewportRect = viewport.getBoundingClientRect();
-    viewport.scrollTop = Math.max(0, viewport.scrollTop + anchor.getBoundingClientRect().top - viewportRect.top - 16);
-    setActiveSeq(entry.seq);
-    setLoadingSeq(null);
+    const anchor = props.content()?.querySelector(`[data-chat-anchor="${anchorId}"]`);
+    if (!viewport || !anchor) return false;
+    viewport.scrollTop += anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top - 16;
+    return true;
   };
-
   return (
-    <Show when={props.entries.length >= 5}>
-      <div class="ai-turn-navigator-shell pointer-events-none relative h-0">
-        <Show when={height() > 0 && !props.loading}>
-          <div class="absolute top-0 left-1">
-            <TurnNavigator
-              entries={[...props.entries]}
-              activeSeq={activeSeq()}
-              loadingSeq={loadingSeq()}
-              height={Math.max(0, height() - 16)}
-              onSelect={(entry) => void select(entry)}
-            />
-          </div>
-        </Show>
-      </div>
-    </Show>
+    <Chat.Chapters
+      chapters={chapters()}
+      scrollToAnchor={(anchorId) => (props.scrollToAnchor ?? scrollViewport)(anchorId)}
+      onLoad={(anchorId) => props.loadThrough(Number(anchorId))}
+    />
   );
 }
