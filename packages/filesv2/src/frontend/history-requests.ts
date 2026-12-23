@@ -83,6 +83,19 @@ export function movedEntry(page: ActivityPage, oldPath: string): ActivityEntry |
   );
 }
 
+/** The label of a storage a row is about: the person's own ones as Files names them, any other group by its name. */
+export function storageDescriber(
+  bases: readonly BaseSummary[],
+  messages: { personal: string },
+  locale: string,
+): NonNullable<HistoryEnvironment["describeStorage"]> {
+  return (side) => {
+    const base = bases.find((item) => item.id === side.publicBaseId);
+    if (base) return baseLabel(base, messages, locale);
+    return side.storage?.kind === "groups" ? baseLabel(side.storage, messages, locale) : undefined;
+  };
+}
+
 /**
  * Names approved places with their current storage label and base-relative folders. A place outside the person's
  * storages is recorded with the server's own folders, which say nothing to them: it reads "another storage". Matching a

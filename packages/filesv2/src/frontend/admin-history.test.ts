@@ -125,7 +125,21 @@ describe("administration history cells", () => {
     );
     const [row] = historyRows(batch, { batches: true });
     expect(adminWhat(row!, a)).toBe("Verschoben (3)");
-    expect(adminItem(row!, a)).toBe("Angebote 2025 und 2 weitere");
+    expect(adminItem(row!, a, env)).toBe("Angebote 2025 und 2 weitere");
+    // a row about a whole storage shows its label, or a word while none is known
+    const opened = historyRows(
+      [
+        entry({
+          action: "admin.read",
+          before: { ...(side("users/xk7qp") as Extract<ActivitySide, { visibility: "full" }>), storage: { kind: "users", name: "xk7qp" } },
+        }),
+      ],
+      {
+        batches: true,
+      },
+    )[0]!;
+    expect(adminItem(opened, a, { ...env, describeStorage: () => "Persönlich (Jana Berger)" })).toBe("Persönlich (Jana Berger)");
+    expect(adminItem(opened, a, env)).toBe(a.unknownBase);
 
     const copied = entry({
       action: "item.copy",

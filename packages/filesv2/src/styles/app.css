@@ -17,6 +17,12 @@
   flex-direction: column;
   min-height: 0;
 }
+/* On the phone the head of the trash holds its title and the choice of the storage. */
+@media (max-width: 1023.98px) {
+  .filesv2-trash-count {
+    display: none;
+  }
+}
 .filesv2-browser__surface {
   position: relative;
   display: flex;

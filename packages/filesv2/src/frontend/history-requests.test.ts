@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { current, entry, gone, page, snapshot } from "../../test/history-fixtures";
 import type { BaseSummary } from "../contracts";
-import { isCurrent } from "./history-actions";
-import { itemHistoryRequest, movedEntry, placeDescriber, sharePeriod } from "./history-requests";
+import { historyRows, isCurrent, plain, sentence } from "./history-actions";
+import { historyMessages } from "./history-messages";
+import { itemHistoryRequest, movedEntry, placeDescriber, sharePeriod, storageDescriber } from "./history-requests";
 
 const base: BaseSummary = {
   id: "cloud:groups:0b4c9a52-5f7e-4c47-9d2e-6c1f1f0a7b11",
@@ -80,6 +81,45 @@ describe("shared history requests", () => {
 
   test("link facts count the last 30 UTC dates", () => {
     expect(sharePeriod("2026-10-20T12:30:00.000Z")).toEqual({ from: "2026-09-21", to: "2026-10-20" });
+  });
+
+  test("a row about a whole storage says its label, and a word where it has none, never the account's identifier", () => {
+    const own: BaseSummary = { ...base, id: "cloud:users:1", kind: "users", name: "xk7qp" };
+    const say = (action: "admin.read" | "place.provision", side: Partial<Extract<ReturnType<typeof snapshot>, { visibility: "full" }>>) => {
+      const recorded = snapshot("users/xk7qp");
+      if (recorded.visibility !== "full") throw new Error("Expected snapshot fixture");
+      const row = historyRows([entry({ action, after: { ...recorded, ...side } })], { batches: true })[0]!;
+      return (["de", "en"] as const).map((locale) =>
+        plain(
+          sentence(
+            row,
+            historyMessages(locale),
+            {
+              now: "2026-10-20T12:30:00.000Z",
+              timeZone: "Europe/Berlin",
+              describeStorage: storageDescriber([base, own], { personal: locale === "de" ? "Persönlich" : "Personal" }, locale),
+            },
+            { context: "activity", links: true },
+          ),
+        ),
+      );
+    };
+    const account = { kind: "users" as const, name: "xk7qp" };
+    expect(say("admin.read", { publicBaseId: own.id, relativePath: "", storage: account })[0]).toStartWith(
+      "Lukas Pohl hat die Ablage Persönlich",
+    );
+    expect(say("admin.read", { publicBaseId: null, storage: account })).toEqual([
+      "Lukas Pohl hat eine Ablage als Administration geöffnet",
+      "Lukas Pohl opened a storage as an administrator",
+    ]);
+    expect(say("admin.read", { publicBaseId: null, storage: { kind: "groups", name: "einkauf" } })).toEqual([
+      "Lukas Pohl hat die Ablage Einkauf als Administration geöffnet",
+      "Lukas Pohl opened the storage einkauf as an administrator",
+    ]);
+    expect(say("place.provision", { publicBaseId: null, storage: account })).toEqual([
+      "Lukas Pohl hat eine Ablage eingerichtet",
+      "Lukas Pohl set up a storage",
+    ]);
   });
 
   test("approved current and disappearance sides use the storage label and relative folders; a place outside them never shows the server's folders", () => {

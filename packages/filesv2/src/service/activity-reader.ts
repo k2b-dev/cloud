@@ -243,6 +243,9 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
           !config.unreadable
             ? basePublicId
             : null;
+        // A row about a whole storage names it by its account or group; the reader of the row sees a label instead.
+        const storage =
+          base && (relative === "" || action.startsWith("place.")) ? { storage: { kind: base.kind, name: base.identity_name } } : {};
         const full = (source: "current" | "snapshot"): ActivitySide => {
           const observed = observationSchema.safeParse(after ? row.observed_after : row.observed_before);
           const size = row.size === null ? null : Number(row.size);
@@ -255,6 +258,7 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
             baseId,
             publicBaseId: source === "current" ? basePublicId : displayBaseId,
             relativePath: source === "current" || displayBaseId !== null ? relative : null,
+            ...storage,
             itemId,
             directory: row.directory,
             size: size !== null && Number.isSafeInteger(size) && size >= 0 ? size : null,
@@ -270,6 +274,7 @@ export function createActivityReader(deps: ActivityReaderDependencies) {
           directory: row.metadataUnknown ? null : row.directory,
           publicBaseId: currentBaseId,
           relativePath: currentBaseId === null ? null : relative,
+          ...storage,
         });
         const invisible = { value: hidden, base: null, relative: null };
         if (!base || base.area !== "cloud" || base.root !== root) return invisible;

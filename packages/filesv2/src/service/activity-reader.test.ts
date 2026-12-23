@@ -542,6 +542,25 @@ test('"me" is the request identity: own changes only, never a client-chosen pers
   expect([...first.items, ...second.items].map((row) => row.id).sort()).toEqual([candidate(1).id, candidate(2).id]);
 });
 
+test("a row about a whole storage says so, for the person's own and for a foreign one", async () => {
+  const f = historyFixture([
+    candidate(1, { action: "admin.read", path_before: home, path_after: null }),
+    candidate(2, { action: "admin.read", path_before: `${home}/Plan`, path_after: null }),
+    // an archive lies outside the storage's old path
+    candidate(3, { action: "place.archive", path_before: home, path_after: "archive/alice-1" }),
+  ]);
+  f.setAdmin(true);
+  f.setMember(false);
+  const rows = new Map((await f.reader.activity(call)).items.map((row) => [row.id, row]));
+  const storage = { kind: "users", name: "alice" };
+  expect(rows.get(candidate(1).id)?.before).toMatchObject({ visibility: "full", publicBaseId: null, storage });
+  expect(rows.get(candidate(2).id)?.before).toMatchObject({ visibility: "full", publicBaseId: null });
+  expect(rows.get(candidate(2).id)?.before).not.toHaveProperty("storage");
+  expect(rows.get(candidate(3).id)?.after).toMatchObject({ storage });
+  f.setMember(true);
+  expect((await f.reader.activityEntry(call, { activityId: candidate(1).id })).before).toMatchObject({ publicBaseId, storage });
+});
+
 test("an administrator's own looks into storages stay out of their own activity, and in everyone's", async () => {
   const f = historyFixture([
     candidate(1, { actor_user_id: actorId }),

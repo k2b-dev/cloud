@@ -422,7 +422,8 @@ a snapshot grants no current access. A hidden side contains no path or
 identity. A disappearance-only side contains its old name and path,
 `directory` (null for unknown legacy metadata), and `publicBaseId` (null
 without current access to that base). It contains no size, revision, item ID,
-or observation. Fully visible `share.create` and `share.revoke` entries can
+or observation. A side that is a whole storage has `storage` with its `kind`
+(`users` or `groups`) and technical `name`. Fully visible `share.create` and `share.revoke` entries can
 include `share.expiresAt`; null means no expiry or a missing retained share.
 History
 never returns raw operation details, passwords or public-link tokens.

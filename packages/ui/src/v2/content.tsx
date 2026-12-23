@@ -1662,7 +1662,8 @@ type TableBase<T> = {
   /**
    * On the phone, and in a pane narrower than 480 px or than the columns' declared widths with the rows' "…" (not
    * with `select` or `sticky`), each row becomes a row of two lines instead (rule 7): `time` stands top right, `marks` at the end of
-   * the second line, such as the state of the entry as a chip.
+   * the second line, such as the state of the entry as a chip. A `Tools` there with a worded button stands beside both
+   * lines: leave out `time` and write it into the second line, or the two cover each other.
    */
   phone?: (row: T) => {
     lines: readonly [JSX.Element, JSX.Element];

@@ -13,6 +13,7 @@ import {
   ShareAccessInput,
   ShareAccessNetwork,
 } from "./activity-contracts";
+import { KindSchema } from "./contracts";
 
 /** HTTP query strings convert only at the transport boundary; the reader owns all limits. */
 export const ActivityQuery = ActivityInput.extend({ limit: z.coerce.number().optional().pipe(ActivityInput.shape.limit) });
@@ -29,6 +30,7 @@ export const ShareAccessQuery = z
 export const ActivityIdInput = z.object({ activityId: z.uuid().describe("Activity UUID returned by activity.list.") }).strict();
 export const MovementChainQuery = MovementChainInput.omit({ activityId: true });
 const nullableId = z.string().nullable();
+const storage = z.object({ kind: KindSchema, name: z.string() }).strict();
 const observation = z.union([
   z.object({ state: z.literal("unavailable") }),
   z.object({
@@ -49,6 +51,7 @@ export const ActivitySideSchema = z.discriminatedUnion("visibility", [
       directory: z.boolean().nullable(),
       publicBaseId: nullableId,
       relativePath: nullableId.optional(),
+      storage: storage.optional(),
     })
     .strict(),
   z
@@ -61,6 +64,7 @@ export const ActivitySideSchema = z.discriminatedUnion("visibility", [
       baseId: nullableId,
       publicBaseId: nullableId,
       relativePath: nullableId.optional(),
+      storage: storage.optional(),
       itemId: nullableId,
       directory: z.boolean(),
       size: z.number().nullable(),
