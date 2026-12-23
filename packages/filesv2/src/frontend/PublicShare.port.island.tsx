@@ -1,3 +1,4 @@
+import { listenPopState } from "@k2b/ssr/nav";
 import { fileIcons, text } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
 import {
@@ -104,13 +105,10 @@ export default function PublicShareList(props: { token: string; share: PublicSha
   // Each history entry remembers its folder, so reload, Back and Forward return to it. The address stays the public
   // link itself: copied from the address bar, it never opens in the middle of the share.
   onMount(() => {
-    const restore = () => {
-      const path: unknown = window.history.state?.filesFolder;
-      setFolder(typeof path === "string" ? path : props.share.path);
-    };
-    restore();
-    window.addEventListener("popstate", restore);
-    onCleanup(() => window.removeEventListener("popstate", restore));
+    const restore = (state: { filesFolder?: unknown } | null) =>
+      setFolder(typeof state?.filesFolder === "string" ? state.filesFolder : props.share.path);
+    restore(window.history.state);
+    onCleanup(listenPopState(({ event }) => restore(event.state)));
   });
   const browse = (path: string) => {
     window.history.pushState({ ...window.history.state, filesFolder: path }, "");

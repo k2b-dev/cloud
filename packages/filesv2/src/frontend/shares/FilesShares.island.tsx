@@ -98,8 +98,8 @@ export default function FilesShares(props: FilesSharesProps) {
   const calendarDay = (iso: string) => Date.parse(formatDateKey(iso, { timeZone: props.timeZone })) / DAY;
   const daysLeft = (expiresAt: string) => calendarDay(expiresAt) - calendarDay(props.now);
   const soon = createMemo(() => active().filter((share) => share.expiresAt && daysLeft(share.expiresAt) <= SOON_DAYS));
-  // the link whose content stands in full; another one starts with its first entries again
-  const [fullContent, setFullContent] = createSignal<string>();
+  // the open link names everything it shares; another link is another page and starts short again
+  const [fullContent, setFullContent] = createSignal(false);
 
   const date = (iso: string) =>
     new Intl.DateTimeFormat(locale(), { timeZone: props.timeZone, day: "2-digit", month: "2-digit", year: "numeric" }).format(
@@ -291,7 +291,7 @@ export default function FilesShares(props: FilesSharesProps) {
         </Show>
       </Section>
       <Section title={t().contentTitle} level={3} count={pathsOf(share).length}>
-        <For each={fullContent() === share.id ? pathsOf(share) : pathsOf(share).slice(0, CONTENT_SHOWN)}>
+        <For each={fullContent() ? pathsOf(share) : pathsOf(share).slice(0, CONTENT_SHOWN)}>
           {(path) => {
             // the thing as it is now, with its picture and size where the server could read it
             const found = readNow(share, path);
@@ -306,8 +306,8 @@ export default function FilesShares(props: FilesSharesProps) {
             );
           }}
         </For>
-        <Show when={pathsOf(share).length > CONTENT_SHOWN && fullContent() !== share.id}>
-          <Button variant="text" onClick={() => setFullContent(share.id)}>
+        <Show when={pathsOf(share).length > CONTENT_SHOWN && !fullContent()}>
+          <Button variant="text" onClick={() => setFullContent(true)}>
             {t().allEntries(pathsOf(share).length)}
           </Button>
         </Show>

@@ -3,6 +3,7 @@ import { createSignal, onCleanup, batch as together } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import { createUploadRetryBudget, nextUploadRetry, sleepUploadRetry } from "../upload-retry";
 import { UploadTransferError } from "../upload-transfer";
+import { leavesForDownload } from "./downloads";
 import {
   appendFiles,
   cancelBatch,
@@ -290,7 +291,10 @@ export function createUploadQueue<G>(adapter: UploadAdapter<G>): UploadQueue<G> 
   };
 
   // The queue ends with its page, and the files with it: only finished ones are safe to leave.
-  protectUnsavedInput({ dirty: () => batch.rows.length > 0 && batch.phase === "running", confirm: adapter.confirmLeave });
+  protectUnsavedInput({
+    dirty: () => batch.rows.length > 0 && batch.phase === "running" && !leavesForDownload(),
+    confirm: adapter.confirmLeave,
+  });
   onCleanup(() => {
     disposed = true;
     controller?.abort();
