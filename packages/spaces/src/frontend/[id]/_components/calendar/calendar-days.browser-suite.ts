@@ -736,6 +736,37 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     }
   }, 20_000);
 
+  // One truth for both ways to a day: the toolbar's count and the day view's empty line follow the same rule.
+  test(`[${calendarDaysGroups.dayLayout}] a day the night before still reaches into is free from 06:00, opened directly and scrolled to`, async () => {
+    const items = [
+      event("Schi10", "Schicht Lager", "10-10", "08:00", "10-10", "12:00", lager),
+      event("Nach10", "Nachtlieferung", "10-10", "23:30", "10-11", "01:30", lager),
+    ];
+    const direct = await open(desktop, { href: hrefOf("2026-10-11"), items });
+    try {
+      await direct.locator(".sp-cal-toolbar").getByText("Ab 06:00 nichts geplant", { exact: true }).waitFor();
+      expect(await direct.locator(".sp-cal-toolbar").textContent()).not.toContain("Nichts geplant");
+      // The picture the server sends says it too, before the calendar reports the days in view.
+      const sent = await direct.request.get(direct.url(), { headers: { "x-case": `case${caseCounter}` } });
+      expect(await sent.text()).toContain("Ab 06:00 nichts geplant");
+    } finally {
+      await direct.context().close();
+    }
+    const scrolled = await open(desktop, { href: hrefOf("2026-10-10"), items });
+    try {
+      await scrolled.locator(".sp-cal-toolbar").getByText("2 Einträge", { exact: true }).waitFor();
+      await scrolled
+        .locator('.k2b-calendar-days__day[data-calendar-keys^="2026-10-11"]')
+        .evaluate((day) => day.scrollIntoView({ block: "start", behavior: "instant" }));
+      await scrolled.locator(".sp-cal-toolbar").getByText("Ab 06:00 nichts geplant", { exact: true }).waitFor();
+      expect(
+        await scrolled.locator('.k2b-calendar-days__day[data-calendar-keys^="2026-10-11"] .k2b-calendar-days__empty-status').textContent(),
+      ).toBe("Ab 06:00 nichts geplant");
+    } finally {
+      await scrolled.context().close();
+    }
+  }, 40_000);
+
   test(`[${calendarDaysGroups.dayCreation}] the head's Space menu offers both kinds of templates, and the quick create takes a template`, async () => {
     const page = await open(desktop, { href: `${hrefOf(TODAY)}&tpl=1` });
     try {

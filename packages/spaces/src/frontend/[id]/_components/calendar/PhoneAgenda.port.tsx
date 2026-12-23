@@ -382,11 +382,21 @@ export function PhoneNav(props: {
       >
         {t.today}
       </Link>
-      <Link class="sp-cal-parrow" href={props.dayHref(step(-1))} onNavigate={props.onOpen ? ({ href }) => props.onOpen?.(href) : undefined}>
+      <Link
+        class="sp-cal-parrow"
+        data-k2-tip=""
+        href={props.dayHref(step(-1))}
+        onNavigate={props.onOpen ? ({ href }) => props.onOpen?.(href) : undefined}
+      >
         <i class="ti ti-chevron-left" aria-hidden="true" />
         <span class="sr-only">{t.calendarPrevious}</span>
       </Link>
-      <Link class="sp-cal-parrow" href={props.dayHref(step(1))} onNavigate={props.onOpen ? ({ href }) => props.onOpen?.(href) : undefined}>
+      <Link
+        class="sp-cal-parrow"
+        data-k2-tip=""
+        href={props.dayHref(step(1))}
+        onNavigate={props.onOpen ? ({ href }) => props.onOpen?.(href) : undefined}
+      >
         <i class="ti ti-chevron-right" aria-hidden="true" />
         <span class="sr-only">{t.calendarNext}</span>
       </Link>

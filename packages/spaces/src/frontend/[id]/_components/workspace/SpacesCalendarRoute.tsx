@@ -7,7 +7,7 @@ import type { CalendarItem, SpaceColumn, SpaceItemTemplate, SpaceTag } from "@/c
 import { subscribeToDetailSelection } from "../../../lib/detail";
 import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
-import Calendar, { countOfRoute } from "../calendar/Calendar.port";
+import Calendar, { countOfRoute, startsBusy } from "../calendar/Calendar.port";
 import CalendarToolbar from "../calendar/CalendarToolbar.port";
 import { type CalendarFilter, defaultCalendarFilter, narrowsCalendar, parseCalendarRoute, sameCalendarEntries } from "../calendar/filter";
 import { buildCalendarHref, calendarCheckable } from "../calendar/links";
@@ -314,18 +314,17 @@ export default function SpacesCalendarRoute(props: Props) {
   const [controls, setControls] = createSignal<Parameters<NonNullable<CalendarProps["onControls"]>>[0]>();
   // The first picture counts what the calendar counts before it lays out its days, on the server as in the browser;
   // then the calendar reports the days in view.
-  const [shownCount, setShownCount] = createSignal(
-    countOfRoute({
-      items: shown().items,
-      columns: props.columns,
-      baseUrl: props.baseUrl,
-      view: state().view,
-      date: new Date(state().date),
-      filter: state().filter,
-      dateConfig: props.dateConfig,
-      omittedByDay: omittedByDay(),
-    }),
-  );
+  const opened = {
+    items: shown().items,
+    columns: props.columns,
+    baseUrl: props.baseUrl,
+    view: state().view,
+    date: new Date(state().date),
+    filter: state().filter,
+    dateConfig: props.dateConfig,
+    omittedByDay: omittedByDay(),
+  };
+  const [inView, setInView] = createSignal({ count: countOfRoute(opened), busyBefore: startsBusy(opened) });
   // The Space's colour on the calendar only: today, the now line and the chosen day; the primary stays the app's blue.
   const accent = createMemo(() => {
     const vars = pageAccent(props.spaceColor)?.vars;
@@ -399,7 +398,7 @@ export default function SpacesCalendarRoute(props: Props) {
               setControls(next);
               props.onCreateReady?.(next.choose);
             }}
-            onShownCount={setShownCount}
+            onShownCount={(count, busyBefore) => setInView({ count, busyBefore })}
             controller={props.controller}
             toolbarContent={(toolbar) => (
               <CalendarToolbar
@@ -411,7 +410,8 @@ export default function SpacesCalendarRoute(props: Props) {
                 columns={props.columns}
                 tags={props.tags}
                 dateConfig={props.dateConfig}
-                count={shownCount()}
+                count={inView().count}
+                busyBefore={inView().busyBefore}
                 overdue={state().overdue}
                 overdueHref={overdueHref()}
                 controls={controls()}

@@ -514,7 +514,7 @@ const dialogWhen = (dialog: ReturnType<Page["getByRole"]>) =>
 /** The bar's "+ Filter", which adds a filter. */
 const addFilter = (page: Page) => filterBar(page).getByRole("button", { name: "Filter", exact: true });
 /** The bar's count of what the calendar shows, as the page says it in English. */
-const COUNT = /^\d+ entr(y|ies)$|^Nothing planned$/;
+const COUNT = /^\d+ entr(y|ies)$|^Nothing planned( from \d\d:\d\d)?$/;
 /** The boxes of the bar's visible controls and its count, rounded, to show that nothing in it moved. */
 const barControls = (page: Page) =>
   page.locator(".sp-cal-toolbar").evaluate(

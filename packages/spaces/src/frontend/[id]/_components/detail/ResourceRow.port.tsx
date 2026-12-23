@@ -27,7 +27,7 @@ export default function ResourceRow(props: {
 }) {
   // A press target says the name, and what stands under it as its description: "Plan.pdf", then "PDF · 12 KB".
   const id = createUniqueId();
-  const words = () => ({ "aria-labelledby": `${id}-name`, "aria-describedby": props.meta ? `${id}-meta` : undefined });
+  const described = () => (props.meta ? `${id}-meta` : undefined);
   // A video in the server's markup would start a load that the page cuts off as it comes alive.
   const [alive, setAlive] = createSignal(false);
   onMount(() => setAlive(true));
@@ -61,7 +61,13 @@ export default function ResourceRow(props: {
         when={props.href}
         fallback={
           <Show when={props.onOpen} fallback={<span class="it-rmain">{body()}</span>}>
-            <button type="button" class="it-rmain" {...words()} onClick={() => props.onOpen?.()}>
+            <button
+              type="button"
+              class="it-rmain"
+              aria-labelledby={`${id}-name`}
+              aria-describedby={described()}
+              onClick={() => props.onOpen?.()}
+            >
               {body()}
             </button>
           </Show>
@@ -70,7 +76,8 @@ export default function ResourceRow(props: {
         {(href) => (
           <a
             class="it-rmain"
-            {...words()}
+            aria-labelledby={`${id}-name`}
+            aria-describedby={described()}
             href={href()}
             target={props.external ? "_blank" : undefined}
             rel={props.external ? "noreferrer" : undefined}

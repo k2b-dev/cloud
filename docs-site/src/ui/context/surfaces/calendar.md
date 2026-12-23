@@ -829,6 +829,22 @@ type CalendarSnapshot = { shownIds: string[]; omittedByDay: Record<string, numbe
 function planCalendarSnapshot(options: CalendarSnapshotOptions): CalendarSnapshot;
 ```
 
+### Hours before a day starts
+
+```ts
+function calendarReachesBeforeDay(
+  events: readonly CalendarEvent[],
+  day: string, // YYYY-MM-DD
+  dayHours: readonly [start: number, end: number],
+  dateConfig?: DateContext,
+): boolean;
+```
+
+The day and week views draw the hours before `dayHours[0]` in the night of the
+day before. Use this helper when text outside the calendar says that a day is
+empty. If it returns `true`, say from which hour nothing is planned. The day
+view uses the same rule for its own empty line.
+
 ### Calendar props
 
 ```ts

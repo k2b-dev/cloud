@@ -1111,6 +1111,7 @@ export const TimeCheck = (props: { view: TimeView; event: CalendarEvent; tabInde
         role="checkbox"
         aria-checked={checked() ? "true" : "false"}
         aria-label={props.view.messages().calendarDone({ title: props.event.title })}
+        data-k2-tip=""
         tabIndex={props.tabIndex}
         data-checked={checked() ? "true" : undefined}
         data-just-checked={props.view.justChecked().has(props.event.id) ? "true" : undefined}
