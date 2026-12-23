@@ -7,6 +7,8 @@ export function PortSection(props: {
   count?: number;
   description?: string;
   action?: Action;
+  /** The content brings no edge of its own, such as the access editor: it stands on the section's text edge (`styles/settings.port.css`). */
+  edge?: boolean;
   children: JSX.Element;
 }) {
   return (
@@ -17,19 +19,14 @@ export function PortSection(props: {
       summary={props.description}
       actions={props.action ? [props.action] : undefined}
     >
-      {props.children}
+      <Show when={props.edge} fallback={props.children}>
+        <Canvas label={props.title}>
+          <div class="sp-edge" data-port="">
+            {props.children}
+          </div>
+        </Canvas>
+      </Show>
     </Section>
-  );
-}
-
-/** Puts content without an edge of its own on the section's text edge (`styles/settings.port.css`). */
-export function PortEdge(props: { label: string; children: JSX.Element }) {
-  return (
-    <Canvas label={props.label}>
-      <div class="sp-edge" data-port="">
-        {props.children}
-      </div>
-    </Canvas>
   );
 }
 

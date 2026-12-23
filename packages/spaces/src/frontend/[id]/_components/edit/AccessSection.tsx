@@ -6,7 +6,7 @@ import { onCleanup } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { AccessEntry } from "@/contracts";
 import { useSpaceMessages } from "../../messages";
-import { PortEdge, PortSection } from "./settings-port";
+import { PortSection } from "./settings-port";
 import { readErrorMessage } from "./utils";
 
 /** Object keys have their own tab; every other grant, agents included, belongs to who may use the space. */
@@ -54,10 +54,8 @@ export function createSpaceAccess(props: { spaceId: string; spaceName: string; a
     props.settings,
   );
   return () => (
-    <PortSection id="access" title={m.peopleAndGroups} description={m.accessDescription}>
-      <PortEdge label={m.peopleAndGroups}>
-        <Editor />
-      </PortEdge>
+    <PortSection id="access" title={m.peopleAndGroups} description={m.accessDescription} edge>
+      <Editor />
     </PortSection>
   );
 }
