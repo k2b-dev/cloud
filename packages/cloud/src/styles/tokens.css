@@ -81,9 +81,6 @@
   --ui-progress-danger: var(--color-red-500);
   /* feat/code brand: the new commit of the sign, exactly as approved; never a surface colour. */
   --cloud-featcode-new: #16a34a;
-  --ui-tooltip-surface: var(--color-zinc-900);
-  --ui-tooltip-border: var(--color-zinc-800);
-  --ui-tooltip-text: var(--color-white);
   --ui-tooltip-radius: var(--ui-radius-control);
   --ui-segment-surface: var(--ui-surface-muted);
   --ui-segment-border: transparent;
@@ -177,14 +174,18 @@
   --ui-progress-success: var(--color-green-400);
   --ui-progress-danger: var(--color-red-400);
   --cloud-featcode-new: #4ade80;
-  --ui-tooltip-surface: var(--ui-surface-muted);
-  --ui-tooltip-border: var(--ui-border-strong);
-  --ui-tooltip-text: var(--color-zinc-100);
   --ui-segment-inactive-text: var(--color-zinc-400);
   --ui-segment-hover-text: var(--color-zinc-200);
   --ui-segment-active-text: var(--color-zinc-100);
   --ui-pagination-current-text: var(--color-blue-200);
   --ui-shadow-surface: none;
+}
+
+:root,
+.dark {
+  --ui-tooltip-surface: var(--ui-surface-raised);
+  --ui-tooltip-border: var(--ui-border);
+  --ui-tooltip-text: var(--ui-text-secondary);
 }
 
 /* Cloud's shadow names are aliases of the @k2b/ui layer tokens (layers and

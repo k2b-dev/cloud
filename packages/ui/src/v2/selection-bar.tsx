@@ -324,7 +324,7 @@ export const SelectionBar = (props: SelectionBarProps) => {
                     variant={action.primary ? "primary" : "ghost"}
                     icon={action.icon}
                     label={action.label}
-                    title={action.label}
+                    tip={action.label}
                     disabled={action.disabled || (busy() && !action.busy)}
                     busy={action.busy}
                     onClick={() => action.onClick()}
@@ -338,7 +338,7 @@ export const SelectionBar = (props: SelectionBarProps) => {
         >
           {(failure) => (
             <span class="k2-selbar-item">
-              <Button variant="ghost" icon="refresh" label={t().retry} title={t().retry} onClick={() => failure().onRetry()}>
+              <Button variant="ghost" icon="refresh" label={t().retry} tip={t().retry} onClick={() => failure().onRetry()}>
                 {t().retry}
               </Button>
             </span>
@@ -352,7 +352,7 @@ export const SelectionBar = (props: SelectionBarProps) => {
       </Show>
       <span class="k2-selbar-sep" aria-hidden="true" />
       <span class="k2-selbar-clear">
-        <Button variant="ghost" icon="x" label={t().clearSelection} title={t().clearSelection} disabled={busy()} onClick={clear}>
+        <Button variant="ghost" icon="x" label={t().clearSelection} tip={t().clearSelection} disabled={busy()} onClick={clear}>
           <span>{t().clear}</span>
           <kbd aria-hidden="true" data-k2-glyph="">
             Esc

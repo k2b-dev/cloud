@@ -8,6 +8,7 @@ import { ActionButton, Button } from "./button";
 import { Icon } from "./icon";
 import { Mark } from "./marks";
 import { safeProps } from "./safe-props";
+import { tipText } from "./tips";
 import type { Action, OnNavigate } from "./types";
 
 /** How much of the board a tile takes: small one column, medium two, large two columns and two rows. */
@@ -173,7 +174,7 @@ export function Board<T extends BoardTile>(incoming: BoardProps<T>) {
           >
             <div class="k2-board-head">
               <Show when={props.arrange}>
-                <order.Grip value={tileProps.id} class="k2-board-grip" aria-hidden="true" title={t().grip({ name: name() })}>
+                <order.Grip value={tileProps.id} class="k2-board-grip" aria-hidden="true" data-k2-tip={tipText(t().grip({ name: name() }))}>
                   <Icon name="grip-vertical" />
                 </order.Grip>
               </Show>
@@ -334,7 +335,7 @@ const SizeChoice = (incoming: {
     <choice.Root class="k2-board-sizes" aria-label={props.label}>
       <For each={props.offered}>
         {(size) => (
-          <choice.Item value={size} class="k2-board-size" aria-label={t()[size]} title={t()[size]}>
+          <choice.Item value={size} class="k2-board-size" aria-label={t()[size]} data-k2-tip={tipText()}>
             {letters[size]}
           </choice.Item>
         )}

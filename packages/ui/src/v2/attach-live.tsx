@@ -10,6 +10,7 @@ import { resolveRailWords } from "./rail-messages";
 import { pairable, seamPane } from "./seam-pane";
 import { attachedPair } from "./table-attach";
 import { pairOptions } from "./table-columns";
+import { tipText } from "./tips";
 import { type ToastOptions, Toasts } from "./toast";
 import { writeWidthCookie } from "./width-cookie";
 
@@ -220,7 +221,14 @@ const Parts = (props: {
         <Show when={props.sheet}>
           <div class="k2-dialog-grip" aria-hidden="true" />
         </Show>
-        <overlay.Close class="k2-btn" data-variant="ghost" data-icon-only="" data-k2-side-close="" aria-label={t().close} title={t().close}>
+        <overlay.Close
+          class="k2-btn"
+          data-variant="ghost"
+          data-icon-only=""
+          data-k2-side-close=""
+          aria-label={t().close}
+          data-k2-tip={tipText()}
+        >
           <Icon name="x" />
         </overlay.Close>
         <section ref={hold} class="k2-pane" data-side="" />

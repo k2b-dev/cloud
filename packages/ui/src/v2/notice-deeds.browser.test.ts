@@ -141,7 +141,7 @@ const deedsIn = (page: Page) =>
           height: Math.round(at.height),
           lines: Math.round(label.getBoundingClientRect().height / Number.parseFloat(getComputedStyle(label).lineHeight)),
           cut: label.scrollHeight > label.clientHeight + 1 || label.scrollWidth > label.clientWidth + 1,
-          title: deed.getAttribute("title"),
+          title: deed.getAttribute("data-k2-tip"),
           name: label.textContent,
         };
       }),

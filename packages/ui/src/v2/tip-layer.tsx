@@ -1,0 +1,179 @@
+import { createEffect, createSignal, onCleanup } from "solid-js";
+import { render } from "solid-js/web";
+import { hasTip, useTip } from "./behavior/tip";
+import { PageLayer } from "./page-layer";
+
+/** How long the pointer rests on a symbol before it says its name; a neighbour says it at once while one is open. */
+const DELAY = 500;
+
+type Layer = {
+  /** Makes the control the tip's trigger, if it is not yet and has no tip of its own. */
+  aim: (element: HTMLElement) => void;
+  open: (element: HTMLElement) => void;
+  /** Whether the tip still stands in the page: an in-place navigation may replace the end of the body. */
+  alive: () => boolean;
+};
+
+const nameOf = (element: HTMLElement | undefined) => element?.getAttribute("aria-label") ?? "";
+/** The words of a control's tip: its own, else its name. */
+const wordsOf = (element: HTMLElement | undefined) => element?.dataset.k2Tip || nameOf(element);
+
+/** The words stand on the screen in full, such as on a button that folds to its symbol only where it is narrow. */
+const shows = (element: HTMLElement, words: string) =>
+  [...element.querySelectorAll("span")].some(
+    (span) =>
+      span.textContent?.trim() === words &&
+      span.clientWidth > 1 &&
+      span.scrollWidth <= span.clientWidth + 1 &&
+      span.scrollHeight <= span.clientHeight + 1,
+  );
+
+const Tip = (props: { ready: (layer: Layer) => void }) => {
+  const [at, setAt] = createSignal<HTMLElement>();
+  const [words, setWords] = createSignal("");
+  const [open, setOpen] = createSignal(false);
+  let popup: HTMLElement | undefined;
+  let made = 0;
+  // The controls that can open the tip now, by the payload each passes: the one under the pointer, the one with the
+  // focus and the one it is open at. Every other one is let go when the next is aimed at.
+  const bound = new Map<string, { element: HTMLElement; letGo: () => void }>();
+  /** The control a press began on: it keeps quiet until the pointer leaves it, also while it is dragged. */
+  let held: HTMLElement | undefined;
+  /** A control with nothing to say now: pressed, its own menu or panel open, or its words on the screen already. */
+  const silent = (element: HTMLElement | undefined) =>
+    !element ||
+    element === held ||
+    !element.hasAttribute("data-k2-tip") ||
+    !words() ||
+    element.matches('[aria-haspopup][aria-expanded="true"]') ||
+    shows(element, words());
+  const show = (element: HTMLElement | undefined) => {
+    // a hint that is no name, such as "Double-click to edit" on every cell of a table, does not run along with the pointer
+    const again = open() && element !== at() && wordsOf(element) === words() && !nameOf(element).includes(words());
+    setAt(element);
+    setWords(wordsOf(element));
+    if (open() && (again || silent(element))) setOpen(false);
+  };
+  const tip = useTip(
+    () => ({
+      delay: DELAY,
+      open: open(),
+      onPayloadChange: (payload) => show(bound.get(String(payload))?.element),
+      onOpenChange: (next) => setOpen(next && !silent(at())),
+    }),
+    "shared",
+  );
+  createEffect(() => {
+    const element = at();
+    if (!open() || !element) return;
+    // the name can change while the tip shows it ("Play" to "Pause"), and the control can leave the page under it
+    const read = () => {
+      setWords(wordsOf(element));
+      // a symbol that turned into its field (the search of a head) has nothing more to say
+      if (!element.hasAttribute("data-k2-tip")) setOpen(false);
+    };
+    const named = new MutationObserver(read);
+    named.observe(element, { attributeFilter: ["aria-label", "data-k2-tip"] });
+    const left = new ResizeObserver(() => {
+      if (!element.getClientRects().length) setOpen(false);
+    });
+    left.observe(element);
+    onCleanup(() => {
+      named.disconnect();
+      left.disconnect();
+    });
+    read();
+  });
+  // The tip only repeats a name, so Escape closes it and still reaches what it stands on: a dialog whose first button
+  // has the focus closes with one press.
+  const escape = (event: KeyboardEvent) => {
+    if (event.key === "Escape") setOpen(false);
+  };
+  const press = (event: PointerEvent) => {
+    setOpen(false);
+    const element = event.target instanceof Element ? event.target.closest<HTMLElement>("[data-k2-tip]") : null;
+    if (!element) return;
+    held = element;
+    const release = () => {
+      if (held === element) held = undefined;
+    };
+    element.addEventListener("pointerleave", release, { once: true });
+  };
+  window.addEventListener("keydown", escape, true);
+  window.addEventListener("pointerdown", press, true);
+  onCleanup(() => {
+    window.removeEventListener("keydown", escape, true);
+    window.removeEventListener("pointerdown", press, true);
+    for (const { letGo } of bound.values()) letGo();
+  });
+  const aim = (element: HTMLElement) => {
+    let known = false;
+    for (const [key, { element: other, letGo }] of bound) {
+      const own = hasTip(other);
+      if (other === element && !own) known = true;
+      else if (own || (!(open() && at() === other) && !(other.isConnected && other.matches(":hover, :focus")))) {
+        letGo();
+        bound.delete(key);
+      }
+    }
+    if (known || hasTip(element)) return;
+    made += 1;
+    const key = String(made);
+    bound.set(key, { element, letGo: tip.bindTrigger(element, key) });
+  };
+  props.ready({
+    aim,
+    open: (element) => {
+      show(element);
+      setOpen(!silent(element));
+    },
+    alive: () => !popup || popup.isConnected,
+  });
+  // the control has its name already, so the tip only shows it
+  return (
+    <PageLayer from={at}>
+      <tip.Popup
+        ref={(element: HTMLElement) => {
+          popup = element;
+        }}
+        class="k2-tip"
+        data-k2-part="Popover"
+        side="top"
+        sideOffset={6}
+        collisionPadding={8}
+        aria-hidden="true"
+      >
+        {words()}
+      </tip.Popup>
+    </PageLayer>
+  );
+};
+
+let current: { layer: Layer; end: () => void } | undefined;
+
+const mounted = (): Layer | undefined => {
+  if (current && !current.layer.alive()) {
+    current.end();
+    current = undefined;
+  }
+  if (!current) {
+    const made: { layer?: Layer } = {};
+    // the tip stands at the end of the page (PageLayer); this root only holds it
+    const end = render(() => <Tip ready={(layer) => (made.layer = layer)} />, document.createElement("div"));
+    if (made.layer) current = { layer: made.layer, end };
+  }
+  return current?.layer;
+};
+
+/** The pointer or the focus is about to enter this control. */
+export const aimTip = (element: HTMLElement) => mounted()?.aim(element);
+
+/** The pointer or the focus entered this control while the tip was loading. */
+export const wakeTip = (element: HTMLElement) => {
+  const layer = mounted();
+  if (!layer || hasTip(element)) return;
+  layer.aim(element);
+  if (element.matches(":focus-visible")) layer.open(element);
+  // the browser told it before the tip listened: say it again to the control alone, so the delay runs from here
+  else if (element.matches(":hover")) element.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+};

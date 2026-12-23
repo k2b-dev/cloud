@@ -10,6 +10,7 @@ import { useDateMessages } from "./date-messages";
 import { WeekWindow } from "./date-week-window";
 import { Icon } from "./marks";
 import { safeProps } from "./safe-props";
+import { tipText } from "./tips";
 
 type DatePickerBase = {
   /** The chosen day as a date key ("2026-11-24"); with `time` the wall time of a minute ("2026-11-24T09:00"). */
@@ -205,12 +206,12 @@ export const DatePicker = (incoming: DatePickerProps) => {
                 data-variant="ghost"
                 data-icon-only=""
                 aria-label={t().previousMonth}
-                title={t().previousMonth}
+                data-k2-tip={tipText()}
               >
                 <Icon name="chevron-left" />
               </calendar.Previous>
               <calendar.Heading class="k2-cal-t">{(state: { label?: string }) => state.label}</calendar.Heading>
-              <calendar.Next class="k2-btn" data-variant="ghost" data-icon-only="" aria-label={t().nextMonth} title={t().nextMonth}>
+              <calendar.Next class="k2-btn" data-variant="ghost" data-icon-only="" aria-label={t().nextMonth} data-k2-tip={tipText()}>
                 <Icon name="chevron-right" />
               </calendar.Next>
             </div>

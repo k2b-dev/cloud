@@ -765,10 +765,10 @@ test("a Workspace's sidebar narrows to a rail from the server on where it asks a
   const folds = page({ collapsible: navRail }, { groups: [{ items: [{ ...fold, icon: "archive" }] }] });
   expect(folds).toMatch(/data-collapsible=""/);
   expect(folds).toContain("k2-nav-rail");
-  // an entry names itself in a title from the server on; a sidebar that cannot narrow keeps its markup as it was
+  // an entry brings its tip from the server on; a sidebar that cannot narrow keeps its markup as it was
   const place = { groups: [{ items: [{ label: "Eingang", icon: "inbox", href: "#e" }] }] };
-  expect(page({ collapsible: navRail }, place)).toContain('title="Eingang"');
-  expect(page({}, place)).not.toMatch(/<a [^>]*class="k2-ni"[^>]*title=/);
+  expect(page({ collapsible: navRail }, place)).toContain('data-k2-tip="Eingang"');
+  expect(page({}, place)).not.toMatch(/<a [^>]*class="k2-ni"[^>]*(?:title|data-k2-tip)=/);
   expect(page({}, { groups: [{ items: [{ ...fold, icon: "archive" }] }] })).not.toContain("k2-nav-rail");
 });
 
@@ -1084,9 +1084,16 @@ test("a button without a reason sends the markup it sent before; a disabled one 
   expect(draw({ disabled: true, href: "/x", children: "Öffnen" })).toBe(
     '<a aria-disabled="true" class="k2-btn " data-k2-part="Button" ><span class="k2-btn-label">Öffnen</span></a>',
   );
-  expect(draw({ title: "Hinweis", children: "Buchen" })).toBe(
-    `<button type="button" title="Hinweis" class="k2-btn " data-k2-part="Button" >${words}</button>`,
-  );
+  // a tip is no browser hint: it stands in the page's one tip, and as a description where the words do not say it
+  const told = draw({ title: "Hinweis", children: "Buchen" });
+  expect(told).toBe(draw({ tip: "Hinweis", children: "Buchen" }));
+  expect(told).toContain('data-k2-tip="Hinweis"');
+  expect(told).toContain('aria-description="Hinweis"');
+  expect(told).not.toContain(" title=");
+  const symbol = draw({ icon: "eye", label: "Öffnen: IN-1840", tip: "Öffnen" });
+  expect(symbol).toContain('aria-label="Öffnen: IN-1840"');
+  expect(symbol).toContain('data-k2-tip="Öffnen"');
+  expect(symbol).not.toMatch(/ title=| aria-description=/);
   // a reason on a button that can be pressed changes nothing
   expect(draw({ reason: "Nur eine Admin-Person", children: "Buchen" })).toBe(draw({ children: "Buchen" }));
   const why = draw({ disabled: true, reason: "Nur eine Admin-Person", children: "Buchen" });

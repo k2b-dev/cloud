@@ -23,6 +23,7 @@ import type { MarkReason } from "./mark-reason";
 import { Icon } from "./marks";
 import { ActionMenu } from "./menu";
 import { noMemo } from "./no-memo";
+import { tipText } from "./tips";
 import type { Action, OnNavigate } from "./types";
 
 /**
@@ -155,9 +156,14 @@ type ButtonBase = {
    */
   opensSide?: boolean;
   /**
-   * A hint under the pointer, for a button whose words give way to its symbol in a narrow place (the bar of a
-   * selection). An icon button shows its label as the hint by itself.
+   * What the button's tip says on hover and on the keyboard's focus. An icon button shows its `label` by itself, so it
+   * needs this only where its name says more than the eye does: ten rows with "Open invoice IN-1840" as their label and
+   * "Open" as their tip. A button with words gets a tip only with this: what the words leave out, or the words
+   * themselves where they give way to the symbol in a narrow place (it keeps quiet while they show). What the tip says
+   * beyond the name reaches assistive technology as the button's description.
    */
+  tip?: string;
+  /** For a button with words: its tip. The same as `tip`, which also works for an icon button. */
   title?: string;
   /**
    * The id of what the deed is about, such as the title of its row: assistive technology hears the button's words and
@@ -174,7 +180,7 @@ export type ButtonProps = ButtonBase &
         /**
          * The name assistive technology hears instead of the words, only where they alone do not say enough: it begins
          * with the words ("Open house rules" for "Open"), so a person who says them by voice still reaches it.
-         * No hint under the pointer (that is `title`).
+         * No tip (that is `tip`).
          */
         label?: string;
       }
@@ -266,7 +272,13 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { curren
     // the name assistive technology hears: the `label`, else the plain words (words in an element are not read)
     return hasWord(props.label ?? textOf(label()), word) ? undefined : word;
   };
-  const description = () => [whose(), reason()].filter(Boolean).join(". ") || undefined;
+  // The tip of a symbol is its name (`tip` says it shorter); a button with words has one only where it brings its own.
+  const tip = () => props.tip ?? (iconOnly() ? undefined : props.title);
+  const beyondName = () => {
+    const words = tip();
+    return words && !(props.label ?? textOf(label())).includes(words) ? words : undefined;
+  };
+  const description = () => [whose(), reason() ?? beyondName()].filter(Boolean).join(". ") || undefined;
   const [box, setBox] = createSignal<HTMLElement>();
   // a press before the tip is there opens it at once when it comes, for the reason it saw: a new reason, or none in
   // between (enabled and disabled again, below), takes the question back
@@ -338,7 +350,9 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { curren
       aria-label={props.label}
       id={props.about ? self : undefined}
       aria-labelledby={props.about ? `${self} ${props.about}` : undefined}
-      title={reason() ?? (iconOnly() ? props.label : props.title)}
+      // the browser's own hint only stands in for the reason's tip while that loads
+      title={reason()}
+      data-k2-tip={!hasReason() && (iconOnly() || tip()) ? tipText(tip()) : undefined}
       aria-haspopup={props.menu ? "menu" : undefined}
       // a tip that could not load is asked for again by the next focus or press (below)
       onFocusIn={() => hasReason() && loadTip()}

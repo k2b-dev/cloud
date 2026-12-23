@@ -8,6 +8,7 @@ import { Icon, Mark, type MarkProps } from "./marks";
 import { usePhone } from "./phone";
 import { safeProps } from "./safe-props";
 import { SectionLevel } from "./section-level";
+import { tipText } from "./tips";
 
 // The overlays of v2: the behaviour (focus, Escape, placement, keys, the sheet on the phone) comes from the behaviour
 // layer on the ui-sdk core (`./behavior/overlays`); these components give it the one shape of v2 (`v2.css`, section
@@ -352,7 +353,7 @@ const DialogRoot = (incoming: DialogProps) => {
               data-icon-only=""
               data-keep=""
               aria-label={t().close}
-              title={t().close}
+              data-k2-tip={tipText()}
               disabled={props.busy}
             >
               <Icon name="x" />

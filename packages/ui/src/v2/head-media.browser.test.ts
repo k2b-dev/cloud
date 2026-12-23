@@ -378,7 +378,7 @@ for (const column of [900, 760, 640])
             .map((part) => part.textContent),
           shown: [...element.querySelectorAll<HTMLElement>(".k2-bar-end > .k2-btn, .k2-status-acts > .k2-btn")]
             .filter((button) => button.getClientRects().length > 0)
-            .map((button) => button.getAttribute("title") ?? button.textContent?.trim()),
+            .map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim()),
         };
       });
       expect(bar.inside).toBe(true);

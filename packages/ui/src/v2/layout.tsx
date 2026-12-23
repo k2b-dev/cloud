@@ -52,6 +52,7 @@ import { safeProps } from "./safe-props";
 import { Empty, HeldValue, LoadingRows } from "./states";
 import { type StatusToolbar, StatusToolbarContext } from "./status-toolbar";
 import { createGroupFolds, type TableGroup, TableGroupRow, watchGroupHeads } from "./table-group";
+import { tipText } from "./tips";
 import { watchTouch } from "./touch";
 import { type Action, columnPx, draggable, type OnNavigate, type PaneWidth, type Person, type Status, type Width } from "./types";
 import { useVirtualMessages } from "./virtual-messages";
@@ -596,7 +597,7 @@ export const Workspace = (incoming: WorkspaceProps) => {
                 data-variant="ghost"
                 data-icon-only=""
                 aria-label={words().showSidebar}
-                title={words().showSidebar}
+                data-k2-tip={tipText()}
               >
                 <Icon name="layout-sidebar" />
               </button>

@@ -23,6 +23,7 @@ import { Icon } from "./icon";
 import { usePhone } from "./phone";
 import { SectionLevel } from "./section-level";
 import { Disclosure } from "./structure";
+import { tipText } from "./tips";
 import { UnsavedBar } from "./unsaved-bar";
 
 export type SettingsQuestion = {
@@ -474,7 +475,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
                     data-variant="ghost"
                     data-icon-only=""
                     aria-label={ui().close}
-                    title={ui().close}
+                    data-k2-tip={tipText()}
                     disabled={busy()}
                   >
                     <Icon name="x" />

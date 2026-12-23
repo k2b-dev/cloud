@@ -7,6 +7,7 @@ import { useOverlayMessages } from "./overlay-messages";
 import { PageLayer } from "./page-layer";
 import { usePhone } from "./phone";
 import { safeProps } from "./safe-props";
+import { tipText } from "./tips";
 
 export type PopoverPanelProps = TriggerProps & {
   /** The heading of the panel, which also names it for assistive technology. */
@@ -20,8 +21,8 @@ export type PopoverPanelProps = TriggerProps & {
 };
 
 export type PopoverTipProps = {
-  /** A short hint that shows after a moment on hover or keyboard focus, above the thing. */
-  tip: string;
+  /** Text or a short, non-interactive preview. Shows above the trigger on hover or keyboard focus. */
+  tip: JSX.Element;
   /** The one element the hint belongs to, such as a `Button`; it gets no wrapper. */
   children: JSX.Element;
 };
@@ -78,7 +79,7 @@ const Panel = (incoming: PopoverPanelProps) => {
         data-wide-only={props.wideOnly ? "" : undefined}
         data-flush={props.flush ? "" : undefined}
         aria-label={iconOnly() ? name() : undefined}
-        title={iconOnly() ? name() : undefined}
+        data-k2-tip={iconOnly() ? tipText() : undefined}
       >
         <TriggerFace icon={props.icon ?? (iconOnly() ? "dots" : undefined)} label={words()} iconOnly={iconOnly()} chevron={!iconOnly()} />
       </popover.Trigger>
@@ -94,13 +95,13 @@ const Panel = (incoming: PopoverPanelProps) => {
 
 /** A hint on the thing itself: the words show above it after a moment and name or describe it for assistive technology. */
 const Tip = (props: PopoverTipProps) => {
-  const tip = useTip();
+  const tip = useTip(() => ({ closeDelay: 150 }));
   const resolved = resolveChildren(() => props.children);
   const element = () => resolved.toArray().find((node): node is HTMLElement => node instanceof HTMLElement);
   createEffect(() => {
     const trigger = element();
     if (!trigger) return;
-    // the browser's own hint (an icon button names itself in `title`) would show beside the tip; it comes back after
+    // the browser's own hint of a thing with a `title` would show beside the tip; it comes back after
     const title = trigger.getAttribute("title");
     trigger.removeAttribute("title");
     const unbind = tip.bindTrigger(trigger);
@@ -114,7 +115,7 @@ const Tip = (props: PopoverTipProps) => {
     <>
       {resolved()}
       <PageLayer from={element}>
-        <tip.Popup class="k2-tip" data-k2-part="Popover" side="top" sideOffset={6} collisionPadding={8}>
+        <tip.Popup class="k2-tip" data-k2-part="Popover" data-preview="" side="top" sideOffset={6} collisionPadding={8}>
           {props.tip}
         </tip.Popup>
       </PageLayer>

@@ -11,6 +11,7 @@ import { Avatar, custom, Icon, Mark } from "./marks";
 import { noMemo } from "./no-memo";
 import { safeProps } from "./safe-props";
 import { Empty, Failed } from "./states";
+import { tipText } from "./tips";
 import type { Person } from "./types";
 
 export { type LookupLoad, lookupTiming } from "./lookup-search";
@@ -202,7 +203,7 @@ export const Lookup = (incoming: LookupProps) => {
         <Show when={item.unavailable ?? item.meta}>{(meta) => <span class="k2-opt-meta">{meta()}</span>}</Show>
       </span>
       <Show when={missing().has(item.value)}>
-        <span class="k2-opt-warn" title={t().unknownValue}>
+        <span class="k2-opt-warn" data-k2-tip={tipText(t().unknownValue)}>
           <Icon name="alert-triangle" label={t().unknownValue} />
         </span>
       </Show>
