@@ -2431,7 +2431,7 @@ for (const width of [390, 1440]) {
       expect(await chart.locator("output").textContent()).toContain("+19 since May 21");
       expect(await chart.locator(".k2b-line-point").count()).toBe(2);
       await chart.getByRole("button", { name: "Maximize" }).click();
-      const enlarged = page.locator(".k2b-lightbox[open] .k2b-chart-explorer");
+      const enlarged = page.locator(".k2-lightbox[open] .k2b-chart-explorer");
       await enlarged.locator(".k2b-line-point").first().waitFor();
       expect(await enlarged.locator("output").textContent()).toContain("+19 since May 21");
       expect(await enlarged.locator(".k2b-chart-explorer__title").textContent()).toContain("15 days");
