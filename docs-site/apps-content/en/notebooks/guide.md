@@ -5,7 +5,7 @@ section: Work
 order: 121
 description: Create a note, share a notebook, read in Book, and recover from common editing problems.
 tags: [notebooks, guide, markdown, collaboration]
-updated: 2026-12-21
+updated: 2026-12-23
 ---
 
 # Write and share notes
@@ -19,7 +19,8 @@ an existing one. Creating a notebook makes you its manager.
 1. On the Notebooks overview, choose **Blank notebook**, enter **Team handbook**
    under **Name**, and choose **Create**. In an open notebook, **New notebook**
    starts the same blank-notebook dialog.
-2. In the new notebook, choose **New note → Blank note**.
+2. In the new notebook, choose **New note**. **New note from template** next
+   to it lists the templates.
 3. Replace its first heading with `# First meeting` and add a sentence below it.
    The note's title in navigation becomes **First meeting**. Text saves automatically.
 4. Wait for pending changes to finish. Choose **Book** from the view switcher
@@ -63,7 +64,8 @@ Open **All notes** to search titles and note text or filter by tag and
 favorite status. Select a column heading to sort, then select it again to
 reverse the order. The sort menu also works on a narrow screen. The address
 keeps your search, filters, order, and page. **Favorites** shows only your
-starred notes.
+starred notes. The sidebar keeps its own search and filter. Changing one
+leaves the other as it is, also after a reload.
 
 Scroll to load another 50 notes. If a request fails, choose **Retry** below
 the last row. Open a note and use Back to return to your place in the list.
@@ -110,6 +112,13 @@ protected. You can read the page and its comments there.
 Book search, tags, query pagination, Back, and Forward keep your reading route.
 Saved changes refresh Book content automatically. Without JavaScript, ordinary
 links still work and queries show their first page.
+
+At the end of a page in Book, the forward link opens its first subpage or the
+next page in the reading order. The back link follows the same order in
+reverse, including the last subpage of the chapter before.
+
+If the editor cannot load, the note stays readable. Choose **Retry** above the
+text to load the editor again.
 
 Use the page's **⋯** menu to switch between **Formatted** and **Markdown**
 in the editor. On wide screens, **Full width** gives text more room in the
@@ -169,14 +178,14 @@ as Markdown**, **Export as PDF**, **Version history**, **Show in graph**
 or **Duplicate**, depending on your permissions.
 
 The panel shows tasks, contents, links, attachments, and references when
-available. Open **Version history** between **Properties** and **Activity**
-for the two most recent saved versions. Open a version directly or follow
-the link to the full history. Hover over a timestamp or focus it to see the
-exact date.
+available. Hover over a timestamp or focus it to see the exact date.
 
 Select text and choose **Comment** to discuss a passage. Open the comment
 in the margin to read replies or resolve the thread. From Book, the comment
 count takes editors to the first unresolved passage in the protected editor.
+On a phone, closing the comment keeps your draft. Open the comments again to
+continue, or choose **Cancel** to discard it. The draft follows its passage
+while the note changes.
 For older page discussions, see [comment tools](/en/apps/notebooks/automation#automate-comments-on-the-text).
 
 **Links** shows connections between pages. Above 500 notes it shows the
@@ -199,7 +208,8 @@ Open **⋯ → Version history** and select a saved version. Compare its content
 or changes with the current note. **As new note** creates a copy beside the
 original so you can inspect it first. **Restore this version** replaces the
 current note's content and offers Undo. Both need Edit access; a locked note
-cannot be restored in place.
+cannot be restored in place. The address keeps the selected version and its
+comparison, so closing **Links** or going back returns you to them.
 
 ## Show data as a chart
 
