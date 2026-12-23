@@ -9,6 +9,7 @@ import { openInMailbox } from "../mail-compose-route";
 import { mailComposerMessages } from "../mail-composer-messages";
 import { mailDraftJournalKey, readMailDraftJournal } from "../mail-draft-journal";
 import { readMailDraftSeed, removeMailDraftSeed } from "../mail-draft-seed-store";
+import { mailRetry } from "../mail-failure-text";
 import { waitForMailPageTransition } from "../mail-page-transition";
 import type { MailSeedComposeProps } from "../mail-seed-compose-props";
 
@@ -103,7 +104,14 @@ export default function MailSeedComposePageV2(props: MailSeedComposeProps) {
             />
           </Match>
           <Match when={failure()}>
-            {(message) => <Failed illustration={<Illustration name="error" />} text={message()} onRetry={() => void save()} />}
+            {(message) => (
+              <Failed
+                illustration={<Illustration name="error" />}
+                title={t().draftCreateFailedTitle}
+                {...mailRetry(locale(), message(), t().draftCreateFailed)}
+                onRetry={() => void save()}
+              />
+            )}
           </Match>
         </Switch>
       </Pane>

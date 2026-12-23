@@ -12,6 +12,7 @@ import * as ical from "./ical";
 import * as itemAttachments from "./item-attachments";
 import * as itemChecklist from "./item-checklist";
 import * as itemDependencies from "./item-dependencies";
+import { readItemHistory } from "./item-history";
 import * as itemLinks from "./item-links";
 import * as itemResourceReferences from "./item-resource-references";
 import * as itemTemplates from "./item-templates";
@@ -239,6 +240,7 @@ export const spacesService = {
     dependencies: itemDependencies,
     attachments: itemAttachments,
     checklist: itemChecklist,
+    history: readItemHistory,
   },
   comment: {
     list: async (config: {

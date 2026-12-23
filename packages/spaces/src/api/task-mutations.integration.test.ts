@@ -85,6 +85,14 @@ suite("Spaces task mutation routes", () => {
       const stale = await request(1, "PATCH", `/${task.id}`, { title: "Stale", expectedTitle: "Original", priority: "urgent" });
       expect(stale.status).toBe(409);
       expect(await stale.json()).toMatchObject({ code: "TITLE_CONFLICT" });
+
+      const edits = await Promise.all(
+        ["First", "Second"].map((description, actor) => request(actor, "PATCH", `/${task.id}`, { description, expectedDescription: null })),
+      );
+      expect(edits.map((response) => response.status).sort()).toEqual([200, 409]);
+      expect(await edits.find((response) => response.status === 409)!.json()).toMatchObject({ code: "DESCRIPTION_CONFLICT" });
+      const { description } = await edits.find((response) => response.ok)!.json();
+      expect((await request(0, "PATCH", `/${task.id}`, { description: null, expectedDescription: description })).status).toBe(200);
       expect(await (await request(0, "POST", "", input)).json()).toEqual(task);
 
       await sql`DELETE FROM spaces.tags WHERE id = ${tag!.id}::uuid`;

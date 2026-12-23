@@ -175,7 +175,8 @@ created.
   update, keep the reading position, also when the reader is at the very top:
   a row the reader is about to click never moves. A "New above" button with
   the number of new items appears at the top; it scrolls to the first item and
-  moves focus there. Reaching the start by scrolling counts the new items as
+  moves focus there. With `stickySeparators` it stands at the end of the
+  group heading's line, so it covers no words of a row. Reaching the start by scrolling counts the new items as
   seen. The new items are announced in the `log` region ("3 new items
   above"). Items that a new `items` array sorts in above the first known item,
   such as a conversation that moved to the top, count as new above too.

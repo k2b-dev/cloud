@@ -192,8 +192,14 @@ export default function NotesListScreen(
   const when = (at: string) => dates.formatDateTimeRelative(at, { ...props.ctx.dateConfig, base: props.now });
   /** The tag is the only condition: an old link, or a tag that left its last note, and no other filter is to blame. */
   const onlyTag = () => Boolean(state().filters.tag) && !state().search && state().filters.favorite === undefined;
-  const emptyText = () =>
-    onlyTag() ? t().tagWithoutNotes : filtered() ? t().noMatches : inFavorites() ? t().noFavoritesYet : t().noNotesYet;
+  /** The search is the only condition: the way out clears it, and no filter goes with it. */
+  const onlySearch = () => Boolean(state().search) && !state().filters.tag && state().filters.favorite === undefined;
+  const empty = () => {
+    if (onlySearch()) return { title: sidebar.t().noHitsTitle({ query: state().search ?? "" }), text: sidebar.t().searchOffer };
+    if (filtered()) return { title: onlyTag() ? t().tagWithoutNotesTitle : t().noMatchesTitle, text: t().resetOffer };
+    if (inFavorites()) return { title: t().noFavoritesTitle, text: t().noFavoritesYet };
+    return { title: sidebar.t().noNotesTitle, text: sidebar.canWrite ? sidebar.t().firstNoteOffer : sidebar.t().notesAppear };
+  };
   const timeOf = (note: PageListEntry) => when(state().sort.field === "created" ? note.createdAt : note.updatedAt);
   const tagHref = (tag: string) => href(query().set(query().reset(), "tag", tag) ?? query().reset());
 
@@ -286,15 +292,21 @@ export default function NotesListScreen(
         when={rows().length > 0 || pages.hasMore() || props.page > 1}
         fallback={
           props.onRetry ? (
-            <Failed text={sidebar.t().listingLoadFailed} onRetry={props.onRetry} />
+            <Failed
+              title={sidebar.t().notesNotLoadedTitle}
+              text={sidebar.t().tryAgainOffer}
+              retryLabel={sidebar.t().tryAgain}
+              onRetry={props.onRetry}
+            />
           ) : (
             <Empty
               illustration={<Illustration name={state().search ? "search" : filtered() ? "filter" : "folder"} />}
-              text={emptyText()}
+              title={empty().title}
+              text={empty().text}
               inlineAction={
                 filtered()
                   ? {
-                      label: t().resetFilters,
+                      label: onlySearch() ? sidebar.t().clearSearch : t().resetFilters,
                       onNavigate: () => showChanges(href(query().reset())),
                       href: href(query().reset()),
                     }

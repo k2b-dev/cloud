@@ -27,6 +27,7 @@ import { createMailMessageMenu, MailMessageMenuTrigger } from "./MailSenderMessa
 import MailSenderPopover from "./MailSenderPopover";
 import { deriveReplyRecipients, formatMailAddress, forwardMessageBody } from "./mail-compose-derivation";
 import { isOutgoingMessage } from "./mail-conversation-history";
+import { mailRetry } from "./mail-failure-text";
 import { mailMessageMessages } from "./mail-message-messages";
 import {
   formatMailMessageDateTime,
@@ -564,26 +565,28 @@ export default function MailMessageCard(props: {
                   props.message.hydrationStatus === "body" || props.message.hydrationStatus === "complete" ? (
                     <Placeholder variant="inline" description={messages().noBody} />
                   ) : (
-                    // Every pending state has a motif or the turning icon and one sentence with its action, in the middle of
-                    // a reserved height (its tallest, a sentence of several lines), so switching between them moves nothing
-                    // below the body.
-                    <div class="flex min-h-60 flex-col justify-center" data-mail-body-state>
+                    // Every pending state has a motif or the turning icon, a title and one sentence with its action, in the
+                    // middle of a reserved height (its tallest, a sentence of several lines), so switching between them
+                    // moves nothing below the body.
+                    <div class="flex min-h-72 flex-col justify-center" data-mail-body-state>
                       {props.message.hydrationStatus === "failed" ? (
                         <Placeholder
                           state="error"
-                          description={bodyUnavailable() ? messages().bodyUnavailable : messages().bodySyncFailed}
+                          title={messages().bodyFailedTitle}
+                          description={bodyUnavailable() ? messages().bodyUnavailable : mailRetry(locale()).text}
                           inlineAction={
                             bodyUnavailable()
                               ? undefined
-                              : { label: messages().retryBody, busy: refreshing(), onClick: () => void retryFailedBody() }
+                              : { label: mailRetry(locale()).retryLabel, busy: refreshing(), onClick: () => void retryFailedBody() }
                           }
                         />
                       ) : waitingForMailbox() ? (
                         <div role="status" data-mail-body-waiting>
                           <Placeholder
                             illustration={<Illustration name="offline" />}
-                            description={bodyUnavailable() ? messages().bodyUnavailable : messages().bodyWaitsForMailbox}
-                            inlineAction={{ label: messages().requestBodyAgain, busy: refreshing(), onClick: () => void refresh() }}
+                            title={messages().bodyPendingTitle}
+                            description={`${bodyUnavailable() ? messages().bodyUnavailable : messages().bodyFollows} ${messages().requestBodySentence}`}
+                            inlineAction={{ label: messages().requestBodyInline, busy: refreshing(), onClick: () => void refresh() }}
                           />
                         </div>
                       ) : (

@@ -137,7 +137,8 @@ describe("Mailbox settings dialog query lifecycle", () => {
       await settle();
       expect(dom.document.body.textContent).toContain("The server returned no mailbox settings");
       expect(dom.document.body.textContent).not.toContain("Loading mailbox settings");
-      const retry = Array.from(dom.document.querySelectorAll("button")).find((button) => button.textContent?.includes("Retry"));
+      expect(dom.document.querySelector('[data-k2-part="Failed"] h3')?.textContent).toBe("Settings not loaded");
+      const retry = Array.from(dom.document.querySelectorAll("button")).find((button) => button.textContent === "try again");
       expect(retry).toBeDefined();
       retry!.click();
       await settle();

@@ -1,7 +1,7 @@
 import type { DateContext } from "@k2b/stdlib";
 import { LocaleProvider } from "@k2b/ui";
 import { Pane, Workspace } from "@k2b/ui/v2";
-import type { SpaceColumn, SpaceDetail, SpaceTag } from "@/contracts";
+import type { SpaceColumn, SpaceDetail, SpaceTag, SpaceWormhole } from "@/contracts";
 import ItemDetailPane from "../src/frontend/[id]/_components/detail/ItemDetailPane";
 import type { useItemDetailRoute } from "../src/frontend/[id]/_components/detail/item-detail-route";
 import type { SpaceItemDetail } from "../src/frontend/[id]/_components/workspace/workspace-types";
@@ -16,6 +16,7 @@ export function DetailPaneFixture(props: {
   currentUserId: string;
   columns?: SpaceColumn[];
   tags?: SpaceTag[];
+  wormholes?: SpaceWormhole[];
   locale?: string;
   now?: string;
   dateConfig?: DateContext;
@@ -31,7 +32,7 @@ export function DetailPaneFixture(props: {
     baseHref: () => base,
     close: () => undefined,
     step: () => undefined,
-    wormholes: () => [],
+    wormholes: () => props.wormholes ?? [],
     scrollKey: () => "test-detail",
   };
   const space = (): SpaceDetail => ({

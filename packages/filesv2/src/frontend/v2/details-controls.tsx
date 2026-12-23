@@ -1,13 +1,18 @@
 import { Button, Menu, type MenuEntry } from "@k2b/ui/v2";
-import { Index } from "solid-js";
+import { Index, Show } from "solid-js";
 
-/** What an entry's details do beside its name: the star and everything done less often. */
+/** What an entry's details do beside its name: the file large, the star and everything done less often. */
 export function DetailsTools(props: {
+  /** Only for a file that can be shown. */
+  expand?: { label: string; onExpand: () => void };
   favorite: { label: string; on: boolean; disabled: boolean; onToggle: () => void };
   menu: { label: string; items: readonly MenuEntry[] };
 }) {
   return (
     <>
+      <Show when={props.expand}>
+        {(expand) => <Button variant="ghost" icon="arrows-maximize" label={expand().label} onClick={() => expand().onExpand()} />}
+      </Show>
       <Button
         variant="ghost"
         icon="star"

@@ -560,22 +560,27 @@ for (const width of [1440, 390]) {
       // the pane; the sidebar keeps the v1 reading order (k2b-ui gap: Nav tree)
       expect((await measureV2Layout(page, { root: '[data-k2-part="Pane"]' })).problems).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-      // a table stands on the text edge: its box (the row lines), its first words and the end of its last column
+      // a table stands where the editor draws its grid, with the room of its handles: on the desktop its first words stand
+      // on the text edge, its lines reach 12 px past them and end 32 px before the edge ("+ column"); on the phone the row
+      // handles take 30 px of which the page margin gives 16, and the lines reach the edge
       const table = await page.evaluate(() => {
         const round = (value: number) => Math.round(value * 10) / 10 + 0;
         const prose = document.querySelector("#notebook-book-content > p")!.getBoundingClientRect();
         const wrap = document.querySelector("#notebook-book-content .md-table-wrap")!;
         const row = wrap.querySelector("tbody tr")!;
         const first = row.firstElementChild!.querySelector(".md-table-cell")!;
-        const last = row.lastElementChild!.querySelector(".md-table-cell")!;
         return {
           lines: [round(row.getBoundingClientRect().left - prose.left), round(prose.right - row.getBoundingClientRect().right)],
-          box: [round(wrap.getBoundingClientRect().left - prose.left), round(prose.right - wrap.getBoundingClientRect().right)],
+          box: round(prose.right - wrap.getBoundingClientRect().right),
           words: round(first.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(first).paddingLeft) - prose.left),
-          end: round(prose.right - last.getBoundingClientRect().right + Number.parseFloat(getComputedStyle(last).paddingRight)),
         };
       });
-      expect(table).toEqual({ lines: [0, 0], box: [0, 0], words: 0, end: 0 });
+      if (width === 1440) expect(table).toEqual({ lines: [-12, 32], box: 0, words: 0 });
+      else {
+        // words that need more room than the phone has, as with the wider letters of WebKit, scroll inside the table's box
+        expect(table.lines[1]).toBeLessThanOrEqual(0);
+        expect({ ...table, lines: table.lines[0] }).toEqual({ lines: 14, box: 0, words: 26 });
+      }
       // short and long notes keep one reading width
       expect(await page.locator(main).evaluate((port) => getComputedStyle(port).scrollbarGutter)).toBe("stable");
       expect(await page.evaluate(() => (window as BookWindow).serverArticle === document.getElementById("notebook-book-content"))).toBe(
@@ -756,7 +761,7 @@ for (const [sample, path] of breakUi)
     }, 60_000);
 
 for (const width of [1440, 390])
-  test(`${width}: info boxes and headings match the editor, tasks stand on the text edge, code keeps one type`, async () => {
+  test(`${width}: info boxes and headings match the editor, tasks stand in the step of the dots, code keeps one type`, async () => {
     const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&data=blocks");
     try {
       const measured = await page.evaluate(() => {
@@ -782,7 +787,7 @@ for (const width of [1440, 390])
         const titled = article.querySelectorAll<HTMLElement>(".k2b-callout")[1]!;
         const size = (selector: string) => Number.parseFloat(getComputedStyle(article.querySelector(selector)!).fontSize);
         const probe = article.appendChild(document.createElement("span"));
-        probe.style.color = "var(--k2-n500)";
+        probe.style.color = "var(--k2b-placeholder-color)";
         const quiet = getComputedStyle(probe).color;
         probe.remove();
         const ownWords = (entry: HTMLElement) =>
@@ -856,7 +861,8 @@ for (const width of [1440, 390])
       expect(measured.title).toBe(measured.sign);
       // the first heading is the title, in the type the editor gives the note's first line
       expect(measured.headings).toEqual([width === 390 ? 26 : 32, 18, 14, 14, 14, 14]);
-      expect(measured.task).toEqual([0, "none"]);
+      // the 16 px box in the middle of the list step, 26 px on the desktop and 22 px on the phone
+      expect(measured.task).toEqual([width === 390 ? 3 : 5, '""']);
       const opened = ["none", "text", false];
       const done = ["line-through", "quiet", false];
       expect(measured.states).toEqual([

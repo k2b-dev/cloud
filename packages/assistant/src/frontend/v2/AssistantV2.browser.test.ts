@@ -9,7 +9,9 @@ import { sourceTabFixture } from "@k2b/cloud/ssr/code-page/source-tab.fixture";
 import { codeRunsFixture, codeRunsPage, RUNS_NOW, type RunsFixtureVariant } from "@k2b/cloud/ssr/code-page/v2/runs.fixture";
 import { describeV2Page, measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page, Route } from "playwright";
+import { checkSmallViewer } from "../../../../../scripts/fixtures/small-viewer";
 import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../../../ui/test/browser";
+import { pdfFixture } from "../../../../ui/test/pdf-fixture";
 import { FIXTURE_NOW as APPS_NOW, myAppsFixture } from "../code-overview.fixture";
 import { installTestMicrophone } from "../recording.browser-fixture";
 import {
@@ -799,6 +801,8 @@ const open = async (view: View, address: string, scene: Scene = {}) => {
           `<script type="module" src="/harness.js"></script></body></html>`,
       });
     }
+    const pdfAsset = /^\/pdf-viewer-(engine|worker)(?:-[a-zA-Z0-9]+)?\.js$/.exec(url.pathname);
+    if (pdfAsset) return route.fulfill({ path: resolve(ui, `dist/browser/content/pdf-viewer-${pdfAsset[1]}.js`) });
     if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: script });
     if (url.pathname === "/harness.css") return route.fulfill({ contentType: "text/css; charset=utf-8", body: css });
     if (url.pathname.startsWith("/ui/")) return route.fulfill({ path: resolve(ui, "dist", url.pathname.slice(4)) });
@@ -1629,6 +1633,55 @@ describe("Assistant on v2", () => {
       await context.close();
     }
   }, 60_000);
+  for (const view of [wide, phone])
+    for (const theme of ["light", "dark"] as const)
+      test(`${view.name} ${theme} small file viewer in an unfolded result and its tab`, async () => {
+        const { context, page, errors, unanswered } = await open(view, "/app/assistant", { results: true, theme });
+        try {
+          await page.route(`${ORIGIN}/api/ai/conversations/${FIXTURE_OPEN_ID}/files/content**`, (route) =>
+            route.fulfill({ contentType: "application/pdf", body: Buffer.from(pdfFixture(2)) }),
+          );
+          if (view.touch) await page.locator(".gv-phead").getByRole("button", { name: "In diesem Chat" }).click();
+          const panel = view.touch ? page.locator(".gv-sheet") : page.getByRole("complementary", { name: "Seitenpanel" });
+          await panel.locator(".gv-r__main", { hasText: "Rechnung-2026-118.pdf" }).click();
+          const expand = { name: "Große Vorschau öffnen" };
+          await checkSmallViewer(page, panel.locator(".gv-inline__file"), panel.getByRole("button", expand));
+          await shoot(page, `result-${theme}-${view.name}`);
+          await panel.getByRole("button", { name: "Im Tab öffnen" }).click();
+          const workspace = page.locator(".artifact-workspace");
+          await checkSmallViewer(page, workspace, workspace.getByRole("button", expand));
+          await shoot(page, `tab-${theme}-${view.name}`);
+          expect(errors).toEqual([]);
+          expect(unanswered).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+  for (const view of [wide, phone])
+    for (const theme of ["light", "dark"] as const)
+      test(`${view.name} ${theme} small file viewer in the project dialog`, async () => {
+        const { context, page, errors, unanswered } = await open(view, "/app/assistant?project=Prj03", { open: false, theme });
+        try {
+          await page.route("**/projects/*/files/fi1", (route) =>
+            route.fulfill({
+              json: { file: { mediaType: "application/pdf" }, encoding: "base64", content: Buffer.from(pdfFixture(2)).toString("base64") },
+            }),
+          );
+          if (view.touch)
+            await page
+              .getByRole("button", { name: /^Kontext/ })
+              .first()
+              .click();
+          await page.getByRole("button", { name: "Oktober.pdf" }).first().click();
+          const dialog = page.locator(".k2b-content-file-browser");
+          await checkSmallViewer(page, dialog, dialog.getByRole("button", { name: /Große Vorschau öffnen|Open large preview/ }));
+          await shoot(page, `project-${theme}-${view.name}`);
+          expect(errors).toEqual([]);
+          expect(unanswered).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 30_000);
   test("1440: a result under Now unfolds in place with its preview, opens large and downloads from there, and folds again", async () => {
     const { context, page, errors, unanswered } = await open(wide, "/app/assistant", { results: true });
     try {
@@ -2270,7 +2323,7 @@ describe("Assistant on v2", () => {
   test("a Skill's link that cannot load says so in the editor's place and offers to read again", async () => {
     const { context, page, errors } = await open(wide, "/app/assistant?skill=gone01", {});
     try {
-      await page.getByText("Skill konnte nicht geladen werden").first().waitFor();
+      await page.getByRole("heading", { name: "Skill nicht geladen", exact: true }).first().waitFor();
       await page.getByRole("button", { name: "Erneut versuchen" }).first().waitFor();
       await page
         .locator(".gp-tabs")
@@ -2721,7 +2774,7 @@ describe("Assistant on v2", () => {
       const { context, page, errors } = await open(view, "/app/assistant/code", { open: false, now: APPS_NOW, state: "empty" });
       try {
         const pane = page.locator('[data-k2-part="Pane"][aria-label="Code"]');
-        await pane.getByText("Noch kein Code.").waitFor();
+        await pane.getByRole("heading", { name: "Noch kein Code", exact: true }).waitFor();
         await settled(page);
         await shoot(page, `${view.name}-code-empty`);
         await pane.getByRole("button", { name: /Fasse mir jeden Montag/ }).click();
@@ -3858,6 +3911,37 @@ describe("Assistant on v2", () => {
       }
     }, 60_000);
 
+  // Inside a page-high `Canvas` a state is drawn small unless it says `fill`: easy to forget in a new pane.
+  for (const view of [wide, phone])
+    for (const [screen, address, title] of [
+      ["project", "/app/assistant?project=Prj03", "Noch keine Chats"],
+      ["code", "/app/assistant/code", "Noch kein Code"],
+      ["skill", "/app/assistant?skill=gone01", "Skill nicht geladen"],
+    ] as const)
+      test(`${view.name} ${screen}: the state of a whole pane is drawn at the size of a page`, async () => {
+        const { context, page } = await open(view, address, { state: "empty", open: false, now: APPS_NOW });
+        try {
+          const state = page.locator(".k2-state", { has: page.getByRole("heading", { name: title, exact: true }) });
+          await state.waitFor();
+          await settled(page);
+          await shoot(page, `${view.name}-state-${screen}`);
+          expect(
+            await state.evaluate((element) => {
+              const box = (selector: string) => element.querySelector(selector)!.getBoundingClientRect();
+              const [picture, heading, sentence] = [box(".k2-ill"), box(".k2-state-title"), box(".k2-state-text")];
+              return {
+                picture: [Math.round(picture.width), Math.round(picture.height)],
+                toTitle: Math.round(heading.top - picture.bottom),
+                toSentence: Math.round(sentence.top - heading.bottom),
+              };
+            }),
+          ).toEqual({ picture: [160, 120], toTitle: 4, toSentence: 6 });
+          expect(await layoutProblems(page)).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
   /** break-ui: every screen with the worst realistic data and with none; each break is named, by screen and width. */
   const SCREENS = [
     { name: "apps", address: "/app/assistant/code", pane: "Code", states: ["worst", "empty"] },
@@ -4091,12 +4175,12 @@ describe("Assistant on v2", () => {
       await openChatMenu(page);
       await page.getByRole("menuitem", { name: "Chat bearbeiten …" }).click();
       const dialog = page.getByRole("dialog");
-      // no run is there to keep: the failure stands in their place, one sentence under its motif, and no box
-      const failed = dialog.locator(`[data-k2-part="Failed"]`, { hasText: "Der Indexstatus ist nicht verfügbar." });
+      // no run is there to keep: the failure stands in their place, a title and one sentence under its motif, and no box
+      const failed = dialog.locator(`[data-k2-part="Failed"]`, { hasText: "Indexstatus nicht geladen" });
       await failed.waitFor();
       expect(await failed.locator("svg.k2-ill").getAttribute("data-name")).toBe("error");
       expect(await dialog.locator(`[data-k2-part="Notice"]`).count()).toBe(0);
-      await dialog.getByRole("button", { name: "Status erneut laden" }).click();
+      await failed.getByRole("button", { name: "erneut versuchen" }).click();
       await dialog.getByText("Montage", { exact: true }).waitFor();
       expect(reads).toBe(2);
       expect(writes).toBe(0);
@@ -4442,16 +4526,22 @@ describe("Assistant on v2", () => {
         await dialog.getByRole("searchbox").fill("Rechnung");
         await waitForHistoryResults(dialog, 1);
         expect(await dialog.locator(".gc-r").first().textContent()).toContain("Rechnung 2026-118 prüfen");
-        // Nothing found: the motif and one sentence in the middle of the list's place.
+        // Nothing found: the motif, the title and one sentence in the middle of the list's place.
         await dialog.getByRole("searchbox").fill("Gibt es nicht");
         const none = dialog.locator('[data-k2-part="Empty"]');
         await none.waitFor();
         expect(await none.locator("svg.k2-ill").getAttribute("data-name")).toBe("search");
-        expect((await none.textContent())?.trim()).toBe("Keine passenden Chats gefunden.");
+        expect(await none.getByRole("heading", { level: 3 }).textContent()).toBe("Keine Treffer für „Gibt es nicht“");
+        expect((await none.locator(".k2-state-text").textContent())?.trim()).toBe(
+          "Du kannst die Suche leeren oder einen anderen Begriff eingeben.",
+        );
         await settled(page);
         await shoot(page, `${view.name}-all-chats-none`);
+        // Clearing the search from the sentence leaves the focus in the search field.
+        await none.getByRole("button", { name: "die Suche leeren" }).click();
+        expect(await dialog.getByRole("searchbox").evaluate((input) => input === document.activeElement)).toBe(true);
+        expect(await dialog.getByRole("searchbox").inputValue()).toBe("");
         // Archived chats are restored from their row.
-        await dialog.getByRole("searchbox").fill("");
         // Clearing is debounced; the feed may already have loaded more than one page when it completes.
         await waitForHistoryResults(dialog, fixtureConversations("usual").length);
         const archive = views.getByRole("button", { name: /^Archiv/ });

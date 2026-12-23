@@ -1,3 +1,4 @@
+import { createSmallViewer } from "@k2b/cloud/browser/files";
 import { listenPopState } from "@k2b/ssr/nav";
 import { fileIcons, text } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
@@ -19,8 +20,10 @@ import { ErrorSchema, type PublicShare } from "../contracts";
 import { entryPictureKind } from "../entry-picture";
 import { useBrowserMessages } from "./browser-messages";
 import { startArchiveDownload, startFileDownload } from "./downloads";
+import { heldAddress } from "./file-lightbox";
 import { apiFailure } from "./file-preview";
 import { useFilesMessages } from "./messages";
+import { loadPreview } from "./preview-client";
 import {
   PublicEntries,
   PublicHead,
@@ -34,7 +37,6 @@ import {
 import { publicClient } from "./public-client";
 import { singleFile } from "./public-facts";
 import { usePublicMessages } from "./public-messages";
-import { useStateMessages } from "./state-messages";
 
 /** The sign of an entry: its symbol in the colour of its kind (a folder amber, a PDF red, a picture green, …). */
 const CATEGORY_COLORS: Record<ReturnType<typeof fileIcons.getFileCategory>, string> = {
@@ -55,9 +57,6 @@ const markOf = (item: { name: string; directory: boolean }) => {
   return { icon, color: item.directory ? "#d97706" : CATEGORY_COLORS[fileIcons.getFileCategory(kind)] };
 };
 
-/** Tries of a preview that is still being drawn (the server answers 202), a few seconds apart, before the visitor decides. */
-const PREVIEW_TRIES = 4;
-
 /**
  * A download link for a visitor (Empfang, cloud-dev/core-besucherseiten-v2 motifs 20 and 21): its sign, title and one
  * quiet line with the one action, the note of the person who shared it, and then either the one file with its picture
@@ -68,7 +67,6 @@ export default function PublicShareList(props: { token: string; share: PublicSha
   const b = useBrowserMessages();
   const t = useFilesMessages();
   const p = usePublicMessages();
-  const s = useStateMessages();
   const locale = useLocale();
   const toast = useToast();
   const bytes = (value: number) => text.pprintBytes(value, { mode: "si", locale: locale() });
@@ -164,14 +162,24 @@ export default function PublicShareList(props: { token: string; share: PublicSha
   const picture = (size: "small" | "large", path: string) =>
     `/share/filesv2/s/${encodeURIComponent(props.token)}/api/preview?size=${size}&path=${encodeURIComponent(path)}`;
   const file = singleFile(props.share);
-  // a preview still being drawn answers 202: the picture tries again a few times, then its place offers to try again
-  const [previewTry, setPreviewTry] = createSignal(0);
-  let retry: ReturnType<typeof setTimeout> | undefined;
-  onCleanup(() => clearTimeout(retry));
-  const previewFailed = () => {
-    if (previewTry() + 1 >= PREVIEW_TRIES) return setPreviewTry(PREVIEW_TRIES);
-    retry = setTimeout(() => setPreviewTry(previewTry() + 1), 3000);
-  };
+  // A visitor can see only the picture the share offers, including for the first page of a document.
+  const preview =
+    file && file.size > 0 && entryPictureKind(file.name)
+      ? {
+          name: file.name,
+          file: { path: file.name + ".webp", mediaType: "image/webp" },
+          newTab: false as const,
+          src: async (signal: AbortSignal) => {
+            const result = await loadPreview(picture("large", file.path), signal);
+            if (result.state !== "ready") throw new Error(b().previewFailed);
+            return heldAddress(result.blob, signal);
+          },
+          onDownload: () => void download.mutate(file.path),
+        }
+      : file
+        ? { name: file.name, file: { path: file.path, size: file.size } }
+        : undefined;
+  const viewer = createSmallViewer(() => preview);
   const action = () =>
     file ? (
       <Button
@@ -190,7 +198,13 @@ export default function PublicShareList(props: { token: string; share: PublicSha
     );
   return (
     <PublicTask>
-      <PublicHead sign={file ? markOf(file) : FOLDER} title={props.share.title} meta={props.meta} action={action()} />
+      <PublicHead
+        sign={file ? markOf(file) : FOLDER}
+        title={props.share.title}
+        meta={props.meta}
+        expand={<viewer.Expand />}
+        action={action()}
+      />
       <Show when={props.share.note}>
         {(note) => <PublicNote who={props.share.sharedBy ? p().noteFrom({ name: props.share.sharedBy }) : p().note} text={note()} />}
       </Show>
@@ -306,30 +320,9 @@ export default function PublicShareList(props: { token: string; share: PublicSha
           </Show>
         }
       >
-        {(one) => (
-          <Show when={entryPictureKind(one().name)}>
-            <Show
-              when={previewTry() < PREVIEW_TRIES}
-              fallback={
-                <div class="fp-preview fp-preview-failed">
-                  <Failed title={p().previewNotLoaded} text={s().againText} retryLabel={s().again} onRetry={() => setPreviewTry(0)} />
-                </div>
-              }
-            >
-              <PublicPreview
-                label={p().preview}
-                picture={
-                  <img
-                    src={`${picture("large", one().path)}${previewTry() ? `&try=${previewTry()}` : ""}`}
-                    alt=""
-                    decoding="async"
-                    onError={previewFailed}
-                  />
-                }
-              />
-            </Show>
-          </Show>
-        )}
+        <PublicPreview>
+          <viewer.Preview />
+        </PublicPreview>
       </Show>
     </PublicTask>
   );

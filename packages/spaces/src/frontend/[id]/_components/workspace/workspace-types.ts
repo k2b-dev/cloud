@@ -6,6 +6,7 @@ import {
   ItemListResultSchema,
   MAX_ITEM_LINKS,
   ResourceShortIdSchema,
+  SpaceActivityRowSchema,
   SpaceCommentSchema,
   SpaceDetailSchema,
   SpaceItemAttachmentSchema,
@@ -85,6 +86,15 @@ export const SpaceCommentPageSchema = z.object({
   hasNext: z.boolean(),
 });
 
+/** Rows of the item's history in the first picture; further ones come a page at a time. */
+export const FIRST_HISTORY_ROWS = 4;
+/** What happened to the item: each change worded for the reader, with who did it. */
+export const SpaceItemHistoryPageSchema = z.object({
+  rows: z.array(SpaceActivityRowSchema),
+  nextCursor: z.string().nullable(),
+});
+export type SpaceItemHistoryPage = z.infer<typeof SpaceItemHistoryPageSchema>;
+
 export const SpaceItemRecurringContextSchema = z.object({
   seriesItemId: ResourceShortIdSchema,
   recurrenceId: z.string().datetime(),
@@ -99,6 +109,7 @@ export const SpaceItemDetailSchema = z.object({
   invitationContext: EventInvitationContextSchema.nullable().optional(),
   item: SpaceItemSchema,
   comments: SpaceCommentPageSchema,
+  history: SpaceItemHistoryPageSchema,
   commentTarget: z.object({
     itemId: ResourceShortIdSchema,
     recurrenceId: z.string().datetime().nullable(),

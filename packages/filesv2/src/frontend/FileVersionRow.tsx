@@ -59,7 +59,7 @@ export default function FileVersionRow(props: {
   const id = createUniqueId();
   const label = () => h().versionN.replace("{n}", String(props.line.number));
   const saved = () => props.line.saved;
-  const date = () => saved()?.created ?? props.line.change?.lead.time ?? props.file.entry.modified;
+  const date = () => props.line.change?.lead.time ?? saved()?.created ?? props.file.entry.modified;
   const [confirming, setConfirming] = createSignal(false);
   let toggle: HTMLButtonElement | undefined;
   let actions: HTMLDivElement | undefined;

@@ -186,13 +186,24 @@ export default function AssistantProjectV2(
                   <section class="gp-sec" aria-label={t().projectChats}>
                     {/* A failed read with no chats to show; with chats, the list says so at its end with its retry. */}
                     <Show when={p.chatItems().length === 0 && p.chats.error()}>
-                      <Failed text={t().projectChatsFailed} onRetry={() => void p.chats.refresh()} />
+                      <Failed
+                        fill
+                        title={t().projectChatsFailedTitle}
+                        text={p.text("You can {action}.")}
+                        retryLabel={p.text("try again")}
+                        onRetry={() => void p.chats.refresh()}
+                      />
                     </Show>
                     <Show
                       when={p.chatItems().length > 0}
                       fallback={
                         <Show when={!p.chats.error() && !p.chats.loading()}>
-                          <Empty illustration={<Illustration name="welcome" />} text={t().projectNoChats} />
+                          <Empty
+                            fill
+                            illustration={<Illustration name="welcome" />}
+                            title={t().projectNoChatsTitle}
+                            text={t().projectNoChats}
+                          />
                         </Show>
                       }
                     >
@@ -271,7 +282,17 @@ export default function AssistantProjectV2(
                     </div>
                     <Show
                       when={project().instructions.trim()}
-                      fallback={<Empty illustration={<Illustration name="welcome" />} text={t().projectNoInstructions} />}
+                      fallback={
+                        <Empty
+                          illustration={<Illustration name="welcome" />}
+                          title={t().projectNoInstructionsTitle}
+                          titleLevel={3}
+                          text={project().permission === "admin" ? t().projectNoInstructions : t().projectInstructionsHint}
+                          inlineAction={
+                            project().permission === "admin" ? { label: t().projectNoInstructionsAdd, onClick: p.settings } : undefined
+                          }
+                        />
+                      }
                     >
                       {(instructions) => <p class="gp-instr">{instructions()}</p>}
                     </Show>
@@ -300,13 +321,27 @@ export default function AssistantProjectV2(
                       when={p.context.data()}
                       fallback={
                         <Show when={p.context.error()} fallback={<Loading rows={3} lines={2} lead="mark" />}>
-                          <Failed text={t().projectFilesFailed} onRetry={() => void p.context.refresh()} />
+                          <Failed
+                            title={t().projectFilesFailedTitle}
+                            titleLevel={3}
+                            text={p.text("You can {action}.")}
+                            retryLabel={p.text("try again")}
+                            onRetry={() => void p.context.refresh()}
+                          />
                         </Show>
                       }
                     >
                       <Show
                         when={p.contextFiles().length > 0}
-                        fallback={<Empty illustration={<Illustration name="folder" />} text={t().projectNoFiles} />}
+                        fallback={
+                          <Empty
+                            illustration={<Illustration name="folder" />}
+                            title={t().projectNoFilesTitle}
+                            titleLevel={3}
+                            text={canWrite() ? t().projectNoFiles : t().projectFilesHint}
+                            inlineAction={canWrite() ? { label: t().projectNoFilesAdd, onClick: () => void p.addFiles() } : undefined}
+                          />
+                        }
                       >
                         <ul class="gp-rows">
                           <For each={p.contextFiles().slice(0, SIDE_FILES)}>

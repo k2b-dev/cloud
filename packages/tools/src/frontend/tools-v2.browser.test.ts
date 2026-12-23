@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
+import { checkSmallViewer } from "../../../../scripts/fixtures/small-viewer";
 import { appHostCss } from "../../../ui/test/app-host-fixture";
 import { launchBrowser, pageErrors, settled, waitInPage } from "../../../ui/test/browser";
 import { pdfFixture } from "../../../ui/test/pdf-fixture";
@@ -533,24 +534,31 @@ test("a dropped photo is not sent, and the place says which documents are conver
   }
 }, 30_000);
 
-test("Markdown becomes a PDF in the preview, and a change marks it stale", async () => {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  try {
-    await page.route("**/tools/api/markdown/pdf", (route) =>
-      route.fulfill({ contentType: "application/pdf", body: Buffer.from(pdfFixture(2)) }),
-    );
-    await page.goto(`${server.url.href}?screen=markdown-pdf`);
-    await page.getByRole("textbox", { name: "Markdown" }).fill("# Angebot 1047\n\nKüchenfront Eiche, 2 Stück");
-    await page.getByRole("button", { name: "PDF erstellen" }).first().click();
-    await page.getByText("PDF erstellt").waitFor();
-    await page.locator('dialog.k2-lightbox[data-inline] [data-pdf-page="0"] img').waitFor({ timeout: 8000 });
-    expect(await page.getByRole("button", { name: "Laden" }).isEnabled()).toBe(true);
-    await page.getByRole("textbox", { name: "Markdown" }).fill("# Angebot 1048");
-    await page.getByText("Erstelle das PDF erneut, damit es deine letzten Änderungen enthält.").waitFor();
-  } finally {
-    await page.close();
-  }
-}, 30_000);
+for (const width of [1440, 390])
+  for (const theme of ["light", "dark"])
+    test(`${width} ${theme} Markdown becomes a PDF in the preview, and a change marks it stale`, async () => {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      try {
+        await page.route("**/tools/api/markdown/pdf", (route) =>
+          route.fulfill({ contentType: "application/pdf", body: Buffer.from(pdfFixture(2)) }),
+        );
+        await page.goto(`${server.url.href}?screen=markdown-pdf`);
+        await page.evaluate((value) => {
+          document.documentElement.className = value;
+        }, theme);
+        await page.getByRole("textbox", { name: "Markdown" }).fill("# Angebot 1047\n\nKüchenfront Eiche, 2 Stück");
+        await page.getByRole("button", { name: "PDF erstellen" }).first().click();
+        await page.getByText("PDF erstellt").waitFor();
+        await checkSmallViewer(page, page.locator("body"), page.getByRole("button", { name: "Große Vorschau öffnen" }));
+        await page.locator(".k2-lightbox-fit button").click({ trial: true });
+        if (shots) await page.screenshot({ path: resolve(shots, `tools-${theme}-${width}.png`) });
+        expect(await page.getByRole("button", { name: "Laden" }).isEnabled()).toBe(true);
+        await page.getByRole("textbox", { name: "Markdown" }).fill("# Angebot 1048");
+        await page.getByText("Erstelle das PDF erneut, damit es deine letzten Änderungen enthält.").waitFor();
+      } finally {
+        await page.close();
+      }
+    }, 30_000);
 
 for (const width of [1440, 390])
   test(`${width}: PDF rendering exposes busy and cancel, preserves the submitted input and downloads its result`, async () => {

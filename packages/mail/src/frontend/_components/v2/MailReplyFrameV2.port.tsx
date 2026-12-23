@@ -284,13 +284,6 @@ export function MailReplyFrameV2(props: {
               ...(compactTools()
                 ? [
                     {
-                      label: parts().discard.label(),
-                      icon: "trash",
-                      danger: true,
-                      disabled: parts().discard.disabled(),
-                      onClick: () => parts().discard.run(),
-                    },
-                    {
                       label: parts().tools.assistant.label(),
                       icon: "sparkles",
                       disabled: parts().tools.assistant.disabled(),
@@ -304,6 +297,17 @@ export function MailReplyFrameV2(props: {
                 disabled: parts().writeLarge.disabled(),
                 onClick: () => parts().writeLarge.run(),
               },
+              ...(compactTools()
+                ? [
+                    {
+                      label: parts().discard.label(),
+                      icon: "trash",
+                      danger: true,
+                      disabled: parts().discard.disabled(),
+                      onClick: () => parts().discard.run(),
+                    },
+                  ]
+                : []),
             ]}
           />
         </div>

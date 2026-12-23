@@ -103,6 +103,10 @@ assignment. Completing or transferring another worker's claimed task asks for
 confirmation. **Latest status** and **Last result** show the latest work notes.
 Earlier notes remain in activity.
 
+A task in a done status is a completed task. If you choose a done status in the
+details, in the form or in Kanban, you complete the task. If you choose an open
+status, you reopen it.
+
 A task with unfinished blockers cannot be completed. Finish those tasks first,
 or remove an incorrect dependency. Both tasks in a dependency must belong to
 the same Space.
@@ -161,28 +165,46 @@ who no longer have access are left out.
 
 ## Add attachments and resource links
 
-Open a task to see its status, deadline, assignees and tags. **Estimate** and
-**Depends on** stay visible even when empty. With write access you can set an
-estimate in minutes or clear the field and save to remove it. Only open
-dependencies count as outstanding. Events show their schedule, location and
-invitations.
+Open a task to see its status, people, due date and priority below the title,
+then its estimate, all its tags and what it depends on. With write access,
+select a value to change it. A value that is not set says what you can add;
+people who can only read see the values that are set. Only open dependencies
+count as outstanding. Events show the location beside the date when
+there is room. In a narrow pane the location follows the date.
 
-Use **+** beside **Checklist** to add the first step. The actions for images
-and videos, links and Cloud resources sit together below the task. Attached
-items appear above those actions. Open a file or linked resource from its row.
-The preview and the remove button have separate targets.
+Select the title of a task or an event to change it where it stands. **Enter**
+or a click elsewhere saves it, **Escape** keeps the old one. An empty title is
+not saved. If saving fails, your text stays and **Retry** saves it again. For a
+repeating event, use **… → Edit**.
 
-Press **Enter** for a new line in a comment. **Ctrl+Enter** or **Cmd+Enter**
-sends it. The **@** button inserts the character at the cursor. If sending
-fails, you can edit the draft and try again. Spaces keeps a separate unsent
-comment for each item or occurrence until you leave the page.
+Select the description or the **Add description** placeholder and type
+Markdown. Leaving the field saves your text. **Escape**, **Ctrl+Enter** and
+**Cmd+Enter** also finish and save. Use undo to reverse an edit. If another
+person changed the description, compare their text with your draft before
+choosing **Retry** to replace it or **Discard** to keep theirs. For an
+occurrence in a series, choose which events to edit first.
 
-Expand **History** to load recent changes. Each entry shows its time and,
-when available, a link to the originating work. An authorized reader can
+Use **Checklist**, **File**, **Link** or **Cloud resource** below the description.
+Once a task has a checklist, use **+** beside its heading to add the next subtask.
+Open a file, link or resource from its row above the buttons.
+
+For an event with Mail available, choose **Invite** to prepare a draft. Review
+and send it in Mail. The invitation appears alongside links and resources
+with its status. Open the row to see everyone invited. Use **…** to invite
+again or prepare a cancellation when available.
+
+Press **Enter** for a new line in a comment. Send with the arrow inside the
+field, **Ctrl+Enter** or **Cmd+Enter**. If sending fails, you can edit the draft and try again. Spaces keeps
+an unsaved description, and a separate unsent comment for each item or
+occurrence, until you leave the page.
+
+**History** shows the latest changes below the comments. Open an entry to see the
+values before the change. Each entry shows its time and, when available, a link
+to the originating work. An authorized reader can
 open the corresponding run separately. Older changes load on request.
 
-**Add image or video** accepts device files, connected apps such as Files, or
-dropped files. A task holds up to **20 attachments**, **10 MB each**. The web
+**File** accepts every kind of file from your device, connected apps such as
+Files, or dropped files. A task holds up to **20 attachments**, **10 MB each**. The web
 reduces large images before upload. Supported video extensions are `.mp4`,
 `.m4v`, `.mov`, `.webm`, and `.ogv`. Your browser and codec determine whether a
 video plays.
@@ -198,7 +220,8 @@ write to GitHub. Without a token, private URLs remain plain links.
 
 ## React to an item
 
-Open a task or event and choose an emoji below its properties. Choose it again
+Open a task or event and select **Reaction** beside the tags to choose an
+emoji. In a Space without tags, reactions start on the left. Choose it again
 to remove your reaction. **Add reaction** searches for another emoji.
 At 20 different emoji on an item, use one already present. Readers can see
 reactions but cannot change them. Generated calendar occurrences have none.

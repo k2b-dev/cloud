@@ -63,7 +63,11 @@ export default function PeoplePicker(props: Props) {
   };
 
   const chosen = (id: string) => props.selected.some((person) => person.id === id);
-  const names = () => props.selected.map((person) => person.displayName.split(" ")[0]).join(", ");
+  /** Who is responsible now, while the directory shows nobody. */
+  const stay = () => {
+    const names = props.selected.map((person) => person.displayName.split(" ")[0]).join(", ");
+    return names ? t().peopleStay({ names, count: props.selected.length }) : undefined;
+  };
   const items = (): DropdownItem[] => {
     const current = directory();
     if (current.state === "loading" && current.people.length === 0)
@@ -71,7 +75,7 @@ export default function PeoplePicker(props: Props) {
         {
           label: t().peopleLoading,
           icon: "ti ti-loader-2 k2b-spin",
-          description: names() ? t().peopleStay({ names: names() }) : undefined,
+          description: stay(),
           disabled: true,
         },
       ];
@@ -80,13 +84,13 @@ export default function PeoplePicker(props: Props) {
         {
           label: t().peopleFailed,
           icon: "ti ti-alert-circle",
-          description: names() ? t().peopleStay({ names: names() }) : undefined,
+          description: stay(),
           disabled: true,
         },
         { label: t().retry, icon: "ti ti-reload", closeOnSelect: false, action: () => void load(query().trim()) },
       ];
     if (query().trim() && current.state === "ready" && current.people.length === 0)
-      return [{ label: t().noPeople, description: names() ? t().peopleStay({ names: names() }) : undefined, disabled: true }];
+      return [{ label: t().noPeople, description: stay(), disabled: true }];
     const me = props.me ?? current.people.find((person) => person.id === props.userId);
     const people: SpaceItemAssignee[] = [
       // In the unfiltered list a chosen person may be outside the first page.

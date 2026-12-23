@@ -1,7 +1,7 @@
 import { openCloudResourcePicker } from "@k2b/cloud/browser/resource-picker";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Button, Dialog, Field, Input, List, Notice, Row, useToast } from "@k2b/ui/v2";
-import { createSignal, For, type JSX, onMount, Show } from "solid-js";
+import { Button, Dialog, Field, Input, Notice, useToast } from "@k2b/ui/v2";
+import { type Accessor, createSignal, For, type JSX, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceItemLink, SpaceItemLinkPreview, SpaceItemResourceReferenceInput } from "@/contracts";
 import { linkHostname, parseGitHubLink } from "@/lib/link-targets";
@@ -9,6 +9,8 @@ import { createRetryToasts } from "../../../lib/feedback";
 import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 import type { SpaceItemDetail } from "../workspace/workspace-types";
+import EventInvitations from "./EventInvitations.port";
+import ResourceRow from "./ResourceRow.port";
 
 type Props = {
   spaceId: string;
@@ -18,7 +20,9 @@ type Props = {
   /** External links with the previews known at render time. */
   links: SpaceItemLink[];
   canEdit: boolean;
-  addMedia?: JSX.Element;
+  /** The other ways to add something to the item, in the same row: before the link, and after the Cloud resource. */
+  before?: JSX.Element;
+  invitation?: { title: string; initial: SpaceItemDetail["invitationContext"] };
   /** Re-reads the canonical detail after a write. */
   onChanged: () => void;
 };
@@ -153,34 +157,15 @@ export default function ItemLinksSection(props: Props) {
     ).replace(/^ti\s+ti-/, "");
   const remove = (label: string, run: () => void) => (
     <Show when={props.canEdit}>
-      <Button variant="ghost" label={label} icon="x" disabled={busy()} onClick={run} />
+      <span class="it-rowx">
+        <Button variant="ghost" label={label} icon="x" disabled={busy()} onClick={run} />
+      </span>
     </Show>
   );
-  return (
+  const list = (row?: Accessor<JSX.Element>, invite?: JSX.Element) => (
     <>
-      <Show when={props.references.length || links().length}>
-        <List label={t.links}>
-          <For each={props.references}>
-            {(reference) => {
-              const href = reference.resource?.links?.find((link) => link.rel === "open")?.href;
-              // A reference the person can no longer open stays visible and says why.
-              const second = !href
-                ? reference.ref.type === "spaces.item"
-                  ? t.taskUnavailable
-                  : t.resourceUnavailable
-                : reference.resource?.title !== reference.label
-                  ? reference.resource?.title
-                  : [reference.resource?.group, reference.resource?.location].filter(Boolean).join(" · ") || t.cloudResource;
-              return (
-                <Row
-                  mark={{ icon: referenceIcon(reference) }}
-                  lines={[reference.label, second]}
-                  href={href}
-                  end={remove(t.unlinkNamed({ name: reference.label }), () => void unlinkReference.mutate(reference.ref))}
-                />
-              );
-            }}
-          </For>
+      <Show when={props.references.length || links().length || row?.()}>
+        <ul class="it-rows" aria-label={t.links}>
           <For each={links()}>
             {(link) => {
               const preview = link.preview;
@@ -193,9 +178,11 @@ export default function ItemLinksSection(props: Props) {
                   ? linkHostname(link.url)
                   : link.url.replace(/^https?:\/\//, "");
               return (
-                <Row
-                  mark={{ icon: preview?.type === "pull" ? "git-pull-request" : github ? "brand-github" : "world" }}
-                  lines={[title, second]}
+                <ResourceRow
+                  art={{ icon: preview?.type === "pull" ? "git-pull-request" : github ? "brand-github" : "world" }}
+                  name={title}
+                  meta={second}
+                  external
                   href={link.url}
                   end={
                     <>
@@ -214,17 +201,41 @@ export default function ItemLinksSection(props: Props) {
               );
             }}
           </For>
-        </List>
+          <For each={props.references}>
+            {(reference) => {
+              const href = reference.resource?.links?.find((link) => link.rel === "open")?.href;
+              // A reference the person can no longer open stays visible and says why.
+              const second = !href
+                ? reference.ref.type === "spaces.item"
+                  ? t.taskUnavailable
+                  : t.resourceUnavailable
+                : reference.resource?.title !== reference.label
+                  ? reference.resource?.title
+                  : [reference.resource?.group, reference.resource?.location].filter(Boolean).join(" · ") || t.cloudResource;
+              return (
+                <ResourceRow
+                  art={{ icon: referenceIcon(reference) }}
+                  name={reference.label}
+                  meta={second}
+                  href={href}
+                  end={remove(t.unlinkNamed({ name: reference.label }), () => void unlinkReference.mutate(reference.ref))}
+                />
+              );
+            }}
+          </For>
+          {row?.()}
+        </ul>
       </Show>
       <Show when={props.canEdit}>
-        <div class="it-resource-actions">
-          {props.addMedia}
+        <div class="it-adds it-pad">
+          {props.before}
           <Button variant="text" icon="link" label={t.addLink} disabled={busy()} onClick={openAdding}>
             {t.link}
           </Button>
           <Button variant="text" icon="cloud-plus" label={t.linkCloudResource} disabled={busy()} onClick={() => void linkCloudResource()}>
             {t.cloudResource}
           </Button>
+          {invite}
         </div>
       </Show>
       <Show when={adding()}>
@@ -265,5 +276,14 @@ export default function ItemLinksSection(props: Props) {
         </Dialog>
       </Show>
     </>
+  );
+  return (
+    <Show when={props.invitation} fallback={list()}>
+      {(event) => (
+        <EventInvitations spaceId={props.spaceId} itemId={props.itemId} title={event().title} initial={event().initial}>
+          {list}
+        </EventInvitations>
+      )}
+    </Show>
   );
 }

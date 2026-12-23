@@ -184,7 +184,7 @@ export function HistoryRow(props: HistoryRowProps) {
     return trashed && restore ? { ...chosen, run: () => restoreFromTrash(trashed, restore, h()) } : chosen;
   });
   const runner = useRowAction(() => props.onChanged?.());
-  const members = () => (props.row.kind === "batch" ? props.row.entries : []);
+  const members = () => (props.row.kind === "batch" || props.row.kind === "looks" ? props.row.entries : []);
   const status = () => meta().find((part) => part.kind === "status");
   const facts = createMemo(() => meta().filter((part) => part.kind !== "via" && part.kind !== "time" && part.kind !== "status"));
   const at = () => meta().find((part) => part.kind === "time");
@@ -237,7 +237,8 @@ export function HistoryRow(props: HistoryRowProps) {
                 activity={members().map((entry) => ({
                   id: entry.id,
                   icon: isDirectory(entry) ? "folder" : "file",
-                  text: <strong>{subjectName(entry)}</strong>,
+                  // the row above names the storage; its own name there is the account's identifier
+                  text: props.row.kind === "looks" ? h().whatAdminRead : <strong>{subjectName(entry)}</strong>,
                   at: entry.time,
                   time: formatTime(entry.time, locale(), props.env),
                 }))}

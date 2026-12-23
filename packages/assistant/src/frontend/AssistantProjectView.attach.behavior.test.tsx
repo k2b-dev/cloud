@@ -8,12 +8,13 @@ const domTest = isServer ? test.skip : test;
 /** The shared chooser stands in for "This device" and every Cloud app; each call answers with `nextChoice`. */
 const choices: ChooseFilesOptions[] = [];
 let nextChoice: File[] = [];
-// "Save to Files" is not under test here; its own tests cover it.
+// "Save to Files" and the small viewer are not under test here; their own tests cover them.
 mock.module("@k2b/cloud/browser/files", () => ({
   SAVE_FILES_ICON: "ti ti-folder-down",
   SaveFilesButton: () => null,
   saveFiles: async () => [],
   saveFilesLabel: () => "Save to…",
+  createSmallViewer: () => ({ Expand: () => null, Preview: () => null }),
   chooseFiles: async (options: ChooseFilesOptions) => {
     choices.push(options);
     return nextChoice;

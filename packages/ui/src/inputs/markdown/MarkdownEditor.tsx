@@ -41,11 +41,14 @@ export type MarkdownEditorProps = ValueFieldProps<string> & {
   abbreviations?: Record<string, string>;
   completions?: readonly Completion[];
   showStats?: boolean;
-  /** Subtle shows formatted text until focus. Its parent can limit the height with --k2b-markdown-height. */
+  /**
+   * Subtle shows formatted text until focus and writes in the type it reads in. Its parent can limit the height with
+   * --k2b-markdown-height.
+   */
   variant?: "default" | "paper" | "embedded" | "subtle";
   /**
    * The font of the text, its highlighting, and the placeholder together: `mono` (default) for Markdown source,
-   * `sans` for a message composer whose text later shows in the interface font.
+   * `sans` for a message composer whose text later shows in the interface font. A subtle editor ignores it.
    */
   font?: "mono" | "sans";
   fill?: boolean;
@@ -585,6 +588,7 @@ export function MarkdownEditor(props: MarkdownEditorProps): JSX.Element {
         data-invalid={error() ? "true" : undefined}
         data-variant={props.variant === "default" ? undefined : props.variant}
         data-reading={reading() ? "" : undefined}
+        data-blank={reading() && !props.placeholder && !localValue().trim() ? "" : undefined}
         data-font={props.font === "sans" ? "sans" : undefined}
         data-fill={props.fill ? "true" : undefined}
         style={{

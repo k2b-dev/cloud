@@ -200,8 +200,9 @@ export default function FilesTrash(props: FilesTrashProps) {
       }
       end={
         <Inline>
+          {/* beside the title there is no room for it on the phone */}
           <Show when={loaded()}>
-            <Text muted>
+            <Text muted wideOnly>
               {count()} · {t().kept}
             </Text>
           </Show>
@@ -245,10 +246,15 @@ export default function FilesTrash(props: FilesTrashProps) {
               loading={!loaded() && pages.loading()}
               paging={pages}
               empty={{ illustration: <Illustration name="done" />, text: t().empty }}
+              // when and from which folder in one line, the deed beside both (mockup v4, image 19 at 390)
               phone={(entry) => ({
-                lines: [entry.name, entry.original === null ? "" : placeWords(entry)],
+                lines: [
+                  entry.name,
+                  [entry.deletedAt ? time(entry.deletedAt) : "", entry.original === null ? "" : formerly(entry).at(-1)!.label]
+                    .filter(Boolean)
+                    .join(" · "),
+                ],
                 mark: entrySign(entry),
-                time: entry.deletedAt ? time(entry.deletedAt) : undefined,
                 marks: state(entry),
               })}
             />

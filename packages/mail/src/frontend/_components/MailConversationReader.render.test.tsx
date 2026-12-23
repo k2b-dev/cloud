@@ -207,15 +207,15 @@ describe("Mail conversation reader", () => {
     expect(html).toContain('data-state="loading"');
     expect(html).toContain("Mail loads the body from the mailbox first.");
     expect(html).not.toContain("data-mail-body-waiting");
-    expect(html).not.toContain("Waiting for the mailbox");
+    expect(html).not.toContain("Message body not here yet");
   });
 
   test("renders a failed body as an error with its retry", () => {
     const html = renderReader([], { messages: [{ ...message, hydrationStatus: "failed", plainText: null, sanitizedHtml: null }] });
     expect(html).toContain('data-state="error"');
     expect(html).toContain('data-name="error"');
-    expect(html).toContain("The message body could not be synchronized.");
-    expect(html).toContain("Try again");
+    expect(html).toMatch(/k2b-placeholder__title[^>]*>Message body not loaded</);
+    expect(html).toMatch(/You can .*<button [^>]*>.*try again.*<\/button>/);
   });
 
   test("Automatic shows only HTML in dark mode even when real plain text exists", () => {

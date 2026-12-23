@@ -27,7 +27,7 @@ export type NoteWorkspaceProps = {
   canEdit: boolean;
   /** The open note, or none (an empty notebook, or no note chosen yet). */
   note: NoteView | null;
-  /** What stands in the note's place without one. */
+  /** The sentence in the note's place while the notebook has notes and none is open. */
   emptyText: string;
 };
 
@@ -98,6 +98,8 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
     });
   });
 
+  const offersFirstNote = () => sidebar.canWrite && !sidebar.tree.total();
+
   const page = (view: NoteView): NotePageProps => ({
     notebookId: props.ctx.notebook.id,
     noteId: note,
@@ -134,12 +136,9 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
             <Pane label={props.ctx.notebook.name}>
               <Empty
                 illustration={<Illustration name={props.ctx.sidebarTree.total === 0 ? "welcome" : "preview"} />}
-                text={props.emptyText}
-                inlineAction={
-                  sidebar.canWrite && !sidebar.tree.total()
-                    ? { label: t().firstNote, onClick: () => sidebar.actions.handleCreateNote() }
-                    : undefined
-                }
+                title={props.ctx.sidebarTree.total === 0 ? t().noNotesTitle : t().noNoteOpenTitle}
+                text={offersFirstNote() ? t().firstNoteOffer : props.ctx.sidebarTree.total === 0 ? t().notesAppear : props.emptyText}
+                inlineAction={offersFirstNote() ? { label: t().firstNote, onClick: () => sidebar.actions.handleCreateNote() } : undefined}
               />
             </Pane>
           }

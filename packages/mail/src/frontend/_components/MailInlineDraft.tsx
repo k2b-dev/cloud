@@ -9,6 +9,7 @@ import { mailComposeWindowMessages } from "./mail-compose-window-messages";
 import type { UnfinishedDraftUpload } from "./mail-composer-attachment-manager";
 import { createDefaultMailComposerPanesLayout, readMailComposerPanesFromCookieHeader } from "./mail-composer-panes";
 import type { MailComposerSignatures } from "./mail-composer-signature";
+import { mailRetry } from "./mail-failure-text";
 
 /** The draft is gone for this person: sent, discarded, deleted, or no longer theirs to see. */
 class InlineDraftUnavailable extends Error {}
@@ -94,9 +95,13 @@ export default function MailInlineDraft(props: {
           <Placeholder
             state={data.error ? "error" : "loading"}
             variant="panel"
-            title={data.error ? undefined : t().preparingDraft}
-            description={data.error ? (data.error instanceof Error ? data.error.message : t().editorFailed) : ""}
-            inlineAction={data.error ? { label: t().retry, onClick: () => void refetch() } : undefined}
+            title={data.error ? t().draftFailedTitle : t().preparingDraft}
+            description={
+              data.error
+                ? mailRetry(locale(), data.error instanceof Error ? data.error.message : undefined, t().draftCouldNotBeSaved).text
+                : ""
+            }
+            inlineAction={data.error ? { label: mailRetry(locale()).retryLabel, onClick: () => void refetch() } : undefined}
           />
         </div>
       }

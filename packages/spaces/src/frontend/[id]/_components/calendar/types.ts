@@ -61,6 +61,6 @@ export type CalendarProps = {
      */
     complete: (itemId: string, completed: boolean) => Promise<void>;
   }) => void;
-  /** The number of entries in view, for the page's status row. */
-  onShownCount?: (count: number) => void;
+  /** The number of entries in view, and with none whether an event still takes hours before the first day starts. */
+  onShownCount?: (count: number, busyBefore: boolean) => void;
 };

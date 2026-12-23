@@ -82,7 +82,8 @@ describe("The Assistant part on a phone", () => {
       try {
         places.push((await box(page, ".assistant-pwa-start__composer textarea[aria-label]")).y);
         if (query === "screen=start-error") {
-          expect(await page.getByText("Die Chats ließen sich nicht laden: Neu fragen kannst du trotzdem.").count()).toBe(1);
+          expect(await page.getByRole("heading", { name: "Chats nicht geladen", exact: true }).count()).toBe(1);
+          expect(await page.getByText("Neu fragen kannst du trotzdem.").count()).toBe(1);
           expect(await page.locator(".k2b-placeholder[data-state='error'] svg.k2-ill").count()).toBe(1);
           await page.evaluate(() => (window as unknown as { harness: { hold: Set<string> } }).harness.hold.add("workspace/sidebar"));
           await page.click(".k2b-placeholder button");
@@ -279,6 +280,7 @@ describe("The Assistant part on an iPad", () => {
     ] as const) {
       const page = await open("screen=chat-noaccess", size);
       try {
+        expect(await page.getByRole("heading", { name: "Chat nicht gefunden", exact: true }).count()).toBe(1);
         expect(await page.getByText("Diesen Chat gibt es nicht, oder er gehört jemand anderem.").count()).toBe(1);
         expect(await page.getByRole("button", { name: "Zurück zu den Chats" }).isVisible()).toBe(backShown);
       } finally {

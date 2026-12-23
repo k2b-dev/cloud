@@ -3,6 +3,7 @@ import { EditorView } from "@codemirror/view";
 import { makeOpener, TAG_REGEX } from "@k2b/editor/markdown";
 import { swapPage } from "@k2b/ssr/nav";
 import type { TableHost } from "@k2b/ui/text-editor";
+import { tagTone } from "../../../lib/tag-tone";
 import { notebookWorkspaceMessages } from "../../[id]/messages";
 import { pickTag } from "./tag-picker";
 
@@ -58,7 +59,7 @@ export const inlineTag = (
   const span = document.createElement("span");
   span.className = "k2-ui nb-inline-tag";
   span.contentEditable = "false";
-  span.dataset.tone = String(Array.from(tag).reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 4);
+  span.dataset.tone = String(tagTone(tag));
   const link = document.createElement("a");
   link.className = "cm-tag-pill";
   link.href = `/app/notebooks/${notebookId}/tags/${encodeURIComponent(tag)}`;

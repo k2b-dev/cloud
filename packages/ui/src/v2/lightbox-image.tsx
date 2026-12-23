@@ -14,6 +14,8 @@ export const LightboxImage = (props: {
   place: ReadingPlace;
   /** The place on the screen the zoom grows from, such as the pointer; without one the middle of the view stays. */
   point: () => LightboxPoint | undefined;
+  /** A press on the picture while it fits into the view. */
+  onOpen?: () => void;
   onScale: (value: number) => void;
   onFit: (fit: (mode: FitMode) => void) => void;
   onReady: () => void;
@@ -43,7 +45,8 @@ export const LightboxImage = (props: {
     const inset = 2 * Number.parseFloat(getComputedStyle(stack).paddingInlineStart);
     const [width, height] = sideways() ? [own.height, own.width] : [own.width, own.height];
     const across = (area.clientWidth - inset) / width;
-    const whole = Math.min(across, (area.clientHeight - inset) / height);
+    // a whole picture needs no scroll bars, so the room of those a larger one showed belongs to it
+    const whole = Math.min((area.offsetWidth - inset) / width, (area.offsetHeight - inset) / height);
     const value = clampZoom(mode === "width" ? across : mode === "page" ? whole : Math.min(1, whole));
     props.place.start = mode === "start" ? value : undefined;
     props.onScale(value);
@@ -90,6 +93,8 @@ export const LightboxImage = (props: {
 
   onMount(() => {
     props.onFit(fit);
+    // a shortcut for the pointer; the app's own control for it serves the keyboard
+    sheet.addEventListener("click", () => !larger() && props.onOpen?.());
     const resize = new ResizeObserver(() => {
       setView({ width: area.clientWidth, height: area.clientHeight });
       if (followsStart(props.place, props.zoom())) fit("start");
@@ -117,6 +122,7 @@ export const LightboxImage = (props: {
           ref={sheet}
           class="k2-lightbox-sheet"
           data-larger={larger() ? "" : undefined}
+          data-opens={props.onOpen && !larger() ? "" : undefined}
           data-dragging={dragging() ? "" : undefined}
           style={{ width: `${box().width}px`, height: `${box().height}px`, "--k2-lightbox-height": `${box().height}px` }}
           onPointerDown={(event) => {

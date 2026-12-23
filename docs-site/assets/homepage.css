@@ -163,18 +163,6 @@
   font-family: var(--c-sans);
 }
 
-@media (width < 48rem) {
-  :where(.cloud-site, .fibel-app) [data-fibel-footer] > div {
-    font-size: .8125rem;
-    gap: .25rem;
-    padding-block: .375rem;
-  }
-
-  :where(.cloud-site, .fibel-app) [data-fibel-footer] > div > div {
-    gap: .25rem .75rem;
-  }
-}
-
 :where(.cloud-site, .fibel-app) .fibel-brand {
   color: var(--c-ink);
   font-size: 1.125rem;

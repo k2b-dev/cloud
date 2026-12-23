@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Locator, Page } from "playwright";
 import { toJSON } from "seroval";
@@ -14,7 +15,7 @@ import "../detail/ssr-test-plugin";
 import { NOTE_PREVIEW_BUDGET, NOTE_PREVIEW_ID, notePreviewChart, notePreviewLines } from "./note-preview";
 
 const { default: NotePreview } = await import("./NotePreview");
-const { titleMetaHtml } = await import("../title-meta");
+const { titleMetaHtml, withTitleMeta } = await import("../title-meta");
 
 const markdown = [
   "# Wochenplan",
@@ -92,6 +93,115 @@ const barMarkdown = (count: number) =>
   ].join("\n");
 // A note of paragraphs far longer than the editor draws at once, for printing.
 const printMarkdown = `# Feldnotizen\n\n${Array.from({ length: 150 }, (_, index) => `Absatz ${index + 1}: Das Team notiert Beobachtungen für den nächsten Besuch.`).join("\n\n")}`;
+// Everything Edit and Book draw by different means: the editor's widgets there, the page's markup here.
+const parityMarkdown = [
+  "# Gleich wie beim Schreiben",
+  "",
+  "Vorher ein Absatz mit #lager darin und danach.",
+  "",
+  "| Format | Verantwortlich | Zeitpunkt |",
+  "| --- | --- | --- |",
+  "| Rundgang | Hochregal zuerst prüfen und danach alle Tore im Erdgeschoss | Montag |",
+  "| Abgleich | Frühschicht | Dienstag |",
+  "",
+  "Nachher steht der Text unter der Tabelle.",
+  "",
+  "- Erster Punkt",
+  "- Zweiter Punkt mit **#fett** gesetzt",
+  "  - Darin eins",
+  "    - Ganz innen",
+  "- Letzter Punkt #lager/tor dahinter",
+  "",
+  "1. Nummer eins",
+  "2. Nummer zwei",
+  "   1. Innere Nummer",
+  "   2. Innere zweite",
+  "",
+  "- [ ] Offene Aufgabe",
+  "- [x] Fertige Aufgabe",
+  "  - [ ] Offen darin",
+  "",
+  "1. [ ] Gezählte Aufgabe",
+  "2. [x] Gezählt und fertig",
+  "   - Unter der Zahl",
+  "",
+  "- Lockerer Punkt",
+  "",
+  "- Lockerer zweiter",
+  "",
+  "> Zitat mit **betonten** Worten und **#allgemein** im ersten Satz, der auf dem Telefon in die nächste Zeile läuft",
+  "> Zweite Zeile im Zitat",
+  ">",
+  "> Dritte Zeile im Zitat",
+  "",
+  "Siehe [Wareneingang](note://note02) für mehr.",
+  "#rampe steht am Anfang der Zeile.",
+  "Quelle: [Beispielseite](https://example.test/plan)",
+  "",
+  ":::info",
+  "Im Kasten steht",
+  "",
+  "ein zweiter Absatz.",
+  ":::",
+  "",
+  "Unter dem Kasten",
+  "",
+  "#eins #zwei",
+  "",
+  "Ende der Notiz.",
+].join("\n");
+/** The first words of every line and cell, and what stands behind a tag or a link. */
+const parityWords = [
+  "Gleich wie",
+  "Vorher ein",
+  "darin und",
+  "Format",
+  "Verantwortlich",
+  "Zeitpunkt",
+  "Rundgang",
+  "Hochregal",
+  "Montag",
+  "Abgleich",
+  "Frühschicht",
+  "Dienstag",
+  "Nachher steht",
+  "Erster Punkt",
+  "Zweiter Punkt",
+  "#fett",
+  "gesetzt",
+  "Darin eins",
+  "Ganz innen",
+  "Letzter Punkt",
+  "dahinter",
+  "Nummer eins",
+  "Nummer zwei",
+  "Innere Nummer",
+  "Innere zweite",
+  "Offene Aufgabe",
+  "Fertige Aufgabe",
+  "Offen darin",
+  "Gezählte Aufgabe",
+  "Gezählt und",
+  "Unter der",
+  "Lockerer Punkt",
+  "Lockerer zweiter",
+  "Zitat mit",
+  "betonten",
+  "Worten",
+  "#allgemein",
+  "Zweite Zeile",
+  "Dritte Zeile",
+  "Siehe",
+  "Wareneingang",
+  "für mehr",
+  "steht am",
+  "Quelle",
+  "Beispielseite",
+  "Im Kasten",
+  "ein zweiter",
+  "Unter dem",
+  "Ende der",
+];
 const notes = {
   short: { text: "# Start\n\n", snapshot: snapshot("# Start\n\n") },
   markdown: { text: markdown, snapshot: snapshot(markdown) },
@@ -103,6 +213,7 @@ const notes = {
   headings: { text: headingMarkdown, snapshot: snapshot(headingMarkdown) },
   long: { text: longMarkdown, snapshot: snapshot(longMarkdown) },
   many: { text: manyMarkdown, snapshot: snapshot(manyMarkdown) },
+  parity: { text: parityMarkdown, snapshot: snapshot(parityMarkdown) },
 };
 /** Who changed the note last, for the line under its title. */
 const change = {
@@ -171,12 +282,17 @@ beforeAll(async () => {
     ...outputs,
     await Bun.file(resolve(ui, "src/styles/text-editor.css")).text(),
   ].join("\n");
+  // The page of a note and Book are v2 pages with Cloud's fonts, whose signs take room in the lines.
+  const v2 = await Bun.file(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css"))).text();
+  const fonts = '<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css">';
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request, server) {
       const url = new URL(request.url);
       if (url.pathname === "/editor.js") return new Response(bundle, { headers: { "content-type": "text/javascript" } });
+      if (/^\/(fonts\/)?[a-zA-Z0-9._-]+\.(woff2|css)$/.test(url.pathname))
+        return new Response(Bun.file(resolve(ui, "dist", url.pathname.slice(1))));
       if (url.pathname === "/api/notebooks/ws" && server.upgrade(request, { data: undefined })) return;
       if (url.pathname === "/api/notebooks/book01/notes/note01/document" || url.pathname === "/api/notebooks/book01/notes/note02/document")
         return Response.json({
@@ -196,7 +312,7 @@ beforeAll(async () => {
       }
       const { text: note, snapshot: served } =
         notes[
-          (["short", "many", "long", "headings", "chart", "bars5", "bars15", "bars30", "print"] as const).find((name) =>
+          (["short", "many", "long", "headings", "chart", "bars5", "bars15", "bars30", "print", "parity"] as const).find((name) =>
             url.searchParams.has(name),
           ) ?? "markdown"
         ];
@@ -262,13 +378,27 @@ beforeAll(async () => {
         return Response.json({ kind: "ok", state: { href, note, detail } });
       }
       const titleMeta = notePage ? titleMetaHtml(change.lastChange, { ...change, locale: "en" }) : null;
+      const parity = url.searchParams.has("parity");
+      if (url.searchParams.has("book")) {
+        // Book's own markup (BookReader.tsx), as the server sends it, in the same place of the page.
+        const { html } = renderNotebookBook({ markdown: note, notebookId: "book01", noteId: "note01", locale: "en" });
+        return new Response(
+          `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
+        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${fonts}<style>${css}${v2}</style>
+        <style>#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
+        </head><body class="k2b-ui" style="margin:0"><div id="layout" class="k2-ui"><nav id="navigation"></nav><main id="main" style="container:k2b-app-area / inline-size">
+        <div class="notebook-document-surface notebook-book-document nb-book"><div class="notebook-book-main"><div class="nb-book-col"><article id="notebook-book-content" class="notebook-book-content">${withTitleMeta(html, titleMeta)}</article></div></div></div>
+        </main></div></body></html>`,
+          { headers: { "content-type": "text/html; charset=utf-8" } },
+        );
+      }
       const preview = renderToString(() => createComponent(NotePreview, { text: note, mode, historyIncomplete, titleMeta }));
       const serialized = JSON.stringify(toJSON(props)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
       return new Response(
         `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
-        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style>
+        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${parity ? fonts : ""}<style>${css}${parity ? v2 : ""}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
-        </head><body class="k2b-ui" style="margin:0"><div id="layout"${inShell ? ' data-nav-shell="notebooks" data-nav-scope="/app/notebooks" data-nav-transition="none"' : ""}><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a></nav><main id="main" data-nav-root${notePage ? ' style="container:k2b-app-area / inline-size"' : ""}>
+        </head><body class="k2b-ui" style="margin:0"><div id="layout"${parity ? ' class="k2-ui"' : ""}${inShell ? ' data-nav-shell="notebooks" data-nav-scope="/app/notebooks" data-nav-transition="none"' : ""}><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a></nav><main id="main" data-nav-root${notePage ? ' style="container:k2b-app-area / inline-size"' : ""}>
         <div class="notebook-document-surface${notePage ? " nb-note" : ""} flex flex-1 min-w-0 min-h-0 flex-col"${fullWidth ? " data-full-width" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialized}--></solid-client>${preview}</div>
         </main></div><script type="module" src="/editor.js"></script></body></html>`,
         {
@@ -582,6 +712,165 @@ for (const fixture of [
     }
   }, 30_000);
 }
+
+/**
+ * Where and how each of the words, every tag, every sign of a list and every table row of the parity note is drawn. The
+ * height starts at the title: the row of the note's symbol above it belongs to the note's page, not to the editor.
+ */
+const drawn = (page: Page) =>
+  page.evaluate((words) => {
+    const root = document.querySelector(".cm-content, #notebook-book-content")!;
+    const round = (value: number) => Math.round(value * 10) / 10 + 0;
+    const find = (words: string) => {
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const at = node.textContent!.indexOf(words);
+        if (at < 0) continue;
+        const range = new Range();
+        range.setStart(node, at);
+        range.setEnd(node, at + words.length);
+        return { box: range.getClientRects()[0]!, element: node.parentElement! };
+      }
+      return null;
+    };
+    const title = find(words[0]!)!.box.y;
+    const place = (box: { x: number; y: number }) => ({ left: round(box.x), top: round(box.y - title) });
+    const px = (value: string) => `${round(Number.parseFloat(value))}px`;
+    const type = (style: CSSStyleDeclaration) => [style.color, px(style.fontSize), style.fontWeight].join(" ");
+    /** The line a mark draws through or under the words; what stands in a box of its own takes none from around it. */
+    const line = (element: Element, kind: string) => {
+      for (let at: Element | null = element; at && at !== root; at = at.parentElement) {
+        const style = getComputedStyle(at);
+        if (style.textDecorationLine.includes(kind)) return style.textDecorationColor;
+        if (style.display === "inline-block") break;
+      }
+      return "none";
+    };
+    // The editor draws the signs of a list as elements, Book before the entry.
+    const editor = root.matches(".cm-content");
+    const before = (entry: Element) => {
+      const style = getComputedStyle(entry, "::before");
+      const box = entry.getBoundingClientRect();
+      return { style, box: { x: box.x + Number.parseFloat(style.left), y: box.y + Number.parseFloat(style.top) } };
+    };
+    const sign = (element: Element) => ({ style: getComputedStyle(element), box: element.getBoundingClientRect() });
+    const all = (selector: string) => [...root.querySelectorAll(selector)];
+    const task = (entry: Element) => entry.querySelector(":scope > input, :scope > p:first-child > input") !== null;
+    const dots = editor
+      ? all(".custom-list-dot").map(sign)
+      : all("ul > li")
+          .filter((entry) => !task(entry))
+          .map(before);
+    const numbers = editor ? all(".custom-list-marker-ordered").map(sign) : all("ol > li").map(before);
+    const named = <T>(name: string, items: T[], see: (item: T) => { left: number; top: number; look: string }) =>
+      Object.fromEntries(items.map((item, index) => [`${name} ${index + 1}`, see(item)]));
+    return {
+      ...Object.fromEntries(
+        words.map((words) => {
+          const found = find(words);
+          return [words, found && { ...place(found.box), look: type(getComputedStyle(found.element)) }];
+        }),
+      ),
+      ...named("tag", all(".nb-inline-tag:has(.cm-tag-pill), .notebook-book-tag"), (tag) => {
+        const box = tag.getBoundingClientRect();
+        const pill = getComputedStyle(tag.querySelector("a") ?? tag);
+        return { ...place(box), look: [px(`${box.width}`), px(`${box.height}`), pill.backgroundColor, type(pill)].join(" ") };
+      }),
+      ...named("dot", dots, ({ style, box }) => ({
+        ...place(box),
+        look: [px(style.width), px(style.height), style.borderRadius, style.borderTopWidth, style.backgroundColor, style.color].join(" "),
+      })),
+      ...named("number", numbers, ({ style, box }) => ({
+        ...place(box),
+        look: [px(style.width), px(style.height), style.paddingRight, style.fontVariantNumeric, type(style)].join(" "),
+      })),
+      ...named("task", all('input[type="checkbox"]').map(sign), ({ style, box }) => ({
+        ...place(box),
+        look: [
+          px(style.width),
+          px(style.height),
+          style.borderTopWidth,
+          style.borderTopColor,
+          style.borderRadius,
+          style.backgroundColor,
+        ].join(" "),
+      })),
+      ...named("table row", [...root.querySelector("table")!.rows], (row) => {
+        const box = row.getBoundingClientRect();
+        const cell = getComputedStyle(row.cells[0]!);
+        return {
+          ...place(box),
+          look: [Math.round(box.width), Math.round(box.height), cell.borderBottomWidth, cell.borderBottomColor].join(" "),
+        };
+      }),
+      "link's line": { left: 0, top: 0, look: line(find("Beispielseite")!.element, "underline") },
+      "finished task's line": { left: 0, top: 0, look: line(find("Fertige Aufgabe")!.element, "line-through") },
+      "open task's line": { left: 0, top: 0, look: line(find("Offen darin")!.element, "line-through") },
+    } as Record<string, { left: number; top: number; look: string } | null>;
+  }, parityWords);
+
+// the desktop in both themes, a window with the narrow grid beside the navigation, and the phone
+for (const [width, theme] of [
+  [1440, "light"],
+  [1440, "dark"],
+  [900, "light"],
+  [390, "light"],
+] as const)
+  test(`${width}, ${theme}: every line, sign and table row stands and looks in Book as in Edit`, async () => {
+    // CodeMirror draws only what stands near the screen, so the screen is high; and lower than the note, so both views
+    // have their scroll bar.
+    const pages = await Promise.all(
+      ["", "&book"].map(async (view) => {
+        const page = await browser.newPage({ viewport: { width, height: 1600 }, isMobile: width === 390, hasTouch: width === 390 });
+        await page.goto(`${server.url}?parity&lastChange${view}${theme === "dark" ? "&dark" : ""}`);
+        return page;
+      }),
+    );
+    const [write, book] = pages as [Page, Page];
+    try {
+      await write.locator('.cm-content[contenteditable="true"]').waitFor();
+      await write.locator(".k2b-ste-table").waitFor();
+      await settle(write);
+      await settle(book);
+      const [edit, read] = [await drawn(write), await drawn(book)];
+      expect(Object.keys(read)).toEqual(Object.keys(edit));
+      expect(
+        Object.entries(edit).flatMap(([name, there]) => {
+          const here = read[name];
+          if (!there || !here) return [`${name}: ${there ? "not in Book" : "not in Edit"}`];
+          return [
+            ...(Math.abs(here.left - there.left) > 1 ? [`${name}: left ${there.left} in Edit, ${here.left} in Book`] : []),
+            ...(Math.abs(here.top - there.top) > 1 ? [`${name}: top ${there.top} in Edit, ${here.top} in Book`] : []),
+            ...(here.look === there.look ? [] : [`${name}: ${there.look} in Edit, ${here.look} in Book`]),
+          ];
+        }),
+      ).toEqual([]);
+      // Every line of the quote has its mark, also the one without words, and no line stands beside it.
+      const marks = await write.evaluate(() =>
+        [...document.querySelectorAll(".cm-line")]
+          .filter((line) => line.textContent!.startsWith(">"))
+          .map((line) => getComputedStyle(document.createTreeWalker(line, NodeFilter.SHOW_TEXT).nextNode()!.parentElement!).color),
+      );
+      expect(marks).toHaveLength(4);
+      const quote = await book.evaluate(() => {
+        const mark = (element: Element, place: string) => {
+          const style = getComputedStyle(element, place);
+          return style.content.startsWith('">') ? [style.color] : [];
+        };
+        return {
+          marks: [...document.querySelectorAll("blockquote > p, blockquote .notebook-book-quote-line")].flatMap((line) => [
+            ...mark(line, "::before"),
+            ...mark(line, "::after"),
+          ]),
+          beside: getComputedStyle(document.querySelector("blockquote")!).borderLeftWidth,
+        };
+      });
+      expect(quote).toEqual({ marks, beside: "0px" });
+    } finally {
+      await write.close();
+      await book.close();
+    }
+  }, 30_000);
 
 test("a note longer than the preview keeps the editor's gutter and lines: source, 1280px", async () => {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });

@@ -84,7 +84,8 @@ suite("The administration's open notebook names notes only through the reader's 
     const html = await response.text();
     expect(html).toContain(`Notebook ${titleB.slice(-8)}`);
     expect(html).not.toContain(titleB);
-    expect(html).toContain("Only members of this notebook see its history");
+    expect(html).toContain("History not visible");
+    expect(html).toContain("Only members of this notebook see it;");
   }, 60_000);
 
   test("anyone else gets no administration page and no titles, also for a notebook they administer", async () => {

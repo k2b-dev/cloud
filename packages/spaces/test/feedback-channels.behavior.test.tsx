@@ -455,6 +455,7 @@ describe("Spaces feedback channels", () => {
         createComponent(CommentsSection, {
           spaceId: item.spaceId,
           itemId: item.id,
+          itemTitle: "Count stock",
           recurrenceId: null,
           comments: [],
           total: 0,

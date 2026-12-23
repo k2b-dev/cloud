@@ -22,7 +22,10 @@ export type EmptyProps = {
    * place, when not set. In a menu, a list of suggestions or a sidebar the state is one quiet line without a motif.
    */
   illustration?: JSX.Element;
-  /** A few words above the sentence, such as "Dieser Ordner ist leer"; a heading for assistive technology. */
+  /**
+   * What is the matter, in two to five words above the sentence, such as "Dieser Ordner ist leer"; a heading for
+   * assistive technology. The sentence then says what a person can do or expect.
+   */
   title?: string;
   /**
    * The title's heading level: 2 (the default) where the state fills a page under its head, 3 where it fills a column

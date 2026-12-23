@@ -32,7 +32,7 @@ const attachment = (id: string, filename: string, mimeType: string): SpaceItemAt
 
 /** The row of the named attachment: its open button and picture. */
 const item = (root: HTMLElement, filename: string) =>
-  [...root.querySelectorAll<HTMLElement>(".k2-row")].find((entry) => entry.querySelector(".k2-row-title")?.textContent === filename);
+  [...root.querySelectorAll<HTMLElement>(".it-rrow")].find((entry) => entry.querySelector(".it-rname")?.textContent === filename);
 
 const waitFor = async (condition: () => boolean, label: string) => {
   for (let attempt = 0; attempt < 300; attempt += 1) {
@@ -42,7 +42,7 @@ const waitFor = async (condition: () => boolean, label: string) => {
   throw new Error(`Timed out waiting for ${label}`);
 };
 
-domTest("Add image or video chooses through the shared chooser and uploads like a dropped file", async () => {
+domTest("Add file takes every kind of file from the shared chooser and uploads it like a dropped one", async () => {
   const dom = createDomTestHarness();
   const uploads: string[] = [];
   const fetchSpy = spyOn(globalThis, "fetch").mockImplementation(
@@ -72,14 +72,12 @@ domTest("Add image or video chooses through the shared chooser and uploads like 
   );
   try {
     // In the browser the row names its video and reads only its start, so the first frame shows.
-    const frame = () => item(dom.root, "tour.mp4")?.querySelector<HTMLVideoElement>('[data-k2-part="Mark"] video');
+    const frame = () => item(dom.root, "tour.mp4")?.querySelector<HTMLVideoElement>(".it-art video");
     await waitFor(() => Boolean(frame()?.getAttribute("src")), "the video's address");
-    expect(frame()?.getAttribute("src")).toBe("/api/spaces/Space1/items/Item01/attachments/Att001/content#t=0.001");
+    expect(frame()?.getAttribute("src")).toBe("/api/spaces/Space1/items/Item01/attachments/Att001/content#t=0.1");
 
     const add = () =>
-      [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find(
-        (button) => button.getAttribute("aria-label") === "Add image or video",
-      )!;
+      [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.getAttribute("aria-label") === "Add file")!;
 
     // Cancelling the chooser uploads nothing.
     nextChoice = [];
@@ -87,7 +85,7 @@ domTest("Add image or video chooses through the shared chooser and uploads like 
     await Bun.sleep(10);
     expect(choices).toEqual([
       // Nineteen attachments are left, so files from a Cloud app may hold at most that many attachments' worth.
-      { accept: "image/*,.svg,video/*,.mov,.m4v", multiple: true, maxFiles: 19, maxTotalBytes: 19 * MAX_TASK_ATTACHMENT_SIZE_BYTES },
+      { multiple: true, maxFiles: 19, maxTotalBytes: 19 * MAX_TASK_ATTACHMENT_SIZE_BYTES },
     ]);
     expect(uploads).toEqual([]);
 
@@ -96,7 +94,24 @@ domTest("Add image or video chooses through the shared chooser and uploads like 
     add().click();
     await waitFor(() => changed === 1, "the upload");
     expect(uploads).toEqual(["POST /api/spaces/Space1/items/Item01/attachments walkthrough.mov video/quicktime"]);
-    expect(item(dom.root, "walkthrough.mov")?.querySelector("button.k2-row-open")).not.toBeNull();
+    expect(item(dom.root, "walkthrough.mov")?.querySelector("button.it-rmain")).not.toBeNull();
+
+    // A document and an archive go up as they are; one above the limit says so and is not sent.
+    nextChoice = [
+      new File(["%PDF"], "quote.pdf", { type: "application/pdf" }),
+      new File(["zip!"], "drawings.zip", { type: "application/zip" }),
+      new File([new Uint8Array(MAX_TASK_ATTACHMENT_SIZE_BYTES + 1)], "backup.zip", { type: "application/zip" }),
+    ];
+    add().click();
+    await waitFor(() => changed === 2, "the second upload");
+    expect(uploads.slice(1)).toEqual([
+      "POST /api/spaces/Space1/items/Item01/attachments quote.pdf application/pdf",
+      "POST /api/spaces/Space1/items/Item01/attachments drawings.zip application/zip",
+    ]);
+    expect(item(dom.root, "quote.pdf")?.textContent).toContain("PDF");
+    expect(item(dom.root, "drawings.zip")).not.toBeUndefined();
+    expect(item(dom.root, "backup.zip")).toBeUndefined();
+    await waitFor(() => Boolean(dom.document.body.textContent?.includes("Files can be at most 10 MB")), "the reason");
   } finally {
     dispose();
     fetchSpy.mockRestore();

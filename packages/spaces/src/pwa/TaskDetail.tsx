@@ -1,6 +1,6 @@
 import { CloudAvatar } from "@k2b/cloud/account/ui";
 import type { DateContext } from "@k2b/stdlib";
-import { Button, ButtonLink, Checkbox, IconButton, Illustration, MarkdownView, Placeholder, Skeleton, toast, useLocale } from "@k2b/ui";
+import { ButtonLink, Checkbox, IconButton, Illustration, MarkdownView, Placeholder, Skeleton, toast, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onMount, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceItemAssignee } from "@/contracts";
@@ -203,27 +203,25 @@ export default function TaskDetail(props: Props) {
             <Skeleton class="spaces-pwa-task__sk spaces-pwa-task__sk--wide" />
             <Skeleton class="spaces-pwa-task__sk spaces-pwa-task__sk--short" />
           </div>
-        ) : props.state.kind === "failed" ? (
-          <Placeholder
-            state="error"
-            icon="ti ti-alert-circle"
-            title={t().taskLoadFailed}
-            action={
-              <Button variant="secondary" onClick={() => props.onRetry()}>
-                {t().retry}
-              </Button>
-            }
-          />
         ) : (
-          <Placeholder
-            illustration={<Illustration name="missing" />}
-            title={t().taskGone}
-            action={
-              <ButtonLink variant="secondary" href={props.listHref}>
-                {t().toList}
-              </ButtonLink>
-            }
-          />
+          <div class="spaces-pwa-task__state">
+            {props.state.kind === "failed" ? (
+              <Placeholder
+                variant="panel"
+                state="error"
+                illustration={<Illustration name="error" />}
+                description={t().taskLoadFailed}
+                inlineAction={{ label: t().retry, onClick: () => props.onRetry() }}
+              />
+            ) : (
+              <Placeholder
+                variant="panel"
+                illustration={<Illustration name="missing" />}
+                description={t().taskGone}
+                inlineAction={{ label: t().toList, href: props.listHref }}
+              />
+            )}
+          </div>
         )
       }
     >
@@ -369,13 +367,9 @@ export default function TaskDetail(props: Props) {
               >
                 <Placeholder
                   state="error"
-                  icon="ti ti-alert-circle"
-                  title={t().taskLoadFailed}
-                  action={
-                    <Button variant="secondary" onClick={() => props.onRetry()}>
-                      {t().retry}
-                    </Button>
-                  }
+                  illustration={<Illustration name="error" />}
+                  description={t().taskLoadFailed}
+                  inlineAction={{ label: t().retry, onClick: () => props.onRetry() }}
                 />
               </Show>
             }
@@ -383,7 +377,8 @@ export default function TaskDetail(props: Props) {
             {(loaded) => (
               <>
                 <Show when={!loaded().description && !loaded().checklist.length}>
-                  <p class="spaces-pwa-task__quiet">{loaded().event ? t().noDescription : t().nothingMore}</p>
+                  {/* The title, the properties and the comments stay in sight: one line, no motif. */}
+                  <Placeholder variant="inline" description={loaded().event ? t().noDescription : t().nothingMore} />
                 </Show>
                 <Show when={loaded().description}>
                   {(markdown) => section(t().description, undefined, <MarkdownView markdown={markdown()} headingScale="compact" />)}

@@ -851,7 +851,8 @@ describe("Gustav", () => {
     const h = await open(desktop, { codeOpen: true, listFails: true });
     try {
       const list = appsPane(h.page);
-      await list.getByText("Deine Automationen konnten nicht geladen werden.", { exact: false }).waitFor();
+      await list.getByRole("heading", { name: "Automationen nicht geladen", exact: true }).waitFor();
+      await list.getByText("Das Laden ändert nichts an ihnen.", { exact: false }).waitFor();
       await shot(h.page, "a-meine-apps-fehler-1440-light");
       h.state.listFails = false;
       await list.locator('[data-k2-part="Failed"] button').click();

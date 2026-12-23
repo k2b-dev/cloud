@@ -15,6 +15,12 @@ render(
         <Pane label="Event">
           <Canvas label="Event">
             <EventInvitations
+              children={(row, invite) => (
+                <>
+                  <ul>{row()}</ul>
+                  {invite}
+                </>
+              )}
               spaceId="Space1"
               itemId={itemId}
               title="Review"
@@ -27,7 +33,14 @@ render(
                         mailboxes: [],
                         attendees: [{ name: "Alex Example", address: "alex@example.test" }],
                         canCancel: false,
-                        lastDelivery: null,
+                        lastDelivery: {
+                          method: "request",
+                          state: "drafted",
+                          sequence: 1,
+                          draftId: "Draft1",
+                          errorMessage: null,
+                          updatedAt: "2026-10-14T15:20:00.000Z",
+                        },
                       }
               }
             />

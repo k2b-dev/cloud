@@ -26,6 +26,8 @@ import { markdownRevision } from "./document-assets";
 import { entryPictureKind } from "./entry-picture";
 import { fileActions, fileQueries } from "./file-capabilities";
 import { capabilityCall } from "./files-call";
+import { baseLabel } from "./frontend/base-label";
+import { browserMessages } from "./frontend/browser-messages";
 import { filesUrl } from "./frontend/urls";
 import { ENTRY_TYPE, FOLDER_TYPE } from "./resource-ref";
 import { FilesError, filesService } from "./service";
@@ -55,9 +57,14 @@ const parent = (path: string) => path.split("/").slice(0, -1).join("/");
 const entryHref = (baseId: string, path: string, directory: boolean) =>
   directory ? filesUrl(baseId, path) : filesUrl(baseId, parent(path), null, path);
 
+/** A storage as Files names it for the person: "Personal" or the group, never the account's identifier. */
+const storageLabel = (base: Parameters<typeof baseLabel>[0], locale: string) =>
+  baseLabel(base, browserMessages.resolve([locale]).t, locale);
+
 const entrySearchView = (base: BaseSummary, entry: FileEntry, id: string, context: CapabilityExecutionContext): CloudResourceView => {
   const folder = parent(entry.path);
-  const location = `${base.name}${folder ? ` / ${folder}` : ""}`;
+  const storage = storageLabel(base, context.locale);
+  const location = `${storage}${folder ? ` / ${folder}` : ""}`;
   const href = entryHref(base.id, entry.path, entry.directory);
   return {
     ref: { type: ENTRY_TYPE, id },
@@ -71,7 +78,7 @@ const entrySearchView = (base: BaseSummary, entry: FileEntry, id: string, contex
         .slice(0, 200) || undefined,
     icon: `ti ${fileIcons.getFileIcon({ name: entry.name, type: entry.directory ? "directory" : "file" })}`,
     priority: entry.directory ? 5 : 6,
-    metadata: [{ label: filesCapabilityMessages(context.locale).storage, value: base.name }],
+    metadata: [{ label: filesCapabilityMessages(context.locale).storage, value: storage }],
     links: [{ rel: "open", href: href.length <= 2048 ? href : `/app/filesv2/ref/${encodeURIComponent(id)}` }],
   };
 };
@@ -196,7 +203,8 @@ export const filesCapabilities = defineCapabilities({
       run: async (input, context) => {
         try {
           const result = await filesService.resourceEntry(capabilityCall(context), input.id, false, context.signal);
-          const folder = parent(result.entry.path).split("/").at(-1) || result.base.name;
+          const storage = storageLabel(result.base, context.locale);
+          const folder = parent(result.entry.path).split("/").at(-1) || storage;
           const t = filesCapabilityMessages(context.locale);
           const resourceContext = result.entry.directory ? t.folderInFolder({ folder }) : t.fileInFolder({ folder });
           const revision = markdownRevision(result.entry);
@@ -233,7 +241,7 @@ export const filesCapabilities = defineCapabilities({
                   },
                   {
                     label: t.previewFolder,
-                    value: `${result.base.name}${parent(result.entry.path) ? ` / ${parent(result.entry.path)}` : ""}`,
+                    value: `${storage}${parent(result.entry.path) ? ` / ${parent(result.entry.path)}` : ""}`,
                   },
                 ],
               },

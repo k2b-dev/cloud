@@ -45,6 +45,14 @@ export type MarkdownFieldProps = {
   placeholder?: string;
   /** Visible lines of text; the frame keeps this height in every state, longer text scrolls inside. 8 by default. */
   rows?: number;
+  /** Grow from rows to this many lines, then scroll inside. */
+  maxRows?: number;
+  /** Borderless prose with a hairline while writing. Grows without a limit and has no toolbar. */
+  quiet?: boolean;
+  /** One floating submit control in place of the formatting bar and actions. Uses onSubmit. */
+  send?: { label: string; busy?: boolean; disabled?: boolean };
+  /** Leaving the writing surface, including Escape in a quiet field. */
+  onBlur?: () => void;
   /** Characters at most; 100 000 by default. Typing beyond it is refused; a longer text can still be shortened. */
   maxLength?: number;
   /**
@@ -194,15 +202,50 @@ export function MarkdownField(props: MarkdownFieldProps) {
       source.setSelectionRange(caret, caret);
     } else start(caret);
   };
-  const rows = () => props.rows ?? 8;
+  const rows = () => props.rows ?? (props.quiet ? 1 : 8);
+  const toolbar = () => !props.actions && !props.quiet && !props.send;
+  const sending = createMemo(() => props.send);
+  const canSend = createMemo(() => !!props.onSubmit && !disabled() && !sending()?.disabled && !sending()?.busy && !!props.value.trim());
+  const submit = () => {
+    if (!sending() || canSend()) props.onSubmit?.();
+  };
+  const retry = () => (
+    <span class="k2-mdfield-note">
+      <span class="k2-mdfield-failed" role="alert">
+        <i class="ti ti-alert-circle" aria-hidden="true" />
+        {t().failed}
+      </span>
+      <button
+        type="button"
+        class="k2-mdfield-retry"
+        onClick={() => {
+          source?.focus();
+          void load();
+        }}
+      >
+        {t().retry}
+      </button>
+    </span>
+  );
   const content = () => (
     <Show when={props.value.trim()} fallback={<p class="k2-mdfield-empty">{props.placeholder ?? t().empty}</p>}>
       <Prose markdown={props.value} />
     </Show>
   );
-  return (
+  const frame = (
     <div
       ref={(element) => {
+        element.addEventListener("keydown", (event) => {
+          if (!props.quiet || event.key !== "Escape" || isComposingKey(event) || event.defaultPrevented) return;
+          event.stopPropagation();
+          event.preventDefault();
+          if (event.target instanceof HTMLElement) event.target.blur();
+        });
+        element.addEventListener("focusout", (event) => {
+          // Replacing the temporary textarea with the editor is one continuous edit.
+          if (event.target === source && state() === "edit") return;
+          if (event.target === source || (event.target instanceof Element && event.target.closest(".k2-mdfield-edit"))) props.onBlur?.();
+        });
         element.addEventListener("pointerenter", preload);
         element.addEventListener("pointerdown", preload);
         element.addEventListener("focusin", preload);
@@ -215,15 +258,18 @@ export function MarkdownField(props: MarkdownFieldProps) {
       class="k2-mdfield"
       data-state={state()}
       aria-busy={state() === "loading" ? "true" : undefined}
-      style={{ "--k2-mdfield-rows": String(rows()) }}
+      data-send={props.send ? "" : undefined}
+      data-quiet={props.quiet ? "" : undefined}
+      data-grow={props.quiet || props.maxRows !== undefined ? "" : undefined}
+      style={{ "--k2-mdfield-rows": String(rows()), "--k2-mdfield-max": String(Math.max(rows(), props.maxRows ?? rows())) }}
     >
       <Show
         when={state() === "edit" && loaded}
         fallback={
           <>
-            <Show when={!props.actions || state() === "failed"}>
+            <Show when={toolbar() || (props.actions && !props.send && !props.quiet && state() === "failed")}>
               <div class="k2-mdfield-bar">
-                <Show when={!props.actions}>
+                <Show when={toolbar()}>
                   <span class="k2-mdfield-formats" aria-hidden="true">
                     {FORMATS.map((group) => (
                       <span class="k2-mdfield-group">
@@ -235,33 +281,17 @@ export function MarkdownField(props: MarkdownFieldProps) {
                   </span>
                 </Show>
                 <Show when={state() !== "read"}>
-                  <span class="k2-mdfield-note">
-                    <Show
-                      when={state() === "failed"}
-                      fallback={
-                        <>
-                          <span class="k2-mdfield-spin" aria-hidden="true" />
-                          <span role="status">{t().loading}</span>
-                        </>
-                      }
-                    >
-                      <span class="k2-mdfield-failed" role="alert">
-                        <i class="ti ti-alert-circle" aria-hidden="true" />
-                        {t().failed}
+                  <Show
+                    when={state() === "failed"}
+                    fallback={
+                      <span class="k2-mdfield-note">
+                        <span class="k2-mdfield-spin" aria-hidden="true" />
+                        <span role="status">{t().loading}</span>
                       </span>
-                      <button
-                        type="button"
-                        class="k2-mdfield-retry"
-                        onClick={() => {
-                          // the retry leaves the bar: the focus goes on in the text
-                          source?.focus();
-                          void load();
-                        }}
-                      >
-                        {t().retry}
-                      </button>
-                    </Show>
-                  </span>
+                    }
+                  >
+                    {retry()}
+                  </Show>
                 </Show>
               </div>
             </Show>
@@ -285,6 +315,7 @@ export function MarkdownField(props: MarkdownFieldProps) {
                   });
                 }}
                 class="k2-mdfield-source"
+                rows={1}
                 aria-label={props.label}
                 value={props.value}
                 maxLength={limit()}
@@ -295,7 +326,7 @@ export function MarkdownField(props: MarkdownFieldProps) {
                 onKeyDown={(event) => {
                   if (!props.onSubmit || event.key !== "Enter" || !(event.ctrlKey || event.metaKey) || isComposingKey(event)) return;
                   event.preventDefault();
-                  props.onSubmit();
+                  submit();
                 }}
               />
             </Show>
@@ -350,7 +381,8 @@ export function MarkdownField(props: MarkdownFieldProps) {
           placeholder={props.placeholder}
           maxLength={limit()}
           readOnly={disabled()}
-          onSubmit={props.onSubmit}
+          toolbar={toolbar()}
+          onSubmit={props.onSubmit ? submit : undefined}
           locale={locale()}
           onInsertReady={
             props.actions
@@ -364,7 +396,29 @@ export function MarkdownField(props: MarkdownFieldProps) {
           scrollTop={scrollTop}
         />
       </Show>
-      <Show when={props.actions}>{(actions) => <div class="k2-mdfield-actions">{actions()(insert)}</div>}</Show>
+      <Show when={!props.send && props.actions}>{(actions) => <div class="k2-mdfield-actions">{actions()(insert)}</div>}</Show>
+      <Show when={sending()}>
+        {(send) => (
+          <button
+            type="button"
+            class="k2-mdfield-send"
+            aria-label={send().label}
+            aria-busy={send().busy || undefined}
+            disabled={!canSend()}
+            onClick={submit}
+          >
+            <Show when={send().busy} fallback={<i class="ti ti-arrow-up" aria-hidden="true" />}>
+              <span class="k2-mdfield-spin" aria-hidden="true" />
+            </Show>
+          </button>
+        )}
+      </Show>
     </div>
+  );
+  return (
+    <>
+      {frame}
+      <Show when={(props.send || props.quiet) && state() === "failed"}>{retry()}</Show>
+    </>
   );
 }

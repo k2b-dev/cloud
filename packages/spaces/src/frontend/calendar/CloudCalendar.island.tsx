@@ -2,7 +2,21 @@ import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { navigate, replaceUrl, trackNavigation } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { Calendar, type CalendarCommand, type CalendarEvent } from "@k2b/ui";
-import { Bar, Canvas, Empty, Failed, Illustration, Menu, type MenuEntry, Notice, Pane, StatusRow, Tabs, Workspace } from "@k2b/ui/v2";
+import {
+  Bar,
+  Canvas,
+  Empty,
+  Failed,
+  Illustration,
+  Loading,
+  Menu,
+  type MenuEntry,
+  Notice,
+  Pane,
+  StatusRow,
+  Tabs,
+  Workspace,
+} from "@k2b/ui/v2";
 import { batch, createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import SpacesNav, { useSpacesNav } from "../_components/spaces-nav";
 import { CalendarItemContent } from "../[id]/_components/calendar/ItemContent";
@@ -242,27 +256,37 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     setSources(next);
     if (!explicit()) setSelection(defaultSelection(next));
   };
+  /** A retry is under way: the page shows it, so one that fails again does not end without a word. */
+  const [retrying, setRetrying] = createSignal(false);
   const retry = async () => {
-    // A source that could not list its calendars is asked again for them first.
-    if (sources().some((source) => source.state === "failed")) {
-      try {
-        adoptSources(await fetchCalendarSources(controller.signal));
-      } catch {
-        return;
+    setRetrying(true);
+    try {
+      // A source that could not list its calendars is asked again for them first.
+      if (sources().some((source) => source.state === "failed")) {
+        try {
+          adoptSources(await fetchCalendarSources(controller.signal));
+        } catch {
+          return;
+        }
       }
+      // Fixed now: marking them as loading takes them out of what is unread.
+      const keys = unread();
+      await readAll(() => keys, true);
+      await complete();
+    } finally {
+      setRetrying(false);
     }
-    // Fixed now: marking them as loading takes them out of what is unread.
-    const keys = unread();
-    await readAll(() => keys, true);
-    await complete();
   };
   const retryCatalog = async () => {
+    setRetrying(true);
     try {
       adoptSources(await fetchCalendarSources(controller.signal));
       setCatalogFailed(false);
       await readAll(() => selection(), true);
     } catch {
       setCatalogFailed(true);
+    } finally {
+      setRetrying(false);
     }
   };
   const loadBlock = (edge: "earlier" | "later") =>
@@ -439,7 +463,21 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     if (loading() || status()?.kind === "failed" || status()?.kind === "truncated" || shownCount() > 0) return null;
     return "events";
   };
-  const noEventsTitle = () => ({ day: t.noEventsDay, week: t.noEventsWeek, month: t.noEventsMonth, list: t.noEventsList })[view()];
+  /**
+   * A free day, week or month keeps its days, which page on and say what lies around it. Its sentence stands in the row
+   * above them, which is always there, so the days never move. The list has no days to keep: its picture says it.
+   */
+  const statement = () => {
+    if (empty() !== "events") return lead();
+    const current = view();
+    if (current === "list") return "";
+    // The week of a phone shows fewer than its seven days, and only those in view were counted.
+    if (current === "week" && shownDays().last < shiftDateKey(shownDays().first, 6)) return t.noEventsDays;
+    return { day: t.noEventsDay, week: t.noEventsWeek, month: t.noEventsMonth }[current];
+  };
+  /** The way out of a free list, where today lies outside it; above the days the calendar's own "Today" is that way. */
+  const toToday = () =>
+    todayKey() < shownDays().first || todayKey() > shownDays().last ? { label: t.goToday, href: viewHref("list", todayKey()) } : undefined;
 
   // ---------------------------------------------------------------- navigation
   const viewHref = (next: CloudCalendarView, day = date()) => cloudCalendarHref(route({ view: next, date: day }));
@@ -521,16 +559,13 @@ export default function CloudCalendar(props: CloudCalendarProps) {
         />
       }
     >
-      <Pane label={t.calendar} status={<StatusRow lead={lead()} loading={loading()} facts={statusFacts()} />}>
+      <Pane label={t.calendar} status={<StatusRow lead={statement()} loading={loading() || retrying()} facts={statusFacts()} />}>
         <Show
           when={!catalogFailed()}
           fallback={
-            <Failed
-              illustration={<Illustration name="error" />}
-              title={t.catalogFailed}
-              text={t.catalogFailedBody}
-              onRetry={() => void retryCatalog()}
-            />
+            <Show when={!retrying()} fallback={<Loading />}>
+              <Failed text={`${t.catalogFailed}.`} onRetry={() => void retryCatalog()} />
+            </Show>
           }
         >
           {/* Apps that did not answer are named above every state, also above an empty choice, with their retry. */}
@@ -538,39 +573,27 @@ export default function CloudCalendar(props: CloudCalendarProps) {
             {(current) => (
               <Notice
                 tone={current().kind === "failed" ? "bad" : "warn"}
-                actions={[{ label: t.retry, icon: "refresh", onClick: () => void retry() }]}
+                actions={[{ label: t.retry, icon: "refresh", busy: retrying(), onClick: () => void retry() }]}
               >
                 {problem(current())}
               </Notice>
             )}
           </Show>
-          {/* No calendar at all, or none chosen: nothing could stand in the days, so the picture takes their place. A
-              free range keeps its days, which page on and say what lies around it; it gets one quiet line above them. */}
+          {/* No calendar at all, or none chosen: nothing could stand in the days, so the picture takes their place. */}
           <Switch>
             <Match when={empty() === "sources"}>
-              <Empty illustration={<Illustration name="calendar" />} title={t.noSources} text={t.noSourcesBody} />
+              <Empty fill illustration={<Illustration name="calendar" />} text={`${t.noSources}.`} />
             </Match>
             <Match when={empty() === "selection"}>
               <Empty
-                illustration={<Illustration name="calendar" />}
-                title={t.noCalendarChosen}
-                text={t.noCalendarChosenBody}
+                fill
+                illustration={<Illustration name="preview" />}
+                text={`${t.noCalendarChosen}.`}
                 inlineAction={defaults().length > 0 ? { label: t.restoreDefault, onClick: () => choose(defaults()) } : undefined}
               />
             </Match>
           </Switch>
           <Show when={empty() !== "sources" && empty() !== "selection"}>
-            <Show when={empty() === "events"}>
-              <Empty
-                quiet
-                text={`${noEventsTitle()}. ${t.noEventsBody({ count: selection().length })}`}
-                inlineAction={
-                  todayKey() < shownDays().first || todayKey() > shownDays().last
-                    ? { label: t.goToday, href: viewHref(view(), todayKey()) }
-                    : undefined
-                }
-              />
-            </Show>
             {/* The calendar draws, scrolls and pages its days itself; its list view is the agenda of the next days. */}
             <Canvas label={t.calendar} height="fill">
               {/* the calendar takes the drawing's whole height: its days scroll inside it */}
@@ -611,15 +634,25 @@ export default function CloudCalendar(props: CloudCalendarProps) {
                   }}
                 >
                   <Show when={view() === "list"}>
-                    <AgendaList
-                      date={date()}
-                      items={shownItems()}
-                      lookup={lookup()}
-                      today={todayKey()}
-                      selectedKey={detail() ?? undefined}
-                      dateConfig={props.dateConfig}
-                      onOpen={(item) => openDetail(item)}
-                    />
+                    <Show
+                      when={empty() !== "events"}
+                      fallback={
+                        <div class="spaces-calendar-free">
+                          <Empty illustration={<Illustration name="calendar" />} text={`${t.noEventsList}.`} inlineAction={toToday()} />
+                        </div>
+                      }
+                    >
+                      <AgendaList
+                        date={date()}
+                        items={shownItems()}
+                        lookup={lookup()}
+                        today={todayKey()}
+                        loading={loading()}
+                        selectedKey={detail() ?? undefined}
+                        dateConfig={props.dateConfig}
+                        onOpen={(item) => openDetail(item)}
+                      />
+                    </Show>
                   </Show>
                 </Calendar>
               </div>

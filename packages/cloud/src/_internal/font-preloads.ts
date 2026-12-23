@@ -1,6 +1,12 @@
 /// <reference path="../types/k2b-ui-fonts.d.ts" />
 import fontPreset from "@k2b/ui/fonts/onest.css" with { type: "text" };
 
+const preloadLink = (weight: string) => {
+  const file = new RegExp(`url\\(\\./fonts/(onest-latin-${weight}-normal-[0-9a-f]+\\.woff2)\\)`).exec(fontPreset)?.[1];
+  if (!file) throw new Error(`The @k2b/ui Onest preset has no Latin Onest ${weight} face`);
+  return `<link rel="preload" href="/public/fonts/${file}" as="font" type="font/woff2" crossorigin>`;
+};
+
 /**
  * Preload tags for the Onest faces that every page sets in its first
  * frame: Latin text at 400, 500 (list titles, medium text) and 600 (headings,
@@ -18,13 +24,17 @@ import fontPreset from "@k2b/ui/fonts/onest.css" with { type: "text" };
  * content-hashed file names (`packages/core/scripts/font-assets.ts`). The
  * preset is bundled as text, so production servers need no `node_modules`.
  */
-export const FONT_PRELOAD_LINKS = ["400", "500", "600"]
-  .map((weight) => {
-    const file = new RegExp(`url\\(\\./fonts/(onest-latin-${weight}-normal-[0-9a-f]+\\.woff2)\\)`).exec(fontPreset)?.[1];
-    if (!file) throw new Error(`The @k2b/ui Onest preset has no Latin Onest ${weight} face`);
-    return `<link rel="preload" href="/public/fonts/${file}" as="font" type="font/woff2" crossorigin>`;
-  })
-  .join("\n    ");
+export const FONT_PRELOAD_LINKS = ["400", "500", "600"].map(preloadLink).join("\n    ");
+
+const BOLD_PRELOAD_LINK = preloadLink("700");
+/**
+ * The preload tags of one page: the faces above, and the 700 face when the server's text is bold somewhere (`strong`,
+ * `b`, a table's header cell). Without it the bold words of a note or an answer stay in the fallback font beside Onest
+ * on every visit, also with the face in the cache, because layout asks for it after the first frame has begun. A page
+ * without bold text does not load it.
+ */
+export const fontPreloadLinks = (body: string) =>
+  /<(?:strong|b|th)[\s>]/.test(body) ? `${FONT_PRELOAD_LINKS}\n    ${BOLD_PRELOAD_LINK}` : FONT_PRELOAD_LINKS;
 
 /**
  * A page whose first frame missed a preloaded Onest face keeps the fallback, in Chromium and in WebKit.
@@ -43,6 +53,6 @@ export const FONT_PRELOAD_LINKS = ["400", "500", "600"]
  * follows it, an app's own font, a literal stack and the `@k2b/ui` tokens alike, and no later layout finds the face.
  * The faces that did make the frame give way in that same frame, so nothing a person saw moves. `data-k2-fonts` on the
  * root says it happened. Other faces (700, italic, Mono, Condensed, scripts outside Latin) are not measured. The next
- * page finds the faces in the cache.
+ * page finds the preloaded faces in the cache.
  */
 export const FONT_FALLBACK_HEAD = `<script>requestAnimationFrame(function(){var f=[],d=function(t){var l;try{l=t.cssRules}catch(e){return}for(var i=0;i<l.length;i++){var x=l[i];if(x.styleSheet)d(x.styleSheet);else if(x.type===5&&x.style.getPropertyValue("font-family").replace(/["']/g,"").trim()==="Onest")f.push(x)}};for(var k=0;k<document.styleSheets.length;k++)d(document.styleSheets[k]);if(!f.some(function(x){return x.style.getPropertyValue("font-display").trim()==="optional"}))return;var r=document.documentElement,s=document.createElement("span");s.style.cssText="position:absolute;left:-9999px;visibility:hidden;white-space:nowrap;font-size:32px;font-style:normal";s.textContent="Hamburgefonstiv 0123";r.appendChild(s);var w=function(v){s.style.fontFamily=v;return s.getBoundingClientRect().width},g=function(v){return Math.abs(w('"Onest",'+v)-w(v))<0.5},m=["400","500","600"].some(function(x){s.style.fontWeight=x;return g("system-ui,sans-serif")&&g("monospace")});r.removeChild(s);if(!m)return;r.setAttribute("data-k2-fonts","fallback");f.forEach(function(x){var t=x.parentStyleSheet,l=t.cssRules;for(var i=l.length-1;i>=0;i--)if(l[i]===x){t.deleteRule(i);break}})})</script>`;

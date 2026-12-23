@@ -26,22 +26,22 @@ const contentCorner = (picture: HTMLImageElement) => {
   return y === height ? { x: 0, y: 0 } : { x: x / width, y: y / height };
 };
 /**
- * A printed table is small inside wide margins. Its first cells come to the sheet's corner, as large as those of a CSV: in
- * a tile the page is drawn far wider than the sheet, so two or three columns stay in view.
+ * A printed table is small inside wide margins. Its first cells come to the tile's corner, as large as those of a CSV: the
+ * page is drawn far wider than the sheet, so two or three columns stay in view.
  */
-const tableStart = (picture: HTMLImageElement, tile: boolean) => {
+const tableStart = (picture: HTMLImageElement) => {
   const ratio = picture.naturalHeight / picture.naturalWidth;
-  const zoom = (ratio < 1 ? 240 : 170) * (tile ? 2.5 : 1);
+  const zoom = ratio < 1 ? 600 : 425;
   const corner = contentCorner(picture);
   return {
     width: `${zoom}%`,
-    "margin-left": `calc(${tile ? "0.375rem" : "0.75rem"} - ${corner.x * zoom}%)`,
-    "margin-top": `calc(${tile ? "0.375rem" : "0.625rem"} - ${corner.y * ratio * zoom}%)`,
+    "margin-left": `calc(0.375rem - ${corner.x * zoom}%)`,
+    "margin-top": `calc(0.375rem - ${corner.y * ratio * zoom}%)`,
   };
 };
 const isSpreadsheet = (name: string) => /\.(xlsx?|ods)$/i.test(name);
 
-type ThumbnailProps = { baseId: string; locationKey?: string; entry: FileEntry; large?: boolean; hero?: boolean };
+type ThumbnailProps = { baseId: string; locationKey?: string; entry: FileEntry; large?: boolean };
 
 /**
  * The file's content in its icon's place. A tile shows an image, the first page of a PDF or Office document, or the
@@ -52,10 +52,7 @@ type ThumbnailProps = { baseId: string; locationKey?: string; entry: FileEntry; 
  */
 export default function FileThumbnail(props: ThumbnailProps) {
   return (
-    <Show
-      keyed
-      when={JSON.stringify([props.baseId, props.locationKey, props.entry.path, previewRevision(props.entry), props.large, props.hero])}
-    >
+    <Show keyed when={JSON.stringify([props.baseId, props.locationKey, props.entry.path, previewRevision(props.entry), props.large])}>
       {(_key) => <Thumbnail {...props} />}
     </Show>
   );
@@ -63,14 +60,14 @@ export default function FileThumbnail(props: ThumbnailProps) {
 
 function Thumbnail(props: ThumbnailProps) {
   // Markdown source has no useful miniature. Keep the document steady and avoid fetching its text in the grid.
-  const tile = props.large && !props.hero;
+  const tile = props.large;
   const markdown = tile && !props.entry.directory && isMarkdown(props.entry.name);
   const source = markdown ? null : previewSource(props.entry);
-  const kind = tile || props.hero || source === "image" ? source : null;
+  const kind = tile || source === "image" ? source : null;
   const sign = entrySign(props.entry);
   // The cells of a table are cut out of its page, so the page has to be large enough for it.
   const table = isSpreadsheet(props.entry.name);
-  const variant = kind === "text" ? "text" : props.hero || table ? "large" : "small";
+  const variant = kind === "text" ? "text" : table ? "large" : "small";
   const url = kind ? previewUrl(props.baseId, props.entry, variant) : null;
   // The versioned address goes straight into the first HTML, so a cached preview stands in the first frame.
   const [src, setSrc] = createSignal<string | null>(kind && kind !== "text" ? url : null);
@@ -78,7 +75,7 @@ function Thumbnail(props: ThumbnailProps) {
   const [state, setState] = createSignal<"loading" | "ready" | "icon">(kind ? "loading" : "icon");
   const [place, setPlace] = createSignal<ReturnType<typeof tableStart>>();
   const shown = (picture: HTMLImageElement) => {
-    if (table) setPlace(tableStart(picture, !props.hero));
+    if (table) setPlace(tableStart(picture));
     setState("ready");
   };
   const placeholder = createDelayedLoading(() => state() === "loading");
@@ -121,8 +118,7 @@ function Thumbnail(props: ThumbnailProps) {
     <span
       class="filesv2-thumbnail"
       classList={{
-        "filesv2-thumbnail--large": props.large || props.hero,
-        "filesv2-thumbnail--hero": props.hero,
+        "filesv2-thumbnail--large": props.large,
         "filesv2-thumbnail--preview": state() !== "icon",
         "k2b-skeleton": placeholder(),
       }}
@@ -142,7 +138,7 @@ function Thumbnail(props: ThumbnailProps) {
           </span>
         </Match>
         <Match when={state() === "icon"}>
-          <FileTypeIcon name={props.entry.name} folder={props.entry.directory} size={props.large || props.hero ? "lg" : "md"} />
+          <FileTypeIcon name={props.entry.name} folder={props.entry.directory} size={props.large ? "lg" : "md"} />
         </Match>
         <Match when={kind === "text"}>
           <span class="filesv2-thumbnail__page">

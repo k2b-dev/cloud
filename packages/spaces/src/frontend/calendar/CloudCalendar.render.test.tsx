@@ -79,17 +79,16 @@ describe("calendar of all Spaces on the server", () => {
 
   test("no catalog is an error with a way to try again, never an empty calendar", () => {
     const html = render("/app/spaces/calendar?view=week&date=2026-10-27", { catalog: false, locale: "en" });
-    // The picture of the error stands above the title, in the place of the days.
-    expect(html).toMatch(/data-name="error"[\s\S]*<h2[^>]*class="k2-state-title[^>]*>Calendars could not be loaded</);
+    // The picture of the error stands above its one sentence, in the place of the days.
+    expect(html).toMatch(/data-name="error"[\s\S]*class="k2-state-text"[^>]*>[\s\S]*Calendars could not be loaded\./);
     expect(html).toContain("Retry");
     expect(html).not.toContain("No events");
   });
 
   test("an empty choice says so in place of the days and offers the default", () => {
     const html = render("/app/spaces/calendar?view=week&date=2026-10-27&cal=");
-    // Nothing could stand in the days: the calendar's picture, a title and its sentence take their place.
-    expect(html).toMatch(/data-name="calendar"[\s\S]*<h2[^>]*class="k2-state-title[^>]*>Kein Kalender gewählt</);
-    expect(html).toContain("Wähle mindestens einen Kalender");
+    // Nothing could stand in the days: the picture of a choice not made and one sentence take their place.
+    expect(html).toMatch(/data-name="preview"[\s\S]*class="k2-state-text"[^>]*>[\s\S]*Kein Kalender gewählt\./);
     expect(html).toMatch(/<button [^>]*class="k2-state-inline[^>]*>Standard-Kalender laden<\/button>/);
     expect(html).not.toContain("data-calendar-body");
   });

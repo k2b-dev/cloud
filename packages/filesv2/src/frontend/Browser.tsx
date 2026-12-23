@@ -88,7 +88,7 @@ import { UploadConflict, uploadFile } from "./uploads";
 import { filesUrl } from "./urls";
 import { FilesColumns } from "./v2/FilesFrame";
 import type { DropZone, FolderHeadProps, FolderLevel } from "./v2/FolderHead.port";
-import { menuEntries } from "./v2/menu-entries";
+import { fileMenu, menuEntries } from "./v2/menu-entries";
 import type { DirectoryView, WorkspaceSnapshot } from "./workspace-state";
 
 type Directory = DirectoryView;
@@ -920,12 +920,16 @@ export default function Browser(props: {
    * A file opens large in the Lightbox, with the folder's other files to step through; the highlight follows the
    * shown file, so its details are ready when the Lightbox closes. A Markdown file offers its editor as Open.
    */
-  const [viewing, setViewing] = createSignal<{ files: readonly FileEntry[]; base: string } | null>(null);
+  const [viewing, setViewing] = createSignal<{
+    files: readonly FileEntry[];
+    base: string;
+    start?: { path: string; page: number };
+  } | null>(null);
   const [viewingIndex, setViewingIndex] = createSignal(0);
-  const preview = (entry: FileEntry) => {
+  const preview = (entry: FileEntry, page?: number) => {
     const files = visibleItems().filter((row) => !row.directory);
     const index = files.findIndex((row) => row.path === entry.path);
-    setViewing({ files: index >= 0 ? files : [entry], base: baseId() });
+    setViewing({ files: index >= 0 ? files : [entry], base: baseId(), start: page ? { path: entry.path, page } : undefined });
     setViewingIndex(Math.max(0, index));
   };
   const showInLightbox = (index: number) => {
@@ -982,14 +986,35 @@ export default function Browser(props: {
     button.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: box.left, clientY: box.bottom + 4 }));
   };
   const selectionItems = (items: readonly FileEntry[]): DropdownItem[] => {
-    return [
-      ...suggestions(items).map(({ label, icon, run }) => ({ label, icon, action: run })),
-      {
-        label: items.length === 1 && !items[0]!.directory ? t().download : b().downloadZip,
-        icon: "ti ti-download",
-        action: () => startDownload(items),
-      },
-      ...(searching()
+    const item = items.length === 1 ? items[0] : undefined;
+    return fileMenu(
+      b(),
+      [
+        ...(item
+          ? [
+              { label: b().open, icon: item.directory ? "ti ti-folder-open" : "ti ti-eye", action: () => open(item) },
+              { label: b().details, icon: "ti ti-info-circle", action: () => selection.select(item.path) },
+              ...(searching()
+                ? []
+                : [
+                    { disabled: item.actions?.move === false, label: b().rename, icon: "ti ti-pencil", action: () => void rename(item) },
+                    { disabled: !canCreate(), label: b().duplicate, icon: "ti ti-copy", action: () => duplicate(item) },
+                  ]),
+            ]
+          : []),
+        { label: item && !item.directory ? t().download : b().downloadZip, icon: "ti ti-download", action: () => startDownload(items) },
+        ...(menuFor() ? [] : [{ label: b().clear, icon: "ti ti-x", action: selection.clear }]),
+      ],
+      [
+        ...(props.onShare && shareable(items)
+          ? [{ label: b().shareSelection, icon: "ti ti-world-share", action: () => props.onShare?.(items.map((entry) => entry.path)) }]
+          : []),
+        ...cloudId.items(item && entryRef(item)),
+        ...(props.onShareInbox && item?.directory && item.actions?.write !== false
+          ? [{ label: b().shareInbox, icon: "ti ti-inbox", action: () => props.onShareInbox?.(item.path) }]
+          : []),
+      ],
+      searching()
         ? []
         : [
             {
@@ -1000,23 +1025,16 @@ export default function Browser(props: {
             },
             { disabled: !movable(items), label: b().moveTo, icon: "ti ti-arrow-move-right", action: () => void moveOrCopy(items) },
             { label: b().copyTo, icon: "ti ti-copy", action: () => void moveOrCopy(items, true) },
-          ]),
-      ...(props.onShare && shareable(items)
-        ? [{ label: b().shareSelection, icon: "ti ti-world-share", action: () => props.onShare?.(items.map((item) => item.path)) }]
-        : []),
-      ...(menuFor() ? [] : [{ label: b().clear, icon: "ti ti-x", action: selection.clear }]),
+          ],
+      suggestions(items).map(({ label, icon, run }) => ({ label, icon, action: run })),
       {
-        items: [
-          {
-            disabled: !movable(items),
-            label: b().trashSelection,
-            icon: "ti ti-trash",
-            variant: "danger" as const,
-            action: () => void trashItems(items),
-          },
-        ],
+        disabled: !movable(items),
+        label: b().trashSelection,
+        icon: "ti ti-trash",
+        variant: "danger",
+        action: () => void trashItems(items),
       },
-    ];
+    );
   };
   /*
    * The selection pill at the bottom, while choosing several: the count, what fits the selection (such as Merge for
@@ -1270,21 +1288,7 @@ export default function Browser(props: {
   const contextItems = (): DropdownItem[] => {
     const own = menuFor();
     const items = own ? [own] : selected();
-    if (!items.length) return addItems();
-    if (items.length !== 1) return selectionItems(items);
-    const item = items[0]!;
-    return [
-      { label: b().open, icon: item.directory ? "ti ti-folder-open" : "ti ti-eye", action: () => open(item) },
-      { label: b().details, icon: "ti ti-info-circle", action: () => selection.select(item.path) },
-      ...(searching()
-        ? []
-        : [
-            { disabled: item.actions?.move === false, label: b().rename, icon: "ti ti-pencil", action: () => void rename(item) },
-            { disabled: !canCreate(), label: b().duplicate, icon: "ti ti-copy", action: () => duplicate(item) },
-          ]),
-      ...selectionItems(items),
-      ...cloudId.section(entryRef(item)),
-    ];
+    return items.length ? selectionItems(items) : addItems();
   };
 
   const [searchText, setSearchText] = createSignal(props.directory.query ?? "");
@@ -1375,16 +1379,18 @@ export default function Browser(props: {
           { label: b().upload, icon: "ti ti-upload", action: () => filePicker?.click() },
           { label: b().uploadFolder, icon: "ti ti-folder-up", action: () => folderPicker?.click() },
           {
+            sectionLabel: props.editor && props.onEdit ? b().createGroup : undefined,
             items: [
               { label: b().newFolder, icon: "ti ti-folder-plus", action: () => void createFolder() },
               { label: b().newFile, icon: "ti ti-file-plus", action: () => void createFile() },
+              { label: assets().markdown, icon: "ti ti-markdown", action: () => void createMarkdown() },
+              { label: assets().template, icon: "ti ti-file-description", action: () => setChoosingTemplate(true) },
             ],
           },
-          { label: assets().markdown, icon: "ti ti-markdown", action: () => void createMarkdown() },
-          { label: assets().template, icon: "ti ti-file-description", action: () => setChoosingTemplate(true) },
           ...(props.editor && props.onEdit
             ? [
                 {
+                  sectionLabel: b().documentsGroup,
                   items: [
                     { label: b().newDocument, icon: "ti ti-file-text", action: () => void createDocument("text", b().newDocument) },
                     {
@@ -1622,6 +1628,10 @@ export default function Browser(props: {
       onDownload: startDownload,
       onRename: (item) => void rename(item),
       onDuplicate: duplicate,
+      get onMoveToNewFolder() {
+        return searching() ? undefined : (item: FileEntry) => void moveIntoNewFolder([item]);
+      },
+      pdfActions: (item) => suggestions([item]).map(({ label, icon, run }) => ({ label, icon, action: run })),
       onMove: (item) => void moveOrCopy([item]),
       onCopy: (item) => void moveOrCopy([item], true),
       onTrash: (item) => void trashItems([item]),
@@ -2300,6 +2310,7 @@ export default function Browser(props: {
           <FolderPreview
             baseId={folder().base}
             files={folder().files}
+            start={folder().start}
             index={viewingIndex()}
             onIndexChange={showInLightbox}
             onClose={() => setViewing(null)}

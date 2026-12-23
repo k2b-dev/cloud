@@ -287,7 +287,9 @@ test("the provider frame fails closed without leaking a composer, mailbox or dra
   expect(response.status).toBe(403);
   const html = await response.text();
   expect(html).toContain("data-cloud-panel-page");
-  expect(html).toMatch(/data-k2-part="Empty"[\s\S]*data-name="lock"[\s\S]*This draft is unavailable or you no longer have access\./);
+  expect(html).toMatch(
+    /data-k2-part="Empty"[\s\S]*data-name="lock"[\s\S]*<h2\b[^>]*>Draft not available<\/h2>[\s\S]*It may be gone, or you may no longer have access\./,
+  );
   expect(html).not.toContain("k2b-placeholder");
   expect(html).not.toContain("MailDraftPanel");
   expect(html).not.toContain("customer@example.test");
@@ -297,22 +299,25 @@ test("the provider frame fails closed without leaking a composer, mailbox or dra
 // A reload in the Undo window or after scheduling renders the same state the panel showed: from the server's send.
 const sentAt = Date.parse("2026-10-11T10:00:00.000Z");
 const submission = "44444444-4444-4444-8444-444444444444";
-for (const [name, delivery, sentence, action] of [
+for (const [name, delivery, title, sentence, action] of [
   [
     "in the Undo window",
     { submissionId: submission, scheduledAt: null, undoUntil: new Date(sentAt + 15_000).toISOString(), waiting: true },
+    "Message is being sent",
     "The message goes out in 15 s.",
     "Undo",
   ],
   [
     "scheduled",
     { submissionId: submission, scheduledAt: "2026-10-11T11:00:00.000Z", undoUntil: "2026-10-11T11:00:00.000Z", waiting: true },
+    "Message scheduled",
     "It goes out on",
     "Change",
   ],
   [
     "on its way",
     { submissionId: submission, scheduledAt: null, undoUntil: new Date(sentAt - 1).toISOString(), waiting: false },
+    "Message sent",
     "The message is on its way.",
     null,
   ],
@@ -329,6 +334,7 @@ for (const [name, delivery, sentence, action] of [
       const html = await response.text();
       expect(read).toHaveBeenCalledWith(expect.objectContaining({ mailboxId, draftId }));
       expect(html).toMatch(/data-k2-part="Empty"[^>]*data-fill/);
+      expect(html).toMatch(new RegExp(`<h2\\b[^>]*k2-state-title[^>]*>${title}</h2>`));
       expect(html).toContain(sentence);
       expect(html).toContain(`data-name="${delivery.scheduledAt ? "calendar" : "inbox"}"`);
       if (action) expect(html).toContain(`<span class="k2-btn-label">${action}</span>`);

@@ -35,7 +35,7 @@ import {
 import type { AssistantChatContextSnapshot, AssistantChatResult } from "../chat-context";
 import { AssistantChatContextContent, type ContextView } from "../frontend/AssistantChatContext";
 import type { ChatSidebarJump } from "../frontend/AssistantChatSidebar";
-import { AssistantFilePreview } from "../frontend/AssistantFilePreview";
+import { AssistantFilePreview, PreviewHead } from "../frontend/AssistantFilePreview";
 import { chatSidebarMessages } from "../frontend/chat-sidebar-messages";
 import { GENERIC_VIEW_ICON, viewKindMessages } from "../frontend/view-kind-messages";
 import { artifactMessages } from "./messages";
@@ -247,6 +247,7 @@ export function ChatWorkspace(props: {
   const menu = (tab: WorkspaceTab, webUrl?: string): DropdownItem[] => {
     const copy = w();
     const items: DropdownAction[] = [];
+    const danger: DropdownAction[] = [];
     const result = tab.kind === "file" ? resultOf(tab.path) : null;
     const jump = jumpOf(result);
     if (jump && props.onJump) items.push({ label: copy.showInChat, icon: "ti ti-corner-left-up", action: () => props.onJump!(jump) });
@@ -276,7 +277,7 @@ export function ChatWorkspace(props: {
           });
       }
       if (source.remove)
-        items.push({
+        danger.push({
           label: copy.deleteFromChat,
           icon: "ti ti-trash",
           variant: "danger",
@@ -301,25 +302,25 @@ export function ChatWorkspace(props: {
       items.push({ label: copy.openOwn, icon: "ti ti-external-link", action: () => props.controller.openInBrowser(tab.url) });
     const pinned = props.controller.isPinned(tab.key);
     // What Cloud can do with the thing, then what the tab itself does; arranging stays with Panes.
-    return [
-      { items },
+    const tabs: DropdownAction[] = [
       {
-        items: [
-          {
-            label: pinned ? copy.unpin : copy.pin,
-            icon: pinned ? "ti ti-pinned-off" : "ti ti-pin",
-            trailing: <span class="artifact-pane__hint">{copy.pinHint}</span>,
-            action: () => props.controller.togglePin(tab.key),
-          },
-          { label: copy.close, icon: "ti ti-x", action: () => void close(tab.key) },
-          {
-            label: copy.closeOthers,
-            icon: "ti ti-square-x",
-            disabled: state().tabs.length < 2,
-            action: () => void closeOthers(tab.key),
-          },
-        ],
+        label: pinned ? copy.unpin : copy.pin,
+        icon: pinned ? "ti ti-pinned-off" : "ti ti-pin",
+        trailing: <span class="artifact-pane__hint">{copy.pinHint}</span>,
+        action: () => props.controller.togglePin(tab.key),
       },
+      { label: copy.close, icon: "ti ti-x", action: () => void close(tab.key) },
+      {
+        label: copy.closeOthers,
+        icon: "ti ti-square-x",
+        disabled: state().tabs.length < 2,
+        action: () => void closeOthers(tab.key),
+      },
+    ];
+    return [
+      ...items,
+      ...(items.length + tabs.length + danger.length > 7 ? [{ sectionLabel: copy.tabs, items: tabs }] : tabs),
+      ...(danger.length ? [{ items: danger }] : []),
     ];
   };
   const actions = (tab: WorkspaceTab): JSX.Element => {
@@ -382,11 +383,21 @@ export function ChatWorkspace(props: {
         const tab = () => state().tabs.find((candidate) => candidate.key === key);
         const initial = tab()!;
         // A web page brings its own head: the address bar with its mark and "…".
+        const [expand, setExpand] = createSignal<JSX.Element>();
         const tools =
           initial.kind === "web" ? undefined : (
             <Show when={tab()}>
               {(current) => (
-                <PaneActions actions={actions(current())} menu={menu(current())} menuLabel={w().moreNamed({ title: title(current()) })} />
+                <PaneActions
+                  actions={
+                    <>
+                      {expand()}
+                      {actions(current())}
+                    </>
+                  }
+                  menu={menu(current())}
+                  menuLabel={w().moreNamed({ title: title(current()) })}
+                />
               )}
             </Show>
           );
@@ -403,20 +414,22 @@ export function ChatWorkspace(props: {
             {/* The v2 page's context tab holds v2 sections, which keep their own text edge: the body adds none. */}
             <div
               class="artifact-pane__body"
-              data-flush={props.contextV2 && initial.kind === "context" && initial.category === "context" ? "" : undefined}
+              data-flush={expand() || (props.contextV2 && initial.kind === "context" && initial.category === "context") ? "" : undefined}
             >
               <ErrorBoundary
                 fallback={(_error, reset) => (
                   <Placeholder
                     state="error"
                     variant="panel"
-                    description={t().loadFailed}
+                    title={t().loadFailedTitle}
+                    titleLevel={3}
+                    description={t().loadAgain}
                     illustration={<Illustration name="error" />}
-                    inlineAction={{ label: t().retry, onClick: reset }}
+                    inlineAction={{ label: t().loadAgainAction, onClick: reset }}
                   />
                 )}
               >
-                {content(key, initial)}
+                <PreviewHead.Provider value={(button) => setExpand(() => button)}>{content(key, initial)}</PreviewHead.Provider>
               </ErrorBoundary>
             </div>
           </div>

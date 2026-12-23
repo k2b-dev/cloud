@@ -47,6 +47,7 @@ describe("Spaces calendar block requests", () => {
       // The route counts its first picture with the calendar's own rule; this stand-in counts what it was given.
       mock.module("../src/frontend/[id]/_components/calendar/Calendar.port", () => ({
         countOfRoute: (props: { items: unknown[] }) => props.items.length,
+        startsBusy: () => false,
         default: (props: CalendarProps) => {
           calendar = props;
           return dom.document.createTextNode("");

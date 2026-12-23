@@ -5381,6 +5381,7 @@
   vertical-align: middle;
   margin-block: calc((20px - var(--k2-h-control)) / 2);
 }
+.k2-ui .k2-cell-line > .k2-tools,
 .k2-ui .k2-cell-line > .k2-btn[data-variant="text"],
 .k2-ui .k2-cell-line > .k2-choice[data-label-hidden] {
   margin-block: calc((20px - var(--k2-h-control-small)) / 2);
@@ -6245,6 +6246,14 @@
 }
 .k2-ui .k2-table-phone .k2-row[data-lines="2"][data-end]:not([data-end-hover]) > .k2-row-l2 {
   grid-column-end: auto;
+}
+/* A worded deed among the marks ("Restore") is taller than one line. Without a time above it, the marks of the row
+   stand beside both lines, so the deed covers neither. */
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-marks]:not([data-time], [data-end]):has(> .k2-row-marks > .k2-tools) {
+  grid-template-areas: "lead l1 marks" "lead l2 marks";
+}
+.k2-ui .k2-table-phone .k2-row[data-lines="2"][data-marks]:not([data-time], [data-end]):has(> .k2-row-marks > .k2-tools) > .k2-row-marks {
+  grid-area: marks;
 }
 /* a tap on a shortcut draws no box, as the pointer draws none in the table; the symbol alone stands there */
 .k2-ui .k2-table-phone .k2-row-end > .k2-btn[data-icon-only]:not([aria-pressed="true"], :focus-visible):is(:hover, :active),
@@ -9160,22 +9169,65 @@
   background: var(--k2-surface);
   min-width: 0;
 }
-/* Subtle keeps the native field and its border space throughout. A blank field still needs a visible target.
-   Single-line fields clip the line past 3px at 13px and 4px at 16px in Chromium and WebKit. */
-.k2-ui .k2-input[data-select][data-variant="subtle"]:enabled:not(:hover, :focus, [aria-expanded="true"], [data-invalid], [data-failed]):has(> .k2-input-value:not([data-placeholder])) {
-  border-color: transparent;
-  --k2-input-underline: underline dashed var(--k2-grip) 1px;
+/* Subtle reads as plain text, without a line or a frame. The pointer brings a light surface and a pencil, the focus
+   the ordinary frame. The box, its border space and the pencil's place stay throughout, so no text moves. A blank field
+   without a hint, an error and a disabled field keep the ordinary frame: they need a visible target or a reason. */
+.k2-ui .k2-input[data-variant="subtle"] {
+  --k2-subtle-fill: transparent;
+  --k2-subtle-pencil: 0;
 }
-.k2-ui .k2-input[data-variant="subtle"]:not(:hover, :focus-within, [data-invalid]):has(> [placeholder]:enabled:not([placeholder=""]:placeholder-shown)) {
-  border-color: transparent;
-  --k2-input-underline: underline dashed var(--k2-grip) 1px;
-  --k2-unit-underline: 1px dashed var(--k2-grip);
+.k2-ui .k2-input[data-variant="subtle"]:not([data-select], [data-disabled]) {
+  cursor: text;
 }
-.k2-ui .k2-input[data-variant="subtle"] > :is(input, textarea, .k2-input-value),
-.k2-ui .k2-input[data-variant="subtle"] > :is(input, textarea)::placeholder {
-  text-decoration: var(--k2-input-underline, none);
-  text-underline-offset: min(4px, 0.25em);
-  text-decoration-skip-ink: none;
+@media (hover: hover) {
+  .k2-ui .k2-input[data-variant="subtle"]:hover {
+    --k2-subtle-fill: var(--k2-n50);
+    --k2-subtle-pencil: 1;
+  }
+  /* A table shows a cell that can be edited in the tint of its other cells (.k2-cell-edit). */
+  .k2-ui .k2-input[data-variant="subtle"]:is(td > *):hover {
+    --k2-subtle-fill: var(--k2-blue-tint);
+  }
+}
+.k2-ui .k2-input[data-select][data-variant="subtle"]:enabled:not(:focus, [aria-expanded="true"], [data-invalid], [data-failed]):has(> .k2-input-value:not([data-placeholder])),
+.k2-ui .k2-input[data-variant="subtle"]:not(:focus-within, [data-invalid]):has(> [placeholder]:enabled:not([placeholder=""]:placeholder-shown)) {
+  border-color: transparent;
+  background: var(--k2-subtle-fill);
+  --k2-pencil: var(--k2-subtle-pencil);
+}
+/* One line of text high, so in a field of several lines it stands beside the first. */
+.k2-ui .k2-input-pencil {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 20px;
+  opacity: var(--k2-pencil, 0);
+  pointer-events: none;
+}
+.k2-ui .k2-input-pencil > .k2-icon {
+  font-size: 15px;
+  color: var(--k2-subtle);
+}
+/* Without a pointer nothing announces itself, so the pencil stands there from the start, in one column with the
+   pencil of a subtle Markdown note. */
+@media (hover: none), (pointer: coarse) {
+  .k2-ui .k2-input[data-variant="subtle"] {
+    --k2-subtle-pencil: 1;
+  }
+  .k2-ui .k2-input-pencil {
+    inset-inline-end: 2px;
+  }
+}
+/* An amount ends at the edge, in line with the amounts around it: its pencil stands at the start. */
+.k2-ui .k2-input[data-align="end"] > .k2-input-pencil {
+  order: -1;
+  inset-inline-end: 0;
+}
+/* A dense cell has no room beside its value; its tint says enough. */
+.k2-ui .k2-input:is(td > *) > .k2-input-pencil {
+  display: none;
 }
 /* In a dense table the cell owns the separator. Keep the focus inside its square edge. */
 .k2-ui .k2-input[data-variant="subtle"]:is(td > *):not([data-multiline], [data-select]) {
@@ -9186,24 +9238,6 @@
 }
 .k2-ui .k2-input[data-variant="subtle"]:is(td > *):not([data-multiline], [data-select]):has(> input:focus) {
   box-shadow: inset 0 0 0 1px var(--k2-blue);
-}
-.k2-ui .k2-input[data-variant="subtle"] > textarea {
-  text-underline-offset: 4px;
-}
-/* Carry the line below a right-aligned amount across the 8px gap and its unit. */
-.k2-ui .k2-input-end[data-unit] {
-  position: relative;
-}
-.k2-ui .k2-input-end[data-unit]::after {
-  content: "";
-  position: absolute;
-  inset-inline: 0;
-  top: calc(50% + 8px);
-  border-bottom: var(--k2-unit-underline, none);
-  pointer-events: none;
-}
-.k2-ui .k2-input[data-align="end"] > .k2-input-end[data-unit]::after {
-  inset-inline-start: -8px;
 }
 .k2-ui .k2-input[data-invalid] {
   border-color: var(--k2-bad);
@@ -11537,6 +11571,16 @@
 .k2-ui .k2-nav-list::-webkit-scrollbar {
   display: none;
 }
+/* A placeholder stands where the list's rows would: the list takes the room down to the foot, and the placeholder stands
+   in the middle of it, as in a pane. */
+.k2-ui .k2-nav-list:has(> .k2-state) {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+}
+.k2-ui .k2-nav-list > .k2-state {
+  margin-block: auto;
+}
 .k2-ui .k2-nav-foot {
   margin-top: auto;
   padding-top: 8px;
@@ -13690,6 +13734,10 @@
   .k2-ui .k2-btn[data-wide-only] {
     display: none;
   }
+  /* and words beside a head's actions (`Text wideOnly`) */
+  .k2-ui .k2-text[data-wide-only] {
+    display: none;
+  }
 }
 
 /* A head that scrolls away (`Pane headScrolls`; a consuming app's mockup, v46, approved as a v2 pattern on
@@ -15055,7 +15103,7 @@
     --k2-lightbox-ground: var(--k2-canvas);
   }
 }
-.k2-ui .k2-lightbox[open] {
+.k2-ui .k2-lightbox:is([open], [data-inline]) {
   display: flex;
   flex-direction: column;
 }
@@ -15066,17 +15114,82 @@
   min-width: 0;
   isolation: isolate;
 }
+/* `compact`: a column names the file already. No head, square edges, a file from edge to edge, no settings of a table,
+   and what is scrolled to its end scrolls the column on. */
+.k2-ui .k2-lightbox[data-compact] > .k2-lightbox-head {
+  justify-content: center;
+}
+.k2-ui .k2-lightbox[data-compact]:not([data-tools]) > .k2-lightbox-head {
+  display: none;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-tools {
+  border-bottom: var(--k2-hairline);
+}
+.k2-ui .k2-lightbox[data-compact] :is(.k2-lightbox-sheet, .k2-lightbox-text, .k2-lightbox-view) {
+  border-radius: 0;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-picture {
+  overscroll-behavior: auto;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-picture-stack {
+  --k2-lightbox-inset: 0px;
+  --k2-lightbox-lift: 0px;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-picture-stack > .k2-lightbox-sheet {
+  outline: none;
+  box-shadow: none;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-video {
+  width: min(100%, 100cqh * var(--k2-lightbox-ratio));
+  margin: 0;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-text {
+  width: 100%;
+  min-height: 100%;
+  place-self: stretch;
+  margin: 0;
+  padding: 20px;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-text.k2-lightbox-text > [data-variant] [data-heading-scale] {
+  font-size: 14px;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-view {
+  width: 100%;
+  max-height: 100cqh;
+}
+/* the large view sets how a table is read; here the row shows only when the format could not be told */
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-format:not(:has([role="status"])) {
+  display: none;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-grid:not(:focus-within) th[data-axis] {
+  background: var(--k2-lightbox-ground);
+  color: var(--k2-subtle);
+  font-weight: 450;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-grid:not(:focus-within) button[aria-pressed="true"] {
+  outline: none;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-audio {
+  gap: 12px;
+  padding: 16px;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-audio > .k2-icon {
+  font-size: 40px;
+}
+.k2-ui .k2-lightbox[data-compact] .k2-lightbox-audio > span {
+  display: none;
+}
 .k2-ui .k2-lightbox::backdrop {
   background: var(--k2-canvas);
 }
 /* a large surface: it fades in; it leaves at once, so its owner can open the next file right away */
-.k2-ui .k2-lightbox[open],
+.k2-ui .k2-lightbox:is([open], [data-inline]),
 .k2-ui .k2-lightbox[open]::backdrop {
   opacity: 1;
   transition: opacity 150ms ease-out;
 }
 @starting-style {
-  .k2-ui .k2-lightbox[open],
+  .k2-ui .k2-lightbox:is([open], [data-inline]),
   .k2-ui .k2-lightbox[open]::backdrop {
     opacity: 0;
   }
@@ -15243,6 +15356,18 @@
   display: none;
 }
 @container k2-lightbox (width > 880px) {
+  .k2-ui .k2-lightbox[data-compact] > .k2-lightbox-head {
+    order: 1;
+    height: 50px;
+    padding: 0;
+    border-bottom: 0;
+  }
+  .k2-ui .k2-lightbox[data-compact] .k2-lightbox-tools {
+    border-top: var(--k2-hairline);
+    height: 100%;
+    width: 100%;
+    justify-content: center;
+  }
   /* the same room on both sides puts the tools in the middle of the viewer, whatever stands beside them */
   .k2-ui .k2-lightbox[data-tools] > .k2-lightbox-head > .k2-lightbox-actions {
     flex: 1 0 0;
@@ -15329,6 +15454,9 @@
 }
 .k2-ui .k2-lightbox-sheet[data-dragging] {
   cursor: grabbing;
+}
+.k2-ui .k2-lightbox-sheet[data-opens] {
+  cursor: zoom-in;
 }
 .k2-ui .k2-lightbox-image {
   position: absolute;
@@ -16008,6 +16136,10 @@
 }
 /* The tools as a strip of their own between the file and the files, on the ground of the head. */
 @container k2-lightbox (width <= 880px) {
+  /* its tools are the strip below; nothing of a head is left */
+  .k2-ui .k2-lightbox[data-compact][data-tools] > .k2-lightbox-head {
+    display: contents;
+  }
   .k2-ui .k2-lightbox-tab {
     display: none;
   }
@@ -16194,7 +16326,14 @@
   }
 }
 @container k2-lightbox (width <= 370px) {
-  .k2-ui .k2-lightbox-fit,
+  /* Keep fit beside turn even in a narrow preview column. */
+  .k2-ui .k2-lightbox[data-compact] .k2-lightbox-tools .k2-btn {
+    min-width: 30px;
+  }
+  .k2-ui .k2-lightbox[data-compact] .k2-lightbox-scale > .k2-btn {
+    min-width: 48px;
+  }
+  .k2-ui .k2-lightbox:not([data-compact]) .k2-lightbox-fit,
   .k2-ui .k2-lightbox-name :is(.k2-btn-label, .k2-lightbox-name) > .k2-icon,
   .k2-ui .k2-lightbox-name > .k2-icon {
     display: none;
@@ -16216,7 +16355,7 @@
   background: rgb(9 9 11 / 0.32);
 }
 @media (prefers-reduced-motion: reduce) {
-  .k2-ui .k2-lightbox[open],
+  .k2-ui .k2-lightbox:is([open], [data-inline]),
   .k2-ui .k2-lightbox[open]::backdrop {
     transition: none;
   }
@@ -16233,7 +16372,7 @@
   border: var(--k2-hairline);
   overscroll-behavior: contain;
 }
-/* Menu: entries 32 px, 4 px inside the menu; a line between groups reaches the menu's edges. The menu is as wide as
+/* Menu: entries 32 px, 4 px inside the menu; air parts its groups, never a line. The menu is as wide as
    its longest entry, at least 232 px; a menu taller than the screen scrolls inside. */
 .k2-ui .k2-menu {
   min-width: 232px;
@@ -16462,8 +16601,9 @@
 .k2-ui .k2-mi[data-pending] {
   cursor: progress;
 }
-/* A section of a menu: a quiet heading in the meta role over its entries, its words on the words of the entries;
-   lines around the section come from the menu (menuEntries), none inside it */
+/* A section of a menu: a quiet heading in the meta role over its entries, on the edge their signs stand on, as the
+   group names of a sidebar. The air around the section comes from the menu (menuEntries): a heading stands twice as
+   far from the entry above it as from its own first one */
 .k2-ui .k2-mgroup {
   display: flex;
   flex-direction: column;
@@ -16480,9 +16620,6 @@
   user-select: none;
   -webkit-user-select: none;
 }
-.k2-ui .k2-menu:has(.k2-mi-lead) .k2-mh {
-  padding-left: 32px;
-}
 /* the menu of a fold beside the rail: its heading, the fold's name, keeps its one line (the fold's hint shows it whole) */
 .k2-ui .k2-nav-rail-menu .k2-mh {
   display: block;
@@ -16490,9 +16627,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.k2-ui .k2-nav-rail-menu:has(.k2-mi-lead) .k2-mh {
-  padding-inline: 32px 8px;
 }
 /* an entry of the page that is open carries the app's tint, as in the sidebar */
 .k2-ui .k2-mi[aria-current] {
@@ -16505,13 +16639,11 @@
 }
 .k2-ui .k2-msep {
   flex: none;
-  height: 1px;
-  background: var(--k2-line);
-  margin: 4px -4px;
+  height: 8px;
 }
-/* A menu in columns (`Menu columns`, 2 to 4): its sections side by side, each column as wide as the widest. The lines
-   between sections give way to one line that reaches the menu's edges above every row of sections after the first
-   (the menu sets each section's row). On the phone (a sheet) the sections stand one under the other with their lines. */
+/* A menu in columns (`Menu columns`, 2 to 4): its sections side by side, each column as wide as the widest. One line
+   reaches the menu's edges above every row of sections after the first (the menu sets each section's row). On the
+   phone (a sheet) the sections stand one under the other, parted by air as in any menu. */
 .k2-ui .k2-menu[data-columns]:not([data-presentation="sheet"]) {
   display: grid;
   grid-template-columns: repeat(var(--k2-menu-columns), minmax(196px, 1fr));
@@ -16619,7 +16751,7 @@
   white-space: nowrap;
 }
 .k2-ui .k2-menu[data-presentation="sheet"] .k2-msep {
-  margin: 4px -8px;
+  height: 12px;
 }
 /* A submenu is the sheet's next step: core shows it in its parent's place, under its entry, which turns into the way
    back ("‹ Später anzeigen"); the step itself is no second surface. */
@@ -18626,8 +18758,8 @@
   display: none;
 }
 
-/* Reactions: a chip per emoji with its count, closer than a word chip; the "+" is framed and round like them, one
-   height for all; they wrap in a narrow place. Emoji and count stand 4 px apart. The count has proportional figures in
+/* Reactions: a chip per emoji with its count, as high as a tag and without a frame; the "+" is a sign alone until the
+   pointer reaches it. One height for all; they wrap in a narrow place. Emoji and count stand 4 px apart. The count has proportional figures in
    the room of its figures (`--k2-digits`), so a count that changes live from 1 to 2 or 11 to 12 keeps its chip's
    width. The quick choices stand in a grid of six. */
 .k2-ui .k2-reactions {
@@ -18651,14 +18783,32 @@
   text-align: center;
 }
 .k2-ui .k2-reactions > .k2-chip[data-kind="control"] {
-  padding: 0 8px;
+  height: 24px;
+  padding: 0 7px;
+  color: var(--k2-text-2);
+}
+.k2-ui .k2-reactions > .k2-chip[data-kind="control"]:not([data-pressed], :focus-visible) {
+  border-color: transparent;
+}
+.k2-ui .k2-reactions > .k2-chip[data-kind="control"]:not([data-pressed]) {
+  background: var(--k2-n100);
+}
+.k2-ui .k2-reactions > .k2-chip[data-kind="control"]:not([data-pressed]):hover {
+  background: var(--k2-n200);
+}
+.k2-ui .k2-reactions > .k2-chip[data-kind="control"][data-pressed] {
+  color: var(--k2-app-text);
 }
 .k2-ui .k2-reactions > .k2-btn {
-  width: 36px;
-  height: var(--k2-h-control-small);
-  border: 1px solid var(--k2-line-control);
+  width: 28px;
+  height: 24px;
+  border: 0;
   border-radius: var(--k2-r-round);
-  background: var(--k2-surface);
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-reactions > .k2-btn:is(:hover, [aria-expanded="true"]) {
+  background: var(--k2-n100);
+  color: var(--k2-text);
 }
 .k2-ui .k2-reaction-choices {
   display: grid;
@@ -18721,14 +18871,12 @@
   outline: 2px solid var(--k2-blue);
   outline-offset: -2px;
 }
-/* Reactions stay visibly 36 px on touch, with 8 px between them. The 1 px control border means an inset of -5 px
-   reaches 4 px past each edge: 44 px high, and no further than the middle of the gap on either side. */
+/* Reactions stay as small on touch, with 8 px between them: their press areas are 44 px high and reach no further than
+   the middle of the gap on either side. The chip's border of 1 px counts to its inset; the "+" is the last one, so
+   its area is 44 px wide as well. */
 @media (any-pointer: coarse) {
   .k2-ui .k2-reactions {
     gap: 8px;
-  }
-  .k2-ui .k2-reactions > :is(.k2-btn, .k2-chip) {
-    height: var(--k2-h-control);
   }
   .k2-ui .k2-reactions > :is(.k2-btn, .k2-chip[data-kind="control"]) {
     position: relative;
@@ -18736,7 +18884,12 @@
   .k2-ui .k2-reactions > :is(.k2-btn, .k2-chip[data-kind="control"])::after {
     content: "";
     position: absolute;
-    inset: -5px;
+  }
+  .k2-ui .k2-reactions > .k2-chip[data-kind="control"]::after {
+    inset: -11px -5px;
+  }
+  .k2-ui .k2-reactions > .k2-btn::after {
+    inset: -10px -12px -10px -4px;
   }
   .k2-ui .k2-pop:where([data-presentation="popover"]):has(> .k2-pop-body > .k2-emoji) {
     width: 416px;
@@ -22487,13 +22640,6 @@
   /* A lazy field's reserved space uses the same height as the field it replaces. */
   .k2-ui :is(.k2-input, .k2-code, .k2-emoji-search-space) {
     --k2-h-control: 44px;
-  }
-  /* A 16px font in the textarea's 20px row leaves one pixel less below the last baseline in WebKit. */
-  .k2-ui .k2-input[data-variant="subtle"] > textarea {
-    text-underline-offset: 3px;
-  }
-  .k2-ui .k2-input-end[data-unit]::after {
-    top: calc(50% + 10px);
   }
   /* A field in a compact bar, a filter editor or the picker still takes a finger. Tags may wrap; a textarea
      keeps its rows and growth. Focus, errors, disabled and filled never choose a different height. */

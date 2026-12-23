@@ -31,18 +31,34 @@ import { boardFilter, defaultFilter, type FilterState, hasActiveFilters, parseFi
 import { KANBAN_PAGE_SIZE, kanbanBucketFilter } from "../kanban/bucket-filter";
 import type { KanbanBucketInitial } from "../kanban/types";
 import { isValidView, parseSpaceSettings, type SpaceUserSettings, type ViewType } from "../settings/SpaceSettingsStore";
-import type {
-  CalendarFirstPicture,
-  CalendarOverdue,
-  CalendarTray,
-  SpaceItemDetail,
-  SpacesViewSnapshot,
-  SpacesWorkspaceState,
-} from "./workspace-types";
+import type { CalendarFirstPicture, CalendarOverdue, CalendarTray, SpacesViewSnapshot, SpacesWorkspaceState } from "./workspace-types";
+import { FIRST_HISTORY_ROWS, type SpaceItemDetail } from "./workspace-types";
 
 type AuthUser = Pick<User, "id" | "roles">;
 
 const log = logger("spaces:workspace-state");
+
+type HistoryReadRequest = {
+  dateConfig?: DateContext;
+  cookieHeader?: string;
+  authorizationHeader?: string;
+  authority: RequestAuthority | null;
+};
+
+/** The newest changes of the item, or of its series, so the history stands in the first picture. */
+const loadHistory = async (params: HistoryReadRequest & { spaceId: string; userId: string; itemId: string }) => {
+  const { entries, nextCursor } = await spacesService.item.history({
+    subject: { type: "user", userId: params.userId },
+    spaceId: params.spaceId,
+    itemId: params.itemId,
+    limit: FIRST_HISTORY_ROWS,
+    authority: params.authority,
+    caller: { cookie: params.cookieHeader, authorization: params.authorizationHeader },
+    locale: params.dateConfig?.locale ?? "en",
+    timeZone: params.dateConfig?.timeZone ?? "UTC",
+  });
+  return { rows: entries.map(({ row }) => row), nextCursor };
+};
 
 type InvitationReadRequest = {
   request: SpaceRequest;
@@ -151,6 +167,7 @@ const projectItemDetail = async (
     work: detail.work,
     invitationContext: detail.invitationContext,
     comments: { ...detail.comments, items: comments },
+    history: detail.history,
     commentTarget: { ...detail.commentTarget, itemId: seriesItemId },
     recurringContext: detail.recurringContext ? { ...detail.recurringContext, seriesItemId } : null,
     references: detail.references ?? [],
@@ -620,13 +637,14 @@ const loadSelectedItemState = async (
     recurrenceId: recurringContext?.recurrenceId ?? null,
   };
 
-  const [comments, work, references, links, attachments, checklist, blockedBy, blocks, invitationContext] = await Promise.all([
+  const [comments, history, work, references, links, attachments, checklist, blockedBy, blocks, invitationContext] = await Promise.all([
     spacesService.comment.list({
       itemId: commentTarget.itemId,
       recurrenceId: commentTarget.recurrenceId,
       viewerUserId: params.userId,
       pagination: { page: 1, perPage: COMMENT_PAGE_SIZE },
     }),
+    loadHistory({ ...params, itemId: commentTarget.itemId }),
     detailItem.startsAt || detailItem.endsAt ? Promise.resolve(undefined) : spacesService.item.work.read(detailItem.id),
     spacesService.item.references.list({ itemId: detailItem.id }),
     spacesService.item.links.listWithPreviews({ itemId: detailItem.id, spaceId: params.spaceId, mode: "cached" }),
@@ -646,6 +664,7 @@ const loadSelectedItemState = async (
     item: detailItem,
     work,
     comments,
+    history,
     commentTarget,
     recurringContext,
     references: await resolveReferenceViews(
@@ -925,13 +944,14 @@ export const loadSpaceItemDetail = async (
     recurrenceId: recurringContext?.recurrenceId ?? null,
   };
 
-  const [comments, work, references, links, attachments, checklist, blockedBy, blocks, invitationContext] = await Promise.all([
+  const [comments, history, work, references, links, attachments, checklist, blockedBy, blocks, invitationContext] = await Promise.all([
     spacesService.comment.list({
       itemId: commentTarget.itemId,
       recurrenceId: commentTarget.recurrenceId,
       viewerUserId: params.user.id,
       pagination: { page: 1, perPage: COMMENT_PAGE_SIZE },
     }),
+    loadHistory({ ...params, spaceId: permissions.spaceId, userId: params.user.id, itemId: commentTarget.itemId }),
     detailItem.startsAt || detailItem.endsAt ? Promise.resolve(undefined) : spacesService.item.work.read(detailItem.id),
     spacesService.item.references.list({ itemId: detailItem.id }),
     spacesService.item.links.listWithPreviews({ itemId: detailItem.id, spaceId: permissions.spaceId, mode: "fill" }),
@@ -954,6 +974,7 @@ export const loadSpaceItemDetail = async (
       item: detailItem,
       work,
       comments,
+      history,
       commentTarget,
       recurringContext,
       references: await resolveReferenceViews(

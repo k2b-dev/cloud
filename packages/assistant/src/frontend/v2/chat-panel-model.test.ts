@@ -86,7 +86,9 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
       ],
     });
     const icons = ["ti ti-microphone", "ti ti-volume", "ti ti-volume"];
-    expect(model.live.groups.find((group) => group.key === "recent")?.rows.map((row) => row.icon)).toEqual(icons);
+    const rows = model.live.groups.find((group) => group.key === "recent")?.rows;
+    expect(rows?.map((row) => row.icon)).toEqual(icons);
+    expect(rows?.map((row) => row.unfold?.audio)).toEqual([true, true, true]);
     expect(model.files.tiles.map((tile) => tile.audioIcon)).toEqual(icons);
   });
 
@@ -165,12 +167,12 @@ describe("the chat's side panel (mockup v2-assistant-panel-tabs, variant B)", ()
     });
     const rows = model.live.groups.flatMap((group) => group.rows);
     expect(rows.map((row) => [row.title, row.unfold ?? null])).toEqual([
-      ["Ergebnis mail", { key: "2026-11-26T09:28:00.000Z", path: "/mail.eml", name: "mail.eml", view: false, image: false, mail: true }],
+      ["Ergebnis mail", { key: "2026-11-26T09:28:00.000Z", path: "/mail.eml", name: "mail.eml", view: false, audio: false, mail: true }],
       [
         "Ergebnis chart",
-        { key: "2026-11-26T09:27:00.000Z", path: "/chart.view.json", name: "chart.view.json", view: true, image: false, mail: false },
+        { key: "2026-11-26T09:27:00.000Z", path: "/chart.view.json", name: "chart.view.json", view: true, audio: false, mail: false },
       ],
-      ["Foto.jpg", { key: "1:2026-11-26T09:20:00.000Z", path: "/Foto.jpg", name: "Foto.jpg", view: false, image: true, mail: false }],
+      ["Foto.jpg", { key: "1:2026-11-26T09:20:00.000Z", path: "/Foto.jpg", name: "Foto.jpg", view: false, audio: false, mail: false }],
       ["Buchhaltung 2026", null],
     ]);
   });

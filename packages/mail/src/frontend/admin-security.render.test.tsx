@@ -110,28 +110,40 @@ test("the rules tab shows its rules, and a list that cannot load fails in its pl
   expect(failed).toContain('data-k2-part="Failed"');
 });
 
-/** The state in the list's place: its motif, its words and its underlined actions. */
+const plain = (part = "") => part.replace(/<[^>]*>/g, "").trim();
+/** The state in the list's place: its motif, its title, its one sentence and its underlined actions. */
 const place = (page: string) => ({
   motif: page.match(/data-k2-part="Illustration" data-name="([a-z]+)"/)?.[1],
-  actions: [...page.matchAll(/<(?:a|button)\b[^>]*k2-state-inline[^>]*>([\s\S]*?)<\/(?:a|button)>/g)].map((match) =>
-    match[1]!.replace(/<[^>]*>/g, ""),
-  ),
+  title: plain(page.match(/<h2\b[^>]*k2-state-title[^>]*>([\s\S]*?)<\/h2>/)?.[1]),
+  text: plain(page.match(/<span\b[^>]*k2-state-text[^>]*>([\s\S]*?)<\/div>/)?.[1]),
+  actions: [...page.matchAll(/<(?:a|button)\b[^>]*k2-state-inline[^>]*>([\s\S]*?)<\/(?:a|button)>/g)].map((match) => plain(match[1])),
 });
 
-test("a list without entries, a search without a match and a failed list each show a motif and one underlined action", async () => {
+test("a list without entries, a search without a match and a failed list each show a motif, a title and one sentence with its action", async () => {
   const hono = server();
   spyOn(security, "listPolicies").mockResolvedValue(ok([]));
   const empty = await html(hono, "/admin/mail/security?view=rules");
-  expect(empty).toContain("Keine organisationsweiten Mail-Sicherheitsregeln.");
-  expect(place(empty)).toEqual({ motif: "welcome", actions: ["Regel hinzufügen"] });
+  expect(place(empty)).toEqual({
+    motif: "welcome",
+    title: "Noch keine Regeln",
+    text: "Du kannst eine Regel hinzufügen, die für alle Postfächer gilt.",
+    actions: ["eine Regel hinzufügen"],
+  });
   const none = await html(hono, "/admin/mail/security?view=rules&rules=kern&reports=paypal");
-  expect(none).toContain("Keine Regeln passen zu „kern“.");
-  expect(place(none)).toEqual({ motif: "search", actions: ["Suche leeren"] });
+  expect(place(none)).toEqual({
+    motif: "search",
+    title: "Keine Treffer für „kern“",
+    text: "Du kannst die Suche leeren oder einen anderen Begriff eingeben.",
+    actions: ["die Suche leeren"],
+  });
   // clearing one tab's search keeps the other tab's
   expect(none.match(/<a\b[^>]*k2-state-inline[^>]*>/)?.[0]).toContain('href="/admin/mail/security?view=rules&amp;reports=paypal"');
   for (const spy of spies.splice(0)) spy.mockRestore();
   const failed = await html(server(false), "/admin/mail/security?view=rules");
-  expect(place(failed)).toEqual({ motif: "error", actions: ["Erneut versuchen"] });
+  const { text, ...rest } = place(failed);
+  expect(rest).toEqual({ motif: "error", title: "Regeln nicht geladen", actions: ["erneut versuchen"] });
+  // the service's reason stands before the way out
+  expect(text).toMatch(/^\S.*[.!?] Du kannst es erneut versuchen\.$/);
 });
 
 test("opening a filtered report past the hundredth result restores its batch and leaves the search in the back link", async () => {

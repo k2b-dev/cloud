@@ -56,6 +56,7 @@ import {
   ReorderWormholesSchema,
   ResourceShortIdSchema,
   SetCompletedSchema,
+  SpaceActivityRowSchema,
   SpaceAssignableUserSchema,
   SpaceColumnSchema,
   SpaceCommentSchema,
@@ -119,9 +120,7 @@ import { openSpace, type SpaceMinimum, spaceMember, spaceRequest } from "../perm
 import { myTasksMessages } from "../pwa/messages";
 import { spacesService } from "../service";
 import { isSpaceResourceId, permissionFromScopes, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "../service/access";
-import { InvalidActivityCursorError, type SpaceActivityIdentity } from "../service/activity";
-import { presentActivityOrigins } from "../service/activity-origins";
-import { itemActivityRow } from "../service/activity-timeline";
+import { InvalidActivityCursorError } from "../service/activity";
 import { authorizedSpace } from "../service/authorized-space";
 import { resolveByteRange } from "../service/byte-range";
 import { loadCalendarEvents, loadCalendarSources } from "../service/calendar-view";
@@ -259,19 +258,6 @@ const SpaceActivitySchema = z.object({
   occurrenceCount: z.number().int(),
   createdAt: z.string(),
   lastOccurredAt: z.string(),
-});
-
-/** A worded history row. `origin` names the durable work behind the change, with links only for those who may follow them. */
-const SpaceActivityRowSchema = z.object({
-  id: z.string(),
-  at: z.string(),
-  icon: z.string(),
-  sentence: z.string(),
-  by: z.string(),
-  summary: z.string(),
-  count: z.number().int(),
-  details: z.array(z.string()).describe("What the summary leaves out: the value before, or every changed field with both values"),
-  origin: z.object({ name: z.string(), href: z.string().nullable(), runHref: z.string().nullable() }).optional(),
 });
 
 const localizeApiResponse = async (c: Context, next: () => Promise<void>) => {
@@ -2660,7 +2646,7 @@ const app = new Hono<AuthContext>()
       tags: ["Spaces"],
       summary: "Update item",
       description:
-        "Update item properties. Use addAssigneeIds/removeAssigneeIds for concurrent assignment edits. expectedTitle mismatches return TITLE_CONFLICT (409). A task deadline is YYYY-MM-DD (all-day) or an ISO date-time (timed); null clears it. Responses include deadlineAllDay.",
+        "Update item properties. Use addAssigneeIds/removeAssigneeIds for concurrent assignment edits. A stale expectedTitle or expectedDescription returns TITLE_CONFLICT or DESCRIPTION_CONFLICT (409). A task deadline is YYYY-MM-DD (all-day) or an ISO date-time (timed); null clears it. Responses include deadlineAllDay.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(SpaceItemSchema, "Updated item"),
@@ -3037,55 +3023,33 @@ const app = new Hono<AuthContext>()
       const item = await requireItemInSpace(access.internalId!, c.req.param("itemId") ?? "");
       if (!item.ok) return respond(c, item);
       try {
-        const page = await spacesService.activity.list({
+        const history = await spacesService.item.history({
           subject: c.get("accessSubject"),
           spaceId: access.internalId!,
           itemId: item.data.id,
           ...c.req.valid("query"),
-          changes: true,
+          authority: auth.getAuthority(c),
+          caller: {
+            cookie: c.req.header("Cookie"),
+            authorization: c.req.header("Authorization"),
+            requestId: c.req.header("X-Request-Id"),
+            traceparent: c.req.header("traceparent"),
+            tracestate: c.req.header("tracestate"),
+            signal: c.req.raw.signal,
+          },
+          locale: getLocale(c),
+          timeZone: getTimeZone(c),
         });
-        const locale = getLocale(c);
-        const authority = auth.getAuthority(c);
-        const [origins, names] = await Promise.all([
-          presentActivityOrigins(
-            page.items,
-            authority,
-            {
-              cookie: c.req.header("Cookie"),
-              authorization: c.req.header("Authorization"),
-              requestId: c.req.header("X-Request-Id"),
-              traceparent: c.req.header("traceparent"),
-              tracestate: c.req.header("tracestate"),
-              signal: c.req.raw.signal,
-            },
-            locale,
-          ),
-          spacesService.activity.assigneeNames(page.items),
-        ]);
-        const subject = c.get("accessSubject");
-        const viewer: SpaceActivityIdentity =
-          subject.type === "user" ? { kind: "user", id: subject.userId } : { kind: "service_account", id: subject.serviceAccountId };
-        const assigneeId = subject.type === "user" ? subject.userId : subject.serviceAccountId;
         return respond(
           c,
           ok({
-            data: page.items.map(({ changes, ...event }) => ({
+            data: history.entries.map(({ event, row }) => ({
               ...event,
               space: { id: event.space.shortId, name: event.space.name, color: event.space.color },
               item: event.item ? { id: event.item.shortId, title: event.item.title } : null,
-              row: itemActivityRow(
-                { ...event, changes },
-                {
-                  names,
-                  viewer,
-                  assigneeId,
-                  locale,
-                  timeZone: getTimeZone(c),
-                  origin: origins.get(event.id),
-                },
-              ),
+              row,
             })),
-            nextCursor: page.nextCursor,
+            nextCursor: history.nextCursor,
           }),
         );
       } catch (error) {

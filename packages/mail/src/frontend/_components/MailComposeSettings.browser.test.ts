@@ -225,6 +225,32 @@ describe("Mailbox logo settings", () => {
         await page.context().close();
       }
     }, 30_000);
+
+    // The stage has a fixed height and cuts what stands outside it, so the words must fit under the motif.
+    test(`shows the whole title and sentence of a missing and a failed logo on ${device}`, async () => {
+      for (const [logo, title] of [
+        [null, "Noch kein Logo"],
+        ["fail", "Logo nicht geladen"],
+      ] as const) {
+        const page = await load(context, { locale: "de", permission: "admin", logo });
+        try {
+          await page.evaluate(() => window.answerLogoLoad());
+          await page.getByRole("heading", { name: title, exact: true }).waitFor();
+          const stage = await rect(page, "[data-mail-logo-stage]");
+          for (const part of ["svg", ".k2b-placeholder__title", ".k2b-placeholder__description"]) {
+            const box = await rect(page, `[data-mail-logo-stage] ${part}`);
+            expect({ part, above: box.y >= stage.y, below: box.y + box.height <= stage.y + stage.height }).toEqual({
+              part,
+              above: true,
+              below: true,
+            });
+          }
+          expect(page.errors).toEqual([]);
+        } finally {
+          await page.context().close();
+        }
+      }
+    }, 30_000);
   }
 
   test("shows the logo on the recipient's white paper in dark mode", async () => {

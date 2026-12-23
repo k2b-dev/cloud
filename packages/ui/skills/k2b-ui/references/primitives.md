@@ -1102,7 +1102,7 @@ decoration; where they say only when, it carries the name for screen readers); `
 takes a `mark` as well.
 
 `menu(row) => MenuEntry[]` gives each row its deeds (Files' "Rename",
-"Move to bin"), in groups with lines between them: a "…" at the
+"Move to bin"), in groups with air between them: a "…" at the
 row's end in a column of its own that keeps its room, shown only under the
 pointer, with the focus in the row or while its menu is open (the row then
 keeps the pointer's tint), no Tab stop; a right-click or a long press on the
@@ -1226,7 +1226,9 @@ out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
 `newTab` (with `href`: opens in a new tab, so a form beside the words keeps
 what was filled in, such as terms to accept), `icon` (a quiet symbol 6 px
 before the words, held to them on a wrapping line, such as the kind of a
-table in a list of names).
+table in a list of names), `wideOnly` (words the phone leaves out, such as
+a count beside a head's actions; never the only place of what a person
+needs).
 Every value that refers to a person, place, document or other destination
 uses `Text href`: it renders an `a`, keeps the surrounding ink and draws
 an underline with a 3 px offset. Do not add a blue tone. A leading `Mark`
@@ -1286,6 +1288,9 @@ dialog or a sheet it stands on the title's edge. Put it there directly, no
 wrapper and no `Section`. Markdown a person may edit in a form, such as
 instructions in a settings dialog, is a `MarkdownField` from
 `@k2b/editor/field`: it reads as `Prose` and loads the editor only to edit.
+Use `quiet` and `onBlur` for a description saved in place. For a comment,
+use `rows` and `maxRows` to bound growth and `send={{ label, busy }}` with
+`onSubmit` to keep the arrow beside the text.
 
 ### Inline
 
@@ -1414,8 +1419,8 @@ hours (`from`, `to`, `now` from the server, `spans` with `start`, `end`,
 ### Reactions
 
 `Reactions label reactions={[{ key, emoji, count, own?, label? }]} onToggle? add?`:
-reactions to a comment or message, a framed round chip per emoji with its
-count, pressed (app tint) where the reader reacted; `label` on a reaction
+reactions to a comment or message, a round chip per emoji with its count,
+as high as a tag (24 px) and without a frame, pressed (app tint) where the reader reacted; `label` on a reaction
 says who reacted (its hint). A press calls `onToggle(key)`; the app adds or
 takes back the reader's own and passes the new list; the chip keeps its
 place and the focus. `add: { onPick }` opens the searchable emoji picker,
@@ -1426,9 +1431,10 @@ opens the app's own picker at the button. A pick closes the built-in panel
 and calls `onPick(emoji)`. The app owns counts, distinct-emoji limits and
 save errors; at a limit, allow existing emoji and reject new ones in that
 callback. Without `onToggle` the chips are no controls. In a column the
-group stands on the text edge. Emoji and count stand 4 px apart. On a
-coarse pointer, chips and the add button stay visibly 36 px high, with
-8 px gaps; their hit areas reach 44 px high and meet without overlapping.
+group stands on the text edge. Emoji and count stand 4 px apart. The add
+button is a sign alone, with a quiet surface under the pointer. On a
+coarse pointer all stay 24 px high, with 8 px gaps; their hit areas reach
+44 px high and meet without overlapping.
 
 ### EmojiPicker
 
@@ -1581,9 +1587,12 @@ screens. Compact buttons keep 28 px.
   that takes no input; the browser leaves it out of a sent form),
   `autofocus` (only for the one field a page is for, never in a dialog).
   `align="end"` puts an amount at the end with tabular figures; `end="€"` adds a quiet unit without changing ordinary inputs.
-  Use `variant="subtle"` for a value people usually keep. A dashed
-  underline marks the editable text until hover or focus. It also works
-  with `multiline`. A single-line subtle input directly in a table cell fits a dense row.
+  Use `variant="subtle"` for a value people usually keep. It reads as
+  plain text, without a line or a frame; the pointer brings a light
+  surface and a pencil, touch always shows the pencil, and focus brings
+  the ordinary frame without moving the text. It also works
+  with `multiline`. A single-line subtle input directly in a table cell fits a dense row
+  and shows the cell's tint without a pencil.
   Keep the ordinary field for values people need to enter.
   Use `onCommit` to read the value on native `change`, for example to parse an amount.
   Without a `Field`, use `id` to connect a separate label and `invalid` with
@@ -1909,6 +1918,12 @@ screens. Compact buttons keep 28 px.
   and `renderers`. Use `initialPages="closed"` for a collapsed PDF page
   list or `initialFit="page"` for the whole page. A pane expands and
   restores without reloading. Use stable items and forward abort signals.
+  In a column, dialog, panel, tab or unfolded result that names the file,
+  reserve its height and add `compact`. Keep square edges and one strip of
+  tools below, between two lines. Put **Open large preview** with
+  `arrows-maximize` in the surrounding head. Use the same action for
+  `onOpen` on a fitted picture. `onPageChange` and the
+  item's `page` carry the page of a PDF from one view to the other.
   Serve the PDF engine, worker, and decoder modules emitted by the bundler
   with the app. A scan can contain up to 36 million pixels per image.
   For larger images the viewer offers the original PDF in a new tab.
@@ -2502,6 +2517,7 @@ For a button whose only deed is its menu, use `Menu` with words or an
   turns the `title` of a button or link without visible words into this tip. A `title`
   stays right only for the whole of words that a narrow place cuts.
 
+- Keep up to seven actions flat, group longer menus by task in sets of two to five with short localized titles after the untitled frequent actions, and put destructive actions last in red after a line.
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). `hosted` marks the page's own "…" in its head:
   a host that repeats it in a bar of its own on the phone
@@ -2569,8 +2585,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   (no heading); `choice: ""` when none is chosen yet. Options carry no
   `href`, `onNavigate`, `onClick`, `checked`, submenu or panel (the types
   refuse them): views that are pages are links in a plain section, the
-  open one with `page`. Lines around sections and before the
-  first `danger` entry come by themselves. `columns` (2 to 4) lays the sections side by
+  open one with `page`. Air around sections and before the
+  first `danger` entry comes by itself; a menu draws no line, and a
+  heading stands on the edge of the entries' signs. `columns` (2 to 4) lays the sections side by
   side, for a menu of three or more sections of a few entries each, such as
   an order's or an article's "…": give
   each section an `icon`, put a key in `meta`; a line runs over the whole
@@ -2741,18 +2758,22 @@ puts the action at the end. `Failed` uses the same marker and accepts
   that could not open: the code large as an outline, alone, centred, no head;
   stand it alone in a `Pane`. `compact` for a narrow column of words (the
   Reception frame): at its start, smaller, the ways out at full width.
-- `Empty`: a motif, one sentence and at most one underlined way out, in the
-  middle of its place. `text` says what is the matter ("No delivery yet." is
-  not "No results with this filter."), `illustration` (an `Illustration`)
+- `Empty`: a motif, a title, one sentence and at most one underlined way out,
+  in the middle of its place. `title` says what is the matter in two to five
+  words without a full stop ("No delivery yet" is not "No matching
+  deliveries"), `text` what a person can do or expect, without repeating the
+  title. `titleLevel` (2 when not set) is the heading level of the place.
+  `illustration` (an `Illustration`)
   names the situation; without it the motif is `welcome`, the first entry of a
-  place. `title` for a few words above the sentence, `inlineAction` for the
-  way out in the sentence. `action` (a button) and `secondary` (a quieter text
+  place. `inlineAction` is the way out in the sentence. `action` (a button) and `secondary` (a quieter text
   button after it, such as "Reset filters" and "Show the whole notebook")
   only where the way out is the page's main deed; the first stays the one a
   focus that comes to the state reaches. There is no icon and no coloured
   circle: `icon` and `tone` are deprecated and only choose the motif. In a
   menu, a list of suggestions, a lookup or the sidebar the same `Empty` is one
-  quiet line without a motif. Never draw an empty line of your own. Set
+  quiet line without a motif. In the list of a `Nav` it stands in the middle of
+  the room down to the foot, with the motif you choose as `illustration`. Never
+  draw an empty line of your own. Set
   `quiet` for that line only where content stays in sight, such as a calendar
   that keeps its empty days. `fill` for
   a state that is all its place holds, such as a panel page whose content it
@@ -2798,14 +2819,15 @@ puts the action at the end. `Failed` uses the same marker and accepts
   "loading" once. Rows of `Row` load with `Loading`, a `Table` with its own
   `loading`.
 - `Failed`: `quiet?` (one line without a drawing, where content stays in
-  sight), `fill?` (all a page-high `Canvas` holds), `text` (what could not be loaded and what stays as it is),
+  sight), `fill?` (all a page-high `Canvas` holds), `title` (what did not
+  load, such as "Notes not loaded"), `text` (what stays as it is and that one
+  can try again),
   `onRetry`; the button says "Try again". Only for data that never
   loaded, in its place; beside content that stays, a `Notice` strip with a
   retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
   retries on its own says so in the `StatusRow` without a button, and
   something a person must fix is a `Notice` that names the deed. It stands
-  in the middle of its place like `Empty`, with the motif `error`; `title`
-  adds a few words above the sentence, `<Illustration name="offline" />`
+  in the middle of its place like `Empty`, with the motif `error`; `<Illustration name="offline" />`
   says that the connection is gone.
 - `Illustration` takes `name`. Choose `welcome`, `folder`, `calendar`,
   `preview` or `upload` for the kind of space. Use `search` and `filter`

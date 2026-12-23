@@ -13,6 +13,7 @@ import {
   Input,
   Menu,
   type MenuEntry,
+  type MenuItem,
   Notice,
   type OnNavigate,
   Pane,
@@ -528,6 +529,28 @@ export default function MailWorkspaceV2(props: {
     bulkAction("mark_read"),
   ];
 
+  const selectionMenu = (folded: readonly MenuItem[]): MenuEntry[] => {
+    const trash = bulkAction("trash").label;
+    const items = folded.filter((item) => item.label !== trash);
+    const danger = folded.filter((item) => item.label === trash).map((item) => ({ ...item, danger: true }));
+    if (folded.length <= 7) return [...items, ...danger];
+    const markLabels = new Set([
+      bulkAction("mark_read").label,
+      bulkAction("mark_unread").label,
+      bulkAction("flag").label,
+      bulkAction("unflag").label,
+    ]);
+    const organizeLabels = new Set([bulkAction("move").label, bulkAction("junk").label, bulkAction("not_spam").label, bulkText().addTags]);
+    const marks = items.filter((item) => markLabels.has(item.label));
+    const organize = items.filter((item) => organizeLabels.has(item.label));
+    const first = items.filter((item) => !markLabels.has(item.label) && !organizeLabels.has(item.label));
+    return [
+      ...first,
+      { title: c().conversationText().organize, items: organize },
+      { title: c().conversationText().mark, items: marks },
+      ...danger,
+    ];
+  };
   const showTabs = () => conversations() && !c().data.folders.some((folder) => folder.id === c().data.folderId && folder.role === "sent");
   // With tabs the same search stays in the head through every width. Other folders keep their full-width search.
   const [tabular, setTabular] = createSignal<boolean>();
@@ -700,6 +723,7 @@ export default function MailWorkspaceV2(props: {
                               ? text().limitReached({ count: formatCount(selectionCount()) })
                               : text().selected({ count: formatCount(selectionCount()) }),
                           actions: selectionActions(),
+                          menu: selectionMenu,
                           clear: { label: text().clearSelection, onClick: () => c().exitHeadSelection() },
                         }
                       : undefined

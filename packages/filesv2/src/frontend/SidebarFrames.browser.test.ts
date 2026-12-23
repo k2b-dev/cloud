@@ -336,6 +336,41 @@ for (const [width, height] of [
   [1440, 900],
   [390, 844],
 ] as const)
+  test(`Activity names a whole storage by its label, never by the account's identifier, at ${width} px`, async () => {
+    const { page, context, errors } = await shell.open(browser, "aktivitaet-verwaltung", width, height);
+    try {
+      const said = async () => {
+        const text = (await page.locator(".filesv2-history").innerText()).replace(/\s+/g, " ");
+        return {
+          // three looks into it one after another are one line with their number
+          foreign: [...(text.match(/Felix Thal hat eine Ablage als Administration geöffnet(?: 3)?/g) ?? [])],
+          own: text.includes("Jonas Kern hat die Ablage Persönlich als Administration geöffnet"),
+          group: text.includes("Felix Thal hat die Ablage Einkauf als Administration geöffnet"),
+          setUp: text.includes("Sami Yilmaz hat eine Ablage eingerichtet"),
+          identifiers: text.match(/xk7qp|mso4z/g),
+        };
+      };
+      const expected = {
+        foreign: ["Felix Thal hat eine Ablage als Administration geöffnet 3"],
+        own: true,
+        group: true,
+        setUp: true,
+        identifiers: null,
+      };
+      expect(await said()).toEqual(expected);
+      await mount(page, "aktivitaet-verwaltung");
+      await shoot(page, "aktivitaet-verwaltung", width);
+      expect(await said()).toEqual(expected);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const)
   test(`the frame of a folder and of Activity keeps the v2 rules at ${width} px`, async () => {
     for (const state of ["ordner", "aktivitaet"]) {
       const { page, context, errors } = await shell.open(browser, state, width, height);

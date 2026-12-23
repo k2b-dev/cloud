@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { entry, hidden } from "../../test/history-fixtures";
 import type { ActivityEntry, ActivitySide } from "../activity-contracts";
 import type { FileEntry, FileVersion } from "../contracts";
-import { activityVersion } from "./activity-versions";
+import { activityVersion, isCurrentChange, isVersionChange, takeWritten } from "./activity-versions";
+import { historyRows } from "./history-actions";
 
 const file: FileEntry = {
   name: "Notes.txt",
@@ -54,4 +55,22 @@ test("read-only files and missing saved content never offer a restore", () => {
     restorable: null,
   });
   expect(activityVersion(change(), file, [])).toEqual({ current: 1, restorable: null });
+});
+
+test("of saves in a row, every version takes its own save and the earlier ones that led to it", () => {
+  const save = (revision: string, minute: number) =>
+    change({ action: "file.edit", via: "office", time: `2026-10-20T12:${minute}:00.000Z`, after: { ...side, revision } });
+  const saves = [save("current", 30), save("lost", 25), save("v2", 20), save("v1", 10)];
+  const [group, ...others] = historyRows(saves, { batches: false });
+  expect([group!.kind, others.length]).toEqual(["saves", 0]);
+  const revisions = (row: ReturnType<typeof takeWritten>) => row?.taken.entries.map((one) => (one.after as typeof side).revision);
+
+  const first = takeWritten(group!, (one) => isVersionChange(one, versions[1]!));
+  const second = takeWritten(first!.rest!, (one) => isVersionChange(one, versions[0]!));
+  const last = takeWritten(second!.rest!, (one) => isCurrentChange(one, file));
+  expect([first, second, last].map(revisions)).toEqual([["v1"], ["v2"], ["current", "lost"]]);
+  expect([first, second, last].map((row) => row!.taken.kind)).toEqual(["single", "single", "saves"]);
+  expect(last!.rest).toBeNull();
+  // Filegate versions carry an ID of their own: nothing is guessed from the time or the order.
+  expect(takeWritten(group!, (one) => isVersionChange(one, { id: "20261020T121000Z" }))).toBeNull();
 });
