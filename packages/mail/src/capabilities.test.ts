@@ -301,7 +301,6 @@ const messageActionFixture: searchActions.MessageActionState = {
   senderIdentityId,
   sourceFolderId: folderId,
   sourceFolderInternalId: internalFolderId,
-  canReply: true,
   canForward: true,
   canArchive: true,
 };
@@ -456,27 +455,23 @@ describe("mail capabilities", () => {
       expect(update).not.toHaveBeenCalled();
     });
 
-    test.each([
-      ["the same reply pressed again", "reply", internalMessageId],
-      ["a reply to all", "reply_all", internalMessageId],
-      ["a reply to another message of the conversation", "reply", internalConversationId],
-    ] as const)("Reply opens the draft that is there: %s", async (_name, intent, sourceMessageId) => {
+    test("Reply never opens a draft that answers another message", async () => {
       spyOn(drafts, "materializeDraftSeed").mockResolvedValue(
-        ok({ ...mutableDraftFixture, intent, sourceMessageId, creationOutcome: "existing" }),
+        ok({ ...mutableDraftFixture, intent: "reply", sourceMessageId: internalConversationId, creationOutcome: "existing" }),
+      );
+      expect(await mailCapabilities.actions["message.reply"].run({ senderIdentityId }, actionContext())).toMatchObject({
+        ok: false,
+        error: { status: 409, message: expect.stringContaining("already has an open draft") },
+      });
+    });
+
+    test.each(["reply", "reply_all"] as const)("Reply opens the draft that already answers this message: %s", async (intent) => {
+      spyOn(drafts, "materializeDraftSeed").mockResolvedValue(
+        ok({ ...mutableDraftFixture, intent, sourceMessageId: internalMessageId, creationOutcome: "existing" }),
       );
       expect(await mailCapabilities.actions["message.reply"].run({ senderIdentityId }, actionContext())).toMatchObject({
         ok: true,
         data: { links: [{ rel: "open" }, { rel: "edit", href: `/app/mail/${mailboxId}/compose/${draftId}` }] },
-      });
-    });
-
-    test("Forward never opens the forward of another message", async () => {
-      spyOn(drafts, "materializeDraftSeed").mockResolvedValue(
-        ok({ ...mutableDraftFixture, intent: "forward", sourceMessageId: internalConversationId, creationOutcome: "existing" }),
-      );
-      expect(await mailCapabilities.actions["message.forward"].run({ senderIdentityId }, actionContext())).toMatchObject({
-        ok: false,
-        error: { status: 409 },
       });
     });
 
@@ -636,7 +631,7 @@ describe("mail capabilities", () => {
         }) as never,
       );
       spyOn(searchActions, "listMessageActionStates").mockResolvedValue([
-        { ...state, canReply: false, canForward: false, sourceFolderId: null },
+        { ...state, senderIdentityId: null, canForward: false, sourceFolderId: null },
       ]);
       const result = await mailCapabilities.queries.search.run({ query: "question", limit: 10, tags: [] }, context);
       if (!result.ok) throw new Error("Expected search success");

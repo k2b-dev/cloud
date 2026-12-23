@@ -21,7 +21,6 @@ Archive queues a move for one message in its current source folder and keeps
 the search preview open.
 
 If an Action is missing, check current write access, the verified sender,
-and the archive folder and provider rights. An open reply leaves only Reply,
-which opens it; a scheduled mail or one being sent leaves neither Reply nor
-Forward. Several active source folders besides All Mail make Archive unavailable. A 409 after
+and the archive folder and provider rights. An open draft in the conversation
+removes only Forward. Several active source folders besides All Mail make Archive unavailable. A 409 after
 selecting Archive means the placement changed; search again before retrying.

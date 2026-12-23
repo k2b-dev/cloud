@@ -13,9 +13,7 @@ export type MessageActionState = {
   senderIdentityId: string | null;
   sourceFolderId: string | null;
   sourceFolderInternalId: string | null;
-  /** A new reply, or the conversation's open one that a person can still write on. */
-  canReply: boolean;
-  /** A new forward, or the open one of exactly this message. */
+  /** False while the conversation has another open draft than the forward of exactly this message. */
   canForward: boolean;
   canArchive: boolean;
 };
@@ -34,11 +32,11 @@ export const listMessageActionStates = async (
     SELECT message.id AS "messageId", message.mailbox_id AS "mailboxId", mailbox.short_id AS "mailboxShortId",
       message.subject, conversation.id AS "conversationId", conversation.short_id AS "conversationShortId",
       sender.short_id AS "senderIdentityId", source.short_id AS "sourceFolderId", source.id AS "sourceFolderInternalId",
-      conversation.id IS NOT NULL AND sender.short_id IS NOT NULL
-        AND (open_draft.state IS NULL OR (open_draft.state = 'draft' AND open_draft.intent IN ('reply', 'reply_all'))) AS "canReply",
-      conversation.id IS NOT NULL AND sender.short_id IS NOT NULL
-        AND (open_draft.state IS NULL OR (open_draft.state = 'draft' AND open_draft.intent = 'forward'
-          AND open_draft.source_message_id = message.id)) AS "canForward",
+      conversation.id IS NOT NULL AND sender.short_id IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM mail.drafts draft WHERE draft.conversation_id = conversation.id
+          AND draft.origin = 'user' AND draft.intent <> 'new' AND draft.state IN ('draft', 'scheduled', 'sending')
+          AND NOT (draft.intent = 'forward' AND draft.source_message_id = message.id)
+      ) AS "canForward",
       EXISTS (SELECT 1 FROM mail.binding_folder_refs folder_ref
         JOIN mail.provider_bindings binding ON binding.id = folder_ref.binding_id AND binding.state IN ('active', 'degraded')
         WHERE folder_ref.folder_id = source.id AND folder_ref.missing_since IS NULL
@@ -54,9 +52,6 @@ export const listMessageActionStates = async (
       WHERE link.message_id = message.id HAVING count(*) = 1
     ) membership ON true
     LEFT JOIN mail.conversations conversation ON conversation.id = membership.id
-    -- A conversation holds at most one of these (drafts_one_open_reply_idx).
-    LEFT JOIN mail.drafts open_draft ON open_draft.conversation_id = conversation.id
-      AND open_draft.origin = 'user' AND open_draft.intent <> 'new' AND open_draft.state IN ('draft', 'scheduled', 'sending')
     -- As the composer: the address the mail went to answers it, then the one that sent it, then the default.
     LEFT JOIN LATERAL (
       SELECT identity.short_id FROM mail.sender_identities identity

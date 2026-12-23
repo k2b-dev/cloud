@@ -1170,7 +1170,8 @@ const hitViews = async (
     const concreteMessageId = attachmentMatch?.messageId ?? message.id;
     const state = stateByMessage.get(concreteMessageId);
     const actions: NonNullable<CloudResourceView["actions"]> = [];
-    if (state?.canReply && state.senderIdentityId) {
+    // Reply stays while the conversation has an open draft: it opens the draft for this message, or says that another is open.
+    if (state?.conversationId && state.senderIdentityId) {
       actions.push({
         action: "message.reply",
         input: { senderIdentityId: state.senderIdentityId },
@@ -3511,7 +3512,7 @@ const messageDraftAction = (intent: "reply" | "forward") => ({
   title: intent === "reply" ? "Reply" : "Forward",
   description:
     intent === "reply"
-      ? "Create an editable reply draft for exactly this message, or open the reply draft its conversation already has. Never sends mail or replaces an existing draft."
+      ? "Create an editable reply draft for exactly this message. Never sends mail or replaces an existing draft."
       : "Create an editable forwarding draft for exactly this message, with its source attachments. Never sends mail or replaces an existing draft.",
   // For a person at a search result. Resource Code uses draft.create, whose mailbox target Cloud checks.
   code: false as const,
@@ -3550,14 +3551,12 @@ const messageDraftAction = (intent: "reply" | "forward") => ({
       input: { idempotencyKey: stableUuid(key.data), origin, draft: seed.content },
     });
     if (!result.ok) return result;
-    // The conversation's one open draft stays as it is. Reply opens it, as Mail's own reply box does, also when it answers
-    // another message of the conversation. A forward carries its message in the text, so only the same one opens.
+    // The conversation's one open draft stays as it is. The same message again opens it. A draft for another message may
+    // go to other people, so it is named instead, as Mail's own reply box does.
     const found = result.data.creationOutcome === "existing" || result.data.creationOutcome === "suggestion_skipped";
-    const same =
-      intent === "reply"
-        ? result.data.intent === "reply" || result.data.intent === "reply_all"
-        : result.data.intent === "forward" && result.data.sourceMessageId === state.messageId;
-    if (found && !same) return fail(localizedConflict(mailCapabilityMessages(context.locale).searchDraftExists));
+    const kind = result.data.intent === "reply_all" ? "reply" : result.data.intent;
+    if (found && (kind !== intent || result.data.sourceMessageId !== state.messageId))
+      return fail(localizedConflict(mailCapabilityMessages(context.locale).searchDraftExists));
     const ids = await draftPublicIds([result.data]);
     const draftId = requirePublicId(ids.drafts, result.data.id);
     const href = draftHref(state.mailboxShortId, draftId);

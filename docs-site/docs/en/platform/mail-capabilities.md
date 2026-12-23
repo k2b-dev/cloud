@@ -40,7 +40,7 @@ their `target`; their input contains no mailbox ID:
 
 | Action | Input | Result |
 | --- | --- | --- |
-| `message.reply` | `senderIdentityId` | Editable reply draft, new or the open one |
+| `message.reply` | `senderIdentityId` | Editable reply draft |
 | `message.forward` | `senderIdentityId` | Editable forwarding draft with source attachments |
 | `message.archive` | `sourceFolderId` | Queued move of this message to the mailbox's archive |
 
@@ -51,16 +51,12 @@ text in the body, where the person can shorten it. They send nothing; other
 members of a shared mailbox can see the draft. Their result includes `open`
 and `edit` links to the Mail composer.
 
-A conversation holds one open reply or forwarding draft. While it has one,
-search offers only the Action that leads to it:
-
-- **An open reply:** every message of the conversation offers Reply. It returns
-  that draft, also when the draft answers another message.
-- **An open forward:** only the forwarded message offers Forward.
-- **A scheduled mail or one being sent:** search offers neither.
-
-A call that does not match the open draft answers 409. The draft always keeps
-its text and mode.
+A conversation holds one open reply or forwarding draft. The same Action for
+the same message returns the draft that is already there; Reply also returns a
+reply to all. Any other open draft answers 409 with a sentence for the person,
+and keeps its text and mode. While a conversation has an open draft, search
+still offers Reply on every message, and Forward only on the message whose
+forward is open.
 
 Archive appears only when the message has one unambiguous active source
 folder, a resolved archive destination and the required provider rights. A copy
