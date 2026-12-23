@@ -185,7 +185,10 @@ export default function NotesListScreen(
     void showChanges(href(next));
   };
   const when = (at: string) => dates.formatDateTimeRelative(at, { ...props.ctx.dateConfig, base: props.now });
-  const emptyText = () => (filtered() ? t().noMatches : inFavorites() ? t().noFavoritesYet : t().noNotesYet);
+  /** The tag is the only condition: an old link, or a tag that left its last note, and no other filter is to blame. */
+  const onlyTag = () => Boolean(state().filters.tag) && !state().search && state().filters.favorite === undefined;
+  const emptyText = () =>
+    onlyTag() ? t().tagWithoutNotes : filtered() ? t().noMatches : inFavorites() ? t().noFavoritesYet : t().noNotesYet;
   const timeOf = (note: PageListEntry) => when(state().sort.field === "created" ? note.createdAt : note.updatedAt);
   const tagHref = (tag: string) => href(query().set(query().reset(), "tag", tag) ?? query().reset());
 
