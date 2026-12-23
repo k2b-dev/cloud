@@ -56,7 +56,7 @@ import { directoryContext } from "./directory-pages";
 import { readDroppedEntries, uploadRelativePath } from "./dropped-files";
 import FileInspector from "./FileInspector";
 import FileList, { type FileOperationView, type FileRow, type RowAttributes, type VirtualRow } from "./FileList";
-import FilePreview, { FolderPreview } from "./FilePreview";
+import { FolderPreview, FolderReadme } from "./FilePreview";
 import { TagSearch } from "./FileTags";
 import FileThumbnail from "./FileThumbnail";
 import FolderHeading from "./FolderHeading";
@@ -1841,8 +1841,8 @@ export default function Browser(props: {
           </header>
           <Show when={props.directory.readme}>
             {(readme) => (
-              <section class="filesv2-folder-readme filesv2-preview" aria-label={b().folderReadme}>
-                <FilePreview baseId={baseId()} entry={readme()} onDownload={() => startDownload([readme()])} />
+              <section aria-label={b().folderReadme}>
+                <FolderReadme baseId={baseId()} entry={readme()} onExpand={() => preview(readme())} />
               </section>
             )}
           </Show>

@@ -1,8 +1,9 @@
 import { LocaleProvider, lightboxRenderers } from "@k2b/ui";
 import { Lightbox } from "@k2b/ui/v2";
-import { createMemo, createSignal, Show } from "solid-js";
+import { createMemo, createSignal, For, Show } from "solid-js";
 import { render } from "solid-js/web";
 import type { FileEntry } from "../contracts";
+import FilePreview, { FolderReadme } from "./FilePreview";
 import { fileLightboxItem } from "./file-lightbox";
 
 /** Opens the real Files items in the Lightbox from a browser test; the test serves every request with invented files. */
@@ -10,6 +11,8 @@ declare global {
   interface Window {
     preview: {
       open: (names: { name: string; size: number }[], start: string, options?: { editable?: boolean; readOnly?: boolean }) => void;
+      /** Shows the small previews of these files, as their details do; `readme` shows one as its folder's description. */
+      small: (files: { name: string; size: number }[], readme?: boolean) => void;
       downloads: string[];
       edits: string[];
       shares: string[];
@@ -26,6 +29,7 @@ const file = (name: string, size: number, readOnly?: boolean): FileEntry => ({
   revision: `r-${name}`,
   actions: { write: !readOnly, move: true, share: true },
 });
+const [small, setSmall] = createSignal<{ files: readonly FileEntry[]; readme?: boolean }>({ files: [] });
 const [files, setFiles] = createSignal<readonly FileEntry[] | null>(null);
 const [index, setIndex] = createSignal(0);
 const [options, setOptions] = createSignal<{ editable?: boolean; readOnly?: boolean }>({});
@@ -45,6 +49,7 @@ window.preview = {
   downloads: [],
   edits: [],
   shares: [],
+  small: (names, readme) => setSmall({ files: names.map(({ name, size }) => file(name, size)), readme }),
   open: (names, start, next = {}) => {
     const entries = names.map(({ name, size }) => file(name, size, next.readOnly));
     setOptions(next);
@@ -77,6 +82,17 @@ render(() => {
   return (
     <LocaleProvider locale={document.documentElement.lang || "en"}>
       <button type="button">Open</button>
+      <div style={{ display: "flex", "flex-wrap": "wrap", gap: "24px", padding: "24px" }}>
+        <For each={small().files}>
+          {(entry) => (
+            <section aria-label={entry.name} style={{ width: small().readme ? "100%" : "377px" }}>
+              <Show when={small().readme} fallback={<FilePreview baseId="personal" entry={entry} onExpand={() => setFiles([entry])} />}>
+                <FolderReadme baseId="personal" entry={entry} onExpand={() => setFiles([entry])} />
+              </Show>
+            </section>
+          )}
+        </For>
+      </div>
       <Show when={files()}>
         <Lightbox renderers={lightboxRenderers} items={items()} index={index()} onIndexChange={setIndex} onClose={() => setFiles(null)} />
       </Show>

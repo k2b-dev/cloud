@@ -1,13 +1,16 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
+import { files as archive } from "@k2b/stdlib/browser";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
 import { pdfFixture, scanFixture } from "../../../ui/test/pdf-fixture";
 
-// Files shows a file large in the Lightbox of @k2b/ui: pictures and videos from a short-lived lease, PDFs from Files'
-// own inline address, text read within its bound, and the commands the preview dialog had. pdf.js, the top layer and
-// range requests need a real engine, so the harness is an ES module with its chunks, as in the app.
+// Files shows a file small in its details and large in the Lightbox of @k2b/ui: pictures and videos from a short-lived
+// lease, PDFs from Files' own inline address, texts and tables read through Cloud, and the commands the preview dialog
+// had. pdf.js, the top layer and range requests need a real engine, so the harness is an ES module with its chunks, as
+// in the app. The page and the storage are two servers: as in an installation, the storage has an origin of its own
+// and sends no CORS headers. A route of Playwright cannot stand in for it, because it adds those headers by itself.
 const ui = new URL("../../../ui/", import.meta.url).pathname;
 const appCss = readFileSync(new URL("../styles/app.css", import.meta.url), "utf8").replace(
   /^@(import|source|custom-variant)[^\n]*\n/gm,
@@ -66,10 +69,32 @@ const html = (lang: string) =>
   `<link rel="stylesheet" href="/tabler.css"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/styles.css">` +
   `</head><body class="k2b-ui" data-theme="light"><div id="root"></div><script type="module" src="/harness.js"></script></body></html>`;
 
+const relationships = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const workbook = await archive.createZip([
+  {
+    filename: "xl/workbook.xml",
+    source: `<workbook xmlns:r="${relationships}"><sheets><sheet name="Tents" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+  },
+  {
+    filename: "xl/_rels/workbook.xml.rels",
+    source: `<Relationships><Relationship Id="rId1" Type="${relationships}/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+  },
+  {
+    filename: "xl/worksheets/sheet1.xml",
+    source: `<worksheet><sheetData><row r="1"><c r="A1"><v>4711</v></c></row></sheetData></worksheet>`,
+  },
+]);
 /** Invented demo files. */
 const files: Record<string, [string, string | Buffer]> = {
-  "README.md": ["text/markdown", "# Summer party 2026\n\nEverything the organising team needs.\n\n- Grill\n- Drinks\n"],
+  "README.md": [
+    "text/markdown",
+    "# Summer party 2026\n\nEverything the organising team needs.\n\n- Grill\n- Drinks\n\nVenue: [Riverside meadow](https://example.org/meadow)\n",
+  ],
   "Packing_list.txt": ["text/plain", "Packing list\n\n- Pavilion 6 x 3 m\n- Stage platforms (4)\n"],
+  "Stock.csv": ["text/csv", "Item;Count\nPavilion;3\nStage platform;4\nExtension lead;12\n"],
+  "Settings.json": ["application/json", JSON.stringify({ venue: "Riverside meadow", guests: 180 }, null, 2)],
+  "Costs.xlsx": ["application/octet-stream", Buffer.from(workbook)],
+  "Song.mp3": ["audio/mpeg", "ID3"],
   "Poster.svg": [
     "image/svg+xml",
     `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1000"><rect width="1600" height="1000" fill="#0e7490"/></svg>`,
@@ -99,71 +124,105 @@ afterAll(async () => {
 type Session = {
   tab: Page;
   errors: string[];
-  leases: string[];
+  /** The leases a page asked for, with why. */
+  leases: { name: string; intent: string }[];
+  /** The bytes a page read through Cloud. */
+  contents: string[];
   failing: Set<string>;
   /** Settles with the first `Range` header the video's lease answered with 206 and part of the clip. */
-  ranged: Promise<string>;
+  ranged: PromiseWithResolvers<string>;
 };
+/** What the two servers remember of the running test; the tests of a file run one after another. */
+let session: Omit<Session, "tab" | "errors">;
+const body = (name: string) => (files[name] ? new Uint8Array(Buffer.from(files[name][1])) : undefined);
+
+/** The object storage: its own origin, no CORS headers. */
+const storageServer = () =>
+  Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(request) {
+      const name = Buffer.from(new URL(request.url).pathname.slice("/objects/".length), "hex").toString();
+      const bytes = body(name);
+      if (!bytes) return new Response(null, { status: 404 });
+      const video = files[name]![0].startsWith("video/");
+      const type = video ? "application/octet-stream" : files[name]![0];
+      const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.get("range") ?? "");
+      if (!range) return new Response(bytes, { headers: { "content-type": type, "accept-ranges": "bytes" } });
+      const first = Number(range[1]);
+      const last = Math.min(range[2] ? Number(range[2]) : bytes.length - 1, bytes.length - 1);
+      if (video) session.ranged.resolve(range[0]);
+      return new Response(bytes.subarray(first, last + 1), {
+        status: 206,
+        headers: { "content-type": type, "accept-ranges": "bytes", "content-range": `bytes ${first}-${last}/${bytes.length}` },
+      });
+    },
+  });
+/** Cloud: the page, and Files' answers to it. */
+const cloudServer = () =>
+  Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const url = new URL(request.url);
+      const path = decodeURIComponent(url.pathname);
+      if (path === "/") return new Response(html("en"), { headers: { "content-type": "text/html" } });
+      if (path === "/api/filesv2/bases/personal/download") {
+        const input: { path: string; intent: string } = await request.json();
+        const name = input.path.split("/").at(-1)!;
+        session.leases.push({ name, intent: input.intent });
+        if (session.failing.delete(name)) return Response.json({ code: "unavailable", message: "Storage is unavailable" }, { status: 503 });
+        return Response.json({
+          url: new URL(`/objects/${Buffer.from(name).toString("hex")}`, storage.url).href,
+          method: "GET",
+          expires: "2026-09-28T11:00:00.000Z",
+        });
+      }
+      if (path === "/api/filesv2/bases/personal/content") {
+        const input: { path: string } = await request.json();
+        const name = input.path.split("/").at(-1)!;
+        session.contents.push(name);
+        if (session.failing.delete(name)) return Response.json({ code: "unavailable", message: "Storage is unavailable" }, { status: 503 });
+        return new Response(body(name), { headers: { "content-type": files[name]![0], etag: '"r-1"' } });
+      }
+      if (path.startsWith("/app/filesv2/pdf/personal/"))
+        return new Response(body(path.split("/").at(-1)!), { headers: { "content-type": "application/pdf" } });
+      if (path === "/api/filesv2/bases/personal/preview") {
+        const name = url.searchParams.get("path")!.split("/").at(-1)!;
+        // The service keeps the first 2 KB of a text and draws pages and pictures; here only the text is asked for.
+        if (url.searchParams.get("size") === "text" && files[name])
+          return new Response(body(name)!.subarray(0, 2048), { headers: { "content-type": "text/plain; charset=utf-8" } });
+        if (name === "Report.pdf") return new Response(firstPage, { headers: { "content-type": "image/svg+xml" } });
+        return Response.json({ code: "preview_unsupported", message: "" }, { status: 404 });
+      }
+      const asset = sheets[path] ?? assets.get(path);
+      if (asset)
+        return new Response(typeof asset[1] === "string" ? asset[1] : new Uint8Array(asset[1]), { headers: { "content-type": asset[0] } });
+      if (path.endsWith(".woff2")) return new Response(Bun.file(`${ui}dist${path}`), { headers: { "content-type": "font/woff2" } });
+      return new Response(null, { status: 404 });
+    },
+  });
+const firstPage = `<svg xmlns="http://www.w3.org/2000/svg" width="226" height="320"><rect width="100%" height="100%" fill="#fff"/><rect x="20" y="30" width="150" height="10" fill="#1e3a8a"/></svg>`;
+let storage: ReturnType<typeof storageServer>;
+let cloud: ReturnType<typeof cloudServer>;
+beforeAll(() => {
+  storage = storageServer();
+  cloud = cloudServer();
+});
+afterAll(() => {
+  storage?.stop(true);
+  cloud?.stop(true);
+});
+
 const start = async (options: BrowserContextOptions): Promise<Session> => {
   const context = await browser.newContext({ ...options, reducedMotion: "reduce" });
   const tab = await context.newPage();
   tab.setDefaultTimeout(12_000);
-  const ranged = Promise.withResolvers<string>();
-  const session: Session = { tab, errors: pageErrors(tab), leases: [], failing: new Set(), ranged: ranged.promise };
-  await tab.route("http://lightbox.test/**", async (route) => {
-    const url = new URL(route.request().url());
-    const path = decodeURIComponent(url.pathname);
-    if (path === "/") return route.fulfill({ contentType: "text/html", body: html("en") });
-    if (path === "/api/filesv2/bases/personal/download") {
-      const name = (route.request().postDataJSON() as { path: string }).path.split("/").at(-1)!;
-      session.leases.push(name);
-      if (session.failing.delete(name))
-        return route.fulfill({ status: 503, json: { error: "unavailable", message: "Storage is unavailable" } });
-      return route.fulfill({
-        json: {
-          url: `http://lightbox.test/v1/direct/${Buffer.from(name).toString("hex")}`,
-          method: "GET",
-          expires: "2026-09-28T11:00:00.000Z",
-        },
-      });
-    }
-    if (path.startsWith("/app/filesv2/pdf/personal/")) {
-      const name = path.split("/").at(-1)!;
-      return route.fulfill({ contentType: "application/pdf", body: Buffer.from(files[name]![1]) });
-    }
-    if (path.startsWith("/v1/direct/")) {
-      const name = Buffer.from(path.slice("/v1/direct/".length), "hex").toString();
-      const file = files[name];
-      if (!file) return route.fulfill({ status: 404 });
-      const body = Buffer.from(file[1]);
-      const video = file[0].startsWith("video/");
-      const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? "");
-      const headers = { "access-control-allow-origin": "*", "accept-ranges": "bytes" };
-      if (range) {
-        const first = Number(range[1]);
-        const last = Math.min(range[2] ? Number(range[2]) : body.length - 1, body.length - 1);
-        await route.fulfill({
-          status: 206,
-          contentType: video ? "application/octet-stream" : file[0],
-          body: body.subarray(first, last + 1),
-          headers: { ...headers, "content-range": `bytes ${first}-${last}/${body.length}` },
-        });
-        if (video) ranged.resolve(range[0]);
-        return;
-      }
-      return route.fulfill({ contentType: video ? "application/octet-stream" : file[0], body, headers });
-    }
-    if (path.endsWith("/preview")) return route.fulfill({ status: 404, json: { code: "preview_unsupported", message: "" } });
-    const sheet = sheets[path];
-    if (sheet) return route.fulfill({ contentType: sheet[0], body: sheet[1] });
-    const asset = assets.get(path);
-    if (asset) return route.fulfill({ contentType: asset[0], body: asset[1] });
-    if (path.endsWith(".woff2")) return route.fulfill({ contentType: "font/woff2", body: readFileSync(`${ui}dist${path}`) });
-    return route.fulfill({ status: 404 });
-  });
-  await tab.goto("http://lightbox.test/");
+  session = { leases: [], contents: [], failing: new Set(), ranged: Promise.withResolvers<string>() };
+  const errors = pageErrors(tab);
+  await tab.goto(cloud.url.href);
   await tab.waitForFunction(() => !!window.preview);
-  return session;
+  return { tab, errors, ...session };
 };
 const show = async (tab: Page, name: string, options: { editable?: boolean; readOnly?: boolean } = {}) => {
   await tab.evaluate(([list, name, options]) => window.preview.open(list, name, options), [all, name, options] as const);
@@ -198,7 +257,7 @@ describe("Files in the Lightbox", () => {
 
   test("text copies its content; Download runs Files' own download", async () => {
     const { tab } = await start(desktop);
-    // The test origin is not secure, so the page gets no clipboard; a stand-in keeps what Copy writes.
+    // A stand-in keeps what Copy writes.
     await tab.evaluate(() => {
       const copied: string[] = [];
       Object.assign(window, { copied });
@@ -216,6 +275,32 @@ describe("Files in the Lightbox", () => {
     }
   });
 
+  test("texts and tables open although the storage lets no other origin read it; Cloud serves their bytes", async () => {
+    const session = await start(desktop);
+    const { tab, errors } = session;
+    try {
+      const stage = tab.locator(".k2-lightbox-stage");
+      for (const [name, words] of [
+        ["README.md", "Everything the organising team needs."],
+        ["Packing_list.txt", "Stage platforms (4)"],
+        ["Settings.json", "Riverside meadow"],
+        ["Stock.csv", "Extension lead"],
+        ["Costs.xlsx", "4,711"],
+      ] as const) {
+        await show(tab, name);
+        await stage.getByText(words).first().waitFor();
+        if (shots) await tab.screenshot({ path: `${shots}/files-lightbox-${name}-light-1440.png` });
+        await tab.keyboard.press("Escape");
+      }
+      // No read of the page goes to the storage, so no installation needs CORS rules on its bucket.
+      expect(session.leases).toEqual([]);
+      expect(session.contents).toEqual(["README.md", "Packing_list.txt", "Settings.json", "Stock.csv", "Costs.xlsx"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await tab.context().close();
+    }
+  });
+
   test("a picture comes from a fresh lease; a failed lease offers Try again, which asks for a new one", async () => {
     const session = await start(desktop);
     const { tab } = session;
@@ -224,7 +309,10 @@ describe("Files in the Lightbox", () => {
       await show(tab, "Poster.svg");
       await tab.getByRole("button", { name: "Try again" }).click();
       await tab.locator(".k2-lightbox-image").waitFor();
-      expect(session.leases.filter((name) => name === "Poster.svg").length).toBe(2);
+      expect(session.leases).toEqual([
+        { name: "Poster.svg", intent: "open" },
+        { name: "Poster.svg", intent: "open" },
+      ]);
       if (shots) await tab.screenshot({ path: `${shots}/files-lightbox-bild-light-1440.png` });
     } finally {
       await tab.context().close();
@@ -277,7 +365,7 @@ describe("Files in the Lightbox", () => {
           return dark;
         });
         expect(ink).toBeGreaterThan(1000);
-        expect(decoders).toEqual([expect.stringContaining(`http://lightbox.test/pdf-viewer-${decoder}-`)]);
+        expect(decoders).toEqual([expect.stringContaining(`${cloud.url.href}pdf-viewer-${decoder}-`)]);
         expect(errors).toEqual([]);
       } finally {
         await tab.context().close();
@@ -290,9 +378,7 @@ describe("Files in the Lightbox", () => {
     const { tab } = session;
     try {
       // WebKit also reports a stand-in for the media request with status 0 and no headers; the lease's own answer follows.
-      const lease = tab.waitForResponse(
-        (response) => new URL(response.url()).pathname.startsWith("/v1/direct/") && response.status() !== 0,
-      );
+      const lease = tab.waitForResponse((response) => new URL(response.url()).pathname.startsWith("/objects/") && response.status() !== 0);
       await show(tab, "Clip.webm");
       // The lease offers byte ranges, so the player can seek without reading the whole file first.
       expect((await lease).headers()["accept-ranges"]).toBe("bytes");
@@ -322,7 +408,7 @@ describe("Files in the Lightbox", () => {
       expect(await nameShown(tab)).toBe("Clip.webm");
       // When an engine asks for a range is its own choice: Chromium starts with one, WebKit may read the small clip with
       // one plain GET first and asks for ranges to probe its end and to seek. Either way the lease answers part of it (#3249).
-      expect(await session.ranged).toMatch(/^bytes=\d+-\d*$/);
+      expect(await session.ranged.promise).toMatch(/^bytes=\d+-\d*$/);
     } finally {
       await tab.context().close();
     }
@@ -353,6 +439,86 @@ describe("Files in the Lightbox", () => {
       ).toBe("grid");
       await settled(tab);
       if (shots) await tab.screenshot({ path: `${shots}/files-lightbox-bild-light-390.png` });
+    } finally {
+      await tab.context().close();
+    }
+  });
+});
+
+describe("the small preview", () => {
+  const shown = {
+    "README.md": "Everything the organising team needs.",
+    "Packing_list.txt": "Stage platforms (4)",
+    "Settings.json": "Riverside meadow",
+    "Stock.csv": "Extension lead",
+  };
+  const names = [...Object.keys(shown), "Report.pdf", "Poster.svg", "Clip.webm", "Song.mp3", "Costs.xlsx"];
+  const small = (tab: Page) =>
+    tab.evaluate(
+      (files) => window.preview.small(files),
+      names.map((name) => all.find((file) => file.name === name)!),
+    );
+
+  test("is one frame with one button for every type, and never counts as opening the file", async () => {
+    const session = await start(desktop);
+    const { tab, errors } = session;
+    try {
+      await small(tab);
+      for (const [name, words] of Object.entries(shown)) await tab.getByLabel(name, { exact: true }).getByText(words).first().waitFor();
+      for (const name of ["Report.pdf", "Poster.svg", "Clip.webm"])
+        await tab.getByLabel(name, { exact: true }).locator("[data-ready]").waitFor({ state: "attached" });
+      for (const name of ["Song.mp3", "Costs.xlsx"]) await tab.getByLabel(name, { exact: true }).locator(".k2b-file-type-icon").waitFor();
+      const frames = await tab.locator("section").evaluateAll((sections) =>
+        sections.map((section) => {
+          const frame = section.querySelector<HTMLElement>(".filesv2-glance")!;
+          const style = getComputedStyle(frame);
+          return {
+            height: Math.round(frame.getBoundingClientRect().height),
+            radius: style.borderTopLeftRadius,
+            border: style.borderTopWidth,
+            buttons: [...section.querySelectorAll("button, a, [tabindex='0'], [controls]")]
+              .filter((control) => !control.closest("[inert]"))
+              .map((control) => control.getAttribute("aria-label")),
+          };
+        }),
+      );
+      expect(frames).toEqual(names.map(() => ({ height: 275, radius: "8px", border: "0px", buttons: ["Open large preview"] })));
+      // A frame of a video or an SVG needs an address, but looking at the details is not opening the file.
+      expect(session.leases.map((lease) => lease.intent)).toEqual(["preview", "preview"]);
+      expect(session.contents).toEqual([]);
+      if (shots) await tab.screenshot({ path: `${shots}/files-small-light-1440.png`, fullPage: true });
+      expect(errors).toEqual([]);
+    } finally {
+      await tab.context().close();
+    }
+  });
+
+  test("opens the file large from anywhere on it", async () => {
+    const { tab } = await start(phone);
+    try {
+      await small(tab);
+      const readme = tab.getByLabel("README.md", { exact: true });
+      await readme.getByText("Everything the organising team needs.").waitFor();
+      const box = (await readme.locator(".filesv2-glance").boundingBox())!;
+      await tab.mouse.click(box.x + 24, box.y + box.height - 24);
+      await tab.locator("dialog.k2-lightbox[open]").waitFor();
+      if (shots) await tab.screenshot({ path: `${shots}/files-small-opened-light-390.png` });
+    } finally {
+      await tab.context().close();
+    }
+  });
+
+  test("a folder's README is read in place, keeps its links, and says when it cannot be read", async () => {
+    const session = await start(desktop);
+    const { tab } = session;
+    try {
+      session.failing.add("README.md");
+      const readme = all.filter((file) => file.name === "README.md");
+      await tab.evaluate((files) => window.preview.small(files, true), readme);
+      await tab.getByText("Storage is unavailable").waitFor();
+      await tab.getByRole("button", { name: "Try again" }).click();
+      await tab.getByRole("link", { name: "Riverside meadow" }).waitFor();
+      if (shots) await tab.screenshot({ path: `${shots}/files-readme-light-1440.png` });
     } finally {
       await tab.context().close();
     }
