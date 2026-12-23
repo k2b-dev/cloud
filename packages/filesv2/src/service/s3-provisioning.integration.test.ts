@@ -403,6 +403,38 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
     }
   };
 
+  test("a confirmation for one storage never reaches another one with the same name", async () => {
+    configureLegacy();
+    await enableLinux(true);
+    config.cloud.autoCreate = false;
+    legacy = "existing";
+    const row = async () =>
+      (await service.admin(testCall(admin), { area: "cloud", kind: "users" })).items.find((item) => item.name === owner.user.uid)!;
+    const shown = await row();
+    expect(shown).toMatchObject({ backend: "filegate", status: "unassigned", path: path(), actions: { delete: true } });
+    // Meanwhile Filegate is disconnected, and the account gets its home in the bucket under the same path.
+    Object.assign(config, { url: "", token: "", tokenConfigured: false });
+    config.cloud.autoCreate = true;
+    await service.bases(testCall(owner));
+    await upload(owner, baseId(), "kept.txt", "kept bytes");
+    const target = { area: "cloud" as const, kind: "users" as const, name: owner.user.uid };
+    const stale = { ...target, locationKey: shown.locationKey };
+    for (const run of [
+      () => service.deleteDirectory(testCall(admin), { ...stale, confirmPath: shown.path }),
+      () => service.adminDelete(testCall(admin), { ...stale, path: "kept.txt", confirmPath: `${shown.path}/kept.txt` }),
+      () => service.archive(testCall(admin), stale),
+      () => service.retire(testCall(admin), stale),
+    ])
+      await expect(run()).rejects.toMatchObject({ code: "binding_changed", status: 409 });
+    expect(await (await root.contentRaw(`${path()}/kept.txt`)).text()).toBe("kept bytes");
+    expect(await sql`SELECT 1 FROM filesv2.operations WHERE action<>'create'`).toHaveLength(0);
+    // The page read again carries the storage of now, and its confirmation works.
+    const current = await row();
+    expect((await service.adminList(testCall(admin), { ...target, path: "" })).locationKey).toBe(current.locationKey!);
+    await service.deleteDirectory(testCall(admin), { ...target, locationKey: current.locationKey, confirmPath: current.path });
+    await expect(root.stat(path())).rejects.toMatchObject({ status: 404 });
+  });
+
   test("without object storage and without Filegate nothing is created and every surface says so", async () => {
     await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${id(10)},'team','local')`;
     await sql`INSERT INTO auth.user_groups_v2 VALUES(${owner.user.id},${id(10)})`;

@@ -333,6 +333,8 @@ export type InventoryEntry = {
   operationId: string | null;
   uid: number | null;
   gid: number | null;
+  /** Opaque: this storage's backend, root, path and binding. A lifecycle request that carries it reaches only this storage. */
+  locationKey?: string;
   actions: DirectoryActions;
 };
 export type AdminResult = {
@@ -500,7 +502,18 @@ export const ErrorSchema = z.object({ code: z.string(), message: z.string() });
 
 export type DirectoryActions = { create: boolean; adopt: boolean; archive: boolean; browse: boolean; delete: boolean; retire: boolean };
 export const DirectoryIdentitySchema = z.object({ area: AreaSchema, kind: KindSchema, identityId: z.string().uuid() });
-export const DirectoryTargetSchema = z.object({ area: AreaSchema, kind: KindSchema, name: z.string().min(1).max(255) });
+/** A name can come to mean another storage while someone confirms; the key of the shown row or page refuses that. */
+const LocationKeySchema = z
+  .string()
+  .max(64)
+  .optional()
+  .describe("locationKey of the inventory row or directory page; the request fails when the name means another storage now.");
+export const DirectoryTargetSchema = z.object({
+  area: AreaSchema,
+  kind: KindSchema,
+  name: z.string().min(1).max(255),
+  locationKey: LocationKeySchema,
+});
 export const ArchiveInputSchema = DirectoryTargetSchema.extend({ archivePath: z.string().min(1).max(1024).optional() });
 export const DeleteDirectorySchema = DirectoryTargetSchema.extend({ confirmPath: z.string().min(1).max(4096) });
 export const ConfirmPathSchema = z.object({ confirmPath: z.string().min(1).max(4096) });
@@ -511,6 +524,7 @@ export const AdminLocatorSchema = z.object({
   name: z.string().min(1).max(255).optional(),
   archiveId: z.string().uuid().optional(),
   path: z.string().max(4096).default(""),
+  locationKey: LocationKeySchema,
 });
 export const AdminBrowseSchema = AdminLocatorSchema.extend({ after: z.string().max(4096).optional() });
 export const AdminDeleteSchema = AdminLocatorSchema.extend({ confirmPath: z.string().min(1).max(4096) });
@@ -518,6 +532,8 @@ export const RootActionSchema = z.object({ area: AreaSchema });
 export type DirectoryTarget = z.infer<typeof DirectoryTargetSchema>;
 export type AdminLocator = z.infer<typeof AdminLocatorSchema>;
 export type AdminBrowseResult = {
+  /** Opaque: the browsed storage, as on an inventory row. */
+  locationKey?: string;
   area: Area;
   kind: BaseKind;
   name: string;

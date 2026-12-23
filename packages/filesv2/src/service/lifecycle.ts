@@ -34,7 +34,7 @@ import { FilesError } from "./errors";
 import type { FilesFilegate, FilesRoot } from "./filegate-facade";
 import { basePath, joinPath, relativePath, strictName } from "./paths";
 import { rootSummary as summary } from "./root-summary";
-import { newLocalRoot, S3_ROOT, storageServer } from "./s3-root";
+import { newLocalRoot, S3_ROOT, storageLocationKey, storageServer } from "./s3-root";
 
 type Config = Awaited<ReturnType<typeof readConfiguration>>;
 type Dependencies = {
@@ -587,6 +587,14 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       throw new FilesError("binding_conflict", 409);
     return rows[0]!;
   }
+  /**
+   * A confirmation is for the storage its page showed. A changed root, another backend or a new binding behind the same
+   * name and path refuses it; callers check again under the lifecycle lock.
+   */
+  function confirmedLocation(config: Config, root: string, path: string, binding: { id: string } | null, expected: string | undefined) {
+    if (expected !== undefined && expected !== storageLocationKey(config, root, path, binding?.id))
+      throw new FilesError("binding_changed", 409);
+  }
   async function archiveDirectory(call: UserFilesCall, input: DirectoryTarget & { archivePath?: string }) {
     const actor = call.actor;
     const state = await admin(actor, input.area, input);
@@ -594,6 +602,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
     return locked(state.root.name, async () => {
       const source = basePath(state.config, input);
       let binding = await deps.bindings.path(state.root.name, source);
+      confirmedLocation(state.config, state.root.name, source, binding, input.locationKey);
       if (binding && (await machineStorage.owner(binding.id))) throw new FilesError("machine_storage_owned", 409);
       if (binding && ["archived", "deleted"].includes(binding.lifecycle)) {
         const [receipt] = await sql<
@@ -691,8 +700,10 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       base = basePath(state.config, { area: input.area, kind, name });
     }
     const binding = await deps.bindings.path(state.root.name, base);
+    confirmedLocation(state.config, state.root.name, base, binding, input.locationKey);
     if (binding && (await machineStorage.owner(binding.id))) throw new FilesError("machine_storage_owned", 409);
-    return { ...state, base, target: joinPath(base, relative), relative, name, kind, archiveId };
+    const locationKey = storageLocationKey(state.config, state.root.name, base, binding?.id);
+    return { ...state, base, target: joinPath(base, relative), relative, name, kind, archiveId, locationKey };
   }
   async function recordAdminRead(
     call: UserFilesCall,
@@ -785,6 +796,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       return locked(state.root.name, async () => {
         const path = basePath(state.config, input);
         const binding = await deps.bindings.path(state.root.name, path);
+        confirmedLocation(state.config, state.root.name, path, binding, input.locationKey);
         if (!binding) throw new FilesError("unassigned", 409);
         if (await machineStorage.owner(binding.id)) throw new FilesError("machine_storage_owned", 409);
         if (await operations.pending(state.root.name, path)) throw new FilesError("operation_pending", 409);
@@ -922,6 +934,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       const versioningEnabled = (await loc.root.info()).versioning.enabled;
       await recordAdminRead(call, loc, node, "list");
       return {
+        locationKey: loc.locationKey,
         versioningEnabled,
         area: input.area,
         kind: loc.kind,
@@ -1013,6 +1026,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       if (input.confirmPath !== loc.target) throw new FilesError("confirmation_mismatch");
       return locked(loc.root.name, async () => {
         let binding = await deps.bindings.path(loc.root.name, loc.base);
+        confirmedLocation(loc.config, loc.root.name, loc.base, binding, input.locationKey);
         const pending = await operations.pending(loc.root.name, loc.target);
         if (pending) {
           if (pending.action !== "delete") throw new FilesError("operation_pending", 409);

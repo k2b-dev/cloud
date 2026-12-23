@@ -311,6 +311,7 @@ describe("Files administration on UI v2", () => {
       displayName: null,
       identityId: null,
       status: "orphaned",
+      locationKey: "shown-storage",
       actions: { create: false, adopt: false, browse: true, archive: true, delete: true, retire: false },
     });
     const dom = await storages({ items: [old], location: { open: "old-user" } });
@@ -330,7 +331,10 @@ describe("Files administration on UI v2", () => {
     expect(confirm().disabled).toBe(false);
     confirm().click();
     await flush();
-    expect(requests[0]!.input).toEqual({ json: { area: "cloud", kind: "users", name: "old-user", confirmPath: "users/old-user" } });
+    // The key names the storage of the shown row, so the deed cannot reach another one with the same name.
+    expect(requests[0]!.input).toEqual({
+      json: { area: "cloud", kind: "users", name: "old-user", locationKey: "shown-storage", confirmPath: "users/old-user" },
+    });
     requests[0]!.resolve(Response.json({ ok: false, code: "binding_conflict", message: "Directory changed." }, { status: 409 }));
     await settle();
     expect(text(dom)).toContain("Directory changed.");
@@ -342,7 +346,10 @@ describe("Files administration on UI v2", () => {
     expect([...archive.querySelectorAll<HTMLInputElement>("input")].at(-1)!.value).toBe("archive");
     buttonNamed(archive, "Archive")!.click();
     await flush();
-    expect(requests[1]).toMatchObject({ kind: "archive", input: { json: { name: "old-user", archivePath: "archive" } } });
+    expect(requests[1]).toMatchObject({
+      kind: "archive",
+      input: { json: { name: "old-user", locationKey: "shown-storage", archivePath: "archive" } },
+    });
     requests[1]!.resolve(Response.json({ id: "op", state: "pending", path: "archive/old-user" }));
     await settle();
     expect(text(dom)).toContain("Started");
@@ -423,6 +430,7 @@ describe("Files administration on UI v2", () => {
 
   const report: FileEntry = { path: "report.txt", name: "report.txt", directory: false, size: 42, modified: "2026-09-19T12:00:00Z" };
   const browse: AdminBrowseResult = {
+    locationKey: "shown-storage",
     area: "cloud",
     kind: "users",
     name: "alice",
@@ -493,7 +501,7 @@ describe("Files administration on UI v2", () => {
 
   test("a version is deleted for good only with the file's full path, and the list reads again after it", async () => {
     const { dom } = await versions();
-    const locator = { area: "cloud", kind: "users", name: "alice", path: "report.txt" };
+    const locator = { area: "cloud", kind: "users", name: "alice", path: "report.txt", locationKey: "shown-storage" };
     expect(requests[0]!.input).toEqual({ query: locator });
     expect(lastDialog(dom).querySelector('.fa-events[aria-busy="true"]')).not.toBeNull();
     // while the rows load only the version history waits; the path is known and stands whole, never as a loading placeholder

@@ -25,7 +25,8 @@ const act = async (request: () => Promise<ResponseLike>, fallback: string): Prom
   return body && typeof body === "object" && "state" in body && body.state === "pending" ? "pending" : "done";
 };
 
-const target = (row: InventoryEntry) => ({ area: row.area, kind: row.kind, name: row.name });
+/** The storage of a row. Its key keeps a confirmed deed from another storage that has the same name by then. */
+const target = (row: InventoryEntry) => ({ area: row.area, kind: row.kind, name: row.name, locationKey: row.locationKey });
 const identity = (row: InventoryEntry) => ({ area: row.area, kind: row.kind, identityId: row.identityId ?? "" });
 
 /** The deeds of the storages, each one request; the screen asks first where a deed asks. */
@@ -46,14 +47,7 @@ export const storageActions = (fallback: string) => ({
     act(
       () =>
         apiClient.admin.entries.$delete({
-          json: {
-            area: browse.area,
-            kind: browse.kind,
-            name: browse.name,
-            archiveId: browse.archiveId ?? undefined,
-            path: entry.path,
-            confirmPath: fullPath(browse, entry),
-          },
+          json: { ...locator(browse, entry), confirmPath: fullPath(browse, entry) },
         }),
       fallback,
     ),
@@ -77,6 +71,7 @@ export const locator = (browse: AdminBrowseResult, entry: FileEntry) => ({
   name: browse.name,
   archiveId: browse.archiveId ?? undefined,
   path: entry.path,
+  locationKey: browse.locationKey,
 });
 
 /** Starts the download of an entry: Filegate hands out a short lease the browser follows. */

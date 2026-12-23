@@ -723,6 +723,14 @@ Whole-directory deletion uses the inventory `path`; archive deletion uses the
 archive entry's current `path`, not `originalPath`. Never guess a path from a
 display name. The server validates the confirmation again.
 
+The same path can belong to another storage later, for example after an operator
+connected another storage server. Inventory entries and the JSON of
+`admin files ls` therefore contain `locationKey`, an opaque value for exactly the
+storage that was shown. Pass it unchanged with `--location-key` to
+`admin directories archive`, `retire`, and `delete`, to `admin files rm`, and to
+`admin versions delete`. The server then refuses with `binding_changed` when the
+name means another storage by now. Read the inventory again before you decide.
+
 ### Root metadata
 
 ```bash

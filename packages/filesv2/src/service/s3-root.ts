@@ -51,6 +51,9 @@ export const S3_ROOT = "s3:cloud";
  * be another Filegate. S3 storage has its records in this database, so its rows stay valid when the address changes.
  */
 export const storageServer = (config: { url: string }, root: string): string => (root === S3_ROOT ? S3_ROOT : config.url);
+/** Opaque identity of a storage: its server, root, path and binding. It changes when the name behind it means another one. */
+export const storageLocationKey = (config: { url: string }, root: string, path: string, bindingId: string | undefined): string =>
+  new Bun.CryptoHasher("sha256").update(JSON.stringify([storageServer(config, root), root, path, bindingId])).digest("hex");
 /** The root for new storage of a local account or group. Existing storage always stays on the root of its binding. */
 export const newLocalRoot = async (config: { cloud: { root: string } }): Promise<string> =>
   (await storage.configured()) ? S3_ROOT : config.cloud.root;

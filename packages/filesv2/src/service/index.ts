@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { sql } from "@k2b/cloud";
 import { type CloudResourceReaderView, DISCUSSION_PAGE_LIMIT } from "@k2b/cloud/contracts";
 import { type Principal, type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
@@ -130,7 +129,7 @@ import { permits, type UnixIdentity } from "./posix";
 import { enqueueFilePreview, filePreviewSource } from "./previews";
 import { rootSummary } from "./root-summary";
 import { S3_ARCHIVE_TICKET, s3ArchiveLease, s3ArchiveTransfer } from "./s3-archive";
-import { newLocalRoot, resolveS3Nodes, S3_ROOT, s3FileLimit, storageServer } from "./s3-root";
+import { newLocalRoot, resolveS3Nodes, S3_ROOT, s3FileLimit, storageLocationKey, storageServer } from "./s3-root";
 import { highlight, searchPage, trashHits } from "./search";
 import { createSharingService } from "./sharing";
 import { uploadStreamChunks } from "./stream-chunks";
@@ -374,9 +373,7 @@ export function createFilesService(
         ...summary,
         status,
         reason,
-        locationKey: createHash("sha256")
-          .update(JSON.stringify([server, item.root, item.path, binding?.id]))
-          .digest("hex"),
+        locationKey: storageLocationKey({ url: serverUrl }, item.root, item.path, binding?.id),
       },
       binding,
     });
@@ -3842,6 +3839,7 @@ export function createFilesService(
           operationId: actionTarget ? (pending?.id ?? null) : null,
           uid: node?.uid ?? null,
           gid: node?.gid ?? null,
+          locationKey: storageLocationKey(config, entryRoot.name, path, binding?.id),
           actions: {
             create: manageable && status === "missing" && identityId !== null && proof.state === "present" && identityEligible,
             adopt: manageable && adopt,
