@@ -2,7 +2,7 @@ import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import type { NotebookPresenceParticipant } from "@k2b/cloud/contracts";
 import { Link } from "@k2b/ssr/nav";
 import { useLocale } from "@k2b/ui";
-import type { MenuEntry } from "@k2b/ui/v2";
+import { type MenuEntry, useToast } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { NoteLook } from "../../../lib/note-appearance";
 import { navigateToNotebookNote } from "../../lib/soft-navigation";
@@ -60,6 +60,7 @@ const askDetails = (action: NoteActionEventDetail["action"]) =>
  */
 export function NotePagePill(props: NotePageProps) {
   const locale = useLocale();
+  const toast = useToast();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const book = () => bookMessages.resolve([locale()]).t;
   const writing = () => props.mode === "edit";
@@ -96,7 +97,7 @@ export function NotePagePill(props: NotePageProps) {
             },
           ]
         : []),
-      { label: t().copyNoteLink, icon: "link", onClick: () => copyNoteLink(props.notebookId, props.noteId(), locale()) },
+      { label: t().copyNoteLink, icon: "link", onClick: () => copyNoteLink(toast, props.notebookId, props.noteId(), locale()) },
       ...(props.hasDetails ? [{ label: t().copyAsText, icon: "copy", onClick: () => askDetails("copy") }] : []),
       // the menu closes first; the note prints its own copy (editor/note-print-copy.ts)
       { label: t().print, icon: "printer", onClick: () => void setTimeout(() => window.print()) },

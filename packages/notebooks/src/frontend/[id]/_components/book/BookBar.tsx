@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import type { MenuEntry } from "@k2b/ui/v2";
+import { type MenuEntry, useToast } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { withPresentationMode } from "../../../../lib/presentation-url";
 import { buildVersionsUrl } from "../../../params";
@@ -28,6 +28,7 @@ export type BookBarProps = {
  */
 export default function BookBar(props: BookBarProps) {
   const locale = useLocale();
+  const toast = useToast();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const book = () => bookMessages.resolve([locale()]).t;
   const comments = () => commentMessages.resolve([locale()]).t;
@@ -50,7 +51,9 @@ export default function BookBar(props: BookBarProps) {
   const actions = (): MenuEntry[] => {
     const noteId = shown().selectedNoteId;
     return [
-      ...(noteId ? [{ label: t().copyNoteLink, icon: "link", onClick: () => copyNoteLink(props.notebookId, noteId, locale()) }] : []),
+      ...(noteId
+        ? [{ label: t().copyNoteLink, icon: "link", onClick: () => copyNoteLink(toast, props.notebookId, noteId, locale()) }]
+        : []),
       // the menu closes first, so the page prints without it
       { label: t().print, icon: "printer", onClick: () => void setTimeout(() => window.print()) },
     ];

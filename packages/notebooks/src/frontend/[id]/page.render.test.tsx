@@ -256,7 +256,7 @@ test("only the book navigation receives the notebook's tag catalog on arrival", 
   const html = await renderBookPage();
   const props = (name: string) => islandProps(html, `solid-island[data-file="${name}.island.tsx"]`);
   expect((await props("BookSidebar")).tags).toEqual([{ tag: "garden", count: 2 }]);
-  for (const name of ["BookHead", "BookController"]) {
+  for (const name of ["BookBar", "BookController"]) {
     const { initial } = await props(name);
     expect(initial).toMatchObject({ selectedNoteId: "note04" });
     expect(initial).not.toHaveProperty("tags");

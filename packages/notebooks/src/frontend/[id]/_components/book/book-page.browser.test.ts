@@ -675,10 +675,12 @@ for (const width of [1440, 390]) {
 }
 
 for (const width of [320, 1440, 1920])
-  test(`at ${width} the cover fills the reading pane and the actions stay over it`, async () => {
+  test(`at ${width} the cover fills the reading pane and the bar stays inside it`, async () => {
     const page = await open(width, "/app/notebooks/book01/notes/note01?mode=book&data=cover");
     try {
-      await expectBookActionsFit(page);
+      const place = (await page.locator(bar).boundingBox())!;
+      expect(place.x).toBeGreaterThanOrEqual(0);
+      expect(place.x + place.width).toBeLessThanOrEqual(width);
       const sizes = await page.locator(".nb-cover-img").evaluate((img) => {
         const pane = img.closest(".notebook-book-main")!;
         const box = img.getBoundingClientRect();
