@@ -324,8 +324,13 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     target instanceof Node &&
     (dialog.contains(target) ||
       (expanded() && target === document.body && Array.from(document.querySelectorAll("dialog[open]")).every((open) => open === dialog)));
+  // An open menu of the viewer has the keys, also in the moment before the focus reaches it: the key then still lands on
+  // the button that opened the menu, and an Escape would close the viewer along with it.
+  const menuOpen = (target: EventTarget | null) =>
+    (target instanceof Element && target.closest('[role="menu"]')) || dialog.querySelector('[aria-haspopup="menu"][aria-expanded="true"]');
   const keys = (event: KeyboardEvent) => {
     if (event.defaultPrevented || !ownsKey(event.target)) return;
+    if (!event.altKey && !event.ctrlKey && !event.metaKey && menuOpen(event.target)) return;
     if (pdf()?.key(event)) return;
     if (printable() && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "p") {
       event.preventDefault();
@@ -335,8 +340,6 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (props.embedded && !expanded() && event.key === "Escape") return;
     if (event.key !== "Escape" && field(event.target)) return;
-    // a key inside an open menu of the head is the menu's
-    if (event.target instanceof Element && event.target.closest('[role="menu"]')) return;
     const handled = (() => {
       switch (event.key) {
         case "Escape":

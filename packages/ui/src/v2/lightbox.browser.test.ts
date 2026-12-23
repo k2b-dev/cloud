@@ -493,7 +493,7 @@ describe("v2 Lightbox", () => {
         expect(await page.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" }).count()).toBe(1);
         expect(await shown(page, ".k2-lightbox-edge")).toBe(2);
         // the counter names its list for assistive technology, then the place of the file
-        expect((await page.locator(".k2-lightbox-count").innerText()).split("\n")).toEqual(["Files:", "1 / 6"]);
+        expect(await page.locator(".k2-lightbox-count").getByRole("button", { name: "Files: 1 / 6", exact: true }).count()).toBe(1);
         // the dialog has the whole screen, and nothing scrolls sideways
         const box = (await page.locator("dialog.k2-lightbox").boundingBox())!;
         expect([box.width, box.height]).toEqual([width, phone ? 844 : 900]);
@@ -657,7 +657,9 @@ describe("v2 Lightbox", () => {
         expect(heading.y).toBeGreaterThan(sheet.y);
         expect(heading.x).toBeGreaterThan(sheet.x);
         expect(heading.y + heading.height).toBeLessThan(sheet.y + sheet.height);
-        expect(await page.locator(".k2-lightbox-text h1").evaluate((element) => getComputedStyle(element).fontSize)).toBe("31.2px");
+        // WebKit computes the size through the sheet's scale and adds a rounding of its own (31.200001px)
+        const type = await page.locator(".k2-lightbox-text h1").evaluate((element) => getComputedStyle(element).fontSize);
+        expect(Number.parseFloat(type)).toBeCloseTo(31.2, 3);
         expect(await page.locator(".k2-lightbox-tools").count()).toBe(0);
         await shot(page, `lightbox-text-light-${width}.png`);
       } finally {
@@ -1871,6 +1873,35 @@ describe("the functions of the viewer", () => {
       }
       await choose(page, "More actions", "Delete");
       expect(await page.evaluate(() => Reflect.get(window, "done"))).toEqual(["delete"]);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("an open menu has the keys before the focus reaches it: Escape closes the menu alone, not the search and not the viewer", async () => {
+    const page = await load({ search: "?index=1" });
+    try {
+      await page.locator(".k2-lightbox-pdf[data-drawn]").waitFor();
+      const file = await name(page);
+      await page.getByRole("button", { name: "Find in document" }).click();
+      await page.getByRole("searchbox").waitFor();
+      const more = page.locator('.k2-lightbox-actions [aria-haspopup="menu"]');
+      await more.click();
+      await page.getByRole("menuitem").last().waitFor();
+      // a pressed menu shows a moment before it takes the focus; a key in between lands on its button
+      await more.evaluate((button) => {
+        for (const key of ["ArrowRight", "Escape"])
+          button.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      });
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      expect(await page.locator("dialog.k2-lightbox[open]").count()).toBe(1);
+      expect(await name(page)).toBe(file);
+      expect(await page.getByRole("searchbox").count()).toBe(1);
+      // without a menu the next Escape is the search's, the one after it the viewer's
+      await page.keyboard.press("Escape");
+      await page.getByRole("searchbox").waitFor({ state: "detached" });
+      await page.keyboard.press("Escape");
+      await page.locator("dialog.k2-lightbox").waitFor({ state: "detached" });
     } finally {
       await page.context().close();
     }

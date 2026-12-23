@@ -254,7 +254,7 @@ Omitted labels use localized defaults; without `autoLoad`, `request` runs only a
 
 ## Accessibility
 
-The full-screen dialog takes its accessible name from the file. Focus moves to the preview and returns to the opener on close. Escape closes an overlay or restores an expanded pane. In a PDF it first closes the search field or, on a narrow screen, the page list. An embedded viewer handles keys only while the focus is inside it.
+The full-screen dialog takes its accessible name from the file. Focus moves to the preview and returns to the opener on close. Escape closes an overlay or restores an expanded pane. It first closes an open menu, and in a PDF then the search field or, on a narrow screen, the page list. An embedded viewer handles keys only while the focus is inside it.
 
 With focus on the preview, use the left and right arrow keys to switch files. Use `+` and `-` to zoom and `0` to return to actual size. For audio and video, the arrows seek and Space pauses or resumes the recording. Use the file strip to switch files during playback. Text fields keep their editing keys.
 

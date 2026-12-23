@@ -244,8 +244,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
     else if (command && e.key.toLowerCase() === "f") openSearch();
     else if (e.key === "Escape" && searching()) closeSearch();
     else if (e.key === "Escape" && sidebar() && narrow()) setSidebar(false);
-    else if (command || e.target instanceof HTMLInputElement || (e.target instanceof Element && e.target.closest('[role="menu"]')))
-      return false;
+    else if (command || e.target instanceof HTMLInputElement) return false;
     else if (e.key === "Home") jump(0);
     else if (e.key === "End") jump(pages().length - 1);
     else if (e.key === "PageUp" || e.key === "PageDown") jump(current() + (e.key === "PageUp" ? -1 : 1));
