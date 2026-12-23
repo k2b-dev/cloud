@@ -277,7 +277,7 @@ export const SelectSearchLive = (props: { model: SearchModel; carry: SearchCarry
         sideOffset={4}
         collisionPadding={8}
       >
-        <combo.List class="k2-select-list" option={Row} />
+        <combo.List option={Row} />
         <Show when={view()?.kind === "loading"}>
           <div class="k2-lookup-skel" data-shown="" aria-hidden="true">
             <span class="k2-skel" />
