@@ -212,7 +212,7 @@ export function createInspector(props: InspectorProps): { tools: () => JSX.Eleme
       ...(props.editable?.(item)
         ? [
             {
-              label: props.canEdit === false || readOnly(item) ? t().openReadOnly : t().edit,
+              label: props.canEdit === false || readOnly(item) ? t().open : t().edit,
               icon: "pencil",
               disabled,
               run: () => props.onOpen(item),
@@ -229,7 +229,15 @@ export function createInspector(props: InspectorProps): { tools: () => JSX.Eleme
     const links = listed(item)?.links;
     return links ? t().accessWithLinks({ storage, n: links }) : storage;
   };
-  const place = (item: FileEntry) => [baseLabel(props.base, t(), locale()), ...item.path.split("/").slice(0, -1)].join(" / ");
+  /** The folders down to the entry. A long way breaks between them, never inside a name that fits. */
+  const place = (item: FileEntry) => {
+    const steps = [baseLabel(props.base, t(), locale()), ...item.path.split("/").slice(0, -1)];
+    return steps.map((step, index) => (
+      <>
+        <span class="filesv2-inspector-info__step">{index < steps.length - 1 ? `${step} /` : step}</span>{" "}
+      </>
+    ));
+  };
   const tools = () => (
     <Show when={paths().length === 1 && entry()}>
       {(item) => (

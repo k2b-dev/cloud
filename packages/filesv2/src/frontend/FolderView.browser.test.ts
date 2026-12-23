@@ -130,7 +130,7 @@ test("an entry's details name it once, offer few deeds and say who can see it", 
     expect(await details.locator(".filesv2-inspector-info").innerText()).toContain("Werkstatt und 1 Link");
     // The place is the folder; the name stands above already.
     const place = details.locator(".filesv2-inspector-info > dd").nth(2);
-    expect(await place.textContent()).toBe("Werkstatt / Projekte / Küche Lindqvist");
+    expect(await place.innerText()).toBe("Werkstatt / Projekte / Küche Lindqvist");
     // Name, facts and topics start on one edge.
     const edges = await page.evaluate(() =>
       [".filesv2-inspector__sign", ".filesv2-inspector-info > dt", ".filesv2-detail-section h3"].map((selector) =>
@@ -148,6 +148,43 @@ test("an entry's details name it once, offer few deeds and say who can see it", 
     expect(errors).toEqual([]);
   } finally {
     await context.close();
+  }
+}, 60_000);
+
+test("three deeds stay in one row, the first tag starts on the edge, and the place breaks between folders", async () => {
+  for (const [width, height] of [
+    [1440, 900],
+    [390, 844],
+    [360, 780],
+  ] as const) {
+    const { page, context, errors } = await open("ordner-notiz", width, height);
+    try {
+      const details = page.locator(".filesv2-inspector");
+      await details.locator("[data-file-tags] button").waitFor();
+      const seen = await details.evaluate((element) => {
+        const boxes = (selector: string) => [...element.querySelectorAll(selector)].map((found) => found.getBoundingClientRect());
+        const words = (button: Element) => {
+          const range = document.createRange();
+          range.selectNodeContents(button);
+          return range.getBoundingClientRect().width;
+        };
+        return {
+          rows: new Set(boxes(".filesv2-inspector__deeds > button").map((box) => Math.round(box.top))).size,
+          cut: [...element.querySelectorAll(".filesv2-inspector__deeds > button")].some((button) => words(button) > button.clientWidth),
+          edges: [".filesv2-inspector__sign", ".filesv2-inspector-info > dt", "[data-file-tags] button > :first-child"].map((selector) =>
+            Math.round(boxes(selector)[0]!.left),
+          ),
+          // One line each: a folder whose name fits is never split.
+          steps: boxes(".filesv2-inspector-info__step").map((box) => Math.round(box.height)),
+        };
+      });
+      expect({ width, rows: seen.rows, cut: seen.cut, edges: new Set(seen.edges).size }).toEqual({ width, rows: 1, cut: false, edges: 1 });
+      expect(new Set(seen.steps).size).toBe(1);
+      expect(seen.steps).toHaveLength(3);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
   }
 }, 60_000);
 

@@ -186,8 +186,10 @@ export function FileTags(props: {
             <Inline wrap>
               <For each={current()}>{(label) => <Chip onClick={() => setFind(label)}>{label}</Chip>}</For>
               <Show when={writable()}>
+                {/* Alone, its sign stands on the edge of the column; behind the tags it is one more sign in the row. */}
                 <Button
                   variant="ghost"
+                  flush={!current().length}
                   icon={current().length ? "pencil" : "tag-plus"}
                   label={current().length ? t().tagEdit : t().tagAdd}
                   onClick={() => {

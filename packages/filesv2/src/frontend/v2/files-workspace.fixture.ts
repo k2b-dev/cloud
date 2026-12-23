@@ -164,18 +164,26 @@ const workspace = (address: string, patch: Partial<WorkspaceSnapshot>): Workspac
   shareCount: 12,
   quick,
 });
+/** The details of an entry. The note can take tags and has none yet, so its details offer the first one. */
+const detailOf = (base: (typeof bases)[number], entry: FileEntry) => ({
+  base,
+  entry: entry.name === "Notizen Kundentermin.md" ? { ...entry, resourceId: "note" } : entry,
+  favorite: false,
+  ...(entry.name === "Notizen Kundentermin.md" ? { tags: [] } : {}),
+});
 const folder = (path: string, file?: string) => {
   const entry = file ? folders[path]!.find((candidate) => candidate.name === file)! : undefined;
   const query = new URLSearchParams({ base: werkstatt.id, path, ...(entry ? { file: entry.path } : {}) });
   return workspace(query.toString(), {
     directory: { base: werkstatt, path, items: folders[path]!, next: null, loadedPages: 1 },
-    detail: entry ? { base: werkstatt, entry, favorite: false } : null,
+    detail: entry ? detailOf(werkstatt, entry) : null,
   });
 };
 
 export const workspaceStates: Record<string, () => WorkspacePage> = {
   ordner: () => folder(kitchen),
   "ordner-detail": () => folder(kitchen, "Ansicht Front Eiche.jpg"),
+  "ordner-notiz": () => folder(kitchen, "Notizen Kundentermin.md"),
   "ordner-ablage": () => folder(""),
   "ordner-leer": () => folder("Projekte/Treppe Winter"),
   "ordner-lang": () => folder(longPath),
@@ -206,7 +214,7 @@ export const workspaceApi = (url: URL): unknown | undefined => {
   if (base[2] === "versions") return versions;
   if (base[2] === "entry") {
     const entry = (folders[target.split("/").slice(0, -1).join("/")] ?? []).find((candidate) => candidate.path === target);
-    return entry ? { base: found, entry, favorite: false } : undefined;
+    return entry ? detailOf(found, entry) : undefined;
   }
   const items = found.id === werkstatt.id ? folders[target] : [];
   return items ? { base: found, path: target, items, next: null } : undefined;

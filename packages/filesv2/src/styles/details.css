@@ -33,6 +33,7 @@
   margin-inline-start: auto;
 }
 .filesv2-inspector__body {
+  container: filesv2-details / inline-size;
   min-width: 0;
   min-height: 0;
   flex: 1 1 0;
@@ -71,7 +72,7 @@
   border-radius: 10px;
   font-size: 20px;
 }
-/* Equal buttons in one row; long words or a third deed take the next row before anything is cut. */
+/* Equal buttons in one row. Three of them drop their signs where the column is too narrow for words and signs. */
 .filesv2-inspector__deeds {
   display: flex;
   flex-wrap: wrap;
@@ -83,6 +84,11 @@
 }
 .filesv2-inspector .filesv2-inspector__deeds:not(:has(> :nth-child(3))) > button {
   flex-basis: 0;
+}
+@container filesv2-details (max-width: 351px) {
+  .filesv2-inspector .filesv2-inspector__deeds:has(> :nth-child(3)) > button > :first-child:not(:last-child) {
+    display: none;
+  }
 }
 .filesv2-inspector-info {
   display: grid;
@@ -102,6 +108,10 @@
 }
 .filesv2-inspector-info > dd > * {
   display: block;
+}
+.filesv2-inspector-info > dd > .filesv2-inspector-info__step {
+  display: inline-block;
+  max-width: 100%;
 }
 .filesv2-inspector__tags,
 .filesv2-inspector__links {
