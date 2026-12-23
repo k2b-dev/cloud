@@ -324,6 +324,53 @@ suite("S3 storage lifecycle through the Files administrator service", () => {
     }
   });
 
+  test("an automatic archive interrupted before its move finishes with the next maintenance run", async () => {
+    await provision();
+    await root.put(`${home()}/note.txt`, new Blob(["kept"]));
+    await sql`DELETE FROM auth.users WHERE id=${owner.user.id}`;
+    config.cloud.autoArchive = true;
+    try {
+      await fail("receipt");
+      expect(await lifecycle.maintain()).toMatchObject({ archived: 0, pending: 1 });
+      const id = await pending();
+      expect(await root.stat(home())).toMatchObject({ directory: true });
+      await fail("receipt", false);
+      expect(await lifecycle.maintain()).toMatchObject({ archived: 1 });
+      const archived = (await operations.get(id))!;
+      expect(archived).toMatchObject({ state: "complete", error_code: null });
+      expect(await (await root.contentRaw(`${archived.target}/note.txt`)).text()).toBe("kept");
+      expect((await bindings.find(base()))[0]).toMatchObject({ lifecycle: "archived" });
+    } finally {
+      config.cloud.autoArchive = false;
+    }
+  });
+
+  test("a restore that moved but did not finish keeps both of its paths from another operation", async () => {
+    await provision();
+    await root.put(`${home()}/note.txt`, new Blob(["kept"]));
+    const archived = await lifecycle.archive(call(), target);
+    await fail("audit");
+    await expect(lifecycle.restore(call(), archived.id, { confirmPath: home() })).rejects.toThrow();
+    const id = await pending();
+    expect(await root.stat(home())).toMatchObject({ directory: true });
+    await fail("audit", false);
+    await expect(lifecycle.deleteDirectory(call(), { ...target, confirmPath: home() })).rejects.toMatchObject({
+      code: "operation_pending",
+    });
+    expect((await service.admin(call(), { area: "cloud", kind: "users" })).items.find((item) => item.name === "alice")).toMatchObject({
+      status: "unknown",
+      reason: "operation_pending",
+      operationId: id,
+      actions: { delete: false, archive: false },
+    });
+    filegateCalls.length = 0; // The mixed inventory also probes the configured Filegate root.
+    expect(await lifecycle.maintain()).toMatchObject({ processed: 1, pending: 0 });
+    await assertDone(id);
+    expect((await bindings.find(base()))[0]).toMatchObject({ lifecycle: "active" });
+    const deleted = await lifecycle.deleteDirectory(call(), { ...target, confirmPath: home() });
+    await assertDone(deleted.id);
+  });
+
   test("legacy uncertain operations cannot acquire the new retry guarantee", async () => {
     await fail("receipt");
     await expect(provision()).rejects.toThrow();

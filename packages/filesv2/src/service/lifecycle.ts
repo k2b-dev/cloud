@@ -421,10 +421,17 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       if (pending.action !== input.action || pending.target !== input.target) throw new FilesError("operation_pending", 409);
       return perform(config, root, pending);
     }
+    if (input.target && (await operations.pending(input.root, input.target))) throw new FilesError("operation_pending", 409);
     const value = { id: crypto.randomUUID(), ...input };
     operationContained(config, value);
     const operation = await operations.insert(value, call, await plannedMkdirs(root, value));
     return perform(config, root, operation);
+  }
+  /** One local name has one storage: a claim, an archive or pending work on the other backend keeps its path from this one. */
+  async function freeOnBackend(root: string, path: string) {
+    if (await deps.bindings.path(root, path)) throw new FilesError("binding_conflict", 409);
+    if (await operations.retiredPath(root, path)) throw new FilesError("retired", 409);
+    if (await operations.pending(root, path)) throw new FilesError("operation_pending", 409);
   }
   /** Normal local creation preserves existing bindings and never adopts an unbound Filegate directory. */
   async function provisionLocalCandidate(
@@ -459,9 +466,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
         }
         return { result: await provisionCandidate(config, selected, actorId, actorName, call) };
       }
-      if (await deps.bindings.path(config.cloud.root, base.path)) throw new FilesError("binding_conflict", 409);
-      if (await operations.retiredPath(config.cloud.root, base.path)) throw new FilesError("retired", 409);
-      if (await operations.pending(config.cloud.root, base.path)) throw new FilesError("operation_pending", 409);
+      await freeOnBackend(config.cloud.root, base.path);
       if (config.url || config.token) {
         if (!config.url || !config.token) throw new FilesError("not_configured", 503);
         const legacy = deps.connect(config).root(config.cloud.root);
@@ -483,6 +488,8 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       const root = deps.connect(config).root(base.root);
       const found = await deps.bindings.find(base);
       if (!found.length && (await operations.retiredPath(base.root, base.path))) throw new FilesError("retired", 409);
+      // S3 creation holds this Filegate lock too, so neither backend can claim the path in between.
+      if (!found.length && base.area === "cloud" && base.root !== S3_ROOT) await freeOnBackend(S3_ROOT, base.path);
       if (
         found.some(
           (row) =>
@@ -555,7 +562,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       );
     });
   }
-  async function bindKnown(call: UserFilesCall, config: Config, input: DirectoryTarget, node: Node) {
+  async function bindKnown(call: UserFilesCall, config: Config, root: string, input: DirectoryTarget, node: Node) {
     const actor = call.actor;
     const proof = await deps.identities.reconcile(actor, {
       kind: input.kind,
@@ -581,11 +588,12 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       kind: input.kind,
       identity_id: identity.id,
       identity_name: input.name,
-      root: config[input.area].root,
+      root,
       path: basePath(config, input),
       uid_number: input.area === "freeipa" ? proof.identity.uidNumber : null,
       gid_number: input.area === "freeipa" || input.kind === "groups" ? proof.identity.gidNumber : null,
     };
+    if (input.area === "cloud") await freeOnBackend(root === S3_ROOT ? config.cloud.root : S3_ROOT, candidate.path);
     const rows = await deps.bindings.claim(candidate, call);
     if (rows.length !== 1 || rows[0]!.identity_id !== identity.id || rows[0]!.path !== candidate.path)
       throw new FilesError("binding_conflict", 409);
@@ -637,7 +645,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       }
       if (!binding) {
         const node = await stat(state.root, source);
-        if (node) binding = await bindKnown(call, state.config, input, node);
+        if (node) binding = await bindKnown(call, state.config, state.root.name, input, node);
       }
       return archiveBound(state.config, state.root, input, binding?.id ?? null, state.actorId, state.actorName, call);
     });
@@ -1042,7 +1050,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
         const node = await stat(loc.root, loc.target);
         if (!node) throw new FilesError("not_found", 404);
         if (!binding && !loc.archiveId && loc.target === loc.base && node.directory)
-          binding = await bindKnown(call, loc.config, { area: input.area, kind: loc.kind, name: loc.name }, node);
+          binding = await bindKnown(call, loc.config, loc.root.name, { area: input.area, kind: loc.kind, name: loc.name }, node);
         let baseId = binding?.id ?? null;
         if (loc.archiveId) {
           const archived = await operations.get(loc.archiveId);
@@ -1220,7 +1228,9 @@ export function createDirectoryLifecycle(deps: Dependencies) {
               const pending = await operations.pending(base.root, base.path);
               if (pending) {
                 if (pending.action !== "archive" || pending.actor_id !== null) throw new FilesError("operation_pending", 409);
-                return perform(config, deps.connect(config).root(base.root), pending, false);
+                // The owner is proven absent again under this lock. An S3 move without a receipt has not run, so it runs
+                // now; a Filegate move may have, so it is only observed.
+                return perform(config, deps.connect(config).root(base.root), pending, base.root === S3_ROOT);
               }
               return archiveBound(
                 config,

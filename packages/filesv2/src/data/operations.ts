@@ -176,9 +176,18 @@ export const operations = {
   async get(id: string): Promise<Operation | null> {
     return (await sql<Operation[]>`SELECT * FROM filesv2.operations WHERE id=${id}::uuid`)[0] ?? null;
   },
-  async pending(root: string, source: string): Promise<Operation | null> {
+  /**
+   * The pending operation that starts or ends at a path. An archive or restore holds both of its paths until it is
+   * finished: the moved directory is the only proof of what a restart has to complete.
+   */
+  async pending(root: string, path: string): Promise<Operation | null> {
     return (
-      (await sql<Operation[]>`SELECT * FROM filesv2.operations WHERE root=${root} AND source=${source} AND state='pending'`)[0] ?? null
+      (
+        await sql<
+          Operation[]
+        >`SELECT * FROM filesv2.operations WHERE root=${root} AND state='pending' AND (source=${path} OR target=${path})
+          ORDER BY created_at,id LIMIT 1`
+      )[0] ?? null
     );
   },
   async pendingWithin(root: string, path: string): Promise<Operation | null> {
@@ -186,7 +195,7 @@ export const operations = {
       (
         await sql<
           Operation[]
-        >`SELECT * FROM filesv2.operations WHERE root=${root} AND state='pending' AND (source=${path} OR starts_with(source,${path}||'/')) ORDER BY created_at,id LIMIT 1`
+        >`SELECT * FROM filesv2.operations WHERE root=${root} AND state='pending' AND (source=${path} OR starts_with(source,${path}||'/') OR target=${path}) ORDER BY created_at,id LIMIT 1`
       )[0] ?? null
     );
   },

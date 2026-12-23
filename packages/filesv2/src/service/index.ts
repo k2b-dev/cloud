@@ -140,7 +140,8 @@ export { FilesError } from "./errors";
 type Config = Awaited<ReturnType<typeof readConfiguration>>;
 type Group = Awaited<ReturnType<typeof accountIdentities.groups>>["items"][number];
 type Identity = { id: string; name: string; uid: number | null; gid: number | null };
-type Candidate = NewBinding & { name: string; storage?: Binding; owner?: MachineOwner; legacyRoot?: string };
+/** `otherRoot` is the backend this storage does not use: a claim or an archive under its path there refuses it. */
+type Candidate = NewBinding & { name: string; storage?: Binding; owner?: MachineOwner; otherRoot?: string };
 type Inspection = { summary: BaseSummary; candidate: Candidate; binding: Binding | null; resumableCreation?: boolean };
 const PAGE_SIZE = 50;
 const maintenanceLog = logger("filesv2:maintenance");
@@ -379,9 +380,9 @@ export function createFilesService(
     });
     if (item.area === "freeipa" && !info.execution) return result("unknown", "execution_disabled");
     let existing = facts ? facts.bindings : await readStep(budget, () => deps.bindings.find(item));
-    if (!existing.length && item.legacyRoot && (await readStep(budget, () => deps.bindings.path(item.legacyRoot!, item.path))))
+    if (!existing.length && item.otherRoot && (await readStep(budget, () => deps.bindings.path(item.otherRoot!, item.path))))
       return result("conflict", "binding_conflict");
-    if (!existing.length && item.legacyRoot && (await readStep(budget, () => operations.retiredPath(item.legacyRoot!, item.path))))
+    if (!existing.length && item.otherRoot && (await readStep(budget, () => operations.retiredPath(item.otherRoot!, item.path))))
       return result("retired", "retired");
     if (!existing.length && (facts ? facts.retired : await readStep(budget, () => operations.retiredPath(item.root, item.path))))
       return result("retired", "retired");
@@ -501,7 +502,7 @@ export function createFilesService(
     if (freshRoot === S3_ROOT)
       for (const item of fresh) {
         item.root = S3_ROOT;
-        item.legacyRoot = config.cloud.root;
+        item.otherRoot = config.cloud.root;
       }
     for (const item of cloud) {
       const bound = boundTo(item);
@@ -2287,7 +2288,7 @@ export function createFilesService(
             continue;
           }
           // A new S3 base also depends on the legacy absence check; its failure must not hide bound S3 bases.
-          const failureKey = item.legacyRoot ? `${item.root}:${item.legacyRoot}` : item.root;
+          const failureKey = item.otherRoot ? `${item.root}:${item.otherRoot}` : item.root;
           if (failed.has(failureKey) || failed.has(item.root)) continue;
           try {
             const { root, info } = await rootOf(item.root);
@@ -4049,6 +4050,7 @@ export function createFilesService(
             }
           : { id: identity.id, name: identity.name, uid: null, gid: identity.gidNumber },
       );
+      if (input.area === "cloud") item.otherRoot = S3_ROOT;
       const root = deps.connect(config).root(item.root);
       return publish(item.root, async () => {
         const result = await inspect(root, item, await root.info(), config.url, actor, true, call);
