@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../ui/test/browser";
 import { createScreenBrowser, phone, type View } from "../../test/v2-screen-browser";
-import { inbox, row, summerFair, task } from "./pwa-layout.browser-fixture";
+import { colleague, inbox, row, summerFair, task } from "./pwa-layout.browser-fixture";
 
 // Spaces in the Cloud app keeps a place for every state: the head, the list's area and the bottom bar stay where they
 // are while a Space's list loads, while more rows load, while a new task is added, while an opened task
@@ -331,6 +331,118 @@ describe("an opened task keeps the edges of the part around it (#6061)", () => {
       const head = await contentBox(tab, '[data-workspace-main-region="task"] > .k2b-app-workspace__level-head');
       expect(opened && opened.right - opened.left).toBe(704);
       expect(opened?.left).toBe(head?.left);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+});
+
+// A phone that loses a refused task loses the person's words, so the whole way is operated here: the template's people
+// show before the task goes, the refusal stays through a reload, and the correction is a new request.
+describe("a new task on the phone survives a refusal (#6359, #6360, #6361)", () => {
+  test("390: a template shows whom it assigns, a refused task stays after a reload and goes again once corrected", async () => {
+    type Sent = { title: string; requestKey: string; assigneeIds?: string[] };
+    const sent: Sent[] = [];
+    const read = answers();
+    const { context, tab, errors } = await screen.open(phone, "/pwa/spaces/Space1", {
+      pages: ["/pwa/spaces/Space1"],
+      apiPaths: ["/pwa/spaces/"],
+      state: "template",
+      api: async (url, route) => {
+        if (url.pathname === "/api/spaces/Space1/templates/Tem001/draft")
+          return {
+            templateId: "Tem001",
+            kind: "task",
+            proposals: [],
+            date: null,
+            timeZone: "Europe/Berlin",
+            item: { title: "", tagIds: [], assigneeIds: [colleague.id], assignCreator: false, checklist: [] },
+          };
+        if (url.pathname === "/api/spaces/Space1/items" && route.request().method() === "POST") {
+          sent.push(route.request().postDataJSON() as Sent);
+          if (sent.length === 1) return Response.json({ message: "The stage is already booked." }, { status: 400 });
+          return { id: "Item900", title: sent.at(-1)!.title, deadline: null, deadlineAllDay: false, assignees: [colleague] };
+        }
+        return read(url, route);
+      },
+    });
+    try {
+      await tab.getByText("Task 30", { exact: true }).waitFor();
+      await tab.locator(".spaces-pwa-add__trigger").first().click();
+      await tab.getByRole("menuitem", { name: /Stage/ }).click();
+      const field = tab.locator(".spaces-pwa-composer__field textarea");
+      await field.waitFor();
+      // whom the template assigns stands in the chip before the task goes
+      await tab.locator(".spaces-pwa-composer__chips").getByRole("button", { name: /Robin/ }).waitFor();
+      await field.fill("Book the stage");
+      await field.press("Enter");
+
+      const refused = tab.locator(".spaces-pwa-composer__outbox > li");
+      await refused.getByText("The stage is already booked.", { exact: true }).waitFor();
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.assigneeIds).toEqual([colleague.id]);
+
+      await tab.reload();
+      await refused.getByText("The stage is already booked.", { exact: true }).waitFor();
+      await settled(tab);
+      if (process.env.SPACES_SCREENSHOTS)
+        await tab.screenshot({ path: resolve(import.meta.dir, "../../../..", process.env.SPACES_SCREENSHOTS, "phone-refused-task.png") });
+      // both ways out stay on the screen and are large enough to hit
+      for (const name of ["Edit", "Discard"]) {
+        const box = await refused.getByRole("button", { name, exact: true }).boundingBox();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(phone.width);
+      }
+      await refused.getByRole("button", { name: "Edit", exact: true }).click();
+      await field.waitFor();
+      expect(await field.inputValue()).toBe("Book the stage");
+      await tab.locator(".spaces-pwa-composer__chips").getByRole("button", { name: /Robin/ }).waitFor();
+      await field.fill("Book the stage for noon");
+      await field.press("Enter");
+      await tab.getByText("Book the stage for noon", { exact: true }).first().waitFor();
+      await refused.waitFor({ state: "detached" });
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toMatchObject({ title: "Book the stage for noon", assigneeIds: [colleague.id] });
+      expect(sent[1]!.requestKey).not.toBe(sent[0]!.requestKey);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("390: a failed search for people drops the earlier matches and runs again on request", async () => {
+    let reachable = false;
+    const read = answers();
+    const { context, tab, errors } = await screen.open(phone, "/pwa/spaces/Space1", {
+      pages: ["/pwa/spaces/Space1"],
+      apiPaths: ["/pwa/spaces/"],
+      api: async (url, route) => {
+        if (url.pathname === "/api/spaces/Space1/assignable-users") {
+          if (!url.searchParams.get("search"))
+            return [{ ...colleague, displayName: "Kim Muster", id: "33333333-3333-4333-8333-333333333333" }];
+          return reachable ? [colleague] : Response.json({ message: "Unavailable" }, { status: 503 });
+        }
+        return read(url, route);
+      },
+    });
+    try {
+      await tab.getByText("Task 30", { exact: true }).waitFor();
+      await tab.locator(".spaces-pwa-add__trigger").first().click();
+      const field = tab.locator(".spaces-pwa-composer__field textarea");
+      const blank = tab.getByRole("menuitem").first();
+      await field.or(blank).first().waitFor();
+      if (!(await field.isVisible())) await blank.click();
+      await field.waitFor();
+      await tab.locator(".spaces-pwa-composer__chips").getByRole("button", { name: "Assigned" }).click();
+      const kim = tab.getByRole("option", { name: /Kim Muster/ });
+      await kim.waitFor();
+      await tab.getByRole("combobox", { name: "Find person" }).fill("Rob");
+      await tab.getByRole("option", { name: "People could not be loaded" }).waitFor();
+      expect(await kim.count()).toBe(0);
+      reachable = true;
+      await tab.getByRole("option", { name: "Try again" }).click();
+      await tab.getByRole("option", { name: /Robin Beispiel/ }).waitFor();
       expect(errors).toEqual([]);
     } finally {
       await context.close();

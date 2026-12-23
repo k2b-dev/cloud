@@ -19,7 +19,7 @@ import {
   panelDialogOptions,
   useLocale,
 } from "@k2b/ui";
-import { useToast } from "@k2b/ui/v2";
+import { usePhone, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, on, onCleanup, Show, untrack } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { CalendarItem, Recurrence, SpaceColumn, SpaceItem, SpaceItemTemplate } from "@/contracts";
@@ -754,8 +754,15 @@ export default function Calendar(props: CalendarProps) {
     const kind: QuickCreateKind = template.kind === "task" ? "task" : template.allDay && !time ? "allday" : "event";
     return openCreateDialog({ ...quickCreateDefaults(kind, days, props.dateConfig, time), templateId: template.id });
   };
-  /** The calendar's selection or slot the toolbar's "+" creates at, if the view has one. */
+  /** On the phone the month and the week show their own days; the calendar's grid behind them is hidden and stands elsewhere. */
+  const phone = usePhone();
+  const gridHidden = () => phone() && (props.view === "month" || props.view === "week");
+  /** The calendar's selection or slot the toolbar's "+" creates at, if the view has one; on the phone the chosen day. */
   const toolbarTarget = () => {
+    if (gridHidden()) {
+      const day = calendar.formatDateKey(props.date, props.dateConfig);
+      return { days: { first: day, last: day }, time: undefined };
+    }
     const target = isScrollingCalendarView(props.view) || props.view === "month" ? controller()?.createTarget() : undefined;
     if (!target) return undefined;
     return {
@@ -787,11 +794,12 @@ export default function Calendar(props: CalendarProps) {
   /**
    * New event creates on the selected days of the month view, else on today while it shows, else on the 1st of the
    * month in view; in the day and week views at the selected slot or day, else today at the next full hour while today
-   * shows, else at nine on the first shown day; otherwise at nine on the shown date.
+   * shows, else at nine on the first shown day; otherwise, and on the phone's month and week, at nine on the shown date.
    */
   /** `title` comes from a menu search no template matched. */
   const createNewEvent = (title?: string) => {
-    const target = isScrollingCalendarView(props.view) || props.view === "month" ? controller()?.createTarget() : undefined;
+    const target =
+      !gridHidden() && (isScrollingCalendarView(props.view) || props.view === "month") ? controller()?.createTarget() : undefined;
     if (target && !target.allDay) return createEventFromSlot(target, title);
     const days = target ? daysOf(target) : null;
     const date = calendar.formatDateKey(props.date, props.dateConfig);
@@ -841,7 +849,11 @@ export default function Calendar(props: CalendarProps) {
     }
   };
   /** Plans a task from the row below the day into the free time it was dropped on; its deadline stays. */
+  let planFailure: string | undefined;
   const scheduleItem = async (item: SpaceItem, slot: CalendarEventTimeChange) => {
+    // A new try answers the last one: its error never stands beside this one's outcome.
+    if (planFailure) toast.dismiss(planFailure);
+    planFailure = undefined;
     try {
       await patchItemTime(item.id, { startsAt: slot.start.toISOString(), endsAt: slot.end.toISOString(), allDay: false });
     } catch (error) {
@@ -849,7 +861,9 @@ export default function Calendar(props: CalendarProps) {
       // toast says what to do first; the row then shows the same reason (#1701).
       const block = await readPlanBlock(item.id);
       const refusal = block === "claimed" ? t.taskPlanClaimed : block === "estimated" ? t.taskPlanEstimated : undefined;
-      toast(refusal?.({ title: item.title }) ?? (error instanceof Error ? error.message : t.eventTimeUpdateFailed), { status: "bad" });
+      planFailure = toast(refusal?.({ title: item.title }) ?? (error instanceof Error ? error.message : t.eventTimeUpdateFailed), {
+        status: "bad",
+      });
       if (block) reconcileAfterWrite();
       return false;
     }
@@ -881,7 +895,7 @@ export default function Calendar(props: CalendarProps) {
             description: t.newEventShortcutDescription,
             shortcut: "n",
             icon: "ti ti-calendar-plus",
-            run: () => (props.view === "year" ? void createNewEvent() : controller()?.quickCreate()),
+            run: () => (props.view === "year" || gridHidden() ? void createNewEvent() : controller()?.quickCreate()),
           },
           {
             id: "spaces.calendar.new-task",
@@ -889,7 +903,10 @@ export default function Calendar(props: CalendarProps) {
             description: t.newTaskShortcutDescription,
             shortcut: "shift+n",
             icon: "ti ti-square-check",
-            run: () => (props.view === "year" ? void createTaskInDialog() : controller()?.quickCreate("task" satisfies QuickCreateKind)),
+            run: () =>
+              props.view === "year" || gridHidden()
+                ? void createTaskInDialog()
+                : controller()?.quickCreate("task" satisfies QuickCreateKind),
           },
         ]
       : [],

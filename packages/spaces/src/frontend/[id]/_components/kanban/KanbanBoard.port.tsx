@@ -11,7 +11,7 @@ import {
   query,
 } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Avatar, announce, Button, Chip, Empty, Menu, Notice, Tools, useToast } from "@k2b/ui/v2";
+import { Avatar, announce, Button, Chip, Empty, Failed, Menu, Notice, Tools, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { apiClient } from "@/api/client";
 import {
@@ -2029,11 +2029,7 @@ export default function KanbanBoard(props: Props) {
                             </Show>
                           }
                         >
-                          {(error) => (
-                            <Notice tone="bad" actions={[{ label: t.retry, icon: "refresh", onClick: () => void paging?.retry() }]}>
-                              {error().message}
-                            </Notice>
-                          )}
+                          <Failed quiet text={t.columnLoadFailed} onRetry={() => void paging?.retry()} />
                         </Show>
                       </div>
                     </div>
