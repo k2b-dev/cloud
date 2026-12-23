@@ -204,7 +204,8 @@ export default function AssistantAppsV2(
             fallback={
               <Failed
                 illustration={<Illustration name="error" />}
-                text={`${t().codeLoadFailed} ${t().codeLoadFailedHint}`}
+                title={t().codeLoadFailedTitle}
+                text={t().codeLoadFailedHint}
                 onRetry={() => void o.load()}
               />
             }

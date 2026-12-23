@@ -2270,7 +2270,7 @@ describe("Assistant on v2", () => {
   test("a Skill's link that cannot load says so in the editor's place and offers to read again", async () => {
     const { context, page, errors } = await open(wide, "/app/assistant?skill=gone01", {});
     try {
-      await page.getByText("Skill konnte nicht geladen werden").first().waitFor();
+      await page.getByRole("heading", { name: "Skill nicht geladen", exact: true }).first().waitFor();
       await page.getByRole("button", { name: "Erneut versuchen" }).first().waitFor();
       await page
         .locator(".gp-tabs")
@@ -2721,7 +2721,7 @@ describe("Assistant on v2", () => {
       const { context, page, errors } = await open(view, "/app/assistant/code", { open: false, now: APPS_NOW, state: "empty" });
       try {
         const pane = page.locator('[data-k2-part="Pane"][aria-label="Code"]');
-        await pane.getByText("Noch kein Code.").waitFor();
+        await pane.getByRole("heading", { name: "Noch kein Code", exact: true }).waitFor();
         await settled(page);
         await shoot(page, `${view.name}-code-empty`);
         await pane.getByRole("button", { name: /Fasse mir jeden Montag/ }).click();
@@ -4091,12 +4091,12 @@ describe("Assistant on v2", () => {
       await openChatMenu(page);
       await page.getByRole("menuitem", { name: "Chat bearbeiten …" }).click();
       const dialog = page.getByRole("dialog");
-      // no run is there to keep: the failure stands in their place, one sentence under its motif, and no box
-      const failed = dialog.locator(`[data-k2-part="Failed"]`, { hasText: "Der Indexstatus ist nicht verfügbar." });
+      // no run is there to keep: the failure stands in their place, a title and one sentence under its motif, and no box
+      const failed = dialog.locator(`[data-k2-part="Failed"]`, { hasText: "Indexstatus nicht geladen" });
       await failed.waitFor();
       expect(await failed.locator("svg.k2-ill").getAttribute("data-name")).toBe("error");
       expect(await dialog.locator(`[data-k2-part="Notice"]`).count()).toBe(0);
-      await dialog.getByRole("button", { name: "Status erneut laden" }).click();
+      await failed.getByRole("button", { name: "erneut versuchen" }).click();
       await dialog.getByText("Montage", { exact: true }).waitFor();
       expect(reads).toBe(2);
       expect(writes).toBe(0);
@@ -4442,16 +4442,22 @@ describe("Assistant on v2", () => {
         await dialog.getByRole("searchbox").fill("Rechnung");
         await waitForHistoryResults(dialog, 1);
         expect(await dialog.locator(".gc-r").first().textContent()).toContain("Rechnung 2026-118 prüfen");
-        // Nothing found: the motif and one sentence in the middle of the list's place.
+        // Nothing found: the motif, the title and one sentence in the middle of the list's place.
         await dialog.getByRole("searchbox").fill("Gibt es nicht");
         const none = dialog.locator('[data-k2-part="Empty"]');
         await none.waitFor();
         expect(await none.locator("svg.k2-ill").getAttribute("data-name")).toBe("search");
-        expect((await none.textContent())?.trim()).toBe("Keine passenden Chats gefunden.");
+        expect(await none.getByRole("heading", { level: 3 }).textContent()).toBe("Keine Treffer für „Gibt es nicht“");
+        expect((await none.locator(".k2-state-text").textContent())?.trim()).toBe(
+          "Du kannst die Suche leeren oder einen anderen Begriff eingeben.",
+        );
         await settled(page);
         await shoot(page, `${view.name}-all-chats-none`);
+        // Clearing the search from the sentence leaves the focus in the search field.
+        await none.getByRole("button", { name: "die Suche leeren" }).click();
+        expect(await dialog.getByRole("searchbox").evaluate((input) => input === document.activeElement)).toBe(true);
+        expect(await dialog.getByRole("searchbox").inputValue()).toBe("");
         // Archived chats are restored from their row.
-        await dialog.getByRole("searchbox").fill("");
         // Clearing is debounced; the feed may already have loaded more than one page when it completes.
         await waitForHistoryResults(dialog, fixtureConversations("usual").length);
         const archive = views.getByRole("button", { name: /^Archiv/ });

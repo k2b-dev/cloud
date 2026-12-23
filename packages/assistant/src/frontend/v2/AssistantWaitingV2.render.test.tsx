@@ -193,8 +193,8 @@ describe("Waiting for you on v2", () => {
     const html = render("de", { ...fixtures.waitingFixture("automation"), initialAutomations: null });
     const section = html.slice(html.indexOf('aria-label="Automationen"'));
     expect(section).toMatch(/data-k2-part="Failed" role="alert"/);
-    expect(visible(section)).toContain("Automationen, die dich brauchen, konnten nicht geladen werden.");
-    expect(visible(section)).toContain("Erneut versuchen");
+    expect(section).toMatch(/<h3[^>]*>Automationen nicht geladen<\/h3>/);
+    expect(visible(section)).toMatch(/Du kannst es\s+erneut versuchen\s*\./);
   });
 
   test("empty, loading, a first read that failed, and long", () => {
@@ -209,10 +209,10 @@ describe("Waiting for you on v2", () => {
     expect(waiting("leer")).toContain('data-name="done"');
     expect(waiting("fehler")).toContain('data-name="error"');
     const failed = visible(waiting("fehler"));
-    expect(failed).toContain("Die offenen Fragen konnten nicht geladen werden.");
+    expect(failed).toContain("Offene Fragen nicht geladen");
     expect(failed).toContain("Offene Freigaben bleiben offen. Ohne deine Zustimmung führt Gustav sie nicht aus.");
     expect(failed).toContain("Erneut versuchen");
-    expect(visible(waiting("fehler", "en"))).toContain("The open questions could not be loaded.");
+    expect(visible(waiting("fehler", "en"))).toContain("Open questions not loaded");
     expect(count(waiting("lang"), 'class="cloud-approval"')).toBe(3);
   });
 
