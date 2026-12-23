@@ -4,7 +4,7 @@ import { createComponent, createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { BrowseOptions, DirectoryResult } from "../src/contracts";
-import { browserWithUploads } from "./browser-with-uploads";
+import { browserWithUploads, openMenu } from "./browser-with-uploads";
 
 const browseChanges: BrowseOptions[] = [];
 const requests: Array<{ kind: string; input: unknown; resolve: (response: Response) => void }> = [];
@@ -112,13 +112,14 @@ describe("Filesv2 ordering and drag-and-drop", () => {
       const opened: string[] = [];
       const listing = { ...directory, base: { ...directory.base, kind: "users" as const }, path };
       await mount(dom, [], { directory: listing, onOpenDirectory: (path) => opened.push(path) });
-      const up = dom.root.querySelector<HTMLElement>(".filesv2-folder-path__target button");
+      const up = dom.root.querySelector<HTMLElement>("button.filesv2-folder-path__target");
       if (detail === null) {
         expect(up).toBeNull();
         return;
       }
       expect(up!.closest(".filesv2-browser__header")).not.toBeNull();
-      expect(up!.textContent).toBe(detail);
+      // The button is an arrow; the folder it opens stands beside it in the path, as a link.
+      expect([...dom.root.querySelectorAll(".fh-path a")].at(-1)?.textContent).toBe(detail);
       expect(dom.root.querySelector(".filesv2-list")!.textContent).not.toContain(label);
       expect(up!.getAttribute("aria-label")).toBe(
         lang === "de" ? `Zum übergeordneten Ordner „${detail}“` : `Up to the parent folder “${detail}”`,
@@ -185,6 +186,8 @@ describe("Filesv2 ordering and drag-and-drop", () => {
       await flush();
       expect(listKey.defaultPrevented).toBe(!!path);
       expect(opened).toEqual(path ? ["A/B", "A/B"] : []);
+      dom.root.querySelector<HTMLButtonElement>('.filesv2-browser__header button[aria-label="Search this folder"]')!.click();
+      await flush();
       const search = dom.root.querySelector<HTMLInputElement>('input[type="search"]')!;
       search.focus();
       search.value = "report";
@@ -217,61 +220,39 @@ describe("Filesv2 ordering and drag-and-drop", () => {
       { sort: "size", order: "desc", type: "all", groupFolders: true },
     ]);
     expect(dom.root.querySelector('[aria-sort="descending"]')?.textContent).toContain("Size");
-    const chip = [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find(
-      (node) => node.getAttribute("aria-label") === "Sort and filter",
-    )!;
-    chip.click();
-    await flush();
-    [...dom.document.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="option"], button')]
-      .find((node) => node.textContent?.trim() === "Files")!
-      .click();
+    const entries = await openMenu(dom.root.querySelector(".filesv2-browser__header")!, "More actions");
+    entries.find((node) => node.textContent?.trim() === "Files")!.click();
     await flush();
     expect(names(dom)).toEqual(["zebra.txt", "Archive", "alpha.png"]);
     expect(browseChanges.at(-1)?.type).toBe("files");
   });
 
-  test("one input button beside search controls all three sections and resets to folders first", async () => {
+  test("one menu in the head holds order, folders first and the kinds, and each choice asks the server", async () => {
     const dom = createDomTestHarness();
     await mount(dom, []);
-    const button = dom.root.querySelector<HTMLButtonElement>('button[aria-label="Sort and filter"]')!;
-    expect(button.getAttribute("data-variant")).toBe("input");
-    expect(button.classList.contains("k2b-icon-button")).toBe(true);
-    expect(button.closest(".filesv2-browser__header")?.querySelector('input[type="search"]')).not.toBeNull();
-    expect(button.textContent?.trim()).toBe("");
-    const up = () => dom.root.querySelector(".filesv2-folder-path__target button");
+    const header = dom.root.querySelector(".filesv2-browser__header")!;
+    const up = () => dom.root.querySelector("button.filesv2-folder-path__target");
     const original = up();
     expect(original).not.toBeNull();
-    expect(up()).toBe(original);
-    button.click();
-    await flush();
-    const menu = () => dom.document.querySelector<HTMLElement>('[role="menu"][aria-label="Sort and filter"]')!;
-    expect(menu().textContent).toContain("Sort by");
-    expect(menu().textContent).toContain("Order");
-    expect(menu().textContent).toContain("Type");
+    const entries = () => openMenu(header, "More actions");
     const choose = async (label: string) => {
-      [...menu().querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitemcheckbox"], [role="menuitem"]')]
-        .find((node) => node.textContent?.trim() === label)!
-        .click();
+      (await entries()).find((node) => node.textContent?.trim() === label)!.click();
       await flush();
     };
+    const checked = async () =>
+      (await entries()).filter((node) => node.getAttribute("aria-checked") === "true").map((node) => node.textContent?.trim());
+    expect(await checked()).toEqual(["Name", "Ascending", "Folders first", "All"]);
     await choose("Descending");
-    expect(names(dom)).toEqual(["zebra.txt", "Archive", "alpha.png"]);
-    expect(up()).toBe(original);
-    await choose("Group folders");
+    expect(browseChanges.at(-1)).toEqual({ sort: "name", order: "desc", type: "all", groupFolders: true });
+    await choose("Folders first");
     expect(browseChanges.at(-1)?.groupFolders).toBe(false);
-    expect(names(dom)).toEqual(["zebra.txt", "Archive", "alpha.png"]);
-    expect(up()).toBe(original);
-    await choose("Group folders");
+    await choose("Folders first");
     await choose("Files");
-    expect(names(dom)).toEqual(["zebra.txt", "Archive", "alpha.png"]);
     expect(browseChanges.at(-1)?.type).toBe("files");
-    expect(up()).toBe(original);
     await choose("Size");
-    const checked = () => [...menu().querySelectorAll('[aria-checked="true"]')].map((node) => node.textContent?.trim());
-    expect(checked()).toEqual(["Size", "Descending", "Files", "Group folders"]);
-    await choose("Reset");
+    expect(await checked()).toEqual(["Size", "Descending", "Folders first", "Files"]);
+    // The page's own order and the way up stay as they are until the server answers.
     expect(names(dom)).toEqual(["zebra.txt", "Archive", "alpha.png"]);
-    expect(checked()).toEqual(["Name", "Ascending", "All", "Group folders"]);
     expect(up()).toBe(original);
   });
 
@@ -316,7 +297,7 @@ describe("Filesv2 ordering and drag-and-drop", () => {
     // The way up moves entries to the parent folder.
     drag(row("alpha.png"), "dragstart");
     await flush();
-    const up = dom.root.querySelector<HTMLElement>(".filesv2-folder-path__target button")!;
+    const up = dom.root.querySelector<HTMLElement>("button.filesv2-folder-path__target")!;
     expect(drag(up, "dragover").defaultPrevented).toBe(true);
     drag(up, "drop");
     await flush();

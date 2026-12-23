@@ -194,6 +194,10 @@ describe("Files history in the workspace", () => {
     expect(pending("activity").input).toEqual({ query: { actor: "me" } });
     pending("activity").resolve(Response.json(page([])));
     await flush();
+    // The files a person opened belong to "Me" too: only without any does the page say that nothing is there.
+    expect(main().textContent).not.toContain("No activity of yours yet");
+    pending("recent").resolve(Response.json([]));
+    await flush();
     expect(main().textContent).toContain("No activity of yours yet");
 
     expect(dom.window.document.documentElement.hasAttribute("data-nav-pending")).toBe(false);
@@ -555,8 +559,8 @@ describe("Files history in the workspace", () => {
     const inspector = () => dom.root.querySelector("#filesv2-inspector, [id*='filesv2-inspector']")!;
     expect(inspector().textContent).toContain("Mia Schulz");
     // The file facts use the same request timezone as the adjacent versions and history.
-    expect(inspector().querySelector(".filesv2-inspector-info time")?.textContent).toBe("today, 02:30 PM");
-    expect(dom.root.querySelector(".filesv2-list__row time")?.textContent).toContain("14:30");
+    expect(inspector().querySelector(".filesv2-inspector-info time")?.textContent).toBe("Today, 02:30 PM");
+    expect(dom.root.querySelector(".filesv2-list__row time")?.textContent).toBe("Today, 02:30 PM");
     expect(button(inspector(), "All activity")!.getAttribute("href")).toBe(
       `/app/filesv2?view=activity&base=${encodeURIComponent(home.id)}&path=Kunden%2FProof.bin`,
     );
@@ -600,7 +604,7 @@ describe("Files history in the workspace", () => {
       const contents = [...inspector.querySelectorAll("section")].find(
         (section) => section.querySelector("h3")?.textContent === "Contents",
       )!;
-      const count = () => contents.querySelector(".k2b-count-chip");
+      const count = () => contents.querySelector(".filesv2-detail-section__meta");
       expect(contents.querySelector('[role="status"]')?.textContent).toBe("Loading details…");
       expect(count()).toBeNull();
       expect(query(pending("entries"))).toEqual({ path: folder.path });
@@ -616,9 +620,8 @@ describe("Files history in the workspace", () => {
       expect(count()).toBeNull();
       pending("entries").resolve(Response.json({ base: home, path: folder.path, items: [first, readme], readme, next }));
       await flush();
-      // The contents list replaced the old standalone count. Only a complete page supplies a total.
-      if (next) expect(count()).toBeNull();
-      else expect(count()?.textContent).toBe("2");
+      // Only a complete page supplies a total; an incomplete one says that there is more.
+      expect(count()?.textContent).toBe(next ? "2+ items" : "2 items");
       expect([...contents.querySelectorAll(".k2b-file-grid__name")].map((name) => name.textContent)).toEqual([first.name, readme.name]);
       expect(contents.querySelector('[role="alert"], [role="status"]')).toBeNull();
       // The response includes the listing endpoint's README lookup; it is not counted twice. No child-page cursor is followed.
@@ -889,7 +892,10 @@ describe("Files history in the workspace", () => {
   async function commentOn(row: HTMLButtonElement) {
     row.click();
     await flush();
-    row.closest(event)!.querySelector<HTMLButtonElement>('button[aria-label="Add comment"]')!.click();
+    // Beside "Restore" the rarer deeds of a version stand in one menu.
+    row.closest(event)!.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!.click();
+    await flush();
+    [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((item) => item.textContent?.includes("Add comment"))!.click();
     await flush();
   }
 
@@ -942,9 +948,10 @@ describe("Files history in the workspace", () => {
     expect((await currentDetails(section())).textContent).toContain("uploaded");
     expect(rows()[0]!.getAttribute("aria-current")).toBe("true");
     expect(button(inspector(), "All activity")).toBeUndefined();
-    expect(inspector().textContent).toContain(" · Kunden");
-    expect(inspector().textContent).not.toContain("More about this file");
-    expect(inspector().textContent).toContain("Technical details");
+    // The place names the folder and not the file again; what only a developer reads is not on the page.
+    expect(inspector().querySelector(".filesv2-inspector-info")?.textContent).toContain("Team Vertrieb / Kunden");
+    expect(inspector().querySelector(".filesv2-inspector-info")?.textContent).not.toContain("Proof.bin");
+    expect(inspector().textContent).not.toContain("Technical details");
   });
 
   for (const change of ["revision", "size", "identity"] as const)
@@ -976,7 +983,7 @@ describe("Files history in the workspace", () => {
         expect(inspector().textContent).not.toContain("Version 4");
         expect(titles()).toEqual([]);
         expect(section().textContent).toContain("Loading details…");
-        expect(section().querySelector(".k2b-count-chip")).toBeNull();
+        expect(inspector().textContent).not.toContain("4 versions");
         // Exactly one details refresh follows the mismatched list.
         expect(apiRequests.filter((item) => item.kind === "entry")).toHaveLength(2);
         if (refresh === "failed") {

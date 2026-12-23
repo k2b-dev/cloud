@@ -485,7 +485,7 @@ for (const language of [
     const { context, tab, errors } = await open(1200, "light", "", language.locale, true, "history");
     try {
       const address = tab.url();
-      const history = tab.getByRole("group", { name: language.history, exact: true });
+      const history = tab.getByRole("region", { name: language.history, exact: true });
       const rows = history.getByRole("listitem");
       const older = history.getByRole("button", { name: language.older, exact: true });
       await tabTo(tab, older);
@@ -518,7 +518,7 @@ for (const count of [2, 6])
   test(`keyboard paging retries and keeps focus when history ends with ${count} rows`, async () => {
     const { context, tab, errors, fail } = await open(1200, "light", "", "en", true, "paged-history", false, count);
     try {
-      const history = tab.getByRole("group", { name: "History", exact: true });
+      const history = tab.getByRole("region", { name: "History", exact: true });
       const rows = history.getByRole("listitem");
       const older = history.getByRole("button", { name: "Show older", exact: true });
       await tabTo(tab, older);
@@ -631,22 +631,25 @@ for (const touch of [false, true])
       const host = tab.locator("#root");
       // The preview leads the body without a heading of its own.
       const preview = tab.locator(".filesv2-inspector .filesv2-glance");
-      const modified = tab.locator(".filesv2-inspector-info .k2b-description-list__item").filter({ hasText: "Modified" });
-      const history = tab.getByRole("group", { name: "History", exact: true });
+      /** Where the name's sign, the facts and the heading of the history start: one edge at every width. */
+      const edges = () =>
+        tab.evaluate(() =>
+          [".filesv2-inspector__sign", ".filesv2-inspector-info > dt", ".filesv2-detail-section__head > h3"].map((selector) =>
+            Math.round(document.querySelector(selector)!.getBoundingClientRect().left),
+          ),
+        );
+      const history = tab.getByRole("region", { name: "History", exact: true });
       const current = history.getByRole("button", { name: /Version 2.*Current/ });
       const older = history.getByRole("button", { name: /Version 1/ });
       await older.waitFor();
       expect(await host.evaluate((element) => getComputedStyle(element).containerName)).toBe("k2b-app-area");
       expect(await tab.evaluate(() => matchMedia("(any-pointer: coarse)").matches)).toBe(touch);
-      expect(await tab.locator(".filesv2-inspector .k2b-detail-panel__body").evaluate((element) => getComputedStyle(element).rowGap)).toBe(
-        "16px",
-      );
       expect(await host.evaluate((element) => element.getBoundingClientRect().width)).toBe(700);
       expect(await tab.evaluate(() => innerWidth)).toBe(1200);
       expect(await preview.isVisible()).toBe(true);
       expect(await current.getAttribute("aria-current")).toBe("true");
       expect(await older.getAttribute("aria-expanded")).toBe("false");
-      expect(await modified.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThanOrEqual(30);
+      expect(new Set(await edges()).size).toBe(1);
       if (touch) expect(await older.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
       await older.click();
       expect(await older.getAttribute("aria-expanded")).toBe("true");
@@ -676,7 +679,7 @@ for (const touch of [false, true])
       expect(await history.getByRole("button", { name: "Download", exact: true }).isVisible()).toBe(true);
       await settled(tab);
       expect(await host.evaluate((element) => element.getBoundingClientRect().width)).toBe(900);
-      expect(await modified.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThanOrEqual(30);
+      expect(new Set(await edges()).size).toBe(1);
       expect(await tab.evaluate(() => innerWidth)).toBe(1200);
       expect(errors).toEqual([]);
     } finally {
@@ -687,7 +690,7 @@ for (const access of ["write", "create", "read", "both"] as const) {
   test(`version history offers only permitted actions with ${access} access`, async () => {
     const { context, tab, errors } = await open(390, "light", "", "en", true, true, true, 6, historyActivity, access);
     try {
-      const history = tab.getByRole("group", { name: "History", exact: true });
+      const history = tab.getByRole("region", { name: "History", exact: true });
       const version = history.getByRole("button", { name: /Version 1/ });
       await version.click();
       const action = (name: string) => history.getByRole("button", { name, exact: true });
@@ -715,7 +718,7 @@ for (const width of [390, 1440]) {
     const { context, tab, errors, fail } = await open(width, width === 390 ? "dark" : "light", "", "en", true, true);
     try {
       const address = tab.url();
-      const history = tab.getByRole("group", { name: "History", exact: true });
+      const history = tab.getByRole("region", { name: "History", exact: true });
       const earlier = history.getByRole("button", { name: /Version 1/ });
       const restore = history.getByRole("button", { name: "Restore", exact: true });
       const cancel = history.getByRole("button", { name: "Cancel", exact: true });

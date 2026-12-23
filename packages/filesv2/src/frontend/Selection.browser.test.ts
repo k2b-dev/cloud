@@ -209,6 +209,9 @@ const open = async (options: BrowserContextOptions, query = "", lang = "en", ite
   await settled(tab);
   return session;
 };
+/** The words or the sign of "New", whichever this width shows. */
+const addButton = (tab: Page) => tab.getByRole("button", { name: "New", exact: true }).filter({ visible: true });
+const showTiles = (tab: Page) => tab.getByRole("button", { name: "Show as tiles" }).click();
 const row = (tab: Page, name: string) => tab.locator(".filesv2-list__row", { hasText: name }).first();
 // The pill keeps its place in the column while nothing is selected; only a selection shows it.
 const pill = (tab: Page) => tab.locator(".filesv2-selection-pill:not(.filesv2-selection-pill--idle)");
@@ -300,7 +303,7 @@ describe("Files template picker", () => {
           items.push(created);
           return route.fulfill({ json: { entry: entry(created) } });
         });
-        await tab.getByRole("button", { name: "Add", exact: true }).click();
+        await addButton(tab).click();
         await tab.getByText("Template", { exact: true }).click();
         const dialog = tab.getByRole("dialog", { name: "Template" });
         const option = dialog.getByRole("option", { name: /Minutes/ });
@@ -378,7 +381,7 @@ describe("Files selection pill in a browser", () => {
   test("selecting shows no Actions menu in the header and no hint about where it went", async () => {
     const { tab } = await open(desktop);
     try {
-      await tab.getByRole("button", { name: "Select", exact: true }).click();
+      await tab.getByRole("button", { name: "Select", exact: true }).filter({ visible: true }).click();
       await settled(tab);
       expect(await tab.locator(".filesv2-toolbar").getByRole("button", { name: "Actions" }).count()).toBe(0);
       expect(await tab.locator(".k2b-moved-hint").count()).toBe(0);
@@ -522,7 +525,7 @@ describe("Files selection pill in a browser", () => {
 
   for (const options of [desktop, phone]) {
     const width = options.viewport?.width;
-    test(`file tiles reserve equal preview space and keep the way up in the path at ${width}px`, async () => {
+    test(`file tiles reserve equal preview space and keep the way up in the head at ${width}px`, async () => {
       const { tab, errors } = await open(options, "", "en", [
         { name: "Motifs", directory: true, size: 0, fill: "none" },
         { name: "Portfolio.pdf", size: 284000, fill: "#0284c7" },
@@ -531,7 +534,7 @@ describe("Files selection pill in a browser", () => {
         { name: "Stock.xlsx", size: 21000, fill: "#0f766e" },
       ]);
       try {
-        await tab.getByRole("radio", { name: "Grid" }).click();
+        await showTiles(tab);
         const grid = tab.locator(".k2b-file-grid");
         const slots = grid.locator(".k2b-file-grid__preview");
         await grid.locator("img[data-ready]").nth(2).waitFor();
@@ -608,7 +611,7 @@ describe("Files selection pill in a browser", () => {
     const { tab } = session;
     session.answers.push({ fail: { code: "pdf_failed", message: "The PDF could not be made." } });
     try {
-      await tab.getByRole("radio", { name: "Grid" }).click();
+      await showTiles(tab);
       await tab.locator(".k2b-file-grid [role=option], .k2b-file-grid [aria-selected]").first().waitFor();
       const tile = (name: string) => tab.locator(".k2b-file-grid > *", { hasText: name }).first();
       await tile("Rechnung-2026-0388").click();
@@ -649,7 +652,7 @@ describe("Files selection pill in a browser", () => {
   test("on a phone the pill keeps its count and first action, the rest in More", async () => {
     const { tab } = await open(phone);
     try {
-      await tab.getByRole("button", { name: "Select", exact: true }).click();
+      await tab.getByRole("button", { name: "Select", exact: true }).filter({ visible: true }).click();
       await row(tab, "Angebot-0412").locator("input[type=checkbox]").check();
       await row(tab, "Expertise").locator("input[type=checkbox]").check();
       await pill(tab).waitFor();
@@ -735,13 +738,13 @@ describe("Files selection pill at the bottom of the column", () => {
           // A long list is read to its end first: there, a pill that appears or goes would cover or move rows.
           if (amount === "many") await scrollToEnd(tab);
           if (device === "phone") {
-            // a finger sees the details button; while choosing several it is gone, and nothing else moves
+            // a finger sees the "…" of each row; while choosing several it is gone, and nothing else moves
             const shown = tab.locator(".filesv2-list__row", { hasText: names.at(-1)! }).first();
-            const details = shown.locator(".filesv2-list__info");
-            expect(await details.evaluate((button) => getComputedStyle(button).opacity)).toBe("1");
-            await tab.getByRole("button", { name: "Select", exact: true }).click();
+            const more = shown.locator(".filesv2-row-menu");
+            expect(await more.evaluate((button) => getComputedStyle(button).opacity)).toBe("1");
+            await tab.getByRole("button", { name: "Select", exact: true }).filter({ visible: true }).click();
             await settled(tab);
-            expect(await tab.locator(".filesv2-list__info").count()).toBe(0);
+            expect(await tab.locator(".filesv2-list__row .filesv2-row-menu").count()).toBe(0);
           }
           const before = await layout(tab);
           const [first, second] = amount === "many" ? names.slice(-2) : names.slice(0, 2);
@@ -772,8 +775,7 @@ describe("Files selection pill at the bottom of the column", () => {
   test("in the grid the pill sits at the column's end too", async () => {
     const { tab, errors } = await open(desktop, "", "en", few());
     try {
-      expect(await tab.getByRole("radio", { name: "Tree" }).count()).toBe(0);
-      await tab.getByRole("radio", { name: "Grid" }).click();
+      await showTiles(tab);
       await settled(tab);
       const item = tab.locator(".k2b-file-grid > *", { hasText: "Expertise" }).first();
       await item.click();

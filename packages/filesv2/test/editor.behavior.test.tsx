@@ -3,7 +3,7 @@ import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { DirectoryResult, EditorLaunch } from "../src/contracts";
-import { browserWithUploads } from "./browser-with-uploads";
+import { browserWithUploads, menuButton } from "./browser-with-uploads";
 
 const requests: Array<{ kind: string; input: unknown; resolve: (response: Response) => void }> = [];
 if (!isServer) {
@@ -110,7 +110,7 @@ describe("Filesv2 office editing", () => {
       dom.cleanup();
     };
     await flush();
-    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add"]')!.click();
+    menuButton(dom.root, "New").click();
     await flush();
     expect(dom.document.body.textContent).not.toContain("New text document");
     dispose();
@@ -140,7 +140,7 @@ describe("Filesv2 office editing", () => {
     rows[0]!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
     await flush();
     expect(edited).toEqual(["Minutes.odt"]);
-    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add"]')!.click();
+    menuButton(dom.root, "New").click();
     await flush();
     const item = [...dom.document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((node) =>
       node.textContent?.includes("New spreadsheet"),
@@ -164,7 +164,7 @@ describe("Filesv2 office editing", () => {
     );
     await flush();
     expect(edited).toEqual(["Minutes.odt", "Budget.ods"]);
-    dom.root.querySelector<HTMLButtonElement>('button[aria-label="Add"]')!.click();
+    menuButton(dom.root, "New").click();
     await flush();
     [...dom.document.querySelectorAll<HTMLElement>('[role="menuitem"]')]
       .find((node) => node.textContent?.includes("New spreadsheet"))!

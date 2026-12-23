@@ -1,0 +1,171 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { resolve } from "node:path";
+import { measureV2Layout } from "@k2b/ui/v2/testing";
+import type { Browser, Page } from "playwright";
+import { createComponent } from "solid-js";
+import { hoverInPlace, launchBrowser, settled } from "../../../ui/test/browser";
+import { createFilesShell } from "./v2/files-shell.fixture";
+
+// A folder in the real shell (files-leicht v3 and werkstatt-dezember v6): its head, its rows and tiles, and an entry's
+// details beside it or, on the phone, as a page of their own.
+const { default: Workspace } = await import("./Workspace.island");
+const { workspaceApi, workspaceStates } = await import("./v2/files-workspace.fixture");
+
+let browser: Browser;
+let shell: Awaited<ReturnType<typeof createFilesShell>>;
+beforeAll(async () => {
+  shell = await createFilesShell({
+    harness: resolve(import.meta.dir, "SidebarFrames.browser-harness.tsx"),
+    page: (state) => {
+      const page = workspaceStates[state]!();
+      return { trail: page.initial.directory?.path.split("/").at(-1) || "Werkstatt", content: () => createComponent(Workspace, page) };
+    },
+    api: workspaceApi,
+  });
+  browser = await launchBrowser();
+}, 120_000);
+afterAll(async () => {
+  await browser?.close();
+  shell?.close();
+});
+
+const open = async (state: string, width: number, height: number) => {
+  const opened = await shell.open(browser, state, width, height);
+  const { page } = opened;
+  await page.addScriptTag({ url: "https://files.test/harness/entry.js", type: "module" });
+  await page.waitForFunction(() => typeof window.mountFilesWorkspace === "function");
+  await page.evaluate((name) => {
+    const workspace = document.querySelector<HTMLElement>("[data-k2-workspace]")!;
+    window.mountFilesWorkspace(workspace.parentElement!, name);
+  }, state);
+  await settled(page);
+  return opened;
+};
+const head = (page: Page) => page.locator(".filesv2-browser__header");
+/** The deeds the head shows, by their words or names. */
+const deeds = (page: Page) =>
+  head(page).evaluate((element) =>
+    [...element.querySelectorAll<HTMLElement>(".fh-order button, .fh-deeds button")]
+      .filter((button) => button.getClientRects().length > 0)
+      .map((button) => button.getAttribute("aria-label") ?? button.textContent?.trim()),
+  );
+
+for (const [width, height] of [
+  [1440, 900],
+  [1024, 768],
+  [390, 844],
+] as const) {
+  test(`names longer than the window leave the open folder its room, and pointing at the way up moves nothing at ${width} px`, async () => {
+    const { page, context, errors } = await open("ordner-lang", width, height);
+    try {
+      const measure = () =>
+        head(page).evaluate((element) => {
+          const bar = element.querySelector(".fh-bar")!;
+          const title = element.querySelector("h1")!;
+          const box = title.getBoundingClientRect();
+          return {
+            overflow: bar.scrollWidth - bar.clientWidth,
+            title: [box.left, box.width].map(Math.round),
+            whole: title.scrollWidth <= title.clientWidth,
+            deeds: Math.round(element.querySelector(".fh-deeds")!.getBoundingClientRect().left),
+          };
+        });
+      const before = await measure();
+      expect(before.overflow).toBeLessThanOrEqual(0);
+      // The phone names the folder in the shell's bar.
+      if (width >= 1024) {
+        expect(before.whole).toBe(true);
+        expect(before.title[1]).toBeGreaterThan(20);
+        const up = head(page).getByRole("button", { name: /^Zum übergeordneten Ordner/ });
+        await hoverInPlace(up);
+        await settled(page);
+        expect(await measure()).toEqual(before);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+}
+
+test("the head holds what the drafts show: search, the other view, the rest and New; the phone starts with the order", async () => {
+  for (const [width, shown] of [
+    [1440, ["In diesem Ordner suchen", "Als Kacheln zeigen", "Weitere Aktionen", "Neu"]],
+    [390, ["Name", "In diesem Ordner suchen", "Als Kacheln zeigen", "Weitere Aktionen", "Neu", "Auswählen"]],
+  ] as const) {
+    const { page, context, errors } = await open("ordner", width, 900);
+    try {
+      expect({ width, deeds: await deeds(page) }).toEqual({ width, deeds: [...shown] });
+      const search = head(page).getByRole("button", { name: "In diesem Ordner suchen" });
+      const place = await head(page).boundingBox();
+      await search.click();
+      await settled(page);
+      // The field opens under the head, takes the caret, and the head stays where it is.
+      expect(await page.evaluate(() => document.activeElement?.closest(".filesv2-search") !== null)).toBe(true);
+      expect(await head(page).boundingBox()).toEqual(place);
+      const layout = await measureV2Layout(page, { root: "[data-k2-workspace]" });
+      expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }
+}, 60_000);
+
+test("an entry's details name it once, offer few deeds and say who can see it", async () => {
+  const { page, context, errors } = await open("ordner-detail", 1440, 900);
+  try {
+    const details = page.locator(".filesv2-inspector");
+    await details.locator(".filesv2-inspector__name").waitFor();
+    expect(await details.locator("h2").textContent()).toBe("Vorschau");
+    expect(await details.locator(".filesv2-inspector__deeds button").allTextContents()).toEqual(["Teilen", "Herunterladen"]);
+    expect(await details.locator(".filesv2-inspector-info").innerText()).toContain("Werkstatt und 1 Link");
+    // The place is the folder; the name stands above already.
+    const place = details.locator(".filesv2-inspector-info > dd").nth(2);
+    expect(await place.textContent()).toBe("Werkstatt / Projekte / Küche Lindqvist");
+    // Name, facts and topics start on one edge.
+    const edges = await page.evaluate(() =>
+      [".filesv2-inspector__sign", ".filesv2-inspector-info > dt", ".filesv2-detail-section h3"].map((selector) =>
+        Math.round(document.querySelector(selector)!.getBoundingClientRect().left),
+      ),
+    );
+    expect(new Set(edges).size).toBe(1);
+    // A picture fills its frame: no strip of the ground beside it.
+    const bare = await details.locator(".filesv2-glance").evaluate((frame) => {
+      const outer = frame.getBoundingClientRect();
+      const inner = frame.querySelector("img")!.getBoundingClientRect();
+      return [inner.left - outer.left, outer.right - inner.right, inner.top - outer.top, outer.bottom - inner.bottom].map(Math.round);
+    });
+    expect(Math.max(...bare)).toBeLessThanOrEqual(1);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("on the phone the details are a page: the way back, the star and the rest share one row", async () => {
+  const { page, context, errors } = await open("ordner-detail", 390, 844);
+  try {
+    await page.locator(".filesv2-inspector__name").waitFor();
+    // The head of the details would repeat that row.
+    expect(await page.locator(".filesv2-inspector__head").isVisible()).toBe(false);
+    const row = await page.evaluate(() => {
+      const visible = (element: Element) => element.getClientRects().length > 0;
+      const star = [...document.querySelectorAll('button[aria-label="Zu Favoriten hinzufügen"]')].find(visible)!;
+      const back = [...document.querySelectorAll("a, button")].find(
+        (element) => visible(element) && element.textContent?.trim() === "Küche Lindqvist",
+      )!;
+      const middle = (element: Element) => {
+        const box = element.getBoundingClientRect();
+        return Math.round(box.top + box.height / 2);
+      };
+      return [middle(star), middle(back)];
+    });
+    expect(Math.abs(row[0]! - row[1]!)).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);

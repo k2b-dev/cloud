@@ -7,6 +7,13 @@ import type { WorkspaceSnapshot } from "../workspace-state";
 
 const werkstatt = bases.find((base) => base.id === "werkstatt")!;
 const kitchen = "Projekte/Küche Lindqvist";
+/** Folder names longer than any window, for the path in the head. */
+const longPath = [
+  `Projekte ${"mit einem sehr langen Namen ".repeat(12).trim()}`,
+  "Ablage",
+  `Unterlagen ${"der Baustelle ".repeat(20).trim()}`,
+  "2026",
+].join("/");
 const people = { felix: "Felix Thal", jonas: "Jonas Kern", mira: "Mira Sommer", sami: "Sami Yilmaz" };
 const item = (
   folder: string,
@@ -56,6 +63,7 @@ export const folders: Record<string, FileEntry[]> = {
   ],
   "Projekte/Bad Oswald": [item("Projekte/Bad Oswald", "Fliesenplan.pdf", "2026-12-01T15:40:00Z", people.sami, 912_384)],
   "Projekte/Treppe Winter": [],
+  [longPath]: [item(longPath, "Angebot 2026-118.pdf", "2026-12-02T07:31:00Z", people.mira, 319_488)],
   Vorlagen: [item("Vorlagen", "Angebot Vorlage.docx", "2026-12-01T13:36:00Z", people.mira, 38_912)],
 };
 export const versions: FileVersion[] = [
@@ -160,6 +168,7 @@ export const workspaceStates: Record<string, () => WorkspacePage> = {
   "ordner-detail": () => folder(kitchen, "Ansicht Front Eiche.jpg"),
   "ordner-ablage": () => folder(""),
   "ordner-leer": () => folder("Projekte/Treppe Winter"),
+  "ordner-lang": () => folder(longPath),
   aktivitaet: () =>
     workspace("view=activity&who=me", { selectedId: null, marks: [], activity: { filters: { actor: "me" }, page: page(mine) } }),
   "aktivitaet-alle": () => workspace("view=activity", { selectedId: null, activity: { filters: {}, page: page(everyone) } }),

@@ -3,7 +3,7 @@ import { createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { DirectoryResult, FileEntry } from "../src/contracts";
-import { browserWithUploads } from "./browser-with-uploads";
+import { browserWithUploads, fileInspector, openMenu } from "./browser-with-uploads";
 import { env, page } from "./history-fixtures";
 
 const shareRequests: Array<{ resolve: (response: Response) => void }> = [];
@@ -74,6 +74,8 @@ test("view changes preserve selection; superseded details cannot replace current
   const rows = [...dom.root.querySelectorAll<HTMLElement>(".filesv2-list__row")];
   const header = dom.root.querySelector(".filesv2-browser__header")!;
   const headerBlocks = header.childElementCount;
+  /** The name in the details. */
+  const shown = () => dom.root.querySelector(".filesv2-inspector__name h3")?.textContent;
   rows[0]!.click();
   await flush();
   expect(requests).toHaveLength(1);
@@ -87,11 +89,11 @@ test("view changes preserve selection; superseded details cannot replace current
   await flush();
   requests[0]!.resolve(Response.json({ base: initial.base, entry: initial.items[0] }));
   await flush();
-  expect(dom.root.querySelector("h2")?.textContent).toBe("B.txt");
+  expect(shown()).toBe("B.txt");
   expect(dom.window.location.search).toContain("file=B.txt");
-  // The details panel labels the personal base and keeps the technical location as tooltip.
-  expect(dom.root.querySelector<HTMLElement>('[title="Home / B.txt"]')?.textContent).toBe("Personal / B.txt");
-  [...dom.root.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((button) => button.textContent?.includes("Grid"))!.click();
+  // The place names the storage as people call it and not the file again; its technical name is the tooltip.
+  expect(dom.root.querySelector<HTMLElement>('[title="Home / B.txt"]')?.textContent).toBe("Personal");
+  header.querySelector<HTMLButtonElement>('button[aria-label="Show as tiles"]')!.click();
   await flush();
   expect(dom.root.querySelector('.k2b-file-grid__item[aria-selected="true"]')?.textContent).toContain("B.txt");
   expect(requests).toHaveLength(2);
@@ -99,13 +101,13 @@ test("view changes preserve selection; superseded details cannot replace current
   setDirectory({ ...initial, path: "A", items: [] });
   setSource("/app/filesv2?base=home&path=A");
   await flush();
-  expect(dom.root.querySelector("h2")?.textContent).not.toBe("B.txt");
+  expect(shown()).toBeUndefined();
   expect(dom.root.textContent).toContain("This folder is empty");
 });
 
-test("favorite action is beside primary actions, suppresses duplicate requests and cannot leak across bases", async () => {
+test("the star stands in the details' head, suppresses duplicate requests and cannot leak across bases", async () => {
   const dom = createDomTestHarness();
-  const { default: FileInspector } = await import("../src/frontend/FileInspector");
+  const FileInspector = await fileInspector();
   const [base, setBase] = createSignal(initial.base);
   const entry = initial.items[0]!;
   const noop = () => {};
@@ -118,6 +120,8 @@ test("favorite action is beside primary actions, suppresses duplicate requests a
         initial={{ base: initial.base, entry, favorite: false }}
         onClose={noop}
         onOpen={noop}
+        onPreview={noop}
+        onNavigate={async () => {}}
         onDownload={noop}
         onRename={noop}
         onDuplicate={noop}
@@ -134,9 +138,9 @@ test("favorite action is beside primary actions, suppresses duplicate requests a
     dom.cleanup();
   };
   await flush();
-  const button = () => dom.root.querySelector<HTMLButtonElement>(".filesv2-favorite")!;
+  const button = () => dom.root.querySelector<HTMLButtonElement>(".filesv2-inspector__head button[aria-pressed]")!;
   expect(button().getAttribute("aria-pressed")).toBe("false");
-  expect(button().parentElement?.parentElement?.textContent).toContain("Download");
+  expect(button().getAttribute("aria-label")).toBe("Add to favorites");
   button().click();
   button().click();
   await flush();
@@ -148,15 +152,11 @@ test("favorite action is beside primary actions, suppresses duplicate requests a
   favoriteRequests[0]!.resolve(Response.json({ favorite: true }));
   await flush();
   expect(button().getAttribute("aria-pressed")).toBe("false");
-  expect(button().getAttribute("data-favorite")).toBeNull();
   button().click();
   await flush();
   favoriteRequests[1]!.resolve(Response.json({ favorite: true }));
   await flush();
   expect(button().getAttribute("aria-pressed")).toBe("true");
-  expect(button().querySelector(".ti-star")).not.toBeNull();
-  expect(button().querySelector(".ti-star-filled")).toBeNull();
-  expect(button().querySelector(".ti-x")).not.toBeNull();
   expect(button().getAttribute("aria-label")).toBe("Remove from favorites");
   button().click();
   await flush();
@@ -167,7 +167,7 @@ test("favorite action is beside primary actions, suppresses duplicate requests a
 
 test("a folder lists its contents, files before images, and keeps rarer commands in its menu", async () => {
   const dom = createDomTestHarness();
-  const { default: FileInspector } = await import("../src/frontend/FileInspector");
+  const FileInspector = await fileInspector();
   const folder = { name: "Fotos", path: "Fotos", directory: true, size: 0, modified: "2026-09-18T00:00:00Z" };
   const opened: string[] = [];
   const trashed: string[] = [];
@@ -198,9 +198,14 @@ test("a folder lists its contents, files before images, and keeps rarer commands
     dom.cleanup();
   };
   await flush();
-  // The header starts with the folder's name; no type word stands above it.
-  expect(dom.root.querySelector(".k2b-detail-panel__heading h2")?.textContent).toBe("Fotos");
-  expect(dom.root.querySelector(".k2b-detail-panel__kind")).toBeNull();
+  // Sign, name and kind lead; a folder has no preview to show.
+  expect(dom.root.querySelector(".filesv2-inspector__name")?.textContent).toBe("FotosFolder");
+  expect(dom.root.querySelector(".filesv2-glance")).toBeNull();
+  // A folder opens first; sharing and saving follow.
+  expect([...dom.root.querySelectorAll(".filesv2-inspector__deeds button")].map((button) => button.textContent?.trim())).toEqual([
+    "Open",
+    "Download",
+  ]);
   // The first page fails: the section says so and retries; the rest of the panel stays usable.
   expect(branchRequests).toHaveLength(1);
   expect(branchRequests[0]!.input).toEqual({ param: { baseId: "home" }, query: { path: "Fotos" } });
@@ -222,16 +227,12 @@ test("a folder lists its contents, files before images, and keeps rarer commands
   dom.root.querySelector<HTMLButtonElement>(".k2b-file-grid__open")?.click();
   expect(opened).toEqual(["Fotos/Plan.pdf"]);
   // Rename, move, trash and the other rarer commands stay one click away in "More actions".
-  const menu = [...dom.root.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent?.trim());
-  expect(menu).toEqual(["Rename", "Duplicate", "Move to…", "Copy to…", "Move to trash"]);
-  [...dom.root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].at(-1)!.click();
+  const menu = await openMenu(dom.root, "More actions");
+  expect(menu.map((item) => item.textContent?.trim())).toEqual(["Rename", "Duplicate", "Move to…", "Copy to…", "Move to trash"]);
+  menu.at(-1)!.click();
   expect(trashed).toEqual(["Fotos"]);
-  // Every section carries its icon (UI-27), and the technical details are the shared properties under "More about".
-  const sections = [...dom.root.querySelectorAll(".k2b-section")];
-  expect(sections.length).toBeGreaterThan(2);
-  for (const section of sections) expect(section.querySelector(".k2b-section__icon i")).not.toBeNull();
-  expect(dom.root.querySelector(".k2b-detail-panel__group-title")?.textContent).toBe("More about this folder");
-  expect(dom.root.querySelector(".k2b-detail-properties")?.textContent).toContain("TypeFolder");
+  // What only a developer reads is not on the page; the Cloud ID stays in the menu of an entry that has one.
+  expect(dom.root.textContent).not.toContain("Technical details");
 });
 
 test("the list distinguishes an active row from checked rows", async () => {
@@ -266,7 +267,7 @@ test("the list distinguishes an active row from checked rows", async () => {
   row("Notes.md").click();
   await flush();
   expect(active()).toEqual(["Notes.md"]);
-  row("Drafts").querySelector<HTMLButtonElement>('[aria-label="Details: Drafts"]')!.click();
+  (await openMenu(row("Drafts"), "Actions for Drafts")).find((item) => item.textContent?.trim() === "Details")!.click();
   await flush();
   expect(active()).toEqual(["Drafts"]);
   expect(row("Drafts").getAttribute("aria-selected")).toBe("true");
@@ -330,7 +331,7 @@ test("outside select mode Shift+Arrow moves the one active row; in select mode i
 
 test("inspector commands retain their permissions and busy state beside history", async () => {
   const dom = createDomTestHarness();
-  const { default: FileInspector } = await import("../src/frontend/FileInspector");
+  const FileInspector = await fileInspector();
   const calls: string[] = [];
   const noop = () => {};
   const [busy, setBusy] = createSignal(false);
@@ -366,13 +367,17 @@ test("inspector commands retain their permissions and busy state beside history"
     dom.cleanup();
   };
   await flush();
-  const commands = () => [...dom.root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
-  const command = (label: string) => commands().find((item) => item.textContent?.trim() === label)!;
-  for (const label of ["Rename", "Duplicate", "Move to…", "Copy to…", "Move to trash"]) command(label).click();
+  const commands = () => openMenu(dom.root, "More actions");
+  const command = async (label: string) => (await commands()).find((item) => item.textContent?.trim() === label)!;
+  const disabled = (item: Element) => item.getAttribute("aria-disabled") === "true";
+  for (const label of ["Rename", "Duplicate", "Move to…", "Copy to…", "Move to trash"]) {
+    (await command(label)).click();
+    await flush();
+  }
   expect(calls).toEqual(["rename", "duplicate", "move", "copy", "trash"]);
   setBusy(true);
   await flush();
-  expect(commands().map((item) => [item.textContent?.trim(), item.disabled])).toEqual([
+  expect((await commands()).map((item) => [item.textContent?.trim(), disabled(item)])).toEqual([
     ["Open in new tab", true],
     ["Rename", true],
     ["Duplicate", true],
@@ -380,29 +385,30 @@ test("inspector commands retain their permissions and busy state beside history"
     ["Copy to…", true],
     ["Move to trash", true],
   ]);
-  const primary = [...dom.root.querySelectorAll<HTMLButtonElement>(".k2b-detail-panel__primary-actions button")];
-  // The preview stands in the panel, so Download leads and no second "Preview" repeats it.
-  expect(primary.some((item) => item.textContent?.trim() === "Preview")).toBe(false);
-  expect(primary[0]?.textContent?.trim()).toBe("Download");
-  for (const label of ["Download", "Share"]) expect(primary.find((item) => item.textContent?.trim() === label)?.disabled).toBe(true);
-  expect(dom.root.querySelector<HTMLButtonElement>(".filesv2-favorite")?.disabled).toBe(true);
+  const deeds = () => [...dom.root.querySelectorAll<HTMLButtonElement>(".filesv2-inspector__deeds button")];
+  // The preview stands above and opens large itself, so no deed repeats it; the first deed has the app's colour.
+  expect(deeds().map((item) => [item.textContent?.trim(), item.getAttribute("data-variant"), item.disabled])).toEqual([
+    ["Share", "primary", true],
+    ["Download", null, true],
+  ]);
+  expect(dom.root.querySelector<HTMLButtonElement>(".filesv2-inspector__head button[aria-pressed]")?.disabled).toBe(true);
   setBusy(false);
   dispose();
   dispose = show({ ...initial.items[0]!, actions: { write: false, move: false, share: false } });
   await flush();
-  expect(command("Rename").disabled).toBe(true);
-  expect(command("Move to…").disabled).toBe(true);
-  expect(command("Move to trash").disabled).toBe(true);
-  expect(command("Duplicate").disabled).toBe(false);
-  expect(command("Copy to…").disabled).toBe(false);
-  expect(dom.root.querySelector(".k2b-detail-panel__primary-actions")?.textContent).not.toContain("Share");
+  expect(disabled(await command("Rename"))).toBe(true);
+  expect(disabled(await command("Move to…"))).toBe(true);
+  expect(disabled(await command("Move to trash"))).toBe(true);
+  expect(disabled(await command("Duplicate"))).toBe(false);
+  expect(disabled(await command("Copy to…"))).toBe(false);
+  expect(deeds().map((item) => item.textContent?.trim())).toEqual(["Download"]);
 });
 
 test.each(["initial", "continuation"])(
   "inspector %s share retry keeps its group, alert and label without an initial-loading line",
   async (failure) => {
     const dom = createDomTestHarness();
-    const { default: FileInspector } = await import("../src/frontend/FileInspector");
+    const FileInspector = await fileInspector();
     const file = initial.items[0]!;
     const noop = () => {};
     const dispose = render(
