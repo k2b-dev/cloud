@@ -982,11 +982,13 @@ for (const width of [390, 1440]) {
             document.documentElement.className = "dark";
           });
         const detail = page.locator(".fa-det");
-        // The table and its phone form are both in the page; the open row is the same one in each.
-        const selected = await page
-          .locator('.fa-lst [aria-current="true"] a.k2-row-open')
-          .evaluateAll((items) => items.map((item) => item.getAttribute("href")));
-        expect([...new Set(selected)]).toEqual([target]);
+        // On the phone the details take the place of the list, so only the wide page shows a marked row.
+        if (width === 390) expect(await page.locator(".fa-lst").isVisible()).toBe(false);
+        else {
+          const marked = page.locator('.fa-lst [aria-current="true"] a.k2-row-open');
+          expect(await marked.count()).toBe(1);
+          expect(await marked.getAttribute("href")).toBe(target);
+        }
         expect(await detail.innerText()).toContain(index === 0 ? "S3" : "Filegate");
         expect(await detail.locator('a[href*="name=ada.renz"]').count()).toBe(index === 0 ? 1 : 0);
         expect((await detail.locator(".fa-grow").count()) > 0).toBe(index === 0);
