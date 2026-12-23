@@ -1,7 +1,23 @@
 // Recipe: a page to read. The text in Prose (Markdown, rendered safely), a token to copy in Facts mono, the files as
 // Tiles, and a drawing of its own in a Canvas inside its Section. What has no v2 primitive yet is a k2b-ui gap.
 // Empty, loading and failed stand where the text would stand; the head with its deeds stays (see `states` at the end).
-import { Band, Bar, Button, Canvas, Empty, Facts, Failed, Loading, Pane, Prose, Section, Text, Tiles, Workspace } from "@k2b/ui/v2";
+import {
+  Band,
+  Bar,
+  Button,
+  Canvas,
+  Empty,
+  Facts,
+  Failed,
+  Illustration,
+  Loading,
+  Pane,
+  Prose,
+  Section,
+  Text,
+  Tiles,
+  Workspace,
+} from "@k2b/ui/v2";
 
 const guide = `## Set up the device
 
@@ -41,7 +57,11 @@ export default function IntakeGuide(props: Props) {
           // as many rows as the text usually has lines, so nothing moves when it comes
           <Loading rows={6} />
         ) : !text() ? (
-          <Empty icon="file-text" text="This guide has no text yet." action={{ label: "Write text", icon: "pencil" }} />
+          <Empty
+            illustration={<Illustration name="folder" />}
+            text="This guide has no text yet."
+            action={{ label: "Write text", icon: "pencil" }}
+          />
         ) : (
           <>
             <Band>

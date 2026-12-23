@@ -359,9 +359,8 @@ test("no :has() stands inside another :has(), which a browser drops with its who
   expect(nested).toEqual([]);
 });
 
-test("an empty state's sign has a tone for wrong and for waiting, in the tints of those states", () => {
-  expect(css).toMatch(/\.k2-sign\[data-tone="bad"\]\s*\{[^}]*--k2-bad-tint[^}]*--k2-bad\b/);
-  expect(css).toMatch(/\.k2-sign\[data-tone="warn"\]\s*\{[^}]*--k2-warn-tint[^}]*--k2-warn-ink/);
+test("no state has a round sign: a motif or one line of text", () => {
+  expect(css).not.toMatch(/\.k2-sign\b(?!-)/);
 });
 
 test("the floating bars take the primary under white ink only where the browser has @scope, never the app's colour", () => {

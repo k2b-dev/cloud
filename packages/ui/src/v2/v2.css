@@ -5061,8 +5061,7 @@
 }
 .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: first baseline;
+  grid-template-columns: minmax(0, 1fr);
   align-content: center;
   gap: 8px;
   /* one line beside Retry keeps the status height; words that wrap in a narrow pane grow it, and the end with it (its
@@ -5072,16 +5071,14 @@
   padding: 8px var(--k2-edge);
   border-bottom: var(--k2-hairline-subtle);
 }
-.k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-sign {
-  align-self: center;
-  width: 24px;
-  height: 24px;
-}
-.k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-sign > .k2-icon {
-  font-size: 16px;
+.k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state > .k2-ill {
+  display: none;
 }
 .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state-text {
   min-width: 0;
+  max-width: none;
+  text-align: start;
+  text-wrap: wrap;
 }
 /* Retry belongs to the sentence. Keep its baseline and let the touch target fill the status row. */
 .k2-ui :is(.k2-virtual-end, .k2-table-scroll[data-virtual] tr[data-more], .k2-table-phone[data-virtual]) .k2-state-inline {
@@ -19361,7 +19358,8 @@
 }
 
 /* ── States: empty, loading, failed (design guide "Zustände"; mockup Notice · Empty, tabelle.html "Lädt") ──────── */
-/* Empty and Failed: no box; a round sign, one sentence, one way out, on the text edge where the data would stand */
+/* Empty and Failed: no box; a motif, one sentence and one way out in the middle of the free place, where the data
+   would stand (approved 20.12., one set of motifs in every app). Without a motif the state is a line on the text edge. */
 .k2-ui .k2-state {
   display: flex;
   flex-direction: column;
@@ -19392,16 +19390,14 @@
   font: var(--k2-t-meta);
   color: var(--k2-muted);
 }
-/* one primitive: Pane.Split puts Empty directly after the hero */
-.k2-ui .k2-detail-hero + .k2-state > .k2-sign {
-  width: 32px;
-  height: 32px;
+/* one primitive: Pane.Split puts Empty directly after the hero, which is the picture of the place */
+.k2-ui .k2-detail-hero + .k2-state > .k2-ill {
+  display: none;
 }
-/* one primitive: Pane.Split puts Empty directly after the hero */
-.k2-ui .k2-detail-hero + .k2-state > .k2-sign > .k2-icon {
-  font-size: 16px;
+.k2-ui .k2-detail-hero + .k2-state:has(> .k2-ill) > .k2-state-text {
+  font: inherit;
 }
-/* Nothing selected, nothing to do (`Done`) and `Empty fill` (the state is all its place holds): the sign, the
+/* Nothing selected, nothing to do (`Done`) and `Empty fill` (the state is all its place holds): the motif, the
    sentence and the ways out stand in the middle of the whole free place, across and in the height (approved 06.12.,
    one placeholder in every app); the place grows with taller content, so nothing is cut away above. */
 .k2-ui .k2-pane > .k2-scroll > [data-k2-part="Empty"]:only-child,
@@ -19457,35 +19453,6 @@
 .k2-ui .k2-state[data-fill] > .k2-state-ways {
   justify-content: center;
 }
-.k2-ui .k2-sign {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--k2-r-round);
-  background: var(--k2-n100);
-  color: var(--k2-muted);
-  display: grid;
-  place-items: center;
-}
-.k2-ui .k2-sign > .k2-icon {
-  font-size: 20px;
-}
-.k2-ui .k2-sign[data-tone="bad"] {
-  background: var(--k2-bad-tint);
-  color: var(--k2-bad);
-}
-.k2-ui .k2-sign[data-tone="warn"] {
-  background: var(--k2-warn-tint);
-  color: var(--k2-warn-ink);
-}
-/* the app's mark (as `.k2-mk` in the app's colour, a step stronger at this size); a page without an app colour takes the
-   app tokens' blue, as the tint and ink do */
-.k2-ui .k2-sign[data-tone="app"] {
-  --k2-sign-tint: color-mix(in srgb, var(--k2-app) 16%, var(--k2-surface));
-  --k2-sign-ink: color-mix(in srgb, var(--k2-app) 88%, var(--k2-ink-mix));
-  border-radius: 10px;
-  background: var(--k2-sign-tint, var(--k2-app-tint));
-  color: var(--k2-sign-ink, var(--k2-app-text));
-}
 /* Free space has the same rhythm on a page, in a pane and in a section. */
 .k2-ui .k2-state:has(> .k2-ill) {
   flex: 1 0 auto;
@@ -19525,9 +19492,43 @@
 .k2-ui .k2-state:has(> .k2-ill) > .k2-state-ways {
   justify-content: center;
 }
+/* A drawing's place is lower than a page: the motif is smaller and gives its height to the words first. */
+.k2-ui :is(.k2-canvas, .k2-board-body) .k2-state:has(> .k2-ill) {
+  flex: 1 1 auto;
+  justify-content: safe center;
+  min-height: 0;
+  padding-block: 8px;
+}
+.k2-ui :is(.k2-canvas, .k2-board-body) .k2-state > .k2-ill {
+  flex: 0 1 72px;
+  width: 96px;
+  height: 72px;
+  min-height: 0;
+}
+/* A menu, a list of suggestions, a sidebar and the rows of a form have no free place: one quiet line in the middle.
+   A motif the caller chose itself stays. */
+.k2-ui .k2-state[data-quiet],
+.k2-ui :is(.k2-pop, .k2-menu, .k2-lookup-state, .k2-nav, .k2-rowbox) .k2-state:has(> .k2-ill[data-auto]) {
+  flex: none;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  max-width: none;
+  padding: 8px;
+  text-align: center;
+  color: var(--k2-muted);
+}
+.k2-ui :is(.k2-pop, .k2-menu, .k2-lookup-state, .k2-nav, .k2-rowbox) .k2-state > .k2-ill[data-auto] {
+  display: none;
+}
+.k2-ui :is(.k2-pop, .k2-menu, .k2-lookup-state, .k2-nav, .k2-rowbox) .k2-state:has(> .k2-ill[data-auto]) > .k2-state-text {
+  max-width: 100%;
+}
 @media not all and (min-width: 1024px) {
-  /* The scroll area's spacer already clears the floating button for full-page states. */
-  .k2-ui .k2-ws:has(> .k2-fab) .k2-state:has(> .k2-ill):not([data-done], [data-fill]) {
+  /* The scroll area's spacer already clears the floating button for full-page states. Rows at a list's end, a drawing, a
+     menu and a lookup are no free place: the button never stands over their middle. */
+  .k2-ui .k2-ws:has(> .k2-fab) .k2-state:has(> .k2-ill):not([data-done], [data-fill], :is(.k2-virtual-end, tr[data-more], .k2-table-phone[data-virtual], .k2-canvas, .k2-board-body, .k2-pop, .k2-menu, .k2-lookup-state, .k2-nav, .k2-rowbox) *) {
     padding-bottom: 80px;
   }
   /* the main action the floating button repeats (`Empty action floats`) leaves the state, as it leaves a head: one main
@@ -20523,17 +20524,6 @@
   flex-direction: column;
   justify-content: center;
 }
-.k2-ui .k2-lookup-state > .k2-state {
-  padding: 8px;
-  max-width: none;
-}
-.k2-ui .k2-lookup-state .k2-sign {
-  width: 32px;
-  height: 32px;
-}
-.k2-ui .k2-lookup-state .k2-sign > .k2-icon {
-  font-size: 16px;
-}
 .k2-ui .k2-lookup-skel {
   display: flex;
   flex-direction: column;
@@ -20559,14 +20549,8 @@
   min-height: var(--k2-h-dense);
 }
 .k2-ui .k2-menu[data-listbox] .k2-lookup-state > .k2-state {
-  flex-direction: row;
-  align-items: center;
   font: var(--k2-t-body);
-  color: var(--k2-muted);
   padding: 6px 4px;
-}
-.k2-ui .k2-menu[data-listbox] .k2-lookup-state .k2-sign {
-  display: none;
 }
 /* In a dialog the lookup stands on the dialog's text edge, as its title and its buttons: the search field's box, the
    words of the heads, rows and states, and the hint; a row's hover keeps its 8 px around the words. */
@@ -21506,7 +21490,7 @@
   cursor: default;
   opacity: 0.6;
 }
-/* nothing on the board: sign, title, one sentence and the way to add, inside the dashed room of two rows */
+/* nothing on the board: motif, title, one sentence and the way to add, inside the dashed room of two rows */
 .k2-ui .k2-board-empty {
   display: flex;
   flex-direction: column;
@@ -21519,11 +21503,6 @@
   background: var(--k2-surface);
   border: 1.5px dashed var(--k2-n200);
   border-radius: 12px;
-}
-.k2-ui .k2-board-empty > .k2-sign {
-  border-radius: 10px;
-  background: var(--k2-app-tint);
-  color: var(--k2-app-ink, var(--k2-blue-ink));
 }
 .k2-ui .k2-board-empty-title {
   margin-top: 4px;

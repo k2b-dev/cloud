@@ -545,7 +545,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
             )}
           </Show>
           {/* No calendar at all, or none chosen: nothing could stand in the days, so the picture takes their place. A
-              free range keeps its days, which page on and say what lies around it; it gets the sign above them. */}
+              free range keeps its days, which page on and say what lies around it; it gets one quiet line above them. */}
           <Switch>
             <Match when={empty() === "sources"}>
               <Empty illustration={<Illustration name="calendar" />} title={t.noSources} text={t.noSourcesBody} />
@@ -562,7 +562,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
           <Show when={empty() !== "sources" && empty() !== "selection"}>
             <Show when={empty() === "events"}>
               <Empty
-                icon="calendar"
+                quiet
                 text={`${noEventsTitle()}. ${t.noEventsBody({ count: selection().length })}`}
                 inlineAction={
                   todayKey() < shownDays().first || todayKey() > shownDays().last

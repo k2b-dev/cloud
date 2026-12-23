@@ -9,7 +9,7 @@ import {
   TextInput,
   useLocale,
 } from "@k2b/ui";
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js";
+import { createMemo, createSignal, type JSX, Show } from "solid-js";
 import { blockWords } from "../blocks/messages";
 import { SearchToggle } from "../blocks/search-toggle";
 import {
@@ -106,7 +106,6 @@ export function TableBlock(props: TableBlockProps): JSX.Element {
       asOf={props.asOf}
       onRetry={props.onRetry}
       empty={noMatch() ? t().noRowContains({ query: query() }) : (props.empty ?? t().nothingToShow)}
-      emptyIcon="ti ti-table-off"
       class={props.compactSearch ? `cloud-table-frame${searching() || query() !== "" ? " cloud-table-frame--searching" : ""}` : undefined}
       footer={props.footer?.({ query: query(), shown: rows().length, total: allRows().length })}
       height={props.height === 0 ? undefined : descriptionLength(props.height)}

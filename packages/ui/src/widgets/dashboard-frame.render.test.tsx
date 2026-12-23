@@ -63,7 +63,7 @@ test("a compact frame shows loading, empty and failure as one quiet line in the 
     '<div class="k2b-dashboard-frame__skeleton" aria-hidden="true"><span></span><span></span></div>',
   );
   expect(frame({ ...base, compact: true, state: "empty", empty: "No budget is set." })).toContain(
-    '<p class="k2b-dashboard-frame__inline-state"><i class="ti ti-chart-bar-off" aria-hidden="true"></i>No budget is set.</p>',
+    '<p class="k2b-dashboard-frame__inline-state">No budget is set.</p>',
   );
   const failed = frame({ ...base, compact: true, state: "error", onRetry: () => {} });
   expect(failed).toContain('role="alert"');
@@ -99,8 +99,9 @@ test("a reserved frame keeps the hidden full content in every state and centres 
     emptyIcon: "ti ti-table-off",
     emptyAction: "Clear",
   });
-  expect(custom).toContain('<i class="ti ti-table-off" aria-hidden="true">');
-  expect(custom).not.toContain('class="k2-ill"');
+  // an icon from an older caller changes nothing: every empty frame shows the shared motif
+  expect(custom).toContain('data-name="filter"');
+  expect(custom).not.toContain("ti-table-off");
   expect(custom).toContain('class="k2b-placeholder__title">No campaign.</p>');
   expect(custom).toContain('class="k2b-placeholder__action">Clear</div>');
 });

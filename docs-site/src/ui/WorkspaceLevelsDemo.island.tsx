@@ -4,6 +4,7 @@ import {
   appWorkspaceLayoutStyle,
   Button,
   DescriptionList,
+  Illustration,
   Placeholder,
   StatusBadge,
   serializeAppWorkspaceLayoutState,
@@ -134,7 +135,7 @@ export default function WorkspaceLevelsDemo(props: {
                   when={level() !== "areas"}
                   fallback={
                     <Placeholder
-                      icon="ti ti-plug-connected"
+                      illustration={<Illustration name="preview" />}
                       title="No provider selected"
                       description="Choose a provider to see its models."
                     />
@@ -143,7 +144,11 @@ export default function WorkspaceLevelsDemo(props: {
                   <Show
                     when={provider().models.length}
                     fallback={
-                      <Placeholder icon="ti ti-key" title="No models yet" description="Add an API key to load this provider's models." />
+                      <Placeholder
+                        illustration={<Illustration name="welcome" />}
+                        title="No models yet"
+                        description="Add an API key to load this provider's models."
+                      />
                     }
                   >
                     <AppWorkspace.SidebarSection title={modelCount(provider().models.length)}>
@@ -175,7 +180,13 @@ export default function WorkspaceLevelsDemo(props: {
               >
                 <Show
                   when={level() === "model" && model()}
-                  fallback={<Placeholder icon="ti ti-cube" title="No model selected" description="Choose a model to see its details." />}
+                  fallback={
+                    <Placeholder
+                      illustration={<Illustration name="welcome" />}
+                      title="No model selected"
+                      description="Choose a model to see its details."
+                    />
+                  }
                 >
                   {(current) => (
                     <div class="ui-workspace-levels-demo-detail">
