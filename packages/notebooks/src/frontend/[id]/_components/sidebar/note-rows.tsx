@@ -11,16 +11,26 @@ export function NoteRowLabel(props: { note: SidebarNote; title?: string; emoji?:
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const title = () => (props.title ?? props.note.title) || t().untitled;
-  // NavTree already fades the label. Only a separate symbol needs the text to end inside the label.
+  // NavTree already fades the label. Only a separate symbol needs the text to end inside the label. What fades out reads
+  // in full in the hint.
   return (
-    <Show when={props.emoji || props.note.lockedAt} fallback={<span class="whitespace-nowrap">{title()}</span>}>
+    <Show
+      when={props.emoji || props.note.lockedAt}
+      fallback={
+        <span class="whitespace-nowrap" title={title()}>
+          {title()}
+        </span>
+      }
+    >
       <span class="flex min-w-0 items-center gap-1.5">
         <Show when={props.emoji}>
           <span class="nb-row-emoji" aria-hidden="true">
             {props.emoji}
           </span>
         </Show>
-        <span class="k2b-truncate-fade">{title()}</span>
+        <span class="k2b-truncate-fade" title={title()}>
+          {title()}
+        </span>
         <Show when={props.note.lockedAt}>
           <i class="ti ti-lock shrink-0 text-xs text-amber-500" role="img" aria-label={t().locked} title={t().locked} />
         </Show>

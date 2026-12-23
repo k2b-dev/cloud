@@ -162,7 +162,14 @@ render(
           foot={
             <Inline>
               <a href="/legal/imprint">Impressum</a>
+              <span aria-hidden="true">·</span>
               <a href="/legal/privacy">Datenschutz</a>
+              <span aria-hidden="true">·</span>
+              <a href="/legal/terms">Nutzungsbedingungen</a>
+              <span aria-hidden="true">·</span>
+              <Button variant="text" onClick={() => window.__k2Said?.push("foot")}>
+                Dashboard anpassen
+              </Button>
             </Inline>
           }
         >
