@@ -66,6 +66,10 @@ one, it omits Reply and Forward. Read-only results offer no mutation Actions.
 The provider loads availability for the result page in one batch and resolves
 archive execution once per mailbox, rather than once per message.
 
+The three Actions are for a person at a search result and carry `code: false`.
+Resource-owned Code uses `draft.create` and `conversation.move`, whose mailbox
+target Cloud checks.
+
 ## Keep contained resources in the mailbox
 
 Conversations, messages, folders, drafts, attachments, sender identities,

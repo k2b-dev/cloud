@@ -3489,6 +3489,8 @@ const messageDraftAction = (intent: "reply" | "forward") => ({
     intent === "reply"
       ? "Create an editable reply draft for exactly this message. Never sends mail or replaces an existing draft."
       : "Create an editable forwarding draft for exactly this message, with its source attachments. Never sends mail or replaces an existing draft.",
+  // For a person at a search result. Resource Code uses draft.create, whose mailbox target Cloud checks.
+  code: false as const,
   target: "message",
   input: c.MessageDraftInputSchema,
   data: c.DraftMutationDataSchema,
@@ -3571,6 +3573,8 @@ const messageActions = {
   "message.archive": {
     title: "Archive",
     description: "Archive exactly this message from its current unambiguous source folder. Never archives the rest of its conversation.",
+    // For a person at a search result. Resource Code uses conversation.move, whose mailbox target Cloud checks.
+    code: false as const,
     target: "message",
     input: c.MessageArchiveInputSchema,
     data: c.ConversationMutationDataSchema,
