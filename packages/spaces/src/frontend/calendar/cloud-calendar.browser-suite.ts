@@ -820,7 +820,7 @@ describe("calendar of all Spaces and apps", () => {
     try {
       await empty.page.getByText("Keine Termine in dieser Woche").waitFor();
       expect(await empty.page.getByRole("link", { name: "Zu heute" }).getAttribute("href")).toContain("date=2026-10-27");
-      // a free week keeps its days, which page on: the sign above them stays small
+      // a free week keeps its days, which page on: one quiet line stands above them
       expect((await illustration(empty.page)).motif).toBeNull();
       await shoot(empty.page, "10-empty-week-de");
     } finally {

@@ -24,8 +24,18 @@ callback. The last `{action}` in the translated description sets the position
 of the underlined words. Without a marker the action follows the sentence.
 Use `busy` on a button to prevent a second click while retaining focus.
 
-Use `variant="inline"` with `align="left"` in a single list or sidebar row.
+Without an `illustration` the state chooses one: from `state`, or from the
+old `icon` where a call still passes one. No state shows an icon or a
+coloured circle.
+
+Use `variant="inline"` with `align="left"` in a single list or sidebar row:
+one line of text without a drawing.
 Keep suggestions and other dense menus to one line, without a drawing.
+In a small place the drawing is 96 px wide and gives way to the words.
+Do not draw an empty line of your own: the `state-motifs` repository check
+reports a new one.
+While it loads, a stacked placeholder keeps the room of the drawing that
+follows it, so the text does not move.
 Reserve `state="loading"` for an initial read.
 
 Use `NotFoundState` when a requested page or resource cannot be shown. Display
@@ -61,12 +71,12 @@ import {
 | `title` | `JSX.Element` | none | Names the state. |
 | `titleLevel` | `2` \| `3` \| `4` | none | Gives the title the heading level of its place. |
 | `description` | `JSX.Element` | none | Explains the state or next step. Pass a string with `inlineAction`. |
-| `illustration` | `JSX.Element` | none | Replaces the icon and centers the drawing and text in the available space. |
+| `illustration` | `JSX.Element` | state-dependent | Names the situation with a drawing above the text. `no-results` shows `search`, `no-access` shows `lock`, `error` shows `error`, and an empty place shows `welcome`. |
 | `inlineAction` | `{ label, href, onNavigate?, replace?, scroll? }` or `{ label, onClick, busy? }` | none | Puts a link or button in the sentence. Omit `onRetry` when using this. |
-| `icon` | `string` | state-dependent | Overrides the Tabler icon class. `empty` has no default icon; `no-results` uses search-off and `no-access` uses lock. |
+| `icon` | `string` | none | Deprecated for a state: it only chooses the drawing that fits it. While `state="loading"` it is the icon beside the text. |
 | `action` | `JSX.Element` | none | Adds a recovery or creation action. |
 | `onRetry` | `() => void` | none | Appends a localized Try again button after `action` for errors. |
-| `state` | `"empty" \| "no-results" \| "no-access" \| "loading" \| "error"` | `"empty"` | Selects state semantics and default icon. |
+| `state` | `"empty" \| "no-results" \| "no-access" \| "loading" \| "error"` | `"empty"` | Selects state semantics and the drawing. |
 | `variant` | `"compact" \| "inline" \| "panel"` | `"compact"` | Chooses stacked section spacing, one list row, or a larger work-area treatment. |
 | `surface` | `"none" \| "paper"` | `"none"` | Adds the shared paper surface for a standalone page area. |
 | `align` | `"center" \| "left"` | `"center"` | Aligns the content. |
@@ -74,11 +84,7 @@ import {
 
 An error state uses `role="alert"`. A loading state uses `role="status"`,
 `aria-live="polite"`, and `aria-busy="true"`. The loading icon stops spinning
-when reduced motion is requested. Empty, no-results, and no-access icons sit in a soft chip of
-the accent ink `--k2b-app-workspace-active`; loading and error keep their status colors without a chip,
-and inline placeholders keep a plain glyph. The icon box keeps the same size
-in every state: 2rem for compact, 2.5rem for panel, and 1rem for inline.
-Pass `state="loading"` or `state="error"` for a loading or failure message
+when reduced motion is requested. Pass `state="loading"` or `state="error"` for a loading or failure message
 instead of a loader or alert icon on the default empty state; the
 `placeholder-states` repository check reports such a call.
 
@@ -139,7 +145,6 @@ browser code; an island owns any callback-based action.
 <Placeholder
   variant="inline"
   align="left"
-  icon="ti ti-file-text"
   description="No notes yet"
 />
 
