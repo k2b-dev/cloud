@@ -203,7 +203,7 @@ export default function FileInspector(props: {
     },
   ];
   return (
-    <DetailPanel class="filesv2-inspector">
+    <DetailPanel surface="plain" class="filesv2-inspector">
       <Show
         when={paths().length > 1}
         fallback={
