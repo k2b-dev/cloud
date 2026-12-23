@@ -17,6 +17,7 @@ import {
   Bar,
   Button,
   Dialog,
+  Empty,
   Facts,
   Failed,
   Field,
@@ -254,8 +255,8 @@ export default function PlacesAndMaps(props: { nav: NavProps; documentationHref?
     void loadUsage();
   };
   const removeKey = async () => {
-    // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
-    if (!(await Dialog.confirm({ title: t().removeQuestionFull, description: t().removeWhy, confirm: t().removeConfirm }))) return;
+    if (!(await Dialog.confirm({ title: t().removeQuestionFull, description: t().removeWhy, confirm: t().removeConfirm, danger: true })))
+      return;
     setKeyPhase({ kind: "removing" });
     let next: GeoAdminStatus | null = null;
     try {
@@ -495,7 +496,7 @@ export default function PlacesAndMaps(props: { nav: NavProps; documentationHref?
     <Section icon="chart-bar" title={t().usage} summary={t().usageHint}>
       <Switch>
         <Match when={statusLoad() === "ready" && keyOff()}>
-          <Text muted>{t().usageAfterKey}</Text>
+          <Empty quiet text={t().usageAfterKey} />
         </Match>
         <Match when={usageLoad() === "loading" || statusLoad() === "loading"}>
           <Loading />

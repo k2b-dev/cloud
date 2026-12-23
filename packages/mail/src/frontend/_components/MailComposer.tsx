@@ -18,6 +18,7 @@ import {
   FileDropTarget,
   formatShortcut,
   IconButton,
+  Illustration,
   isPanesItemVisible,
   NoticeCard,
   type PanesLayout,
@@ -2630,6 +2631,7 @@ export default function MailComposer(props: {
                   {
                     label: quoteSource() ? r().removeQuote : r().attachQuote,
                     icon: "ti ti-quote",
+                    variant: undefined, // not red: the same entry puts the quote back
                     disabled: !editable(),
                     action: toggleQuote,
                   },
@@ -2967,6 +2969,7 @@ export default function MailComposer(props: {
                   data-mail-save-status={saveStatus()}
                   role="status"
                   aria-live="polite"
+                  title={boxStatus()?.text}
                 >
                   <Show when={boxStatus()}>
                     {(current) => (
@@ -3341,6 +3344,7 @@ export default function MailComposer(props: {
               data-mail-save-status={saveStatus()}
               role="status"
               aria-live="polite"
+              title={boxStatus()?.text}
             >
               <Show when={boxStatus()}>
                 {(current) => (
@@ -4696,14 +4700,11 @@ export default function MailComposer(props: {
             class="absolute inset-0 z-40 flex items-center justify-center bg-[var(--ui-surface)] p-6"
           >
             <Placeholder
-              icon={outcome() === "sent" ? "ti ti-send" : outcome() === "discarded" ? "ti ti-trash" : "ti ti-device-floppy"}
+              illustration={<Illustration name="done" />}
+              variant="panel"
               title={outcome() === "sent" ? t().messageQueued : outcome() === "discarded" ? t().popoutDiscarded : t().popoutSaved}
               description={t().popoutCloseHint}
-              action={
-                <Button variant="secondary" type="button" onClick={() => window.close()}>
-                  {t().closeWindow}
-                </Button>
-              }
+              inlineAction={{ label: t().closeWindow, onClick: () => window.close() }}
             />
           </div>
         )}

@@ -2,6 +2,7 @@ import { createEffect, createRenderEffect, createSignal, onCleanup, onMount } fr
 import { HeadSearchContext, type HeadSearchKit, Input, type InputProps } from "./controls";
 import { safeProps } from "./safe-props";
 import { headEnd, listenForSearch } from "./search-shortcut";
+import { tipText } from "./tips";
 
 // The search of a head (look rule 31) lives here, not in `controls.tsx`: an `Input` elsewhere, the nav's search among
 // them, loads none of its code. The app brings it with `HeadSearch`, as a tree comes with `navTree`.
@@ -59,9 +60,9 @@ const useHeadSearch: HeadSearchKit = (props, end) => {
     get "data-with-end"() {
       return end() !== undefined ? "" : undefined;
     },
-    // a folded search names itself under the pointer
-    get title() {
-      return props.label;
+    // folded, it is a symbol: it says its name in the tip
+    get "data-k2-tip"() {
+      return end() !== undefined || overlay() || filled() ? undefined : tipText(props.label);
     },
     onFocusIn: () => setOverlay((now) => now || (place() !== undefined && !filled())),
     onFocusOut: (event: FocusEvent & { currentTarget: HTMLElement }) => {

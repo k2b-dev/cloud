@@ -76,7 +76,7 @@ const Section = (props: { id: string; title: string; description?: string; wide?
 /** A read that is on its way or failed, said in the section's place, with a way to read again. */
 const ReadState = (props: { loading: boolean; failed: string | false; onRetry: () => void }) => (
   <Show when={props.failed} fallback={<Show when={props.loading}>{<Loading rows={3} lead="mark" />}</Show>}>
-    {(failed) => <Failed illustration={<Illustration name="error" />} text={failed()} onRetry={() => props.onRetry()} />}
+    {(failed) => <Failed text={failed()} onRetry={() => props.onRetry()} />}
   </Show>
 );
 
@@ -143,7 +143,7 @@ export function SystemPromptTab() {
           fallback={
             <ReadState
               loading={prompt.loading}
-              failed={prompt.error ? text("Could not load system prompt") : false}
+              failed={prompt.error ? text("Could not load system prompt.") : false}
               onRetry={() => void refetch()}
             />
           }
@@ -194,7 +194,7 @@ export function ApprovalsTab() {
           fallback={
             <ReadState
               loading={approvals.loading}
-              failed={approvals.error ? text("Could not load remembered approvals") : false}
+              failed={approvals.error ? text("Could not load remembered approvals.") : false}
               onRetry={() => void refetch()}
             />
           }
@@ -202,12 +202,7 @@ export function ApprovalsTab() {
           {(items) => (
             <Show
               when={items().length > 0}
-              fallback={
-                <Empty
-                  illustration={<Illustration name="lock" />}
-                  text={text("No remembered approvals. Actions will ask before they run.")}
-                />
-              }
+              fallback={<Empty illustration={<Illustration name="welcome" />} text={text("No remembered approvals yet.")} />}
             >
               <ul class="gs-rows" aria-busy={Boolean(revokingId())}>
                 <For each={items()}>
@@ -279,7 +274,7 @@ export function ApiAccessTab(props: { access: OpenAiApiAccess }) {
           fallback={
             <Empty
               illustration={<Illustration name="lock" />}
-              text={text("No AI model is available to you. An administrator can grant model access in the AI settings.")}
+              text={text("An administrator has to give you access to an AI model first.")}
             />
           }
         >
@@ -391,7 +386,7 @@ export function SkillsTab(props: {
           <Show
             when={props.list}
             fallback={
-              <ReadState loading={props.loading} failed={props.failed ? text("Could not load skills") : false} onRetry={props.reload} />
+              <ReadState loading={props.loading} failed={props.failed ? text("Could not load skills.") : false} onRetry={props.reload} />
             }
           >
             <Show
@@ -399,11 +394,7 @@ export function SkillsTab(props: {
               fallback={
                 <Empty
                   illustration={<Illustration name={props.query.trim() ? "search" : "welcome"} />}
-                  text={text(
-                    props.query.trim()
-                      ? "No matching skills. Try a different search."
-                      : "No skills yet. Create or import one to get started.",
-                  )}
+                  text={text(props.query.trim() ? "No skill matches your search." : "No skills yet.")}
                 />
               }
             >

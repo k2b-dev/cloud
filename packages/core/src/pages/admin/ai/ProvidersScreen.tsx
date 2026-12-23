@@ -151,9 +151,10 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
       current={summary()?.id}
       open={(entry) => ({ href: providerHref(entry.id) })}
       empty={{
-        icon: "plug-connected",
-        text: `${t().emptyTitle}. ${t().emptySteps}`,
-        action: { label: t().addProvider, icon: "plus", onClick: () => setAdding("provider") },
+        illustration: <Illustration name="welcome" />,
+        title: t().emptyTitle,
+        text: t().emptySteps,
+        inlineAction: { label: t().emptyAct, onClick: () => setAdding("provider") },
       }}
       phone={(entry) => ({
         // slot for #4208/#4223 (DP): the provider's mark leads the phone row
@@ -248,14 +249,17 @@ export default function ProvidersScreen(props: { nav: NavProps; data: AiProvider
       empty={
         modelQuery()
           ? {
-              icon: "filter-off",
+              illustration: <Illustration name="search" />,
               text: t().noModelsMatch({ p: modelQuery() }),
-              action: { label: t().showAllModels, href: aiAreaHref({ sec: "providers", p: entry.id, m: data().open.m ?? undefined }) },
+              inlineAction: {
+                label: t().showAllModels,
+                href: aiAreaHref({ sec: "providers", p: entry.id, m: data().open.m ?? undefined }),
+              },
             }
           : {
-              icon: "cube",
-              text: `${t().noModelsYet}. ${t().noModelsYetSub}`,
-              action: { label: t().addModels, icon: "plus", onClick: () => setAdding("models") },
+              illustration: <Illustration name="welcome" />,
+              text: t().noModelsYet,
+              inlineAction: { label: t().noModelsYetAct, onClick: () => setAdding("models") },
             }
       }
       phone={(model) => ({

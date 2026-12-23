@@ -103,6 +103,11 @@
   min-height: 0;
   overflow: auto;
 }
+/* a filter that finds no run says so in the middle of the list's place */
+.cp-rscroll:has(> .cp-empty) {
+  display: flex;
+  flex-direction: column;
+}
 
 /* ── the list: a table of one column, a day's head and its runs ── */
 /* Separate borders without spacing: each line belongs to its own row, so a head is 41 px and a run 32 px in every engine
@@ -359,10 +364,6 @@
   font-size: 12px;
   color: var(--k2-n500);
 }
-.cp-rdet > .cp-none {
-  padding: 18px 24px;
-  border-top: 1px solid var(--k2-line);
-}
 
 /* medium panes: the list keeps its room, the trigger steps aside */
 @container cp (max-width: 864px) and (min-width: 641px) {
@@ -411,8 +412,7 @@
   .cp-rr[aria-current="true"] {
     background: none;
   }
-  .cp-ds,
-  .cp-rdet > .cp-none {
+  .cp-ds {
     padding: 16px;
   }
   .cp-hacts {

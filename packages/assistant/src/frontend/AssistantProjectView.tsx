@@ -6,7 +6,6 @@ import { coreClient } from "@k2b/cloud/clients/core";
 import { Link, type LinkNavigateEvent } from "@k2b/ssr/nav";
 import { type InfiniteQueryResult, query as solidQuery } from "@k2b/stdlib/solid";
 import {
-  Button,
   type DropdownItem,
   FileDropTarget,
   Format,
@@ -67,7 +66,7 @@ export type ProjectParts = {
   text: (value: string) => string;
   copy: ReturnType<typeof useAssistantCopy>;
   chatTotal: () => number;
-  context: { data: () => AssistantProjectContextSnapshot | undefined };
+  context: { data: () => AssistantProjectContextSnapshot | undefined; error: () => Error | null; refresh: () => Promise<unknown> };
   contextFiles: () => AssistantContextFile[];
   /** The Project's chats as their query reads them; the v2 list pages on with it before its end. */
   chats: Pick<InfiniteQueryResult<AiConversationPage>, "error" | "loading" | "loadingMore" | "hasMore" | "refresh" | "loadMore">;
@@ -428,14 +427,9 @@ export default function AssistantProjectView(props: Props) {
         fallback={
           <Placeholder
             state={context.error() ? "error" : "loading"}
-            title={text(context.error() ? "Could not load Project context" : "Loading Project context")}
-            action={
-              context.error() ? (
-                <Button size="sm" variant="secondary" onClick={() => void context.refresh()}>
-                  {text("Retry")}
-                </Button>
-              ) : undefined
-            }
+            title={context.error() ? undefined : text("Loading Project context")}
+            description={context.error() ? text("Could not load Project context.") : ""}
+            inlineAction={context.error() ? { label: text("Retry"), onClick: () => void context.refresh() } : undefined}
           />
         }
       >
@@ -452,10 +446,7 @@ export default function AssistantProjectView(props: Props) {
                 </Show>
               }
             >
-              <Show
-                when={value().knowledge.length > 0}
-                fallback={<AssistantContextEmpty>{text("No Project knowledge yet.")}</AssistantContextEmpty>}
-              >
+              <Show when={value().knowledge.length > 0} fallback={<AssistantContextEmpty text={text("No Project knowledge yet.")} />}>
                 <AssistantContextRows>
                   <For each={value().knowledge.slice(0, CONTEXT_PREVIEW_LIMIT)}>
                     {(item) => (
@@ -485,7 +476,7 @@ export default function AssistantProjectView(props: Props) {
                 </Show>
               }
             >
-              <Show when={imageFiles()[0]} fallback={<AssistantContextEmpty>{text("No Project images yet.")}</AssistantContextEmpty>}>
+              <Show when={imageFiles()[0]} fallback={<AssistantContextEmpty text={text("No Project images yet.")} />}>
                 {(file) => (
                   <AssistantContextRows>
                     <AssistantContextRow
@@ -513,10 +504,7 @@ export default function AssistantProjectView(props: Props) {
                 </Show>
               }
             >
-              <Show
-                when={regularFiles().length > 0}
-                fallback={<AssistantContextEmpty>{text("No Project files yet.")}</AssistantContextEmpty>}
-              >
+              <Show when={regularFiles().length > 0} fallback={<AssistantContextEmpty text={text("No Project files yet.")} />}>
                 <AssistantContextRows>
                   <For each={regularFiles().slice(0, CONTEXT_PREVIEW_LIMIT)}>
                     {(file) => (
@@ -546,10 +534,7 @@ export default function AssistantProjectView(props: Props) {
                 </Show>
               }
             >
-              <Show
-                when={value().references.length > 0}
-                fallback={<AssistantContextEmpty>{text("No Project references yet.")}</AssistantContextEmpty>}
-              >
+              <Show when={value().references.length > 0} fallback={<AssistantContextEmpty text={text("No Project references yet.")} />}>
                 <AssistantContextRows>
                   <For each={value().references.slice(0, CONTEXT_PREVIEW_LIMIT)}>
                     {(reference) => {
@@ -640,11 +625,12 @@ export default function AssistantProjectView(props: Props) {
                 </IconButton>
               </header>
               <Show when={chats.error()}>
-                {(error) => (
-                  <InlineGuidance class="px-2" tone="danger" icon="ti ti-alert-circle" role="alert">
-                    {error().message}
-                  </InlineGuidance>
-                )}
+                <Placeholder
+                  state="error"
+                  variant="inline"
+                  description={text("Could not load chats.")}
+                  inlineAction={{ label: text("Retry"), onClick: () => void chats.refresh() }}
+                />
               </Show>
               <ScrollArea
                 ref={chatListViewport}
@@ -680,7 +666,7 @@ export default function AssistantProjectView(props: Props) {
                   </For>
                 </div>
                 <Show when={!chats.error() && chatItems().length === 0}>
-                  <p class="px-2 py-3 text-sm text-dimmed">{text("No Project chats yet.")}</p>
+                  <Placeholder variant="inline" description={text("No Project chats yet.")} />
                 </Show>
                 <div ref={loadMoreSentinel} class="flex min-h-4 items-center justify-center">
                   <Show when={chats.loading() || chats.refreshing() || chats.loadingMore()}>

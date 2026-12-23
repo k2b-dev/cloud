@@ -16,15 +16,6 @@ export const TemplateRow = (props: { icon: string; label: string; busy?: boolean
   </Tools>
 );
 
-/** The quiet retry beside a sentence that says what could not be loaded. */
-export const QuietRetry = (props: { label: string; onClick: () => void }) => (
-  <Tools>
-    <Button variant="text" onClick={() => props.onClick()}>
-      {props.label}
-    </Button>
-  </Tools>
-);
-
 /**
  * A notice above the note: something wrong (`bad`) or waiting (`warn`), its title and what follows, at most one deed.
  * The server's preview draws the same notice, so nothing moves when the editor takes its place. A `bad` notice is an

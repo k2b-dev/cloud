@@ -292,7 +292,7 @@ export function createApprovalPanes(props: ApprovalsScreenProps) {
                   fallback={
                     <Empty
                       fill
-                      illustration={<Illustration name={decidedList ? "folder" : "done"} />}
+                      illustration={<Illustration name={decidedList ? "welcome" : "done"} />}
                       text={decidedList ? rt().emptyDecided : rt().emptyTitle}
                       inlineAction={decidedList ? undefined : { href: codeAreaHref({ sec: "policy" }), label: t().viewPolicy }}
                     />

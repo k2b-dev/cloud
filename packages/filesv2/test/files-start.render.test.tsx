@@ -50,6 +50,7 @@ const render = (props: Partial<Parameters<typeof FilesStart>[0]> = {}) =>
           favoriteCount: 0,
           allFavorites: false,
           recent: [],
+          changesFailed: false,
           shareCount: null,
           quick: [],
           now: "2026-12-02T15:00:00.000Z",
@@ -73,7 +74,14 @@ const page = (items: ActivityPage["items"]): ActivityPage => ({
 });
 /** A service as the loader uses it; Activity checks its input against the reader's own schema. */
 const service = (
-  patch: { bases?: BasesResult; own?: ActivityPage; recent?: MarkedEntry[]; failMarks?: boolean; failShares?: boolean } = {},
+  patch: {
+    bases?: BasesResult;
+    own?: ActivityPage;
+    recent?: MarkedEntry[];
+    failMarks?: boolean;
+    failShares?: boolean;
+    failOwn?: boolean;
+  } = {},
 ) => {
   const asked: unknown[] = [];
   return {
@@ -86,6 +94,7 @@ const service = (
     activity: async (_call: unknown, input: unknown) => {
       const parsed = ActivityInput.parse(input);
       asked.push(parsed);
+      if (patch.failOwn) throw new Error("unavailable");
       return patch.own ?? page([]);
     },
     quickAccess: async () => [{ baseId: "b", path: "Projekte/Halle", name: "Halle" }],
@@ -130,7 +139,7 @@ describe("Zuletzt, the start of Files", () => {
     expect(bare(few)).not.toContain(">Alle anzeigen<");
     // a PDF shows its first page from the preview service, versioned; a file the service does not draw keeps its sign
     expect(html).toContain(
-      'src="/api/filesv2/bases/b-werk/preview?path=Projekte%2FDatei+0.pdf&amp;rev=fs%3A2026-12-01T10%3A00%3A00Z%3A1024&amp;size=large"',
+      'src="/api/filesv2/bases/b-werk/preview?path=Projekte%2FDatei+0.pdf&amp;rev=fs%3A2026-12-01T10%3A00%3A00Z%3A1024&amp;size=small"',
     );
     expect(render({ favorites: [mark("Aufmaß.dxf", "2026-12-01T10:00:00Z")], favoriteCount: 1 })).not.toContain("/preview?");
     const all = render({ favorites, favoriteCount: FAVORITES_ROW + 1, allFavorites: true });
@@ -198,10 +207,12 @@ describe("Zuletzt, the start of Files", () => {
     expect(autumn).toContain("Gestern");
   });
 
-  test("each part says when it is empty or could not be read; a storage area that failed says so", () => {
-    const html = render({ recent: null, issues: [{ area: "freeipa", code: "unavailable" }] });
-    expect(html).toContain("Noch keine Favoriten");
-    expect(html).toContain("Die zuletzt geöffneten Dateien ließen sich nicht laden.");
+  test("each part says when it is empty; a storage area that failed says so", () => {
+    const html = render({ issues: [{ area: "freeipa", code: "unavailable" }] });
+    // the favorites are one section of the page: one quiet line under their heading; the page's own place has the motif
+    expect(html).toContain("Markiere Dateien oder Ordner in ihren Details mit dem Stern.");
+    expect(html).toContain("Dateien, die du öffnest oder herunterlädst, erscheinen hier.");
+    expect(html.match(/data-k2-part="Illustration"/g)).toHaveLength(1);
     expect(html).toContain("Deine FreeIPA-Ablagen sind gerade nicht erreichbar und fehlen unten.");
   });
 
@@ -244,9 +255,23 @@ describe("Zuletzt, the start of Files", () => {
       service({ failMarks: true, bases: { items: [werkstatt], issues: [{ area: "freeipa", code: "unavailable" }], editor: null } }),
     );
     expect(failing?.recent).toBeNull();
-    expect(failing?.favorites).toEqual([]);
+    expect(failing?.favorites).toBeNull();
+    // one read brings favorites and opened files: its failure says so once, never as two empty lists
+    const lost = render(failing!);
+    expect(lost).toContain("Favoriten und letzte Dateien nicht geladen");
+    expect(lost).toContain("erneut versuchen");
+    expect(lost.match(/data-k2-part="Illustration"/g)).toHaveLength(1);
+    expect(lost).not.toContain("Markiere Dateien oder Ordner");
+    expect(lost).not.toContain("erscheinen hier");
     expect(failing?.issues).toEqual([{ area: "freeipa", code: "unavailable" }]);
     expect((await loadStart(call, options, service({ failShares: true })))?.shareCount).toBeNull();
+    // Own changes that could not be read are said to be missing; the opened files stay, and an empty list claims nothing.
+    const partly = await loadStart(call, options, service({ failOwn: true, recent: [mark("Aufmaß.dxf", "2026-12-01T10:00:00Z")] }));
+    expect(partly).toMatchObject({ changesFailed: true, recent: [{ what: "opened" }] });
+    expect(render({ recent: partly!.recent, changesFailed: true })).toContain("Deine letzten Änderungen ließen sich nicht laden.");
+    const nothing = render({ recent: [], changesFailed: true });
+    expect(nothing).toContain("Deine letzten Änderungen nicht geladen");
+    expect(nothing).not.toContain("erscheinen hier");
     expect(await loadStart(call, options, service({ bases: { items: [], issues: [], editor: null } }))).toBeNull();
   });
 

@@ -46,7 +46,8 @@ const render = (empty: MailListEmpty, options: { locale?: "de" | "en"; path?: st
 };
 const motif = (html: string) => html.match(/data-k2-part="Illustration" data-name="([a-z]+)"/)?.[1] ?? null;
 const title = (html: string) => html.match(/<h2[^>]*class="k2-state-title[^>]*>([^<]*)</)?.[1] ?? null;
-const sentence = (html: string) => html.match(/class="k2-state-text">([\s\S]*?)<\/span>/)?.[1]?.replace(/<[^>]*>/g, "") ?? null;
+const sentence = (html: string) =>
+  html.match(/class="k2-state-text">([\s\S]*?)<\/span>(?:<!--[^>]*-->|\s)*<\/div>/)?.[1]?.replace(/<[^>]*>/g, "") ?? null;
 const actions = (html: string) =>
   [...html.matchAll(/<(?:a|button)\b[^>]*k2-state-inline[^>]*>([\s\S]*?)<\/(?:a|button)>/g)].map((match) =>
     match[1]!.replace(/<[^>]*>/g, ""),
@@ -115,18 +116,14 @@ describe("Mail's empty list", () => {
     expect(sentence(html)).toBe("Conversations that fit this view appear here.");
   });
 
-  test("a search without a match names it, and clears the search only where no head row does", () => {
-    const html = render({ kind: "search", query: "Angebot 2027", reset: true }, { path: "/app/mail/box1?q=Angebot+2027" });
+  test("a search without a match names it and clears the search in its sentence", () => {
+    const html = render({ kind: "search", query: "Angebot 2027" }, { path: "/app/mail/box1?q=Angebot+2027" });
     expect(motif(html)).toBe("search");
     expect(title(html)).toBe("Nichts gefunden für „Angebot 2027“");
     expect(sentence(html)).toBe("Prüf die Schreibweise oder setz die Suche zurück.");
     expect(actions(html)).toEqual(["setz die Suche zurück"]);
     expect(html).toContain('href="/app/mail/box1"');
-    // a list of conversations clears the search in its head row: the empty place keeps its picture and words, no button
-    const headed = render({ kind: "search", query: "Angebot 2027", reset: false }, { path: "/app/mail/box1?q=Angebot+2027" });
-    expect(title(headed)).toBe("Nichts gefunden für „Angebot 2027“");
-    expect(actions(headed)).toEqual([]);
-    const filtered = render({ kind: "search", query: "", reset: true }, { locale: "en" });
+    const filtered = render({ kind: "search", query: "" }, { locale: "en" });
     expect(title(filtered)).toBe("Nothing found");
     expect(motif(filtered)).toBe("filter");
     expect(sentence(filtered)).toBe("No messages match. You can reset the filters.");

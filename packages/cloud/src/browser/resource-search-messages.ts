@@ -13,7 +13,7 @@ export const resourceSearchMessages = i18n.define({
       commandFailed: "Could not open this action. Try again.",
       commandUnavailable: "This action is no longer available. Choose another action.",
       commandHint: "Choose an action, or type > next time.",
-      searchFailed: "Search is currently unavailable. Try again.",
+      searchFailed: "Search is currently unavailable.",
       navigationFailed: "Could not open this result. Try again.",
       stillSearching: ({ apps, count }: { apps: string; count: number }) =>
         count === 1 ? `${apps} is still searching…` : `${apps} are still searching…`,
@@ -73,7 +73,7 @@ export const resourceSearchMessages = i18n.define({
       commandFailed: "Die Aktion konnte nicht geöffnet werden. Bitte erneut versuchen.",
       commandUnavailable: "Diese Aktion ist nicht mehr verfügbar. Eine andere Aktion wählen.",
       commandHint: "Eine Aktion wählen. Beim nächsten Mal geht auch >.",
-      searchFailed: "Suche gerade nicht erreichbar. Bitte erneut versuchen.",
+      searchFailed: "Die Suche ist gerade nicht erreichbar.",
       navigationFailed: "Der Treffer konnte nicht geöffnet werden. Bitte erneut versuchen.",
       stillSearching: ({ apps, count }) => (count === 1 ? `${apps} sucht noch …` : `${apps} suchen noch …`),
       moreApps: ({ count }) => `${count} weitere`,

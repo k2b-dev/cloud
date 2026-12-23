@@ -4,7 +4,23 @@ import type { linuxIdentities, PosixCandidate } from "@k2b/cloud/services";
 import { createNavigation } from "@k2b/ssr/nav";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Check, Dialog, Failed, Field, FilterBar, Input, Notice, Section, StatusRow, Table, Text, useToast } from "@k2b/ui/v2";
+import {
+  Bar,
+  Button,
+  Check,
+  Dialog,
+  Failed,
+  Field,
+  FilterBar,
+  Illustration,
+  Input,
+  Notice,
+  Section,
+  StatusRow,
+  Table,
+  Text,
+  useToast,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { linuxErrorText, linuxMessages } from "../settings/_components/linux-messages";
 import { type LinuxState, linuxHref, linuxQuery, parseLinuxAddress } from "./linux-query";
@@ -459,11 +475,11 @@ export function LinuxContent(props: { linux: Linux }) {
               }
               loading={linux.replacing() && rows().length ? { rows: rows().length, lines: 2 } : false}
               empty={{
-                icon: "users",
-                text: scope() === "ready" ? t().emptyReady : t().empty,
+                illustration: <Illustration name={linux.state().search ? "search" : scope() === "ready" ? "done" : "welcome"} />,
+                text: scope() === "ready" && !linux.state().search ? t().emptyReady : t().empty,
                 ...(scope() === "ready"
                   ? {
-                      action: {
+                      inlineAction: {
                         label: t().allAccounts,
                         onClick: () => linux.show(linux.query().set(linux.state(), "scope", "all") ?? linux.state()),
                       },

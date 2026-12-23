@@ -56,7 +56,7 @@ const resolveClaim = async (
           ? [t.takeOverAndMove({ name }), t.takeOverAndMoveAction]
           : [t.removeWorkingAssignee({ name }), t.removeWorkingAssigneeAction];
   const title = change === "unassign" ? t.removeWorkingAssigneeTitle : t.takeOverTitle;
-  const confirmed = await confirm({ title, description: question, confirm: confirmText, cancel: t.cancel });
+  const confirmed = await confirm({ title, description: question, confirm: confirmText, cancel: t.cancel, danger: change === "unassign" });
   return confirmed ? { claimId: other.id, force: true } : null;
 };
 

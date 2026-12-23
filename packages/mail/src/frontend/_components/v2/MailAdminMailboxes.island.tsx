@@ -257,7 +257,7 @@ export default function MailAdminMailboxes(props: MailAdminMailboxesProps) {
                     onNavigate: ({ href }) => swapPage(href, { replace: true }),
                   },
                 }
-              : { illustration: <Illustration name="inbox" />, text: t().noActiveMailboxes }
+              : { illustration: <Illustration name="folder" />, text: t().noActiveMailboxes }
           }
           phone={(row) => ({
             // each mailbox its own face: its initials on the colour Cloud gives that name everywhere

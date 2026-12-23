@@ -1,4 +1,4 @@
-import { Empty, Illustration, Loading, Notice } from "@k2b/ui/v2";
+import { Empty, Loading, Notice } from "@k2b/ui/v2";
 import { Show } from "solid-js";
 import type { useNotebookSidebar } from "./notebook-sidebar-state";
 
@@ -20,7 +20,7 @@ export function SidebarListFeedback(props: { sidebar: Sidebar }) {
   return (
     <Show when={!list.error()}>
       <Show when={list.loaded()} fallback={<Loading rows={2} lines={1} />}>
-        <Empty illustration={<Illustration name="folder" />} text={filter().view === "favorites" ? t().noFavorites : t().noNotesHere} />
+        <Empty quiet text={filter().view === "favorites" ? t().noFavorites : t().noNotesHere} />
       </Show>
     </Show>
   );

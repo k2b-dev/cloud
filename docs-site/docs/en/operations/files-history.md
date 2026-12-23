@@ -226,7 +226,9 @@ Cloud grant; a visible source does not disclose a hidden destination. Rows in
 other areas cannot change page sizes, counts, scan limits or cursor anchors.
 Losing a grant also removes access to the person's own earlier actions in that
 area. Administrators can read local snapshots, including archived bindings;
-they receive no POSIX history. Stored snapshots never authorize navigation or
+they receive no POSIX history. A row in an area that they may open themselves
+is checked against the storage like anyone else's, so it leads to the item. A
+row from any other area shows only what was recorded. Stored snapshots never authorize navigation or
 recovery: those operations check the current target separately.
 
 Names are resolved from live accounts; deleted accounts have no retained name.

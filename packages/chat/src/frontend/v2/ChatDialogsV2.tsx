@@ -28,7 +28,10 @@ export const openLeaveChatDialog = (props: LeaveProps) => show(props.locale, Lea
 export const openMessageMutationDialog = async (props: MessageMutationProps) => {
   if (props.operation === "edit") return show(props.locale, MessageEditDialogV2, props);
   const t = chatMessages.resolve([props.locale]).t;
-  if (!(await confirm({ title: t.deleteMessage, description: t.deleteMessageHint, confirm: t.deleteMessage, cancel: t.cancel }))) return;
+  if (
+    !(await confirm({ title: t.deleteMessage, description: t.deleteMessageHint, confirm: t.deleteMessage, danger: true, cancel: t.cancel }))
+  )
+    return;
   return show(props.locale, MessageDeleteV2, props);
 };
 

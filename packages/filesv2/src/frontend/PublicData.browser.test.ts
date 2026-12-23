@@ -7,6 +7,7 @@ import { createComponent } from "solid-js";
 import { Dynamic, renderToString } from "solid-js/web";
 import { launchBrowser, pageErrors, settled, waitInPage } from "../../../ui/test/browser";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
+import { statePlaces } from "../../test/state-place";
 
 registerSsrTestPlugin({ dev: true, rootDir: resolve(import.meta.dir, "../..") });
 const { MinimalLayout } = await import("@k2b/cloud/ssr");
@@ -80,7 +81,7 @@ beforeAll(async () => {
     await Bun.file(resolve(ui, "src/v2/v2.css")).text(),
   ].join("\n");
   const frames = new Map<string, string>();
-  for (const state of ["share", "parallel", "inbox", "unlock"]) frames.set(state, await frame(state));
+  for (const state of ["share", "parallel", "picture", "inbox", "unlock"]) frames.set(state, await frame(state));
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -374,6 +375,55 @@ test("a folder read again after a cursor reset shows no list end and asks for no
     expect(await listEnd(page).count()).toBe(0);
   } finally {
     gate.close();
+    await page.close();
+  }
+});
+
+test("a picture that fails keeps its place and the download, and loads again on request", async () => {
+  let requests = 0;
+  const page = await open("picture", 390, (tab) =>
+    tab.route("**/api/preview?*", (route) => {
+      requests++;
+      return requests <= 4
+        ? route.fulfill({ status: 503, body: "" })
+        : route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="40"/>' });
+    }),
+  );
+  try {
+    const failure = page.locator(".fp-preview-failed");
+    await failure.waitFor({ timeout: 20_000 });
+    // it stands in the middle of the picture's place, not of the page
+    expect(await statePlaces(page)).toMatchObject([{ motifs: 1, motif: "error", words: ["Preview not loaded", "You can try again."] }]);
+    expect(await page.getByRole("button", { name: "Download", exact: true }).isEnabled()).toBe(true);
+    await failure.getByRole("button").click();
+    await page.waitForFunction(() => document.querySelector<HTMLImageElement>(".fp-preview img")?.naturalWidth);
+    expect(requests).toBe(5);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a public folder is there again after a reload, and Back and Forward move through the folders", async () => {
+  const page = await open("share", 390);
+  try {
+    await page.route("**/share/filesv2/s/test-token/api?*", async (route) => {
+      const path = new URL(route.request().url()).searchParams.get("path");
+      await route.fulfill({ json: { path, items: path ? [] : [{ path: "Docs", name: "Docs", directory: true, size: 0 }], next: null } });
+    });
+    const docs = page.getByRole("button", { name: "Docs Folder" });
+    const empty = page.getByText("This folder is empty.", { exact: true });
+    const address = page.url();
+    await docs.click();
+    await empty.waitFor();
+    // the address stays the public link itself, so a copied one opens at its top
+    expect(page.url()).toBe(address);
+    await page.reload();
+    await empty.waitFor();
+    await page.goBack();
+    await docs.waitFor();
+    await page.goForward();
+    await empty.waitFor();
+  } finally {
     await page.close();
   }
 });

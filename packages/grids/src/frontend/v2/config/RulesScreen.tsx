@@ -1,5 +1,19 @@
 import { protectUnsavedInput, refreshCurrentPath } from "@k2b/ssr/nav";
-import { Button, Canvas, Check, createDraft, Dialog, Field as FieldOf, Input, Menu, Pane, Select, UnsavedBar, useLocale } from "@k2b/ui/v2";
+import {
+  Button,
+  Canvas,
+  Check,
+  createDraft,
+  Dialog,
+  Empty,
+  Field as FieldOf,
+  Input,
+  Menu,
+  Pane,
+  Select,
+  UnsavedBar,
+  useLocale,
+} from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import type { TableRules } from "../../../engine/model";
 import type { TableRetention } from "../../../v2/retention-contracts";
@@ -204,7 +218,10 @@ export default function RulesScreen(props: RulesScreenProps) {
     setKeyEditing({ draft: newKeyDraft(kind, freeRuleName(ruleNames(rules())), fields()) });
   };
   const removeKey = async (kind: KeyKind, name: string, message: string) => {
-    if (!(await Dialog.confirm({ title: t().removeQuestion({ message }), description: t().removeDetail, confirm: t().remove }))) return;
+    if (
+      !(await Dialog.confirm({ title: t().removeQuestion({ message }), description: t().removeDetail, confirm: t().remove, danger: true }))
+    )
+      return;
     await save(withoutKeyRule(rules(), kind, name));
   };
   /** A kind the head offers: dimmed with the reason where the table cannot take one more. */
@@ -223,7 +240,7 @@ export default function RulesScreen(props: RulesScreenProps) {
   // a rule in the making is unsaved like the settings below: leaving the page or reloading it asks first
   protectUnsavedInput({
     dirty: () => editing() !== undefined || keyEditing() !== undefined,
-    confirm: () => Dialog.confirm({ title: t().leaveRule, description: t().leaveRuleDetail, confirm: t().leave }),
+    confirm: () => Dialog.confirm({ title: t().leaveRule, description: t().leaveRuleDetail, confirm: t().leave, danger: true }),
   });
   const setDraft = (patch: Partial<RuleDraft>) => setEditing((open) => open && { ...open, draft: { ...open.draft, ...patch } });
   const checkMessageWords = () => {
@@ -240,7 +257,10 @@ export default function RulesScreen(props: RulesScreenProps) {
     if (saved && editing() === open) setEditing(undefined);
   };
   const remove = async (name: string, message: string) => {
-    if (!(await Dialog.confirm({ title: t().removeQuestion({ message }), description: t().removeDetail, confirm: t().remove }))) return;
+    if (
+      !(await Dialog.confirm({ title: t().removeQuestion({ message }), description: t().removeDetail, confirm: t().remove, danger: true }))
+    )
+      return;
     await save({ ...rules(), checks: checks().filter((check) => check.name !== name) });
   };
 
@@ -475,7 +495,7 @@ export default function RulesScreen(props: RulesScreenProps) {
                   </div>
                   <div class="gr-body">
                     <Show when={checks().length === 0 && editing() === undefined}>
-                      <p class="gr-none">{t().noRules}</p>
+                      <Empty quiet text={t().noRules} />
                     </Show>
                     <ul class="gr-list">
                       <For each={checks()}>
@@ -501,7 +521,12 @@ export default function RulesScreen(props: RulesScreenProps) {
                                     ...(draftOf(check.when)
                                       ? [{ label: t().edit, icon: "pencil", disabled: locked(), onClick: () => startEdit(check.name) }]
                                       : []),
-                                    { label: t().remove, icon: "trash", onClick: () => void remove(check.name, check.message) },
+                                    {
+                                      label: t().remove,
+                                      icon: "trash",
+                                      danger: true,
+                                      onClick: () => void remove(check.name, check.message),
+                                    },
                                   ]}
                                 />
                               </div>

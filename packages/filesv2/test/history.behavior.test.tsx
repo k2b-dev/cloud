@@ -87,10 +87,10 @@ describe("Files history components", () => {
       locale,
     );
     await flush();
-    expect(dom.root.textContent).toContain(historyMessages(locale).historyUnavailable);
+    const place = dom.root.querySelector(".k2b-placeholder");
+    expect(place?.textContent).toBe(historyMessages(locale).historyLocalOnly);
+    expect(place?.querySelector("button")).toBeNull();
     expect(dom.root.textContent).not.toContain("Transport text");
-    expect(buttonNamed(dom.root, historyMessages(locale).retry)).toBeUndefined();
-    expect(dom.root.querySelector('[role="status"]')).not.toBeNull();
     setItem(true);
     await flush();
     expect(dom.root.textContent).toContain(historyMessages(locale).historyUnavailable);
@@ -120,9 +120,11 @@ describe("Files history components", () => {
       locale,
     );
     await flush();
-    expect(dom.root.textContent).toContain(historyMessages(locale).historyUnavailable);
+    const places = dom.root.querySelectorAll(".k2b-placeholder");
+    expect(places).toHaveLength(1);
+    expect(places[0]!.textContent).toBe(historyMessages(locale).historyLocalOnly);
+    expect(places[0]!.querySelectorAll('[data-k2-part="Illustration"]')).toHaveLength(1);
     expect(dom.root.textContent).not.toContain(historyMessages(locale).historyOverviewUnavailable);
-    expect(dom.root.querySelectorAll('[role="status"]')).toHaveLength(1);
   });
 
   test.each(["de", "en"])("mixed-area overview keeps POSIX guidance through loading, data, search and errors in %s", async (locale) => {
@@ -307,15 +309,17 @@ describe("Files history components", () => {
     expect(dom.root.querySelector("[aria-busy='true']")).not.toBeNull();
     replies[0]!.reject(new Error("down"));
     await flush();
-    expect(dom.root.textContent).toContain("Die Aktivität konnte nicht geladen werden");
-    buttonNamed(dom.root, "Erneut versuchen")!.click();
+    expect(dom.root.textContent).toContain("Aktivität nicht geladen");
+    expect(dom.root.querySelectorAll('.k2b-placeholder [data-k2-part="Illustration"]')).toHaveLength(1);
+    buttonNamed(dom.root, "erneut versuchen")!.click();
     await flush();
     replies.at(-1)!.resolve(page([]));
     await flush();
     expect(dom.root.textContent).toContain("Keine Einträge für diese Filter");
-    expect(dom.root.textContent).toContain("In Team Vertrieb gab es in den letzten 7 Tagen nichts dazu.");
+    expect(dom.root.textContent).toContain("Du kannst die Filter zurücksetzen.");
+    expect(dom.root.querySelectorAll('.k2b-placeholder [data-k2-part="Illustration"]')).toHaveLength(1);
     expect(changes).toEqual([]);
-    buttonNamed(dom.root, "Filter zurücksetzen")!.click();
+    buttonNamed(dom.root, "die Filter zurücksetzen")!.click();
     // Reset leads back to where Activity starts: "Me".
     expect(changes).toEqual([{}]);
   });
@@ -790,6 +794,8 @@ describe("Files history components", () => {
             })
           }
           retentionDays={365}
+          filtered={false}
+          onResetFilters={() => {}}
           onClearSearch={() => {}}
         />
         <ItemHistory
@@ -1019,17 +1025,14 @@ describe("Files history components", () => {
       </Show>
     ));
     await flush();
-    const chips = () => [...dom.root.querySelectorAll(".k2b-count-chip")].map((chip) => chip.textContent);
     expect(calls).toHaveLength(0);
     expect(rowTimes(dom.root)).toEqual([old.time]);
-    expect(chips()).toEqual(["1"]);
 
     setSource("new");
     await flush();
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ source: "new", cursor: null });
     expect(rowTimes(dom.root)).toEqual([]);
-    expect(chips()).toEqual([]);
     expect(dom.root.querySelector(".filesv2-item-history")?.getAttribute("aria-busy")).toBe("true");
     expect(dom.root.querySelectorAll(placeholders)).toHaveLength(4);
     calls[0]!.reply.reject(new Error("offline"));
@@ -1037,7 +1040,6 @@ describe("Files history components", () => {
     expect(dom.root.querySelector("[role='alert']")?.textContent).toContain("Verlauf nicht geladen.");
     expect(dom.root.querySelector(".filesv2-item-history")?.getAttribute("aria-busy")).toBe("false");
     expect(rowTimes(dom.root)).toEqual([]);
-    expect(chips()).toEqual([]);
     expect(dom.root.textContent).not.toContain("Noch keine Einträge");
 
     buttonNamed(dom.root, "Erneut versuchen")!.click();
@@ -1048,7 +1050,6 @@ describe("Files history components", () => {
     await flush();
     expect(rowTimes(dom.root)).toEqual([fresh.time]);
     expect(dom.root.textContent).not.toContain("Alt.pdf");
-    expect(chips()).toEqual([]);
     buttonNamed(dom.root, "Ältere anzeigen")!.click();
     await flush();
     expect(calls[2]).toMatchObject({ source: "new", cursor: "new-older" });
@@ -1063,7 +1064,6 @@ describe("Files history components", () => {
     calls[3]!.reply.resolve(page([older]));
     await flush();
     expect(rowTimes(dom.root)).toEqual([fresh.time, older.time]);
-    expect(chips()).toEqual(["2"]);
     expect(dom.root.querySelector("[role='alert']")).toBeNull();
 
     setSource("pending");
@@ -1132,7 +1132,6 @@ describe("Files history components", () => {
     const access = () => links()[0]!.access;
     const facts = () => [...dom.root.querySelectorAll(".filesv2-share-facts__stats dd")].map((value) => value.textContent);
     const history = () => dom.root.querySelector(".filesv2-item-history")!;
-    const chips = () => [...dom.root.querySelectorAll(".k2b-count-chip")].map((chip) => chip.textContent);
     expect(calls).toHaveLength(0);
     expect(facts()).toEqual(["99", "2", "21"]);
     expect(rowTimes(dom.root)).toEqual(["2026-10-18T08:00:00.000Z"]);
@@ -1147,7 +1146,6 @@ describe("Files history components", () => {
     expect(rowTimes(dom.root)).toEqual([]);
     expect(history().getAttribute("aria-busy")).toBe("true");
     expect(dom.root.querySelector(".filesv2-share-facts__skeleton")).not.toBeNull();
-    expect(chips()).toEqual(["1"]); // Only the known link count, never the old history count.
     calls[0]!.reply.reject(new Error("offline"));
     await flush();
     expect(history().getAttribute("aria-busy")).toBe("false");
@@ -1167,7 +1165,6 @@ describe("Files history components", () => {
     expect(access().pages()).toEqual([fresh]);
     expect(facts()).toEqual(["7", "2", "21"]);
     expect(rowTimes(dom.root)).toEqual(["2026-10-19T08:00:00.000Z"]);
-    expect(chips()).toEqual(["1", "1"]);
 
     const refreshed = access().refresh();
     await flush();
@@ -1180,7 +1177,6 @@ describe("Files history components", () => {
     expect(facts()).toEqual(["7", "2", "21"]);
     expect(rowTimes(dom.root)).toEqual(["2026-10-19T08:00:00.000Z"]);
     expect(history().querySelector("[role='alert']")?.textContent).toContain("Zugriffe nicht geladen.");
-    expect(chips()).toEqual(["1"]);
     buttonNamed(history(), "Erneut versuchen")!.click();
     await flush();
     expect(calls[3]).toMatchObject({ request: { shareId: share.id }, period: nextWindow });
@@ -1188,7 +1184,6 @@ describe("Files history components", () => {
     await flush();
     expect(facts()).toEqual(["8", "2", "21"]);
     expect(history().querySelector("[role='alert']")).toBeNull();
-    expect(chips()).toEqual(["1", "1"]);
 
     setPeriod({ from: "2026-10-02", to: "2026-10-20" });
     await flush();
@@ -1233,7 +1228,7 @@ describe("Files history components", () => {
             [
               accessPeriod("2026-10-18T20:00:00.000Z", { pages: 96, pageNetworks: 1, knownNetworks: 21, downloads: 3 }),
               accessPeriod("2026-10-17T08:00:00.000Z", { downloads: 2 }),
-              accessPeriod("2026-10-15T08:00:00.000Z", { pages: 3 }),
+              accessPeriod("2026-10-15T08:00:00.000Z", { pages: 3, downloads: 1 }),
             ],
             "2026-10-15T08:00:00.000Z",
           );
@@ -1257,17 +1252,15 @@ describe("Files history components", () => {
     });
     await flush();
     const text = () => dom.root.textContent ?? "";
-    const chips = () => [...dom.root.querySelectorAll(".k2b-count-chip")].map((chip) => chip.textContent);
     // Facts and history read one query: one first-page request for the link, none for the SSR activity page.
     expect(requests).toEqual([{ shareId: share.id }]);
-    // The access timeline may still hold rows newer than the older changes, so those wait; the history does not count.
+    // The access timeline may still hold rows newer than the older changes, so those wait.
     expect(rowTimes(dom.root)).toEqual([
       "2026-10-18T20:00:00.000Z",
       "2026-10-17T08:00:00.000Z",
       "2026-10-16T12:20:00.000Z",
       "2026-10-15T08:00:00.000Z",
     ]);
-    expect(chips()).toEqual(["1"]);
     const accesses = [...dom.root.querySelectorAll(event)].filter((row) => row.textContent?.includes("Link „Druckdaten für Hoffmann“"));
     expect(accesses).toHaveLength(3);
     for (const row of accesses) {
@@ -1278,6 +1271,7 @@ describe("Files history components", () => {
     expect(text()).toContain("18.10., 22:00 bis 23:00");
     expect(text()).toContain("Link „Druckdaten für Hoffmann“");
     expect(text()).toContain("3 Downloads freigegeben");
+    expect(text()).toContain("1 Download freigegeben");
     expect(text()).toContain("Über den Link wurden 2 Downloads freigegeben");
     expect(text()).toContain("Die Seite des Links wurde 3-mal aufgerufen");
     // Facts keep their place: figures, networks and no timeline of their own.
@@ -1287,7 +1281,7 @@ describe("Files history components", () => {
     buttonNamed(dom.root, "Ältere anzeigen")!.click();
     await flush();
     expect(requests).toEqual([{ shareId: share.id }, { shareId: share.id, timelineAfter: "2026-10-15T08:00:00.000Z" }]);
-    // Empty buckets stay out; a rolled-up day names the whole day; everything loaded now counts.
+    // Empty buckets stay out; a rolled-up day names the whole day.
     expect(rowTimes(dom.root)).toEqual([
       "2026-10-18T20:00:00.000Z",
       "2026-10-17T08:00:00.000Z",
@@ -1298,7 +1292,6 @@ describe("Files history components", () => {
       "2026-09-01T00:00:00.000Z",
     ]);
     expect(text()).toContain("01.09., ganzer Tag");
-    expect(chips()).toEqual(["1", "7"]);
     expect(buttonNamed(dom.root, "Ältere anzeigen")).toBeUndefined();
     buttonNamed(dom.root, "Weniger anzeigen")!.click();
     await flush();
@@ -1342,17 +1335,14 @@ describe("Files history components", () => {
     });
     await flush();
     const text = () => dom.root.textContent ?? "";
-    const chips = () => [...dom.root.querySelectorAll(".k2b-count-chip")].map((chip) => chip.textContent);
-    // Known changes show at once; pending links keep the history uncounted and busy, never "no entries".
+    // Known changes show at once; pending links keep the history busy, never "no entries".
     expect(rowTimes(dom.root)).toEqual(["2026-10-16T12:20:00.000Z"]);
-    expect(chips()).toEqual([]);
     expect(dom.root.querySelector(".filesv2-item-history")?.getAttribute("aria-busy")).toBe("true");
     setState("complete");
     calls[0]!.reply.reject(new Error("forbidden"));
     await flush();
     expect(dom.root.querySelector("[role='alert']")?.textContent).toContain("Zugriffe nicht geladen.");
     expect(rowTimes(dom.root)).toEqual(["2026-10-16T12:20:00.000Z"]);
-    expect(chips()).toEqual([]);
     expect(text()).not.toContain("Noch keine Einträge");
     buttonNamed(dom.root, "Erneut versuchen")!.click();
     await flush();
@@ -1360,12 +1350,11 @@ describe("Files history components", () => {
     calls[1]!.reply.resolve(accessCounts([accessPeriod("2026-10-18T20:00:00.000Z", { pages: 4 })]));
     await flush();
     expect(rowTimes(dom.root)).toEqual(["2026-10-18T20:00:00.000Z", "2026-10-16T12:20:00.000Z"]);
-    expect(chips()).toEqual(["2"]);
     expect(dom.root.querySelector("[role='alert']")).toBeNull();
-    // Further link pages unloaded: rows stay, the count goes.
+    // Further link pages unloaded: rows stay.
     setState("partial");
     await flush();
-    expect(chips()).toEqual([]);
+    expect(rowTimes(dom.root)).toEqual(["2026-10-18T20:00:00.000Z", "2026-10-16T12:20:00.000Z"]);
     setState("complete");
     // A link that leaves the loaded list aborts its request, and its late answer never appears.
     setShares([{ share: second, creatorName: null }]);
@@ -1379,7 +1368,6 @@ describe("Files history components", () => {
     calls[2]!.reply.resolve(accessCounts([accessPeriod("2026-10-19T08:00:00.000Z", { pages: 7 })]));
     await flush();
     expect(rowTimes(dom.root)).toEqual(["2026-10-16T12:20:00.000Z"]);
-    expect(chips()).toEqual(["1"]);
   });
 
   test("a vanished item's chain names visible batch members and the execution link, without a second main action", async () => {
@@ -1441,6 +1429,48 @@ describe("Files history components", () => {
     expect(buttonNamed(dom.root, "Dorthin springen")).toBeDefined();
   });
 
+  test("a history search under a filter offers to take the filter back, and older entries say that they load", async () => {
+    const { default: MissingItemView } = await import("../src/frontend/MissingItemView");
+    const did: string[] = [];
+    const [state, setState] = createSignal<"ready" | "error">("ready");
+    const [older, setOlder] = createSignal({ hasMore: false, loadingMore: false });
+    const dom = await mount(() => (
+      <MissingItemView
+        query="Angebote"
+        entries={[]}
+        state={state()}
+        onRetry={() => did.push("retry")}
+        hasMore={older().hasMore}
+        loadingMore={older().loadingMore}
+        moreFailed={false}
+        onLoadMore={() => did.push("more")}
+        limitReached={false}
+        env={env}
+        loadChain={async () => chain({})}
+        retentionDays={365}
+        filtered
+        onResetFilters={() => did.push("reset")}
+        onClearSearch={() => did.push("clear")}
+      />
+    ));
+    const words = () => [...dom.root.querySelectorAll(".k2b-placeholder > :not(svg)")].map((element) => element.textContent);
+    expect(words()).toEqual(["Auch im Verlauf nichts zu „Angebote“", "Du kannst die Filter zurücksetzen und deine Suche behalten."]);
+    buttonNamed(dom.root, "die Filter zurücksetzen")!.click();
+    setOlder({ hasMore: true, loadingMore: false });
+    expect(words()).toEqual(["Bisher nichts Passendes", "Du kannst ältere Einträge laden."]);
+    const more = buttonNamed(dom.root, "ältere Einträge laden")!;
+    more.click();
+    setOlder({ hasMore: true, loadingMore: true });
+    expect(words()).toEqual(["Bisher nichts Passendes", "Ältere Einträge laden …"]);
+    // the same button, so the focus stays; a second press waits
+    expect(buttonNamed(dom.root, "Ältere Einträge laden …")).toBe(more);
+    more.click();
+    setState("error");
+    expect(words()).toEqual(["Der Verlauf konnte nicht durchsucht werden", "Du kannst es mit denselben Filtern erneut versuchen."]);
+    buttonNamed(dom.root, "erneut versuchen")!.click();
+    expect(did).toEqual(["reset", "more", "retry"]);
+  });
+
   test("missing-item batch context retries a failed read, marks a lower bound, and aborts on disposal", async () => {
     const { default: MissingItemView } = await import("../src/frontend/MissingItemView");
     const moved = entry({
@@ -1467,6 +1497,8 @@ describe("Files history components", () => {
           env={env}
           loadChain={async () => chain({})}
           retentionDays={365}
+          filtered={false}
+          onResetFilters={() => {}}
           onClearSearch={() => {}}
           loadBatch={(_entry, signal) => {
             const reply = deferred<ActivityBatchContext>();

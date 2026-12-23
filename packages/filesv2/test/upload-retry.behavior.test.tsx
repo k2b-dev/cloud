@@ -441,6 +441,7 @@ test("a late attempt cannot update or settle the batch added immediately after c
   const dispose = createRoot((dispose) => {
     const queue = createUploadQueue<null>({
       reason: () => "failed",
+      confirmLeave: () => true,
       upload: async (_group, item, options) => {
         if (item.path === "old") {
           progress = options.onProgress;
@@ -483,6 +484,7 @@ test.each(["network", "busy"] as const)("Cancel and dispose remove the %s wait t
     dispose,
     queue: createUploadQueue<null>({
       reason: () => "failed",
+      confirmLeave: () => true,
       upload: async () => {
         calls++;
         throw new UploadTransferError("failed", kind, undefined);
@@ -523,6 +525,7 @@ test.each(["alive", "progress"] as const)("a busy retry stays marked retrying un
     dispose,
     queue: createUploadQueue<null>({
       reason: () => "failed",
+      confirmLeave: () => true,
       upload: async (_group, item, options) => {
         if (++calls === 1) throw new UploadTransferError("busy", "busy", undefined);
         alive = options.alive;
@@ -556,6 +559,7 @@ test.each(["filegate", "TypeError"] as const)("%s failures while online spend fi
   const attempts: string[] = [];
   const ui = mount(false, {
     reason: () => "Adapter failure reason",
+    confirmLeave: () => true,
     upload: async (_group, item, { alive }) => {
       attempts.push(item.path);
       if (item.path === "next.txt") return { status: "uploaded", path: item.path };
@@ -588,6 +592,7 @@ test.each(["alive", "progress"] as const)("%s resets network probe delays after 
   let drop!: () => void;
   const ui = mount(false, {
     reason: () => "failed",
+    confirmLeave: () => true,
     upload: async (_group, item, { alive, onProgress }) => {
       calls++;
       if (calls === 4) {
@@ -769,6 +774,7 @@ test.each(["progress", "cancel", "dispose"] as const)("%s clears a pending finis
     dispose,
     queue: createUploadQueue<null>({
       reason: () => "failed",
+      confirmLeave: () => true,
       upload: async (_group, _item, options) => {
         notify = () => options.onPhase("finishing");
         progress = () => options.onProgress(1);
@@ -817,6 +823,7 @@ test("phase callbacks from the previous attempt cannot start or clear a finishin
   let resolve!: (outcome: { status: "uploaded"; path: string }) => void;
   const ui = mount(false, {
     reason: () => "failed",
+    confirmLeave: () => true,
     upload: async (_group, _item, options) => {
       if (++calls === 1) {
         oldPhase = () => options.onPhase("finishing");

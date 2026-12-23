@@ -10,6 +10,7 @@ import {
   Empty,
   Failed,
   Field,
+  Illustration,
   Input,
   List,
   Loading,
@@ -251,7 +252,10 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
           </>
         }
       >
-        <Show when={hasTemplates()} fallback={<Empty icon="calendar-off" text={t().noShiftsAvailableDescription} />}>
+        <Show
+          when={hasTemplates()}
+          fallback={<Empty illustration={<Illustration name="calendar" />} text={t().noShiftsAvailableDescription} />}
+        >
           <Check switch label={t().onlyFree} checked={onlyFree()} onChange={setOnlyFree} />
           <Check label={t().alsoFollowingWeeks({ count: FOLLOWING_WEEKS })} checked={followingWeeks()} onChange={setFollowingWeeks} />
           <Show when={!pages.loading()} fallback={slotPlaceholders()}>
@@ -263,7 +267,7 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
                 each={days()}
                 fallback={
                   <Empty
-                    icon="calendar-off"
+                    illustration={<Illustration name="calendar" />}
                     text={
                       onlyFree() && loaded().length > 0
                         ? t().noFreeShiftsUntil({ date: through() })

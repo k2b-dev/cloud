@@ -215,22 +215,16 @@ export default function MailCalendarInvitation(props: {
   });
 
   return (
-    <div class="mt-3 min-h-24 rounded-[var(--ui-radius-surface)] bg-[var(--ui-surface-subtle)] p-3">
+    <div class="mt-3 flex min-h-24 flex-col justify-center rounded-[var(--ui-radius-surface)] bg-[var(--ui-surface-subtle)] p-3">
       <Show
         when={preview()}
         fallback={
           <Placeholder
             state={previewQuery.error() ? "error" : "loading"}
-            variant="compact"
-            title={previewQuery.error() ? messages().invitationUnavailable : messages().readingInvitation}
-            description={previewQuery.error()?.message}
-            action={
-              previewQuery.error() ? (
-                <Button variant="secondary" size="sm" type="button" onClick={() => void previewQuery.refresh()}>
-                  {messages().retry}
-                </Button>
-              ) : undefined
-            }
+            variant="inline"
+            title={previewQuery.error() ? undefined : messages().readingInvitation}
+            description={previewQuery.error()?.message ?? ""}
+            inlineAction={previewQuery.error() ? { label: messages().retry, onClick: () => void previewQuery.refresh() } : undefined}
           />
         }
       >
@@ -365,34 +359,23 @@ export default function MailCalendarInvitation(props: {
               </InlineGuidance>
             </Show>
             <Show when={props.canWrite && destinationQuery.loading()}>
-              <Placeholder state="loading" variant="compact" align="left" title={messages().loadingWritableSpaces} />
+              <Placeholder state="loading" variant="inline" title={messages().loadingWritableSpaces} />
             </Show>
             <Show when={props.canWrite && destinationQuery.error()}>
-              <Placeholder
-                state="error"
-                variant="compact"
-                align="left"
-                title={messages().writableSpacesUnavailable}
-                description={destinationQuery.error()?.message}
-                action={
-                  <Button variant="secondary" size="sm" type="button" onClick={() => void destinationQuery.refresh()}>
-                    {messages().retry}
-                  </Button>
-                }
-              />
+              {(error) => (
+                <Placeholder
+                  state="error"
+                  variant="inline"
+                  description={error().message}
+                  inlineAction={{ label: messages().retry, onClick: () => void destinationQuery.refresh() }}
+                />
+              )}
             </Show>
             <Show when={props.canWrite && value().existing && destinations() && !linkedSpaceIsWritable()}>
               <p class="text-xs text-dimmed">{messages().linkedSpaceNotWritable}</p>
             </Show>
             <Show when={props.canWrite && destinations() && destinationOptions().length === 0}>
-              <Placeholder
-                state="empty"
-                variant="compact"
-                align="left"
-                icon="ti ti-calendar-off"
-                title={messages().noWritableSpace}
-                description={messages().askSpaceOwner}
-              />
+              <Placeholder variant="inline" description={messages().noWritableSpace} />
             </Show>
           </div>
         )}

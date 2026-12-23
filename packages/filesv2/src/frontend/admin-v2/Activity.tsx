@@ -54,6 +54,8 @@ import { actorOf, dayGroups, type HistoryEnvironment, type HistoryRowModel, hist
 import { loadActivity } from "../history-api";
 import { useHistoryMessages } from "../history-messages";
 import { type ActivityWhen, activityRequest } from "../history-requests";
+import { focusSearch } from "../search-focus";
+import { useStateMessages } from "../state-messages";
 import { read } from "./actions";
 import { lostAdminAccess } from "./admin-pages";
 import { State } from "./drawing";
@@ -101,6 +103,7 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
   const locale = useLocale();
   const t = () => filesAdminMessages.resolve([locale()]).t;
   const h = useHistoryMessages();
+  const s = useStateMessages();
   const a = useAdminHistoryMessages();
   // A filter changes the current entry. The list reads its own pages.
   const [filters, setFilters] = createSignal(props.filters);
@@ -245,15 +248,6 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
   const whenLabel = (when: ActivityWhen) => ({ today: h().whenToday, "7": h().when7, "30": h().when30, "365": h().when365 })[when];
   const placeLabel = () => baseOptions().find((base) => base.value === filters().baseId)?.label ?? h().filterBase;
   const filtered = () => !!(filters().baseId || filters().actor || filters().action || filters().when);
-  /** Why the list is empty, in the words of the filters: the place and the period. */
-  const emptyText = () => {
-    const when = filters().when;
-    const range = when ? h()[({ today: "rangeToday", "7": "range7", "30": "range30", "365": "range365" } as const)[when]] : null;
-    const place = filters().baseId ? baseOptions().find((base) => base.value === filters().baseId)?.label : undefined;
-    if (place && range) return h().emptyIn.replace("{place}", place).replace("{range}", range);
-    if (place) return h().emptyPlace.replace("{place}", place);
-    return range ? a().emptyAllRange.replace("{range}", range) : a().emptyAll;
-  };
   const filterMenu = (): MenuEntry[] => [
     {
       title: h().filterBase,
@@ -423,7 +417,10 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
       }
     >
       <Pane label={t().activity} scrollKey="files-admin-activity">
-        <Show when={!denied()} fallback={<Failed text={t().historyAccessDenied} onRetry={refreshCurrentPath} />}>
+        <Show
+          when={!denied()}
+          fallback={<Failed illustration={<Illustration name="lock" />} text={t().historyAccessDenied} onRetry={refreshCurrentPath} />}
+        >
           <Canvas label={t().activity} height="fill">
             <div class="fa" aria-busy={pages.loading() || pages.refreshing()} data-loading={placeholders() ? "" : undefined}>
               <Show when={chips().length > 0}>
@@ -451,28 +448,49 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
               </Show>
               <Switch>
                 <Match when={unavailable()}>
-                  <Empty fill illustration={<Illustration name="error" />} text={h().historyUnavailable} />
+                  <Empty fill illustration={<Illustration name="missing" />} text={h().historyLocalOnly} />
                 </Match>
                 <Match when={!placeholders() && visiblePages().length === 0 && (pages.error() || initialFailed())}>
-                  <Failed text={`${h().errorTitle} ${h().errorText}`} onRetry={retry} />
+                  <Failed
+                    title={h().errorTitle}
+                    text={filtered() || filters().q ? s().againFilters : s().againText}
+                    retryLabel={s().again}
+                    onRetry={retry}
+                  />
                 </Match>
                 <Match when={!placeholders() && rows().length === 0 && (pages.hasMore() || pages.error())}>
-                  <div class="fa-empty">
-                    <div class="fa-t2">{h().nothingVisibleYet}</div>
-                    <div class="fa-acts">
-                      <Button busy={pages.loadingMore()} onClick={() => void (pages.hasMore() ? pages.loadMore() : retry())}>
-                        {pages.error() ? h().retry : h().loadOlder}
-                      </Button>
-                    </div>
-                  </div>
+                  {/* one element through loading and a failure, so the underlined words keep the focus */}
+                  <Empty
+                    fill
+                    illustration={<Illustration name={pages.error() ? "error" : "search"} />}
+                    title={!pages.error() ? h().nothingYet : pages.hasMore() ? h().olderNotLoaded : h().errorTitle}
+                    text={pages.loadingMore() ? "{action}" : pages.error() ? s().againText : s().can}
+                    inlineAction={{
+                      label: pages.loadingMore() ? h().loadingOlder : pages.error() ? s().again : h().loadOlderInline,
+                      busy: pages.loadingMore(),
+                      onClick: () => void (pages.hasMore() ? pages.loadMore() : retry()),
+                    }}
+                  />
                 </Match>
                 <Match when={!placeholders() && visiblePages().length > 0 && rows().length === 0}>
                   <Empty
                     fill
-                    illustration={<Illustration name={filtered() || filters().q ? "filter" : "welcome"} />}
-                    title={filtered() || filters().q ? t().nothingFound : h().noActivityTitle}
-                    text={filtered() || filters().q ? emptyText() : h().noActivityText}
-                    inlineAction={filtered() ? { label: h().resetFilters, onClick: resetFilters } : undefined}
+                    illustration={<Illustration name={filtered() ? "filter" : filters().q ? "search" : "welcome"} />}
+                    title={filtered() ? h().emptyTitle : filters().q ? h().emptySearchTitle(filters().q!) : undefined}
+                    text={filtered() && filters().q ? s().resetKeepsSearch : filtered() || filters().q ? s().can : h().noActivity}
+                    inlineAction={
+                      filtered()
+                        ? { label: s().resetFilters, onClick: resetFilters }
+                        : filters().q
+                          ? {
+                              label: s().clearSearch,
+                              onClick: () => {
+                                change({ q: undefined });
+                                focusSearch(document);
+                              },
+                            }
+                          : undefined
+                    }
                   />
                 </Match>
                 <Match when={rows().length > 0 || placeholders()}>

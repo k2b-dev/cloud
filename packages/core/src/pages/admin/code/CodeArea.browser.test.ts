@@ -696,7 +696,7 @@ test("empty admin panes center one illustration and sentence in their free space
     databases: "done",
     groups: "welcome",
     effective: "search",
-    history: "folder",
+    history: "welcome",
     approvals: "done",
     code: "welcome",
   };

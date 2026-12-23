@@ -209,7 +209,7 @@ type AccessRow = {
 };
 
 /** Every grant of a base with display names, people first, the public tier last. */
-export const listBaseAccess = async (baseId: string, db: SQL = sql): Promise<AccessEntry[]> => {
+export const listBaseAccess = async (baseId: string, db: SQL = sql, locale?: string): Promise<AccessEntry[]> => {
   const rows = await db<AccessRow[]>`
     SELECT a.id AS access_id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at,
       account.kind AS service_account_kind, u.display_name AS user_display_name, u.uid AS user_uid,
@@ -231,7 +231,7 @@ export const listBaseAccess = async (baseId: string, db: SQL = sql): Promise<Acc
       END,
       a.created_at, a.id
   `;
-  const presentCode = codeAccountPresenter({});
+  const presentCode = codeAccountPresenter({ locale });
   return Promise.all(
     rows.map(async (row): Promise<AccessEntry> => {
       const entry: AccessEntry = {
@@ -308,7 +308,7 @@ export const grantBaseAccess = async ({
     if (!created.ok) return created;
     await tx`INSERT INTO grids.base_access (base_id, access_id) VALUES (${baseId}::uuid, ${created.data.id}::uuid)`;
     await auditAccess(caller, baseId, "grids.base.access.grant", created.data.id, tx);
-    const entry = (await listBaseAccess(baseId, tx)).find((row) => row.id === created.data.id);
+    const entry = (await listBaseAccess(baseId, tx, caller.locale)).find((row) => row.id === created.data.id);
     return entry ? ok(entry) : fail(err.notFound("Access entry"));
   });
 

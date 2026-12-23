@@ -42,7 +42,8 @@ export type EmptyProps = {
   /**
    * The state is all its place holds, such as a panel page whose content the state replaced: the motif, the sentence
    * and the ways out stand in the middle of the whole free place, across and in the height (approved 06.12.). It
-   * grows in a column of full height; the place grows with taller content, so nothing is cut away above.
+   * grows in a column of full height; the place grows with taller content, so nothing is cut away above. In a page-high
+   * `Canvas` it keeps the motif at full size.
    */
   fill?: boolean;
   /** One quiet line without a motif, where content stays in sight: a calendar that keeps its empty days. */

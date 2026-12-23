@@ -662,7 +662,7 @@ for (const width of [1440, 390])
   });
 
 for (const width of [1440, 390])
-  test(`at ${width} px a plain field is its place: no edge, corners or ring, from one side to the other; focus is an edge of 2 px inside, over the numbers`, async () => {
+  test(`at ${width} px a plain field is its place: no edge, corners or ring, from one side to the other; the caret alone shows the focus`, async () => {
     await withPage({ value: "SELECT a\nFROM t", plain: true }, { width }, async (page) => {
       const frame = page.locator(".k2-codefield");
       const look = () =>
@@ -686,18 +686,28 @@ for (const width of [1440, 390])
         });
       const calm = await look();
       expect(calm).toEqual({ border: "0px", radius: "0px", ring: "none", edge: "none", above: true, fills: true, scrollAtEdge: true });
-      // the edge lies over the field and lets presses through: a press at the text field's edge still puts the caret there
+      // the layer of a line lies over the field and lets presses through: a press at the text field's edge still puts the caret there
       await area(page).click({ position: { x: 2, y: 2 } });
       await settled(page);
       expect(await area(page).evaluate((field) => field === document.activeElement)).toBe(true);
-      const focused = await look();
-      expect(focused.ring).toBe("none");
-      expect(focused.edge).toBe("rgb(37, 99, 235) 0px 0px 0px 2px inset");
-      expect(focused.border).toBe("0px");
+      expect(await look()).toEqual(calm);
+      expect(await area(page).evaluate((field) => getComputedStyle(field).outlineStyle)).toBe("none");
+      expect(await area(page).evaluate((field) => getComputedStyle(field).caretColor)).not.toBe("rgba(0, 0, 0, 0)");
     });
   });
 
-test("a plain field that is wrong shows an edge of 1 px inside in the colour of an error, until it has the focus", async () => {
+test("a plain field that only reads has no caret, so its focus is a quiet line of 1 px inside", async () => {
+  await withPage({ value: "SELECT a", plain: true, readOnly: true }, {}, async (page) => {
+    const edge = () => page.locator(".k2-codefield").evaluate((element) => getComputedStyle(element, "::after").boxShadow);
+    expect(await edge()).toBe("none");
+    await area(page).focus();
+    await settled(page);
+    expect(await edge()).toMatch(/0px 0px 0px 1px inset$/);
+    expect(await edge()).not.toContain("rgb(37, 99, 235)");
+  });
+});
+
+test("a plain field that is wrong shows a line of 1 px inside in the colour of an error, also while it has the focus", async () => {
   await withPage({ value: "", plain: true, field: true, wrong: true }, {}, async (page) => {
     const frame = page.locator(".k2-codefield");
     const edge = () => frame.evaluate((element) => getComputedStyle(element, "::after").boxShadow);
@@ -707,7 +717,8 @@ test("a plain field that is wrong shows an edge of 1 px inside in the colour of 
     expect(await edge()).not.toContain("rgb(37, 99, 235)");
     await area(page).focus();
     await settled(page);
-    expect(await edge()).toBe("rgb(37, 99, 235) 0px 0px 0px 2px inset");
+    expect(await edge()).toMatch(/0px 0px 0px 1px inset$/);
+    expect(await edge()).not.toContain("rgb(37, 99, 235)");
   });
 });
 

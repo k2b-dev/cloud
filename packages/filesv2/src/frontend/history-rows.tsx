@@ -33,7 +33,7 @@ import {
   viaLabel,
 } from "./history-actions";
 import { type HistoryMessages, useHistoryMessages } from "./history-messages";
-import { MetaLine, Sentence } from "./history-text";
+import { HistoryStatus, MetaLine, Sentence } from "./history-text";
 import { filesUrl } from "./urls";
 
 /**
@@ -185,7 +185,8 @@ export function HistoryRow(props: HistoryRowProps) {
   });
   const runner = useRowAction(() => props.onChanged?.());
   const members = () => (props.row.kind === "batch" ? props.row.entries : []);
-  const facts = createMemo(() => meta().filter((part) => part.kind !== "via" && part.kind !== "time"));
+  const status = () => meta().find((part) => part.kind === "status");
+  const facts = createMemo(() => meta().filter((part) => part.kind !== "via" && part.kind !== "time" && part.kind !== "status"));
   const at = () => meta().find((part) => part.kind === "time");
   const via = () => meta().find((part) => part.kind === "via");
   return (
@@ -203,7 +204,13 @@ export function HistoryRow(props: HistoryRowProps) {
               ? "warn"
               : undefined,
         actor: showsActor() ? plain(actorParts(actor(), h())) : undefined,
-        text: <Sentence parts={parts()} compact={compact()} onNavigate={props.env.onNavigate} />,
+        text: (
+          <>
+            <Sentence parts={parts()} compact={compact()} onNavigate={props.env.onNavigate} />
+            {/* how it stands follows the sentence, so an upload under way is one line like every other row */}
+            <Show when={status()}>{(state) => <HistoryStatus status={state()} />}</Show>
+          </>
+        ),
         at: at()?.iso,
         time: at()?.text ?? "",
         tag: <Show when={via()}>{(source) => <Chip yours>{source().text}</Chip>}</Show>,
@@ -410,7 +417,7 @@ export function OpenedRow(props: {
       at: [{ kind: "place", segments, hrefs: segments.map((_, index) => filesUrl(base.id, folders.slice(0, index).join("/"))) }],
     });
   });
-  // Under a day heading the time alone; in a list without headings the same "today, 14:32" as the change rows.
+  // Under a day heading the time alone; in a list without headings the same "Today, 14:32" as the change rows.
   const time = () =>
     props.when === "relative"
       ? formatWhen(props.item.markedAt, locale(), h(), props.env)
@@ -472,8 +479,8 @@ export function AccessRow(props: { share: ShareView; period: ShareAccessPeriod; 
       const count = period.pageNetworks;
       return count === null ? h().accessPages(period.pages) : h().accessPagesNetworks({ pages: period.pages, networks: count });
     }
-    if (period.downloads > 0) return h().accessDownloads.replace("{count}", String(period.downloads));
-    return h().accessPasswords.replace("{count}", String(period.passwordFailed));
+    if (period.downloads > 0) return h().accessDownloads(period.downloads);
+    return h().accessPasswords(period.passwordFailed);
   };
   const meta = (): MetaPart[] => {
     const period = props.period;
@@ -481,10 +488,9 @@ export function AccessRow(props: { share: ShareView; period: ShareAccessPeriod; 
       { kind: "time", iso: period.date, text: periodLabel(period, h(), locale(), props.env) },
       { kind: "text", text: props.share.title ? h().linkNamed.replace("{title}", props.share.title) : h().publicLink },
     ];
-    if (period.pages > 0 && period.downloads > 0)
-      parts.push({ kind: "text", text: h().periodDownloads.replace("{count}", String(period.downloads)) });
+    if (period.pages > 0 && period.downloads > 0) parts.push({ kind: "text", text: h().periodDownloads(period.downloads) });
     if ((period.pages > 0 || period.downloads > 0) && period.passwordFailed > 0)
-      parts.push({ kind: "text", text: h().periodPasswords.replace("{count}", String(period.passwordFailed)) });
+      parts.push({ kind: "text", text: h().periodPasswords(period.passwordFailed) });
     return parts;
   };
   return (

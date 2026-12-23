@@ -196,6 +196,25 @@ describe("Files administration on UI v2", () => {
     expect(refreshes).toBe(2);
   });
 
+  test("the detail of a revoked link without an end says that it is revoked, as the list does", async () => {
+    const { shareStates, shares } = await import("../src/frontend/admin-v2/files-admin.fixture");
+    const initial = shareStates.freigaben!();
+    if (initial.view !== "shares") throw new Error("Expected shares");
+    const ended = { ...shares[0]!, state: "revoked" as const, expiresAt: null };
+    const items = initial.shares.items.map((share) => (share.id === ended.id ? ended : share));
+    const dom = mount(() =>
+      createComponent(admin.default, {
+        nav,
+        clock,
+        data: { ...initial, shares: { ...initial.shares, items }, location: { ...initial.location, open: ended.id } },
+      }),
+    );
+    await settle();
+    const detail = dom.root.querySelector(".fa-det")!;
+    expect(detail.textContent).toContain("Revoked");
+    expect(detail.textContent).not.toContain("no expiry");
+  });
+
   test("a failed share revocation retries its confirmed share after the detail closes", async () => {
     const { shareStates, shares } = await import("../src/frontend/admin-v2/files-admin.fixture");
     const initial = shareStates.freigaben!();
@@ -278,9 +297,9 @@ describe("Files administration on UI v2", () => {
     const dom = await storages({ issue: "area_disabled", root: null, location: { view: "archive" } });
     expect(requests).toHaveLength(0);
     expect(text(dom)).toContain("This area is switched off");
-    expect(text(dom)).toContain("Enable this area in Settings");
+    expect(text(dom)).toContain("You can switch it on in the settings.");
     expect(text(dom)).not.toContain("Filegate cannot be reached");
-    expect(buttonNamed(dom.root, "Try again")).toBeUndefined();
+    expect(buttonNamed(dom.root, "try again")).toBeUndefined();
     expect(dom.root.querySelector('a[href*="view=settings"]')).not.toBeNull();
   });
 
@@ -393,7 +412,7 @@ describe("Files administration on UI v2", () => {
 
   test.each(["s3:next", ""])("a filtered page without matches keeps its continuation %p instead of an empty answer", async (next) => {
     const dom = await storages({ items: [], next, location: { status: "orphaned" } });
-    expect(text(dom)).not.toContain("No storages match.");
+    expect(text(dom)).not.toContain("No storage in this state");
     expect(dom.root.querySelectorAll('[aria-rowcount="-1"], [aria-setsize="-1"]').length).toBeGreaterThan(0);
   });
 

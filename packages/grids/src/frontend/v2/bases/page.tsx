@@ -34,9 +34,9 @@ const importAsked = async (
 /** The switcher lists at most this many bases: the API's own page cap. */
 const SWITCHER_LIMIT = 1000;
 
-const memberEntries = async (id: string, caller: BaseCaller) => {
+const memberEntries = async (id: string, caller: BaseCaller, locale: string) => {
   const access = await requireBase(id, caller, "read", undefined, memberBase);
-  return access?.id ? listBaseAccess(access.id) : null;
+  return access?.id ? listBaseAccess(access.id, undefined, locale) : null;
 };
 
 /** The bases of the switcher, by name; a failed read leaves the open base alone in it. */
@@ -84,7 +84,7 @@ export const homePage = ssr<AuthContext>(async (c) => {
   const base = await getBase(c.req.param("baseId") ?? "", caller, { since });
   if (!base.ok) return ssr.error(c, base.error.status);
   const [entries, bases, importing] = await Promise.all([
-    memberEntries(base.data.id, caller),
+    memberEntries(base.data.id, caller, getLocale(c)),
     switcherOf(caller),
     importAsked(c.req.query(), caller),
   ]);
@@ -130,7 +130,7 @@ export const settingsPage = ssr<AuthContext>(async (c) => {
   if (!base.ok) return ssr.error(c, base.error.status);
   const general = tab === "allgemein";
   const [entries, bases, storage, retention] = await Promise.all([
-    memberEntries(base.data.id, caller),
+    memberEntries(base.data.id, caller, getLocale(c)),
     switcherOf(caller),
     general ? baseStorage(base.data.id) : null,
     // the summary and the review's count, as the settings read them again after a hold changes

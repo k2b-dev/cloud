@@ -1,6 +1,6 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
-import { Button, Canvas, Failed, Figures, Icon, Menu, type NavProps, Pane, useLocale } from "@k2b/ui/v2";
+import { Button, Canvas, Empty, Failed, Figures, Icon, Illustration, Menu, type NavProps, Pane, useLocale } from "@k2b/ui/v2";
 import { For, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../messages";
 import { type OverviewSignal, type OverviewState, overviewHref, overviewQuery, overviewRanges } from "../overview";
@@ -253,7 +253,10 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                     when={!props.routes.error}
                     fallback={<Failed text={props.routes.error ?? ""} onRetry={() => void refreshCurrentPath()} />}
                   >
-                    <Show when={props.routes.rows.length > 0} fallback={<p class="gw-ov-empty">{t().noFailingRoutes}</p>}>
+                    <Show
+                      when={props.routes.rows.length > 0}
+                      fallback={<Empty illustration={<Illustration name="done" />} text={t().noFailingRoutes} />}
+                    >
                       <table class="gw-ov-tbl gw-ov-hide-p">
                         <thead>
                           <tr>
@@ -332,7 +335,10 @@ export default function OverviewScreen(props: OverviewScreenProps) {
                         </a>
                       </div>
                       <Show when={!logs().error} fallback={<Failed text={logs().error ?? ""} onRetry={() => void refreshCurrentPath()} />}>
-                        <Show when={logs().warnings.length > 1} fallback={<p class="gw-ov-empty">{t().noLogEntries}</p>}>
+                        <Show
+                          when={logs().warnings.length > 1}
+                          fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noLogEntries} />}
+                        >
                           <div class="gw-ov-legend" aria-hidden="true">
                             <span>
                               <i />

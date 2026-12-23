@@ -110,7 +110,7 @@
   white-space: nowrap;
   color: var(--k2-n950);
 }
-.gr-facts dd .gr-quiet {
+.gr-facts dd .gr-muted {
   font-weight: 400;
   color: var(--k2-n500);
 }
@@ -288,7 +288,7 @@ a.gr-nm:hover {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.gr-fl dd .gr-quiet {
+.gr-fl dd .gr-muted {
   color: var(--k2-n500);
 }
 

@@ -1,5 +1,5 @@
 import { dates } from "@k2b/stdlib";
-import { Button, ButtonLink, Format, IconButton, Kbd, ScrollArea } from "@k2b/ui";
+import { Button, ButtonLink, Format, IconButton, Illustration, Kbd, Placeholder, ScrollArea } from "@k2b/ui";
 import { For, Match, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { SEARCH_APP_RESULT_LIMIT } from "../api/search/schemas";
@@ -415,7 +415,17 @@ export default function CloudResourceSearch(props: CloudResourceSearchProps) {
           <Show
             when={suggestions().length > 0}
             fallback={
-              <p class="cloud-resource-search__hint">{run().failed ? t().searchFailed : catalogApps() ? t().noTags : t().loadingTags}</p>
+              <Show
+                when={run().failed}
+                fallback={<p class="cloud-resource-search__hint">{catalogApps() ? t().noTags : t().loadingTags}</p>}
+              >
+                <div class="cloud-resource-search__hint" role="status">
+                  {t().searchFailed}{" "}
+                  <Button variant="text" size="xs" onClick={() => startRun(searchUrl())}>
+                    {t().retry}
+                  </Button>
+                </div>
+              </Show>
             }
           >
             <div role="listbox" id={`${id}-options`} aria-label={t().tagSuggestions} class="cloud-resource-search__tags">
@@ -501,7 +511,7 @@ export default function CloudResourceSearch(props: CloudResourceSearchProps) {
       <Show when={searching() && !(showResults() && previewItem())}>
         <div class="cloud-resource-search__preview is-empty">
           <Show when={showList()}>
-            <p>{t().detailsHint}</p>
+            <Placeholder variant="panel" illustration={<Illustration name="preview" />} title={t().detailsHint} />
           </Show>
         </div>
       </Show>

@@ -119,6 +119,7 @@ const open = async (options: BrowserContextOptions) => {
   const errors = pageErrors(tab);
   const answers = await lists(tab);
   await tab.goto(new URL("/app/filesv2?base=demo", server.url).href);
+  await tab.getByRole("button", { name: "In diesem Ordner suchen" }).filter({ visible: true }).click();
   await tab.locator(FIELD).waitFor();
   return { context, tab, errors, answers };
 };
@@ -135,13 +136,13 @@ for (const [device, options] of devices) {
       await search(tab, query);
       const empty = tab.locator('.k2b-placeholder[data-state="no-results"]');
       await empty.locator('svg[data-name="search"]').waitFor();
-      const history = empty.getByRole("button", { name: "Im Verlauf suchen" });
+      const history = empty.getByRole("button", { name: "im Verlauf suchen", exact: true });
       expect(await history.evaluate((el) => getComputedStyle(el).textDecorationLine)).toBe("underline");
       const title = empty.locator(".k2b-placeholder__title");
       await title.waitFor();
       expect(await title.textContent()).toContain(query);
       expect(await empty.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-      await empty.getByRole("button", { name: "Suche leeren" }).press("Enter");
+      await tab.getByRole("button", { name: "Suche zurücksetzen" }).press("Enter");
       await tab.waitForURL((url) => !url.searchParams.has("q"));
       expect(await tab.locator(FIELD).inputValue()).toBe("");
       expect(errors).toEqual([]);

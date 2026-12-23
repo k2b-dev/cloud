@@ -8,6 +8,7 @@ import {
   Empty,
   Facts,
   Failed,
+  Illustration,
   Input,
   List,
   Loading,
@@ -75,7 +76,14 @@ export function AccessDialogV2(props: AccessDialogProps & { close: (saved: boole
   const state = createAccessDialogState(
     props,
     locale,
-    (question) => confirm({ title: question.title, description: question.body, confirm: question.confirm, cancel: question.cancel }),
+    (question) =>
+      confirm({
+        title: question.title,
+        description: question.body,
+        confirm: question.confirm,
+        cancel: question.cancel,
+        danger: question.danger,
+      }),
     finish,
   );
   const t = state.t;
@@ -638,14 +646,15 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
       {/* The results stand above the list while the field holds a search; the list stays below them. */}
       <Show when={searchMode()}>
         <Section title={t().resultsFor({ query: query().trim() })}>
-          <Show when={!searchFailed()} fallback={<Failed text={access().retry} onRetry={() => search(query())} />}>
+          <Show when={!searchFailed()} fallback={<Failed text={t().searchFailed} onRetry={() => search(query())} />}>
             <Show when={!searching()} fallback={<Loading rows={3} lines={2} />}>
               <Show
                 when={results().length > 0}
                 fallback={
-                  <Text muted>
-                    {t().nobodyNamed({ query: query().trim() })} {canFindHandle() ? t().handleHint : t().searchHint}
-                  </Text>
+                  <Empty
+                    quiet
+                    text={`${t().nobodyNamed({ query: query().trim() })} ${canFindHandle() ? t().handleHint : t().searchHint}`}
+                  />
                 }
               >
                 <List label={t().resultsFor({ query: query().trim() })}>
@@ -709,7 +718,7 @@ function AccessContent(props: AccessDialogProps & { state: ReturnType<typeof cre
           </Show>
         </Show>
         <Show when={nothingListed() && !(props.inherited?.length ?? 0)}>
-          <Empty icon="users" text={t().nobodyYet} />
+          <Empty illustration={<Illustration name="welcome" />} text={t().nobodyYet} />
         </Show>
         <Show when={state.showGeneral() && (state.canEdit() || state.generalOn("authenticated") || state.generalOn("public"))}>
           <Section title={t().general}>

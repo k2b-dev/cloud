@@ -1,5 +1,5 @@
 import { type PageTrailLink, useLocale, usePageTrail } from "@k2b/ui";
-import { createEffect, Show } from "solid-js";
+import { createEffect, createSignal, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { anyAppBadge } from "./app-badges";
 import { AppLaunchpadButton, setAppLaunchpadContext } from "./app-launchpad";
@@ -97,9 +97,14 @@ function HeaderControls(props: {
   // server knows it from the page's title array; in the browser the published trail follows `layout.update()`.
   const trail = props.up !== undefined && !isServer ? usePageTrail() : undefined;
   const up = () => (trail ? trail()?.ancestors.at(-1) : props.up) ?? undefined;
+  // A bar that names the page (`headTitle="page"`) follows it when it changes in place; one that names the app stays.
+  let bar: HTMLDivElement | undefined;
+  const [namesPage, setNamesPage] = createSignal(false);
+  onMount(() => setNamesPage(!!bar?.closest("[data-names-page]")));
+  const title = () => (namesPage() ? trail?.()?.title : undefined) ?? props.title;
   return (
     <>
-      <div class="ml-2 flex min-w-0 flex-1 items-center">
+      <div ref={bar} class="ml-2 flex min-w-0 flex-1 items-center">
         {!props.authenticated && (
           <div class="min-w-0 items-center max-lg:hidden lg:flex">
             <LayoutBreadcrumbs breadcrumbs={props.breadcrumbs ?? []} />
@@ -130,7 +135,7 @@ function HeaderControls(props: {
               )}
             </Show>
           ) : null}
-          <span class="layout-header-title truncate font-semibold">{props.title}</span>
+          <span class="layout-header-title truncate font-semibold">{title()}</span>
           {props.launchpad && (
             <AppLaunchpadButton
               profile={
@@ -146,7 +151,7 @@ function HeaderControls(props: {
               apps={data.apps}
               legalLinks={data.legalLinks}
               variant="title"
-              label={props.title}
+              label={title()}
               // a v2 page (`pageSearch`) hands its navigation to this bar on the phone (`data-k2-host-navigation`)
               hostsNavigation={props.authenticated && props.pageSearch}
             />

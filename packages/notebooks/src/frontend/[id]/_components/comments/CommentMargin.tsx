@@ -6,7 +6,7 @@ import type { AnnotationMark } from "../../../lib/editor/annotations";
 import { CommentCard } from "./CommentCard";
 import { CommentComposer } from "./CommentComposer";
 import { CommentSheet } from "./CommentSheet";
-import { CommentsLoading } from "./comment-controls";
+import { CommentKeys, CommentsLoading } from "./comment-controls";
 import type { CommentsUi } from "./comments-ui";
 import { type CommentsLayout, commentsLayout, groupDots, stackCards } from "./margin-layout";
 
@@ -231,7 +231,9 @@ export function CommentMargin(props: Props) {
               <>
                 <span>{t().empty}</span>
                 <Show when={ui.canWrite()}>
-                  <span class="notebook-comments__hint">{t().emptyHint}</span>
+                  <span class="notebook-comments__hint">
+                    {t().emptyHint} <CommentKeys keys="mod+alt+m" />
+                  </span>
                 </Show>
               </>
             }
@@ -290,7 +292,7 @@ export function CommentMargin(props: Props) {
               when={ui.store.projection() && !ui.store.error() && !ui.counts().open && !ui.counts().resolved && !ui.draft()}
               fallback={head()}
             >
-              <div class="nb-empty-margin">
+              <div class="nb-bare-margin">
                 {props.contents?.()}
                 {head()}
               </div>

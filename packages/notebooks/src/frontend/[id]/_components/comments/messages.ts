@@ -7,9 +7,8 @@ export const commentMessages = i18n.define({
     en: {
       comments: "Comments",
       commentsButton: ({ count }: { count: number }) => (count ? `Comments, ${count} open` : "Comments"),
-      commentsShortcut: "Comments (⌘⌥M writes a new one)",
       empty: "No comments yet",
-      emptyHint: "Select text and comment · ⌘⌥M",
+      emptyHint: "Select text and comment",
       loading: "Loading comments …",
       loadFailed: "Comments could not be loaded.",
       retry: "Try again",
@@ -81,9 +80,8 @@ export const commentMessages = i18n.define({
     de: {
       comments: "Kommentare",
       commentsButton: ({ count }: { count: number }) => (count ? `Kommentare, ${count} offen` : "Kommentare"),
-      commentsShortcut: "Kommentare (⌘⌥M schreibt einen neuen)",
       empty: "Noch keine Kommentare",
-      emptyHint: "Text markieren und kommentieren · ⌘⌥M",
+      emptyHint: "Text markieren und kommentieren",
       loading: "Kommentare werden geladen …",
       loadFailed: "Kommentare konnten nicht geladen werden.",
       retry: "Erneut versuchen",

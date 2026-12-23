@@ -368,7 +368,7 @@ export default function TrashScreen(props: TrashScreenProps) {
           </Show>
         }
       >
-        <Empty illustration={<Illustration name="folder" />} text={t().noTables} />
+        <Empty illustration={<Illustration name="welcome" />} text={t().noTables} />
       </Show>
     </Pane>
   );

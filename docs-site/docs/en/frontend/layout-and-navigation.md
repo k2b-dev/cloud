@@ -25,8 +25,8 @@ panels, so they can identify the current person just as on a regular page.
 
 The phone header names the current app. A page that an app hosts for someone
 else, such as a Code page, passes `headTitle="page"`. The header then shows the
-page's own title, or the Cloud's name when the page has none. A signed-in v2
-page with a level above it names that level instead, as its way up (see
+page's own title, or the Cloud's name when the page has none. On a signed-in v2
+page that title follows `layout.update()`. A signed-in v2 page with a level above it names that level instead, as its way up (see
 [Show the way up](#show-the-way-up)).
 
 Application authors put objects in the sidebar and views of the open object

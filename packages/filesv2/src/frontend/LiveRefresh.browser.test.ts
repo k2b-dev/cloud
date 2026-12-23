@@ -40,7 +40,7 @@ for (const width of [1440, 390])
     test("a changed folder poll keeps scroll and focus", async () => {
       const rows = tab.locator(".filesv2-list__row:not(.filesv2-list__row--virtual)");
       const row = rows.filter({ hasText: "Datei 40.txt" });
-      const details = row.locator(".filesv2-list__info");
+      const details = row.locator(".filesv2-row-menu");
       await details.focus();
       await settled(tab);
       // The nearest ancestor that scrolls the list, whichever box that is at this width.

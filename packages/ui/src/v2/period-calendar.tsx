@@ -7,6 +7,7 @@ import { useDateMessages } from "./date-messages";
 import { Icon } from "./icon";
 import type { PeriodDays } from "./period";
 import { usePeriodMessages } from "./period-messages";
+import { tipText } from "./tips";
 
 export type CalendarTarget = { day: string; focus?: string; align?: "start" | "end" };
 type Props = {
@@ -271,7 +272,7 @@ export const PeriodCalendar = (props: Props) => {
             data-variant="ghost"
             data-icon-only=""
             aria-label={label()}
-            title={label()}
+            data-k2-tip={tipText()}
             aria-disabled={blocked() ? "true" : undefined}
             tabIndex={blocked() ? -1 : 0}
             onClick={() => {

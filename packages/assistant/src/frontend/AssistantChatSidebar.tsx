@@ -561,15 +561,9 @@ export function AssistantChatSidebarContent(props: {
       fallback={
         <Placeholder
           state={props.state.error() ? "error" : "loading"}
-          title={props.state.error() ? copy().couldNotLoad : copy().loading}
-          description={props.state.error()?.message}
-          action={
-            props.state.error() ? (
-              <Button size="sm" variant="secondary" onClick={() => void props.state.refresh()}>
-                {copy().retry}
-              </Button>
-            ) : undefined
-          }
+          title={props.state.error() ? undefined : copy().loading}
+          description={props.state.error() ? copy().couldNotLoad : ""}
+          inlineAction={props.state.error() ? { label: copy().retry, onClick: () => void props.state.refresh() } : undefined}
         />
       }
     >
@@ -750,7 +744,7 @@ export function AssistantChatSidebarContent(props: {
                 </span>
               }
             >
-              <Show when={snapshot().results.length} fallback={<p class="assistant-sidebar-empty">{copy().resultsEmpty}</p>}>
+              <Show when={snapshot().results.length} fallback={<Placeholder variant="inline" description={copy().resultsEmpty} />}>
                 <div class="assistant-sidebar-results__list">
                   <For each={results().current}>
                     {(result, index) => (
@@ -1450,9 +1444,9 @@ function SidebarSearchResults(props: {
           <Placeholder state="loading" align="left" title={copy().loading} />
         </Show>
         <Show when={empty()}>
-          <p class="assistant-sidebar-empty" role="status">
-            {copy().noMatches({ query: debounced() })}
-          </p>
+          <div role="status">
+            <Placeholder state="no-results" variant="inline" description={copy().noMatches({ query: debounced() })} />
+          </div>
         </Show>
       </Show>
     </>

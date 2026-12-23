@@ -3,6 +3,7 @@ import {
   Button,
   bottomSheetOptions,
   dialogCore,
+  Illustration,
   InlineGuidance,
   PanelDialog,
   Placeholder,
@@ -16,6 +17,7 @@ import { baseLabel } from "./base-label";
 import { useBrowserMessages } from "./browser-messages";
 import { apiFailure } from "./file-preview";
 import { useFilesMessages } from "./messages";
+import { useStateMessages } from "./state-messages";
 
 export type Destination = { baseId: string; folder: string };
 type Location = { baseId: string | null; folder: string };
@@ -56,6 +58,7 @@ function DestinationPicker(props: {
   const b = useBrowserMessages();
   const locale = useLocale();
   const t = useFilesMessages();
+  const s = useStateMessages();
   const [location, setLocation] = createSignal<Location>({ baseId: props.sourceBaseId, folder: props.initialFolder });
   const bases = () => props.bases.filter((base) => base.status === "existing");
   const base = () => bases().find((item) => item.id === location().baseId) ?? null;
@@ -84,6 +87,7 @@ function DestinationPicker(props: {
       );
       if (!response.ok) {
         const failure = ErrorSchema.safeParse(await response.clone().json());
+        if (pending.signal.aborted) return;
         if (after && failure.success && failure.data.code === "cursor_invalid") {
           setFolders([]);
           setNext(null);
@@ -207,34 +211,45 @@ function DestinationPicker(props: {
               </For>
             }
           >
-            <Show
-              when={!loading()}
-              fallback={<Placeholder state="loading" align="left" class="col-span-full" description={t().loadingFiles} />}
-            >
+            {/* a further page adds to the folders already listed, also while it loads and when it fails */}
+            <For each={folders()}>
+              {(entry) => tile("ti ti-folder", entry.name, () => setLocation({ baseId: location().baseId, folder: entry.path }))}
+            </For>
+            <Show when={loading() && !next()}>
+              <Placeholder state="loading" class="filesv2-picker__state" description={t().loadingFiles} />
+            </Show>
+            <Show when={error()}>
+              {/* the folders already listed stay, so a further page that failed is one line under them */}
               <Show
-                when={!error()}
+                when={folders().length}
                 fallback={
                   <Placeholder
                     state="error"
-                    align="left"
-                    class="col-span-full"
-                    description={b().loadFailed}
-                    action={<Button onClick={() => void load()}>{b().retry}</Button>}
+                    class="filesv2-picker__state"
+                    title={b().folderNotLoaded}
+                    description={s().againText}
+                    illustration={<Illustration name="error" />}
+                    inlineAction={{ label: s().again, onClick: () => void load(next() ?? undefined) }}
                   />
                 }
               >
-                <Show when={folders()?.length} fallback={<p class="col-span-full text-xs text-dimmed">{b().subfolders}: 0</p>}>
-                  <For each={folders()}>
-                    {(entry) => tile("ti ti-folder", entry.name, () => setLocation({ baseId: location().baseId, folder: entry.path }))}
-                  </For>
-                </Show>
+                <Placeholder
+                  state="error"
+                  variant="inline"
+                  class="filesv2-picker__state"
+                  description={b().loadFailed}
+                  inlineAction={{ label: b().retry, onClick: () => void load(next() ?? undefined) }}
+                />
               </Show>
+            </Show>
+            <Show when={!loading() && !error() && !folders().length && !next()}>
+              <Placeholder class="filesv2-picker__state" description={b().noSubfolders} illustration={<Illustration name="folder" />} />
             </Show>
           </Show>
         </div>
-        <Show when={next()}>
+        <Show when={!error() && next()}>
           {(cursor) => (
-            <Button variant="ghost" disabled={loading()} onClick={() => void load(cursor())}>
+            <Button variant="ghost" loading={loading()} onClick={() => void load(cursor())}>
               {b().more}
             </Button>
           )}

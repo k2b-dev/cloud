@@ -13,6 +13,7 @@ import {
   Empty,
   Facts,
   Field,
+  Illustration,
   Input,
   Pane,
   Popover,
@@ -451,12 +452,8 @@ export default function QrCodeGenerator() {
                   when={qrSvg()}
                   fallback={
                     <Empty
-                      icon={payload() ? "alert-circle" : "qrcode-off"}
-                      text={
-                        payload()
-                          ? `${t().previewUnavailable}. ${t().previewUnavailableHint}`
-                          : `${t().previewEmpty}. ${t().previewEmptyHint}`
-                      }
+                      illustration={<Illustration name={payload() ? "error" : "preview"} />}
+                      text={payload() ? t().previewUnavailable : t().previewEmpty}
                     />
                   }
                 >

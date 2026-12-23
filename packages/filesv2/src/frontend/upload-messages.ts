@@ -43,6 +43,7 @@ const messages = i18n.define({
       retryAll: (n: number) => `Upload ${enFiles(n)} again`,
       retryFile: (name: string) => `Try again: ${name}`,
       retryHint: "Try again uploads the file once more.",
+      leave: "Leaving stops the upload. Leave this page?",
       status: (status: UploadStatus) =>
         ({
           pending: "Waiting",
@@ -127,6 +128,7 @@ const messages = i18n.define({
       retryAll: (n: number) => `${deFiles(n)} erneut hochladen`,
       retryFile: (name: string) => `Erneut versuchen: ${name}`,
       retryHint: "Erneut versuchen lädt die Datei noch einmal hoch.",
+      leave: "Beim Verlassen wird der Upload abgebrochen. Seite verlassen?",
       status: (status: UploadStatus) =>
         ({
           pending: "Wartet",

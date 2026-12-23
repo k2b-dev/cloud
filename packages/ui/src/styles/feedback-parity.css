@@ -15,18 +15,15 @@
    A floating window or workspace dialog has no business reading a
    `--k2b-feedback-*` variable, and Cloud names it `--ui-dialog-available-*`. */
 .k2b-ui {
-  --k2b-feedback-tooltip-surface: var(--k2b-neutral-900);
-  --k2b-feedback-tooltip-border: var(--k2b-neutral-800);
-  --k2b-feedback-tooltip-text: #fff;
+  --k2b-feedback-tooltip-surface: var(--k2b-surface-elevated);
+  --k2b-feedback-tooltip-border: var(--k2b-border);
+  --k2b-feedback-tooltip-text: var(--k2b-text);
   --k2b-feedback-backdrop: rgb(0 0 0 / 0.45);
 }
 
 .k2b-ui[data-theme="dark"],
 .k2b-ui.k2b-dark,
 .dark .k2b-ui {
-  --k2b-feedback-tooltip-surface: var(--k2b-neutral-800);
-  --k2b-feedback-tooltip-border: var(--k2b-neutral-700);
-  --k2b-feedback-tooltip-text: var(--k2b-neutral-100);
   --k2b-feedback-backdrop: rgb(0 0 0 / 0.35);
 }
 

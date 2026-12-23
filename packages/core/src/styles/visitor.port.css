@@ -101,13 +101,13 @@
 }
 
 /* one quiet way out, centred under the deed */
-.core-visit .cv-quiet {
+.core-visit .cv-way {
   display: flex;
   justify-content: center;
   margin-top: 8px;
 }
 
-.core-visit .cv-quiet a {
+.core-visit .cv-way a {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -118,12 +118,12 @@
   text-decoration: none;
 }
 
-.core-visit .cv-quiet a:hover {
+.core-visit .cv-way a:hover {
   color: var(--k2-text-2);
   text-decoration: underline;
 }
 
-.core-visit .cv-quiet .ti {
+.core-visit .cv-way .ti {
   font-size: 16px;
 }
 

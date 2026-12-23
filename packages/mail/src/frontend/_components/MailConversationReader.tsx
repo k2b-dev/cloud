@@ -732,7 +732,14 @@ export default function MailConversationReader(props: {
             action: () => void remindMe(),
           },
           ...(conversationState.reminderDueAt()
-            ? [{ label: readerText().removeReminder, icon: "ti ti-bell-off", action: () => conversationState.setReminder(null) }]
+            ? [
+                {
+                  label: readerText().removeReminder,
+                  icon: "ti ti-bell-off",
+                  variant: undefined, // not red: the entry above sets it again
+                  action: () => conversationState.setReminder(null),
+                },
+              ]
             : []),
         ],
       },
@@ -747,6 +754,7 @@ export default function MailConversationReader(props: {
           ...links.items().map((item) => ({
             label: readerText().unlinkNamed({ name: item.title }),
             icon: "ti ti-unlink",
+            variant: "danger" as const,
             action: () => void links.unlink(item.id),
           })),
         ]
@@ -1073,10 +1081,9 @@ export default function MailConversationReader(props: {
                   {(description) => (
                     <Placeholder
                       state="error"
-                      variant="compact"
-                      align="left"
-                      title={description()}
-                      onRetry={() => void props.onReconcile()}
+                      variant="inline"
+                      description={description()}
+                      inlineAction={{ label: t().retry, onClick: () => void props.onReconcile() }}
                     />
                   )}
                 </Show>
@@ -1087,13 +1094,12 @@ export default function MailConversationReader(props: {
                     {earlierNotesRow()}
                   </Show>
                   <Show when={Boolean(props.detailErrors.comments)}>
-                    <p class="mail-timeline-unavailable" role="status">
-                      <i class="ti ti-note-off" aria-hidden="true" />
-                      {readerText().notesUnavailable}
-                      <Button type="button" size="xs" variant="ghost" onClick={() => void props.onReconcile()}>
-                        {t().retry}
-                      </Button>
-                    </p>
+                    <Placeholder
+                      state="error"
+                      variant="inline"
+                      description={readerText().notesUnavailable}
+                      inlineAction={{ label: t().retry, onClick: () => void props.onReconcile() }}
+                    />
                   </Show>
                   <For each={visibleTimelineIds()}>
                     {(id) => {

@@ -1,27 +1,21 @@
-import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
+import { useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { publishPageContext } from "@k2b/cloud/browser/panel";
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import { query } from "@k2b/stdlib/solid";
 import {
   Button,
-  DescriptionList,
-  DetailPanel,
-  DetailProperties,
   type DropdownItem,
   FileGrid,
   FileTypeIcon,
-  Format,
   fileKindLabel,
   formatFileViewSize,
   IconButton,
   Placeholder,
-  Section,
-  StatusBadge,
   Tooltip,
   toast,
   useLocale,
 } from "@k2b/ui";
-import { createEffect, createMemo, createSignal, onCleanup, Show, untrack } from "solid-js";
+import { createEffect, createMemo, createSignal, type JSX, onCleanup, Show, untrack } from "solid-js";
 import { apiClient } from "../api/client";
 import type { BaseSummary, EntryResult, FileEntry, SharePage, ShareView } from "../contracts";
 import { ENTRY_TYPE, entryRefId, FOLDER_TYPE } from "../resource-ref";
@@ -29,20 +23,22 @@ import { isCurrentChange } from "./activity-versions";
 import type { InspectorHistory } from "./Browser";
 import { baseLabel } from "./base-label";
 import { useBrowserMessages } from "./browser-messages";
-import FilePreview, { hasPreview } from "./FilePreview";
+import { DetailSection } from "./DetailSection";
+import FilePreview from "./FilePreview";
 import { FileTags } from "./FileTags";
 import FileThumbnail from "./FileThumbnail";
 import { apiFailure, contentLease, inlinePdfHref, previewKind } from "./file-preview";
-import { formatWhen } from "./history-actions";
 import { loadItemHistory, loadItemShares, loadShareAccess, revokeShare } from "./history-api";
 import { useHistoryMessages } from "./history-messages";
 import { itemHistoryRequest, itemHistorySource, sharePeriod } from "./history-requests";
 import ItemHistory from "./ItemHistory";
 import { useFilesMessages } from "./messages";
+import { rowDates } from "./row-dates";
 import ShareHistory, { createShareAccess, type ShareAccessRequest } from "./ShareHistory";
+import { type Deed, DetailsClose, DetailsDeeds, DetailsTools } from "./v2/details-controls";
+import { menuEntries } from "./v2/menu-entries";
 
-/** One entry in the shared details outline: header, preview, properties, contents, history and technical details; a summary for several. */
-export default function FileInspector(props: {
+export type InspectorProps = {
   base: BaseSummary;
   selected: readonly FileEntry[];
   paths: readonly string[];
@@ -70,12 +66,18 @@ export default function FileInspector(props: {
   onShareInbox?: (entry: FileEntry) => void;
   onChanged: (selectPath?: string | null) => void | Promise<void>;
   history?: InspectorHistory;
-}) {
+};
+
+/**
+ * One entry's details (files-leicht v3): its preview, its sign and name, what to do with it, its facts, a folder's
+ * contents, its links and its history; a summary for several. `tools` is what the head holds on the right, which the
+ * phone shows beside the way back instead.
+ */
+export function createInspector(props: InspectorProps): { tools: () => JSX.Element; content: () => JSX.Element } {
   const t = useBrowserMessages();
   // Query loads and favorite continuations read the selection outside a Solid owner.
   const paths = createMemo(() => props.paths);
   const f = useFilesMessages();
-  const h = useHistoryMessages();
   const identity = (path: string) => JSON.stringify([props.base.id, props.base.locationKey, path]);
   const [favoriteOverride, setFavoriteOverride] = createSignal<{ key: string; favorite: boolean } | null>(null);
   const [favoritePending, setFavoritePending] = createSignal<string | null>(null);
@@ -157,17 +159,11 @@ export default function FileInspector(props: {
       toast.error(error instanceof Error ? error.message : f().downloadFailed);
     }
   };
-  const close = (
-    <IconButton size="sm" variant="ghost" label={t().close} onClick={props.onClose}>
-      <i class="ti ti-x" aria-hidden="true" />
-    </IconButton>
-  );
   const readOnly = (item: FileEntry) => item.actions?.write === false;
-  /** The file's preview stands in the panel; Collabora files keep Edit as their main action. */
-  const inlinePreview = (item: FileEntry) => hasPreview(item) && !props.editable?.(item);
+  const dates = createMemo(() => rowDates(locale(), props.history?.env, t()));
   const metaLine = (item: FileEntry) =>
     item.directory ? t().kindFolder : `${fileKindLabel({ name: item.name }, locale())} · ${formatFileViewSize(item.size, locale())}`;
-  // Rarer commands on the entry; Share and Download stay beside the main action.
+  /** Rarer commands on the entry; the frequent ones stand as buttons under its name. */
   const headerMenu = (item: FileEntry): DropdownItem[] => [
     {
       items: [
@@ -205,290 +201,203 @@ export default function FileInspector(props: {
       ],
     },
   ];
-  return (
-    <DetailPanel surface="plain" class="filesv2-inspector">
+  /** What to do with the entry, the most frequent first: a document edits, a file is shared, a folder opens. */
+  const deeds = (item: FileEntry): Deed[] => {
+    const disabled = props.busy;
+    const share = props.onShare && item.actions?.share !== false ? props.onShare : undefined;
+    return [
+      ...(item.directory ? [{ label: t().open, icon: "folder-open", disabled, run: () => props.onOpen(item) }] : []),
+      ...(props.editable?.(item)
+        ? [
+            {
+              label: props.canEdit === false || readOnly(item) ? t().open : t().edit,
+              icon: props.canEdit === false || readOnly(item) ? "eye" : "pencil",
+              disabled,
+              run: () => props.onOpen(item),
+            },
+          ]
+        : []),
+      ...(share ? [{ label: t().share, icon: "share", disabled, run: () => share(item) }] : []),
+      { label: f().download, icon: "download", disabled, run: () => props.onDownload([item]) },
+    ];
+  };
+  const listed = (item: FileEntry) => props.selected.find((entry) => entry.path === item.path)?.facts ?? item.facts;
+  const access = (item: FileEntry) => {
+    const storage = baseLabel(props.base, t(), locale());
+    const links = listed(item)?.links;
+    return links ? t().accessWithLinks({ storage, n: links }) : storage;
+  };
+  /** The folders down to the entry. A long way breaks between them, never inside a name that fits. */
+  const place = (item: FileEntry) => {
+    const steps = [baseLabel(props.base, t(), locale()), ...item.path.split("/").slice(0, -1)];
+    return steps.map((step, index) => (
+      <>
+        {index > 0 && " "}
+        <span class="filesv2-inspector-info__step">{index < steps.length - 1 ? `${step} /` : step}</span>
+      </>
+    ));
+  };
+  const tools = () => (
+    <Show when={paths().length === 1 && entry()}>
+      {(item) => (
+        <DetailsTools
+          favorite={{
+            label: favorite(item()) ? t().removeFavorite : t().addFavorite,
+            on: favorite(item()),
+            disabled: !!props.busy || !!favoritePending(),
+            onToggle: () => void toggleFavorite(item(), !favorite(item())),
+          }}
+          menu={{ label: t().moreActions, items: menuEntries([...headerMenu(item()), ...cloudId.section(entryRef(item()))]) }}
+        />
+      )}
+    </Show>
+  );
+  const head = (title: () => string) => (
+    <header class="filesv2-inspector__head">
+      <h2>{title()}</h2>
+      <div class="filesv2-inspector__tools k2-ui">
+        {tools()}
+        <DetailsClose label={t().close} onClose={props.onClose} />
+      </div>
+    </header>
+  );
+  const content = () => (
+    <div id="filesv2-inspector" class="filesv2-inspector">
       <Show
-        when={paths().length > 1}
+        when={entry()}
         fallback={
-          <Show
-            when={entry()}
-            fallback={
-              <>
-                <DetailPanel.Header title={t().details} actions={close} />
-                <DetailPanel.Body>
-                  <Placeholder
-                    state={details.error() ? "error" : "loading"}
-                    description={details.error() ? t().detailsFailed : t().loadingDetails}
-                    action={details.error() ? <Button onClick={() => details.refresh()}>{t().retry}</Button> : undefined}
-                  />
-                </DetailPanel.Body>
-              </>
-            }
-          >
-            {(item) => {
-              const versions = createVersions(
-                () => props.base,
-                item,
-                () => details.refresh(),
-              );
-              const currentAuthor = () => {
-                const history = props.history?.initial;
-                const request = itemHistoryRequest(props.base, {
-                  ...item(),
-                  resourceId: item().resourceId ?? details.data()?.result.resourceId,
-                });
-                if (!item().revision || history?.source !== itemHistorySource(request)) return null;
-                const change = history.page.items.find((change) => isCurrentChange(change, item()));
-                return change?.actor.kind === "user" ? change.actor.name : null;
-              };
-              return (
-                <>
-                  <DetailPanel.Header
-                    kind={readOnly(item()) ? <StatusBadge tone="neutral" icon="ti ti-lock" label={t().readOnly} /> : undefined}
-                    title={<span class="break-all">{item().name}</span>}
-                    subtitle={
-                      <span>
-                        {metaLine(item())}
-                        {" · "}
-                        <Show when={item().directory} fallback={item().path.split("/").at(-2) ?? baseLabel(props.base, t(), locale())}>
-                          <Format.DateTime value={item().modified} />
-                        </Show>
-                      </span>
-                    }
-                    menu={[...headerMenu(item()), ...cloudId.section(entryRef(item()))]}
-                    menuLabel={t().moreActions}
-                    actions={close}
-                    primaryActions={
-                      <>
-                        {/* A file whose preview stands in the panel opens it large from the preview itself, so a second
-                            "Preview" here would only repeat it; Download then leads. */}
-                        <Show when={!inlinePreview(item())}>
-                          <Button
-                            size="sm"
-                            variant="subtle"
-                            class="filesv2-details-main"
-                            disabled={props.busy}
-                            onClick={() => props.onOpen(item())}
-                          >
-                            <i
-                              class={item().directory ? "ti ti-folder-open" : props.editable?.(item()) ? "ti ti-pencil" : "ti ti-eye"}
-                              aria-hidden="true"
-                            />
-                            {item().directory
-                              ? t().open
-                              : props.editable?.(item())
-                                ? props.canEdit === false || readOnly(item())
-                                  ? t().openReadOnly
-                                  : t().edit
-                                : t().preview}
-                          </Button>
-                        </Show>
-                        <Button
-                          size="sm"
-                          variant={inlinePreview(item()) ? "subtle" : "secondary"}
-                          class={inlinePreview(item()) ? "filesv2-details-main" : undefined}
-                          disabled={props.busy}
-                          onClick={() => props.onDownload([item()])}
-                        >
-                          <i class="ti ti-download" aria-hidden="true" />
-                          {f().download}
-                        </Button>
-                        <Show when={props.onShare && item().actions?.share !== false}>
-                          <Button size="sm" variant="secondary" disabled={props.busy} onClick={() => props.onShare?.(item())}>
-                            <i class="ti ti-share" aria-hidden="true" />
-                            {t().share}
-                          </Button>
-                        </Show>
-                        <Tooltip.Anchor content={favorite(item()) ? t().removeFavorite : t().addFavorite}>
-                          <IconButton
-                            size="sm"
-                            variant="ghost"
-                            class="filesv2-favorite"
-                            data-favorite={favorite(item()) ? "true" : undefined}
-                            label={favorite(item()) ? t().removeFavorite : t().addFavorite}
-                            aria-pressed={favorite(item())}
-                            disabled={props.busy || !!favoritePending()}
-                            onClick={() => void toggleFavorite(item(), !favorite(item()))}
-                          >
-                            <i class="ti ti-star filesv2-favorite__star" aria-hidden="true" />
-                            <Show when={favorite(item())}>
-                              <i class="ti ti-x filesv2-favorite__remove" aria-hidden="true" />
-                            </Show>
-                          </IconButton>
-                        </Tooltip.Anchor>
-                      </>
-                    }
-                  />
-                  <DetailPanel.Body scrollPreserveKey={`filesv2-inspector:${props.base.id}:${item().path}`}>
-                    <DetailPanel.Group>
-                      {/* The preview leads the body without a heading of its own; a press on it opens the file large. */}
-                      <Show when={hasPreview(item())}>
-                        <FilePreview
-                          baseId={props.base.id}
-                          locationKey={props.base.locationKey}
-                          entry={item()}
-                          onExpand={() => props.onPreview(item())}
-                        />
-                      </Show>
-                      <Show when={details.data()?.result.tags && item().resourceId} keyed>
-                        {(id) => (
-                          <div class="k2-ui">
-                            <FileTags
-                              id={id}
-                              baseId={props.base.id}
-                              tags={details.data()?.result.tags ?? []}
-                              write={props.canEdit !== false && item().actions?.write === true}
-                              onNavigate={props.onNavigate}
-                              onRefresh={() => void details.refresh()}
-                            />
-                          </div>
-                        )}
-                      </Show>
-                      <Section title={t().properties} icon="ti ti-list-details" class="filesv2-inspector-info">
-                        <DescriptionList
-                          layout="rows"
-                          size="sm"
-                          items={[
-                            {
-                              term: t().location,
-                              description: (
-                                <span class="break-all" title={`${props.base.name} / ${item().path}`}>
-                                  {`${baseLabel(props.base, t(), locale())} / ${item().path}`}
-                                </span>
-                              ),
-                            },
-                            { term: t().storageArea, description: props.base.area === "cloud" ? t().cloudArea : t().freeipaArea },
-                            {
-                              term: f().modified,
-                              description: (
-                                <>
-                                  <Show when={props.history?.env} fallback={<Format.DateTime value={item().modified} />}>
-                                    {(env) => <time datetime={item().modified}>{formatWhen(item().modified, locale(), h(), env())}</time>}
-                                  </Show>
-                                  <Show when={currentAuthor()}>{(name) => <span>, {name()}</span>}</Show>
-                                </>
-                              ),
-                            },
-                          ]}
-                        />
-                      </Section>
-                    </DetailPanel.Group>
-                    <Show when={item().directory}>
-                      <FolderContents
-                        base={props.base}
-                        folder={item()}
-                        busy={props.busy}
-                        onOpen={props.onOpen}
-                        onDownload={(file) => props.onDownload([file])}
-                      />
-                    </Show>
-                    <EntryHistory
-                      base={props.base}
-                      entry={item()}
-                      resourceId={details.data()?.result.resourceId}
-                      busy={props.busy}
-                      onChanged={props.onChanged}
-                      history={props.history}
-                      versions={versions}
-                      canCreate={props.canCreate}
-                      onDownload={() => props.onDownload([item()])}
-                      onRestored={async (restored) => {
-                        const previous = source();
-                        focusAfterRestore = { key: identity(item().path), revision: restored.revision };
-                        await props.onChanged(item().path);
-                        // A changed listing already reloads the detail. A coarse modification time may stay the same.
-                        if (alive && previous === source()) void details.refresh();
-                      }}
-                      onCurrent={(button) => {
-                        if (focusAfterRestore?.key !== identity(item().path) || focusAfterRestore.revision !== item().revision) return;
-                        focusAfterRestore = undefined;
-                        if (document.activeElement === document.body) button.focus();
-                      }}
-                    />
-                    <DetailPanel.Group title={item().directory ? t().moreAboutFolder : undefined}>
-                      <DetailProperties
-                        title={t().technicalDetails}
-                        summary={t().technicalSummary}
-                        items={[
-                          {
-                            id: "kind",
-                            label: t().kind,
-                            value: item().directory ? t().kindFolder : fileKindLabel({ name: item().name }, locale()),
-                          },
-                          ...(!item().directory ? [{ id: "size", label: f().size, value: <Format.Bytes value={item().size} /> }] : []),
-                          {
-                            id: "modified",
-                            label: f().modified,
-                            value: (
-                              <>
-                                <Show when={props.history?.env} fallback={<Format.DateTime value={item().modified} />}>
-                                  {(env) => <time datetime={item().modified}>{formatWhen(item().modified, locale(), h(), env())}</time>}
-                                </Show>
-                                <Show when={currentAuthor()}>{(name) => <span>, {name()}</span>}</Show>
-                              </>
-                            ),
-                          },
-                        ]}
-                      >
-                        <Show when={cloudId.available() && entryRef(item())}>
-                          {(ref) => (
-                            <DetailPanel.Action
-                              type="button"
-                              leading={<i class="ti ti-copy" aria-hidden="true" />}
-                              title={cloudIdMessages.resolve([locale()]).t.copy}
-                              onClick={() => cloudId.copy(ref())}
-                            />
-                          )}
-                        </Show>
-                      </DetailProperties>
-                    </DetailPanel.Group>
-                  </DetailPanel.Body>
-                </>
-              );
-            }}
-          </Show>
+          <>
+            {head(() => t().details)}
+            <div class="filesv2-inspector__body">
+              <Placeholder
+                state={details.error() ? "error" : "loading"}
+                description={details.error() ? t().detailsFailed : t().loadingDetails}
+                action={details.error() ? <Button onClick={() => details.refresh()}>{t().retry}</Button> : undefined}
+              />
+            </div>
+          </>
         }
       >
-        <DetailPanel.Header
-          title={t().selected(paths().length)}
-          actions={close}
-          primaryActions={
-            <Button
-              size="sm"
-              variant="subtle"
-              class="filesv2-details-main"
-              disabled={props.busy}
-              onClick={() => props.onDownload(props.selected)}
-            >
-              <i class="ti ti-download" aria-hidden="true" />
-              {t().downloadZip}
-            </Button>
-          }
-        />
-        <DetailPanel.Body>
-          <Section title={t().properties} icon="ti ti-list-details">
-            <DescriptionList
-              layout="rows"
-              size="sm"
-              items={[
-                { term: t().files, description: props.selected.filter((entry) => !entry.directory).length },
-                { term: t().folders, description: props.selected.filter((entry) => entry.directory).length },
-                {
-                  term: t().knownBytes,
-                  description: (
-                    <Format.Bytes value={props.selected.filter((entry) => !entry.directory).reduce((sum, entry) => sum + entry.size, 0)} />
-                  ),
-                },
-              ]}
-            />
-            <Show when={props.selected.some((entry) => entry.directory)}>
-              <p class="filesv2-details-none">{t().unknownFolders}</p>
-            </Show>
-          </Section>
-        </DetailPanel.Body>
+        {(item) => {
+          const versions = createVersions(
+            () => props.base,
+            item,
+            () => details.refresh(),
+          );
+          const currentAuthor = () => {
+            const history = props.history?.initial;
+            const request = itemHistoryRequest(props.base, {
+              ...item(),
+              resourceId: item().resourceId ?? details.data()?.result.resourceId,
+            });
+            const change =
+              item().revision && history?.source === itemHistorySource(request)
+                ? history.page.items.find((change) => isCurrentChange(change, item()))
+                : undefined;
+            return change?.actor.kind === "user" ? change.actor.name : (listed(item())?.author?.name ?? null);
+          };
+          return (
+            <>
+              {head(() => (item().directory ? t().details : t().preview))}
+              <div class="filesv2-inspector__body" data-scroll-preserve={`filesv2-inspector:${props.base.id}:${item().path}`}>
+                {/* The preview leads without a heading of its own; a press on it opens the file large. */}
+                <Show when={!item().directory}>
+                  <FilePreview
+                    baseId={props.base.id}
+                    locationKey={props.base.locationKey}
+                    entry={item()}
+                    onExpand={() => props.onPreview(item())}
+                  />
+                </Show>
+                <div class="filesv2-inspector__name">
+                  <FileTypeIcon name={item().name} folder={item().directory} class="filesv2-inspector__sign" />
+                  <div>
+                    <h3>{item().name}</h3>
+                    <p>
+                      {metaLine(item())}
+                      <Show when={readOnly(item())}>
+                        <span class="filesv2-inspector__locked">
+                          <i class="ti ti-lock" aria-hidden="true" />
+                          {t().readOnly}
+                        </span>
+                      </Show>
+                    </p>
+                  </div>
+                </div>
+                <div class="filesv2-inspector__deeds k2-ui">
+                  <DetailsDeeds deeds={deeds(item())} />
+                </div>
+                <dl class="filesv2-inspector-info">
+                  <dt>{f().modified}</dt>
+                  <dd>
+                    <time datetime={item().modified} title={dates()(item().modified).exact}>
+                      {dates()(item().modified).text}
+                    </time>
+                    <Show when={currentAuthor()}>{(name) => <span>{name()}</span>}</Show>
+                  </dd>
+                  <dt>{t().access}</dt>
+                  <dd>{access(item())}</dd>
+                  <dt>{t().location}</dt>
+                  <dd title={`${props.base.name} / ${item().path}`}>{place(item())}</dd>
+                  <Show when={props.base.area !== "cloud"}>
+                    <dt>{t().storageArea}</dt>
+                    <dd>{t().freeipaArea}</dd>
+                  </Show>
+                </dl>
+                <Show when={details.data()?.result.tags && item().resourceId} keyed>
+                  {(id) => (
+                    <div class="filesv2-inspector__tags k2-ui">
+                      <FileTags
+                        id={id}
+                        baseId={props.base.id}
+                        tags={details.data()?.result.tags ?? []}
+                        write={props.canEdit !== false && item().actions?.write === true}
+                        onNavigate={props.onNavigate}
+                        onRefresh={() => void details.refresh()}
+                      />
+                    </div>
+                  )}
+                </Show>
+                <Show when={item().directory}>
+                  <FolderContents
+                    base={props.base}
+                    folder={item()}
+                    busy={props.busy}
+                    onOpen={props.onOpen}
+                    onDownload={(file) => props.onDownload([file])}
+                  />
+                </Show>
+                <EntryHistory
+                  base={props.base}
+                  entry={item()}
+                  resourceId={details.data()?.result.resourceId}
+                  busy={props.busy}
+                  onChanged={props.onChanged}
+                  history={props.history}
+                  versions={versions}
+                  canCreate={props.canCreate}
+                  onDownload={() => props.onDownload([item()])}
+                  onRestored={async (restored) => {
+                    const previous = source();
+                    focusAfterRestore = { key: identity(item().path), revision: restored.revision };
+                    await props.onChanged(item().path);
+                    // A changed listing already reloads the detail. A coarse modification time may stay the same.
+                    if (alive && previous === source()) void details.refresh();
+                  }}
+                  onCurrent={(button) => {
+                    if (focusAfterRestore?.key !== identity(item().path) || focusAfterRestore.revision !== item().revision) return;
+                    focusAfterRestore = undefined;
+                    if (document.activeElement === document.body) button.focus();
+                  }}
+                />
+              </div>
+            </>
+          );
+        }}
       </Show>
-    </DetailPanel>
+    </div>
   );
+  return { tools, content };
 }
 
 const isImage = (entry: FileEntry) => previewKind(entry) === "image";
@@ -525,7 +434,7 @@ function FolderContents(props: {
   const meta = (entry: FileEntry) =>
     entry.directory ? t().kindFolder : `${fileKindLabel({ name: entry.name }, locale())} · ${formatFileViewSize(entry.size, locale())}`;
   return (
-    <Section title={t().contents} icon="ti ti-folder" count={page() && !page()?.next && rows().length > 0 ? rows().length : undefined}>
+    <DetailSection title={t().contents} meta={rows().length > 0 ? t().pageItems({ n: rows().length, more: !!page()?.next }) : null}>
       <Show
         when={!contents.error()}
         fallback={
@@ -533,7 +442,10 @@ function FolderContents(props: {
         }
       >
         <Show when={page()} fallback={<Placeholder state="loading" align="left" class="px-0 py-1" description={t().loadingDetails} />}>
-          <Show when={rows().length > 0} fallback={<p class="filesv2-details-none">{t().emptyTitle}</p>}>
+          <Show
+            when={rows().length > 0}
+            fallback={<Placeholder variant="inline" align="left" class="px-0 py-1" description={t().emptyTitle} />}
+          >
             <FileGrid
               rows={rows()}
               getRowId={(entry) => entry.path}
@@ -575,7 +487,7 @@ function FolderContents(props: {
           </Show>
         </Show>
       </Show>
-    </Section>
+    </DetailSection>
   );
 }
 
@@ -746,7 +658,7 @@ function EntryHistory(props: {
           <>
             <ShareHistory env={history().env} shares={links()} period={period()} onRevoke={revoke} />
             <Show when={shares.loading() || shareFailed() || shares.hasMore()}>
-              <div role="group" aria-label={h().publicLink}>
+              <div role="group" class="filesv2-inspector__links" aria-label={h().publicLink}>
                 <Show when={shares.loading() && !shareRetrying() && itemShares().length === 0}>
                   <p role="status">{t().loadingDetails}</p>
                 </Show>

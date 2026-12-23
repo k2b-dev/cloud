@@ -6,6 +6,7 @@ import {
   Dialog,
   Done,
   Empty,
+  Failed,
   Field,
   Illustration,
   Input,
@@ -23,6 +24,7 @@ import {
 // - `detail`: a list beside a declared detail that is not open, so the workspace's own "Nichts ausgewählt" stands there;
 // - `done`: a cleared inbox of open cases, so `Done` stands where the cases would; `done-split` the same list in a
 //   `Pane.Split` beside a declared detail, the shape of a list-and-reader screen;
+// - `plain-split`, `failed-split`: a state that does not say `fill`, alone in the only pane of a split;
 // - `dialog`: a dialog whose content starts with a tinted notice and holds large type of the parts.
 
 declare global {
@@ -112,6 +114,27 @@ const empty = (split: boolean, primary: boolean) => (
   </Workspace>
 );
 
+const plain = (failed: boolean) => (
+  <Workspace primary={{ label: "Datei auswählen", icon: "upload", href: "#choose" }}>
+    <Pane.Split>
+      <Pane label="Dokumente">
+        {failed ? (
+          <Failed text="Die Dokumente konnten nicht geladen werden." onRetry={() => undefined} />
+        ) : (
+          <Empty
+            illustration={<Illustration name="welcome" />}
+            text="Du kannst {action}, damit andere es hier lesen."
+            inlineAction={{ label: "ein Dokument hinzufügen", onClick: () => undefined }}
+          />
+        )}
+      </Pane>
+      <Show when={false}>
+        <Pane label="Vorschau">Details</Pane>
+      </Show>
+    </Pane.Split>
+  </Workspace>
+);
+
 const root = document.getElementById("root");
 if (!root) throw new Error("placeholders: #root is missing");
 const screens = {
@@ -122,6 +145,8 @@ const screens = {
   empty: () => empty(false, true),
   "empty-split": () => empty(true, true),
   "empty-no-action": () => empty(true, false),
+  "plain-split": () => plain(false),
+  "failed-split": () => plain(true),
 } as const;
 const name = document.body.dataset.case as keyof typeof screens;
 render(screens[name], root);

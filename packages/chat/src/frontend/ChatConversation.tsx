@@ -15,6 +15,7 @@ import {
   type DictationSource,
   FileDropTarget,
   IconButtonLink,
+  Illustration,
   lightboxRenderers,
   MessageEventGroup,
   MessageEventRow,
@@ -24,6 +25,7 @@ import {
   type MessageRowStatus,
   MessageSystemRow,
   PageTitle,
+  Placeholder,
   rememberEmoji,
   StatusBadge,
   startsMessageGroup,
@@ -661,6 +663,11 @@ export default function ChatConversation(props: ChatConversationProps): JSX.Elem
           props.onVisibleChange(range);
         }}
         busy={props.busy}
+        empty={
+          props.busy || props.hasOlder ? undefined : (
+            <Placeholder description={t().resourceChatEmpty} illustration={<Illustration name="welcome" />} />
+          )
+        }
         announce={(added) => {
           const count = added.filter((item) => !item.own && item.kind === "text").length;
           return count ? t().newMessages({ count }) : undefined;

@@ -152,7 +152,7 @@ function Notice(props: { data: CodePageData; text: CodeProjectText }) {
         <Empty
           motif="error"
           title={personal(props.data) ? t().personalFailed : t().pageFailed}
-          text={t().loadKeeps}
+          text={null}
           retry={{ label: props.text.v().tryAgain, onClick: () => refreshCurrentPath() }}
         />
       </Match>

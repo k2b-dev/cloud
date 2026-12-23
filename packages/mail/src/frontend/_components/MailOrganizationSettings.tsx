@@ -77,6 +77,7 @@ export default function MailOrganizationSettings(props: {
     const confirmed = await settings.confirm(messages().removeViewDescription({ name: view.name }), {
       title: messages().deleteSavedView,
       confirmText: messages().deleteView,
+      danger: true,
     });
     if (!confirmed || disposed) return;
     await removeViewMutation.mutate(view);
@@ -137,6 +138,7 @@ export default function MailOrganizationSettings(props: {
     const confirmed = await settings.confirm(messages().removeTagDescription({ name: tag.name }), {
       title: messages().deleteTag,
       confirmText: messages().deleteTagAction,
+      danger: true,
     });
     if (!confirmed || disposed) return;
     if ((await removeTagMutation.mutate(tag)) === "error") throw removeTagMutation.error();

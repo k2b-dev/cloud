@@ -328,6 +328,21 @@ describe("MailReplyBox", () => {
     expect(posts("/draft-seeds")).toHaveLength(0);
   });
 
+  test("forward beside a message keeps a reply draft a reply and says why; the box's own choice still switches", async () => {
+    const { api } = await mount({ drafts: () => [summary({ intent: "reply" })] });
+    api().open("forward", { message, window: true });
+    await waitFor(() => Boolean(dom.root.querySelector("[data-mail-reply-switch-failed]")));
+    expect(dom.root.querySelector("[data-mail-reply-switch-failed]")!.textContent).toContain("already has a reply as a draft");
+    expect(posts("/intent")).toEqual([]);
+    expect(noDraftWrites()).toEqual([]);
+    expect(mounts).toHaveLength(1);
+    // Reply to the same message goes on with the draft, and the reason leaves.
+    api().open("reply", { message });
+    expect(dom.root.querySelector("[data-mail-reply-switch-failed]")).toBeNull();
+    await chooseMode("Forward");
+    await waitFor(() => posts("/intent").length === 1);
+  });
+
   /** Lets a test decide when, and whether, the server answers with the draft. */
   const holdDraft = () => {
     const answer = globalThis.fetch;

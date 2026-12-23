@@ -96,11 +96,11 @@ export default function AssistantEmptyChat(props: {
         {props.notices ? <div class="mb-2">{props.notices}</div> : null}
         {props.composer}
         {/* A quiet control under the composer, aligned with its text: no tab or frame of its own. */}
-        <div class="assistant-empty-project">
+        <div class="assistant-start-project">
           <Button
             size="xs"
             variant="ghost"
-            class="assistant-empty-project-trigger"
+            class="assistant-start-project-trigger"
             // The visible choice names the button, so screen readers and voice control hear what is selected; the
             // purpose follows as its description.
             title={t().chooseProject}

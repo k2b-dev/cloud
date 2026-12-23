@@ -4,7 +4,7 @@ import { createPanelFrameHost } from "@k2b/cloud/browser/panel-frame";
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import type { CloudResourceRef } from "@k2b/cloud/contracts/resource-reference";
 import { onBeforeLeave, swapPage } from "@k2b/ssr/nav";
-import { Button, ButtonLink, Placeholder, useLocale } from "@k2b/ui";
+import { ButtonLink, Placeholder, useLocale } from "@k2b/ui";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { readPresentedResource } from "./read-presented-resource";
 import { workspaceMessages } from "./workspace-messages";
@@ -95,14 +95,9 @@ export function ResourceTab(props: {
         <Placeholder
           state={state() === "failed" ? "error" : "loading"}
           variant="panel"
-          title={state() === "failed" ? t().resourceUnavailable : t().resource}
-          action={
-            state() === "failed" ? (
-              <Button variant="secondary" onClick={retry}>
-                {t().resourceRetry}
-              </Button>
-            ) : undefined
-          }
+          title={state() === "failed" ? undefined : t().resource}
+          description={state() === "failed" ? t().resourceUnavailable : ""}
+          inlineAction={state() === "failed" ? { label: t().resourceRetry, onClick: retry } : undefined}
         />
       </Show>
       <div ref={container} class="assistant-resource-tab__frame" hidden={state() !== "ready" || !resource()?.frameHref} />

@@ -5,14 +5,17 @@ section: Operations
 order: 6480
 description: Prepare the irreversible F6 migration to one reply draft per conversation.
 tags: [mail, upgrade, drafts]
-updated: 2026-11-13
+updated: 2026-12-23
 ---
 
 # Mail reply draft consolidation
 
 Mail keeps one open reply draft per conversation. Reply, Reply all and Forward
-are modes of that draft. New-message drafts remain independent. Internal notes
-are conversation comments and do not occupy the reply draft.
+are modes of that draft. Only the reply box's own choice changes the mode
+between a reply and a forward. Forward beside a message keeps an open reply as
+it is and says why, and Reply does the same with an open forward. New-message
+drafts remain independent. Internal notes are conversation comments and do not
+occupy the reply draft.
 
 ## Before upgrading
 

@@ -564,7 +564,3 @@ a.gw-rn-ln:hover > span:last-child {
   max-height: 320px;
   overflow: auto;
 }
-.gw-rr-empty {
-  padding: 4px 0 8px;
-  color: var(--k2-n500);
-}

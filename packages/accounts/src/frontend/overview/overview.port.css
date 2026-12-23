@@ -242,7 +242,7 @@ a.ao-row:hover .ao-nm {
   color: color-mix(in srgb, var(--c) 82%, var(--k2-n950));
   background: color-mix(in srgb, var(--c) 13%, var(--k2-surface));
 }
-.ao-quiet {
+.ao-note {
   display: block;
   padding-top: 10px;
   color: var(--k2-n500);

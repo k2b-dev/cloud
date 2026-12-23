@@ -119,7 +119,7 @@ export default function ContactAddressEditor(props: Props) {
         <div class="contacts-address-editor__wide contacts-address-editor__street">
           <AddressStreetField row={row()} setRow={setRow} geoAvailability={props.geoAvailability} />
           <Show when={props.geoAvailability?.configured === false}>
-            <p class="contacts-address-editor__empty-hint" aria-hidden="true" />
+            <p class="contacts-address-editor__hint-room" aria-hidden="true" />
           </Show>
         </div>
         <div class="contacts-address-editor__wide">

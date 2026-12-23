@@ -174,6 +174,8 @@ const sharesProps = (patch: Partial<FilesSharesProps>): FilesSharesProps => ({
 export const trashStates: Record<string, () => FilesTrashProps> = {
   papierkorb: () => trashProps({}),
   "papierkorb-leer": () => trashProps({ page: { entries: [], next: null } }),
+  // an entry whose former place nobody recorded
+  "papierkorb-ohne-ort": () => trashProps({ page: { entries: [{ ...trashEntries[5]!, original: null }], next: null } }),
 };
 export const sharesStates: Record<string, () => FilesSharesProps> = {
   freigaben: () => sharesProps({}),
@@ -207,4 +209,6 @@ export const sharesStates: Record<string, () => FilesSharesProps> = {
     }),
   "freigaben-suche": () => sharesProps({ q: "Angebot" }),
   "freigaben-beendet": () => sharesProps({ tab: "ended" }),
+  "freigaben-leer": () => sharesProps({ page: { items: [], next: null }, shareCount: 0 }),
+  "freigaben-kein-treffer": () => sharesProps({ q: "Lagerhalle" }),
 };

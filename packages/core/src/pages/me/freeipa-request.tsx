@@ -77,6 +77,7 @@ export const useFreeIpaRequest = (props: { givenname: string; sn: string; displa
       title: t().withdrawRequest,
       description: t().withdrawConfirm,
       confirm: t().withdraw,
+      danger: true,
       cancel: t().cancel,
     });
     if (!agreed || withdrawing()) return;

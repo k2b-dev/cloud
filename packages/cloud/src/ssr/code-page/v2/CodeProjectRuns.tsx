@@ -1,6 +1,6 @@
-import { swapPage } from "@k2b/ssr/nav";
+import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { prompts } from "@k2b/ui";
-import { Button, Menu, useToast, VirtualTableBody } from "@k2b/ui/v2";
+import { Button, Menu, tipText, useToast, VirtualTableBody } from "@k2b/ui/v2";
 import { batch, createEffect, createMemo, createSignal, For, type JSX, Show } from "solid-js";
 import { openPanel } from "../../../browser/panel";
 import { invokeCapabilityWithDataSchema } from "../../../capabilities/client";
@@ -219,7 +219,17 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
       .filter((entry) => !entry.isNew)
       .map((entry) => ({ label: entry.title ?? entry.entrypoint, href: query({ automation: entry.entrypoint }) }));
   return (
-    <Show when={props.state.runs} fallback={<Empty motif="error" title={t().runsLoadFailed} text={t().loadKeeps} />}>
+    <Show
+      when={props.state.runs}
+      fallback={
+        <Empty
+          motif="error"
+          title={t().runsLoadFailed}
+          text={null}
+          retry={{ label: v().tryAgain, onClick: () => void refreshCurrentPath() }}
+        />
+      }
+    >
       <Show when={all().length > 0} fallback={<Empty motif="calendar" title={t().runsEmptyTitle} text={t().runsEmptyManual} />}>
         <div class="cp-runs">
           <Show when={props.state.runDays}>{(days) => <CodeRunChart days={days()} text={props.text} />}</Show>
@@ -252,7 +262,7 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
                   <div class="cp-rfbar">
                     <span class="cp-fchip">
                       {r().filterAutomation({ name: automationOf(entrypoint())?.title ?? entrypoint() })}
-                      <a href={query({ automation: undefined })} title={r().removeFilter}>
+                      <a href={query({ automation: undefined })} data-k2-tip={tipText(r().removeFilter)}>
                         <i class="ti ti-x" aria-hidden="true" />
                         <span class="sr-only">{r().removeFilter}</span>
                       </a>
@@ -265,7 +275,7 @@ export function CodeProjectRuns(props: { data: CodePageData; state: CodePageRead
                 )}
               </Show>
               <div class="cp-rscroll">
-                <Show when={listed().length > 0 || cursor()} fallback={<p class="cp-none">{t().runsFilterEmpty}</p>}>
+                <Show when={listed().length > 0 || cursor()} fallback={<Empty motif="filter" title={t().runsFilterEmpty} text={null} />}>
                   {/* One column: each run is one link over its whole row (mockup `a.rr`), its reason inside it. */}
                   <table class="cp-rtable" aria-label={r().listLabel} aria-rowcount={cursor() ? -1 : undefined}>
                     <VirtualTableBody
@@ -605,7 +615,7 @@ function RunDetail(props: {
           </ul>
         </Show>
       </section>
-      <Show when={calls()} fallback={<p class="cp-none">{v().callsHidden}</p>}>
+      <Show when={calls()} fallback={<Empty motif="lock" title={v().callsHidden} text={null} />}>
         {(list) => (
           <>
             <section class="cp-ds">

@@ -107,7 +107,9 @@ const NotebookSchema = z.object({
   description: z.string().nullable(),
   icon: z.string().nullable(),
   homepageNoteId: ResourceShortIdSchema.nullable(),
-  defaultNoteTitleTemplate: z.string().describe("Liquid template used to initialize the H1 of new notes"),
+  defaultNoteTitleTemplate: z
+    .string()
+    .describe('Liquid template used to initialize the H1 of new notes. The default "New Document" follows each person\'s language.'),
   defaultPresentationMode: z.enum(PRESENTATION_MODES).describe("Default view for notebook editors and admins; readers always use Book"),
   noteDeletePermission: z
     .enum(NOTE_DELETE_PERMISSIONS)

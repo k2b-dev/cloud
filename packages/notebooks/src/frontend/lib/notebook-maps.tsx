@@ -9,7 +9,7 @@ import {
 } from "@k2b/cloud/geo/document";
 import { CloudMap } from "@k2b/cloud/geo/ui";
 import { isComposingKey } from "@k2b/stdlib/browser";
-import { Button, Dropdown, LocaleProvider, MapDialog, type MapPlace, MapTile, Select, TextInput, useLocale } from "@k2b/ui";
+import { Button, Dropdown, LocaleProvider, MapDialog, type MapPlace, MapTile, Placeholder, Select, TextInput, useLocale } from "@k2b/ui";
 import { createMemo, createSignal, createUniqueId, For, onCleanup, onMount, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { apiClient } from "../../api/client";
@@ -424,10 +424,12 @@ export function NotebookMap(props: Props) {
             <Show when={searching() || suggestions() !== undefined}>
               <div class="notebook-map__suggestions" id={`${id}-suggestions`} role="listbox" aria-label={t().searchLabel}>
                 <Show when={searching()}>
-                  <p role="status">{t().searching}</p>
+                  <Placeholder state="loading" variant="inline" title={t().searching} />
                 </Show>
                 <Show when={suggestions()?.length === 0}>
-                  <p role="status">{t().noMatches}</p>
+                  <div role="status">
+                    <Placeholder state="no-results" variant="inline" description={t().noMatches} />
+                  </div>
                 </Show>
                 <For each={suggestions()}>
                   {(address, index) => (
@@ -555,10 +557,8 @@ export function NotebookMap(props: Props) {
           when={document().pins.length}
           fallback={
             <Show when={!routeOnly()}>
-              <div class="notebook-map__empty">
-                <strong>{t().empty}</strong>
-                <p>{t().emptyDetail}</p>
-              </div>
+              {/* only who can search above is told to */}
+              <Placeholder variant="inline" description={props.onChange && !blocked() ? t().emptyDetail : t().empty} />
             </Show>
           }
         >
@@ -650,20 +650,24 @@ export function NotebookMap(props: Props) {
           </div>
         </Show>
         <Show when={error()}>
-          <div class="notebook-map__notice" role="alert">
-            {error()}{" "}
-            <Show when={!draft() && !blocked()}>
-              <Button
-                size="xs"
-                variant="text"
-                onClick={() =>
-                  void (retryAction() === "route" ? calculate() : retryAction() === "availability" ? refreshAvailability() : runSearch())
-                }
-              >
-                {t().retry}
-              </Button>
-            </Show>
-          </div>
+          <Placeholder
+            state="error"
+            variant="inline"
+            description={error()}
+            inlineAction={
+              draft() || blocked()
+                ? undefined
+                : {
+                    label: t().retry,
+                    onClick: () =>
+                      void (retryAction() === "route"
+                        ? calculate()
+                        : retryAction() === "availability"
+                          ? refreshAvailability()
+                          : runSearch()),
+                  }
+            }
+          />
         </Show>
         <Show when={showMap()}>
           <div class="notebook-map__print-fallback">

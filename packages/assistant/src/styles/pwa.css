@@ -89,10 +89,8 @@
 }
 .assistant-pwa-all__count { color: var(--k2b-text-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
 
-/* Empty: one sign, one sentence and three ways to start, at the list's place. */
-.assistant-pwa-empty { display: flex; flex-direction: column; align-items: center; gap: 0.625rem; padding: 3rem 1.25rem 1rem; text-align: center; }
-.assistant-pwa-empty h2 { margin: 0.5rem 0 0; font-size: 1.125rem; font-weight: 600; }
-.assistant-pwa-empty p { max-width: 22rem; margin: 0; color: var(--k2b-text-secondary); font-size: 0.9375rem; }
+/* No chats yet: the shared state and three ways to start, at the list's place. */
+.assistant-pwa-empty { display: flex; flex-direction: column; align-items: center; padding: 1.5rem 1.25rem 1rem; }
 .assistant-pwa-starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; margin-top: 0.75rem; }
 
 /* The reason line above the field: offline, no AI, or what failed. */
@@ -124,7 +122,8 @@
 /* From 64rem of app-area width the list stands beside the chat, as the shell's levels do: the start's field and the
    way back to the list are already in view there. */
 @container k2b-app-area (min-width: 64rem) {
-  .k2b-ui .assistant-pwa-narrow-only { display: none; }
+  .k2b-ui .assistant-pwa-narrow-only,
+  .k2b-ui .assistant-pwa-full button { display: none; }
 }
 .assistant-pwa-row__pin { flex: none; font-size: 0.875rem; }
 .assistant-pwa-hint--warning > .ti { color: var(--k2b-warning-text); }
@@ -149,5 +148,4 @@ button.assistant-pwa-hint__link { padding: 0; border: 0; background: none; font:
 .assistant-pwa-more { margin: 0.75rem; color: var(--k2b-text-muted); font-size: 0.8125rem; text-align: center; }
 .assistant-pwa-all__lead { color: var(--k2b-text-muted); }
 .assistant-pwa-all__chevron { margin-inline-start: auto; color: var(--k2b-text-muted); }
-.assistant-pwa-empty--quiet > .ti { color: var(--k2b-text-muted); font-size: 1.5rem; }
 .assistant-pwa-sheet-title { margin: 0; padding: 0 0.75rem 0.25rem; font-size: 0.9375rem; font-weight: 600; }

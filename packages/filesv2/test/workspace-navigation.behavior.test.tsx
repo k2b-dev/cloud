@@ -612,7 +612,7 @@ describe("Filesv2 progressive navigation", () => {
     apiRequests[0]!.resolve(Response.json([make("Planung/Budget.xlsx"), make("Notizen.md")]));
     await flush();
     expect(dom.root.textContent).toContain("Budget.xlsx");
-    expect(dom.root.textContent).toContain("Persönlich / Planung · heute, 12:00");
+    expect(dom.root.textContent).toContain("Persönlich / Planung · Heute, 12:00");
     [...dom.root.querySelectorAll<HTMLElement>(".k2b-file-grid__row")]
       .find((row) => row.textContent?.includes("Budget.xlsx"))!
       .querySelector<HTMLButtonElement>(".k2b-file-grid__open")!
@@ -797,5 +797,16 @@ describe("Filesv2 progressive navigation", () => {
     expect(dom.window.location.search).toContain("groupFolders=false");
     expect(dom.root.textContent).toContain("This folder changed. Showing the first page again.");
     expect(apiRequests).toHaveLength(4);
+    // The folder holds no file. Until the list without the filter arrives, nothing calls the folder itself empty.
+    const reset = [...dom.root.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Reset filters")!;
+    reset.click();
+    await flush();
+    expect(dom.root.textContent).not.toContain("This folder is empty");
+    expect(apiRequests[4]!.kind).toBe("bases");
+    apiRequests[4]!.resolve(Response.json({ items: [base], issues: [], editor: null }));
+    await flush();
+    apiRequests[5]!.resolve(Response.json(directory));
+    await flush();
+    expect(dom.window.location.search).not.toContain("type=files");
   });
 });

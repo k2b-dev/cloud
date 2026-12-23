@@ -301,7 +301,7 @@ const messageActionFixture: searchActions.MessageActionState = {
   senderIdentityId,
   sourceFolderId: folderId,
   sourceFolderInternalId: internalFolderId,
-  canCompose: true,
+  canForward: true,
   canArchive: true,
 };
 const mockMessageActions = () => {
@@ -455,9 +455,19 @@ describe("mail capabilities", () => {
       expect(update).not.toHaveBeenCalled();
     });
 
-    test("the same reply pressed again opens its draft", async () => {
+    test("Reply never opens a draft that answers another message", async () => {
       spyOn(drafts, "materializeDraftSeed").mockResolvedValue(
-        ok({ ...mutableDraftFixture, intent: "reply", sourceMessageId: internalMessageId, creationOutcome: "existing" }),
+        ok({ ...mutableDraftFixture, intent: "reply", sourceMessageId: internalConversationId, creationOutcome: "existing" }),
+      );
+      expect(await mailCapabilities.actions["message.reply"].run({ senderIdentityId }, actionContext())).toMatchObject({
+        ok: false,
+        error: { status: 409, message: expect.stringContaining("already has an open draft") },
+      });
+    });
+
+    test.each(["reply", "reply_all"] as const)("Reply opens the draft that already answers this message: %s", async (intent) => {
+      spyOn(drafts, "materializeDraftSeed").mockResolvedValue(
+        ok({ ...mutableDraftFixture, intent, sourceMessageId: internalMessageId, creationOutcome: "existing" }),
       );
       expect(await mailCapabilities.actions["message.reply"].run({ senderIdentityId }, actionContext())).toMatchObject({
         ok: true,
@@ -620,7 +630,9 @@ describe("mail capabilities", () => {
           backend: "native",
         }) as never,
       );
-      spyOn(searchActions, "listMessageActionStates").mockResolvedValue([{ ...state, canCompose: false, sourceFolderId: null }]);
+      spyOn(searchActions, "listMessageActionStates").mockResolvedValue([
+        { ...state, senderIdentityId: null, canForward: false, sourceFolderId: null },
+      ]);
       const result = await mailCapabilities.queries.search.run({ query: "question", limit: 10, tags: [] }, context);
       if (!result.ok) throw new Error("Expected search success");
       expect(result.data.data[0]?.actions).toBeUndefined();

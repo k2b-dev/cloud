@@ -1,4 +1,4 @@
-import { Button, Dropdown, type DropdownItem, LocaleProvider, MobileShell, Placeholder, useLocale } from "@k2b/ui";
+import { Button, Dropdown, type DropdownItem, Illustration, LocaleProvider, MobileShell, Placeholder, useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { consumePairingLocation, createAuthenticator } from "./authenticator";
 import { type ActionFocus, Clouds, openManageAccounts } from "./Clouds";
@@ -251,24 +251,23 @@ export function App(props: { preferences: Preferences }) {
         when={vault.status() === "open" || vault.status() === "empty"}
         fallback={
           <section class="auth-welcome">
-            <img class="auth-mark" src="/favicon.svg" width="80" height="80" alt="" />
             <Show when={vault.status() === "locked"}>
-              <Placeholder title={t().unlockApp} description={t().lockedHelp} />
+              <Placeholder illustration={<Illustration name="lock" />} title={t().unlockApp} description={t().lockedHelp} />
               <Button onClick={() => void showUnlock()}>{t().unlockApp}</Button>
             </Show>
             <Show when={vault.status() === "unsupported"}>
-              <Placeholder title={t().resetApp} description={t().unsupportedProtection} />
+              <Placeholder illustration={<Illustration name="error" />} title={t().resetApp} description={t().unsupportedProtection} />
               <Button onClick={() => void openSecurity(vault, props.preferences, "reset")}>{t().resetApp}</Button>
             </Show>
             <Show when={vault.status() === "legacy"}>
-              <Placeholder title={t().legacyTitle} description={t().legacyHelp} />
+              <Placeholder illustration={<Illustration name="lock" />} title={t().legacyTitle} description={t().legacyHelp} />
               <Button onClick={() => void openSecurity(vault, props.preferences, "reset")}>{t().resetApp}</Button>
             </Show>
             <Show when={vault.status() === "loading"}>
               <p role="status">{t().loadingSecurity}</p>
             </Show>
             <Show when={vault.status() === "error"}>
-              <p role="alert">{t().storage}</p>
+              <Placeholder state="error" description={t().storage} />
             </Show>
           </section>
         }
@@ -277,8 +276,7 @@ export function App(props: { preferences: Preferences }) {
           when={auth.bindings().length > 0}
           fallback={
             <section class="auth-welcome">
-              <img class="auth-mark" src="/favicon.svg" width="80" height="80" alt="" />
-              <Placeholder title={t().emptyTitle} description={t().emptyDescription} />
+              <Placeholder illustration={<Illustration name="welcome" />} title={t().emptyTitle} description={t().emptyDescription} />
               <Button
                 onClick={() => {
                   void showPairing();

@@ -353,7 +353,9 @@ for (const [name, options, mobile] of [
       for (const address of [{ chat: "Gone01" }, { chat, thread: "Gone01" }]) {
         const { page, errors } = await load(options, address);
         try {
-          await page.getByText("Thread nicht verfügbar", { exact: true }).waitFor();
+          const place = page.locator('.k2b-placeholder[data-state="no-access"]').filter({ visible: true });
+          await place.getByText("Diesen Chat gibt es nicht, oder du bist kein Mitglied.").waitFor();
+          expect(await place.locator('.k2-ill[data-name="lock"]').count()).toBe(1);
           expect(await page.locator(".chat-conversation").count()).toBe(0);
           await page.getByRole("link", { name: "Zurück zu den Chats", exact: true }).click();
           await page.waitForURL("**/app/chat");

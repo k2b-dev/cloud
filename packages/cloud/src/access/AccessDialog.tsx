@@ -6,6 +6,7 @@ import {
   dialogCore,
   NoticeCard,
   PanelDialog,
+  Placeholder,
   prompts,
   Skeleton,
   StatusBadge,
@@ -432,10 +433,8 @@ export function AccessDialog(
                   return listed ? t().alreadyHas({ level: levelLabel(listed.principal, listed.next) }) : undefined;
                 }}
                 empty={(query) => (
-                  <span class="flex flex-col items-center gap-1 py-2 text-center">
-                    <i class="ti ti-search-off text-lg text-dimmed" aria-hidden="true" />
-                    <span>{t().nobodyNamed({ query })}</span>
-                    <span class="text-dimmed">{t().searchHint}</span>
+                  <span class="block py-2 text-center text-dimmed">
+                    {t().nobodyNamed({ query })} {t().searchHint}
                   </span>
                 )}
                 findServiceAccount={
@@ -506,7 +505,7 @@ export function AccessDialog(
                 </Show>
               }
             >
-              <Show when={peopleRows().length > 0} fallback={<p class="text-[13px] text-dimmed">{t().nobodyListed}</p>}>
+              <Show when={peopleRows().length > 0} fallback={<Placeholder variant="inline" align="left" title={t().nobodyListed} />}>
                 <ul class="flex flex-col">
                   {/* Rows are keyed by principal, so a staged change keeps the row, its controls and the focus. */}
                   <For each={peopleRows().map((row) => row.key)}>

@@ -1,7 +1,9 @@
+import { protectUnsavedInput, type UnsavedInputOptions } from "@k2b/ssr/nav";
 import { createSignal, onCleanup, batch as together } from "solid-js";
 import { createStore, produce } from "solid-js/store";
 import { createUploadRetryBudget, nextUploadRetry, sleepUploadRetry } from "../upload-retry";
 import { UploadTransferError } from "../upload-transfer";
+import { leavesForDownload } from "./downloads";
 import {
   appendFiles,
   cancelBatch,
@@ -44,6 +46,11 @@ export type UploadAdapter<G> = {
   ) => Promise<UploadOutcome>;
   /** The short reason a failed row shows. */
   reason: (error: unknown) => string;
+  /**
+   * Asks before a way out of the page that would stop running uploads; `true` leaves. A closed tab or a reload asks
+   * the browser's own question instead.
+   */
+  confirmLeave: UnsavedInputOptions["confirm"];
 };
 
 export type UploadQueue<G> = {
@@ -55,6 +62,8 @@ export type UploadQueue<G> = {
   /** Forgets a batch that is no longer running. */
   close: () => void;
   listen: (listener: (announcement: UploadAnnouncement) => void) => () => void;
+  /** Hears each finished upload's group while the queue still runs. */
+  onStored: (listener: (group: G) => void) => () => void;
   /** Once the queue drains, hears each group that created or uploaded something since, with its last uploaded path. */
   onSettled: (listener: (group: G, last: string | null) => void) => () => void;
 };
@@ -96,6 +105,7 @@ export function createUploadQueue<G>(adapter: UploadAdapter<G>): UploadQueue<G> 
   let groups: { value: G; prepared: boolean; changed: boolean; last: string | null }[] = [];
   let items: UploadItem[] = [];
   const listeners = new Set<(announcement: UploadAnnouncement) => void>();
+  const storedListeners = new Set<(group: G) => void>();
   const settledListeners = new Set<(group: G, last: string | null) => void>();
   let controller: AbortController | null = null;
   let running = false;
@@ -216,6 +226,7 @@ export function createUploadQueue<G>(adapter: UploadAdapter<G>): UploadQueue<G> 
               if (outcome.status === "uploaded") {
                 group.changed = true;
                 group.last = outcome.path;
+                for (const listener of storedListeners) listener(group.value);
               }
               apply((draft) => finishRow(draft, id!, { status: outcome.status === "uploaded" ? "success" : "skipped" }), turn);
               break;
@@ -279,6 +290,11 @@ export function createUploadQueue<G>(adapter: UploadAdapter<G>): UploadQueue<G> 
     setRemainingSeconds(null);
   };
 
+  // The queue ends with its page, and the files with it: only finished ones are safe to leave.
+  protectUnsavedInput({
+    dirty: () => batch.rows.length > 0 && batch.phase === "running" && !leavesForDownload(),
+    confirm: adapter.confirmLeave,
+  });
   onCleanup(() => {
     disposed = true;
     controller?.abort();
@@ -320,6 +336,10 @@ export function createUploadQueue<G>(adapter: UploadAdapter<G>): UploadQueue<G> 
     listen: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    onStored: (listener) => {
+      storedListeners.add(listener);
+      return () => storedListeners.delete(listener);
     },
     onSettled: (listener) => {
       settledListeners.add(listener);

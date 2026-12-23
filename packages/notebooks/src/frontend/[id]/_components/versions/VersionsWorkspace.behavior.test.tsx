@@ -5,6 +5,7 @@ import { createDomTestHarness, type DomTestHarness } from "../../../../../../ui/
 import type { SidebarFilter } from "../../../../lib/sidebar-filter";
 import { buildNoteUrl, buildVersionsUrl } from "../../../params";
 import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
+import type { NoteVersion } from "./VersionsWorkspace";
 
 const swapPage = mock((_href: string) => {});
 const load = async () => {
@@ -207,8 +208,19 @@ describe("version history restore", () => {
     dom.cleanup();
   });
 
-  /** The version history, with Version01 open as the address says (`?version=Version01`), or none open. */
-  const mount = (isLocked = false, open: string | null = "Version01", initialComparison?: string, sidebarFilter: SidebarFilter = {}) => {
+  const saved = (id: string, createdAt: string): NoteVersion => ({ id, noteId: "Note01", createdBy: null, createdAt });
+  const only = [saved("Version01", "2026-08-11T10:00:00.000Z")];
+  /**
+   * The version history, with Version01 open as the address says (`?version=Version01`), or none open. The note has one
+   * version unless `versions` says otherwise.
+   */
+  const mount = (
+    isLocked = false,
+    open: string | null = "Version01",
+    initialComparison?: string,
+    sidebarFilter: SidebarFilter = {},
+    versions: NoteVersion[] = only,
+  ) => {
     dispose = render(
       () =>
         createComponent(VersionsWorkspace, {
@@ -218,8 +230,8 @@ describe("version history restore", () => {
           isLocked,
           currentContentMd: "Current",
           dateConfig: { locale: "en", timeZone: "UTC" },
-          initialVersions: [{ id: "Version01", noteId: "Note01", createdBy: null, createdAt: "2026-08-11T10:00:00.000Z" }],
-          initialTotal: 1,
+          initialVersions: versions,
+          initialTotal: versions.length,
           initialVersionId: open,
           initialComparison,
         }),
@@ -478,9 +490,12 @@ describe("version history restore", () => {
   });
 
   test("a version opens from its row into the address, and back closes it", async () => {
-    mount(false, null);
+    mount(false, null, undefined, {}, [...only, saved("Version02", "2026-08-10T10:00:00.000Z")]);
     expect(dom.root.querySelector("article")).toBeNull();
-    expect(dom.root.textContent).toContain("Nothing selected");
+    // the shared nothing-chosen place: its motif and one sentence, no text of the app's own
+    const place = dom.root.querySelector("[data-detail-empty]")!;
+    expect(place.querySelector("svg.k2-ill")?.getAttribute("data-name")).toBe("preview");
+    expect(place.textContent?.trim()).toBe("Nothing selected");
     dom.root.querySelector<HTMLAnchorElement>(".nb-versions .k2-event a.k2-row-open")!.click();
     await select();
     expect(`${dom.window.location.pathname}${dom.window.location.search}`).toBe(
@@ -489,6 +504,30 @@ describe("version history restore", () => {
     dom.window.history.back();
     await waitFor(() => !dom.root.querySelector("article"));
     expect(dom.window.location.search).not.toContain("version=");
+  });
+
+  test("the only version opens by itself without touching the address, until a view of it is chosen", async () => {
+    const address = () => `${dom.window.location.pathname}${dom.window.location.search}`;
+    const list = buildVersionsUrl("Book01", "Note01");
+    mount(false, null);
+    // from the first picture on: nothing asks to choose a version
+    const detail = () => dom.root.querySelector('[data-k2-part="Pane"][data-detail]')!;
+    expect(detail().hasAttribute("data-detail-default")).toBe(true);
+    expect(dom.root.querySelector("[data-detail-empty]")).toBeNull();
+    await select();
+    expect(address()).toBe(list);
+    button("Changes")!.click();
+    await waitFor(() => address() !== list);
+    expect(new URLSearchParams(dom.window.location.search).get("version")).toBe("Version01");
+    expect(detail().hasAttribute("data-detail-default")).toBe(false);
+  });
+
+  test("a note without a version says so in one sentence over the whole width", () => {
+    mount(false, null, undefined, {}, []);
+    const empty = dom.root.querySelector('[data-k2-part="Empty"]')!;
+    expect(empty.querySelector("svg.k2-ill")?.getAttribute("data-name")).toBe("welcome");
+    expect(empty.textContent?.trim()).toBe("No versions yet.");
+    expect(dom.root.querySelector("[data-detail-empty], [data-detail]")).toBeNull();
   });
 
   test("the restored notice appears once and Undo restores the previous version", async () => {

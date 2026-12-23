@@ -173,6 +173,18 @@ describe("the notes list", () => {
     expect(html).not.toContain('data-k2-part="Loading"');
   });
 
+  test("a tag no note carries any more says so; beside a search it stays a missing match", async () => {
+    const { list } = fixtures();
+    list.mockResolvedValue({ items: [], total: 0 });
+    const empty = async (query: string) => {
+      const html = await (await request(`/app/notebooks/book01/notes?${query}`)).text();
+      const [state] = await selectHtml(html, '[data-k2-part="Empty"]');
+      return state?.text;
+    };
+    expect(await empty("tag=garden")).toContain("No note carries this tag any more.");
+    expect(await empty("tag=garden&q=plan")).toContain("No note matches these filters.");
+  });
+
   test("the table requests only stars for rendered rows and shows them on arrival", async () => {
     const { favorites } = fixtures("write");
     favorites.mockResolvedValue([{ noteId: "note01", createdAt: timestamp }]);

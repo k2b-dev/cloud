@@ -54,6 +54,8 @@ describe("compact activity rows", () => {
     options: {
       filters?: ActivityFilters;
       opened?: MarkedEntry[];
+      /** Reads the opened files in the browser: the server had none to send. */
+      loadOpened?: () => Promise<MarkedEntry[]>;
       onFiltersChange?: (filters: ActivityFilters) => void;
       people?: { id: string; label: string }[];
     } = {},
@@ -73,7 +75,13 @@ describe("compact activity rows", () => {
           load={async () => page(items)}
           loadChain={async () => chain({})}
           retentionDays={365}
-          opened={options.opened ? { initial: options.opened, load: async () => options.opened! } : undefined}
+          opened={
+            options.loadOpened
+              ? { initial: null, load: options.loadOpened }
+              : options.opened
+                ? { initial: options.opened, load: async () => options.opened! }
+                : undefined
+          }
         />
       </LocaleProvider>
     );
@@ -240,11 +248,43 @@ describe("compact activity rows", () => {
     expect(changes.at(-1)).toEqual({ actor: "10000000-0000-4000-8000-000000000009" });
   });
 
+  test('opened files that could not be read are named in "Me", never taken for no activity, and load again', async () => {
+    let reads = 0;
+    await view([], {
+      filters: { actor: "me" },
+      loadOpened: async () => {
+        if (++reads === 1) throw new Error("unavailable");
+        return [openedFile("Grafik/Logo.svg", at(20))];
+      },
+    });
+    expect(dom.root.textContent).toContain("Die zuletzt geöffneten Dateien ließen sich nicht laden.");
+    expect(dom.root.textContent).not.toContain("Noch keine Aktivität von dir");
+    [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Erneut versuchen"))!.click();
+    await flush();
+    expect(reads).toBe(2);
+    expect(dom.root.textContent).not.toContain("ließen sich nicht laden");
+    expect(events().map((row) => row.textContent)).toEqual([expect.stringContaining("Logo.svg geöffnet")]);
+  });
+
   test('an empty "Me" leads to everyone\'s changes in one click', async () => {
     const changes: ActivityFilters[] = [];
     await view([], { filters: { actor: "me" }, opened: [], onFiltersChange: (filters) => changes.push(filters) });
     expect(dom.root.textContent).toContain("Noch keine Aktivität von dir");
-    [...dom.root.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Alle anzeigen"))!.click();
+    [...dom.root.querySelectorAll<HTMLButtonElement>("button")]
+      .find((button) => button.textContent === "die Änderungen aller anzeigen")!
+      .click();
     expect(changes).toEqual([{}]);
+  });
+
+  test("a place outside the person's storages never shows the server's folders", async () => {
+    const recorded = snapshot("users/raw-id/Angebote/Entwurf.txt", { directory: false });
+    if (recorded.visibility !== "full") throw new Error("Expected snapshot fixture");
+    const { placeDescriber } = await import("../src/frontend/history-requests");
+    const { noteSentence, plain, historyRows } = await import("../src/frontend/history-actions");
+    const { historyMessages } = await import("../src/frontend/history-messages");
+    const described = { ...env, describePlace: placeDescriber([], { personal: "Persönlich", otherStorage: "anderer Ablage" }, "de") };
+    const uploaded = entry({ action: "file.upload", before: hidden, after: { ...recorded, publicBaseId: null, relativePath: null } });
+    const [row] = historyRows([uploaded], { batches: true });
+    expect(plain(noteSentence(row!, historyMessages("de"), described, { links: true })!)).toBe("Entwurf.txt hochgeladen in anderer Ablage");
   });
 });

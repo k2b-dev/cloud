@@ -20,6 +20,7 @@ import {
   formatFileViewSize,
   getFileViewPreviewKind,
   MarkdownView,
+  Placeholder,
   prompts,
   ScrollArea,
 } from "@k2b/ui";
@@ -454,8 +455,8 @@ export function AssistantContextViewAll(props: { onClick: () => void; count?: nu
   );
 }
 
-export function AssistantContextEmpty(props: { children: JSX.Element }) {
-  return <p class="text-xs text-dimmed">{props.children}</p>;
+export function AssistantContextEmpty(props: { text: string }) {
+  return <Placeholder variant="inline" description={props.text} />;
 }
 
 export function AssistantKnowledgeRows(props: {

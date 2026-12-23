@@ -1,5 +1,5 @@
 import { swapPage } from "@k2b/ssr/nav";
-import { Canvas, Empty, Pane, useLocale } from "@k2b/ui/v2";
+import { Canvas, Empty, Illustration, Pane, useLocale } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import GridsV2Frame from "../_frame/GridsV2Frame";
 import { basesApi } from "../bases/api";
@@ -55,7 +55,7 @@ export default function ConfigPending(props: { base: Base; config: TableConfig; 
           <div class="gv-cfg">
             <ConfigHead locale={locale()} base={base()} table={{ ...config(), fields: config().fields.length }} tab={props.tab} />
           </div>
-          <Empty icon="hammer" text={t().pendingTab} />
+          <Empty illustration={<Illustration name="welcome" />} text={t().pendingTab} />
         </Canvas>
       </Pane>
     </GridsV2Frame>

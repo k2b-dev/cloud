@@ -1,7 +1,7 @@
 import { chooseFiles } from "@k2b/cloud/browser/files";
 import { toBase64 } from "@k2b/stdlib";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import { Button, FileDropzone, InlineGuidance, NumberInput, Paper, Placeholder, toast, useLocale } from "@k2b/ui";
+import { Button, FileDropzone, Illustration, InlineGuidance, NumberInput, Paper, Placeholder, toast, useLocale } from "@k2b/ui";
 import { Canvas, createDraft, describeChanges, Field, Input, Section, useSettingsDialog } from "@k2b/ui/v2";
 import { batch, createEffect, createMemo, createSignal, createUniqueId, Match, on, onCleanup, Show, Switch } from "solid-js";
 import { isServer } from "solid-js/web";
@@ -214,6 +214,7 @@ export default function MailboxLogoSettings(props: { mailboxId: string; canManag
     const confirmed = await settings.confirm(messages().removeLogoDescription, {
       title: messages().removeLogoTitle,
       confirmText: messages().removeLogo,
+      danger: true,
     });
     if (confirmed) await remove.mutate(current.versionId);
   };
@@ -254,20 +255,17 @@ export default function MailboxLogoSettings(props: { mailboxId: string; canManag
                 )}
               </Match>
               <Match when={logo() === null}>
-                <Placeholder icon="ti ti-photo" title={messages().noLogo} description={messages().noLogoDescription} />
+                <Placeholder illustration={<Illustration name="upload" />} description={messages().noLogo} />
               </Match>
-              <Match when={logoQuery.error() && !logoQuery.loading()}>
-                <Placeholder
-                  state="error"
-                  title={messages().failedLoadLogo}
-                  description={logoQuery.error()?.message === messages().failedLoadLogo ? undefined : logoQuery.error()?.message}
-                  action={
-                    <Button variant="secondary" size="sm" type="button" onClick={() => void logoQuery.refresh()}>
-                      <i class="ti ti-refresh" aria-hidden="true" />
-                      {messages().retry}
-                    </Button>
-                  }
-                />
+              <Match when={!logoQuery.loading() && logoQuery.error()}>
+                {(error) => (
+                  <Placeholder
+                    state="error"
+                    title={error().message === messages().failedLoadLogo ? undefined : messages().failedLoadLogo}
+                    description={error().message}
+                    inlineAction={{ label: messages().retry, onClick: () => void logoQuery.refresh() }}
+                  />
+                )}
               </Match>
               <Match when={true}>
                 <Placeholder state="loading" title={messages().loadingLogo} />

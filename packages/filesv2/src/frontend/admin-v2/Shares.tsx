@@ -7,9 +7,11 @@ import {
   Button,
   Canvas,
   confirm,
+  Empty,
   Facts,
   Failed,
   Icon,
+  Illustration,
   type NavProps,
   Pane,
   Table,
@@ -83,6 +85,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
           title: t().revokeQuestion({ name: share.title }),
           description: t().revokeText,
           confirm: t().revoke,
+          danger: true,
           cancel: t().cancel,
         }))
       )
@@ -90,7 +93,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
       await revocationFor(share.id).mutate(share);
     };
     return (
-      <Button variant={button.detail ? undefined : "ghost"} mutation={revocation} failed={false} action={revoke}>
+      <Button variant={button.detail ? undefined : "ghost"} danger mutation={revocation} failed={false} action={revoke}>
         {button.detail ? t().revokeLink : t().revoke}
       </Button>
     );
@@ -113,10 +116,13 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
       : error === "session_creation_unknown" || error === "opening"
         ? t().uploadOpeningUnknown
         : t().uploadReceiptUnknown;
+  /** What the open uploads hold in all; null while only a part of them is loaded. */
   const reserved = () =>
-    uploads()
-      .rows()
-      .reduce((sum, upload) => sum + upload.size, 0);
+    uploads().fromStart && !uploads().paging.hasMore()
+      ? uploads()
+          .rows()
+          .reduce((sum, upload) => sum + upload.size, 0)
+      : null;
   const copySession = (id: string) =>
     void navigator.clipboard.writeText(id).then(
       () => toast(t().copied, { status: "ok" }),
@@ -140,9 +146,9 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                 },
                 {
                   label: t().unresolvedUploads,
-                  // the count only while there are some; "50+" when the first page is full
+                  // the count only while there are some and the list has its beginning; "50+" while more follow
                   count:
-                    !denied() && uploads().rows().length > 0
+                    !denied() && uploads().fromStart && uploads().rows().length > 0
                       ? uploads().paging.hasMore()
                         ? `${uploads().rows().length}+`
                         : uploads().rows().length
@@ -159,7 +165,10 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
       <Pane label={t().shares} scrollKey="files-admin-shares">
         <Canvas label={t().shares} height="fill">
           <div class="fa" data-det={open() ? "" : undefined}>
-            <Show when={!denied()} fallback={<Failed text={t().shareAccessDenied} onRetry={refreshCurrentPath} />}>
+            <Show
+              when={!denied()}
+              fallback={<Failed illustration={<Illustration name="lock" />} text={t().shareAccessDenied} onRetry={refreshCurrentPath} />}
+            >
               <Show when={location().after && !open()}>
                 <div class="fa-lfoot">
                   <Button href={href({ after: undefined, open: undefined })}>{t().first}</Button>
@@ -171,15 +180,7 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                   <>
                     <Show
                       when={props.shares.items.length > 0}
-                      fallback={
-                        <div class="fa-empty">
-                          <span class="fa-ic">
-                            <Icon name="world-share" />
-                          </span>
-                          <div class="fa-t1">{t().sharesEmpty}</div>
-                          <div class="fa-t2">{t().sharesEmptyText}</div>
-                        </div>
-                      }
+                      fallback={<Empty illustration={<Illustration name="welcome" />} text={t().sharesEmpty} />}
                     >
                       <div class="fa-split" data-single={open() ? undefined : ""}>
                         <div class="fa-lst">
@@ -298,7 +299,12 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                                   items={[
                                     { label: t().folder, value: share().scope || "/" },
                                     { label: t().created, value: `${share().createdBy} · ${f.date(share().createdAt)}` },
-                                    { label: t().expires, value: share().expiresAt ? f.when(share().expiresAt!) : t().noExpiry },
+                                    // the end the list names: a revoked link never reads as open-ended
+                                    {
+                                      label: t().expires,
+                                      value:
+                                        share().state !== "revoked" && share().expiresAt ? f.when(share().expiresAt!) : expiry(share()),
+                                    },
                                     {
                                       label: t().accesses,
                                       value: share().lastAccessedAt
@@ -338,20 +344,12 @@ export default function Shares(props: SharesData & { nav: NavProps; clock: Admin
                 <>
                   <Show
                     when={uploads().rows().length > 0}
-                    fallback={
-                      <div class="fa-empty">
-                        <span class="fa-ic">
-                          <Icon name="circle-check" />
-                        </span>
-                        <div class="fa-t1">{t().uploadsEmpty}</div>
-                        <div class="fa-t2">{t().uploadsEmptyText}</div>
-                      </div>
-                    }
+                    fallback={<Empty illustration={<Illustration name="done" />} text={t().uploadsEmpty} />}
                   >
                     <div class="fa-exc" data-top="">
                       <Icon name="info-circle" />
                       <div class="fa-pb">
-                        <b>{t().uploadsBudget({ size: f.bytes(reserved()) })}</b>
+                        <b>{t().uploadsBudget({ size: reserved() === null ? null : f.bytes(reserved()!) })}</b>
                         <p class="fa-hint fa-small">{t().uploadsText}</p>
                       </div>
                     </div>

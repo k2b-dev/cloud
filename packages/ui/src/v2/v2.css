@@ -7214,7 +7214,7 @@
 }
 /* A line of things that has no room wraps, in a column of any width, so no chip or action is cut in half (or lost);
    a line that fits stays one line. `Inline wrap` does so wherever it stands (a field, a ported value). */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > .k2-inline,
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-board-foot) > .k2-inline,
 .k2-ui .k2-inline[data-wrap] {
   flex-wrap: wrap;
   row-gap: 8px;
@@ -9451,9 +9451,10 @@
 .k2-ui .k2-codefield[data-invalid]:not(:focus-within) {
   border-color: var(--k2-bad);
 }
-/* A plain field (`plain`) is its place: no edge, corners or ring outside, so it reaches the lines its place draws. Its
-   focus is an edge of 2 px inside, over the numbers and the drawing, in the colour of focus; a wrong field's edge
-   inside is 1 px in the colour of an error. The edge is a layer over the field, above its numbers (z-index 2). */
+/* A plain field (`plain`) is its place: no edge, corners or ring, so it reaches the lines its place draws. The caret in
+   its text shows the focus, as in a note; a field that only reads has no caret, so its focus is a line of 1 px inside.
+   A wrong field's line inside is 1 px in the colour of an error. The line is a layer over the field, above its numbers
+   (z-index 2). */
 .k2-ui .k2-codefield[data-plain] {
   position: relative;
   border: 0;
@@ -9469,13 +9470,13 @@
   z-index: 3;
   pointer-events: none;
 }
-.k2-ui .k2-codefield[data-plain]:focus-within::after {
-  box-shadow: inset 0 0 0 2px var(--k2-blue);
+.k2-ui .k2-codefield[data-plain][data-readonly]:not([data-invalid]):focus-within::after {
+  box-shadow: inset 0 0 0 1px var(--k2-line-control);
 }
-.k2-ui .k2-codefield[data-plain][data-invalid]:not(:focus-within)::after {
+.k2-ui .k2-codefield[data-plain][data-invalid]::after {
   box-shadow: inset 0 0 0 1px var(--k2-bad);
 }
-/* forced colours drop every shadow: the edges inside stand as outlines in the system's colours, focus in Highlight,
+/* forced colours drop every shadow: the lines inside stand as outlines in the system's colours, focus in Highlight,
    a wrong field dashed, as forced colours have no colour of an error */
 @media (forced-colors: active) {
   .k2-ui .k2-codefield[data-plain]:focus-within::after {
@@ -16684,17 +16685,18 @@
 .k2-ui .k2-menu[data-covered] {
   visibility: hidden;
 }
-/* Tip: a short hint, dark, in the meta role */
+/* Tips share the floating surface of their local theme. */
 .k2-ui .k2-tip {
   margin: 0;
-  border: 0;
+  border: var(--k2-hairline);
   display: inline-block;
   max-width: min(360px, calc(100vw - 16px));
-  background: var(--k2-n950);
-  color: var(--k2-surface);
+  background: var(--k2-surface);
+  color: var(--k2-text);
+  box-shadow: var(--k2-float);
   font: var(--k2-t-meta);
-  padding: 4px 8px;
-  border-radius: var(--k2-r-mark);
+  padding: 6px 10px;
+  border-radius: var(--k2-r-overlay);
   overflow-wrap: anywhere;
   pointer-events: none;
 }
@@ -18981,7 +18983,7 @@
   }
   /* Full-page states stay centred when the panes stack. When the side pane moves into a drawer, the
      remaining pane can use the full height for its footer. Tall contents still scroll with the split. */
-  .k2-ui .k2-split > .k2-pane:has(> .k2-scroll > .k2-state[data-done]),
+  .k2-ui .k2-split > .k2-pane:has(> .k2-scroll > .k2-state > .k2-ill),
   .k2-ui .k2-split > .k2-pane:has(> .k2-scroll > .k2-state[data-fill]),
   .k2-ui .k2-split[data-flows] > .k2-pane:has(.k2-btn[data-opens-side]) {
     flex: 1 0 auto;
@@ -20179,7 +20181,12 @@
   max-width: none;
   text-align: center;
 }
+/* the action and the comma after it stay on one line; long words of the action still wrap */
+.k2-ui .k2-state-way {
+  white-space: nowrap;
+}
 .k2-ui .k2-state-inline {
+  white-space: normal;
   color: var(--k2-app-text);
   font: inherit;
   font-weight: 500;
@@ -20260,14 +20267,15 @@
 .k2-ui .k2-state:has(> .k2-ill) > .k2-state-ways {
   justify-content: center;
 }
-/* A drawing's place is lower than a page: the motif is smaller and gives its height to the words first. */
-.k2-ui :is(.k2-canvas, .k2-board-body) .k2-state:has(> .k2-ill) {
+/* A drawing's place is lower than a page: the motif is smaller and gives its height to the words first. `Empty fill`
+   is all a page-high drawing holds, so it keeps the size of a page. */
+.k2-ui :is(.k2-canvas, .k2-board-body) .k2-state:not([data-fill]):has(> .k2-ill) {
   flex: 1 1 auto;
   justify-content: safe center;
   min-height: 0;
   padding-block: 8px;
 }
-.k2-ui :is(.k2-canvas, .k2-board-body) .k2-state > .k2-ill {
+.k2-ui :is(.k2-canvas, .k2-board-body) .k2-state:not([data-fill]) > .k2-ill {
   flex: 0 1 72px;
   width: 96px;
   height: 72px;
@@ -20296,7 +20304,7 @@
 @media not all and (min-width: 1024px) {
   /* The scroll area's spacer already clears the floating button for full-page states. Rows at a list's end, a drawing, a
      menu and a lookup are no free place: the button never stands over their middle. */
-  .k2-ui .k2-ws:has(> .k2-fab) .k2-state:has(> .k2-ill):not([data-done], [data-fill], :is(.k2-virtual-end, tr[data-more], .k2-table-phone[data-virtual], .k2-canvas, .k2-board-body, .k2-pop, .k2-menu, .k2-lookup-state, .k2-nav, .k2-rowbox) *) {
+  .k2-ui .k2-ws:has(> .k2-fab) .k2-state:has(> .k2-ill):not([data-done], [data-fill], .k2-pane > .k2-scroll > *, :is(.k2-virtual-end, tr[data-more], .k2-table-phone[data-virtual], .k2-canvas, .k2-board-body, .k2-pop, .k2-menu, .k2-lookup-state, .k2-nav, .k2-rowbox) *) {
     padding-bottom: 80px;
   }
   /* the main action the floating button repeats (`Empty action floats`) leaves the state, as it leaves a head: one main
@@ -22258,33 +22266,15 @@
   cursor: default;
   opacity: 0.6;
 }
-/* nothing on the board: motif, title, one sentence and the way to add, inside the dashed room of two rows */
-.k2-ui .k2-board-empty {
+/* nothing on the board: the shared state in the middle of its free ground, over the quiet things in the foot */
+.k2-ui .k2-board:has(> .k2-board-empty) {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 360px;
-  padding: 32px 16px;
-  text-align: center;
-  background: var(--k2-surface);
-  border: 1.5px dashed var(--k2-n200);
-  border-radius: 12px;
 }
-.k2-ui .k2-board-empty-title {
-  margin-top: 4px;
-  font: var(--k2-t-body);
-  font-weight: 600;
-  color: var(--k2-text);
-}
-.k2-ui .k2-board-empty-text {
-  max-width: 44ch;
-  color: var(--k2-muted);
-  overflow-wrap: anywhere;
-}
-.k2-ui .k2-board-empty > .k2-btn {
-  margin-top: 4px;
+.k2-ui .k2-board-empty {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
 }
 /* quiet things under the tiles (legal links), on the board's ground at its edge */
 .k2-ui .k2-board-foot {
@@ -22332,9 +22322,6 @@
   }
   .k2-ui .k2-board-tile[data-size="small"] .k2-board-source {
     display: none;
-  }
-  .k2-ui .k2-board-empty {
-    min-height: 0;
   }
 }
 @media (forced-colors: active) {

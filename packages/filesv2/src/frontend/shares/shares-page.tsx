@@ -4,7 +4,7 @@ import { filesService } from "../../service";
 import { loadPlaces, type PlacesService } from "../v2/places-loader";
 import { ACCESS_DAYS, CONTENT_SHOWN, type FilesSharesProps, hasShareStorage, type SharesTab } from "./shares-model";
 
-type SharesService = Pick<typeof filesService, "bases" | "listShares" | "shareAccess" | "entry"> & PlacesService;
+type SharesService = Pick<typeof filesService, "bases" | "listShares" | "ownShare" | "shareAccess" | "entry"> & PlacesService;
 
 /** A UTC calendar date, `YYYY-MM-DD`, as the access counts take it. */
 const utcDate = (at: Date) => at.toISOString().slice(0, 10);
@@ -20,7 +20,10 @@ export async function loadShares(
     service.listShares(call).catch(() => null),
     loadPlaces(call, service),
   ]);
-  const open = (options.open && page?.items.find((share) => share.id === options.open)) || null;
+  // a link from a later page of the list, or beside a list that failed, is read by itself
+  const open = options.open
+    ? (page?.items.find((share) => share.id === options.open) ?? (await service.ownShare(call, options.open).catch(() => null)))
+    : null;
   const bases = storage?.items ?? null;
   const now = new Date(options.now);
   const paths = open && hasShareStorage(bases, open) ? (open.kind === "inbox" ? [open.scope] : open.items) : [];
@@ -51,6 +54,7 @@ export async function loadShares(
     ...places,
     tab: options.tab,
     open,
+    openFailed: options.open !== null && !open,
     access,
     openEntries,
     q: options.q,

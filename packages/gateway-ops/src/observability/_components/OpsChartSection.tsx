@@ -1,6 +1,6 @@
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { ChartSnapshotView, useLocale } from "@k2b/ui";
-import { Canvas, Empty, Failed, Section, Table } from "@k2b/ui/v2";
+import { Canvas, Empty, Failed, Illustration, Section, Table } from "@k2b/ui/v2";
 import { createSignal, type JSX, Show } from "solid-js";
 import { gatewayOpsMessages } from "../../messages";
 import type { OpsChart } from "./ops-chart";
@@ -14,6 +14,8 @@ export function OpsChartSection(props: {
   icon: string;
   /** The text when there are no values. */
   empty: string;
+  /** Its motif: `filter` where a filter leaves none. */
+  motif?: "welcome" | "filter";
   /** Height of the drawing in px. */
   height?: number;
   children?: JSX.Element;
@@ -39,7 +41,10 @@ export function OpsChartSection(props: {
         fallback={
           <Canvas label={props.chart.title} height={props.height ?? 240}>
             <Show when={!props.chart.error} fallback={<Failed text={props.chart.error ?? ""} onRetry={() => void refreshCurrentPath()} />}>
-              <Show when={rows().length > 0} fallback={<Empty icon="chart-bar-off" text={props.empty} />}>
+              <Show
+                when={rows().length > 0}
+                fallback={<Empty illustration={<Illustration name={props.motif ?? "welcome"} />} text={props.empty} />}
+              >
                 <ChartSnapshotView
                   snapshot={props.chart.snapshot}
                   selectedKey={selected()}

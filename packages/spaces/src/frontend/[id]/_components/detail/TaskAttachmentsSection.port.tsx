@@ -169,6 +169,7 @@ export default function TaskAttachmentsSection(props: {
       await confirm({
         description: t.deleteAttachmentQuestion({ filename: attachment.filename }),
         confirm: t.delete,
+        danger: true,
         title: t.deleteAttachment,
       })
     )

@@ -634,7 +634,7 @@ describe("Files: all versions in the switcher", () => {
   test("versions that cannot load say so, and a chosen one that cannot load keeps the list; both offer to try again", () => {
     const list = words(html({ data: ready({ versionsFailed: true }, { tab: "versions" }) }));
     expect(list).not.toContain("Version 5");
-    expect(list).toContain("Die Versionen konnten nicht geladen werden. Das Laden ändert nichts an der Automation. Erneut versuchen");
+    expect(list).toContain("Die Versionen konnten nicht geladen werden. Erneut versuchen");
     const failed = html({ data: codePageFixture("versions-error") });
     expect(versionRows(failed).length).toBe(5);
     expect(words(versionsPart(failed))).toContain("Diese Version konnte nicht geladen werden.");

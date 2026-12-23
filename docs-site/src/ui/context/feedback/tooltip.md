@@ -58,7 +58,7 @@ The target receives `aria-describedby` after mount, unless the tooltip only repe
 
 Tooltips open on hover and on visible focus, as from the keyboard. Focus without a focus ring, such as after a click or tap or when a closing menu or dialog returns it to a pointer user, opens no hint. Escape dismisses the current hint. Pointer down, pointer leave, focus out, scrolling, and resizing also close it. Touch input never opens a tooltip; on touch devices the label stays the accessible name.
 
-Keep content short and non-interactive. Do not communicate required state through a tooltip alone.
+Keep content short and non-interactive. The tooltip follows the light or dark theme of its surface. Do not communicate required state through a tooltip alone.
 
 ## Runtime
 

@@ -121,13 +121,16 @@ test("390: 16 px around, medium and large the whole width, two small side by sid
     expect(tiles.weather![1]).toBe(tiles.health![1]);
     expect(tiles.weather![2] + tiles.health![2] + 12).toBe(width);
     expect(tiles.weather![3]).toBeGreaterThanOrEqual(150);
-    // the foot (legal links) stands under the tiles at their edge
+    // the foot (legal links and a deed) stands under the tiles at their edge; what one line cannot hold wraps, so nothing
+    // of it is cut
     const foot = await page.evaluate(() => {
       const grid = document.querySelector(".k2-board-grid")!.getBoundingClientRect();
-      const box = document.querySelector(".k2-board-foot")!.getBoundingClientRect();
-      return { left: box.left - grid.left, below: box.top >= grid.bottom };
+      const line = document.querySelector(".k2-board-foot")!;
+      const box = line.getBoundingClientRect();
+      const cut = [...line.querySelectorAll("a, button")].filter((item) => item.getBoundingClientRect().right > box.right + 0.5);
+      return { left: box.left - grid.left, below: box.top >= grid.bottom, cut: cut.map((item) => item.textContent) };
     });
-    expect(foot).toEqual({ left: 0, below: true });
+    expect(foot).toEqual({ left: 0, below: true, cut: [] });
     // the small tile leaves its source out, so its name keeps its room
     await page.locator('[data-k2-board-tile="weather"] .k2-board-source').waitFor({ state: "hidden" });
     expect((await measureV2Layout(page)).problems).toEqual([]);
@@ -180,7 +183,7 @@ for (const width of [1440, 390])
   test(`${width}: arranging moves nothing: every tile keeps its box when the tools come`, async () => {
     await withPage({ width }, async (page) => {
       const before = await boxes(page);
-      await page.getByRole("button", { name: "Anpassen" }).click();
+      await page.getByRole("button", { name: "Anpassen", exact: true }).click();
       await settled(page);
       expect(await boxes(page)).toEqual(before);
     });
@@ -263,27 +266,32 @@ test("a long press on a tile asks to arrange; a click on its link does not", asy
 });
 
 for (const width of [1440, 390])
-  test(`${width}: the empty board: motif, title, one sentence and the way to add, inside its room with its own padding`, async () => {
+  test(`${width}: the empty board: the shared state in the middle of the board's ground, without a box`, async () => {
     await withPage({ width, empty: true }, async (page) => {
       const room = await page.evaluate(() => {
         const board = document.querySelector(".k2-board")!.getBoundingClientRect();
         const empty = document.querySelector(".k2-board-empty")!;
         const box = empty.getBoundingClientRect();
-        const button = empty.querySelector(".k2-btn")!.getBoundingClientRect();
+        const words = empty.querySelector(".k2-state-text")!.getBoundingClientRect();
         const motif = empty.querySelector(".k2-ill")!.getBoundingClientRect();
+        const style = getComputedStyle(empty);
         return {
           edge: Math.round(box.left - board.left),
           text: empty.textContent,
-          // the motif and the button keep the padding of the room
-          above: Math.round(motif.top - box.top),
-          below: Math.round(box.bottom - button.bottom),
+          frame: [style.borderTopWidth, style.backgroundColor],
+          aside: Math.abs((motif.left + motif.right) / 2 - (board.left + board.right) / 2),
+          above: motif.top - box.top,
+          below: box.bottom - words.bottom,
         };
       });
       expect(room.edge).toBe(width < 600 ? 16 : 32);
       expect(room.text).toContain("Dein Start ist noch leer");
+      expect(room.frame).toEqual(["0px", "rgba(0, 0, 0, 0)"]);
+      expect(room.aside).toBeLessThanOrEqual(1);
+      // as much free room over the motif as under the sentence
+      expect(Math.abs(room.above - room.below)).toBeLessThanOrEqual(1);
       expect(room.above).toBeGreaterThanOrEqual(32);
-      expect(room.below).toBeGreaterThanOrEqual(32);
-      await page.getByRole("button", { name: "Widget hinzufügen" }).click();
+      await page.getByRole("button", { name: "Widgets hinzufügen" }).click();
       expect(await said(page)).toEqual(["add"]);
       expect((await measureV2Layout(page)).problems).toEqual([]);
     });

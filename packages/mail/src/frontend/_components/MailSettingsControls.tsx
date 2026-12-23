@@ -9,8 +9,8 @@ export function useMailSettings() {
   return {
     detail: <T,>(render: (close: (result?: T) => void) => JSX.Element) => host?.openDetail(render),
     discard: (dirty: () => boolean) => host?.confirmDiscard(dirty),
-    confirm: (body: string, options: { title: string; confirmText: string }) =>
-      host?.ask({ body, title: options.title, confirm: options.confirmText, cancel: messages().cancel }),
+    confirm: (body: string, options: { title: string; confirmText: string; danger?: boolean }) =>
+      host?.ask({ body, title: options.title, confirm: options.confirmText, danger: options.danger, cancel: messages().cancel }),
   };
 }
 

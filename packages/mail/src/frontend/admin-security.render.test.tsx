@@ -110,6 +110,30 @@ test("the rules tab shows its rules, and a list that cannot load fails in its pl
   expect(failed).toContain('data-k2-part="Failed"');
 });
 
+/** The state in the list's place: its motif, its words and its underlined actions. */
+const place = (page: string) => ({
+  motif: page.match(/data-k2-part="Illustration" data-name="([a-z]+)"/)?.[1],
+  actions: [...page.matchAll(/<(?:a|button)\b[^>]*k2-state-inline[^>]*>([\s\S]*?)<\/(?:a|button)>/g)].map((match) =>
+    match[1]!.replace(/<[^>]*>/g, ""),
+  ),
+});
+
+test("a list without entries, a search without a match and a failed list each show a motif and one underlined action", async () => {
+  const hono = server();
+  spyOn(security, "listPolicies").mockResolvedValue(ok([]));
+  const empty = await html(hono, "/admin/mail/security?view=rules");
+  expect(empty).toContain("Keine organisationsweiten Mail-Sicherheitsregeln.");
+  expect(place(empty)).toEqual({ motif: "welcome", actions: ["Regel hinzufügen"] });
+  const none = await html(hono, "/admin/mail/security?view=rules&rules=kern&reports=paypal");
+  expect(none).toContain("Keine Regeln passen zu „kern“.");
+  expect(place(none)).toEqual({ motif: "search", actions: ["Suche leeren"] });
+  // clearing one tab's search keeps the other tab's
+  expect(none.match(/<a\b[^>]*k2-state-inline[^>]*>/)?.[0]).toContain('href="/admin/mail/security?view=rules&amp;reports=paypal"');
+  for (const spy of spies.splice(0)) spy.mockRestore();
+  const failed = await html(server(false), "/admin/mail/security?view=rules");
+  expect(place(failed)).toEqual({ motif: "error", actions: ["Erneut versuchen"] });
+});
+
 test("opening a filtered report past the hundredth result restores its batch and leaves the search in the back link", async () => {
   const id = securityReports[0]!.id;
   const page = await html(server(true, 104), `/admin/mail/security?reports=paypal&open=${id}`);

@@ -99,7 +99,7 @@ const openDialog = (dom: { document: Document }) => {
 const pairingPage = (dom: { document: Document }) => dom.document.querySelector<HTMLElement>(".core-visit");
 /** Leaves the pairing page by its quiet "Cancel pairing" link, as a person does. */
 const leavePairing = (dom: { document: Document }) =>
-  Array.from(pairingPage(dom)?.querySelectorAll<HTMLElement>(".cv-quiet a") ?? [])
+  Array.from(pairingPage(dom)?.querySelectorAll<HTMLElement>(".cv-way a") ?? [])
     .find((link) => link.textContent?.trim() === "Cancel pairing")
     ?.click();
 /**

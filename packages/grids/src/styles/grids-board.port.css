@@ -263,13 +263,9 @@
   background: color-mix(in srgb, var(--k2-blue) 5%, var(--k2-surface));
 }
 .gb-empty {
-  height: 66px;
-  border: 1px dashed var(--k2-n300);
-  border-radius: 10px;
+  min-height: 66px;
   display: grid;
-  place-items: center;
-  color: var(--k2-n500);
-  font-size: 12.5px;
+  align-items: center;
 }
 .gb-more {
   align-self: flex-start;

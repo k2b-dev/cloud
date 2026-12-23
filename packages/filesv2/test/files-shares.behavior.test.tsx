@@ -75,16 +75,59 @@ describe("the shares on v2 with their island", () => {
     expect(asked).toHaveLength(1);
     asked[0]!.resolve(Response.json({ code: "unavailable", message: "Die Freigaben sind gerade nicht erreichbar." }, { status: 503 }));
     await flush();
-    expect(dom.root.textContent).toContain("Deine Freigaben ließen sich nicht laden.");
+    const failed = dom.root.querySelector('[data-k2-part="Failed"]')!;
+    expect(failed.textContent).toBe("Freigaben nicht geladenDu kannst es erneut versuchen.");
+    expect(failed.querySelectorAll('[data-k2-part="Illustration"]')).toHaveLength(1);
     expect(dom.root.textContent).not.toContain("Front für Kundin");
     [...dom.document.querySelectorAll<HTMLButtonElement>("button")]
-      .find((button) => button.textContent?.trim() === "Erneut versuchen")!
+      .find((button) => button.textContent?.trim() === "erneut versuchen")!
       .click();
     await flush();
     expect(asked).toHaveLength(2);
     asked[1]!.resolve(Response.json({ items: pages.shareItems, next: null }));
     await flush();
-    expect(dom.root.textContent).not.toContain("ließen sich nicht laden");
+    expect(dom.root.textContent).not.toContain("nicht geladen");
     expect(dom.root.textContent).toContain("Front für Kundin");
+  });
+
+  test("a link that shares more than five things names all of them on request", async () => {
+    const dom = createDomTestHarness();
+    // happy-dom has no layout; the open link's head watches its own place in the column
+    const observer = Object.getOwnPropertyDescriptor(globalThis, "IntersectionObserver");
+    const still = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    };
+    Object.defineProperty(globalThis, "IntersectionObserver", { configurable: true, writable: true, value: still });
+    const { FilesShares, pages, ui } = modules!;
+    const open = { ...pages.shareItems[1]!, id: "many", items: Array.from({ length: 7 }, (_, index) => `Mappe ${index + 1}`) };
+    const dispose = render(
+      () =>
+        createComponent(ui.LocaleProvider, {
+          locale: "de",
+          get children() {
+            return createComponent(FilesShares, { ...pages.sharesStates.freigaben!(), open });
+          },
+        }),
+      dom.root,
+    );
+    cleanup = async () => {
+      dispose();
+      if (observer) Object.defineProperty(globalThis, "IntersectionObserver", observer);
+      else Reflect.deleteProperty(globalThis, "IntersectionObserver");
+      await dom.settlePopupTimers();
+      dom.cleanup();
+    };
+    await flush();
+    const detail = () => dom.root.querySelector("[data-detail]")!;
+    const all = () =>
+      [...detail().querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent === "Alle 7 anzeigen");
+    expect(detail().textContent).toContain("Mappe 5");
+    expect(detail().textContent).not.toContain("Mappe 6");
+    all()!.click();
+    await flush();
+    expect(detail().textContent).toContain("Mappe 7");
+    expect(all()).toBeUndefined();
   });
 });

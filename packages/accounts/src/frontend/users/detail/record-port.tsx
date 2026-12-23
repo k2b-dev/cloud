@@ -107,8 +107,8 @@ export const RecordPortSection = (props: {
   </section>
 );
 
-/** A quiet line in a ported section, such as why a section has nothing to show. */
-export const PortQuiet = (props: { children: JSX.Element }) => <p class="ar-empty">{props.children}</p>;
+/** A quiet line in a ported section that says why it is as it is. */
+export const PortQuiet = (props: { children: JSX.Element }) => <p class="ar-note">{props.children}</p>;
 
 /** A link on at the end of a ported section ("Alle Gruppen ›"). */
 export const PortMore = (props: { href: string; children: JSX.Element }) => (

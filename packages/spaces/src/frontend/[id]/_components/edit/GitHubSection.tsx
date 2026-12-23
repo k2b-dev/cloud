@@ -55,6 +55,7 @@ export function GitHubSection(props: { spaceId: string; configured: boolean; onS
         title: m.removeGithubToken,
         description: m.removeGithubTokenConfirm,
         confirm: m.removeGithubToken,
+        danger: true,
       });
       if (confirmed) void removeMut.mutate();
     } finally {
@@ -78,7 +79,7 @@ export function GitHubSection(props: { spaceId: string; configured: boolean; onS
               {m.saveGithubToken}
             </Button>
             <Show when={configured()}>
-              <Button icon="trash" busy={removeMut.loading()} disabled={busy()} onClick={() => void confirmRemove()}>
+              <Button danger icon="trash" busy={removeMut.loading()} disabled={busy()} onClick={() => void confirmRemove()}>
                 {m.removeGithubToken}
               </Button>
             </Show>

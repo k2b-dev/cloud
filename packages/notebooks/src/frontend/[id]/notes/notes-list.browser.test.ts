@@ -13,7 +13,7 @@ import { sampleNotes } from "./notes-list.fixture";
 // a small window of rows. The test stands in for the server: the page renders the sample for its address.
 const ui = resolve(import.meta.dir, "../../../../../ui");
 const origin = "https://cloud.example.test";
-const shots = process.env.CLOUD_NOTEBOOKS_NOTES_SHOTS;
+const shots = process.env.CLOUD_NOTEBOOKS_NOTES_SHOTS ?? process.env.NOTEBOOKS_V2_SHOTS;
 const PATH = "/app/notebooks/Lager1/notes";
 
 const buildHarness = async (): Promise<string> => {
@@ -266,7 +266,9 @@ describe("the notes list on v2", () => {
         const empty = tab.locator('[data-k2-part="Empty"]');
         const all = tab.locator('[data-k2-part="Tabs"]').getByRole("link", { name: "Alle Notizen" });
         await expectOutlineClean(tab);
-        expect(await empty.textContent()).toContain("Noch keine Favoriten.");
+        expect(await empty.textContent()).toBe("Noch keine Favoriten: Füge Notizen über ihr Menü hinzu.");
+        expect(await empty.locator('[data-k2-part="Illustration"]').getAttribute("data-name")).toBe("folder");
+        await shoot(tab, `favorites-none-${view.width}`);
         await all.press("Enter");
         await tab.waitForURL((url) => !url.searchParams.has("view"));
         expect(new URL(tab.url()).search).toBe("?mode=book");
@@ -394,6 +396,66 @@ describe("the notes list on v2", () => {
     }
   }, 60_000);
 
+  // `huge` has more notes than the page draws, so spacer rows stand for the rest (they once brought the hidden columns back)
+  for (const sample of ["worst", "huge"])
+    test(`${sample} on a phone: a note's name gets the row beside its star and menu, and its time stands under it`, async () => {
+      const { context, tab, errors } = await open(phone, PATH, { sample });
+      try {
+        await shoot(tab, `${sample}-row-390`);
+        const rows = await tab.locator(".nb-notes tr.nb-row").evaluateAll((items) =>
+          items.map((row) => {
+            const box = (selector: string) => row.querySelector(selector)!.getBoundingClientRect();
+            const [name, time, actions] = [box(".nb-name"), box(".nb-at"), box(".nb-acts")];
+            return {
+              cells: [...row.querySelectorAll("td")].filter((cell) => cell.getClientRects().length > 0).length,
+              half: name.width >= window.innerWidth / 2,
+              under: time.width > 0 && time.top >= box(".nb-t").bottom - 1,
+              beside: name.right <= actions.left && actions.right <= window.innerWidth,
+            };
+          }),
+        );
+        expect(rows.length).toBeGreaterThan(5);
+        expect(rows.filter((row) => row.cells !== 2 || !row.half || !row.under || !row.beside)).toEqual([]);
+        expect(await tab.locator(".k2-virtual-gap").count()).toBe(sample === "huge" ? 1 : 0);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  test("a long notebook name keeps one line and most of the sidebar's head, with every button inside", async () => {
+    const { context, tab, errors } = await open(wide, PATH, { sample: "worst" });
+    try {
+      const head = await tab.locator(".notebook-sidebar-head").evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const name = element.querySelector<HTMLElement>(".k2b-sidebar-switcher__copy > span")!;
+        const words = document.createRange();
+        words.selectNodeContents(name);
+        const parts = [...element.querySelectorAll("button")]
+          .map((button) => button.getBoundingClientRect())
+          .filter((part) => part.width > 0 && part.top < box.bottom && part.bottom > box.top);
+        return {
+          lines: new Set([...words.getClientRects()].map((line) => Math.round(line.top))).size,
+          cut: name.scrollWidth > name.clientWidth && getComputedStyle(name).textOverflow === "ellipsis",
+          // the notebook's sign and its name
+          named:
+            (name.getBoundingClientRect().right - element.querySelector(".k2b-sidebar-switcher__icon")!.getBoundingClientRect().left) /
+            box.width,
+          buttons: parts.length,
+          inside: parts.every((part) => part.left >= box.left - 1 && part.right <= box.right + 1),
+          apart: parts.every((part, index) => index === 0 || part.left >= parts[index - 1]!.right - 1),
+          // the pencil and the templates' chevron are one button in two parts
+          joined: Math.abs(parts.at(-1)!.left - parts.at(-2)!.right) <= 1,
+        };
+      });
+      expect(head).toMatchObject({ lines: 1, cut: true, buttons: 4, inside: true, apart: true, joined: true });
+      expect(head.named).toBeGreaterThanOrEqual(0.5);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("on a phone the notebook search stays in the filter bar, and New note is the floating button", async () => {
     const { context, tab, errors } = await open(phone, PATH, { hostSearch: true });
     try {
@@ -461,8 +523,9 @@ describe("the notes list on v2", () => {
         expect(await hundredth.locator(".nb-t").textContent()).toBe("Kundenanfrage Kraus (10)");
         expect(await hundredth.locator("button[aria-pressed]").getAttribute("aria-pressed")).toBe("true");
         await tab.waitForFunction(() => document.querySelector(".nb-notes")!.scrollHeight > 6000);
+        // a phone's rows are taller, since the time stands under the name
         await list.evaluate((area) => {
-          area.scrollTop = 5000;
+          area.scrollTop = 114 * area.querySelector("tr.nb-row")!.getBoundingClientRect().height;
         });
         await table.locator('[data-virtual-index="115"]').waitFor();
         expect(requested).toEqual([2, 2, 3]);

@@ -295,7 +295,7 @@
   color: var(--k2-n950);
   white-space: nowrap;
 }
-.ar-line .ar-quiet {
+.ar-line .ar-muted {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -313,7 +313,7 @@
   font-weight: 500;
   color: var(--k2-blue-ink);
 }
-.ar-empty {
+.ar-note {
   color: var(--k2-n500);
 }
 
@@ -362,7 +362,7 @@
   .ar-kv {
     grid-template-columns: 104px minmax(0, 1fr);
   }
-  .ar-line .ar-quiet[data-wide] {
+  .ar-line .ar-muted[data-wide] {
     display: none;
   }
 }

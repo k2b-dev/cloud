@@ -1,6 +1,6 @@
 import type { LinkNavigateEvent } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
-import { AppWorkspace, Button, IconButtonLink, PageTitle, useLocale } from "@k2b/ui";
+import { AppWorkspace, Button, IconButtonLink, PageTitle, Placeholder, useLocale } from "@k2b/ui";
 import { createSignal, For, type JSX, Show } from "solid-js";
 import type { z } from "zod";
 import { chatMessages } from "../messages";
@@ -110,7 +110,14 @@ export default function ChatThreadsPage(props: {
             <>
               <Show
                 when={props.status !== "failed"}
-                fallback={<ThreadsFailed message={t().threadsLoadFailed} retry={t().retry} onRetry={props.onRetry} />}
+                fallback={
+                  <Placeholder
+                    class="flex-1"
+                    state="error"
+                    description={t().threadsLoadFailed}
+                    inlineAction={{ label: t().retry, onClick: () => props.onRetry() }}
+                  />
+                }
               >
                 {row("all", t().allThreads, props.conversation.unread, props.conversation.lastMessage, t().allThreadsHint)}
                 {row(
@@ -122,15 +129,7 @@ export default function ChatThreadsPage(props: {
                 )}
                 <For each={activeThreads(props.threads)}>{thread}</For>
                 <Show when={props.status === "ready" && activeThreads(props.threads).length === 0}>
-                  <p class="chat-threads-page__empty">
-                    {(
-                      props.conversation.kind === "system"
-                        ? props.conversation.permission !== "read"
-                        : props.conversation.permission === "admin"
-                    )
-                      ? t().noThreadsYetAdmin
-                      : t().noThreadsYet}
-                  </p>
+                  <Placeholder class="flex-1" description={t().noThreadsYet} />
                 </Show>
                 <Show when={archivedThreads(props.threads).length > 0}>
                   <AppWorkspace.SidebarItem
@@ -161,12 +160,3 @@ export default function ChatThreadsPage(props: {
     </section>
   );
 }
-
-const ThreadsFailed = (props: { message: string; retry: string; onRetry: () => void }) => (
-  <div class="chat-threads__error" role="status">
-    <span>{props.message}</span>
-    <Button size="xs" variant="ghost" onClick={() => props.onRetry()}>
-      {props.retry}
-    </Button>
-  </div>
-);

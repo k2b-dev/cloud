@@ -536,6 +536,8 @@ describe("Gruppen in the Cloud shell", () => {
         await dialog.getByRole("button", { name: "Gruppe anlegen" }).click();
         await dialog.waitFor({ state: "hidden" });
         expect(submitted).toEqual({ name: saved.label });
+        // the new group's page opens by itself; leaving before it did would cross the two navigations
+        await tab.waitForURL(`**/admin/groups/${saved.id}`);
         // Back to the directory, then a document reload: the SSR snapshot carries the same label.
         await tab.goto(new URL("/admin/groups", tab.url()).href);
         await tab.getByRole("list", { name: "Gruppen" }).getByText(saved.label, { exact: true }).waitFor();

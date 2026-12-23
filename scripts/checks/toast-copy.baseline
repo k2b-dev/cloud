@@ -152,8 +152,6 @@ packages/mail/src/frontend/mail-workspace.tsx | untitled | t().listWidthSaveFail
 packages/mail/src/frontend/mail-workspace.tsx | untitled | t().messageMoved
 packages/mail/src/frontend/mail-workspace.tsx | untitled | t().openConversationFailed
 packages/mail/src/frontend/mail-workspace.tsx | untitled | t().openConversationFailed
-packages/mail/src/frontend/mail-workspace.tsx | untitled | t().openViewFailed
-packages/mail/src/frontend/mail-workspace.tsx | untitled | t().openViewFailed
 packages/mail/src/frontend/mail-workspace.tsx | untitled | t().restoreViewFailed
 packages/mail/src/frontend/mail-workspace.tsx | untitled | t().restoreViewFailed
 packages/mail/src/frontend/mail-workspace.tsx | untitled | t().settingsRefreshFailed

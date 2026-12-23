@@ -7,6 +7,7 @@ import {
   Button,
   Dialog,
   Facts,
+  Illustration,
   Menu,
   type NavProps,
   Notice,
@@ -61,11 +62,11 @@ export default function ProjectsScreen(props: { nav: NavProps; data: AiProjectsD
   const removeMutation = mutation.create({
     onBefore: () => ({ intent: { listHref: listHref() } }),
     mutation: async ([project]: [project: AiProjectRow], { abortSignal, intent }) => {
-      // k2b-ui gap: a destructive question asks with a red button once #4275 lands (danger: true).
       const agreed = await Dialog.confirm({
         title: s().deleteProject,
         description: s().deleteProjectConfirm({ name: project.name }),
         confirm: s().delete,
+        danger: true,
       });
       if (!agreed) return;
 
@@ -123,11 +124,11 @@ export default function ProjectsScreen(props: { nav: NavProps; data: AiProjectsD
         empty={
           data().search
             ? {
-                icon: "filter-off",
+                illustration: <Illustration name="search" />,
                 text: s().noProjectsMatch({ search: data().search }),
-                action: { label: t().showAll, href: contentHref({ sec: "projects", search: "", page: 1 }) },
+                inlineAction: { label: t().showAll, href: contentHref({ sec: "projects", search: "", page: 1 }) },
               }
-            : { icon: "folders", text: s().noProjects }
+            : { illustration: <Illustration name="welcome" />, text: s().noProjects }
         }
         phone={(project) => ({
           // slot for #4208/#4223 (DP): the Project's mark leads the phone row

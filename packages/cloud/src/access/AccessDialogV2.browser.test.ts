@@ -721,7 +721,8 @@ describe("the access dialog on v2", () => {
         // nobody is found: one quiet line, no box
         await dialog.getByRole("searchbox").fill("zz");
         await dialog.getByText("Niemand heißt „zz“.", { exact: false }).waitFor();
-        expect(await dialog.locator('[data-k2-part="Empty"]').count()).toBe(0);
+        expect(await dialog.locator('[data-k2-part="Empty"]').count()).toBe(1);
+        expect(await dialog.locator('[data-k2-part="Empty"] .k2-ill').count()).toBe(0);
         await clean(tab);
 
         // found: a row that adds

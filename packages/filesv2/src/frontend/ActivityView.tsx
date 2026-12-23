@@ -30,10 +30,13 @@ import {
   sameActor,
 } from "./history-actions";
 import { type HistoryMessages, useHistoryMessages } from "./history-messages";
-import { MoreFooter } from "./history-pages";
+import { OlderState } from "./history-pages";
 import { type ActivityFilters, type ActivityRequest, type ActivityWhen, activityRequest } from "./history-requests";
 import { HistoryRow, HistoryRunRow, OpenedRow, SkeletonRows } from "./history-rows";
 import MissingItemView from "./MissingItemView";
+import { focusSearch } from "./search-focus";
+import { useStartMessages } from "./start/start-messages";
+import { useStateMessages } from "./state-messages";
 import { ActivityScope } from "./v2/activity-scope";
 
 /* ------------------------------------------------------------------ activity view */
@@ -152,6 +155,8 @@ export type ActivityViewProps = {
 
 export default function ActivityView(props: ActivityViewProps) {
   const h = useHistoryMessages();
+  const s = useStateMessages();
+  const start = useStartMessages();
   const locale = useLocale();
   const source = () => filterKey(props.filters);
   const pages = query.createInfinite({
@@ -191,10 +196,17 @@ export default function ActivityView(props: ActivityViewProps) {
     initial: props.opened?.initial ? { source: "opened", data: props.opened.initial } : undefined,
     load: (_, { abortSignal }) => props.opened!.load(abortSignal),
   });
-  // A failed list of opened files leaves "Me" with the changes; they stay reachable in each file's details.
-  const opened = () => (mine() && !recent.error() ? (recent.data() ?? []) : []);
+  const opened = () => (mine() ? (recent.data() ?? []) : []);
   // Scoped views name one place; opened files then belong to no filter and stay out.
   const narrowed = () => !!(props.filters.baseId || props.filters.action || props.filters.when || props.filters.q);
+  // Without its opened files "Me" shows the changes and says what is missing, also while it reads them again.
+  const [retryingRecent, setRetryingRecent] = createSignal(false);
+  const retryRecent = async () => {
+    setRetryingRecent(true);
+    await recent.refresh();
+    setRetryingRecent(false);
+  };
+  const recentFailed = () => mine() && !narrowed() && loadedOnce() && (!!recent.error() || retryingRecent());
   const groups = createMemo(() =>
     activityDays(rows(), narrowed() ? [] : opened(), { complete: !pages.hasMore(), locale: locale(), t: h(), env: props.env }),
   );
@@ -219,6 +231,7 @@ export default function ActivityView(props: ActivityViewProps) {
     if (pages.error()) throw new Error(h().olderFailed);
   };
 
+  let section: HTMLElement | undefined;
   const limited = () => visiblePages().some((page) => page.searchLimitReached);
   const [text, setText] = createSignal(props.filters.q ?? "");
   // Back and forward change the URL; the field follows it.
@@ -283,17 +296,6 @@ export default function ActivityView(props: ActivityViewProps) {
       actor: chosenPerson ?? (mine() ? "me" : undefined),
     });
   };
-  const placeLabel = () => props.bases.find((base) => base.id === props.filters.baseId)?.label;
-  const emptyText = () => {
-    const place = placeLabel();
-    const range = props.filters.when
-      ? h()[({ today: "rangeToday", "7": "range7", "30": "range30", "365": "range365" } as const)[props.filters.when]]
-      : null;
-    if (place && range) return h().emptyIn.replace("{place}", place).replace("{range}", range);
-    if (range) return h().emptyRange.replace("{range}", range);
-    if (place) return h().emptyPlace.replace("{place}", place);
-    return h().emptyAny;
-  };
   const loadedOnce = () => visiblePages().length > 0;
   const actionLabel = (action: HistoryAction) => {
     const labels: Partial<Record<HistoryAction, string>> = {
@@ -318,7 +320,7 @@ export default function ActivityView(props: ActivityViewProps) {
   };
 
   return (
-    <section class="filesv2-history" aria-label={h().activity}>
+    <section ref={section} class="filesv2-history" aria-label={h().activity}>
       <header class="filesv2-history-head">
         <h1 class="filesv2-history-head__title">{h().activity}</h1>
         <TextInput
@@ -463,26 +465,42 @@ export default function ActivityView(props: ActivityViewProps) {
               loadChain={props.loadChain}
               loadBatch={props.loadBatch}
               retentionDays={props.retentionDays}
+              filtered={filtered()}
+              onResetFilters={resetFilters}
               onClearSearch={() => {
                 setText("");
                 change({ q: undefined });
+                focusSearch(section);
               }}
               onChanged={() => void pages.refresh()}
             />
           }
         >
           <div class="filesv2-history-list" classList={{ "filesv2-history-list--feed": groups().length > 0 }}>
+            <Show when={recentFailed()}>
+              <InlineGuidance role="alert" tone="danger">
+                {start().recentFailed}{" "}
+                <Button size="sm" variant="text" loading={retryingRecent()} onClick={() => void retryRecent()}>
+                  {h().retry}
+                </Button>
+              </InlineGuidance>
+            </Show>
             <Switch>
               <Match when={props.filters.baseId?.startsWith("freeipa:") || isHistoryUnavailable(pages.error())}>
-                <HistoryUnavailable />
+                <Placeholder
+                  class="filesv2-history-state"
+                  description={h().historyLocalOnly}
+                  illustration={<Illustration name="missing" />}
+                />
               </Match>
               <Match when={!loadedOnce() && pages.error()}>
                 <Placeholder
                   state="error"
+                  class="filesv2-history-state"
                   title={h().errorTitle}
-                  description={h().errorText}
+                  description={filtered() ? s().againFilters : s().againText}
                   illustration={<Illustration name="error" />}
-                  inlineAction={{ label: h().retry, onClick: () => void pages.refresh() }}
+                  inlineAction={{ label: s().again, onClick: () => void pages.refresh() }}
                 />
               </Match>
               <Match when={!loadedOnce()}>
@@ -499,33 +517,37 @@ export default function ActivityView(props: ActivityViewProps) {
                 </div>
               </Match>
               <Match when={groups().length === 0 && (pages.hasMore() || pages.error())}>
-                <p class="filesv2-history-scanned">{h().nothingVisibleYet}</p>
-                <MoreFooter
-                  hasMore={pages.hasMore()}
-                  loadingMore={pages.loadingMore()}
+                <OlderState
                   failed={!!pages.error()}
-                  limitReached={limited()}
+                  hasMore={pages.hasMore()}
+                  loading={pages.loadingMore()}
                   onMore={() => void (pages.hasMore() ? pages.loadMore() : pages.refresh())}
                 />
               </Match>
+              {/* opened files that are not read yet may still fill the list */}
+              <Match when={groups().length === 0 && mine() && !narrowed() && (recentFailed() || recent.loading())}>{null}</Match>
               <Match when={groups().length === 0 && mine() && !narrowed()}>
                 {/* Nothing of their own yet: the way to everyone else's changes is one click. */}
                 <Placeholder
-                  state="empty"
+                  class="filesv2-history-state"
                   title={h().noMineTitle}
-                  description={h().noMineText}
-                  illustration={<Illustration name="done" />}
-                  inlineAction={{ label: h().showAll, onClick: () => change({ actor: undefined }) }}
+                  description={s().can}
+                  illustration={<Illustration name="welcome" />}
+                  inlineAction={{ label: h().showEveryone, onClick: () => change({ actor: undefined }) }}
+                />
+              </Match>
+              <Match when={groups().length === 0 && filtered()}>
+                <Placeholder
+                  state="no-results"
+                  class="filesv2-history-state"
+                  title={h().emptyTitle}
+                  description={s().can}
+                  illustration={<Illustration name="filter" />}
+                  inlineAction={{ label: s().resetFilters, onClick: resetFilters }}
                 />
               </Match>
               <Match when={groups().length === 0}>
-                <Placeholder
-                  state={filtered() ? "no-results" : "empty"}
-                  title={filtered() ? h().emptyTitle : h().noActivityTitle}
-                  description={filtered() ? emptyText() : h().noActivityText}
-                  illustration={<Illustration name={filtered() ? "filter" : "welcome"} />}
-                  inlineAction={filtered() ? { label: h().resetFilters, onClick: resetFilters } : undefined}
-                />
+                <Placeholder class="filesv2-history-state" description={h().noActivity} illustration={<Illustration name="welcome" />} />
               </Match>
               <Match when={groups().length > 0}>
                 <Show when={pages.error() && pages.error() === refreshError()}>

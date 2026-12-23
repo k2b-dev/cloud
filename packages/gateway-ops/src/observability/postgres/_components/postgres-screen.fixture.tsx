@@ -22,8 +22,15 @@ const table = (schema: string, name: string, extra: Partial<PostgresTableRow> = 
   ...extra,
 });
 
-/** Postgres from invented diagnostics; `worst` adds the longest names, failed sessions and every warning. */
-export const PostgresScreenFixture = (props: { search?: string; worst?: boolean; many?: boolean; locale?: string }) => {
+/** Postgres from invented diagnostics; `none` finds no table, `error` could not read them, `worst` adds the longest names, failed sessions and every warning. */
+export const PostgresScreenFixture = (props: {
+  search?: string;
+  worst?: boolean;
+  many?: boolean;
+  none?: boolean;
+  error?: string;
+  locale?: string;
+}) => {
   const locale = props.locale ?? "de";
   const state = postgresQuery(locale, schemas).parse(new URLSearchParams(props.search ?? "")).state;
   const tables = [
@@ -57,6 +64,7 @@ export const PostgresScreenFixture = (props: { search?: string; worst?: boolean;
         schemas={schemas}
         state={state}
         ignored={null}
+        error={props.error ?? null}
         cells={[
           { icon: "database", label: "Speicher", value: "2,1 GB", meta: "214 Tabellen" },
           { icon: "plug-connected", label: "Verbindungen", value: "82/100", meta: "12 aktiv", tone: "warn" },
@@ -86,7 +94,7 @@ export const PostgresScreenFixture = (props: { search?: string; worst?: boolean;
               ]
             : []
         }
-        tables={tables}
+        tables={props.none || props.error ? [] : tables}
         tablesTotal="214"
         charts={{ schemaSize: charts[0]!, largest: charts[1]!, schemaRows: charts[2]! }}
         sessions={{

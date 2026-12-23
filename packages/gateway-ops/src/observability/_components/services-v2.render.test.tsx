@@ -118,9 +118,43 @@ describe("the service pages of Observability on the server", () => {
     expect(render(screens.general).text).toContain("Aufbewahrung");
   });
 
+  const times = (text: string, words: string) => text.split(words).length - 1;
+
   test("a browser read that failed keeps the switch and offers a retry in place of the data", () => {
     const { text } = render(() => createComponent(telemetry.BrowserScreenFixture, { failed: true }));
     expect(text).toContain("Web-Vitals erfassen");
-    expect(text).toContain("Browser-Messungen konnten nicht geladen werden");
+    expect(times(text, "Browser-Messungen konnten nicht geladen werden")).toBe(1);
+  });
+
+  test("a storage that could not be read says so once, with its reason and a retry, and never that it is empty", () => {
+    for (const { screen, title, empty } of [
+      { screen: ValkeyScreenFixture, title: "Redis-Diagnose nicht verfügbar", empty: "Noch keine Redis-Präfixe." },
+      { screen: PostgresScreenFixture, title: "Postgres-Diagnose nicht verfügbar", empty: "Noch keine Tabellen." },
+    ]) {
+      const { html, text } = render(() => createComponent(screen, { error: "connection refused" }));
+      expect({
+        title,
+        failed: times(html, 'data-k2-part="Failed"'),
+        said: times(text, title),
+        why: times(text, "connection refused"),
+      }).toEqual({
+        title,
+        failed: 1,
+        said: 1,
+        why: 1,
+      });
+      expect(text).toContain("Erneut versuchen");
+      expect(text).not.toContain(empty);
+    }
+  });
+
+  test("a storage without a match says so once: the list with its way back, no chart that repeats it", () => {
+    for (const { screen, search, words } of [
+      { screen: ValkeyScreenFixture, search: "q=zwetschge", words: "Keine passenden Redis-Präfixe" },
+      { screen: PostgresScreenFixture, search: "q=zwetschge", words: "Keine passenden Tabellen" },
+    ]) {
+      const { html, text } = render(() => createComponent(screen, { search, none: true }));
+      expect({ words, said: times(text, words), drawn: html.includes("data-chart-kind") }).toEqual({ words, said: 1, drawn: false });
+    }
   });
 });

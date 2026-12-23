@@ -122,10 +122,12 @@ test("place search adds a pin through link confirmation; cancel leaves the docum
 test("empty search and empty map have a visible recovery path", async () => {
   const { context, page } = await open("?state=empty");
   try {
-    expect(await first(page).innerText()).toContain("Noch keine Pins.");
+    expect(await first(page).locator('.k2b-placeholder[data-variant="inline"]').innerText()).toBe(
+      "Noch keine Pins: Suche oben nach einem Ort.",
+    );
     const search = first(page).getByRole("combobox", { name: "Ort für einen Pin suchen" });
     await search.fill("Nichts");
-    await first(page).getByText("Keine Orte gefunden.", { exact: false }).waitFor();
+    await first(page).getByText("Keine Orte gefunden:", { exact: false }).waitFor();
     await search.fill("Spatz");
     await first(page)
       .getByRole("button", { name: /Ulmer Spatz/ })

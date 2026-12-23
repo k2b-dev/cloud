@@ -160,6 +160,7 @@ export const useApiKeys = (props: {
       title: t().revokeApiKey,
       description: t().revokeApiKeyConfirm({ name: key.name }),
       confirm: t().revoke,
+      danger: true,
       cancel: t().cancel,
     });
     if (agreed && (await revokeMutation(key.id).mutate()) === "error") toast(t().apiKeyRevokeFailed, { status: "bad" });

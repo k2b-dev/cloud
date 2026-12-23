@@ -889,6 +889,40 @@ describe("Mail on the v2", () => {
     }
   }, 30_000);
 
+  test("a search that could not be loaded keeps the list, says so and offers a retry", async () => {
+    const page = await open(MAIL_V2_PATH);
+    try {
+      const documents: string[] = [];
+      page.on("request", (request) => {
+        if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents.push(request.url());
+      });
+      const asked: string[] = [];
+      await page.route(/\/Box001\/workspace-(route|list)\?/, (route) => {
+        const href = new URL(route.request().url()).searchParams.get("href") ?? "";
+        if (!href.includes("q=zzzz")) return route.continue();
+        asked.push(href);
+        return asked.length === 1 ? route.fulfill({ status: 503 }) : route.continue();
+      });
+      const field = page.locator('[data-k2-workspace] [data-slot="head"] input[type="search"]');
+      await field.fill("zzzz");
+      await field.press("Enter");
+      const retry = page.getByRole("button", { name: "Erneut versuchen" });
+      await retry.waitFor({ timeout: 5000 });
+      await page.getByText("Die Postfachansicht konnte nicht geöffnet werden.").waitFor();
+      await row(page, "Holzwerk Brandt").waitFor({ state: "visible" });
+      expect(new URL(page.url()).searchParams.has("q")).toBe(false);
+      await retry.click();
+      await page.waitForURL((url) => url.searchParams.get("q") === "zzzz");
+      await retry.waitFor({ state: "detached" });
+      expect(asked).toHaveLength(2);
+      expect(await field.inputValue()).toBe("zzzz");
+      expect(documents).toEqual([]);
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   test("send problems stay reachable beside the outbox and the open mailbox is excluded from Hidden", async () => {
     const page = await open(MAIL_V2_PATH + "?sendProblems=1&hiddenOpen=1");
     try {
@@ -927,6 +961,26 @@ describe("Mail on the v2", () => {
       await settled(page);
       await choose();
       await page.getByText("Unterhaltungsansicht", { exact: true }).waitFor();
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("on the phone the mailbox menu is a sheet, and the list mode is its next step inside the window", async () => {
+    const page = await open(MAIL_V2_PATH, 390);
+    try {
+      await page.locator('.k2-ws-main > [data-slot="head"]').getByRole("button", { name: "Weitere Aktionen" }).click();
+      await page.locator('.k2-menu[data-presentation="sheet"]').waitFor();
+      await page.getByRole("menuitem", { name: "Darstellung" }).click();
+      const choices = page.getByRole("menuitemradio");
+      await choices.first().waitFor();
+      await settled(page);
+      expect(await choices.allTextContents()).toEqual(["Unterhaltungsansicht", "Nachrichtenansicht"]);
+      for (const choice of await choices.all()) {
+        const place = (await choice.boundingBox())!;
+        expect(place.x).toBeGreaterThanOrEqual(0);
+        expect(place.x + place.width).toBeLessThanOrEqual(390);
+      }
     } finally {
       await page.close();
     }
@@ -2033,7 +2087,9 @@ describe("Mail on the v2", () => {
       for (const name of ["Zusammenfassung", "Entwürfe"]) expect(await failed.textContent()).toContain(name);
       expect(await failed.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(1);
       expect(await page.locator("article.msg").count()).toBe(3);
-      await page.locator('[data-letter="DemoMsg2"]').getByText("Diese Nachricht hat keinen Inhalt").waitFor();
+      await page
+        .locator(`[data-letter="DemoMsg2"] [data-k2-part="Empty"][data-quiet]`, { hasText: "Diese Nachricht hat keinen Inhalt." })
+        .waitFor();
       const asked = page.waitForRequest("**/DemoMsg1/body-request");
       await page.locator('[data-letter="DemoMsg1"]').getByRole("button", { name: "Erneut versuchen" }).click();
       expect((await asked).postDataJSON()).toEqual({ retry: true });
@@ -2052,10 +2108,17 @@ describe("Mail on the v2", () => {
     });
     try {
       const message = page.locator('[data-letter="DemoMsg1"]');
-      await message.getByText("Mail kann ihn gerade nicht vom Postfach laden.").waitFor();
+      // one quiet line in the place of the text, with its retry in the sentence and no box
+      const unavailable = message.locator(`[data-k2-part="Failed"][data-quiet]`, {
+        hasText: "Mail kann den Inhalt gerade nicht vom Postfach laden.",
+      });
+      await unavailable.waitFor();
+      expect(await message.locator(`[data-k2-part="Notice"]`, { hasText: "Postfach" }).count()).toBe(0);
       expect(asked).toEqual([{}]);
+      const answered = page.waitForResponse("**/DemoMsg1/body-request");
       await message.getByRole("button", { name: "Erneut versuchen" }).click();
-      await page.waitForFunction(() => !document.querySelector('[data-letter="DemoMsg1"] [aria-busy="true"]'));
+      await answered;
+      await unavailable.waitFor();
       expect(asked).toEqual([{}, { retry: true }]);
     } finally {
       await page.close();
@@ -2337,19 +2400,18 @@ describe("Mail on the v2", () => {
     }
   }, 60_000);
 
-  // The server sends the hits as the browser then shows them; without a match the row says none, in English too.
-  test("the server sends the search's head row and its marks; no match says 0, and English says results", async () => {
+  // The server sends the hits as the browser then shows them; without a match only the empty place speaks.
+  test("the server sends the search's head row and its marks; no match has no head row, and English says results", async () => {
     const html = await (await fetch(`${suite.server.url}${MAIL_V2_PATH}?q=Angebot`)).text();
     expect(html).toContain("3 Treffer");
     expect(html).toContain('data-k2-part="Hit"');
     const none = await open(`${MAIL_V2_PATH}?q=Angebot%202027&inbox=empty`);
     try {
-      expect(await none.locator(".msearch .hits").textContent()).toBe("0 Treffer");
+      expect(await none.locator(".msearch").count()).toBe(0);
       expect(await none.getByText("Nichts gefunden für „Angebot 2027“").count()).toBe(1);
-      // one way back: the head row's link, which stands in the same place with hits or without; the empty place adds none
-      expect(await none.getByRole("link", { name: "Suche zurücksetzen" }).count()).toBe(1);
-      expect(await none.getByRole("button", { name: "Suche zurücksetzen" }).count()).toBe(0);
-      expect(await none.locator(".msearch .reset").count()).toBe(1);
+      // one way back: the underlined word in the empty place's sentence
+      expect(await none.getByRole("link", { name: "setz die Suche zurück" }).count()).toBe(1);
+      expect(await none.getByRole("link", { name: "Suche zurücksetzen" }).count()).toBe(0);
     } finally {
       await none.close();
     }

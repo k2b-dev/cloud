@@ -3,7 +3,7 @@ import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../ui/test/dom";
 import type { DirectoryResult, PublicConfiguration } from "../src/contracts";
-import { browserWithUploads } from "./browser-with-uploads";
+import { browserWithUploads, menuButton, openMenu } from "./browser-with-uploads";
 
 const requests: Array<{ kind: string; input: unknown; signal: AbortSignal; resolve: (response: Response) => void }> = [];
 let refreshes = 0;
@@ -90,9 +90,9 @@ describe("Filesv2 interactions", () => {
     test.skip("requires the package DOM runner", () => {});
     return;
   }
-  let cleanup = () => {};
-  afterEach(() => {
-    cleanup();
+  let cleanup: () => unknown = () => {};
+  afterEach(async () => {
+    await cleanup();
     requests.length = 0;
     refreshes = 0;
   });
@@ -112,8 +112,9 @@ describe("Filesv2 interactions", () => {
         }),
       dom.root,
     );
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     const secret = dom.root.querySelector<HTMLInputElement>('input[type="password"]')!;
@@ -219,8 +220,9 @@ describe("Filesv2 interactions", () => {
         }),
       dom.root,
     );
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     const rows = [...dom.root.querySelectorAll<HTMLElement>(".filesv2-list__row")];
@@ -231,7 +233,7 @@ describe("Filesv2 interactions", () => {
     expect(more).toBeDefined();
     rows[1]!.click();
     await flush();
-    const download = [...dom.root.querySelectorAll<HTMLButtonElement>(".k2b-detail-panel__header button")].find(
+    const download = [...dom.root.querySelectorAll<HTMLButtonElement>(".filesv2-inspector__deeds button")].find(
       (button) => button.textContent?.trim() === "Download",
     )!;
     expect(download).toBeDefined();
@@ -258,7 +260,10 @@ describe("Filesv2 interactions", () => {
     expect(requests).toHaveLength(before + 2);
     dispose();
     expect(requests[before + 1]!.signal.aborted).toBe(true);
-    cleanup = () => dom.cleanup();
+    cleanup = async () => {
+      await dom.settlePopupTimers();
+      dom.cleanup();
+    };
   });
 
   test("a previewed PDF opens in a new tab at its stable address and downloads through a fresh lease", async () => {
@@ -307,12 +312,13 @@ describe("Filesv2 interactions", () => {
         }),
       dom.root,
     );
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
       globalThis.fetch = originalFetch;
       URL.createObjectURL = originalCreate;
       URL.revokeObjectURL = originalRevoke;
       anchor.click = originalClick;
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     // Every lease Cloud issues here is distinct, so a URL identifies the request that produced it.
@@ -376,8 +382,9 @@ describe("Filesv2 interactions", () => {
       return features === "noopener" ? null : tab;
     }) as unknown as typeof dom.window.open;
     const dispose = render(() => createComponent(Browser, { directory, bases: [directory.base], onNavigate: async () => {} }), dom.root);
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     const select = async (name: string) => {
@@ -388,22 +395,22 @@ describe("Filesv2 interactions", () => {
       }
     };
     // The panel keeps rarer commands in its "More actions" menu.
-    const openInTab = () =>
-      [...dom.root.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((action) =>
-        action.textContent?.includes("Open in new tab"),
-      )!;
+    const openInTab = async () =>
+      openMenu(dom.root.querySelector(".filesv2-inspector")!, "More actions").then(
+        (items) => items.find((action) => action.textContent?.includes("Open in new tab"))!,
+      );
 
     // The tab gets a reloadable address that signs an expired session in again, not a lease that expires after a minute.
     await select("Bericht Q3.pdf");
     const pdfLeases = requests.length;
-    openInTab().click();
+    (await openInTab()).click();
     await flush();
     expect(opened).toEqual([["/app/filesv2/pdf/base-1/Budget%20%231/Bericht%20Q3.pdf", "_blank", "noopener"]]);
     expect(requests).toHaveLength(pdfLeases);
 
     await select("report.txt");
     const textLeases = requests.length;
-    openInTab().click();
+    (await openInTab()).click();
     await flush();
     expect(opened.at(-1)).toEqual(["about:blank", "_blank", undefined]);
     expect(requests.slice(textLeases).map(({ kind, input }) => ({ kind, input }))).toEqual([
@@ -429,19 +436,26 @@ describe("Filesv2 interactions", () => {
         }),
       dom.root,
     );
-    cleanup = () => {
+    cleanup = async () => {
       dispose();
       globalThis.fetch = originalFetch;
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
-    const actions = () => [...dom.root.querySelectorAll('[role="menuitem"]')].map((action) => action.textContent?.trim());
+    const actions = async () => {
+      const items = await openMenu(dom.root.querySelector(".filesv2-inspector")!, "More actions");
+      const labels = items.map((action) => action.textContent?.trim());
+      menuButton(dom.root.querySelector(".filesv2-inspector")!, "More actions").click();
+      await flush();
+      return labels;
+    };
 
     [...dom.root.querySelectorAll<HTMLElement>(".filesv2-list__row")].find((row) => row.textContent?.includes(notPdf.name))!.click();
     await flush();
     await Bun.sleep(0);
     // A .pdf is treated as a PDF until its bytes are read. The details show its first-page preview, which reads no
     // bytes; the large preview in the Lightbox reads them.
-    expect(actions()).toContain("Open in new tab");
+    expect(await actions()).toContain("Open in new tab");
     dom.root.querySelector<HTMLButtonElement>('.filesv2-glance__expand[aria-label="Open large preview"]')!.click();
     for (let round = 0; round < 8; round++) {
       for (const request of requests)
@@ -455,7 +469,7 @@ describe("Filesv2 interactions", () => {
     const lightbox = dom.document.querySelector<HTMLDialogElement>("dialog.k2-lightbox")!;
     expect(lightbox.textContent).toContain("This file cannot be opened");
     expect([...lightbox.querySelectorAll(".k2-lightbox-notice button")].map((button) => button.textContent?.trim())).toContain("Download");
-    expect(actions()).toContain("Rename");
+    expect(dom.root.querySelector('.filesv2-inspector button[aria-label="More actions"]')).not.toBeNull();
   });
 
   test("PDF preview actions follow the German locale", async () => {
@@ -511,9 +525,10 @@ describe("Filesv2 interactions", () => {
       host,
     );
     await flush();
-    cleanup = () => {
+    cleanup = async () => {
       disposeLightbox();
       dispose();
+      await dom.settlePopupTimers();
       dom.cleanup();
     };
     const actions = dom.document.querySelectorAll("dialog.k2-lightbox:not([data-inline]) .k2-lightbox-actions :is(a, button)");

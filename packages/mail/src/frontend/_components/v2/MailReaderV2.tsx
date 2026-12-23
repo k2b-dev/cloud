@@ -8,7 +8,9 @@ import {
   Canvas,
   Dialog,
   Dot,
+  Empty,
   Facts,
+  Failed,
   Icon,
   Inline,
   Input,
@@ -289,7 +291,7 @@ function MessageV2(props: {
   });
   /** What stands where the text would be: nothing beside attachments, why it is missing, or that it still comes. */
   const withoutText = () => {
-    const ask = (label: string) => [{ label, busy: bodyRequest.loading(), onClick: () => void bodyRequest.mutate(true) }] as const;
+    const again = () => void bodyRequest.mutate(true);
     const failure = () =>
       bodyRequest.error()
         ? t().bodyRequestFailed
@@ -299,24 +301,21 @@ function MessageV2(props: {
             ? t().bodySyncFailed
             : null;
     return (
-      <Show when={textMissing()} fallback={attachments().length ? null : <Text muted>{t().noBody}</Text>}>
+      <Show when={textMissing()} fallback={attachments().length ? null : <Empty quiet text={t().noBody} />}>
         <Show
-          when={failure()}
+          // the messages around it stay in sight, so one quiet line says it; while it is asked for, the text is on its way
+          when={!bodyRequest.loading() && failure()}
           fallback={
             <div ref={textPlace}>
-              <Show when={waiting()} fallback={<Loading rows={1} lines={2} />}>
-                <Notice tone="warn" actions={ask(t().requestBodyAgain)}>
-                  {t().bodyWaitsForMailbox}
-                </Notice>
+              <Show when={waiting() && !bodyRequest.loading()} fallback={<Loading rows={1} lines={2} />}>
+                <div role="status">
+                  <Empty quiet text={t().bodyWaitsForMailbox} inlineAction={{ label: t().requestBodyAgain, onClick: again }} />
+                </div>
               </Show>
             </div>
           }
         >
-          {(reason) => (
-            <Notice tone="bad" actions={ask(props.text.retry)}>
-              {reason()}
-            </Notice>
-          )}
+          {(reason) => <Failed quiet text={reason()} onRetry={again} />}
         </Show>
       </Show>
     );

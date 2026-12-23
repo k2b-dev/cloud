@@ -1,0 +1,6 @@
+### Files lost work or hid a failure where an action ended halfway
+
+- **What happened:** Leaving the page stopped uploads without a question. Closing the share dialog lost a link that appears only once. Restoring a second file while the first was still running did nothing. A failed read of favorites or recent files looked like an empty list. One unreadable PDF blocked the extraction from the others.
+- **Root cause:** Each view handled the good end of an action only. Several rows shared one mutation, which drops a second call. A caught error became an empty list. A dialog could close before its result arrived.
+- **Error class:** An unfinished or failed step that the page treats like a finished one. The same class covers views that take a part for the whole: a page of a list counted as the total, a link searched only among the first results, and days counted in steps of 24 hours.
+- **Guard:** Browser and behavior tests of Files now hold a request open or let it fail, and act in between. They press Escape while a share is created and restore two entries at once. They leave the page during an upload and fail one of two PDFs. A failed read is `null` in the page data and never an empty list. Every upload queue must say how it asks before the person leaves, because `confirmLeave` is a required part of its adapter.

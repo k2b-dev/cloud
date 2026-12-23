@@ -2,7 +2,22 @@ import { coreClient } from "@k2b/cloud/clients/core";
 import { AI_LOCAL_CLIENT_DEFAULT_INSTRUCTIONS, AI_PLATFORM_PROMPT_TEMPLATE, formatDurationMs, formatPercent } from "@k2b/cloud/shared";
 import { refreshCurrentPath } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
-import { Button, Cells, Chip, Dialog, Empty, type NavProps, Prose, Row, Section, StatusRow, Text, useLocale, useToast } from "@k2b/ui/v2";
+import {
+  Button,
+  Cells,
+  Chip,
+  Dialog,
+  Empty,
+  Illustration,
+  type NavProps,
+  Prose,
+  Row,
+  Section,
+  StatusRow,
+  Text,
+  useLocale,
+  useToast,
+} from "@k2b/ui/v2";
 import { createSignal, For, type JSX, Show } from "solid-js";
 import AreaFrame from "../_area/AreaFrame";
 import RecentChanges from "../_area/RecentChanges";
@@ -75,7 +90,7 @@ function EnrichmentState(props: { t: Messages; locale: string; enrichment: AiEnr
         ]}
         more={props.showJobsLink ? { label: t().openJobs, href: "/admin/observability/jobs?search=ai%3Achat", forward: true } : undefined}
       >
-        <Show when={enrichment().recentRuns.length} fallback={<Empty icon="sparkles" text={t().noRuns} />}>
+        <Show when={enrichment().recentRuns.length} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noRuns} />}>
           <For each={enrichment().recentRuns}>
             {(entry) => (
               <Row

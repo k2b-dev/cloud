@@ -5,12 +5,15 @@ import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
+  Bar,
   Button,
   Canvas,
   confirm,
   Dialog,
+  Empty,
   Failed,
   Field,
+  Illustration,
   Input,
   Menu,
   type NavProps,
@@ -28,7 +31,6 @@ import { DIRECTORY_ACCEPTED, type IpaHost, normalizeMacAddress } from "@/contrac
 import { hostMessages } from "../messages";
 import {
   Band,
-  EmptyMirror,
   type Group,
   GroupBody,
   HostBody,
@@ -249,7 +251,8 @@ export default function HostsScreen(props: HostsScreenProps) {
     setFailure(null), setGroupDraft({ cn: group.cn, name: group.cn, description: group.description ?? "" })
   );
   const deleteGroup = async (cn: string) => {
-    if (!(await confirm({ title: t().deleteGroup, description: t().deleteGroupConfirm({ name: cn }), confirm: t().delete }))) return;
+    if (!(await confirm({ title: t().deleteGroup, description: t().deleteGroupConfirm({ name: cn }), confirm: t().delete, danger: true })))
+      return;
     await run(
       `group:${cn}`,
       (signal) => apiClient.hostgroups[":cn"].$delete({ param: { cn } }, { init: { signal } }),
@@ -301,7 +304,7 @@ export default function HostsScreen(props: HostsScreenProps) {
       host.memberofHostgroup.length > 0
         ? t().deleteHostLosing({ host: host.fqdn, groups: host.memberofHostgroup.join(", ") })
         : t().deleteHostNoGroups({ host: host.fqdn });
-    if (!(await confirm({ title: t().deleteHost, description, confirm: t().deleteHost }))) return;
+    if (!(await confirm({ title: t().deleteHost, description, confirm: t().deleteHost, danger: true }))) return;
     await run(
       `host:${host.fqdn}`,
       (signal) => apiClient[":fqdn"].$delete({ param: { fqdn: host.fqdn } }, { init: { signal } }),
@@ -424,6 +427,8 @@ export default function HostsScreen(props: HostsScreenProps) {
     for (const section of sections()) for (const host of section.hosts) seen.set(host.fqdn, host);
     return [...seen.values()].sort(byName);
   };
+  /** Nothing to list: the state takes the whole pane, without the column heads over nothing. */
+  const nothing = () => shownHosts().length === 0 && (props.grouping === "none" || emptyGroups().length === 0);
   /** The cron of the schedule in words where it is a common one, else as it stands. */
   const scheduleWords = () => {
     const cron = props.cron?.trim() ?? "";
@@ -511,6 +516,7 @@ export default function HostsScreen(props: HostsScreenProps) {
                 return (
                   <Button
                     variant="ghost"
+                    danger
                     icon="minus"
                     mutation={remove}
                     failed={t().notDone}
@@ -519,6 +525,7 @@ export default function HostsScreen(props: HostsScreenProps) {
                         title: t().removeFromGroup,
                         description: t().removeFromGroupConfirm({ host: host.fqdn, group: cn }),
                         confirm: t().remove,
+                        danger: true,
                       });
                       if (agreed) void remove.mutate([host.fqdn, cn]);
                     }}
@@ -685,7 +692,7 @@ export default function HostsScreen(props: HostsScreenProps) {
 
   const missing = (text: string) => (
     <Pane detail label={text} back={{ label: t().hosts, href: href({ group: null, host: null }) }}>
-      <Notice tone="warn">{text}</Notice>
+      <Empty illustration={<Illustration name="missing" />} text={text} />
     </Pane>
   );
 
@@ -698,6 +705,19 @@ export default function HostsScreen(props: HostsScreenProps) {
       // the list floats "Hostgruppe" on the phone; an empty mirror's way on is its sync, in its empty state. With a
       // group or host open there is none: on the phone the record is a page of its own
       primary={emptyMirror() || props.group || props.host ? undefined : { label: t().hostgroupShort, icon: "plus", onClick: newGroup }}
+      // the first sync is the state's own action; its schedule stays in reach before there is a host
+      head={
+        emptyMirror() ? (
+          <Bar
+            start={<Text type="body">{t().hosts}</Text>}
+            end={
+              <Button icon="clock" onClick={() => void openSchedule()}>
+                {t().changeSchedule}
+              </Button>
+            }
+          />
+        ) : undefined
+      }
       top={
         emptyMirror() ? undefined : (
           <Canvas label={t().mirror}>
@@ -814,27 +834,42 @@ export default function HostsScreen(props: HostsScreenProps) {
     >
       <Pane.Split>
         <Pane label={t().hosts} scrollKey="ipa-hosts" width={props.group || props.host ? { min: 300, default: 560 } : undefined}>
-          <Canvas label={t().hosts}>
-            <Port accent={props.accent} open={Boolean(props.group || props.host)}>
-              <Show
-                when={!emptyMirror()}
-                fallback={
-                  <EmptyMirror
-                    ctx={ctx()}
-                    schedule={scheduleWords()}
-                    actions={
-                      <>
-                        <Button variant="primary" icon="refresh" mutation={sync} failed={t().notDone} action={() => void sync.mutate()}>
-                          {t().syncNow}
-                        </Button>
-                        <Button variant="ghost" onClick={() => void openSchedule()}>
-                          {t().changeSchedule}
-                        </Button>
-                      </>
-                    }
+          <Show
+            when={!nothing()}
+            fallback={
+              <>
+                <Show when={emptyMirror() && sync.error()}>
+                  <Notice tone="bad">{t().syncFailed}</Notice>
+                </Show>
+                <Show
+                  // without a search and a filter nothing was looked for: there are host groups, but no host yet
+                  when={emptyMirror() || (!props.search && !props.filter)}
+                  fallback={
+                    <Empty
+                      illustration={<Illustration name={props.filter ? "filter" : "search"} />}
+                      text={t().noMatch}
+                      inlineAction={
+                        props.filter
+                          ? { label: t().clearFilter, href: href({ filter: null, group: null, host: null }), replace: true }
+                          : { label: t().clearSearch, href: href({ search: "", group: null, host: null }), replace: true }
+                      }
+                    />
+                  }
+                >
+                  <Empty
+                    illustration={<Illustration name="welcome" />}
+                    title={t().emptyTitle}
+                    text={t().emptyText({ schedule: scheduleWords() })}
+                    inlineAction={{ label: t().syncFirst, busy: sync.loading(), onClick: () => void sync.mutate() }}
                   />
-                }
-              >
+                </Show>
+                {/* the filter for hosts without keys reads one page of groups: another page may hold a match */}
+                <Show when={pager(props.paging, (page) => href({ page }))}>{(pages) => <Bar end={pages()} />}</Show>
+              </>
+            }
+          >
+            <Canvas label={t().hosts}>
+              <Port accent={props.accent} open={Boolean(props.group || props.host)}>
                 <HostList
                   ctx={ctx()}
                   grouped={props.grouping === "group"}
@@ -843,9 +878,9 @@ export default function HostsScreen(props: HostsScreenProps) {
                   emptyGroups={emptyGroups()}
                   pager={pager(props.paging, (page) => href({ page }))}
                 />
-              </Show>
-            </Port>
-          </Canvas>
+              </Port>
+            </Canvas>
+          </Show>
         </Pane>
         <Show when={props.host}>
           {(open) => (

@@ -196,6 +196,7 @@ export default function TargetsView(props: {
       title: t().removeTargetTitle({ entry: target.entry }),
       description: t().removeTargetText({ base: target.baseName }),
       confirm: t().remove,
+      danger: true,
       cancel: t().cancel,
     });
     if (!agreed) return;

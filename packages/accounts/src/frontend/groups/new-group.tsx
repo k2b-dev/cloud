@@ -61,6 +61,7 @@ export const useCreateGroupForm = (props: {
           title: words().discardTitle,
           description: words().discardText,
           confirm: words().discard,
+          danger: true,
           cancel: messages().cancel,
         }));
       if (discard) props.close();

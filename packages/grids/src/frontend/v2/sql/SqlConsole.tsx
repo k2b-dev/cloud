@@ -1,5 +1,5 @@
 import { openPanel } from "@k2b/cloud/browser/panel";
-import { Canvas, type MenuEntry, Pane, useLocale } from "@k2b/ui/v2";
+import { Canvas, Pane, useLocale } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import GridsV2Frame, { SQL } from "../_frame/GridsV2Frame";
 import type { BaseLink, BaseView } from "../bases/api";
@@ -8,7 +8,7 @@ import { basesMessages } from "../bases/messages";
 import type { BaseCode } from "../model";
 import { sqlMessages } from "./messages";
 import type { SqlConsoleData } from "./model";
-import SqlWorkspace, { type Side } from "./SqlConsole.port";
+import SqlWorkspace from "./SqlConsole.port";
 
 export type SqlConsoleProps = {
   base: BaseView;
@@ -20,39 +20,29 @@ export type SqlConsoleProps = {
 
 /**
  * A base's SQL console: the base's frame with the console's drawing in its Canvas (`SqlConsole.port.tsx`). On the
- * phone the bar's one "…" opens the tables, the saved queries and the runs; the assistant waits in the menu beside
- * "Ausführen", as on a desktop.
+ * phone the side with the tables, the saved queries and the runs stands in the place of the editor while it is open;
+ * the assistant waits in the menu beside "Ausführen", as on a desktop.
  */
 export default function SqlConsole(props: SqlConsoleProps) {
   const locale = useLocale();
   const t = () => sqlMessages.resolve([locale()]).t;
-  const [sidebar, setSidebar] = createSignal(280);
-  const [phoneSide, setPhoneSide] = createSignal<Side | null>(null);
+  const [sidebar, setSidebar] = createSignal(300);
+  const [listed, setListed] = createSignal(false);
   const ask = () => {
     const assistant = props.data.assistant;
     if (assistant) openPanel(assistant.provider);
   };
-  const phoneMenu = (): MenuEntry[] => [
-    { label: t().tables, icon: "table", onClick: () => setPhoneSide("tables") },
-    { label: t().saved, icon: "star", onClick: () => setPhoneSide("saved") },
-    { label: t().history, icon: "history", onClick: () => setPhoneSide("history") },
-  ];
   return (
-    <GridsV2Frame
-      base={frameBase(props.base, basesMessages.resolve([locale()]).t.tables, props.code)}
-      bases={props.bases}
-      current={SQL}
-      menu={{ label: t().title, items: phoneMenu() }}
-    >
+    <GridsV2Frame base={frameBase(props.base, basesMessages.resolve([locale()]).t.tables, props.code)} bases={props.bases} current={SQL}>
       <Pane label={t().title} scrollKey={`grids-v2-sql-${props.data.baseId}`}>
         <Canvas label={t().title} height="fill">
-          <div class="sq" data-port="" style={{ "--sq-sidebar": `${sidebar()}px` }}>
+          <div class="sq" data-port="" data-list={listed() ? "" : undefined} style={{ "--sq-sidebar": `${sidebar()}px` }}>
             <SqlWorkspace
               data={props.data}
               sidebar={sidebar()}
               onSidebarChange={setSidebar}
-              phoneSide={phoneSide()}
-              onPhoneSide={setPhoneSide}
+              listed={listed()}
+              onListed={setListed}
               onAsk={ask}
             />
           </div>

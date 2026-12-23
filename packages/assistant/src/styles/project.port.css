@@ -252,13 +252,6 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.gp-instr[data-empty] {
-  color: var(--k2-n500);
-}
-.gp .gp-none {
-  color: var(--k2-n500);
-  font-size: 13px;
-}
 
 /* ── rows (taste.css .rows/.r) ── */
 .gp .gp-rows {

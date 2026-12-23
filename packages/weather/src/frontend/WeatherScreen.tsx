@@ -8,6 +8,7 @@ import {
   Canvas,
   Choice,
   Dialog,
+  Empty,
   Field,
   Icon,
   Inline,
@@ -28,6 +29,7 @@ import { createSignal, For, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { weatherMessages } from "../messages";
 import DayChart from "./_components/DayChart";
+import { NoForecast, NoPlace } from "./_components/PlaceStates";
 import RadarCard from "./_components/RadarCard";
 import { buildDisplayUrl } from "./params";
 import { temperatureColor, temperatureStops, toneColor } from "./weather-scale";
@@ -87,7 +89,7 @@ export default function WeatherScreen(props: WeatherScreenProps) {
   const add: Action = { label: t().addLocation, icon: "map-pin-plus", onClick: () => setAdding(true) };
 
   const remove = async (id: string) => {
-    if (!(await Dialog.confirm({ title: t().removeLocationConfirm, confirm: t().removeLocation }))) return;
+    if (!(await Dialog.confirm({ title: t().removeLocationConfirm, confirm: t().removeLocation, danger: true }))) return;
     let action = removals.get(id);
     if (!action) {
       action = createRemoval(id);
@@ -139,29 +141,21 @@ export default function WeatherScreen(props: WeatherScreenProps) {
       <V2WorkspaceNavigation label={props.open?.name ?? t().appName} groups={groups()} />
       <Workspace sidebar={<Nav title={t().appName} icon="temperature-celsius" primary={add} groups={groups()} />} primary={add}>
         <Pane label={props.open ? t().weatherFor({ name: props.open.name }) : t().appName} scrollKey={`weather-${props.open?.id ?? ""}`}>
-          <Canvas label={props.open ? t().weatherFor({ name: props.open.name }) : t().appName}>
-            <div class="wxp">
-              <Show
-                when={props.open}
-                fallback={
-                  // one quiet statement where the content would stand: no place yet, or a place that is not saved
-                  <div class="wxp-none">
-                    <Icon name={props.missing ? "map-pin-off" : "map-pin"} />
-                    <h2>{props.missing ? t().locationNotFound : t().noLocationsTitle}</h2>
-                    <p>{props.missing ? t().locationNotFoundDescription : t().noLocationsDescription}</p>
-                    <Show when={!props.missing}>
-                      {/* the phone adds through the floating button; the stylesheet hides this one there */}
-                      <span class="wxp-add">
-                        <Button variant="primary" icon="map-pin-plus" onClick={() => setAdding(true)}>
-                          {t().addLocation}
-                        </Button>
-                      </span>
-                    </Show>
-                  </div>
-                }
-              >
-                {(open) => (
-                  <>
+          <Show
+            when={props.open}
+            fallback={
+              // no place yet, or a place that is not saved
+              <NoPlace
+                missing={props.missing === true}
+                text={props.missing ? t().locationNotFound : t().noLocationsTitle}
+                add={{ label: t().addLocation, onClick: () => setAdding(true) }}
+              />
+            }
+          >
+            {(open) => (
+              <>
+                <Canvas label={t().weatherFor({ name: open().name })}>
+                  <div class="wxp">
                     {/* the first lines of a place: its name with state and station and its menu, then now as the
                         screen's one figure, its sign in the colour of the weather, today's high and low, and what stands
                         out as a sign and words */}
@@ -216,20 +210,7 @@ export default function WeatherScreen(props: WeatherScreenProps) {
                         )}
                       </Show>
                     </div>
-                    <Show
-                      when={props.weather}
-                      fallback={
-                        // the place's name and menu stay above, so a place without a forecast can still be removed
-                        <div class="wxp-none">
-                          <Icon name="cloud-off" />
-                          <h2>{t().weatherUnavailable}</h2>
-                          <p>{t().weatherUnavailableGermany}</p>
-                          <Button icon="refresh" onClick={() => void refreshCurrentPath()}>
-                            {t().retry}
-                          </Button>
-                        </div>
-                      }
-                    >
+                    <Show when={props.weather}>
                       {(w) => (
                         <>
                           {/* the full day from 560 px of room, the phone's quieter day below it: the stylesheet shows
@@ -259,7 +240,7 @@ export default function WeatherScreen(props: WeatherScreenProps) {
                                   give way to the sign's name, and sunshine goes */}
                               <section class="wxp-sec wxp-week" aria-label={t().sevenDayForecast}>
                                 <h2>{t().sevenDayForecast}</h2>
-                                <Show when={w().daily.length > 0} fallback={<p>{t().noForecast}</p>}>
+                                <Show when={w().daily.length > 0} fallback={<Empty quiet text={t().noForecast} />}>
                                   <For each={w().daily}>
                                     {(day, index) => (
                                       <div class="wxp-wk">
@@ -288,7 +269,7 @@ export default function WeatherScreen(props: WeatherScreenProps) {
                               {/* the hours: time, sign, degrees with a thermometer in their colour, rain */}
                               <section class="wxp-sec wxp-hours" aria-label={t().nextHours}>
                                 <h2>{t().nextHours}</h2>
-                                <Show when={w().hourly.length > 0} fallback={<p>{t().noForecast}</p>}>
+                                <Show when={w().hourly.length > 0} fallback={<Empty quiet text={t().noForecast} />}>
                                   <For each={w().hourly}>
                                     {(hour, index) => (
                                       <div class="wxp-hr">
@@ -356,11 +337,15 @@ export default function WeatherScreen(props: WeatherScreenProps) {
                         </>
                       )}
                     </Show>
-                  </>
-                )}
-              </Show>
-            </div>
-          </Canvas>
+                  </div>
+                </Canvas>
+                {/* the place's name and menu stay above, so a place without a forecast can still be removed */}
+                <Show when={!props.weather}>
+                  <NoForecast text={t().weatherUnavailableGermany} onRetry={() => void refreshCurrentPath()} />
+                </Show>
+              </>
+            )}
+          </Show>
         </Pane>
       </Workspace>
       <AddLocationDialog open={adding()} onOpenChange={setAdding} />

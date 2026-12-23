@@ -17,7 +17,7 @@ import { chooseFiles } from "@k2b/cloud/browser/files";
 import { fileIcons } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Button, Dialog, Failed, FileDrop, Loading, Notice, Row, Section, Text } from "@k2b/ui/v2";
+import { Button, Dialog, Empty, Failed, FileDrop, Loading, Notice, Row, Section } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import { openV2Dialog } from "../../../lib/open-v2-dialog";
@@ -134,9 +134,7 @@ const AttachmentPicker = (props: Props) => {
           <Loading rows={3} />
         </Show>
         <Show when={list.data()?.length === 0 && !list.error()}>
-          <Text type="meta" muted>
-            {t().noAttachments}
-          </Text>
+          <Empty quiet text={t().noAttachments} />
         </Show>
         <For each={list.data() ?? []}>
           {(att) => (

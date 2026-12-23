@@ -716,6 +716,23 @@ describe("Pulse on v2", () => {
     }
   }, 60000);
 
+  test("a search without a connection says so in the page's language and is asked again", async () => {
+    const { context, tab, errors } = await open(desktop, `/app/pulse/${baseId}`);
+    try {
+      let down = true;
+      await tab.route("**/sources?*", (route) => (down ? route.abort() : route.fallback()));
+      await tab.getByRole("searchbox", { name: "Quellen durchsuchen…" }).fill("drucker");
+      await tab.getByText("Keine Verbindung zum Server. Prüfe deine Verbindung und versuche es erneut.", { exact: true }).waitFor();
+      expect(await tab.getByText("Failed to fetch").count()).toBe(0);
+      down = false;
+      await tab.getByRole("button", { name: "Erneut versuchen", exact: true }).click();
+      await tab.getByText("Die Pulse-Daten konnten nicht aktualisiert werden").waitFor({ state: "detached" });
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60000);
+
   test("SQL at 320 px can stop a request and keeps the editor ready for the next run", async () => {
     const { context, tab, errors, calls } = await open({ ...phone, width: 320 }, `/app/pulse/${baseId}/sql`, {
       override: (call) => (call.path.endsWith("/sql/cancel") ? { status: 200, json: { cancelled: true } } : undefined),

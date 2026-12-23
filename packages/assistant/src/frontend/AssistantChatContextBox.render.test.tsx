@@ -160,13 +160,18 @@ describe('Box "In this chat", server render', () => {
   });
 
   test("says what will appear in a chat with nothing yet, shows rows of placeholders while loading, and retries an error", () => {
-    expect(renderBox(emptySidebarSnapshot())).toContain("Ergebnisse, Quellen und Automationen dieses Chats erscheinen hier.");
+    const empty = renderBox(emptySidebarSnapshot());
+    expect(empty).toContain("Ergebnisse, Quellen und Automationen dieses Chats erscheinen hier.");
+    // the box is a small panel: one quiet line of the shared state in the middle, without a motif
+    expect(empty).toMatch(/class="k2b-placeholder[^>]*data-align="center"[^>]*data-variant="inline"/);
+    expect(empty).not.toContain("k2-ill");
     const loading = renderBox(null);
     expect(loading).toContain('role="status"');
     expect(loading.match(/k2b-skeleton/g)?.length).toBe(3);
     const failed = renderBox(null, { error: new Error("offline") });
-    expect(failed).toContain("„In diesem Chat“ konnte nicht geladen werden.");
-    expect(failed).toContain("Der Chat selbst ist davon nicht betroffen.");
+    expect(failed).toContain("„In diesem Chat“ konnte nicht geladen werden: Der Chat selbst ist nicht betroffen.");
+    expect(failed).toMatch(/class="k2b-placeholder[^>]*data-state="error"/);
+    expect(failed).toContain('role="alert"');
     expect(failed).toContain(">Erneut versuchen<");
   });
 

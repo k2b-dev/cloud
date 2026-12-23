@@ -48,6 +48,7 @@ import { SelectSearch } from "./select-search";
 import { ChosenFace, formInputStyle, SelectEntries, selectedWords, selectValues, whenIdle } from "./select-values";
 import { useSettingMessages } from "./setting-messages";
 import { ChoiceMark, TileOption } from "./tile-button";
+import { tipText } from "./tips";
 import { textEdge } from "./tokens";
 import type { Action, Person } from "./types";
 
@@ -1775,7 +1776,14 @@ const SwatchChoice = (props: {
       aria-labelledby={props.labelledby}
       aria-label={props.label}
     >
-      <list.Item class="k2-color-preset" data-none="" value={NO_COLOUR} label={t().noColor} aria-label={t().noColor} title={t().noColor} />
+      <list.Item
+        class="k2-color-preset"
+        data-none=""
+        value={NO_COLOUR}
+        label={t().noColor}
+        aria-label={t().noColor}
+        data-k2-tip={tipText()}
+      />
       <For each={props.swatches}>
         {(swatch) => (
           <list.Item
@@ -2186,7 +2194,7 @@ export const DateInput = (incoming: DateInputProps) => {
           data-variant="ghost"
           data-icon-only=""
           aria-label={t().openCalendar}
-          title={t().openCalendar}
+          data-k2-tip={tipText()}
         >
           <Icon name="calendar" />
         </popover.Trigger>

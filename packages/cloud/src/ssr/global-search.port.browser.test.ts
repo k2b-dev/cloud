@@ -638,6 +638,25 @@ describe("global search v2 (mockup port)", () => {
     }
   }, 30000);
 
+  test("a menu entry's keys stand in one chip with one edge, without the search's own key frame in it", async () => {
+    const { page, close } = await open(desktop, "q=reply");
+    try {
+      await waitForRows(page, 2);
+      await page.locator(".gs-actions").getByRole("button", { name: "Weitere Aktionen" }).click();
+      const keys = page.locator('[data-port="global-search"] [role="menuitem"] [data-k2-part="Kbd"]').first();
+      await keys.waitFor();
+      // the shared chip draws its edge itself, as a shadow; a border on it or in it is the search's own key rule
+      const drawn = await keys.evaluate((chip) => ({
+        edge: getComputedStyle(chip).boxShadow !== "none",
+        borders: [chip, ...chip.querySelectorAll("*")].filter((node) => Number.parseFloat(getComputedStyle(node).borderTopWidth) > 0)
+          .length,
+      }));
+      expect(drawn).toEqual({ edge: true, borders: 0 });
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
   test("an Action's editor never drops an entry the person has not sent, and says what happened when they stay", async () => {
     const { page, close } = await open(desktop, "q=reply");
     try {
@@ -953,6 +972,49 @@ describe("global search v2 (mockup port)", () => {
       await waitUncovered(page, approve);
       await waitUncovered(page, port(page).getByRole("button", { name: "Ablehnen" }));
       await shoot(page, "scenario-7-ask-390");
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
+  test("nothing found and a failed search each have one state in the middle of the dialog, without a seam and a preview", async () => {
+    const { page, close } = await open(desktop, "q=zwetschgenkuchen");
+    try {
+      const state = port(page).locator(".gs-list .k2-state");
+      const drawn = () =>
+        state.evaluate((element) => {
+          const dialog = element.closest("[data-port]")!;
+          const box = dialog.getBoundingClientRect();
+          const motif = element.querySelector(".k2-ill")!.getBoundingClientRect();
+          return {
+            motif: element.querySelector(".k2-ill")!.getAttribute("data-name"),
+            centred: Math.abs(motif.left + motif.width / 2 - (box.left + box.width / 2)) <= 1,
+            beside: dialog.querySelectorAll('.gs-pv, .gs-body [role="separator"]').length,
+          };
+        });
+      await state.getByText("Keine Treffer für „zwetschgenkuchen“.").waitFor();
+      await settled(page);
+      expect(await drawn()).toEqual({ motif: "search", centred: true, beside: 0 });
+      await shoot(page, "nothing-found-1440");
+
+      await page.route("**/api/search?*", (route) => route.fulfill({ status: 503, json: {} }), { times: 1 });
+      await port(page).locator('input[role="combobox"]').fill("zwetschge");
+      await state.getByText("Die Suche ist gerade nicht erreichbar.").waitFor();
+      await settled(page);
+      expect(await drawn()).toEqual({ motif: "error", centred: true, beside: 0 });
+      await shoot(page, "failed-1440");
+      await state.getByRole("button", { name: "Erneut versuchen" }).click();
+      await state.getByText("Keine Treffer für „zwetschge“.").waitFor();
+
+      // an action nobody has stands alone too, and a hit brings the preview back
+      await port(page).locator('input[role="combobox"]').fill(">zwetschge");
+      await state.getByText("Keine passende Aktion.").waitFor();
+      await settled(page);
+      expect(await drawn()).toEqual({ motif: "search", centred: true, beside: 0 });
+      await port(page).locator('input[role="combobox"]').fill("rechnung 2026-118");
+      await waitForRows(page, 6);
+      await port(page).locator(".gs-pv").waitFor();
+      expect(await port(page).locator('.gs-body [role="separator"]').count()).toBe(1);
     } finally {
       await close();
     }

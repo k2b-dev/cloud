@@ -14,7 +14,9 @@ import {
   Disclosure,
   Empty,
   Facts,
+  Failed,
   FilterBar,
+  Illustration,
   Inline,
   Input,
   type NavProps,
@@ -281,7 +283,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
           </Show>
           <Section icon="chart-line" color={AI_COLOR} title={t().timeline} count={unit()} summary={t().chartHint}>
             <Canvas label={t().timeline} height={140}>
-              <Show when={hasPoints(costSeries())} fallback={<Empty icon="chart-line" text={t().noUsage} />}>
+              <Show when={hasPoints(costSeries())} fallback={<Empty illustration={<Illustration name="filter" />} text={t().noUsage} />}>
                 <TimeChart series={costSeries()} step={STEP[q().range]} format={(value) => amount(value)} axis={axis} />
               </Show>
             </Canvas>
@@ -296,7 +298,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
               current={selected() ? `${selected()!.type}:${selected()!.id}` : undefined}
               sort={{ column: sortColumn(), direction: q().direction === "asc" ? "ascending" : "descending" }}
               open={(row) => ({ href: href({ page: table.pageOf(row), identity: row.id, identityType: row.type }) })}
-              empty={{ icon: "user-search", text: `${t().noResults}. ${t().noResultsHint}` }}
+              empty={{ illustration: <Illustration name="filter" />, text: t().noResults }}
               phone={(row) => ({
                 avatar: { name: row.label },
                 lines: [row.label, `${amount(row.cost)} ${unit()} · ${quotaStatusLabel(t(), row.status)}`],
@@ -384,14 +386,7 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
                   </Notice>
                 )}
               </Show>
-              <Show
-                when={props.data.balance}
-                fallback={
-                  <Notice tone="bad" title={t().error} primary={{ label: t().reload, onClick: () => void refreshCurrentPath() }}>
-                    {t().balanceFailed}
-                  </Notice>
-                }
-              >
+              <Show when={props.data.balance} fallback={<Failed text={t().balanceFailed} onRetry={() => void refreshCurrentPath()} />}>
                 {(snapshot) => (
                   <>
                     <Show when={!snapshot().enabled}>
@@ -399,7 +394,10 @@ export default function PeopleScreen(props: { nav: NavProps; data: AiPeopleData 
                         {t().disabledHint}
                       </Notice>
                     </Show>
-                    <Show when={snapshot().balances.length} fallback={<Empty icon="gauge" text={t().noRules} />}>
+                    <Show
+                      when={snapshot().balances.length}
+                      fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noRules} />}
+                    >
                       <For each={snapshot().balances}>
                         {(balance) => (
                           <Section

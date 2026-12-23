@@ -1,5 +1,5 @@
 import { appApproval } from "@k2b/cloud/browser/app-approval";
-import { Button, LocaleProvider, MobileShell, Placeholder } from "@k2b/ui";
+import { Button, Illustration, LocaleProvider, MobileShell, Placeholder } from "@k2b/ui";
 import { createSignal, Show } from "solid-js";
 import { render } from "solid-js/web";
 import type { ActionView, Authenticator, InboxState, Login } from "./authenticator";
@@ -222,8 +222,7 @@ window.showCards = async ({ scenario, locale }) => {
             when={scenario !== "empty"}
             fallback={
               <section class="auth-welcome">
-                <img class="auth-mark" src="/favicon.svg" width="80" height="80" alt="" />
-                <Placeholder title={t.emptyTitle} description={t.emptyDescription} />
+                <Placeholder illustration={<Illustration name="welcome" />} title={t.emptyTitle} description={t.emptyDescription} />
                 <Button>{t.addCloud}</Button>
               </section>
             }

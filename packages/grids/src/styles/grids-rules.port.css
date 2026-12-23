@@ -87,9 +87,6 @@
   font-size: 12px;
   color: var(--k2-n500);
 }
-.gr-none {
-  color: var(--k2-n500);
-}
 
 /* the head's "Regel" in a place of its own, without a box: the focus finds it again after a rule is saved */
 .gr-add {

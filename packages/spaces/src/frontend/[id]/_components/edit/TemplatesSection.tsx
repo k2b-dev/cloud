@@ -551,6 +551,7 @@ export function TemplatesSection(props: {
         title: t.deleteTemplate,
         description: t.deleteTemplateConfirm({ name: template.name }),
         confirm: t.delete,
+        danger: true,
       });
       if (confirmed) void deleteMutation.mutate(template);
     } finally {

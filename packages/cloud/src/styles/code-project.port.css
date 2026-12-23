@@ -535,7 +535,7 @@
   .cp-routes-acc {
     display: none;
   }
-  /* A group or spacer spans six columns even where some cells are hidden. Give all room to the visible columns. */
+  /* A group spans six columns even where some cells are hidden. Give all room to the visible columns. */
   .cp-routes-t th:is(:first-child, :nth-child(2)) {
     width: 50%;
   }
@@ -1389,11 +1389,6 @@ a.cp-rrow:hover {
 .cp-inset > :last-child {
   border-bottom: 0;
 }
-.cp-none {
-  padding: 16px 24px;
-  color: var(--k2-n500);
-}
-
 /* ── code: numbered lines, read only ── */
 .cp-code {
   margin: 0;
@@ -1592,6 +1587,9 @@ a.cp-rrow:hover {
 
 /* ── empty and failed states ── */
 .cp-empty {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
   padding: 24px;
 }
 .cp-sugg {

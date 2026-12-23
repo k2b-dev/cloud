@@ -60,11 +60,7 @@
   color: color-mix(in srgb, var(--fp-c) 86%, var(--k2-ink-mix));
   background: color-mix(in srgb, var(--fp-c) 14%, var(--k2-surface));
 }
-.fp-mark[data-tone="quiet"] {
-  color: var(--k2-text-2);
-  background: var(--k2-n100);
-}
-/* a picture that does not come (alt="") leaves the sign beneath it in view */
+/* over the sign, which stands alone when the picture does not come */
 .fp-mark > img {
   position: absolute;
   inset: 0;
@@ -103,6 +99,12 @@
   border: 1px solid var(--k2-card-edge);
   border-radius: 6px;
   color: transparent;
+}
+/* A picture that failed keeps the place it had, so the download beside it does not move. */
+.fp-preview-failed {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1 / 1.2;
 }
 
 /* ── the entries of a list: rows under a line, the last without one ── */
@@ -279,8 +281,12 @@ button.fp-row-face:focus-visible {
   display: grid;
   margin-top: 20px;
 }
-.fp-stop-title {
-  margin-top: 16px;
+/* a link that ended: the motif over its words, in the middle of the column like every empty place */
+.fp-stop {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  text-wrap: balance;
 }
 
 /* ── an upload inbox: one place to choose files, which also shows when files are dragged over the page ── */

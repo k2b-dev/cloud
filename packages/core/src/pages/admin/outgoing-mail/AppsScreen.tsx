@@ -3,7 +3,23 @@ import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Check, Choice, Field, type NavProps, Notice, Pane, Section, Select, StatusRow, Table, Text } from "@k2b/ui/v2";
+import {
+  Bar,
+  Button,
+  Check,
+  Choice,
+  Empty,
+  Field,
+  Illustration,
+  type NavProps,
+  Notice,
+  Pane,
+  Section,
+  Select,
+  StatusRow,
+  Table,
+  Text,
+} from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import { outgoingMailMessages } from "./messages";
 import { OUTGOING_MAIL_HREF } from "./paths";
@@ -153,7 +169,7 @@ const LogAccess = (props: { app: AdminMailApp; apps: readonly AdminMailApp[] }) 
       <Text type="meta" muted>
         {`${t().logMetadataHint} ${t().logContentHint}`}
       </Text>
-      <Show when={candidates().length} fallback={<Text muted>{t().noOtherApps}</Text>}>
+      <Show when={candidates().length} fallback={<Empty quiet text={t().noOtherApps} />}>
         <For each={candidates()}>
           {(app) => (
             <Field
@@ -237,7 +253,7 @@ export default function AppsScreen(props: {
             rowKey={(row) => row.appId}
             current={props.open ?? undefined}
             open={(row) => ({ href: `${PATH}?app=${encodeURIComponent(row.appId)}` })}
-            empty={{ icon: "apps", text: t().noApps }}
+            empty={{ illustration: <Illustration name="welcome" />, text: t().noApps }}
             phone={(row) => ({ lines: [row.name, accessLabel(row, props.profiles, t())] })}
             columns={[
               { title: t().app, width: { min: 180, default: 220 }, cell: (row) => ({ lines: [row.name, state(row)] }) },

@@ -239,35 +239,6 @@
   color: inherit;
 }
 
-/* ── no place, not found, no forecast: one quiet statement where the content would stand ──────────────────────────── */
-.wxp-none {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-  padding: 96px var(--k2-edge) 48px;
-  text-align: center;
-}
-.wxp .wxp-none > i {
-  font-size: 32px;
-  color: var(--k2-subtle);
-  margin-bottom: 6px;
-}
-.wxp-none > h2 {
-  font: var(--k2-t-body);
-  font-weight: 600;
-}
-.wxp-none > p {
-  max-width: 420px;
-  font: var(--k2-t-row);
-  color: var(--k2-muted);
-}
-.wxp-none > :is(button, .wxp-add) {
-  margin-top: 12px;
-}
-.wxp-hero + .wxp-none {
-  padding-top: 64px;
-}
-
 /* ── large: the week and the hours stand side by side, the side column grows ─────────────────────────────────────── */
 @container wxp (min-width: 1360px) {
   .wxp-split {
@@ -361,9 +332,6 @@
     color: var(--k2-subtle);
   }
   /* the floating "Ort hinzufügen" is the phone's way to add; the empty page does not say it a second time */
-  .wxp-none > .wxp-add {
-    display: none;
-  }
   /* the floating "Ort hinzufügen" never covers the last line */
   .wxp {
     padding-bottom: 72px;

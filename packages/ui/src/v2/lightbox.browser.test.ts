@@ -130,8 +130,9 @@ const assets = new Map(await Promise.all(result.outputs.map(async (output) => [b
 const PAGE_WIDTH = (595 * 96) / 72;
 /** The chunk that holds the frame: the shell's import loads it when a Lightbox opens. */
 const frameChunk = [...assets].find(([, text]) => text.includes("k2-lightbox-edge"))?.[0];
-/** The chunk that holds a PDF's pages: the frame's import loads it when a PDF opens. */
-const pdfChunk = [...assets].find(([, text]) => text.includes("k2-lightbox-pdf-stack"))?.[0];
+/** The chunk that holds a PDF's pages: the frame's import loads it when a PDF opens. The frame names the same class to
+ * find the room beside a file, so it is not the one looked for. */
+const pdfChunk = [...assets].find(([name, text]) => name !== frameChunk && text.includes("k2-lightbox-pdf-stack"))?.[0];
 const workbook = await files.createZip(
   [
     {
@@ -511,7 +512,7 @@ describe("v2 Lightbox", () => {
         await page.keyboard.press("ArrowRight");
         await settled(page);
         expect(await name(page)).toBe("Quarterly-report-of-the-northern-region-2026.pdf");
-        await page.locator('.k2-lightbox-thumb[title="Facade.png"]').click();
+        await page.locator('.k2-lightbox-thumb[data-k2-tip="Facade.png"]').click();
         await settled(page);
         expect(await name(page)).toBe("Facade.png");
         await page.locator(".k2-lightbox-image").waitFor();
@@ -835,6 +836,11 @@ describe("v2 Lightbox", () => {
       },
       [`?n=${n}`, time] as const,
     );
+  /** The video went on after `time`. On a slow machine this short clip is over before the question, and an end pauses it. */
+  const playedOn = (time: number) => {
+    const video = document.querySelector<HTMLVideoElement>("video.k2-lightbox-video");
+    return Boolean(video && (video.ended || !video.paused) && video.currentTime > time);
+  };
 
   test("a video address that runs out twice is renewed twice, and the video plays on where it stopped", async () => {
     const page = await load({ search: "?index=3&clip", clock: true });
@@ -843,15 +849,12 @@ describe("v2 Lightbox", () => {
       await shownFrom(page, 0, 0);
       const first = await expireAt(page, 0.4);
       await shownFrom(page, 1, first);
-      await page.waitForFunction((time) => {
-        const video = document.querySelector<HTMLVideoElement>("video.k2-lightbox-video");
-        return video && !video.paused && video.currentTime > time;
-      }, first);
+      await page.waitForFunction(playedOn, first);
       // the renewed address held for longer than the grace: the next expiry is one again, not a broken video
       await page.clock.fastForward(11_000);
       const second = await expireAt(page, 0.8);
       await shownFrom(page, 2, second);
-      await page.waitForFunction(() => !document.querySelector<HTMLVideoElement>("video.k2-lightbox-video")?.paused);
+      await page.waitForFunction(playedOn, second);
       expect(await page.evaluate(() => (window as unknown as { renewed: number }).renewed)).toBe(3);
       expect(await page.locator('.k2-lightbox-notice[role="alert"]').count()).toBe(0);
     } finally {
@@ -1128,7 +1131,7 @@ test("browser print isolates the picture or the text and clears it after printin
     await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
     expect(await page.locator("body > .k2-lightbox-paper > img").count()).toBe(1);
     await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
-    await page.locator('.k2-lightbox-thumb[title="Meeting-notes.md"]').click();
+    await page.locator('.k2-lightbox-thumb[data-k2-tip="Meeting-notes.md"]').click();
     await page.locator(".k2-lightbox-text").getByText("Gutter").first().waitFor();
     await page.evaluate(() => window.dispatchEvent(new Event("beforeprint")));
     expect(await page.locator(".k2-lightbox-paper").textContent()).toContain("Gutter");
@@ -1289,7 +1292,7 @@ describe("the look of the viewer", () => {
           ["Site-visit.webm", false, ".k2-lightbox-video[data-sized]"],
           ["Archive.zip", false, ".k2-lightbox-notice"],
         ] as const) {
-          await page.locator(`.k2-lightbox-thumb[title="${file}"]`).click();
+          await page.locator(`.k2-lightbox-thumb[data-k2-tip="${file}"]`).click();
           await page.locator(drawn).waitFor();
           await settled(page);
           const now = await measure(page);
@@ -1730,7 +1733,7 @@ describe("the functions of the viewer", () => {
       expect(await head.getByRole("link", { name: "Download" }).getAttribute("href")).toBe("/doc.pdf");
       expect(await head.getByRole("button", { name: "Print" }).isEnabled()).toBe(true);
       await head.getByRole("button", { name: "Open in new tab" }).click();
-      await page.locator('.k2-lightbox-thumb[title="Tone.wav"]').click();
+      await page.locator('.k2-lightbox-thumb[data-k2-tip="Tone.wav"]').click();
       await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-audio').waitFor();
       await head.getByRole("button", { name: "Open in new tab" }).click();
       const opened = await page.evaluate(() => Reflect.get(window, "opened") as string[]);
@@ -1814,11 +1817,11 @@ describe("the functions of the viewer", () => {
       await tab.waitForFunction(() => document.images[0]?.naturalWidth === 1);
       // the bytes are here already, so the file is not read again
       expect(await page.evaluate(() => Reflect.get(window, "renewed"))).toBe(1);
-      await page.locator('.k2-lightbox-thumb[title="Sketch.png"]').click();
+      await page.locator('.k2-lightbox-thumb[data-k2-tip="Sketch.png"]').click();
       await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-image').waitFor();
       expect(await button.isDisabled()).toBe(true);
       // a file its server only offers as a download has no such button at all
-      await page.locator('.k2-lightbox-thumb[title="Voice.wav"]').click();
+      await page.locator('.k2-lightbox-thumb[data-k2-tip="Voice.wav"]').click();
       await page.locator('.k2-lightbox-content[data-state="ready"] .k2-lightbox-audio').waitFor();
       expect(await button.count()).toBe(0);
     } finally {
@@ -1860,7 +1863,7 @@ describe("the functions of the viewer", () => {
         ["Garden-north-side.jpg", ".k2-lightbox-image", "Download"],
         ["Quarterly-report-of-the-northern-region-2026.pdf", ".k2-lightbox-pdf[data-drawn]", "Last page"],
       ] as const) {
-        await page.locator(`.k2-lightbox-thumb[title="${file}"]`).click();
+        await page.locator(`.k2-lightbox-thumb[data-k2-tip="${file}"]`).click();
         await page.locator(drawn).waitFor();
         await page.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" }).click();
         const last = page.getByRole("menuitem").last();

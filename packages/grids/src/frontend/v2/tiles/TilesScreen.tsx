@@ -12,8 +12,8 @@ import type { TileRecord } from "./tiles-model";
 export type TilesScreenProps<F extends Record<string, ListQueryField>, S extends string, G extends string> = {
   table: { name: string; record: string; total: number };
   view: string;
-  /** The address of a new record, for the empty table's way to start. */
-  newRecord: string;
+  /** The address of a new record, for the empty table's way to start; none for who may not write. */
+  newRecord?: string;
   /** The table's declared filters and orders, the same the server parses the address with. */
   query: ListQuery<F, S, G>;
   state: ListQueryState<F, S, G>;
@@ -138,7 +138,7 @@ export default function TilesScreen<F extends Record<string, ListQueryField>, S 
                 <Empty
                   illustration={<Illustration name={filtered() ? "filter" : "welcome"} />}
                   text={filtered() ? t().noMatches : t().noRecords}
-                  inlineAction={filtered() ? undefined : { label: props.table.record, href: props.newRecord }}
+                  inlineAction={!filtered() && props.newRecord ? { label: props.table.record, href: props.newRecord } : undefined}
                 />
               }
             >

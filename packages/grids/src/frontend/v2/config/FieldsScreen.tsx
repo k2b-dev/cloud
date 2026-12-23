@@ -101,6 +101,7 @@ export default function FieldsScreen(props: FieldsScreenProps) {
         title: t().deleteFieldQuestion({ name: field.name }),
         description: t().deleteFieldDetail,
         confirm: t().deleteField,
+        danger: true,
       }))
     )
       return;

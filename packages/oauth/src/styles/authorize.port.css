@@ -191,13 +191,13 @@
   margin-top: 20px;
 }
 
-.oauth-visit .ov-quiet {
+.oauth-visit .ov-other {
   display: flex;
   justify-content: center;
   margin-top: 8px;
 }
 
-.oauth-visit .ov-quiet > :is(a, button) {
+.oauth-visit .ov-other > :is(a, button) {
   padding: 8px;
   border: 0;
   background: none;
@@ -208,12 +208,12 @@
   cursor: pointer;
 }
 
-.oauth-visit .ov-quiet > :is(a, button):hover {
+.oauth-visit .ov-other > :is(a, button):hover {
   color: var(--k2-text-2);
   text-decoration: underline;
 }
 
-.oauth-visit .ov-quiet > :is(a, button):focus-visible {
+.oauth-visit .ov-other > :is(a, button):focus-visible {
   border-radius: 6px;
   outline: 2px solid var(--k2-blue);
   outline-offset: 0;

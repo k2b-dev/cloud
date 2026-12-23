@@ -32,7 +32,7 @@ describe("security tool island catalogs", () => {
     expect(encryptionMessages.resolve(["de"]).t.errDecryptFailedWrongKey).toBe(
       "Entschlüsselung fehlgeschlagen. Prüfe Schlüssel und Eingabe.",
     );
-    expect(qrMessages.resolve(["de"]).t.previewEmpty).toBe("Inhalt hinzufügen, um einen QR-Code zu erstellen");
+    expect(qrMessages.resolve(["de"]).t.previewEmpty).toBe("Gib einen Inhalt ein, um einen QR-Code zu erstellen.");
   });
 
   test("falls back from de-CH to de", () => {

@@ -1,4 +1,20 @@
-import { Avatar, Button, Canvas, Chip, Dialog, Empty, Facts, Icon, Inline, Notice, Pane, Row, Section, Text } from "@k2b/ui/v2";
+import {
+  Avatar,
+  Button,
+  Canvas,
+  Chip,
+  Dialog,
+  Empty,
+  Facts,
+  Icon,
+  Illustration,
+  Inline,
+  Notice,
+  Pane,
+  Row,
+  Section,
+  Text,
+} from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import AccountWorkspace, { changeAccountPicture, sideWidth, twoActions, useAccountMessages } from "./AccountWorkspace";
 import type { AccountUserView } from "./account-view";
@@ -158,7 +174,10 @@ export default function ProfileScreen(props: ProfileScreenProps) {
                 : { label: t().allGroups, href: "/me?groups=all#groups" }
             }
           >
-            <Show when={props.groups.items.length > 0} fallback={<Empty icon="users-group" text={t().noGroups} />}>
+            <Show
+              when={props.groups.items.length > 0}
+              fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noGroups} />}
+            >
               <Inline wrap>
                 <For each={props.groups.items}>
                   {(group) => (

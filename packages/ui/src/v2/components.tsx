@@ -48,6 +48,7 @@ import { keepEventFocus } from "./row-focus";
 import { safeProps } from "./safe-props";
 import { useStatusToolbar } from "./status-toolbar";
 import { useStepsMessages } from "./steps-messages";
+import { tipText } from "./tips";
 import type { Action, FourActions, OnNavigate, Person, Status, TwoActions } from "./types";
 import { wordsOf } from "./words";
 import { resolveWorkspaceMessages } from "./workspace-messages";
@@ -341,8 +342,8 @@ const NavLink = (props: { item: NavItem; level: number }) => {
       class="k2-ni"
       data-k2-part="Nav.Item"
       aria-label={props.item.spokenLabel}
-      // where the sidebar can narrow to symbols; the rail's own hint takes its place once it is there
-      title={rail?.look() ? props.item.label : undefined}
+      // where the sidebar can narrow to symbols; the rail's own hint (its name and count, at its side) takes its place there
+      data-k2-tip={rail?.look() ? tipText(props.item.label) : undefined}
       aria-describedby={describedBy()}
       data-hint={props.item.hint ? "" : undefined}
       aria-current={props.item.current ? "page" : undefined}
@@ -1358,7 +1359,6 @@ const SelectionHints = (props: { bar: () => HTMLElement | undefined }) => {
         bound.delete(button);
       }
       for (const [button, name] of current) {
-        if (button.title === name) button.removeAttribute("title");
         if (!bound.has(button)) bound.set(button, { name, release: tip.bindTrigger(button, name) });
       }
     };

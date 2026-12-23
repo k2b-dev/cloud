@@ -316,6 +316,24 @@ describe(`Tabs beside the chat in ${browserName}`, () => {
     }
   }, 30_000);
 
+  test("a page that leads on to an address the chat has not allowed names the whole address, not only its site", async () => {
+    const { page } = await openPage();
+    const finalUrl = "https://paketdienst-beispiel.de/kasse/bezahlen?auftrag=2000&ziel=lyon";
+    try {
+      await page.route("**/web-reader", (route) =>
+        route.fulfill({ json: { status: "redirect_blocked", url: "https://paketdienst-beispiel.de/", finalUrl } }),
+      );
+      await open(page, "web");
+      const blocked = page.locator(".web-reader").getByRole("alert");
+      await blocked.waitFor();
+      expect((await blocked.textContent())?.trim()).toBe(
+        `Die Seite leitet auf eine Adresse weiter, die dieser Chat nicht erlaubt hat: ${finalUrl}`,
+      );
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
   test.skipIf(!shots)(
     "screenshots of the tabs, light, 1440 and 390",
     async () => {

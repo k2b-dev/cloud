@@ -121,19 +121,57 @@ describe("the trash on v2 with its island", () => {
       expect(button(dom, `${entry} wiederherstellen`)).toBeUndefined();
     });
 
+  test("two entries go back at the same time, each says where to, and their conflicts are asked in turn", async () => {
+    const dom = mount();
+    await flush();
+    const [first, second] = ["Alter Entwurf.pdf", "Alte Fotos"] as const;
+    button(dom, `${first} wiederherstellen`)!.click();
+    button(dom, `${second} wiederherstellen`)!.click();
+    await flush();
+    expect(calls.map((call) => (call.input as { param: { id: string } }).param.id)).toEqual(["t1", "t2"]);
+    calls[0]!.resolve(refusal("path_conflict", "Dort liegt schon etwas."));
+    calls[1]!.resolve(refusal("path_conflict", "Dort liegt schon etwas."));
+    await flush();
+    const dialog = () => dom.document.querySelector<HTMLElement>('[role="dialog"]');
+    const confirm = (path: string) => {
+      const field = dialog()!.querySelector<HTMLInputElement>("input")!;
+      field.value = path;
+      field.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
+      [...dialog()!.querySelectorAll<HTMLButtonElement>("button")]
+        .find((element) => element.textContent?.trim() === "Wiederherstellen")!
+        .click();
+    };
+    expect(dialog()!.textContent).toContain(first);
+    confirm(`Archiv/${first}`);
+    await flush();
+    calls[2]!.resolve(Response.json({ entry: { path: `Archiv/${first}` } }));
+    await flush();
+    // the toast names the place it went to, not the one it came from
+    expect(dom.document.body.textContent).toContain(`Wiederhergestellt unter Archiv/${first}.`);
+    expect(dialog()!.textContent).toContain(second);
+    confirm(`Archiv/${second}`);
+    await flush();
+    calls[3]!.resolve(Response.json({ entry: { path: `Archiv/${second}` } }));
+    await flush();
+    expect(dialog()).toBeNull();
+    for (const name of [first, second]) expect(button(dom, `${name} wiederherstellen`)).toBeUndefined();
+  });
+
   test("a first page the server could not read loads in the browser, and a failure there offers to try again", async () => {
     const dom = mount({ page: null });
     await flush();
     expect(calls.at(-1)?.kind).toBe("trash");
     calls.at(-1)!.resolve(Response.json({ code: "unavailable", message: "Filegate ist nicht erreichbar." }, { status: 503 }));
     await flush();
-    expect(dom.root.textContent).toContain("Der Papierkorb dieser Ablage ließ sich nicht laden.");
-    button(dom, "Erneut versuchen")!.click();
+    const failed = dom.root.querySelector('[data-k2-part="Failed"]')!;
+    expect(failed.textContent).toBe("Papierkorb nicht geladenDu kannst es erneut versuchen.");
+    expect(failed.querySelectorAll('[data-k2-part="Illustration"]')).toHaveLength(1);
+    button(dom, "erneut versuchen")!.click();
     await flush();
     const { pages } = modules!;
     calls.at(-1)!.resolve(Response.json({ entries: pages.trashEntries, next: null }));
     await flush();
-    expect(dom.root.textContent).not.toContain("ließ sich nicht laden");
+    expect(dom.root.textContent).not.toContain("nicht geladen");
     expect(dom.root.textContent).toContain("Alter Entwurf.pdf");
   });
 });

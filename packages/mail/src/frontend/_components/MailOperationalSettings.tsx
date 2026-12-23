@@ -1,6 +1,6 @@
 import { type DateContext, dates, text } from "@k2b/stdlib";
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import { Button, IconButton, InlineGuidance, NoticeCard, ProgressBar, toast, useLocale } from "@k2b/ui";
+import { Button, IconButton, NoticeCard, Placeholder, ProgressBar, toast, useLocale } from "@k2b/ui";
 import {
   Button as ActionButton,
   type ActivityEntry,
@@ -8,6 +8,7 @@ import {
   Digest,
   Empty,
   Failed,
+  Illustration,
   List,
   Loading,
   Menu,
@@ -428,7 +429,7 @@ export default function MailOperationalSettings(props: {
         <Canvas label={messages().providerLimits}>
           <Show
             when={props.connections.some((connection) => connection.status !== "revoked")}
-            fallback={<p class="text-xs text-secondary">{messages().connectProviderForLimits}</p>}
+            fallback={<Empty illustration={<Illustration name="offline" />} text={messages().connectProviderForLimits} />}
           >
             <div class="flex flex-col gap-2">
               <For each={props.connections.filter((connection) => connection.status !== "revoked")}>
@@ -533,7 +534,10 @@ export default function MailOperationalSettings(props: {
           </Show>
           <Show when={activity()}>
             {(entries) => (
-              <Show when={entries().length} fallback={<Empty icon="history" text={messages().noMaintenanceActivity} />}>
+              <Show
+                when={entries().length}
+                fallback={<Empty illustration={<Illustration name="welcome" />} text={messages().noMaintenanceActivity} />}
+              >
                 <Digest timeline label={messages().recentMailboxActivity} activity={entries()} />
               </Show>
             )}
@@ -584,7 +588,7 @@ export default function MailOperationalSettings(props: {
               <p class="text-xs font-semibold text-primary">{messages().accountsAndIdentities}</p>
               <Show
                 when={props.bindings.some((binding) => binding.state !== "revoked")}
-                fallback={<InlineGuidance>{messages().noConnectedAccountForDiscovery}</InlineGuidance>}
+                fallback={<Placeholder variant="inline" description={messages().noConnectedAccountForDiscovery} />}
               >
                 <For each={props.bindings.filter((binding) => binding.state !== "revoked")}>
                   {(binding) => (

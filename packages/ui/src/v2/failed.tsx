@@ -27,6 +27,8 @@ export type FailedProps = {
   illustration?: JSX.Element;
   /** One quiet line without a motif, where content stays in sight: a deed beside it failed, or its next page. */
   quiet?: boolean;
+  /** The failure is all a page-high `Canvas` holds: it keeps the motif at full size, as `Empty fill` does. */
+  fill?: boolean;
   /**
    * A few words above the sentence, such as "Konnte nicht geladen werden"; a heading for assistive technology.
    */
@@ -51,7 +53,14 @@ export const Failed = (props: FailedProps) => {
   let root: HTMLDivElement | undefined;
   // the illustration is read once, in one place (it is JSX); the stylesheet sees it through `:has(> .k2-ill)`
   return (
-    <div ref={root} class="k2-state" data-k2-part="Failed" data-quiet={props.quiet ? "" : undefined} role="alert">
+    <div
+      ref={root}
+      class="k2-state"
+      data-k2-part="Failed"
+      data-fill={props.fill ? "" : undefined}
+      data-quiet={props.quiet ? "" : undefined}
+      role="alert"
+    >
       {!props.quiet &&
         (props.illustration ?? (
           <MotifFrame name="error" auto>

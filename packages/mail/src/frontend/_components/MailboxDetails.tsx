@@ -1,7 +1,7 @@
 import { PermissionEditor } from "@k2b/cloud/access/v2";
 import { type DateContext, dates } from "@k2b/stdlib";
 import { CopyButton, DescriptionList, StatusBadge, type StatusTone, useLocale } from "@k2b/ui";
-import { Button, Canvas, List, Row, Section, Text } from "@k2b/ui/v2";
+import { Button, Canvas, Empty, Illustration, List, Row, Section, Text } from "@k2b/ui/v2";
 import { createMemo, For, Show } from "solid-js";
 import type { Mailbox, MailboxHealth, SenderIdentity } from "../../contracts";
 import type { MailboxDetails } from "../../service/mailbox-details";
@@ -110,8 +110,8 @@ export function MailboxDetails(
         <Show when={props.mailbox.description}>{(description) => <Text muted>{description()}</Text>}</Show>
       </Section>
       <Section title={t().addresses} summary={t().addressesDescription}>
-        <Canvas label={t().addresses}>
-          <Show when={addresses().length > 0} fallback={<p class="text-sm text-dimmed">{t().noAddresses}</p>}>
+        <Show when={addresses().length > 0} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noAddresses} />}>
+          <Canvas label={t().addresses}>
             <ul class="flex flex-col gap-1" data-mailbox-addresses>
               <For each={addresses()}>
                 {(entry) => {
@@ -134,8 +134,8 @@ export function MailboxDetails(
                 }}
               </For>
             </ul>
-          </Show>
-        </Canvas>
+          </Canvas>
+        </Show>
       </Section>
       <Section title={t().mailbox}>
         <Canvas label={t().mailbox}>

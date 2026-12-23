@@ -1,14 +1,14 @@
 import { swapPage } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { DateInput, Digest, Notice, Text } from "@k2b/ui/v2";
+import { DateInput, Digest, Empty, Failed, Illustration, Notice, Text } from "@k2b/ui/v2";
 import { type JSX, Show } from "solid-js";
 import type { AutomationLogItem } from "../../../contracts";
 import { type HistoryState, type MailCodeHistoryData, mailCodeHistoryHref } from "../../MailCodeHistory";
 import { mailCodeHistoryMessages } from "../../mail-code-history-messages";
 import { historyEffects, historyOutcome, historyReason, historyStateLabel } from "../../mail-code-history-words";
 import { mailCodeV2Messages } from "../../mail-code-v2-messages";
-import { DayPickPort, DetailLinkPort, DetailPort, type PortTone, QuietPort, SectionPort } from "./mail-code.port";
+import { DayPickPort, DetailLinkPort, DetailPort, NotePort, type PortTone, SectionPort } from "./mail-code.port";
 
 /** Good states stay neutral; colour only for a problem (look rule 7). */
 const outcomeTones: Record<AutomationLogItem["outcome"], PortTone> = {
@@ -76,7 +76,7 @@ export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }):
       />
       <SectionPort
         title={t().log({ day: heading() })}
-        count={props.data.items.length}
+        count={props.data.items.length || undefined}
         more={
           <Show when={props.data.nextCursor}>
             {(cursor) => (
@@ -87,7 +87,7 @@ export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }):
           </Show>
         }
       >
-        <Show when={props.data.items.length} fallback={<QuietPort>{t().empty}</QuietPort>}>
+        <Show when={props.data.items.length} fallback={<Empty illustration={<Illustration name="calendar" />} text={t().empty} />}>
           <Digest
             timeline
             label={t().log({ day: heading() })}
@@ -117,7 +117,7 @@ export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }):
                     <Show when={item.reasons.length}>
                       <DetailPort label={t().why} lines={item.reasons.map((reason) => ({ text: historyReason(t(), reason) }))} />
                     </Show>
-                    <Show when={item.undo.by}>{(by) => <QuietPort>{t().undone({ name: by().name })}</QuietPort>}</Show>
+                    <Show when={item.undo.by}>{(by) => <NotePort>{t().undone({ name: by().name })}</NotePort>}</Show>
                     <DetailLinkPort href={item.conversation.href}>{t().openConversation}</DetailLinkPort>
                   </>
                 ),
@@ -129,7 +129,7 @@ export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }):
       <Show when={!props.data.runsForbidden}>
         <SectionPort
           title={t().runs}
-          count={props.data.runs?.items.length}
+          count={props.data.runs?.items.length || undefined}
           more={
             <Show when={props.data.runs?.nextCursor}>
               {(cursor) => <a href={href({ ...current(), entry: null, runAfter: cursor(), run: null })}>{t().moreRuns}</a>}
@@ -137,9 +137,19 @@ export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }):
           }
         >
           <Show when={props.data.run && "failed" in props.data.run}>{retry(t().runFailed)}</Show>
-          <Show when={props.data.runs} fallback={retry(t().runsFailed)}>
+          <Show
+            when={props.data.runs}
+            fallback={
+              <Failed
+                illustration={<Illustration name="error" />}
+                text={t().runsFailed}
+                retryLabel={t().tryAgain}
+                onRetry={() => void swapPage(href(current()))}
+              />
+            }
+          >
             {(runs) => (
-              <Show when={runs().items.length} fallback={<QuietPort>{t().noRuns}</QuietPort>}>
+              <Show when={runs().items.length} fallback={<Empty illustration={<Illustration name="welcome" />} text={t().noRuns} />}>
                 <Digest
                   timeline
                   label={t().runs}
@@ -176,7 +186,7 @@ export default function MailCodeHistoryV2(props: { data: MailCodeHistoryData }):
                                 }))}
                               />
                               <Show when={opened().stepCount > opened().steps.length}>
-                                <QuietPort>{t().moreSteps({ count: opened().stepCount - opened().steps.length })}</QuietPort>
+                                <NotePort>{t().moreSteps({ count: opened().stepCount - opened().steps.length })}</NotePort>
                               </Show>
                             </>
                           )}

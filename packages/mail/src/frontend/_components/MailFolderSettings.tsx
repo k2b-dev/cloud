@@ -1,5 +1,5 @@
 import { mutation } from "@k2b/stdlib/solid";
-import { announce, Button, PanelDialog, Placeholder, Switch, TextInput, toast, useLocale } from "@k2b/ui";
+import { announce, Button, Illustration, PanelDialog, Placeholder, Switch, TextInput, toast, useLocale } from "@k2b/ui";
 import type { MenuEntry, MenuItem } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "../../api/client";
@@ -414,6 +414,7 @@ export default function MailFolderSettings(props: {
           const confirmed = await settings.confirm(messages().removeUnavailableFolderDescription, {
             title: messages().removeFolderFromMail({ name: folderName()(folder) }),
             confirmText: messages().removeFromMail,
+            danger: true,
           });
           if (!confirmed || context.abortSignal.aborted) return { changed: false, action };
           const response = await apiClient.mailboxes[":mailboxId"].folders[":folderId"].$delete(
@@ -428,6 +429,7 @@ export default function MailFolderSettings(props: {
         const confirmed = await settings.confirm(messages().deleteProviderFolderDescription, {
           title: messages().deleteNamedFolder({ name: folderName()(folder) }),
           confirmText: messages().deleteFolder,
+          danger: true,
         });
         if (!confirmed || context.abortSignal.aborted) return { changed: false, action };
         await runFolderCommand(
@@ -711,7 +713,7 @@ export default function MailFolderSettings(props: {
         when={rowIds().length > 0}
         fallback={
           <Placeholder
-            icon="ti ti-folder-off"
+            illustration={<Illustration name="folder" />}
             title={messages().noFoldersDiscovered}
             description={messages().noFoldersDiscoveredDescription}
           />

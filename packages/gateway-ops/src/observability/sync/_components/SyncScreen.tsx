@@ -1,7 +1,7 @@
 import { AdminWorkspace } from "@k2b/cloud/ssr/islands";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { query as queries } from "@k2b/stdlib/solid";
-import { useLocale } from "@k2b/ui";
+import { Illustration, useLocale } from "@k2b/ui";
 import {
   Bar,
   Button,
@@ -187,7 +187,7 @@ export default function SyncScreen(props: SyncScreenProps) {
       head={
         <Bar
           start={<Text type="body">Sync</Text>}
-          end={<Button variant="ghost" icon="refresh" label={o().refresh} title={o().refresh} href={props.refreshHref} />}
+          end={<Button variant="ghost" icon="refresh" label={o().refresh} href={props.refreshHref} />}
         />
       }
     >
@@ -261,7 +261,7 @@ export default function SyncScreen(props: SyncScreenProps) {
               rowKey={(row) => row.key}
               current={props.entry?.view ? keyOf(props.entry.view.target) : undefined}
               open={(row) => ({ href: row.href })}
-              empty={{ icon: "mail-check", text: t().syncNoDeadLetters }}
+              empty={{ illustration: <Illustration name="done" />, text: t().syncNoDeadLetters }}
               phone={(row) => ({ lines: [row.reason, `${row.appName} · ${row.store} · ${row.failedAt}`] })}
               columns={[
                 {
@@ -305,7 +305,7 @@ export default function SyncScreen(props: SyncScreenProps) {
               label={t().apps}
               rows={props.apps}
               rowKey={(row) => row.id}
-              empty={{ icon: "apps-off", text: t().syncNoApps }}
+              empty={{ illustration: <Illustration name="welcome" />, text: t().syncNoApps }}
               phone={(row) => ({ lines: [row.name, row.connection], marks: worded(row.state) })}
               columns={(
                 [
@@ -325,7 +325,7 @@ export default function SyncScreen(props: SyncScreenProps) {
               label={t().syncResources}
               rows={props.resources}
               rowKey={(row) => row.key}
-              empty={{ icon: "stack-2", text: t().syncNoResources }}
+              empty={{ illustration: <Illustration name="welcome" />, text: t().syncNoResources }}
               phone={(row) => ({ lines: [row.id, `${row.appName} · ${row.kind}`], marks: worded(row.state) })}
               columns={(
                 [
@@ -361,7 +361,7 @@ export default function SyncScreen(props: SyncScreenProps) {
               label={t().syncSchedules}
               rows={props.schedules}
               rowKey={(row) => row.key}
-              empty={{ icon: "clock-off", text: t().syncNoSchedules }}
+              empty={{ illustration: <Illustration name="calendar" />, text: t().syncNoSchedules }}
               phone={(row) => ({ lines: [row.id, `${row.appName} · ${row.cron} · ${row.nextRun}`], marks: worded(row.handler) })}
               columns={(
                 [

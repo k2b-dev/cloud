@@ -1,5 +1,5 @@
 import { refreshCurrentPath, replaceUrl } from "@k2b/ssr/nav";
-import { text } from "@k2b/stdlib";
+import { formatDateKey, text } from "@k2b/stdlib";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
 import {
@@ -7,6 +7,7 @@ import {
   Button,
   type Column,
   confirm,
+  Failed,
   HeadSearch,
   Icon,
   Illustration,
@@ -31,9 +32,11 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { ShareView } from "../../contracts";
 import { apiFailure } from "../file-preview";
+import { focusSearch } from "../search-focus";
 import { useStartMessages } from "../start/start-messages";
+import { useStateMessages } from "../state-messages";
 import { filesUrl } from "../urls";
-import { entrySign, pictureOf } from "../v2/entry-sign";
+import { entrySign, rowPicture } from "../v2/entry-sign";
 import { createAction, FilesNav } from "../v2/files-nav";
 import { createQuickAccess } from "../v2/quick-access";
 import { useSharesMessages } from "./shares-messages";
@@ -64,9 +67,9 @@ const nameOf = (path: string, fallback: string) => path.split("/").at(-1) || fal
 export default function FilesShares(props: FilesSharesProps) {
   const t = useSharesMessages();
   const s = useStartMessages();
+  const again = useStateMessages();
   const locale = useLocale();
   const toast = useToast();
-  const now = () => new Date(props.now).getTime();
   const quick = createQuickAccess(() => props.quick);
 
   // a first page the server could not read loads in the browser, and a failure there offers to try again
@@ -99,7 +102,12 @@ export default function FilesShares(props: FilesSharesProps) {
   const shown = () => (props.tab === "ended" ? ended() : active()).filter(matches);
   const loaded = () => pages.pages().length > 0;
   const counted = (count: number) => (!loaded() ? undefined : pages.hasMore() ? `${count}+` : count);
-  const soon = createMemo(() => active().filter((share) => share.expiresAt && Date.parse(share.expiresAt) - now() <= SOON_DAYS * DAY));
+  /** Calendar days from today to a link's end, in the zone the page shows its times in. */
+  const calendarDay = (iso: string) => Date.parse(formatDateKey(iso, { timeZone: props.timeZone })) / DAY;
+  const daysLeft = (expiresAt: string) => calendarDay(expiresAt) - calendarDay(props.now);
+  const soon = createMemo(() => active().filter((share) => share.expiresAt && daysLeft(share.expiresAt) <= SOON_DAYS));
+  // the open link names everything it shares; another link is another page and starts short again
+  const [fullContent, setFullContent] = createSignal(false);
 
   const date = (iso: string) =>
     new Intl.DateTimeFormat(locale(), { timeZone: props.timeZone, day: "2-digit", month: "2-digit", year: "numeric" }).format(
@@ -107,14 +115,17 @@ export default function FilesShares(props: FilesSharesProps) {
     );
   const shortDate = (iso: string) =>
     new Intl.DateTimeFormat(locale(), { timeZone: props.timeZone, day: "2-digit", month: "2-digit" }).format(new Date(iso));
+  const time = (iso: string) =>
+    new Intl.DateTimeFormat(locale(), { timeZone: props.timeZone, hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
   const bytes = (value: number) => text.pprintBytes(value, { mode: "si", locale: locale() });
   /** When a link ends: soon ones in days, in the warning tone; ended ones say how. */
   const expiry = (share: ShareView) => {
     if (share.state === "revoked") return <Text muted>{t().revoked}</Text>;
     if (share.state === "expired") return <Text muted>{t().expired}</Text>;
     if (!share.expiresAt) return t().never;
-    const days = Math.ceil((Date.parse(share.expiresAt) - now()) / DAY);
-    if (days <= 1) return <Text tone="warn">{t().tomorrow}</Text>;
+    const days = daysLeft(share.expiresAt);
+    if (days <= 0) return <Text tone="warn">{t().todayAt(time(share.expiresAt))}</Text>;
+    if (days === 1) return <Text tone="warn">{t().tomorrow}</Text>;
     if (days <= SOON_DAYS) return <Text tone="warn">{t().inDays(days)}</Text>;
     return shortDate(share.expiresAt);
   };
@@ -153,7 +164,13 @@ export default function FilesShares(props: FilesSharesProps) {
   const revoke = mutation.create<unknown, ShareView>({
     onBefore: async (share, { cancel }) => {
       if (
-        !(await confirm({ title: t().revokeQuestion(share.title), description: t().revokeText, confirm: t().revoke, cancel: t().cancel }))
+        !(await confirm({
+          title: t().revokeQuestion(share.title),
+          description: t().revokeText,
+          confirm: t().revoke,
+          danger: true,
+          cancel: t().cancel,
+        }))
       )
         return cancel();
     },
@@ -255,7 +272,9 @@ export default function FilesShares(props: FilesSharesProps) {
           mark={{ icon: kindIcon(share), color: kindColor(share) }}
           meta={`${kindWord(share)} · ${t().madeBy({ author: author(share), date: date(share.createdAt) })}`}
           facts={[
-            { label: t().validUntil, value: share.expiresAt ? date(share.expiresAt) : t().never },
+            share.state === "active"
+              ? { label: t().validUntil, value: share.expiresAt ? date(share.expiresAt) : t().never }
+              : { label: t().status, value: share.state === "revoked" ? t().revoked : t().expired },
             { label: t().calls, value: calls(share) },
             { label: t().password, value: share.passwordProtected ? t().passwordSet : t().passwordNone },
           ]}
@@ -272,28 +291,21 @@ export default function FilesShares(props: FilesSharesProps) {
       }
     >
       <Section title={t().accessesTitle} level={3} meta={t().accessesDays}>
-        <Show
-          when={props.access}
-          fallback={
-            <Notice tone="warn" actions={[retry()]}>
-              {t().accessesFailed}
-            </Notice>
-          }
-        >
+        <Show when={props.access} fallback={<Failed quiet text={t().accessesFailed} onRetry={retry().onClick} />}>
           <Inline>
             <Spark values={accessDays()} label={t().accessesLabel(accessDays().reduce((sum, value) => sum + value, 0))} />
           </Inline>
         </Show>
       </Section>
       <Section title={t().contentTitle} level={3} count={pathsOf(share).length}>
-        <For each={pathsOf(share).slice(0, CONTENT_SHOWN)}>
+        <For each={fullContent() ? pathsOf(share) : pathsOf(share).slice(0, CONTENT_SHOWN)}>
           {(path) => {
             // the thing as it is now, with its picture and size where the server could read it
             const found = readNow(share, path);
             const sign = entrySign({ name: nameOf(path, share.base.name), directory: isFolder(share, path) ?? false });
             return (
               <Row
-                mark={{ ...sign, image: found ? pictureOf(share.base.id, found, "small") : undefined }}
+                mark={{ ...sign, image: found ? rowPicture(share.base.id, found) : undefined }}
                 lines={[nameOf(path, share.base.name)]}
                 meta={found && !found.directory ? bytes(found.size) : undefined}
                 href={contentHref(share, path)}
@@ -301,8 +313,10 @@ export default function FilesShares(props: FilesSharesProps) {
             );
           }}
         </For>
-        <Show when={pathsOf(share).length > CONTENT_SHOWN}>
-          <Text muted>{t().moreEntries(pathsOf(share).length - CONTENT_SHOWN)}</Text>
+        <Show when={pathsOf(share).length > CONTENT_SHOWN && !fullContent()}>
+          <Button variant="text" onClick={() => setFullContent(true)}>
+            {t().allEntries(pathsOf(share).length)}
+          </Button>
         </Show>
       </Section>
       <Show when={share.publicNote}>
@@ -352,7 +366,7 @@ export default function FilesShares(props: FilesSharesProps) {
               end={
                 <>
                   <Text muted>{t().intro}</Text>
-                  <HeadSearch label={t().search} value={search()} onInput={find} />
+                  <HeadSearch label={pages.hasMore() ? t().searchLoaded : t().search} value={search()} onInput={find} />
                 </>
               }
             />
@@ -379,15 +393,18 @@ export default function FilesShares(props: FilesSharesProps) {
               {t().storageFailed}
             </Notice>
           </Show>
+          <Show when={props.openFailed}>
+            <Notice tone="warn" actions={[retry()]}>
+              {t().openFailed}
+            </Notice>
+          </Show>
           <For each={props.issues}>
             {(issue) => <Notice tone="warn">{issue.area === "freeipa" ? s().freeipaUnavailable : s().cloudUnavailable}</Notice>}
           </For>
           <Show
             when={!(pages.error() && !loaded())}
             fallback={
-              <Notice tone="bad" actions={[{ label: t().retry, onClick: () => void pages.refresh() }]}>
-                {t().failed}
-              </Notice>
+              <Failed title={t().failed} text={again().againText} retryLabel={again().again} onRetry={() => void pages.refresh()} />
             }
           >
             <Table
@@ -399,10 +416,25 @@ export default function FilesShares(props: FilesSharesProps) {
               current={props.open?.id}
               open={(share) => ({ href: sharesUrl(props.tab, share.id, search()) })}
               paging={pages}
-              empty={{
-                illustration: <Illustration name={search() ? "search" : "welcome"} />,
-                text: search() ? t().noMatch(search()) : props.tab === "ended" ? t().emptyEnded : t().emptyActive,
-              }}
+              empty={
+                search()
+                  ? {
+                      fill: true,
+                      illustration: <Illustration name="search" />,
+                      title: t().noMatch(search()),
+                      text: again().can,
+                      inlineAction: {
+                        label: again().clearSearch,
+                        onClick: () => {
+                          find("");
+                          focusSearch(document);
+                        },
+                      },
+                    }
+                  : props.tab === "ended"
+                    ? { fill: true, illustration: <Illustration name="welcome" />, text: t().emptyEnded }
+                    : { fill: true, illustration: <Illustration name="welcome" />, title: t().emptyActive, text: t().emptyActiveText }
+              }
               // on the phone too, with its lock and its "…" (mockup v4, image 18 at 390)
               phone={(share) => ({
                 lines: [titled(share), `${kindWord(share)} · ${content(share).name}`],

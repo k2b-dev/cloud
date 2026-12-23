@@ -1,6 +1,6 @@
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { mutation } from "@k2b/stdlib/solid";
-import { confirm, Menu, Notice, useLocale, useToast } from "@k2b/ui/v2";
+import { confirm, Empty, Failed, Menu, Notice, useLocale, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, type JSX, Match, Show, Switch } from "solid-js";
 import type { CodePageData, CodePageReady, CodePageSecret } from "../data";
 import { type CodePageMessages, codePageMessages } from "../messages";
@@ -34,7 +34,7 @@ export function CodeSecretsList(props: {
     return open && open.kind === kind ? open.secret : null;
   };
   return (
-    <Show when={secrets()} fallback={<p class="cp-muted">{t().secretLoadFailedTitle}</p>}>
+    <Show when={secrets()} fallback={<Failed quiet text={`${t().secretLoadFailedTitle}.`} onRetry={() => void refreshCurrentPath()} />}>
       {(list) => (
         <>
           <SecretNotices
@@ -44,7 +44,7 @@ export function CodeSecretsList(props: {
             secret={selected()}
             enterAgain={(secret) => setDialog({ kind: "value", secret })}
           />
-          <Show when={list().items.length > 0} fallback={<p class="cp-muted">{props.words.none}</p>}>
+          <Show when={list().items.length > 0} fallback={<Empty quiet text={props.words.none} />}>
             <ul class="cp-grants">
               <For each={all() ? list().items : list().items.slice(0, SECRET_ROWS)}>
                 {(secret) => (

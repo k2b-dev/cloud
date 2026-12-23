@@ -64,7 +64,12 @@ const config = baseId === WERKSTATT.id ? TABLE_CONFIGS[tableId ?? ""] : undefine
 // the console's data, read once as the server would send it
 const sqlData = params.has("jenseits")
   ? beyondConsole()
-  : sqlConsoleFixture({ empty: params.has("empty"), open: !params.has("draft"), worst: params.has("worst") });
+  : sqlConsoleFixture({
+      empty: params.has("empty"),
+      open: !params.has("draft"),
+      worst: params.has("worst"),
+      noTables: params.has("leer"),
+    });
 // The table and record pages read a real engine in the test (_fixtures/werkstatt-engine.ts): it serves their props.
 const records =
   baseId === WERKSTATT.id && tableId !== undefined && tableId !== "einstellungen" && tableId !== "-" && area !== "konfiguration";

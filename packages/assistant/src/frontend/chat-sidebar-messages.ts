@@ -19,7 +19,7 @@ export const chatSidebarMessages = i18n.define({
       clearSearch: "Close search",
       noMatches: ({ query }: { query: string }) => `Nothing found for “${query}”.`,
       loading: "Loading…",
-      couldNotLoad: "Could not load this chat’s content",
+      couldNotLoad: "Could not load this chat’s content.",
       retry: "Retry",
 
       taskNeedsAttention: ({ title }: { title: string }) => `Routine “${title}” needs attention`,
@@ -104,8 +104,7 @@ export const chatSidebarMessages = i18n.define({
       yesterday: "Yesterday",
 
       boxEmpty: "Results, sources, and automations of this chat appear here.",
-      boxFailed: "“In this chat” could not be loaded.",
-      boxFailedDetail: "The chat itself is not affected.",
+      boxFailed: "“In this chat” could not be loaded: the chat itself is not affected.",
       boxNone: "None yet",
       boxShowAll: "Show all",
       boxMore: ({ count }: { count: number }) => `Show ${count} more`,
@@ -166,7 +165,7 @@ export const chatSidebarMessages = i18n.define({
       clearSearch: "Suche schließen",
       noMatches: ({ query }: { query: string }) => `Nichts gefunden für »${query}«.`,
       loading: "Wird geladen…",
-      couldNotLoad: "Inhalte dieses Chats konnten nicht geladen werden",
+      couldNotLoad: "Die Inhalte dieses Chats konnten nicht geladen werden.",
       retry: "Erneut versuchen",
 
       taskNeedsAttention: ({ title }: { title: string }) => `Routine „${title}“ braucht Aufmerksamkeit`,
@@ -252,8 +251,7 @@ export const chatSidebarMessages = i18n.define({
       yesterday: "Gestern",
 
       boxEmpty: "Ergebnisse, Quellen und Automationen dieses Chats erscheinen hier.",
-      boxFailed: "„In diesem Chat“ konnte nicht geladen werden.",
-      boxFailedDetail: "Der Chat selbst ist davon nicht betroffen.",
+      boxFailed: "„In diesem Chat“ konnte nicht geladen werden: Der Chat selbst ist nicht betroffen.",
       boxNone: "Noch keine",
       boxShowAll: "Alle anzeigen",
       boxMore: ({ count }: { count: number }) => `${count} weitere anzeigen`,

@@ -278,8 +278,7 @@ test.skipIf(isServer)(
       const refreshButton = () => pending()?.querySelector<HTMLButtonElement>("button") ?? null;
 
       expect(pending()?.getAttribute("role")).toBe("status");
-      expect(pending()?.textContent).toContain("Body is still synchronizing");
-      expect(pending()?.textContent).toContain("Mail loads it from the mailbox first.");
+      expect(pending()?.textContent).toContain("Mail loads the body from the mailbox first.");
       expect(refreshButton()?.textContent).toBe("Refresh message");
       expect(refreshButton()?.type).toBe("button");
       await waitFor(() => bodyRequests.requests.length === 1);
@@ -292,12 +291,12 @@ test.skipIf(isServer)(
 
       refreshButton()!.click();
       expect(refreshes).toBe(1);
-      expect(refreshButton()?.disabled).toBe(true);
+      expect(refreshButton()?.getAttribute("aria-disabled")).toBe("true");
       expect(refreshButton()?.getAttribute("aria-busy")).toBe("true");
       refreshButton()!.click();
       expect(refreshes).toBe(1);
       finishRefresh();
-      await waitFor(() => refreshButton()?.disabled === false);
+      await waitFor(() => refreshButton()?.hasAttribute("aria-disabled") === false);
       expect(bodyRequests.requests).toEqual([{}, { retry: true }]);
 
       setMessages([{ ...envelopeOnly, hydrationStatus: "complete", plainText: "The numbers are attached.", sourceAvailable: true }]);
@@ -363,8 +362,8 @@ test.skipIf(isServer)("after the deadline the reader says it waits for the mailb
     await waitFor(() => waiting() !== null);
 
     expect(waiting()?.getAttribute("role")).toBe("status");
-    expect(waiting()?.textContent).toContain("Waiting for the mailbox");
-    expect(waiting()?.textContent).toContain("The mailbox answers slowly. The body follows on its own.");
+    expect(waiting()?.textContent).toContain("Waiting for the mailbox: the body follows on its own.");
+    expect(waiting()?.querySelector(".k2-ill")?.getAttribute("data-name")).toBe("offline");
     expect(card().querySelector('.k2b-placeholder[data-state="loading"]')).toBeNull();
     expect(card().querySelector("[data-mail-body-state]")?.className).toContain("min-h-60");
 
@@ -425,8 +424,7 @@ test.skipIf(isServer)("a body no job can fetch shows the wait at once", async ()
   try {
     const waiting = () => dom.root.querySelector<HTMLElement>("[data-mail-body-waiting]");
     await waitFor(() => waiting() !== null);
-    expect(waiting()?.textContent).toContain("Waiting for the mailbox");
-    expect(waiting()?.textContent).toContain("Mail cannot load it from the mailbox right now.");
+    expect(waiting()?.textContent).toContain("Mail cannot load the body from the mailbox right now.");
   } finally {
     dispose();
     bodyRequests.restore();
@@ -457,8 +455,7 @@ test.skipIf(isServer)("a failed body shows the error, asks for no body on open a
     const card = () => dom.root.querySelector<HTMLElement>('[data-mail-message-id="Msg001"]')!;
     const failed = () => card().querySelector<HTMLElement>('.k2b-placeholder[data-state="error"]');
     expect(failed()?.getAttribute("role")).toBe("alert");
-    expect(failed()?.textContent).toContain("The message body could not be synchronized");
-    expect(failed()?.textContent).toContain("You can request it again.");
+    expect(failed()?.textContent).toContain("The message body could not be synchronized.");
     await Bun.sleep(5);
     expect(bodyRequests.requests).toEqual([]);
 
@@ -476,7 +473,7 @@ test.skipIf(isServer)("a failed body shows the error, asks for no body on open a
     await waitFor(() => failed() !== null);
     failed()!.querySelector<HTMLButtonElement>("button")!.click();
     await waitFor(() => failed()?.querySelector("button") === null);
-    expect(failed()?.textContent).toContain("Mail cannot load it from the mailbox right now.");
+    expect(failed()?.textContent).toContain("Mail cannot load the body from the mailbox right now.");
   } finally {
     dispose();
     bodyRequests.restore();

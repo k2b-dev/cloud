@@ -9,7 +9,8 @@ export type FilesStartProps = {
   bases: BaseSummary[];
   /** Storage areas that could not be read: they say so above the lists, so a storage never vanishes silently. */
   issues: BasesResult["issues"];
-  favorites: MarkedEntry[];
+  /** null: they could not be read, together with `recent`. */
+  favorites: MarkedEntry[] | null;
   /**
    * How many favorites there are, known when all of them were checked: on `?favorites=all`, or when they all fit the
    * first row. null otherwise: "Favoriten" and "Alle anzeigen" then stand without a number.
@@ -19,6 +20,8 @@ export type FilesStartProps = {
   allFavorites: boolean;
   /** null: the list could not be read. */
   recent: StartRow[] | null;
+  /** The person's own changes could not be read: `recent` then holds only what they opened. */
+  changesFailed: boolean;
   /** The person's active links, beside "Freigaben"; null when they could not be counted. */
   shareCount: number | null;
   /** The marked folders, for the sidebar's quick access. */

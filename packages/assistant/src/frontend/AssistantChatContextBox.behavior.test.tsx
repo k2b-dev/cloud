@@ -48,7 +48,10 @@ const mount = (initial: AssistantChatContextSnapshot) => {
     ),
   );
   const box = () => ({
-    empty: dom.root.querySelector(".assistant-context-box__empty")?.textContent ?? null,
+    empty:
+      [...dom.root.querySelectorAll(".assistant-context-box .k2b-placeholder")]
+        .map((state) => state.textContent)
+        .find((text) => text === "Ergebnisse, Quellen und Automationen dieses Chats erscheinen hier.") ?? null,
     text: dom.root.querySelector(".assistant-context-box")?.textContent ?? "",
   });
   return { box, setSnapshot };

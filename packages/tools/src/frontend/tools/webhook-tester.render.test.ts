@@ -157,7 +157,7 @@ test("a service account without a person is told the tester needs one and nothin
   expect(data.failed).toBe(false);
   expect(listEndpoints).not.toHaveBeenCalled();
   const html = render(data);
-  expect(html).toContain("Der Webhook-Tester gehört einer Person");
+  expect(html).toContain("Den Webhook-Tester gibt es für Personen, nicht für Dienstkonten.");
   // no way to try again: reading again would fail the same way
   expect(html).not.toContain("Erneut versuchen");
 });

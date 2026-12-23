@@ -1484,9 +1484,13 @@ screens. Compact buttons keep 28 px.
   it leaves the head on the phone, where the floating button stands for it), `wideOnly` (a deed for a wide screen
   only, such as opening a table's settings, or a head's deed that the app keeps elsewhere there, such as in its "…" or
   its foot: on the phone the button is not there, by the stylesheet alone; `Menu wideOnly` and `Popover wideOnly` as
-  well), `title` (a hint under the pointer, for a button
-  whose words give way to its symbol in a narrow place). Without children
-  it needs `label`. With children, `label` is its name only where the
+  well), `tip` (what its tip says). Without children
+  it needs `label`, which is its name and its tip: on hover after a moment,
+  on a neighbour at once, on the keyboard's focus at once, never on a touch,
+  and gone with a press, Escape or an open menu. Give `tip` where the name
+  says more than the eye needs (`label="Open invoice IN-1840"`, `tip="Open"`),
+  or on a button with words for what they leave out; there `title` is the
+  same. The browser's own hint is never used: no `title` on a symbol. With children, `label` is its name only where the
   words alone do not say enough, and it begins with the words.
   Bind `mutation.create()` from `@k2b/stdlib/solid`: `<Button mutation={save} action={() => save.mutate(vars)}>Save</Button>`.
   Pending/loading is busy; each new failure reports once in the page toaster (a detached region without Workspace).
@@ -1763,8 +1767,8 @@ screens. Compact buttons keep 28 px.
   frame under the lines (its last part at the end), such as "Read only" and
   the caret's place. `plain` drops the frame (edge, corners, outer ring) so
   the field fills its place edge to edge and the place draws the lines;
-  focus is then a 2 px edge inside, a wrong field a 1 px edge inside in
-  the colour of an error. `popup: { at, content, active, foot }` stands under the
+  the caret then shows the focus, without a ring around the place, and a
+  wrong field has a 1 px line inside in the colour of an error. `popup: { at, content, active, foot }` stands under the
   line of `at`, at its column, and holds `CodeField.Option`s (`id`, `label`,
   `icon`, `detail`, `active`, `onChoose`); `foot` is a line under the
   choices that describes the list. The focus stays in the field. `onKeyDown` sees every key
@@ -2467,7 +2471,11 @@ For a button whose only deed is its menu, use `Menu` with words or an
   step back (`event.preventDefault()` on its own element) keeps it open.
 - `Dialog.confirm({ title, confirm, description?, cancel?, danger? })`:
   resolves `true` when the person agrees. `danger` makes the agreeing
-  button red, for a deed that destroys ("Delete permanently"). An alert dialog without a close button,
+  button red, for every deed that takes something away: it deletes, removes,
+  revokes or disconnects, also when a trash can bring it back, or discards what
+  the person entered. A question that only leaves, pauses, resets a view or
+  publishes stays blue. The `confirm-danger` check finds a question without it.
+  An alert dialog without a close button,
   never a sheet; focus starts on the other button, Escape answers no, a
   press outside does nothing. Call it from a menu entry with `void`, so the
   menu closes while it asks. Opened while a modal `<dialog>` is open (a v1
@@ -2476,6 +2484,14 @@ For a button whose only deed is its menu, use `Menu` with words or an
 - `overlayParent()`: where an overlay that brings its own host mounts, such as
   a dialog opened from code: the focused control's nearest open auto or hint popover within the current native modal, otherwise that modal, else `<body>`; temporary manual popovers such as menus are skipped.
   Nesting keeps a native auto popover's draft open; staying inside the native modal keeps the overlay interactive.
+- `tipText(words?)`: the shared tip for a symbol a screen draws itself, where no
+  `Button` fits (a drag grip, a colour in a grid of colours, a mark in a row):
+  `<button type="button" aria-label="Copy address" data-k2-tip={tipText()}>`.
+  Without words the tip says the `aria-label`; with words, those. It costs one
+  attribute, loads with the first hover and works in the server's markup. The
+  `icon-controls` check reports a `title` on such a symbol. In older code the page
+  turns the `title` of a button or link without visible words into this tip. A `title`
+  stays right only for the whole of words that a narrow place cuts.
 
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). `hosted` marks the page's own "…" in its head:
@@ -2488,7 +2504,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   head it stays on the phone. With words, the words are its name and
   `label` is not used; `name` says what they name before them ("Text style"
   with the words "Normal" gives "Text style: Normal", the words stay in the
-  name). A menu named by a value keeps the width of the longest value it can
+  name). `tip` is the words of its tip where the "…" stands without words and
+  its name says more than the eye needs, as on `Button`. A menu named by a value keeps the width of the longest value it can
   show, so a new value moves nothing beside it: by itself when its words are
   the chosen option of one of its `choice` sections ("Month ▾"), or with
   `values` (every value it can show, such as "Normal", "H1" … "H6" while it
@@ -2569,8 +2586,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   and a press outside close it. Like the menu's "…", a button without words
   stays in a head on the phone; there the panel is a sheet from the bottom,
   which a swipe down also closes. `open` and `onOpenChange` let the caller
-  close it itself, such as after a pick. With `tip` instead, a short hint on its one
-  child (a `Button`) after a moment on hover or focus.
+  close it after a pick. For a hint on one child, pass text or a short,
+  non-interactive JSX preview to `tip`. It follows the child's theme and
+  stays open as the pointer moves onto it. Keep the control accessible
+  without the hint. An icon button needs none: its `label` is its tip.
 - `ActionBar`: `label` (for assistive technology, "Actions for …") and
   `actions`: `{ label, icon?, primary?, keys?, short?, folds?, href? |
   onClick?, disabled?, busy? }`. The actions on one thing as a floating
@@ -2769,7 +2788,7 @@ puts the action at the end. `Failed` uses the same marker and accepts
   "loading" once. Rows of `Row` load with `Loading`, a `Table` with its own
   `loading`.
 - `Failed`: `quiet?` (one line without a drawing, where content stays in
-  sight), `text` (what could not be loaded and what stays as it is),
+  sight), `fill?` (all a page-high `Canvas` holds), `text` (what could not be loaded and what stays as it is),
   `onRetry`; the button says "Try again". Only for data that never
   loaded, in its place; beside content that stays, a `Notice` strip with a
   retry ([failed loads](data.md#failed-loads)). Never in a status row: a connection that
@@ -2784,7 +2803,8 @@ puts the action at the end. `Failed` uses the same marker and accepts
   for a missing item, missing access, lost connection or failed load.
   `done` is the general check. Reserve `inbox` for messages. The frame
   stays at 160 × 120 px in the inherited theme, and at most 96 × 72 px in a
-  drawing (`Canvas`) or a tile of a board. The words supply the
+  drawing (`Canvas`) or a tile of a board; `Empty fill` and
+  `Failed fill` in a page-high drawing keep the full size. The words supply the
   accessible description. Keep menus, individual rows and autocomplete
   results to their built-in compact status lines. See
   `illustrated-states.tsx`.

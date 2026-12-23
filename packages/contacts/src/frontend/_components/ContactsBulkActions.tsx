@@ -3,6 +3,7 @@ import { Button, confirm, Dialog, Field, Notice, openDialog, Select, StatusRow, 
 import { createSignal, onCleanup } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { ContactTag } from "../../service";
+import { safeTagColor } from "../../shared";
 import { readErrorMessage } from "./api";
 import { resultsMessages } from "./results-messages";
 
@@ -165,7 +166,9 @@ export default function ContactsBulkActions(props: {
           });
           return;
         }
-        const options = choices.map(({ id, name }) => ({ value: id, label: name }));
+        const options = tagging
+          ? props.tags.map(({ id, name, color }) => ({ value: id, label: name, color: safeTagColor(color) }))
+          : choices.map(({ id, name }) => ({ value: id, label: name }));
         const values = await openDialog<string[] | null>((close) => {
           const [selected, setSelected] = createSignal<string[]>([]);
           return (
@@ -187,7 +190,15 @@ export default function ContactsBulkActions(props: {
               <Notice tone={tagging ? "neutral" : "warn"}>{tagging ? t().addTagsSubtitle : t().moveConsequence}</Notice>
               <Field name={tagging ? "tags" : "book"} label={tagging ? t().tagsLabel : t().targetBook}>
                 {tagging ? (
-                  <Select multiple options={options} placeholder={t().chooseTags} value={selected()} onChange={setSelected} />
+                  <Select
+                    multiple
+                    search
+                    options={options}
+                    placeholder={t().findTag}
+                    noResults={t().noTagFound}
+                    value={selected()}
+                    onChange={setSelected}
+                  />
                 ) : (
                   <Select options={options} value={selected()[0] ?? ""} onChange={(v) => setSelected([v])} />
                 )}

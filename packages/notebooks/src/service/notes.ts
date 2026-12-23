@@ -30,7 +30,7 @@ import {
 } from "../lib/note-edit";
 import { compareNoteOrder, sortNoteLevels } from "../lib/note-order";
 import { createInitialNoteMarkdown, deriveNoteTitle, hasUsableNoteTitle } from "../lib/note-title";
-import { buildNoteTitleTemplateContext, renderNoteTitleTemplate } from "../lib/note-title-template";
+import { buildNoteTitleTemplateContext, noteTitleTemplateFor, renderNoteTitleTemplate } from "../lib/note-title-template";
 import { generateUniqueShortId } from "../lib/short-id";
 import {
   encodeTableFocus,
@@ -285,6 +285,7 @@ const initialContentForNote = async (params: {
   noteShortId: string;
   contentMd?: string;
   dateConfig?: DateContext;
+  locale?: string;
 }): Promise<string> => {
   if (hasUsableNoteTitle(params.contentMd)) return params.contentMd!;
 
@@ -313,6 +314,7 @@ const initialContentForNote = async (params: {
       `
     : [];
   const parent = ancestors[0];
+  const dateConfig = params.dateConfig ?? (await defaultDateConfig());
   const context = buildNoteTitleTemplateContext({
     notebook: { id: notebook.short_id, name: notebook.name },
     note: { id: params.noteShortId, depth: ancestors.length },
@@ -327,9 +329,10 @@ const initialContentForNote = async (params: {
             .join(" / "),
         }
       : undefined,
-    dateConfig: params.dateConfig ?? (await defaultDateConfig()),
+    dateConfig,
   });
-  return createInitialNoteMarkdown(renderNoteTitleTemplate(notebook.default_note_title_template, context), params.contentMd);
+  const template = noteTitleTemplateFor(notebook.default_note_title_template, params.locale ?? dateConfig.locale);
+  return createInitialNoteMarkdown(renderNoteTitleTemplate(template, context), params.contentMd);
 };
 
 /**
@@ -976,6 +979,7 @@ export const create = async (params: {
           noteShortId: shortId,
           contentMd: data.contentMd,
           dateConfig: params.dateConfig,
+          locale: params.locale,
         });
     const title = deriveNoteTitle(contentMd);
     const dataProperties = dataPropertiesForContent(contentMd);

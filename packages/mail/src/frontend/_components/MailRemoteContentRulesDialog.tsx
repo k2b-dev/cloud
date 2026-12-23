@@ -1,7 +1,22 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { toast } from "@k2b/ui";
-import { Button, Failed, Field, Input, Loading, Notice, Row, Section, Select, Text, useLocale, VirtualList } from "@k2b/ui/v2";
+import {
+  Button,
+  Empty,
+  Failed,
+  Field,
+  Illustration,
+  Input,
+  Loading,
+  Notice,
+  Row,
+  Section,
+  Select,
+  Text,
+  useLocale,
+  VirtualList,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, onCleanup, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { apiClient } from "../../api/client";
@@ -82,7 +97,10 @@ export default function MailImageSettings(props: { mailboxId: string }) {
                 {messages().remoteImagePreferencesStale}
               </Notice>
             </Show>
-            <Show when={current().length} fallback={<Text muted>{messages().noAutomaticImageLoading}</Text>}>
+            <Show
+              when={current().length}
+              fallback={<Empty illustration={<Illustration name="welcome" />} text={messages().noAutomaticImageLoading} />}
+            >
               <VirtualList
                 items={current()}
                 label={messages().remoteImages}
@@ -94,6 +112,7 @@ export default function MailImageSettings(props: { mailboxId: string }) {
                     lines={[rule().value, rule().scope === "sender" ? messages().sender : messages().domain]}
                     end={
                       <Button
+                        danger
                         label={messages().removeValue({ value: rule().value })}
                         busy={remove(rule().id).loading()}
                         disabled={!!rules.error()}

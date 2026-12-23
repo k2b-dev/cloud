@@ -209,7 +209,12 @@ const open = async (options: BrowserContextOptions, query = "", lang = "en", ite
   await settled(tab);
   return session;
 };
+/** The words or the sign of "New", whichever this width shows. */
+const addButton = (tab: Page) => tab.getByRole("button", { name: "New", exact: true }).filter({ visible: true });
+const showTiles = (tab: Page) => tab.getByRole("button", { name: "Show as tiles" }).click();
 const row = (tab: Page, name: string) => tab.locator(".filesv2-list__row", { hasText: name }).first();
+/** Starts choosing several: at the end of the column heads, on a phone in the head. */
+const choosing = (tab: Page) => tab.getByRole("button", { name: "Select", exact: true }).filter({ visible: true });
 // The pill keeps its place in the column while nothing is selected; only a selection shows it.
 const pill = (tab: Page) => tab.locator(".filesv2-selection-pill:not(.filesv2-selection-pill--idle)");
 const pillText = async (tab: Page) => ((await pill(tab).locator(".k2b-toolbar__label").first().textContent()) ?? "").trim();
@@ -219,6 +224,62 @@ const actionNames = (tab: Page) =>
     .evaluateAll((buttons) =>
       buttons.filter((button) => !button.closest('[data-overflow="hidden"]')).map((button) => button.getAttribute("aria-label")),
     );
+
+describe("Files share dialog", () => {
+  /** Opens the dialog for one file; the server answers with `answer` once `finish` is called. */
+  const share = async (answer: object) => {
+    const { tab, errors } = await open(desktop, "?share");
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    // the clipboard refuses, as it does without a permission
+    await tab.evaluate(() =>
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: () => Promise.reject(new Error("unavailable")) } }),
+    );
+    await tab.route("**/shares", async (route) => {
+      started.resolve();
+      await finish.promise;
+      await route.fulfill({ json: answer });
+    });
+    await row(tab, "Angebot-0412").click();
+    await tab.locator(".filesv2-inspector__deeds").getByRole("button", { name: "Share", exact: true }).click();
+    const dialog = tab.getByRole("dialog");
+    await dialog.locator('button[type="submit"]').click();
+    await started.promise;
+    return { tab, errors, dialog, finish: () => finish.resolve() };
+  };
+
+  test("a link that is being made survives Escape, and stands in the dialog when it cannot be copied", async () => {
+    const { tab, errors, dialog, finish } = await share({ url: "https://files.test/example", passwordProtected: true });
+    try {
+      await tab.keyboard.press("Escape");
+      await settled(tab);
+      await dialog.waitFor({ state: "visible" });
+      expect(await dialog.getByRole("button", { name: "Cancel" }).isDisabled()).toBe(true);
+      finish();
+      await dialog.getByText("https://files.test/example", { exact: true }).waitFor();
+      expect(await tab.getByText("Link copied").count()).toBe(0);
+      // the link is there: closing works again
+      await tab.keyboard.press("Escape");
+      await dialog.waitFor({ state: "hidden" });
+      expect(errors).toEqual([]);
+    } finally {
+      finish();
+      await tab.context().close();
+    }
+  });
+
+  test("a share without a link says what to do and claims no copy", async () => {
+    const { tab, dialog, finish } = await share({ url: null, passwordProtected: false });
+    try {
+      finish();
+      await dialog.getByText("The share was created without a link. Revoke it in Shares before you try again.").waitFor();
+      expect(await dialog.getByRole("button", { name: "Copy link" }).count()).toBe(0);
+      expect(await tab.locator(".k2b-toast").count()).toBe(0);
+    } finally {
+      await tab.context().close();
+    }
+  });
+});
 
 describe("Files template picker", () => {
   for (const options of [desktop, phone]) {
@@ -244,7 +305,7 @@ describe("Files template picker", () => {
           items.push(created);
           return route.fulfill({ json: { entry: entry(created) } });
         });
-        await tab.getByRole("button", { name: "Add", exact: true }).click();
+        await addButton(tab).click();
         await tab.getByText("Template", { exact: true }).click();
         const dialog = tab.getByRole("dialog", { name: "Template" });
         const option = dialog.getByRole("option", { name: /Minutes/ });
@@ -283,14 +344,17 @@ describe("Files template picker", () => {
   }
 });
 describe("Files selection pill in a browser", () => {
-  test("a click shows the pill; Shift+click takes a range, Ctrl+click adds or removes one, Escape-free Clear ends it", async () => {
+  test("a click opens the details; choosing shows the pill, Shift+click takes a range, Ctrl+click adds or removes one", async () => {
     const { tab, errors } = await open(desktop);
     try {
+      await row(tab, "Angebot-0412").click();
+      await tab.locator("#filesv2-inspector").waitFor();
       expect(await pill(tab).count()).toBe(0);
+      await choosing(tab).click();
       await row(tab, "Angebot-0412").click();
       await pill(tab).waitFor();
       expect(await pillText(tab)).toBe("1 PDF");
-      expect(await actionNames(tab)).toEqual(["Clear selection", "Take out pages", "Download", "Share publicly", "Move to…"]);
+      expect(await actionNames(tab)).toEqual(["Done", "Take out pages", "Download", "Share publicly", "Move to…"]);
       await row(tab, "Angebot-0413").click({ modifiers: ["Shift"] });
       await settled(tab);
       expect(await pillText(tab)).toBe("3 PDFs");
@@ -310,7 +374,7 @@ describe("Files selection pill in a browser", () => {
       for (const name of ["Move into new folder", "Copy to…", "Move to trash"])
         expect(await menu.getByRole("menuitem", { name }).count()).toBe(1);
       await tab.keyboard.press("Escape");
-      await pill(tab).getByRole("button", { name: "Clear selection" }).click();
+      await pill(tab).getByRole("button", { name: "Done" }).click();
       await settled(tab);
       expect(await pill(tab).count()).toBe(0);
       expect(errors).toEqual([]);
@@ -322,7 +386,7 @@ describe("Files selection pill in a browser", () => {
   test("selecting shows no Actions menu in the header and no hint about where it went", async () => {
     const { tab } = await open(desktop);
     try {
-      await tab.getByRole("button", { name: "Select", exact: true }).click();
+      await choosing(tab).click();
       await settled(tab);
       expect(await tab.locator(".filesv2-toolbar").getByRole("button", { name: "Actions" }).count()).toBe(0);
       expect(await tab.locator(".k2b-moved-hint").count()).toBe(0);
@@ -432,6 +496,7 @@ describe("Files selection pill in a browser", () => {
     session.answers.push({ hold: new Promise(() => {}) }, { fail: { code: "pdf_failed", message: "The PDF could not be made." } });
     try {
       for (let round = 0; round < 2; round++) {
+        await choosing(tab).click();
         await row(tab, "Rechnung-2026-0388").click();
         await pill(tab).getByRole("button", { name: "Take out pages" }).click();
         const dialog = tab.getByRole("dialog");
@@ -466,7 +531,7 @@ describe("Files selection pill in a browser", () => {
 
   for (const options of [desktop, phone]) {
     const width = options.viewport?.width;
-    test(`file tiles reserve equal preview space and keep the way up in the path at ${width}px`, async () => {
+    test(`file tiles reserve equal preview space and keep the way up in the head at ${width}px`, async () => {
       const { tab, errors } = await open(options, "", "en", [
         { name: "Motifs", directory: true, size: 0, fill: "none" },
         { name: "Portfolio.pdf", size: 284000, fill: "#0284c7" },
@@ -475,7 +540,7 @@ describe("Files selection pill in a browser", () => {
         { name: "Stock.xlsx", size: 21000, fill: "#0f766e" },
       ]);
       try {
-        await tab.getByRole("radio", { name: "Grid" }).click();
+        await showTiles(tab);
         const grid = tab.locator(".k2b-file-grid");
         const slots = grid.locator(".k2b-file-grid__preview");
         await grid.locator("img[data-ready]").nth(2).waitFor();
@@ -495,7 +560,8 @@ describe("Files selection pill in a browser", () => {
         const images = await grid.locator("img").evaluateAll((nodes) =>
           nodes.map((node) => {
             const slot = node.closest(".k2b-file-grid__preview")!.getBoundingClientRect();
-            const rect = node.getBoundingClientRect();
+            // A workbook shows its first cells through a sheet, and the sheet is what stands in the tile.
+            const rect = (node.closest(".filesv2-thumbnail__page--table") ?? node).getBoundingClientRect();
             return {
               width: rect.width,
               height: rect.height,
@@ -509,7 +575,7 @@ describe("Files selection pill in a browser", () => {
         const photo = grid.locator(".k2b-file-grid__item", { hasText: "Coast.jpg" });
         const box = await photo.locator("img").boundingBox();
         expect(box?.width).toBeCloseTo(box?.height ?? 0, 0);
-        expect(await photo.locator(".k2b-file-grid__meta").textContent()).toBe("1.34 MiB");
+        expect(await photo.locator(".k2b-file-grid__meta").textContent()).toBe("1.3 MB");
         expect(await grid.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
         await up.focus();
         await tab.keyboard.press("Enter");
@@ -520,15 +586,50 @@ describe("Files selection pill in a browser", () => {
       }
     });
   }
+  for (const action of ["Try again", "Without this file"])
+    test(`a PDF that failed to load keeps the pages chosen in the other one on "${action}"`, async () => {
+      const { tab } = await open(desktop);
+      try {
+        let failed = false;
+        await tab.route("**/content", (route) => {
+          if (failed || !(route.request().postDataJSON() as { path: string }).path.includes("Expertise")) return route.fallback();
+          failed = true;
+          return route.fulfill({ status: 503, json: { code: "unavailable", message: "" } });
+        });
+        await row(tab, "Angebot-0412").click();
+        await row(tab, "Expertise").click({ modifiers: ["Shift"] });
+        await pill(tab).getByRole("button", { name: "Take out pages" }).click();
+        const dialog = tab.getByRole("dialog");
+        await dialog.locator(".filesv2-pdf-order__failed").waitFor();
+        await dialog.getByRole("button", { name: "Page 1", exact: true }).first().click();
+        const save = dialog.getByRole("button", { name: "Save as new PDF" });
+        expect(await save.isDisabled()).toBe(true);
+        const read = dialog.locator(".filesv2-pdf-pick__file").first();
+        await read.locator("img").first().waitFor();
+        const pictures = await read.locator("img").evaluateAll((images: HTMLImageElement[]) => images.map((image) => image.src));
+        await dialog.getByRole("button", { name: action }).click();
+        if (action === "Without this file") expect(await dialog.locator(".filesv2-pdf-pick__file").count()).toBe(1);
+        else await dialog.locator(".filesv2-pdf-pick__file").nth(1).locator(".k2b-pdf-thumbnails__toggle").first().waitFor();
+        expect(await save.isEnabled()).toBe(true);
+        expect(await dialog.locator(".filesv2-pdf-dialog__count").textContent()).toBe("1 page chosen");
+        // the file that was read keeps the pages it has drawn
+        expect(await read.locator("img").evaluateAll((images: HTMLImageElement[]) => images.map((image) => image.src))).toEqual(
+          expect.arrayContaining(pictures),
+        );
+      } finally {
+        await tab.context().close();
+      }
+    });
   test("in the grid a file in the making shows its failure and recovery in its tile", async () => {
     const session = await open(desktop);
     const { tab } = session;
     session.answers.push({ fail: { code: "pdf_failed", message: "The PDF could not be made." } });
     try {
-      await tab.getByRole("radio", { name: "Grid" }).click();
+      await showTiles(tab);
       await tab.locator(".k2b-file-grid [role=option], .k2b-file-grid [aria-selected]").first().waitFor();
       const tile = (name: string) => tab.locator(".k2b-file-grid > *", { hasText: name }).first();
-      await tile("Rechnung-2026-0388").click();
+      // the first Ctrl+click starts choosing, as the button above the list does
+      await tile("Rechnung-2026-0388").click({ modifiers: ["ControlOrMeta"] });
       await pill(tab).getByRole("button", { name: "Take out pages" }).click();
       const dialog = tab.getByRole("dialog");
       await dialog.getByRole("button", { name: "Page 1" }).click();
@@ -566,7 +667,7 @@ describe("Files selection pill in a browser", () => {
   test("on a phone the pill keeps its count and first action, the rest in More", async () => {
     const { tab } = await open(phone);
     try {
-      await tab.getByRole("button", { name: "Select", exact: true }).click();
+      await choosing(tab).click();
       await row(tab, "Angebot-0412").locator("input[type=checkbox]").check();
       await row(tab, "Expertise").locator("input[type=checkbox]").check();
       await pill(tab).waitFor();
@@ -652,8 +753,13 @@ describe("Files selection pill at the bottom of the column", () => {
           // A long list is read to its end first: there, a pill that appears or goes would cover or move rows.
           if (amount === "many") await scrollToEnd(tab);
           if (device === "phone") {
-            await tab.getByRole("button", { name: "Select", exact: true }).click();
+            // a finger sees the "…" of each row; while choosing several it is gone, and nothing else moves
+            const shown = tab.locator(".filesv2-list__row", { hasText: names.at(-1)! }).first();
+            const more = shown.locator(".filesv2-row-menu");
+            expect(await more.evaluate((button) => getComputedStyle(button).opacity)).toBe("1");
+            await choosing(tab).click();
             await settled(tab);
+            expect(await tab.locator(".filesv2-list__row .filesv2-row-menu").count()).toBe(0);
           }
           const before = await layout(tab);
           const [first, second] = amount === "many" ? names.slice(-2) : names.slice(0, 2);
@@ -670,7 +776,7 @@ describe("Files selection pill at the bottom of the column", () => {
           expect(selected.rows).toEqual(before.rows);
           expectAtBottom(selected);
           if (shots && amount === "few") await tab.screenshot({ path: `${shots}/pill-bottom-light-${width}.png` });
-          await pill(tab).getByRole("button", { name: "Clear selection" }).click();
+          await pill(tab).getByRole("button", { name: "Done" }).click();
           await settled(tab);
           const cleared = await layout(tab);
           expect(cleared.pill).toBeNull();
@@ -684,15 +790,14 @@ describe("Files selection pill at the bottom of the column", () => {
   test("in the grid the pill sits at the column's end too", async () => {
     const { tab, errors } = await open(desktop, "", "en", few());
     try {
-      expect(await tab.getByRole("radio", { name: "Tree" }).count()).toBe(0);
-      await tab.getByRole("radio", { name: "Grid" }).click();
+      await showTiles(tab);
       await settled(tab);
       const item = tab.locator(".k2b-file-grid > *", { hasText: "Expertise" }).first();
-      await item.click();
+      await item.click({ modifiers: ["ControlOrMeta"] });
       await pill(tab).waitFor();
       await settled(tab);
       expectAtBottom(await layout(tab));
-      await pill(tab).getByRole("button", { name: "Clear selection" }).click();
+      await pill(tab).getByRole("button", { name: "Done" }).click();
       await settled(tab);
       expect(errors).toEqual([]);
     } finally {

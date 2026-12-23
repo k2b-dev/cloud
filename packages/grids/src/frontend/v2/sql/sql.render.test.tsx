@@ -33,6 +33,15 @@ describe("Grids SQL console initial HTML", () => {
     expect(html).not.toContain("k2-skeleton");
   });
 
+  test("a base without tables says so from the first render", () => {
+    const html = render(() =>
+      createComponent(SqlConsole, { base: WERKSTATT_BASE, bases: SWITCHER, data: sqlConsoleFixture({ noTables: true }) }),
+    );
+    expect(html).toContain("Diese Base hat noch keine Tabellen.");
+    expect(html).not.toContain('type="search"');
+    expect(html).not.toContain('data-k2-part="Loading"');
+  });
+
   test("an empty console and the request's locale render on the server too", () => {
     const html = render(
       () => createComponent(SqlConsole, { base: WERKSTATT_BASE, bases: SWITCHER, data: sqlConsoleFixture({ empty: true }) }),

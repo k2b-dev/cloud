@@ -153,7 +153,7 @@ export default function RunRecordPane(props: Props) {
                         <h2>
                           {t().steps} <em>{value.events.length}</em>
                         </h2>
-                        <Show when={value.events.length > 0} fallback={<p class="gw-rr-empty">{t().noEvents}</p>}>
+                        <Show when={value.events.length > 0} fallback={<Empty quiet text={t().noEvents} />}>
                           <ul class="gw-rr-steps">
                             <For each={value.events}>
                               {(event) => (

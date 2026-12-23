@@ -63,7 +63,7 @@ export const linuxMessages = i18n.define({
       eligible: "Missing identity",
       allAccounts: "Show all accounts",
       visibleAccounts: ({ count }: { count: number }) => `${count} accounts loaded`,
-      emptyReady: "No eligible accounts with missing Linux attributes found.",
+      emptyReady: "No eligible account is missing Linux attributes.",
       ready: "Linux attributes missing",
       prepared: "Identity assigned",
       preparedSuccess: ({ count }: { count: number }) =>
@@ -156,7 +156,7 @@ export const linuxMessages = i18n.define({
       eligible: "Identität fehlt",
       allAccounts: "Alle Accounts anzeigen",
       visibleAccounts: ({ count }) => `${count} Accounts geladen`,
-      emptyReady: "Keine geeigneten Accounts mit fehlenden Linux-Attributen gefunden.",
+      emptyReady: "Keinem geeigneten Account fehlen Linux-Attribute.",
       ready: "Linux-Attribute fehlen",
       prepared: "Identität zugewiesen",
       preparedSuccess: ({ count }) =>

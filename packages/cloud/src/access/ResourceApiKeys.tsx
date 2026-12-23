@@ -1,6 +1,19 @@
 import { dates } from "@k2b/stdlib";
 import { mutation as mutations } from "@k2b/stdlib/solid";
-import { Button, CopyButton, DateTimePicker, NoticeCard, Placeholder, prompts, Section, Select, Tag, TextInput, useLocale } from "@k2b/ui";
+import {
+  Button,
+  CopyButton,
+  DateTimePicker,
+  Illustration,
+  NoticeCard,
+  Placeholder,
+  prompts,
+  Section,
+  Select,
+  Tag,
+  TextInput,
+  useLocale,
+} from "@k2b/ui";
 import { createEffect, createSignal, For, Show } from "solid-js";
 import type { PermissionLevel, ServiceAccountCredential } from "../contracts/shared";
 import { accessMessages } from "./messages";
@@ -218,7 +231,10 @@ export default function ResourceApiKeys(props: ResourceApiKeysProps) {
         </Button>
       }
     >
-      <Show when={keys().length > 0} fallback={<Placeholder icon="ti ti-key" align="left" description={t().noApiKeys} />}>
+      <Show
+        when={keys().length > 0}
+        fallback={<Placeholder illustration={<Illustration name="welcome" />} align="left" description={t().noApiKeys} />}
+      >
         <div class="flex flex-col gap-2">
           <For each={keys()}>
             {(key) => (

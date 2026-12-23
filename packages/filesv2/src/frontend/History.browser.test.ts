@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { statePlaces } from "../../test/state-place";
 import type { ActivityPage } from "../activity-contracts";
 import {
   historyActivity,
@@ -54,7 +55,9 @@ const inspectorHistory = historyPage(
 const ui = new URL("../../../ui/", import.meta.url).pathname;
 const appCss =
   readFileSync(new URL("../styles/app.css", import.meta.url), "utf8").replace(/^@(import|source|custom-variant)[^\n]*\n/gm, "") +
-  readFileSync(new URL("../styles/history.css", import.meta.url), "utf8");
+  ["history.css", "folder.port.css", "details.port.css"]
+    .map((sheet) => readFileSync(new URL(`../styles/${sheet}`, import.meta.url), "utf8"))
+    .join("");
 const buildHarness = async (server = false): Promise<string> => {
   const { transformAsync } = await import(Bun.resolveSync("@babel/core", ui));
   const typescript = (await import(Bun.resolveSync("@babel/preset-typescript", ui))).default;
@@ -332,12 +335,51 @@ async function metrics(tab: Page) {
   });
 }
 
+for (const width of [1440, 390])
+  test(`a search of the history without a hit, with older entries and after a failure stands in the middle at ${width} px`, async () => {
+    const { context, tab, errors } = await open(width, "light");
+    let answer: { status?: number; json: unknown } = { json: historyPage([]) };
+    await tab.route("**/api/filesv2/activity?**", (route) => route.fulfill(answer));
+    const field = tab.getByRole("searchbox", { name: "Aktivität nach Name oder altem Pfad durchsuchen", exact: true });
+    const search = async (words: string) => {
+      await field.fill(words);
+      await field.press("Enter");
+      await tab.waitForURL((url) => url.searchParams.get("q") === words);
+    };
+    const place = async (motif: string, ...words: string[]) => {
+      await tab.locator(".k2b-placeholder").filter({ hasText: words[0]! }).waitFor();
+      expect(await statePlaces(tab)).toEqual([{ motifs: 1, motif, words, centred: true }]);
+    };
+    try {
+      await search("Entwurf $&");
+      await place("search", "Auch im Verlauf nichts zu „Entwurf $&“", "Der Verlauf reicht 365 Tage zurück, du kannst die Suche leeren.");
+      answer = { json: { ...historyPage([]), next: "older", exhausted: false } };
+      await search("Plan");
+      await place("search", "Bisher nichts Passendes", "Du kannst ältere Einträge laden.");
+      answer = { status: 503, json: { code: "unavailable", message: "Temporarily unavailable" } };
+      await tab.getByRole("button", { name: "ältere Einträge laden", exact: true }).click();
+      await place("error", "Ältere Einträge nicht geladen", "Du kannst es erneut versuchen.");
+      await search("Vertrag");
+      await place("error", "Der Verlauf konnte nicht durchsucht werden", "Du kannst es erneut versuchen.");
+      answer = { json: historyPage([]) };
+      await tab.getByRole("button", { name: "erneut versuchen", exact: true }).click();
+      // the words that emptied the search leave with it, and the field keeps the focus
+      await tab.getByRole("button", { name: "die Suche leeren", exact: true }).click();
+      await tab.waitForURL((url) => !url.searchParams.has("q"));
+      await focused(tab, field);
+      expect(await field.inputValue()).toBe("");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
 for (const language of [
   {
     locale: "en",
     search: "Search activity by name or old path",
     clear: "Clear search",
-    retry: "Try again",
+    retry: "try again",
     filter: "Filter",
     storage: "Storage",
     moveBack: "Move back",
@@ -349,7 +391,7 @@ for (const language of [
     locale: "de",
     search: "Aktivität nach Name oder altem Pfad durchsuchen",
     clear: "Suche leeren",
-    retry: "Erneut versuchen",
+    retry: "erneut versuchen",
     filter: "Filter",
     storage: "Ablage",
     moveBack: "Zurückverschieben",
@@ -485,7 +527,7 @@ for (const language of [
     const { context, tab, errors } = await open(1200, "light", "", language.locale, true, "history");
     try {
       const address = tab.url();
-      const history = tab.getByRole("group", { name: language.history, exact: true });
+      const history = tab.getByRole("region", { name: language.history, exact: true });
       const rows = history.getByRole("listitem");
       const older = history.getByRole("button", { name: language.older, exact: true });
       await tabTo(tab, older);
@@ -518,7 +560,7 @@ for (const count of [2, 6])
   test(`keyboard paging retries and keeps focus when history ends with ${count} rows`, async () => {
     const { context, tab, errors, fail } = await open(1200, "light", "", "en", true, "paged-history", false, count);
     try {
-      const history = tab.getByRole("group", { name: "History", exact: true });
+      const history = tab.getByRole("region", { name: "History", exact: true });
       const rows = history.getByRole("listitem");
       const older = history.getByRole("button", { name: "Show older", exact: true });
       await tabTo(tab, older);
@@ -631,22 +673,25 @@ for (const touch of [false, true])
       const host = tab.locator("#root");
       // The preview leads the body without a heading of its own.
       const preview = tab.locator(".filesv2-inspector .filesv2-glance");
-      const modified = tab.locator(".filesv2-inspector-info .k2b-description-list__item").filter({ hasText: "Modified" });
-      const history = tab.getByRole("group", { name: "History", exact: true });
+      /** Where the name's sign, the facts and the heading of the history start: one edge at every width. */
+      const edges = () =>
+        tab.evaluate(() =>
+          [".filesv2-inspector__sign", ".filesv2-inspector-info > dt", ".filesv2-detail-section__head > h3"].map((selector) =>
+            Math.round(document.querySelector(selector)!.getBoundingClientRect().left),
+          ),
+        );
+      const history = tab.getByRole("region", { name: "History", exact: true });
       const current = history.getByRole("button", { name: /Version 2.*Current/ });
       const older = history.getByRole("button", { name: /Version 1/ });
       await older.waitFor();
       expect(await host.evaluate((element) => getComputedStyle(element).containerName)).toBe("k2b-app-area");
       expect(await tab.evaluate(() => matchMedia("(any-pointer: coarse)").matches)).toBe(touch);
-      expect(await tab.locator(".filesv2-inspector .k2b-detail-panel__body").evaluate((element) => getComputedStyle(element).rowGap)).toBe(
-        "16px",
-      );
       expect(await host.evaluate((element) => element.getBoundingClientRect().width)).toBe(700);
       expect(await tab.evaluate(() => innerWidth)).toBe(1200);
       expect(await preview.isVisible()).toBe(true);
       expect(await current.getAttribute("aria-current")).toBe("true");
       expect(await older.getAttribute("aria-expanded")).toBe("false");
-      expect(await modified.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThanOrEqual(30);
+      expect(new Set(await edges()).size).toBe(1);
       if (touch) expect(await older.evaluate((element) => element.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
       await older.click();
       expect(await older.getAttribute("aria-expanded")).toBe("true");
@@ -658,17 +703,20 @@ for (const touch of [false, true])
       });
       await preview.waitFor({ state: "visible" });
       expect(await history.getByText("Initial draft · Mia Weber").isVisible()).toBe(true);
-      const positions = await history.locator(".k2-event[data-timeline] > .k2-row").evaluateAll((rows) =>
+      // One line a version, as the draft has it: the number on the left, the time and the arrow on one edge at the end.
+      const lines = await history.locator(".vl-line").evaluateAll((rows) =>
         rows.map((row) => {
-          const title = row.querySelector(".k2-row-l1")!.getBoundingClientRect();
-          const meta = row.querySelector(".k2-event-time")!.getBoundingClientRect();
-          return { inset: Math.round(meta.left - title.left), below: meta.top >= title.bottom };
+          const box = (selector: string) => row.querySelector(selector)!.getBoundingClientRect();
+          const centre = (rect: DOMRect) => Math.round(rect.top + rect.height / 2);
+          return {
+            height: row.getBoundingClientRect().height,
+            left: Math.round(box("b").left - row.getBoundingClientRect().left),
+            arrow: Math.round(row.getBoundingClientRect().right - box("i").right),
+            level: Math.abs(centre(box("time")) - centre(box("b"))) <= 1,
+          };
         }),
       );
-      expect(positions).toEqual([
-        { inset: 0, below: true },
-        { inset: 0, below: true },
-      ]);
+      expect(lines).toEqual([0, 1].map(() => ({ height: touch ? 44 : 38, left: 0, arrow: 5, level: true })));
       await current.click();
       expect(await older.getAttribute("aria-expanded")).toBe("false");
       expect(await current.getAttribute("aria-expanded")).toBe("true");
@@ -676,7 +724,7 @@ for (const touch of [false, true])
       await history.getByRole("button", { name: "Download", exact: true }).waitFor({ state: "visible" });
       await settled(tab);
       expect(await host.evaluate((element) => element.getBoundingClientRect().width)).toBe(900);
-      expect(await modified.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThanOrEqual(30);
+      expect(new Set(await edges()).size).toBe(1);
       expect(await tab.evaluate(() => innerWidth)).toBe(1200);
       expect(errors).toEqual([]);
     } finally {
@@ -687,7 +735,7 @@ for (const access of ["write", "create", "read", "both"] as const) {
   test(`version history offers only permitted actions with ${access} access`, async () => {
     const { context, tab, errors } = await open(390, "light", "", "en", true, true, true, 6, historyActivity, access);
     try {
-      const history = tab.getByRole("group", { name: "History", exact: true });
+      const history = tab.getByRole("region", { name: "History", exact: true });
       const version = history.getByRole("button", { name: /Version 1/ });
       await version.click();
       const action = (name: string) => history.getByRole("button", { name, exact: true });
@@ -715,7 +763,7 @@ for (const width of [390, 1440]) {
     const { context, tab, errors, fail } = await open(width, width === 390 ? "dark" : "light", "", "en", true, true);
     try {
       const address = tab.url();
-      const history = tab.getByRole("group", { name: "History", exact: true });
+      const history = tab.getByRole("region", { name: "History", exact: true });
       const earlier = history.getByRole("button", { name: /Version 1/ });
       const restore = history.getByRole("button", { name: "Restore", exact: true });
       const cancel = history.getByRole("button", { name: "Cancel", exact: true });
@@ -794,10 +842,10 @@ test("a failed search keeps its address and retries in place", async () => {
     await search.fill("Angebote 2025");
     await search.press("Enter");
     await tab.waitForURL((url) => url.searchParams.get("q") === "Angebote 2025");
-    await tab.getByRole("button", { name: "Try again", exact: true }).waitFor();
+    await tab.getByRole("button", { name: "try again", exact: true }).waitFor();
     expect(new URL(tab.url()).searchParams.get("q")).toBe("Angebote 2025");
     fail(false);
-    await tab.getByRole("button", { name: "Try again", exact: true }).click();
+    await tab.getByRole("button", { name: "try again", exact: true }).click();
     await tab
       .locator(".filesv2-history-hit")
       .first()
@@ -806,6 +854,24 @@ test("a failed search keeps its address and retries in place", async () => {
         throw new Error(JSON.stringify({ requests, errors, text: await tab.locator("body").innerText() }), { cause });
       });
     expect(await search.inputValue()).toBe("Angebote 2025");
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 30_000);
+
+test("an upload under way is one line: its state follows the sentence", async () => {
+  const { context, tab, errors } = await open(1440, "light", "");
+  try {
+    const row = tab.locator(".filesv2-history-rows .k2-row", { hasText: "Preisliste.pdf" });
+    await row.getByText("Läuft", { exact: true }).waitFor();
+    const lines = await row.evaluate((element) => {
+      const name = element.querySelector("strong")!.getBoundingClientRect();
+      const state = element.querySelector(".k2b-status-badge")!.getBoundingClientRect();
+      const sentence = element.querySelector(".k2-row-l1")!.getBoundingClientRect();
+      return { beside: state.left > name.right && state.top < name.bottom && state.bottom > name.top, oneLine: sentence.height < 30 };
+    });
+    expect(lines).toEqual({ beside: true, oneLine: true });
     expect(errors).toEqual([]);
   } finally {
     await context.close();
@@ -1069,7 +1135,7 @@ test("phone activity keeps the menu beside the search and never leaves a dot at 
     expect(facts.every((fact) => fact.below && fact.inside)).toBe(true);
     // A badge is already visually separate. Narrow widths must never strand a separator beside one.
     expect(await tab.locator(".filesv2-history-row__lead + .filesv2-history-row__dot").count()).toBe(0);
-    expect(await tab.locator(".filesv2-history-row__meta .k2b-status-badge").count()).toBeGreaterThanOrEqual(1);
+    expect(await tab.locator(".filesv2-history-row__standing .k2b-status-badge").count()).toBeGreaterThanOrEqual(1);
     const lines = await tab.evaluate(() => {
       // A narrow facts column forces the facts to wrap.
       for (const text of document.querySelectorAll<HTMLElement>(".filesv2-history-row__meta")) text.style.width = "110px";
@@ -1115,9 +1181,11 @@ for (const lang of ["de", "en"] as const) {
       const { context, tab, errors } = await open(width, "light", "", lang);
       try {
         await tab.goto("http://files-history.test/app/filesv2?view=activity&base=freeipa:groups:10000000-0000-4000-8000-000000000001");
-        const notice = tab.locator('.filesv2-history-body [role="status"]');
+        const notice = tab.locator(".filesv2-history-body .filesv2-history-state");
         await notice.waitFor({ state: "visible" });
-        expect(await notice.textContent()).toContain(lang === "de" ? "Unix-Rechte" : "Unix permissions");
+        expect(await notice.textContent()).toBe(
+          lang === "de" ? "Den Verlauf gibt es nur für lokale Cloud-Ablagen." : "History is available only for local Cloud storage.",
+        );
         expect(await tab.locator(".filesv2-history-rows .k2-event").count()).toBe(0);
         expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
         expect(errors).toEqual([]);
