@@ -144,8 +144,8 @@ const messages: Record<string, [string, string]> = {
   ],
 
   local_linux_disabled: [
-    "Enable local Linux identities to use personal and group Cloud storage.",
-    "Aktiviere lokale Linux-Identitäten für persönliche Cloud-Ablagen und Gruppenablagen.",
+    "Connect object storage or enable local Linux identities to use personal and group Cloud storage.",
+    "Verbinde den Objektspeicher oder aktiviere lokale Linux-Identitäten für persönliche Cloud-Ablagen und Gruppenablagen.",
   ],
   freeipa_disabled: ["Enable FreeIPA before enabling FreeIPA files.", "Aktiviere FreeIPA, bevor du FreeIPA-Dateien aktivierst."],
   invalid_configuration: ["Check the Filegate URL and storage configuration.", "Prüfe Filegate-URL und Ablagenkonfiguration."],
@@ -162,7 +162,10 @@ const messages: Record<string, [string, string]> = {
     "Nutzer-, Gruppen- und Archivpfade dürfen sich nicht überschneiden.",
   ],
   overlapping_roots: ["Choose separate Filegate roots for Cloud and FreeIPA.", "Wähle getrennte Filegate-Roots für Cloud und FreeIPA."],
-  not_configured: ["Configure the Filegate URL and token first.", "Konfiguriere zuerst Filegate-URL und Token."],
+  not_configured: [
+    "Files has no storage yet. Enter the Filegate URL and token, or connect object storage for local accounts.",
+    "Files hat noch keinen Speicher. Trage Filegate-URL und Token ein oder verbinde für lokale Konten den Objektspeicher.",
+  ],
   editor_disabled: [
     "Document editing is not configured for this Cloud.",
     "Die Dokumentbearbeitung ist in dieser Cloud nicht konfiguriert.",
@@ -275,11 +278,19 @@ const messages: Record<string, [string, string]> = {
     "The storage does not have enough free space for this file.",
     "Die Ablage hat nicht genug freien Speicherplatz für diese Datei.",
   ],
+  file_too_large: [
+    "This file is larger than this Cloud allows. Ask the administration to raise the limit.",
+    "Diese Datei ist größer, als diese Cloud erlaubt. Bitte die Administration, die Grenze zu erhöhen.",
+  ],
   upload_closed: ["This upload is no longer open. Start it again.", "Dieser Upload ist nicht mehr offen. Starte ihn erneut."],
   upload_incomplete: ["The upload has not transferred all data yet.", "Der Upload hat noch nicht alle Daten übertragen."],
   move_into_self: [
     "A folder cannot be moved or copied into itself.",
     "Ein Ordner kann nicht in sich selbst verschoben oder kopiert werden.",
+  ],
+  different_storage: [
+    "These two areas keep their files in different storage. Download the file and upload it there.",
+    "Die beiden Ablagen liegen auf verschiedenen Speichern. Lade die Datei herunter und lade sie dort hoch.",
   ],
   versioning_disabled: ["Versions are not enabled for this storage.", "Für diese Ablage sind Versionen nicht aktiviert."],
   search_limited: [

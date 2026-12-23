@@ -27,6 +27,7 @@ import { DEFAULT_STORAGE_BUCKET_ID, parseStorageBucketId, type StorageBucketId }
 import { publicCloudOrigin } from "../shared/app-url";
 import { awaitNetworkOperation } from "./network-transport";
 import { get } from "./settings";
+import { bulkRead, SettingUnreadableError } from "./settings/store";
 import { listStorageBuckets } from "./storage-buckets/rows";
 
 export type {
@@ -429,6 +430,16 @@ const bucketStore = (id: StorageBucketId) =>
     }),
   });
 const defaultStore = bucketStore(DEFAULT_STORAGE_BUCKET_ID);
+/** An address that this process cannot read still means that the operator chose a bucket. */
+const configured = async (): Promise<boolean> => {
+  try {
+    const values = await bulkRead(["storage.endpoint", "storage.bucket"], { strict: true });
+    return [...values.values()].every(Boolean);
+  } catch (error) {
+    if (error instanceof SettingUnreadableError) return true;
+    throw error;
+  }
+};
 export const storage = Object.freeze({
   ...defaultStore,
   bucket(id: StorageBucketId) {
@@ -437,4 +448,9 @@ export const storage = Object.freeze({
     return parsed === DEFAULT_STORAGE_BUCKET_ID ? defaultStore : bucketStore(parsed);
   },
   buckets: listStorageBuckets,
+  /**
+   * Whether the operator connected the default bucket. Reads the cached settings and sends no request to the store, so
+   * `true` does not mean that the store answers.
+   */
+  configured,
 });

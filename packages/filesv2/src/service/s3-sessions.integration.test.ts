@@ -256,6 +256,27 @@ suite("Files S3 upload sessions against Postgres and S3", () => {
     expect(await (await root.contentRaw("in/raced.bin")).text()).toBe("race");
   });
 
+  test("an abort that S3 does not confirm ends the session now and its parts with later maintenance", async () => {
+    const created = await root.createSession("in/unconfirmed.bin", S3_SEGMENT_BYTES + 1, { expiresIn: 300, allowAbort: true });
+    await new DirectSession(created.lease!.url, browser).put(0, pattern(S3_SEGMENT_BYTES, 5));
+    const silent = withUpload(() => ({ abort: async () => "unknown" }));
+    const row = async () =>
+      (
+        await sql<{ state: string; terminal_at: Date | null; object_key: string; upload_id: string }[]>`
+          SELECT state, terminal_at, object_key, upload_id FROM filesv2.s3_upload_sessions WHERE id = ${created.session.id}`
+      )[0]!;
+    await new S3RootClient(root.name, silent).abortSession(created.session.id);
+    expect(await root.session(created.session.id)).toMatchObject({ state: "aborted" });
+    expect(await failure(root.commitSession(created.session.id))).toEqual({ status: 409, code: "session_closed" });
+    // A sweep that still gets no answer keeps the upload for the next one.
+    await sweepS3Sessions({ signal: new AbortController().signal }, silent);
+    expect(await row()).toMatchObject({ state: "aborted", terminal_at: null });
+    await sweepS3Sessions({ signal: new AbortController().signal });
+    const ended = await row();
+    expect(ended).toMatchObject({ state: "aborted", terminal_at: expect.any(Date) });
+    expect(await storage.file(ended.object_key).upload.abort(ended.upload_id)).toBe("absent");
+  });
+
   test("one segment costs three statements, its status one", async () => {
     const created = await root.createSession("in/metered.bin", 30, { expiresIn: 300 });
     const session = new DirectSession(created.lease!.url, browser);

@@ -965,7 +965,7 @@ for (const width of [390, 1440]) {
     const page = await open("backend-collision");
     try {
       await page.setViewportSize({ width, height: 900 });
-      const links = page.locator(width === 390 ? ".fa-lst a.fa-prow" : ".fa-lst tr a.fa-open");
+      const links = page.locator(".fa-lst a.k2-row-open").filter({ visible: true });
       const targets = await links.evaluateAll((items) => items.map((item) => item.getAttribute("href")!));
       expect(targets.length).toBe(2);
       expect(targets[0]).not.toBe(targets[1]);
@@ -982,9 +982,11 @@ for (const width of [390, 1440]) {
             document.documentElement.className = "dark";
           });
         const detail = page.locator(".fa-det");
-        const selected = page.locator("tr[data-sel] .fa-open");
-        expect(await selected.count()).toBe(1);
-        expect(await selected.getAttribute("href")).toBe(target);
+        // The table and its phone form are both in the page; the open row is the same one in each.
+        const selected = await page
+          .locator('.fa-lst a.k2-row-open[aria-current="true"]')
+          .evaluateAll((items) => items.map((item) => item.getAttribute("href")));
+        expect([...new Set(selected)]).toEqual([target]);
         expect(await detail.innerText()).toContain(index === 0 ? "S3" : "Filegate");
         expect(await detail.locator('a[href*="name=ada.renz"]').count()).toBe(index === 0 ? 1 : 0);
         expect((await detail.locator(".fa-grow").count()) > 0).toBe(index === 0);

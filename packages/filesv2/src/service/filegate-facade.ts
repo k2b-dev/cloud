@@ -1,6 +1,6 @@
 import { Filegate, type ListingOptions, type RootClient } from "@k2b/filegate";
 import { filegateMutation, type Mutation } from "./activity";
-import { S3_ROOT, type S3LifecycleReceipt, S3RootClient } from "./s3-root";
+import { S3_ROOT, type S3LifecycleReceipt, S3RootClient, storageServer } from "./s3-root";
 
 type SearchOptions = ListingOptions & { path: string; storage: string; signal?: AbortSignal };
 
@@ -69,7 +69,10 @@ export class FilesFilegate {
   }
   /** The root by its stored name: `S3_ROOT` is S3, every other name a Filegate root. */
   root(name: string): FilesRoot {
-    return new FilesRoot(name === S3_ROOT ? new S3RootClient(S3_ROOT) : this.#client().root(name), this.serverUrl);
+    return new FilesRoot(
+      name === S3_ROOT ? new S3RootClient(S3_ROOT) : this.#client().root(name),
+      storageServer({ url: this.serverUrl }, name),
+    );
   }
   archiveLease(...args: Parameters<Filegate["archiveLease"]>) {
     return this.#client().archiveLease(...args);

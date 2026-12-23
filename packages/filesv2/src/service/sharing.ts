@@ -33,6 +33,7 @@ import { joinPath, relativePath, userPath } from "./paths";
 import type { UnixIdentity } from "./posix";
 import { enqueueFilePreview } from "./previews";
 import { s3ArchiveLease } from "./s3-archive";
+import { s3FileLimit, storageServer } from "./s3-root";
 import { hashSharePassword, requireSharePassword, unlockSharePassword } from "./share-password";
 
 type Config = Awaited<ReturnType<typeof readConfiguration>>;
@@ -281,7 +282,7 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
   function validateActiveUpload(upload: Upload, share: ShareRow, current: T) {
     uploadTarget(upload, share);
     if (
-      current.state.config.url !== upload.server_url ||
+      storageServer(current.state.config, upload.root) !== upload.server_url ||
       current.root.name !== upload.root ||
       current.inspection.binding?.id !== upload.base_id ||
       current.target !== joinPath(share.base_path, share.scope) ||
@@ -323,8 +324,7 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
   async function reconcile(root: FilesRoot, upload: Upload, config: Config): Promise<Upload> {
     const { activity } = await uploads.history(upload.id);
     if (upload.state !== "open") return upload;
-    // A Filegate root needs its original server address. The S3 root identifies the store on its own.
-    if (root.name !== upload.root || (!root.s3 && !upload.server_url) || upload.server_url !== config.url) {
+    if (root.name !== upload.root || !upload.server_url || upload.server_url !== storageServer(config, upload.root)) {
       await uploads.unresolved(upload.id, "storage_changed");
       return { ...upload, error_code: "storage_changed" };
     }
@@ -462,7 +462,7 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
             base_id: binding.id,
             root: candidate.root,
             base_path: candidate.path,
-            server_url: current.state.config.url,
+            server_url: storageServer(current.state.config, candidate.root),
             target_snapshots: targets,
             scope,
             items,
@@ -527,7 +527,7 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
           ? {
               item: {
                 bindingId: binding.id,
-                serverUrl: current.state.config.url,
+                serverUrl: storageServer(current.state.config, binding.root),
                 root: binding.root,
                 basePath: binding.path,
                 path: current.relative,
@@ -605,7 +605,7 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
         items: [],
         path,
         next: null,
-        maxFileSize: row.max_file_size,
+        maxFileSize: active.root.s3 ? Math.min(row.max_file_size, await s3FileLimit()) : row.max_file_size,
         maxTotalSize: row.max_total_size,
         showUploadNames: row.show_upload_names,
         uploadedNames: [],
@@ -739,6 +739,8 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
       const { row, root, current } = await activeShare(token, "inbox", access);
       const relative = userPath(joinPath(row.scope, input.name));
       if (relative.split("/").length !== row.scope.split("/").filter(Boolean).length + 1) throw new FilesError("invalid_path");
+      // A refusal after the reservation would keep the space reserved.
+      if (root.s3 && input.size > (await s3FileLimit())) throw new FilesError("inbox_file_limit", 409);
       const reservation = await uploads.reserve(
         {
           id: input.idempotencyKey,
@@ -748,7 +750,7 @@ export function createSharingService<T extends SharingAccess>(deps: SharingDepen
           path: relative,
           size: input.size,
           share_id: row.id,
-          server_url: current.state.config.url,
+          server_url: storageServer(current.state.config, row.root),
           write_options: {
             onConflict: "rename",
             ownership: deps.ownershipFor(current, false),

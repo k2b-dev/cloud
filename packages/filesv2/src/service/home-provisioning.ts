@@ -13,6 +13,7 @@ type Dependencies = {
   identities: Pick<typeof accountIdentities, "provisioningUsers" | "provisioningIdentity">;
   store: typeof homeProvisioning;
   readConfiguration: typeof readConfiguration;
+  newLocalRoot: (config: Config) => Promise<string>;
   provision: (config: Config, base: NewBinding, actorId: null, actorName: string) => Promise<OperationResult>;
   lock: <T>(run: () => Promise<T>) => Promise<T>;
   now?: () => number;
@@ -39,10 +40,14 @@ export function createHomeProvisioning(deps: Dependencies) {
       const target = config[area];
       if (config.unreadable) return record("not_configured");
       if (area === "freeipa" && !target.autoCreate) return record("auto_create_off");
-      if (!target.enabled || (area === "freeipa" && (!config.url || !config.token || !page.availability.freeipaEnabled)))
-        return record("not_configured");
+      if (!target.enabled) return record("not_configured");
+      const root = area === "cloud" ? await deps.newLocalRoot(config) : target.root;
+      const available = area === "freeipa" ? page.availability.freeipaEnabled : page.availability.localLinuxEnabled;
+      if (root !== S3_ROOT && (!config.url || !config.token || !available)) return record("not_configured");
       if (!target.autoCreate) return record("auto_create_off");
       let posix = user.posix;
+      // A Filegate directory belongs to a Linux identity; object storage does not.
+      if (root !== S3_ROOT && !posix) return record("posix_incomplete");
       if (area === "freeipa") {
         if (!user.posix) return record("posix_incomplete");
         const signal = AbortSignal.timeout(5_000);
@@ -74,7 +79,7 @@ export function createHomeProvisioning(deps: Dependencies) {
           kind: "users",
           identity_id: user.id,
           identity_name: user.username,
-          root: area === "cloud" ? S3_ROOT : target.root,
+          root,
           path: basePath(config, { area, kind: "users", name: user.username }),
           uid_number: area === "freeipa" ? (posix?.uidNumber ?? null) : null,
           gid_number: area === "freeipa" ? (posix?.primaryGidNumber ?? null) : null,

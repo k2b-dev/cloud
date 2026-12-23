@@ -480,9 +480,6 @@ suite("Files machine storage through actual API tokens", () => {
       );
       await sql`INSERT INTO auth.groups(id,cn,name,provider,gid_number) VALUES (${groupId}::uuid,'editor-scope-personal','editor-scope-personal','local',210001)`;
       await sql`INSERT INTO auth.user_posix(user_id,managed_by,uid_number,primary_gid_number,primary_group_id,home_directory,login_shell) VALUES (${admin.user.id}::uuid,'local',210001,210001,${groupId}::uuid,'/home/files-machine-admin','/bin/bash')`;
-      // Keep this mixed API/SSR/WOPI credential test on its existing Filegate fixture.
-      await sql`INSERT INTO filesv2.bases(area,kind,identity_id,identity_name,root,path)
-        VALUES('cloud','users',${admin.user.id},${admin.user.uid},'cloud',${`${prefix}/users/${admin.user.uid}`})`;
       await service.provision(call(), { area: "cloud", kind: "users", identityId: admin.user.id });
       for (const baseId of [`cloud:users:${admin.user.id}`, shared.baseId]) {
         const document = await service.createDocument(call(), { baseId, path: `Scope-${crypto.randomUUID()}`, kind: "text" });

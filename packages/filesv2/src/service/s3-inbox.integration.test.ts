@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql, storage } from "@k2b/cloud";
 import { resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities } from "@k2b/cloud/services";
+import { set } from "@k2b/cloud/services/settings";
 import { useTestSettings } from "@k2b/cloud/services/settings/settings.test-fixture";
 import { bindProcessApplicationId } from "../../../../scripts/fixtures/platform";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
@@ -21,6 +22,7 @@ suite("Public S3 inboxes without a Filegate server", () => {
   if (testActor.kind !== "user") throw new Error("Expected a person");
   const { user } = testActor;
   const root = new S3RootClient(S3_ROOT);
+  let filegateUrl = "";
   const service = createFilesService({
     identities: {
       ...accountIdentities,
@@ -34,7 +36,7 @@ suite("Public S3 inboxes without a Filegate server", () => {
     bindings,
     readConfiguration: async () => {
       const config = await readConfiguration();
-      return { ...config, cloud: { ...config.cloud, enabled: true } };
+      return { ...config, url: filegateUrl, token: filegateUrl && "test-token", cloud: { ...config.cloud, enabled: true } };
     },
     writeConfiguration,
     resetConfiguration,
@@ -76,15 +78,14 @@ suite("Public S3 inboxes without a Filegate server", () => {
     "storage.deleted_object_retention_days": 30,
     "app.url": "https://cloud.example.org",
   });
-  const inbox = async () => {
+  const inbox = async (limits = { maxFileSize: 3, maxTotalSize: 3 }) => {
     const link = await service.createShare(testCall(testActor), {
       baseId: `cloud:users:${user.id}`,
       kind: "inbox",
       folder: "Inbox",
       title: "Inbox",
       expiresIn: "unlimited",
-      maxFileSize: 3,
-      maxTotalSize: 3,
+      ...limits,
     });
     return { id: link.id, token: link.url.split("/").at(-1)! };
   };
@@ -99,7 +100,7 @@ suite("Public S3 inboxes without a Filegate server", () => {
     const { id, token } = await inbox();
     const input = { idempotencyKey: "10000000-0000-4000-8000-000000000101", name: "visitor.txt", size: 3 };
     const opened = await service.publicInboxUpload(token, input);
-    expect(await uploads.getForShare(opened.id, id)).toMatchObject({ root: S3_ROOT, server_url: "" });
+    expect(await uploads.getForShare(opened.id, id)).toMatchObject({ root: S3_ROOT, server_url: S3_ROOT });
     const lease = await service.publicInboxLease(token, opened.id);
     expect(lease.url).toStartWith("https://cloud.example.org/api/filesv2/s3-sessions/");
     const request = new Request(`${lease.url}?segment=0`, { method: "PUT", headers: { "content-length": "3" }, body: "abc" });
@@ -128,6 +129,42 @@ suite("Public S3 inboxes without a Filegate server", () => {
     expect(await uploads.getForShare(opened.id, id)).toMatchObject({ state: "aborted" });
     expect(await service.publicInboxUpload(token, next)).toMatchObject({ state: "open" });
     await service.publicInboxAbort(token, next.idempotencyKey);
+  });
+
+  test("an upload that began before Filegate was connected still finishes and settles its reservation", async () => {
+    const { id, token } = await inbox();
+    const input = { idempotencyKey: "10000000-0000-4000-8000-000000000107", name: "moved.txt", size: 3 };
+    const opened = await service.publicInboxUpload(token, input);
+    try {
+      filegateUrl = "http://filegate.example.test";
+      const lease = await service.publicInboxLease(token, opened.id);
+      const request = new Request(`${lease.url}?segment=0`, { method: "PUT", headers: { "content-length": "3" }, body: "abc" });
+      expect((await handleS3SessionRequest(lease.url.split("/").at(-1)!, request)).status).toBe(200);
+      await service.reconcileInboxUploads();
+      expect(await uploads.getForShare(opened.id, id)).toMatchObject({ state: "open", error_code: null });
+      expect(await service.publicInboxCommit(token, opened.id)).toEqual({ name: input.name, size: 3 });
+      expect(await uploads.getForShare(opened.id, id)).toMatchObject({ state: "committed" });
+    } finally {
+      filegateUrl = "";
+    }
+  });
+
+  test("a file above the installation's object limit reserves nothing, and the page names the limit that applies", async () => {
+    const limit = 1024 ** 2;
+    const { id, token } = await inbox({ maxFileSize: 2 * limit, maxTotalSize: 2 * limit });
+    await set("storage.max_object_bytes", limit);
+    try {
+      expect(await service.publicShare(token)).toMatchObject({ maxFileSize: limit, maxTotalSize: 2 * limit });
+      const input = { idempotencyKey: "10000000-0000-4000-8000-000000000108", name: "large.bin", size: limit + 1 };
+      await expect(service.publicInboxUpload(token, input)).rejects.toMatchObject({ code: "inbox_file_limit" });
+      expect(await uploads.getForShare(input.idempotencyKey, id)).toBeNull();
+    } finally {
+      await set("storage.max_object_bytes", 32 * 1024 ** 2);
+    }
+    // The refused file left the whole budget free.
+    const whole = { idempotencyKey: "10000000-0000-4000-8000-000000000109", name: "whole.bin", size: 2 * limit };
+    expect(await service.publicInboxUpload(token, whole)).toMatchObject({ state: "open" });
+    await service.publicInboxAbort(token, whole.idempotencyKey);
   });
 
   test("revocation prevents new leases, publication and replay of an unconfirmed create", async () => {

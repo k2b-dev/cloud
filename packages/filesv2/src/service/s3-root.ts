@@ -46,6 +46,14 @@ import { abortS3Session, commitS3Session, createS3Session, s3Session, s3SessionL
  * Filegate root, and every stored root name says by itself which backend holds the entry.
  */
 export const S3_ROOT = "s3:cloud";
+/**
+ * The storage server a journal row names. For a Filegate root it is the configured address, because another address may
+ * be another Filegate. S3 storage has its records in this database, so its rows stay valid when the address changes.
+ */
+export const storageServer = (config: { url: string }, root: string): string => (root === S3_ROOT ? S3_ROOT : config.url);
+/** The root for new storage of a local account or group. Existing storage always stays on the root of its binding. */
+export const newLocalRoot = async (config: { cloud: { root: string } }): Promise<string> =>
+  (await storage.configured()) ? S3_ROOT : config.cloud.root;
 /** Lifecycle effects and their durable receipt commit together; parent mkdirs have no receipt. */
 export type S3LifecycleReceipt = {
   path: string;
@@ -54,6 +62,9 @@ export type S3LifecycleReceipt = {
 };
 /** Largest file Files stores: Filegate's default `max_file_size`, which Files promised so far. */
 export const S3_MAX_FILE_BYTES = 10 * 1024 ** 3;
+/** The largest file S3 storage takes now: the operator's object size setting, at most Files' own limit. */
+export const s3FileLimit = async (): Promise<number> =>
+  Math.min(S3_MAX_FILE_BYTES, await coreSettings.get<number>("storage.max_object_bytes"));
 const LIST_LIMIT = { default: 100, max: 1000 };
 const DOWNLOAD_EXPIRY = { default: 60, max: 900 };
 
@@ -876,9 +887,8 @@ export class S3RootClient {
   /** A browser upload in parts; the lease URL points at Cloud's session route. */
   async createSession(path: string, size: number, options: SessionCreateOptions = {}): Promise<SessionCreated> {
     checkedPath(path, false);
-    // The operator's object size setting is the ceiling below Files' own limit; refuse before any part arrives.
-    const limit = Math.min(S3_MAX_FILE_BYTES, await coreSettings.get<number>("storage.max_object_bytes"));
-    return createS3Session(this.name, this.objects, path, size, limit, options);
+    // Refuse before any part arrives.
+    return createS3Session(this.name, this.objects, path, size, await s3FileLimit(), options);
   }
 
   session(id: string): Promise<Session> {

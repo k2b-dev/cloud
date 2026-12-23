@@ -15,6 +15,7 @@ import { connectFilegate } from "./filegate-facade";
 import { createFilesService } from "./index";
 import * as lifecycleModule from "./lifecycle";
 import * as machineAccessModule from "./machine-access";
+import * as s3RootModule from "./s3-root";
 
 const readerActivity = mock(async (..._args: unknown[]) => ({
   items: [],
@@ -216,6 +217,8 @@ function fixture(ipa = false) {
 beforeEach(() => {
   // Human callers own no machine storage here; the lookup would otherwise reach the database.
   spyOn(machineAccessModule, "storageCandidates").mockResolvedValue({ rows: [], own: [] });
+  // The choice of the root for new storage reads a setting from the database.
+  spyOn(s3RootModule, "newLocalRoot").mockResolvedValue("cloud");
   provisions = 0;
   readerActivity.mockClear();
   storedRefs.clear();

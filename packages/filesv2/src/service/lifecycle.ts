@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import type { RequestActor } from "@k2b/cloud/server";
-import { type accountIdentities, audit } from "@k2b/cloud/services";
+import { type AccountIdentityReconciliation, type accountIdentities, audit } from "@k2b/cloud/services";
 import { type DirectoryOptions, FilegateError, type Node, type TransferResult } from "@k2b/filegate";
 import type {
   AdminBrowseResult,
@@ -34,7 +34,7 @@ import { FilesError } from "./errors";
 import type { FilesFilegate, FilesRoot } from "./filegate-facade";
 import { basePath, joinPath, relativePath, strictName } from "./paths";
 import { rootSummary as summary } from "./root-summary";
-import { S3_ROOT } from "./s3-root";
+import { newLocalRoot, S3_ROOT, storageServer } from "./s3-root";
 
 type Config = Awaited<ReturnType<typeof readConfiguration>>;
 type Dependencies = {
@@ -184,10 +184,14 @@ export function createDirectoryLifecycle(deps: Dependencies) {
   }
   function checkArea(config: Config, area: Area, availability: { localLinuxEnabled: boolean; freeipaEnabled: boolean }, root: string) {
     if (!config[area].enabled) throw new FilesError("area_disabled", 403);
-    if (area === "cloud" && root !== S3_ROOT && !availability.localLinuxEnabled) throw new FilesError("local_linux_disabled", 403);
+    if (root === S3_ROOT) return;
+    if (area === "cloud" && config.url && !availability.localLinuxEnabled) throw new FilesError("local_linux_disabled", 403);
     if (area === "freeipa" && !availability.freeipaEnabled) throw new FilesError("freeipa_disabled", 403);
-    if (root !== S3_ROOT && (!config.url || !config.token)) throw new FilesError("not_configured", 503);
+    if (!config.url || !config.token) throw new FilesError("not_configured", 503);
   }
+  /** Object storage of a local group needs no Linux group. A personal Linux group never has storage of its own. */
+  const eligible = (root: FilesRoot, kind: BaseKind, identity: Extract<AccountIdentityReconciliation, { state: "present" }>) =>
+    root.s3 && kind === "groups" ? !identity.personal : identity.eligible;
   async function locked<T>(root: string, fn: () => Promise<T>): Promise<T> {
     try {
       return await withRootLock(root, fn);
@@ -216,7 +220,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
   function operationContained(config: Config, op: NewOperation) {
     const active = basePath(config, { area: op.area, kind: op.kind, name: op.name });
     const rootMatches = op.root === config[op.area].root || (op.area === "cloud" && op.root === S3_ROOT);
-    if (!rootMatches || op.server_url !== config.url) throw new FilesError("configuration_changed", 409);
+    if (!rootMatches || op.server_url !== storageServer(config, op.root)) throw new FilesError("configuration_changed", 409);
     if (op.action === "create" && op.source !== active) throw new FilesError("configuration_changed", 409);
     if (op.action === "archive" && (op.source !== active || !op.target || !archiveTargetContained(config, op.area, op.target)))
       throw new FilesError("configuration_changed", 409);
@@ -532,7 +536,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
           area: base.area,
           kind: base.kind,
           root: base.root,
-          server_url: config.url,
+          server_url: storageServer(config, base.root),
           name: base.identity_name,
           action: "create",
           source: base.path,
@@ -644,7 +648,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
       area: input.area,
       kind: input.kind,
       root: root.name,
-      server_url: config.url,
+      server_url: storageServer(config, root.name),
       name: input.name,
       action: "archive",
       source,
@@ -703,7 +707,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
         call,
         {
           action: "admin.read",
-          serverUrl: loc.config.url,
+          serverUrl: storageServer(loc.config, loc.root.name),
           root: loc.root.name,
           baseId: archive?.base_id ?? binding?.id ?? null,
           directory: node.directory,
@@ -736,7 +740,11 @@ export function createDirectoryLifecycle(deps: Dependencies) {
     provisionLocalCandidate,
     async provision(call: UserFilesCall, input: { area: Area; kind: BaseKind; identityId: string }) {
       const actor = call.actor;
-      const state = await admin(actor, input.area, { ...input, ...(input.area === "cloud" ? { root: S3_ROOT } : {}) });
+      // An existing binding decides first; only storage that does not exist yet goes to the root for new storage.
+      const state = await admin(actor, input.area, {
+        ...input,
+        ...(input.area === "cloud" ? { root: await newLocalRoot(await deps.readConfiguration()) } : {}),
+      });
       const page =
         input.kind === "users"
           ? await deps.identities.inventory(actor, { kind: "users", provider: provider(input.area), id: input.identityId })
@@ -751,12 +759,11 @@ export function createDirectoryLifecycle(deps: Dependencies) {
         identityId: record.id,
         signal: AbortSignal.timeout(5_000),
       });
-      const localGroup = input.area === "cloud" && input.kind === "groups" && state.root.s3;
       if (
         current.state !== "present" ||
         (current.identity.id !== record.id && !(input.area === "freeipa" && current.identity.id === null)) ||
         current.identity.name !== name ||
-        (localGroup ? current.personal : !current.eligible)
+        !eligible(state.root, input.kind, current)
       )
         throw new FilesError("identity_incomplete", 409);
       const base: NewBinding = {
@@ -789,7 +796,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
             call,
             {
               action: "place.retire",
-              serverUrl: state.config.url,
+              serverUrl: storageServer(state.config, state.root.name),
               root: state.root.name,
               baseId: binding.id,
               directory: true,
@@ -868,7 +875,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
           const binding = await deps.bindings.path(archive.root, archive.source);
           if (binding && binding.identity_id !== current.identity.id) throw new FilesError("binding_conflict", 409);
         }
-        if (current.state !== "present" || !current.eligible) throw new FilesError("identity_incomplete", 409);
+        if (current.state !== "present" || !eligible(state.root, archive.kind, current)) throw new FilesError("identity_incomplete", 409);
         if (
           archive.area === "freeipa" &&
           archive.snapshot &&
@@ -889,7 +896,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
             area: archive.area,
             kind: archive.kind,
             root: archive.root,
-            server_url: state.config.url,
+            server_url: storageServer(state.config, archive.root),
             name: archive.name,
             action: "restore",
             source: archive.target!,
@@ -971,7 +978,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
         call,
         {
           action: "version.delete",
-          serverUrl: loc.config.url,
+          serverUrl: storageServer(loc.config, loc.root.name),
           root: loc.root.name,
           baseId: binding?.id ?? null,
           itemId: info.stableIds ? node.id : null,
@@ -1027,7 +1034,7 @@ export function createDirectoryLifecycle(deps: Dependencies) {
             area: input.area,
             kind: loc.kind,
             root: loc.root.name,
-            server_url: loc.config.url,
+            server_url: storageServer(loc.config, loc.root.name),
             name: loc.name,
             action: "delete",
             source: loc.target,
@@ -1075,7 +1082,8 @@ export function createDirectoryLifecycle(deps: Dependencies) {
         if (binding && identity.state === "present" && identity.identity.id !== null && identity.identity.id !== binding.identity_id)
           throw new FilesError("binding_conflict", 409);
         if (current.action === "create" || current.action === "restore") {
-          if (identity.state !== "present" || !identity.eligible) throw new FilesError("identity_incomplete", 409);
+          if (identity.state !== "present" || !eligible(state.root, current.kind, identity))
+            throw new FilesError("identity_incomplete", 409);
           if (
             current.area === "freeipa" &&
             binding &&

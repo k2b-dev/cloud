@@ -356,9 +356,12 @@ export async function abortS3Session(root: string, id: string, objects: S3Object
   const row = await read(root, id);
   if (row.state === "committed") throw fail(409, "session_closed", "Upload session is committed.");
   if (row.state !== "open") return;
-  if (row.upload_id) await objects.file(row.object_key).upload.abort(row.upload_id);
+  const end = row.upload_id ? await objects.file(row.object_key).upload.abort(row.upload_id) : "absent";
+  // The session ends here in any case. Without `terminal_at` it still has an upload that S3 did not confirm as ended, so
+  // maintenance ends it again and its parts do not stay in the bucket.
   const [ended] = await sql`
-    UPDATE filesv2.s3_upload_sessions SET state = 'aborted', terminal_at = now() WHERE id = ${id} AND state = 'open' RETURNING id`;
+    UPDATE filesv2.s3_upload_sessions SET state = 'aborted', terminal_at = CASE WHEN ${end !== "unknown"} THEN now() END
+    WHERE id = ${id} AND state = 'open' RETURNING id`;
   // A commit that published meanwhile wins; another end (an abort, an expiry) is the same outcome.
   if (!ended && (await read(root, id)).state === "committed") throw fail(409, "session_closed", "Upload session is committed.");
 }
@@ -369,14 +372,16 @@ export async function abortS3Session(root: string, id: string, objects: S3Object
  */
 export async function sweepS3Sessions(input: { signal: AbortSignal }, objects: S3Objects = storage) {
   const idle = await sql<{ id: string; object_key: string; upload_id: string | null }[]>`
-    SELECT id, object_key, upload_id FROM filesv2.s3_upload_sessions WHERE state = 'open' AND expires_at <= now()
+    SELECT id, object_key, upload_id FROM filesv2.s3_upload_sessions
+    WHERE (state = 'open' AND expires_at <= now()) OR (state = 'aborted' AND terminal_at IS NULL)
     ORDER BY expires_at LIMIT ${SWEEP_BATCH}`;
   let expired = 0;
   for (const row of idle) {
     if (input.signal.aborted) break;
     const end = row.upload_id ? await objects.file(row.object_key).upload.abort(row.upload_id) : "absent";
     if (end === "unknown") continue;
-    await sql`UPDATE filesv2.s3_upload_sessions SET state = 'expired', terminal_at = now() WHERE id = ${row.id} AND state = 'open'`;
+    await sql`UPDATE filesv2.s3_upload_sessions SET state = CASE state WHEN 'open' THEN 'expired' ELSE state END, terminal_at = now()
+      WHERE id = ${row.id} AND terminal_at IS NULL AND state IN ('open', 'aborted')`;
     expired++;
   }
   const forgotten = await sql`

@@ -257,6 +257,52 @@ suite("S3 storage lifecycle through the Files administrator service", () => {
     }
   });
 
+  test("a group without a Linux number resumes its creation, archives and restores", async () => {
+    const groupId = "10000000-0000-4000-8000-000000000004";
+    await sql`INSERT INTO auth.groups(id,name,provider) VALUES(${groupId},'plain','local')`;
+    const group: NewBinding = {
+      ...base(),
+      kind: "groups",
+      identity_id: groupId,
+      identity_name: "plain",
+      path: `${config.cloud.prefix}/groups/plain`,
+    };
+    await fail("receipt");
+    await expect(lifecycle.provision(call(), { area: "cloud", kind: "groups", identityId: groupId })).rejects.toThrow();
+    const id = await pending();
+    await fail("receipt", false);
+    expect(await lifecycle.retry(call(), id)).toMatchObject({ id, state: "complete" });
+    await assertDone(id);
+    await root.put(`${group.path}/note.txt`, new Blob(["kept"]));
+    const archived = await lifecycle.archive(call(), { area: "cloud", kind: "groups", name: "plain" });
+    const restored = await lifecycle.restore(call(), archived.id, { confirmPath: group.path });
+    await assertDone(restored.id);
+    expect((await bindings.find(group))[0]).toMatchObject({ lifecycle: "active", root: S3_ROOT, gid_number: null });
+    expect(await (await root.contentRaw(`${group.path}/note.txt`)).text()).toBe("kept");
+  });
+
+  test("a pending step and an archive survive another Filegate address, or none", async () => {
+    const saved = { url: config.url, token: config.token, tokenConfigured: config.tokenConfigured };
+    try {
+      await provision();
+      await root.put(`${home()}/note.txt`, new Blob(["kept"]));
+      await fail("receipt");
+      await expect(lifecycle.archive(call(), target)).rejects.toThrow();
+      const id = await pending();
+      await fail("receipt", false);
+      config.url = "http://other.example.test";
+      expect(await lifecycle.retry(call(), id)).toMatchObject({ id, state: "complete" });
+      Object.assign(config, { url: "", token: "", tokenConfigured: false });
+      expect((await lifecycle.archives(call(), { area: "cloud" })).items).toMatchObject([{ id, canRestore: true }]);
+      await lifecycle.restore(call(), id, { confirmPath: home() });
+      expect(await (await root.contentRaw(`${home()}/note.txt`)).text()).toBe("kept");
+      const deleted = await lifecycle.deleteDirectory(call(), { ...target, confirmPath: home() });
+      await assertDone(deleted.id);
+    } finally {
+      Object.assign(config, saved);
+    }
+  });
+
   test("maintenance recovers committed receipts and auto-archives only deleted identities", async () => {
     await provision();
     await fail("audit");
