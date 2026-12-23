@@ -222,7 +222,8 @@ export const buildDays = <T>(
   context?: DateContext,
 ): Map<string, DayModel<T>> => {
   const days = new Map<string, DayModel<T>>();
-  for (const key of dayKeyRange(first, last)) days.set(key, { key, bands: [], markers: [], spans: [], night: false, early: false, empty: true });
+  for (const key of dayKeyRange(first, last))
+    days.set(key, { key, bands: [], markers: [], spans: [], night: false, early: false, empty: true });
   const wake = wakeMinutes(hours);
   for (const entry of entries) {
     for (const key of earlyKeys(entry, hours, context)) {

@@ -278,7 +278,8 @@ describe("days", () => {
 
   test("an empty day whose early hours are taken folds into a row of its own", () => {
     const keys = ["2026-10-13", "2026-10-14", "2026-10-15", "2026-10-16"];
-    expect(dayGroups(keys, () => true, new Set(), 1, (key) => key === "2026-10-14")).toEqual([
+    const taken = (key: string) => key === "2026-10-14";
+    expect(dayGroups(keys, () => true, new Set(), 1, taken)).toEqual([
       { kind: "empty", keys: ["2026-10-13"] },
       { kind: "empty", keys: ["2026-10-14"] },
       { kind: "empty", keys: ["2026-10-15", "2026-10-16"] },
