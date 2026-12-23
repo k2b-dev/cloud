@@ -4,7 +4,23 @@ import { swapPage } from "@k2b/ssr/nav";
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Chip, Dialog, Field, Input, Menu, type NavProps, Notice, Pane, StatusRow, Table, Text, useToast } from "@k2b/ui/v2";
+import {
+  Bar,
+  Button,
+  Chip,
+  Dialog,
+  Field,
+  Illustration,
+  Input,
+  Menu,
+  type NavProps,
+  Notice,
+  Pane,
+  StatusRow,
+  Table,
+  Text,
+  useToast,
+} from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { outgoingMailMessages } from "./messages";
 import ProfileForm from "./ProfileForm";
@@ -167,7 +183,11 @@ export default function ProfilesScreen(props: { nav: NavProps; profiles: Profile
             rowKey={(row) => row.key}
             current={props.open ?? undefined}
             open={(row) => ({ href: `${PATH}?profile=${row.key}` })}
-            empty={{ icon: "mail-off", text: t().noProfilesDescription, action: newAction }}
+            empty={{
+              illustration: <Illustration name="welcome" />,
+              text: t().noProfilesDescription,
+              inlineAction: { label: t().noProfilesAct, href: newAction.href },
+            }}
             phone={(row) => ({
               lines: [row.isDefault ? `${row.name} · ${t().defaultBadge}` : row.name, row.fromAddress],
             })}

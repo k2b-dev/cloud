@@ -200,7 +200,7 @@ const UsedBy = (props: {
         </Match>
         <Match when={value()}>
           {(found) => (
-            <Show when={found().packages.length > 0} fallback={<Text muted>{props.t.usageNone}</Text>}>
+            <Show when={found().packages.length > 0} fallback={<Empty quiet text={props.t.usageNone} />}>
               <Inline>
                 <For each={found().packages}>{(app) => <Chip tag>{storagePackageLabel(props.appNames, app)}</Chip>}</For>
                 <Show when={found().truncated}>
@@ -829,7 +829,11 @@ export default function StorageScreen(props: StorageScreenProps) {
               rowKey={(row) => row.id}
               current={currentKey()}
               open={(row) => ({ href: storageBucketHref(row.id) })}
-              empty={{ icon: "database", text: t().noFurther, action: add }}
+              empty={{
+                illustration: <Illustration name="welcome" />,
+                text: t().noBuckets,
+                inlineAction: { label: t().noBucketsAct, href: add.href },
+              }}
               phone={(row) => ({
                 lines: [
                   <NameCell t={t()} bucket={row} />,

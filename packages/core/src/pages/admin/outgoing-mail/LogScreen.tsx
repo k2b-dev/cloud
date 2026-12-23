@@ -12,6 +12,7 @@ import {
   Facts,
   Failed,
   FilterBar,
+  Illustration,
   Loading,
   type NavProps,
   Notice,
@@ -299,7 +300,11 @@ export default function LogScreen(props: LogScreenProps) {
               paging={pages}
               current={record()?.id}
               open={(row) => ({ href: logHref(querySpec(), state(), row.id) })}
-              empty={filtered() ? { icon: "filter-off", text: t().noMatches } : { icon: "mail-off", text: t().noMailDescription }}
+              empty={
+                filtered()
+                  ? { illustration: <Illustration name="filter" />, text: t().noMatches }
+                  : { illustration: <Illustration name="inbox" />, text: t().noMailDescription }
+              }
               phone={(row) => ({
                 lines: [row.subject, `${statusLabel(row.status, t())} · ${time(row.createdAt)}`],
               })}

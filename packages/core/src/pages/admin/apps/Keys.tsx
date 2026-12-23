@@ -4,7 +4,7 @@ import { dates } from "@k2b/stdlib";
 import { copyToClipboard } from "@k2b/stdlib/browser";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Bar, Button, Dialog, Failed, List, Loading, Menu, Notice, Row, Section, Text, useToast } from "@k2b/ui/v2";
+import { Bar, Button, Dialog, Empty, Failed, Illustration, List, Loading, Menu, Notice, Row, Section, Text, useToast } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from "solid-js";
 import StateWord from "../_area/StateWord";
 import { groupFingerprint, type KeyEntry, TokenDialog } from "./keys-dialogs";
@@ -322,7 +322,10 @@ export default function Keys(props: KeysProps) {
           when={current().length > 0 || keys.data() === null}
           fallback={
             <Show when={list().length === 0}>
-              <Text muted>{props.neverStarted ? t().emptyNew : t().emptyEnv({ name: props.app.name })}</Text>
+              <Empty
+                illustration={<Illustration name="welcome" />}
+                text={props.neverStarted ? t().emptyNew : t().emptyEnv({ name: props.app.name })}
+              />
             </Show>
           }
         >
@@ -373,7 +376,7 @@ export default function Keys(props: KeysProps) {
             }
             fallback={<Loading rows={tokens.data()?.items.length ?? 1} lines={2} />}
           >
-            <Show when={(tokens.data()?.items.length ?? 0) > 0} fallback={<Text muted>{t().noTokens}</Text>}>
+            <Show when={(tokens.data()?.items.length ?? 0) > 0} fallback={<Empty quiet text={t().noTokens} />}>
               <List label={t().tokensTitle}>
                 <For each={tokens.data()?.items ?? []}>
                   {(token) => (

@@ -1,6 +1,6 @@
 // Konto V5, Benachrichtigungen. The topic matrix and the side column use notifications.port.css.
 import type { UserNotificationPreference } from "@k2b/cloud/contracts";
-import { Button, Check, Empty, Icon, Input, Select, useLocale } from "@k2b/ui/v2";
+import { Button, Check, Empty, Icon, Illustration, Input, Select, useLocale } from "@k2b/ui/v2";
 import { createMemo, For, type JSX, Show } from "solid-js";
 import { useAccountMessages } from "./AccountWorkspace";
 import { useNotificationMessages } from "./notification-messages";
@@ -154,10 +154,10 @@ export function NotificationTopics(props: Topics) {
         each={shown()}
         fallback={
           <Empty
-            icon="search"
+            illustration={<Illustration name="search" />}
             title={labels().noMatches}
             text={labels().tryAgain}
-            action={{ icon: "x", label: labels().clear, onClick: props.clear }}
+            inlineAction={{ label: labels().clear, onClick: props.clear }}
           />
         }
       >

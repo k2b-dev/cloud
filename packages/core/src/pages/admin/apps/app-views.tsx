@@ -1,5 +1,20 @@
 import { swapPage } from "@k2b/ssr/nav";
-import { Bar, Button, Chip, Dialog, Facts, Notice, Row, Section, SegmentedControl, Table, Text, useToast } from "@k2b/ui/v2";
+import {
+  Bar,
+  Button,
+  Chip,
+  Dialog,
+  Empty,
+  Facts,
+  Illustration,
+  Notice,
+  Row,
+  Section,
+  SegmentedControl,
+  Table,
+  Text,
+  useToast,
+} from "@k2b/ui/v2";
 import { createSignal, For, type JSX, Show } from "solid-js";
 import StateWord from "../_area/StateWord";
 import { adminToasts } from "../_area/toasts";
@@ -281,7 +296,7 @@ export function EventsView(props: Ctx & { app: AppPageData; redeliver: (id: stri
   return (
     <>
       <Section icon="ear" title={d.hears} count={details().totals.hears} summary={d.hearsHint}>
-        <For each={details().hears} fallback={<Text muted>{t.none}</Text>}>
+        <For each={details().hears} fallback={<Empty quiet text={t.none} />}>
           {(hearing) => (
             <>
               <Row
@@ -334,7 +349,7 @@ export function EventsView(props: Ctx & { app: AppPageData; redeliver: (id: stri
         </Show>
       </Section>
       <Section icon="send" title={d.sends} count={details().totals.sends} summary={d.sendsHint}>
-        <For each={details().sends} fallback={<Text muted>{t.none}</Text>}>
+        <For each={details().sends} fallback={<Empty quiet text={t.none} />}>
           {(event) => (
             <Row
               lines={[event.title, `${event.type} v${event.version} · ${d.subscribers({ count: event.subscriberCount })}`]}
@@ -349,7 +364,7 @@ export function EventsView(props: Ctx & { app: AppPageData; redeliver: (id: stri
         </For>
       </Section>
       <Section icon="bell" title={t.notifications} count={details().totals.notifications} summary={d.notificationsHint}>
-        <For each={details().notifications} fallback={<Text muted>{t.none}</Text>}>
+        <For each={details().notifications} fallback={<Empty quiet text={t.none} />}>
           {(notification) => (
             <Row
               lines={[
@@ -521,7 +536,7 @@ export function RuntimeView(props: Ctx & { detail: Extract<DetailData, { view: "
         />
       </Section>
       <Section icon="server" title={t.instancesTitle} count={d.instances.length}>
-        <For each={d.instances} fallback={<Text muted>{t.none}</Text>}>
+        <For each={d.instances} fallback={<Empty quiet text={t.none} />}>
           {(instance) => (
             <Row
               lines={[
@@ -586,7 +601,7 @@ export function ErrorsView(props: Ctx & { detail: Extract<DetailData, { view: "e
           const total = group.total ?? group.failedRequests.length;
           return (
             <Section icon="alert-triangle" title={t.failedRequests} count={total} summary={t.errorsSource({ providers: group.provider })}>
-              <For each={group.failedRequests} fallback={<Text muted>{t.noFailedRequests}</Text>}>
+              <For each={group.failedRequests} fallback={<Empty illustration={<Illustration name="done" />} text={t.noFailedRequests} />}>
                 {(request) => (
                   <Row
                     lines={[`${request.method} ${request.path}`, f.dateTime(request.at)]}

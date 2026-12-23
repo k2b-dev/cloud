@@ -17,6 +17,7 @@ import {
   Bar,
   Button,
   Dialog,
+  Empty,
   Facts,
   Failed,
   Field,
@@ -495,7 +496,7 @@ export default function PlacesAndMaps(props: { nav: NavProps; documentationHref?
     <Section icon="chart-bar" title={t().usage} summary={t().usageHint}>
       <Switch>
         <Match when={statusLoad() === "ready" && keyOff()}>
-          <Text muted>{t().usageAfterKey}</Text>
+          <Empty quiet text={t().usageAfterKey} />
         </Match>
         <Match when={usageLoad() === "loading" || statusLoad() === "loading"}>
           <Loading />

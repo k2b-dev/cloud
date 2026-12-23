@@ -12,6 +12,7 @@ import {
   DatePicker,
   Dialog,
   Field,
+  Illustration,
   Input,
   Menu,
   type NavProps,
@@ -258,7 +259,11 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
             rowKey={(row) => row.id}
             current={props.open ?? undefined}
             open={(row) => ({ href: `${ANNOUNCEMENTS_PATH}?entry=${row.id}` })}
-            empty={{ icon: "speakerphone", text: t().noAnnouncements, action: newAction }}
+            empty={{
+              illustration: <Illustration name="welcome" />,
+              text: t().noAnnouncements,
+              inlineAction: { label: newAction.label, href: newAction.href },
+            }}
             phone={(row) => ({
               lines: [row.title, `${t()[row.state]} · ${row.kind === "banner" ? t().banner : t().announcement} · ${row.published}`],
             })}

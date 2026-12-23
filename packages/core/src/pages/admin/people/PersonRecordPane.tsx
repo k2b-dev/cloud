@@ -3,7 +3,21 @@ import { groupDisplayName } from "@k2b/cloud/shared";
 import { refreshCurrentPath, swapPage } from "@k2b/ssr/nav";
 import { dates } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Button, Canvas, DangerZone, Dialog, Failed, Icon, Menu, Notice, Pane, RecordHead, type RecordNote, useToast } from "@k2b/ui/v2";
+import {
+  Button,
+  Canvas,
+  DangerZone,
+  Dialog,
+  Empty,
+  Failed,
+  Icon,
+  Illustration,
+  Menu,
+  Pane,
+  RecordHead,
+  type RecordNote,
+  useToast,
+} from "@k2b/ui/v2";
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js";
 import { AddEntriesDialog, addEntry, removeEntry, searchEntries } from "../groups/group-deeds";
 import { GroupSign } from "../groups/groups.port";
@@ -12,7 +26,7 @@ import { groupsHref } from "../groups/query";
 import { peopleMessages } from "./messages";
 import { AGENT_COLOR, avatarOf, kindWord } from "./people.port";
 import { EditPersonDialog, ExtendDialog, personDeed, TokenDialog } from "./person-deeds";
-import { Line, Lines, None, Pairs, Sec } from "./record.port";
+import { Line, Lines, More, Pairs, Sec } from "./record.port";
 import { type Clock, dayIn, lastDayText, needNotice, seenWords, usedWords } from "./words";
 
 export type PersonDevice = { id: string; name: string; createdAt: string; lastUsedAt: string | null };
@@ -75,7 +89,7 @@ export default function PersonRecordPane(props: {
       when={open().record}
       fallback={
         <Pane detail label={t().people} back={{ label: t().people, href: props.back }}>
-          <Show when={open().failed} fallback={<Notice tone="warn">{t().personMissing}</Notice>}>
+          <Show when={open().failed} fallback={<Empty illustration={<Illustration name="missing" />} text={t().personMissing} />}>
             <Failed text={t().personFailed} onRetry={() => void refreshCurrentPath()} />
           </Show>
         </Pane>
@@ -315,7 +329,7 @@ const Groups = (props: { record: PersonRecord; add: () => void; refused: (text: 
         </Button>
       }
     >
-      <Show when={count() > 0} fallback={<None>{t().inNoGroup}</None>}>
+      <Show when={count() > 0} fallback={<Empty quiet text={t().inNoGroup} />}>
         <Lines>
           <For each={props.record.groups}>
             {(group) => (
@@ -428,7 +442,10 @@ const SignIn = (props: {
       <Show
         when={!nothing()}
         fallback={
-          <None>{props.record.lastSeen ? t().noDevices : t().neverSignedIn({ day: dayOf(props.record.createdAt, props.clock) })}</None>
+          <Empty
+            quiet
+            text={props.record.lastSeen ? t().noDevices : t().neverSignedIn({ day: dayOf(props.record.createdAt, props.clock) })}
+          />
         }
       >
         <Lines>
@@ -465,7 +482,7 @@ const Keys = (props: { open: OpenPerson; clock: Clock; agent?: boolean }) => {
     <Sec title={t().keys} count={props.open.keys?.total ? number(props.open.keys.total) : undefined}>
       <Show when={props.open.keys} fallback={<Failed text={t().keysFailed} onRetry={() => void refreshCurrentPath()} />}>
         {(keys) => (
-          <Show when={keys().total > 0} fallback={<None>{t().noKeys}</None>}>
+          <Show when={keys().total > 0} fallback={<Empty quiet text={t().noKeys} />}>
             <Lines>
               <For each={keys().items}>
                 {(key) => (
@@ -479,7 +496,7 @@ const Keys = (props: { open: OpenPerson; clock: Clock; agent?: boolean }) => {
               </For>
             </Lines>
             <Show when={keys().total > keys().items.length}>
-              <None>{t().moreCount({ count: number(keys().total - keys().items.length) })}</None>
+              <More>{t().moreCount({ count: number(keys().total - keys().items.length) })}</More>
             </Show>
           </Show>
         )}

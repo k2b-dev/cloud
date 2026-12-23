@@ -14,6 +14,7 @@ import {
   Dialog,
   Field,
   IconInput,
+  Illustration,
   Input,
   Menu,
   type NavProps,
@@ -201,7 +202,11 @@ export default function NavigationScreen(props: NavigationScreenProps) {
             rowKey={(row) => row.shortcut.id}
             current={props.open ?? undefined}
             open={(row) => ({ href: `${NAVIGATION_PATH}?shortcut=${row.shortcut.id}` })}
-            empty={{ icon: "layout-sidebar", text: t().empty, action: newAction }}
+            empty={{
+              illustration: <Illustration name="welcome" />,
+              text: t().empty,
+              inlineAction: { label: newAction.label, href: newAction.href },
+            }}
             phone={(row) => ({ lines: [label(row.shortcut), audience(row)] })}
             columns={[
               {

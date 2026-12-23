@@ -8,6 +8,7 @@ import {
   Canvas,
   Dialog,
   Empty,
+  Illustration,
   Input,
   List,
   Nav,
@@ -137,7 +138,7 @@ export default function AccountWorkspace(props: {
         foot={<Button onClick={() => setSearching(false)}>{t().close}</Button>}
       >
         <Input type="search" icon="search" label={t().settingsSearch} placeholder={t().settingsSearch} value={query()} onInput={setQuery} />
-        <Show when={results().length} fallback={<Empty icon="search" text={t().noSettings} />}>
+        <Show when={results().length} fallback={<Empty illustration={<Illustration name="search" />} text={t().noSettings} />}>
           <List label={t().accountSections}>
             <For each={results()}>
               {(item) => <Row icon={item.icon} lines={[item.label]} href={item.href} onOpen={() => setSearching(false)} />}

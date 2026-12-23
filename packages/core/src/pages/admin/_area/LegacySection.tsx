@@ -2,7 +2,7 @@ import { coreClient } from "@k2b/cloud/clients/core";
 import { formatDateTime } from "@k2b/cloud/shared";
 import { mutation, query } from "@k2b/stdlib/solid";
 import { useLocale } from "@k2b/ui";
-import { Chip, Dialog, Notice, Section, Table, useToast } from "@k2b/ui/v2";
+import { Chip, Dialog, Illustration, Notice, Section, Table, useToast } from "@k2b/ui/v2";
 import { createEffect, createSignal, Show } from "solid-js";
 import { settingsMessages } from "../settings/_components/messages";
 
@@ -72,7 +72,7 @@ export default function LegacySection(props: { items: LegacyRow[] }) {
         label={t().legacySettings}
         rows={items()}
         rowKey={(row) => row.key}
-        empty={{ icon: "circle-check", text: t().noLegacySettings }}
+        empty={{ illustration: <Illustration name="done" />, text: t().noLegacySettings }}
         phone={(row) => ({ lines: [row.key, row.updated] })}
         columns={[
           { title: t().key, width: { min: 200, default: 320 }, cell: (row) => row.key },

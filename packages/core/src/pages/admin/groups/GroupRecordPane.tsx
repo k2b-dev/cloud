@@ -21,7 +21,7 @@ import {
 } from "@k2b/ui/v2";
 import { createEffect, createSignal, For, Match, on, Show, Switch } from "solid-js";
 import { groupColor, Sign } from "../people/people.port";
-import { Line, Lines, LineWords, None, Sec } from "../people/record.port";
+import { Line, Lines, LineWords, More, Sec } from "../people/record.port";
 import type { MembersDirectory } from "./directory";
 import { AddEntriesDialog, addEntry, type DeedResult, deed, EditGroupDialog, type Entry, removeEntry, searchEntries } from "./group-deeds";
 import { GroupSign } from "./groups.port";
@@ -364,7 +364,7 @@ const GroupBody = (props: {
   };
   const more = (listed: { count: number; items: readonly unknown[] }) => (
     <Show when={listed.count > listed.items.length}>
-      <None>{t().moreCount({ count: number(listed.count - listed.items.length) })}</None>
+      <More>{t().moreCount({ count: number(listed.count - listed.items.length) })}</More>
     </Show>
   );
   const groupHref = (id: string) => groupsHref(props.listSearch, id);
@@ -551,7 +551,7 @@ const GroupBody = (props: {
               count={props.record.managers.count ? number(props.record.managers.count) : undefined}
               deed={props.admin ? addButton(t().managersOne, "managers") : undefined}
             >
-              <Show when={props.record.managers.count > 0} fallback={<None>{t().onlyAdmins}</None>}>
+              <Show when={props.record.managers.count > 0} fallback={<Empty quiet text={t().onlyAdmins} />}>
                 <Lines>
                   <For each={props.record.managers.items}>
                     {(manager) => {

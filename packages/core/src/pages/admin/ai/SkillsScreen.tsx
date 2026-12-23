@@ -12,6 +12,7 @@ import {
   Empty,
   Facts,
   Failed,
+  Illustration,
   List,
   Loading,
   Menu,
@@ -173,11 +174,11 @@ export default function SkillsScreen(props: { nav: NavProps; data: AiSkillsData 
         empty={
           data().search
             ? {
-                icon: "filter-off",
+                illustration: <Illustration name="search" />,
                 text: s().noSkillsMatch({ search: data().search }),
-                action: { label: t().showAll, href: contentHref({ sec: "skills", search: "", page: 1 }) },
+                inlineAction: { label: t().showAll, href: contentHref({ sec: "skills", search: "", page: 1 }) },
               }
-            : { icon: "wand", text: s().noSkills }
+            : { illustration: <Illustration name="welcome" />, text: s().noSkills }
         }
         phone={(skill) => ({
           // slot for #4208/#4223 (DP): the Skill's mark leads the phone row
@@ -506,8 +507,8 @@ function AppVersionDialog(props: { open: boolean; skill: AiSkillRow; appName: st
           fallback={<Failed text={version.error()?.message ?? s().appVersionFailed} onRetry={() => void version.refresh()} />}
         >
           {(answer) => (
-            <Show when={answer().app} fallback={<Empty icon="plug-off" text={s().appVersionMissing} />}>
-              <Show when={files().length > 0} fallback={<Empty icon="check" text={s().appVersionMatches} />}>
+            <Show when={answer().app} fallback={<Empty illustration={<Illustration name="missing" />} text={s().appVersionMissing} />}>
+              <Show when={files().length > 0} fallback={<Empty illustration={<Illustration name="done" />} text={s().appVersionMatches} />}>
                 <Text type="meta" muted>
                   {s().diffLegend}
                 </Text>

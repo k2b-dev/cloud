@@ -93,7 +93,7 @@ export const VisitQuiet = (props: {
   onClick?: JSX.EventHandler<HTMLAnchorElement, MouseEvent>;
   children: JSX.Element;
 }) => (
-  <div class="cv-quiet">
+  <div class="cv-way">
     {/* a native listener, not a delegated one: the link works in any document it is rendered into */}
     <a href={props.href} on:click={props.onClick}>
       <Show when={props.back}>

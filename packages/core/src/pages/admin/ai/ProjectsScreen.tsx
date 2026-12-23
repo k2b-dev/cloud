@@ -7,6 +7,7 @@ import {
   Button,
   Dialog,
   Facts,
+  Illustration,
   Menu,
   type NavProps,
   Notice,
@@ -123,11 +124,11 @@ export default function ProjectsScreen(props: { nav: NavProps; data: AiProjectsD
         empty={
           data().search
             ? {
-                icon: "filter-off",
+                illustration: <Illustration name="search" />,
                 text: s().noProjectsMatch({ search: data().search }),
-                action: { label: t().showAll, href: contentHref({ sec: "projects", search: "", page: 1 }) },
+                inlineAction: { label: t().showAll, href: contentHref({ sec: "projects", search: "", page: 1 }) },
               }
-            : { icon: "folders", text: s().noProjects }
+            : { illustration: <Illustration name="folder" />, text: s().noProjects }
         }
         phone={(project) => ({
           // slot for #4208/#4223 (DP): the Project's mark leads the phone row
