@@ -10,7 +10,6 @@ import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { activityFilegate } from "../../test/activity-filegate";
 import { testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
-import { shownKey } from "../../test/shown-key";
 import type { Configuration } from "../contracts";
 import { bindings } from "../data/bases";
 import { migrate } from "../migrate";
@@ -134,7 +133,7 @@ suite("version activity with real Filegate", () => {
     return { path, target, version, before, copyName: `${name}-restored.txt`, copyTarget: `${home}/${name}-restored.txt` };
   }
   type Fixture = Awaited<ReturnType<typeof fixture>>;
-  async function invoke(targetService: typeof service, operation: Operation, file: Fixture, call = callFor(operation)) {
+  function invoke(targetService: typeof service, operation: Operation, file: Fixture, call = callFor(operation)) {
     const input = { baseId: baseId(), path: file.path, id: file.version.id };
     switch (operation) {
       case "comment":
@@ -152,7 +151,6 @@ suite("version activity with real Filegate", () => {
           name: "alice",
           path: file.path,
           id: file.version.id,
-          locationKey: await shownKey(config, "cloud", home),
           confirmPath: file.target,
         });
     }

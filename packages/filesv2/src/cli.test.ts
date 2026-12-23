@@ -157,7 +157,7 @@ test("configuration reset requires --yes and calls the admin DELETE endpoint", a
   expect(requests).toEqual(["http://cloud.test/api/filesv2/admin/configuration"]);
 });
 
-test("deleting for good by name requires the storage that was shown, and sends what the entry looked like", async () => {
+test("deleting for good sends the storage and the entry that were shown, and works without them", async () => {
   const { ctx, requests } = inventory("json");
   const bodies: unknown[] = [];
   ctx.createApiClient = ((basePath: string) =>
@@ -168,33 +168,35 @@ test("deleting for good by name requires the storage that was shown, and sends w
         return Response.json({ id: "operation", state: "complete", path: "users/alice" });
       },
     })) as CloudCliContext["createApiClient"];
-  const shown = { entryId: "shown-entry", revision: "shown-revision" };
-  const commands: Pick<CloudCliContext, "args" | "flags">[] = [
-    { args: ["admin", "directories", "delete", "cloud/users/alice"], flags: { "entry-id": shown.entryId, revision: shown.revision } },
-    { args: ["admin", "files", "rm", "cloud/users/alice:/plan.txt"], flags: { "entry-id": shown.entryId, revision: shown.revision } },
-    { args: ["admin", "versions", "delete", "cloud/users/alice:/plan.txt", "v1"], flags: {} },
+  const commands = [
+    ["admin", "directories", "delete", "cloud/users/alice"],
+    ["admin", "files", "rm", "cloud/users/alice:/plan.txt"],
+    ["admin", "versions", "delete", "cloud/users/alice:/plan.txt", "v1"],
   ];
-  for (const { args, flags } of commands) {
-    ctx.args = args;
-    ctx.flags = { ...flags, yes: true, "confirm-path": "users/alice" };
-    await expect(filesCli.run(ctx)).rejects.toThrow("--location-key");
-    expect(requests).toHaveLength(0);
-  }
-  for (const { args, flags } of commands) {
-    ctx.args = args;
-    ctx.flags = { ...flags, yes: true, "confirm-path": "users/alice", "location-key": "shown-storage" };
-    await filesCli.run(ctx);
-  }
-  const target = { area: "cloud", kind: "users", name: "alice", confirmPath: "users/alice", locationKey: "shown-storage" };
-  expect(requests).toEqual([
-    "POST /api/filesv2/admin/directories/delete",
-    "DELETE /api/filesv2/admin/entries",
-    "DELETE /api/filesv2/admin/versions",
-  ]);
+  const confirmed = { yes: true, "confirm-path": "users/alice" };
+  const storage = { ...confirmed, "location-key": "shown-storage" };
+  const entry = { ...storage, "entry-id": "shown-entry", revision: "shown-revision" };
+  // The server refuses a storage in object storage without its key; Filegate accepts the name alone.
+  for (const flags of [
+    [confirmed, confirmed, confirmed],
+    [entry, entry, storage],
+  ])
+    for (const [index, args] of commands.entries()) {
+      ctx.args = args;
+      ctx.flags = flags[index]!;
+      await filesCli.run(ctx);
+    }
+  const routes = ["POST /api/filesv2/admin/directories/delete", "DELETE /api/filesv2/admin/entries", "DELETE /api/filesv2/admin/versions"];
+  expect(requests).toEqual([...routes, ...routes]);
+  const target = { area: "cloud", kind: "users", name: "alice", confirmPath: "users/alice" };
+  const shown = { ...target, locationKey: "shown-storage", entryId: "shown-entry", revision: "shown-revision" };
   expect(bodies).toEqual([
-    { ...target, ...shown },
-    { ...target, ...shown, path: "plan.txt" },
+    target,
+    { ...target, path: "plan.txt" },
     { ...target, path: "plan.txt", id: "v1" },
+    shown,
+    { ...shown, path: "plan.txt" },
+    { ...target, locationKey: "shown-storage", path: "plan.txt", id: "v1" },
   ]);
 });
 

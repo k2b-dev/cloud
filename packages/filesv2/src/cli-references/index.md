@@ -708,7 +708,7 @@ uncertain bytes reserved. Do not clear reservations manually.
 
 Only run these after an explicit user request to permanently delete the exact
 target. They bypass the trash and require both `--yes` and `--confirm-path`.
-Deleting by storage name also requires `--location-key`:
+`--location-key` is required when the storage is in object storage; pass it always:
 
 ```bash
 cld filesv2 admin files ls cloud/groups/team:/trash --json
@@ -728,12 +728,14 @@ display name. The server validates the confirmation again.
 The same path can belong to another storage later, for example after an operator
 connected another storage server. Inventory entries and the JSON of
 `admin files ls` therefore contain `locationKey`, an opaque value for exactly the
-storage that was shown. `admin directories delete`, `admin files rm`, and
-`admin versions delete` require it with `--location-key`; only a target under
-`archive/<archive-uuid>` works without it. Without the key the server refuses
-with `location_key_required`. `admin directories archive` and `retire` accept the
-key too. The server refuses with `binding_changed` when the name means another
-storage by now. Read the inventory again before you decide.
+storage that was shown. Pass it unchanged with `--location-key` to
+`admin directories archive`, `retire`, and `delete`, to `admin files rm`, and to
+`admin versions delete`. The server then refuses with `binding_changed` when the
+name means another storage by now. When the name leads to a storage in object
+storage (`backend` is `s3` in the inventory), the three permanent deletions
+require the key, and the server refuses with `location_key_required` without it.
+Storage on Filegate and targets under `archive/<archive-uuid>` work without the
+key. Read the inventory again before you decide.
 
 Inventory entries and the entries of `admin files ls` also contain `entryId` and
 `revision`, where the storage has them. Pass both unchanged with `--entry-id` and

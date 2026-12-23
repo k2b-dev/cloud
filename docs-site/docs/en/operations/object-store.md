@@ -47,9 +47,10 @@ storage in either store, even after you change the paths for homes and groups.
 The step is refused with `binding_conflict`.
 
 Permanent deletion by name needs the key of the storage that was shown
-(`locationKey` in the inventory). Update scripts that delete storage, entries, or
-versions through the API or the CLI: a request without the key is refused with
-`location_key_required`.
+(`locationKey` in the inventory) when the storage is in object storage. Before
+you choose object storage, add the key to scripts that delete storage, entries,
+or versions through the API or the CLI: without it, the deletion is refused with
+`location_key_required`. Storage on Filegate accepts the name alone.
 
 ### Before new storage goes to the bucket
 

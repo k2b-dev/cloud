@@ -429,7 +429,7 @@ suite("Normal local Files creation uses S3 without Linux identities", () => {
       () => service.retire(testCall(admin), stale),
     ])
       await expect(run()).rejects.toMatchObject({ code: "binding_changed", status: 409 });
-    // A name alone does not say which storage was confirmed, so nothing is deleted for good without the key.
+    // The name leads to the bucket now, and a request without the key may still mean Filegate: nothing is deleted for good.
     const file = { ...target, path: "kept.txt", confirmPath: `${shown.path}/kept.txt` };
     for (const run of [
       () => service.deleteDirectory(testCall(admin), { ...target, confirmPath: shown.path }),

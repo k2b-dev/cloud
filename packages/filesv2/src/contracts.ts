@@ -524,11 +524,11 @@ export const DirectoryTargetSchema = z.object({
   name: z.string().min(1).max(255),
   locationKey: LocationKeySchema,
 });
-/** What a deletion for good confirms. The service refuses one by name without `locationKey`: an older page or script never knew it. */
+/** What a deletion for good confirms. The service refuses one by name without `locationKey` when the storage is in object storage. */
 export const DeletionConfirmationSchema = z.object({
   confirmPath: z.string().min(1).max(4096),
   locationKey: LocationKeySchema.describe(
-    "locationKey of the inventory row or directory page. Required unless archiveId names the storage; the request fails when the name means another storage now.",
+    "locationKey of the inventory row or directory page. Required when kind and name lead to a storage in object storage; the request fails when the name means another storage now.",
   ),
 });
 /** The entry an administrator saw. Without it a repeated request never deletes what changed after an interrupted deletion. */

@@ -233,8 +233,8 @@ const messages: Record<string, [string, string]> = {
     "Andere Vorschauen werden gerade erstellt. Bitte gleich erneut versuchen.",
   ],
   location_key_required: [
-    "The request does not say which storage was shown. Read the inventory again, then confirm the deletion with its locationKey.",
-    "Die Anfrage nennt nicht, welche Ablage angezeigt wurde. Lies den Bestand neu und bestätige die Löschung mit dessen locationKey.",
+    "This storage is in object storage, and the request does not say which storage was shown. Read the inventory again, then confirm the deletion with its locationKey (--location-key in the CLI).",
+    "Diese Ablage liegt im Objektspeicher, und die Anfrage nennt nicht, welche Ablage angezeigt wurde. Lies den Bestand neu und bestätige die Löschung mit dessen locationKey (--location-key in der CLI).",
   ],
   binding_changed: [
     "The storage binding changed. Check the original storage before retrying.",

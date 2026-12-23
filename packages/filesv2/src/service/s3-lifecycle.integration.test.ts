@@ -10,7 +10,6 @@ import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels"
 import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
-import { shownKey } from "../../test/shown-key";
 import { ConfigurationSchema } from "../contracts";
 import { bindings, type NewBinding } from "../data/bases";
 import { operations, prepareFilesLocks, withRootLock } from "../data/operations";
@@ -18,7 +17,7 @@ import { migrate } from "../migrate";
 import { connectFilegate } from "./filegate-facade";
 import { createFilesService } from "./index";
 import { createDirectoryLifecycle } from "./lifecycle";
-import { S3_ROOT, S3RootClient } from "./s3-root";
+import { S3_ROOT, S3RootClient, storageLocationKey } from "./s3-root";
 
 const suite = suiteFor("s3", "database", "valkey", "nats");
 suite("S3 storage lifecycle through the Files administrator service", () => {
@@ -47,8 +46,10 @@ suite("S3 storage lifecycle through the Files administrator service", () => {
   const home = () => `${config.cloud.prefix}/users/alice`;
   const target = { area: "cloud" as const, kind: "users" as const, name: "alice" };
   /** The whole storage as the inventory shows it, confirmed for deletion. */
-  const removeHome = async () =>
-    lifecycle.deleteDirectory(call(), { ...target, locationKey: await shownKey(config, S3_ROOT, home()), confirmPath: home() });
+  const removeHome = async () => {
+    const locationKey = storageLocationKey(config, S3_ROOT, home(), (await bindings.path(S3_ROOT, home()))?.id);
+    return lifecycle.deleteDirectory(call(), { ...target, locationKey, confirmPath: home() });
+  };
   const filegateCalls: string[] = [];
   const noFilegate: typeof fetch = Object.assign(
     async (input: RequestInfo | URL) => {

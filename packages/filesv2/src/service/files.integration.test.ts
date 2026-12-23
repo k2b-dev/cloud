@@ -14,7 +14,6 @@ import { migrateGroupLabels } from "../../../core/src/migrate/core/group-labels"
 import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
-import { shownKey } from "../../test/shown-key";
 import { filegateErrorCode } from "../api/filegate-error";
 import { filesCapabilities } from "../capabilities";
 import { bindings } from "../data/bases";
@@ -3717,21 +3716,26 @@ suite("Files service and durable bindings", () => {
     await expect(
       service.deleteDirectory(testCall(actor), { area: "cloud", kind: "users", name: "alice", confirmPath: "users/alice" }),
     ).rejects.toMatchObject({ code: "admin_required" });
-    const locationKey = await shownKey(config, "cloud", "users/alice");
     await expect(
-      service.deleteDirectory(testCall(admin), { area: "cloud", kind: "users", name: "alice", locationKey, confirmPath: "alice" }),
+      service.deleteDirectory(testCall(admin), { area: "cloud", kind: "users", name: "alice", confirmPath: "alice" }),
     ).rejects.toMatchObject({ code: "confirmation_mismatch" });
-    await expect(
-      service.deleteDirectory(testCall(admin), { area: "cloud", kind: "users", name: "alice", confirmPath: "users/alice" }),
-    ).rejects.toMatchObject({ code: "location_key_required" });
-    expect(nodes.has("cloud:users/alice")).toBeTrue();
-    await service.deleteDirectory(testCall(admin), {
-      area: "cloud",
-      kind: "users",
-      name: "alice",
-      locationKey,
-      confirmPath: "users/alice",
-    });
+    await service.deleteDirectory(testCall(admin), { area: "cloud", kind: "users", name: "alice", confirmPath: "users/alice" });
+    expect(nodes.has("cloud:users/alice")).toBeFalse();
+  });
+  test("Filegate deletes a version, an entry and a whole directory by name without the storage key", async () => {
+    const admin = await user("admin", "local", true);
+    await user("alice");
+    directory("cloud", "users/alice", 0, 0, "0700");
+    directory("cloud", "users/alice/plan.txt", 0, 0, "0600", false);
+    const saved = { id: "v1", fileId: "file", created: "2026-01-01T00:00:00Z", size: 1, pinned: false, copyMode: "copy", content: "draft" };
+    versions.set("cloud:users/alice/plan.txt", [saved]);
+    const target = { area: "cloud" as const, kind: "users" as const, name: "alice" };
+    const file = { ...target, path: "plan.txt", confirmPath: "users/alice/plan.txt" };
+    expect(await service.adminDeleteVersion(testCall(admin), { ...file, id: "v1" })).toEqual({ deleted: true });
+    expect(versions.get("cloud:users/alice/plan.txt")).toEqual([]);
+    expect(await service.adminDelete(testCall(admin), file)).toMatchObject({ state: "complete" });
+    expect(nodes.has("cloud:users/alice/plan.txt")).toBeFalse();
+    expect(await service.deleteDirectory(testCall(admin), { ...target, confirmPath: "users/alice" })).toMatchObject({ state: "complete" });
     expect(nodes.has("cloud:users/alice")).toBeFalse();
   });
   /** Files stops after it recorded the deletion and before it marked the removal as sent. */
@@ -3897,13 +3901,7 @@ suite("Files service and durable bindings", () => {
     const admin = await user("admin", "local", true);
     const actor = await user("alice");
     directory("cloud", "users/alice", 0, 0, "0700");
-    await service.deleteDirectory(testCall(admin), {
-      area: "cloud",
-      kind: "users",
-      name: "alice",
-      locationKey: await shownKey(config, "cloud", "users/alice"),
-      confirmPath: "users/alice",
-    });
+    await service.deleteDirectory(testCall(admin), { area: "cloud", kind: "users", name: "alice", confirmPath: "users/alice" });
     config.cloud.autoCreate = true;
     expect((await service.bases(testCall(actor))).items[0]?.status).toBe("retired");
     expect(nodes.has("cloud:users/alice")).toBeFalse();
@@ -3914,13 +3912,7 @@ suite("Files service and durable bindings", () => {
   test("unknown orphan deletion leaves a path tombstone for a later same-name account", async () => {
     const admin = await user("admin", "local", true);
     directory("cloud", "users/old-owner", 0, 0, "0700");
-    await service.deleteDirectory(testCall(admin), {
-      area: "cloud",
-      kind: "users",
-      name: "old-owner",
-      locationKey: await shownKey(config, "cloud", "users/old-owner"),
-      confirmPath: "users/old-owner",
-    });
+    await service.deleteDirectory(testCall(admin), { area: "cloud", kind: "users", name: "old-owner", confirmPath: "users/old-owner" });
     const actor = await user("old-owner");
     config.cloud.autoCreate = true;
     expect((await service.bases(testCall(actor))).items[0]?.status).toBe("retired");

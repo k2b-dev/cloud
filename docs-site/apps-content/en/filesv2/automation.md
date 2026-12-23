@@ -449,12 +449,13 @@ access must also be restricted. Administrative file addresses are
 
 Permanent CLI deletion needs `--yes` and `--confirm-path` matching the complete
 path returned by inventory or the administrator browser. Never derive it from
-an unverified name. Deletion by storage name also needs `--location-key` with
-the `locationKey` from the current inventory or `admin files ls`. The same name
-can mean another storage after a change of the storage server, so the server
-refuses a request without the key (`location_key_required`) or with an old one
-(`binding_changed`). The API routes for permanent deletion have the same rule.
-Read the inventory again, then confirm the deletion again.
+an unverified name. `--location-key` takes the `locationKey` from the current
+inventory or `admin files ls`. It is required when the storage is in object
+storage, and optional for storage on Filegate. The same name can mean another
+storage after a change of the storage server, so the server refuses an old key
+(`binding_changed`) and, for storage in object storage, a request without the key
+(`location_key_required`). The API routes for permanent deletion have the same
+rule. Read the inventory again, then confirm the deletion again.
 
 A pending result is unfinished; investigate before
 `admin operations retry <operation-id> --yes`. A pending deletion takes only the

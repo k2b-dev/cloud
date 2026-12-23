@@ -12,7 +12,7 @@ import {
 } from "@k2b/cloud/cli";
 import { z } from "zod";
 import type { ApiType } from "./api";
-import { type AdminLocator, CliAddressError, parseAdminAddress } from "./cli-address";
+import { CliAddressError, parseAdminAddress } from "./cli-address";
 import { downloadFile } from "./cli-download";
 import {
   type AdminBrowseResult,
@@ -51,11 +51,11 @@ export function adminCommands(locale?: string) {
       de: "locationKey aus dem JSON von Bestand oder Verzeichnis; lehnt ab, wenn der Name jetzt eine andere Ablage meint",
     }),
   });
-  /** Deleting for good by name needs the storage that was shown; an archive ID names its storage itself. */
+  /** The server decides where a name leads now, so it also decides whether the key is missing. */
   const deletionKey = flag.string({
     description: t({
-      en: "locationKey from the current inventory or directory JSON; required to delete by name",
-      de: "locationKey aus dem aktuellen JSON von Bestand oder Verzeichnis; zum Löschen nach Name erforderlich",
+      en: "locationKey from the current inventory or directory JSON; required when the storage is in object storage",
+      de: "locationKey aus dem aktuellen JSON von Bestand oder Verzeichnis; erforderlich, wenn die Ablage im Objektspeicher liegt",
     }),
   });
   const entryId = flag.string({
@@ -70,16 +70,6 @@ export function adminCommands(locale?: string) {
       de: "revision des angezeigten Eintrags, sofern vorhanden; lehnt ab, wenn er sich seither geändert hat",
     }),
   });
-  const shownStorage = (locator: AdminLocator, value: string | undefined) => {
-    if (!value && !("archiveId" in locator))
-      throw new Error(
-        t({
-          en: "Read the storage again with admin inventory or admin files ls and pass its locationKey with --location-key.",
-          de: "Lies die Ablage mit admin inventory oder admin files ls neu und gib ihren locationKey mit --location-key an.",
-        }),
-      );
-    return value;
-  };
   const directoryText = t({
     en: "<storage>/<users|groups>/<name> or <storage>/archive/<archive-id>",
     de: "<ablage>/<users|groups>/<name> oder <ablage>/archive/<archiv-id>",
@@ -345,7 +335,7 @@ export function adminCommands(locale?: string) {
               path,
               id: args.id,
               confirmPath: confirmation(flags.confirmPath),
-              locationKey: shownStorage(locator, flags.locationKey),
+              locationKey: flags.locationKey,
             },
           }),
           { en: "Version deleted.", de: "Version gelöscht." },
@@ -441,14 +431,13 @@ export function adminCommands(locale?: string) {
       flags: { yes, confirmPath, locationKey: deletionKey, entryId, revision },
       async run({ ctx, args, flags }) {
         requireYes(flags.yes);
-        const locator = currentDirectory(args.directory);
         await result(
           ctx,
           await api(ctx).admin.directories.delete.$post({
             json: {
-              ...locator,
+              ...currentDirectory(args.directory),
               confirmPath: confirmation(flags.confirmPath),
-              locationKey: shownStorage(locator, flags.locationKey),
+              locationKey: flags.locationKey,
               entryId: flags.entryId,
               revision: flags.revision,
             },
@@ -574,7 +563,7 @@ export function adminCommands(locale?: string) {
               ...locator,
               path,
               confirmPath: confirmation(flags.confirmPath),
-              locationKey: shownStorage(locator, flags.locationKey),
+              locationKey: flags.locationKey,
               entryId: flags.entryId,
               revision: flags.revision,
             },

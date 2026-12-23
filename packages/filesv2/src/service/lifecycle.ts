@@ -712,12 +712,12 @@ export function createDirectoryLifecycle(deps: Dependencies) {
     return { ...state, op };
   }
   /**
-   * `permanent`: the caller deletes for good. A name alone says nothing about the storage the administrator saw, so a
-   * request without its key is refused instead of reaching whatever has the name by now.
+   * `permanent`: the caller deletes for good. A name that leads to object storage now may have meant a Filegate directory
+   * when the administrator confirmed it, so a request without the key of the shown storage is refused there.
    */
   async function location(actor: RequestActor, input: AdminLocator, permanent = false) {
     const state = await admin(actor, input.area, input);
-    if (permanent && !input.archiveId && input.locationKey === undefined) throw new FilesError("location_key_required");
+    if (permanent && !input.archiveId && input.locationKey === undefined && state.root.s3) throw new FilesError("location_key_required");
     const relative = relativePath(input.path);
     let base: string;
     let name: string;
