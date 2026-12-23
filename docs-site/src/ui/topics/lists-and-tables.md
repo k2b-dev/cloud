@@ -117,7 +117,7 @@ Cell and `phone` callbacks receive the app's current row object, preserving obje
 
 Use unique row keys. If a response repeats a key, the first row wins; development builds warn once per table. Group headings also keep their mounted action and its focus across refreshes with matching group keys, while their content updates.
 
-Use `rowAction` for a shortcut such as an article preview. Give each button a label that identifies the row. Screen readers also announce the localized column heading “Actions”. The same action works in the phone row and as `action` on a media tile. Keep the main destination in `open`. A phone row keeps its picture beside the selection box, so a press on the picture still opens the article.
+Use `rowAction` for a shortcut such as an article preview. Give each button a label that identifies the row. Screen readers also announce the localized column heading “Actions”. The same action works in the phone row and as `action` on a media tile. Keep the main destination in `open`. For open and delete in one row, pass a list with one function each: both stand side by side in one cell, blue for what opens and red with `danger`, and show while the pointer or the focus is in the row. A touch screen keeps them in sight, and the phone row leaves out the link it already is. A phone row keeps its picture beside the selection box, so a press on the picture still opens the article.
 
 - People compare values down a column: amounts, dates, states.
 - They sort by a column, select many rows or group them.

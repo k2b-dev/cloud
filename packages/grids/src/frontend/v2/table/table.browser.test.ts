@@ -601,9 +601,7 @@ describe("Tabelle", () => {
       await tab.getByRole("checkbox", { name: "Mia Lindqvist auswählen" }).check();
       await settled(tab);
       expect(await words(tab.locator(".k2-tabs-nav .k2-tab-count:visible"))).toBe("3 von 214");
-      // the selected row keeps its separate record link at the end
       await tab.mouse.move(0, 0);
-      await tab.getByRole("link", { name: "Öffnen: Mia Lindqvist" }).waitFor({ state: "visible" });
       await shoot(tab, "table-filtered-light-1440");
       expect(errors).toEqual([]);
     } finally {
@@ -634,6 +632,37 @@ describe("Tabelle", () => {
     }
   }, 60_000);
 
+  // a table without a search has its filters in the tabs' own line, one with a search under it
+  for (const address of [TABLE, "/app/grids/werkstatt/notizen"])
+    test(`the column menu opens as a whole on ${address}, and a check there hides a column`, async () => {
+      const { context, tab, errors } = await open(address);
+      try {
+        await tab.getByRole("button", { name: "Spalten", exact: true }).click();
+        const menu = tab.locator(".k2-column-menu");
+        await menu.waitFor();
+        await settled(tab);
+        const cut = await menu.evaluate(
+          (element) => element.getBoundingClientRect().bottom - element.closest("[popover]")!.getBoundingClientRect().bottom,
+        );
+        expect(cut).toBeLessThanOrEqual(0);
+        await menu.getByRole("checkbox").first().waitFor({ state: "visible" });
+        if (address === TABLE) {
+          const check = menu
+            .locator(".k2-choice")
+            .filter({ has: tab.locator("input:checked:enabled") })
+            .last();
+          const heads = tab.getByRole("columnheader", { name: (await check.innerText()).trim(), exact: true });
+          expect(await heads.count()).toBe(1);
+          await check.click();
+          await settled(tab);
+          expect(await heads.count()).toBe(0);
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   test("a record opens from its row; a new record has its own address", async () => {
     const { context, tab, errors } = await open(ALLE);
     try {
@@ -657,8 +686,9 @@ describe("Tabelle", () => {
     try {
       await tab.getByRole("row", { name: /Mia Lindqvist/ }).hover();
       const actions = tab.getByRole("row", { name: /Mia Lindqvist/ });
-      expect(await actions.locator("td:nth-last-child(-n+2) :is(a,button)").count()).toBe(2);
-      expect(await actions.getByRole("link", { name: "Öffnen: Mia Lindqvist" }).count()).toBe(1);
+      // open and delete stand in the one cell at the row's end
+      expect(await actions.locator("td:last-child :is(a,button)").count()).toBe(2);
+      expect(await actions.locator("td:last-child").getByRole("link", { name: "Öffnen: Mia Lindqvist" }).count()).toBe(1);
       await actions.getByRole("button", { name: "Löschen: Mia Lindqvist" }).click();
       await tab.getByRole("button", { name: "Löschen", exact: true }).last().click();
       await tab.getByText("Mia Lindqvist gelöscht").waitFor();
