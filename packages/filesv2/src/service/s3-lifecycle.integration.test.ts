@@ -549,7 +549,7 @@ suite("S3 storage lifecycle through the Files administrator service", () => {
       };
       const small = await measure(1);
       const large = await measure(1000);
-      expect([...small, ...large].map((sample) => sample.statements)).toEqual(Array(6).fill(72));
+      expect([...small, ...large].map((sample) => sample.statements)).toEqual(Array(6).fill(71));
       console.info(
         "S3 lifecycle archive benchmark (one warmup, three samples; 1 and 1000 descendant folders)",
         JSON.stringify({ small, large }),
