@@ -19,7 +19,9 @@ const budgets = [
   // Measured 2026-11-07 with the model trigger's level indicator and its load-error card: 2,215,053 B.
   // Measured 2026-11-09 on fbbe964a50 with the toast stack (#2979) and the sheet motion (#2981): 2,220,367 B; about
   // 10 % headroom, rounded up to the next KiB (Valentin go 09.11.).
-  { file: "packages/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2386 },
+  // Measured 2026-12-23 on the test VM with the forms of apps, the searchable Select and the motifs of empty places
+  // together: 2,444,118 B (budget before: 2,443,264 B); three more KiB, about 2 KB headroom.
+  { file: "packages/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2389 },
   // The web Assistant renders chat Markdown; KaTeX loads only for math, so it stays out of the static closure.
   // Measured 2026-11-07 with first-use table controls: 3,058,884 B (KaTeX remains on demand).
   // Measured 2026-11-07 with the model trigger's level indicator and its load-error card: 3,062,712 B.
