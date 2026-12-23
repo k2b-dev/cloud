@@ -74,7 +74,8 @@ export type VirtualListProps<T> = VirtualOptions &
     /**
      * What the `Row`s hold besides their `lines`, as `Loading` takes it (`lead`, `time`, `action`, `end`, `marks`), so
      * the generic loading rows at the end have the shape of the rows to come: `{ lead: "avatar", time: true }` for rows
-     * of a person with a time, or `{ lead: "timeline" }` with `lines={2}` for a virtual `Digest.Event timeline`.
+     * of a person with a time, or `{ lead: "timeline" }` with `lines={2}` for a virtual `Digest.Event timeline`,
+     * which then also sets the height of its slot: two lines in a narrow list, one line from 700 px.
      * Leave it out with `loadingRow`.
      */
     loadingShape?: Pick<LoadingProps, "lead" | "time" | "action" | "end" | "marks">;

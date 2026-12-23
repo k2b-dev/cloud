@@ -129,7 +129,7 @@ export type LoadingProps = {
     | { wide: readonly [number]; narrow: readonly [number] }
     | { wide: readonly [number, number]; narrow: readonly [number, number] }
     | { wide: readonly [number, number, number]; narrow: readonly [number, number, number] };
-  /** Match the row's icon, mark or avatar. Use "timeline" for the two lines and connected markers of a virtual Digest.Event. */
+  /** Match the row's icon, mark or avatar. Use "timeline" for the lines and connected markers of a virtual Digest.Event. */
   lead?: "icon" | "mark" | "avatar" | "timeline";
   /**
    * Reserve `Row.action`, including its own line on the phone: `"icon"` for a button with a symbol, `true` for words

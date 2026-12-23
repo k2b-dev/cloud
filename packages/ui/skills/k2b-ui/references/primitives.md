@@ -2690,7 +2690,7 @@ puts the action at the end. `Failed` uses the same marker and accepts
   case"). A list empty for another reason, or behind a filter, is `Empty`.
 - `Loading`: `rows` (3 when not set; give as many as usually come),
   `lines` (1, 2 or 3 text slots, as `Row.lines`), `lead` (`icon`, `mark`,
-  `avatar`, or `timeline` for a two-line virtual event), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
+  `avatar`, or `timeline` for a virtual event, two lines in a narrow list and one from 700 px), `action` (`icon` for a button with a symbol), `time`, `marks` (reserve the result's corresponding
   slots, including the action's own line on the phone), `end` (`text` for
   words after the action, `button` for one icon button, such as "…"; words
   share the title's baseline, so leaving them out moves that line). Use

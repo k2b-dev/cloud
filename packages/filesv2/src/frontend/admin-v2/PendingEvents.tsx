@@ -1,7 +1,7 @@
 import { Loading, VirtualList } from "@k2b/ui/v2";
 import { createMemo } from "solid-js";
 
-/** Keep the two-line slots and day boundaries while a different file or filter loads.
+/** Keep the slots and day boundaries while a different file or filter loads.
  * The virtual window only receives anonymous slots, never the old keys, labels or actions. */
 export function PendingEvents(props: { label: string; count?: number; groups?: readonly number[] }) {
   const slots = createMemo(() => {
@@ -16,6 +16,7 @@ export function PendingEvents(props: { label: string; count?: number; groups?: r
       <VirtualList
         label={props.label}
         lines={2}
+        loadingShape={{ lead: "timeline" }}
         items={slots()}
         rowKey={(slot) => slot.key}
         group={props.groups?.length ? (slot) => ({ key: slot.group, label: "" }) : undefined}
