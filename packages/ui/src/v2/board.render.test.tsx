@@ -84,7 +84,7 @@ test("arranged on the server: the tools are there from the first paint", () => {
 });
 
 test("without tiles the empty board's room stands in its place", () => {
-  const html = markup({ tiles: [], empty: { icon: "layout-dashboard", title: "Dein Start ist noch leer", text: "Leg dir Widgets an." } });
+  const html = markup({ tiles: [], empty: { title: "Dein Start ist noch leer", text: "Leg dir Widgets an." } });
   expect(html).toContain("k2-board-empty");
   expect(html).toContain("Dein Start ist noch leer");
   expect(html).not.toContain("k2-board-grid");

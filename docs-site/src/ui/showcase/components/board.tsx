@@ -83,10 +83,9 @@ export default showcase(Board<BoardTile>, {
             : undefined
         }
         empty={{
-          icon: "layout-dashboard",
           title: "Your overview is empty",
-          text: "Add what you want to see first in the morning.",
-          action: { label: "Add tiles", icon: "plus", onClick: () => setTiles(widgets) },
+          text: "You can {action} you want to see first in the morning.",
+          inlineAction: { label: "add the tiles", onClick: () => setTiles(widgets) },
         }}
         foot={
           p.foot && (

@@ -21271,32 +21271,15 @@
   opacity: 0.6;
 }
 /* nothing on the board: motif, title, one sentence and the way to add, inside the dashed room of two rows */
-.k2-ui .k2-board-empty {
+/* nothing on the board: the shared state in the middle of its free ground, over the quiet things in the foot */
+.k2-ui .k2-board:has(> .k2-board-empty) {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 360px;
-  padding: 32px 16px;
-  text-align: center;
-  background: var(--k2-surface);
-  border: 1.5px dashed var(--k2-n200);
-  border-radius: 12px;
 }
-.k2-ui .k2-board-empty-title {
-  margin-top: 4px;
-  font: var(--k2-t-body);
-  font-weight: 600;
-  color: var(--k2-text);
-}
-.k2-ui .k2-board-empty-text {
-  max-width: 44ch;
-  color: var(--k2-muted);
-  overflow-wrap: anywhere;
-}
-.k2-ui .k2-board-empty > .k2-btn {
-  margin-top: 4px;
+.k2-ui .k2-board-empty {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
 }
 /* quiet things under the tiles (legal links), on the board's ground at its edge */
 .k2-ui .k2-board-foot {
@@ -21344,9 +21327,6 @@
   }
   .k2-ui .k2-board-tile[data-size="small"] .k2-board-source {
     display: none;
-  }
-  .k2-ui .k2-board-empty {
-    min-height: 0;
   }
 }
 @media (forced-colors: active) {
