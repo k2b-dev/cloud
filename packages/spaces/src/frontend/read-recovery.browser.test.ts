@@ -222,7 +222,7 @@ for (const view of [wide, phone]) {
           const column = await tab
             .locator(
               kind === "wormholes"
-                ? ".sp-content"
+                ? "#wormholes"
                 : kind === "history"
                   ? '.it-sec[aria-label="History"]'
                   : '.it-sec[aria-label="Comments"]',
