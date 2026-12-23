@@ -342,7 +342,7 @@ describe("queued messages", () => {
       expect(await actionsOpacity(page)).toEqual([0, 0, 0, 1, 0]);
       expect(await rows()).toEqual(before);
       // The empty edit place of another's entry is no tab stop.
-      await row(page, "q2").getByRole("button", { name: "Jetzt senden" }).focus();
+      await row(page, "q2").getByRole("button", { name: "Entfernen" }).focus();
       await page.keyboard.press("Shift+Tab");
       expect(await page.evaluate(() => document.activeElement?.closest("[data-entry]")?.getAttribute("data-entry"))).toBe("q1");
     } finally {

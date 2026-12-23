@@ -1,4 +1,4 @@
-import { Empty, Row, Section, SectionSearch } from "@k2b/ui/v2";
+import { Empty, Illustration, Row, Section, SectionSearch } from "@k2b/ui/v2";
 import { createSignal, For } from "solid-js";
 import { showcase } from "../showcase";
 
@@ -34,7 +34,7 @@ export default showcase(SectionSearch, {
         count={matching(query()).length}
         search={<SectionSearch label={p.label} value={query()} onInput={setQuery} />}
       >
-        <For each={matching(query())} fallback={<Empty icon="search" text="No matching members." />}>
+        <For each={matching(query())} fallback={<Empty illustration={<Illustration name="search" />} text="No matching members." />}>
           {(member) => <Row avatar={{ name: member.name }} lines={[member.name, member.role]} />}
         </For>
       </Section>

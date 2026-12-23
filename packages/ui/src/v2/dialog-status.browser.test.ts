@@ -8,7 +8,7 @@ import type {} from "../../test/v2-dialog-status.client";
 import { measureV2Layout } from "./testing";
 
 // A dialog's status (Dialog status, test/v2-dialog-status.client.tsx): a short one stands beside the buttons and the
-// foot keeps the height of a head; one that does not fit beside them takes a line of its own above them, from the
+// foot keeps the height of one without a status; one that does not fit beside them takes a line of its own above them, from the
 // foot's text edge to its end, and the buttons keep their place at the end of the line under it. While the status
 // changes the dialog keeps its top, so the content and the amount a person types in stay where they are: the dialog
 // grows down as far as its air allows, then the content gives room and scrolls, never past the end of the field that
@@ -73,7 +73,8 @@ const read = (page: Page, which = amount) =>
     const shown = box(body);
     return {
       foot: Math.round(box(foot).height),
-      head: Number.parseFloat(getComputedStyle(foot).getPropertyValue("--k2-h-head")),
+      // the height of a foot with its buttons alone: one edge above and one below them
+      plain: buttons.getBoundingClientRect().height + 2 * Number.parseFloat(getComputedStyle(foot).getPropertyValue("--k2-edge")),
       // the status starts on the foot's text edge
       start: Math.round(box(status).left - box(foot).left - edge),
       beside:
@@ -134,14 +135,14 @@ for (const width of [1440, 390])
       const short = await read(page);
       const sheet = width < 1024;
       expect(short).toMatchObject({ text: "Restbetrag 0,00 €", start: 0, beside: !sheet, above: sheet, buttonsEnd: 0, lines: 1 });
-      if (sheet) expect(short.foot).toBeGreaterThan(short.head);
-      else expect(short.foot).toBe(short.head);
+      if (sheet) expect(short.foot).toBeGreaterThan(short.plain);
+      else expect(short.foot).toBe(short.plain);
       const wrapped = await typeWhileLong(page);
       expect(wrapped).toMatchObject({ text: long, start: 0, beside: false, above: true, buttonsEnd: 0, whole: true, footShown: true });
       // as wide as the foot's text: it ends where the buttons end, or wraps before
       expect(wrapped.statusEnd).toBeGreaterThanOrEqual(0);
       expect(wrapped.statusEnd).toBeLessThanOrEqual(width < 1024 ? 40 : 0);
-      expect(wrapped.foot).toBeGreaterThan(wrapped.head);
+      expect(wrapped.foot).toBeGreaterThan(wrapped.plain);
       // the dialog keeps its top and is not centred again: the content and the amount stay where they were
       expect(wrapped.dialog).toEqual(short.dialog);
       expect(wrapped.content).toBe(short.content);
@@ -160,7 +161,7 @@ for (const width of [1440, 390])
         expect(wrapped.buttons).toEqual(short.buttons);
         expect(short.buttons.map((at) => at.split(" ")[3])).toEqual(["48", "48"]);
       }
-      // back to a short one: the foot is a head's height again, and everything stands as it stood
+      // back to a short one: the foot has its height again, and everything stands as it stood
       await page.evaluate(() => window.__k2SetStatus!("Restbetrag 0,00 €"));
       await settled(page);
       const again = await read(page);

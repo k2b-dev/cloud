@@ -370,6 +370,10 @@
   padding: 18px 12px 10px;
   color: var(--k2-n950);
 }
+/* the events' icons stand under the head's words, as do their placeholders */
+.xp-feed {
+  padding-inline: 12px;
+}
 /* whose activity the column shows (spaces.css: `.aside h3 .lnk`), at the head's end; a quiet label, not a link: no page
    lists the activity on its own */
 .xp-scope {

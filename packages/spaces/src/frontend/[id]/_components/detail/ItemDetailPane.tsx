@@ -989,31 +989,22 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                     setEditingEstimate(open);
                   }}
                   content={
-                    <>
-                      <Field label={t.estimate} name="estimate" optional="min" error={!estimateValid() ? t.validEstimate : undefined}>
-                        <Input
-                          type="number"
-                          min={1}
-                          max={MAX_ESTIMATED_DURATION_MINUTES}
-                          value={estimateText()}
-                          onInput={setEstimateText}
-                        />
-                      </Field>
-                      <Bar
-                        end={
-                          <Button
-                            disabled={!estimateValid()}
-                            onClick={() => {
-                              if (!estimateValid()) return;
-                              setEditingEstimate(false);
-                              void estimateEdit.update(minutes());
-                            }}
-                          >
-                            {t.save}
-                          </Button>
-                        }
-                      />
-                    </>
+                    <Field label={t.estimate} name="estimate" optional="min" error={!estimateValid() ? t.validEstimate : undefined}>
+                      <Input type="number" min={1} max={MAX_ESTIMATED_DURATION_MINUTES} value={estimateText()} onInput={setEstimateText} />
+                    </Field>
+                  }
+                  foot={
+                    <Button
+                      variant="primary"
+                      disabled={!estimateValid()}
+                      onClick={() => {
+                        if (!estimateValid()) return;
+                        setEditingEstimate(false);
+                        void estimateEdit.update(minutes());
+                      }}
+                    >
+                      {t.save}
+                    </Button>
                   }
                 >
                   {estimateLabel()}
@@ -1236,24 +1227,20 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                             if (open) beginDue();
                             setDueOpen(open);
                           }}
-                          content={
+                          content={dueFields()}
+                          foot={
                             <>
-                              {dueFields()}
-                              <Bar
-                                end={
-                                  <>
-                                    <Button
-                                      onClick={() => {
-                                        void deadlineEdit.update(null);
-                                        setDueOpen(false);
-                                      }}
-                                    >
-                                      {t.clear}
-                                    </Button>
-                                    <Button onClick={saveDue}>{t.save}</Button>
-                                  </>
-                                }
-                              />
+                              <Button
+                                onClick={() => {
+                                  void deadlineEdit.update(null);
+                                  setDueOpen(false);
+                                }}
+                              >
+                                {t.clear}
+                              </Button>
+                              <Button variant="primary" onClick={saveDue}>
+                                {t.save}
+                              </Button>
                             </>
                           }
                         >
@@ -1477,7 +1464,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           </Show>
 
           <Show when={!isEvent() || eventRecord()}>
-            <section class="it-sec it-fold" aria-label={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
+            <section class="it-sec it-fold" data-port="" aria-label={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
               <Disclosure inline title={isEvent() ? t.moreAboutEvent : t.moreAboutTask}>
                 <Facts
                   items={[

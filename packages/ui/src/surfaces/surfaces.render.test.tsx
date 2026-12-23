@@ -640,13 +640,22 @@ describe("@k2b/ui Cloud-faithful surfaces", () => {
     expect(html.replace(/<[^>]*>/g, "")).toBe("For “{action}”, clear the search instead.");
   });
 
-  test("leaves placeholder chip decoration to the shared icon tile", () => {
-    const iconDeclarations = [...parityCss.matchAll(/[^{}]*\.k2b-placeholder__icon[^{}]*\{([^}]*)\}/g)].map((match) => match[1] ?? "");
-
-    expect(iconDeclarations.length).toBeGreaterThan(0);
-    for (const declarations of iconDeclarations) {
-      expect(declarations).not.toMatch(/(?:^|;)\s*(?:background|border(?:-[\w-]+)?):/);
-    }
+  test("every state but loading shows a motif in its place, or is a line of text; no icon is drawn", () => {
+    const motif = (props: Parameters<typeof Placeholder>[0]) => {
+      const html = renderToString(() => createComponent(Placeholder, props));
+      expect(html).not.toMatch(/k2b-icon-tile|class="ti /);
+      return html.match(/data-name="([a-z]+)"/)?.[1];
+    };
+    expect(motif({ title: "No records" })).toBe("welcome");
+    expect(motif({ title: "No files", icon: "ti ti-folder-open" })).toBe("folder");
+    expect(motif({ title: "No match", state: "no-results" })).toBe("search");
+    expect(motif({ title: "No access", state: "no-access", variant: "panel" })).toBe("lock");
+    expect(motif({ title: "Failed", state: "error", icon: "ti ti-cloud-off" })).toBe("error");
+    expect(motif({ description: "No favorites", icon: "ti ti-star", variant: "inline" })).toBeUndefined();
+    expect(motif({ description: "Failed", state: "error", align: "left" })).toBeUndefined();
+    const loading = renderToString(() => createComponent(Placeholder, { title: "Loading", state: "loading" }));
+    expect(loading).toContain("ti ti-loader-2");
+    expect(loading).not.toContain("k2-ill");
   });
 
   test("lays an inline placeholder out as one row that starts where a sidebar row starts", () => {
@@ -665,7 +674,8 @@ describe("@k2b/ui Cloud-faithful surfaces", () => {
     expect(inline).toContain('data-variant="inline"');
     expect(inline).toContain('data-align="left"');
     expect(value(row, "flex-direction")).toBe("row");
-    // An empty sidebar section's line puts its icon and text where the first row's would be.
+    // An empty sidebar section's line starts where the first row would.
+    expect(inline).not.toContain("<i");
     expect(value(row, "padding")).toBeDefined();
     expect(value(row, "padding")).toBe(value(sidebarItem, "padding"));
     expect(value(row, "gap")).toBe(value(sidebarItem, "gap"));
@@ -1114,22 +1124,20 @@ describe("@k2b/ui Cloud-faithful surfaces", () => {
   });
 });
 
-test("empty, no results, and no access remain quiet, with chips only on stacked placeholders", () => {
-  for (const [state, icon] of [
-    ["empty", undefined],
-    ["no-results", "ti ti-search-off"],
-    ["no-access", "ti ti-lock"],
+test("empty, no results, and no access remain quiet, with a motif only on stacked placeholders", () => {
+  for (const [state, motif] of [
+    ["empty", "welcome"],
+    ["no-results", "search"],
+    ["no-access", "lock"],
   ] as const) {
     const html = renderToString(() => createComponent(Placeholder, { state }));
     expect(html).toContain(`data-state="${state}"`);
     expect(html).not.toContain("role=");
     expect(html).not.toContain("aria-live");
-    if (icon) {
-      expect(html).toContain(icon);
-      expect(html).toContain("k2b-icon-tile");
-    } else expect(html).not.toContain("k2b-placeholder__icon");
+    expect(html).toContain(`data-name="${motif}"`);
+    expect(html).not.toContain("k2b-placeholder__icon");
     const inline = renderToString(() => createComponent(Placeholder, { state, variant: "inline", icon: "ti ti-inbox" }));
-    expect(inline).not.toContain("k2b-icon-tile");
+    expect(inline).not.toContain("k2-ill");
   }
 });
 

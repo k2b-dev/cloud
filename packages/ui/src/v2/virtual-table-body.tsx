@@ -203,7 +203,7 @@ export const VirtualTableBody = <T,>(incoming: VirtualTableBodyProps<T>) => {
       <Show when={windowed.previousFailed()}>
         <tr>
           <td colSpan={props.columns}>
-            <Failed text={t().failed} onRetry={windowed.retryPrevious} />
+            <Failed quiet text={t().failed} onRetry={windowed.retryPrevious} />
           </td>
         </tr>
       </Show>

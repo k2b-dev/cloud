@@ -1,4 +1,4 @@
-import { Empty, Nav, type NavTree, type NavTreeNode, navTree, Pane, Table, type TableTree } from "@k2b/ui/v2";
+import { Empty, Illustration, Nav, type NavTree, type NavTreeNode, navTree, Pane, Table, type TableTree } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { showcase } from "../showcase";
 
@@ -109,7 +109,7 @@ export default showcase((_: NavTree | TableTree<Entry>) => null, {
           />
         </Pane>
         <Pane label="Files">
-          <Empty icon="folder" text="Website holds 4 files." />
+          <Empty illustration={<Illustration name="folder" />} text="Website holds 4 files." />
         </Pane>
       </Pane.Split>
     ) : (

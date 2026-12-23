@@ -69,7 +69,7 @@ export default function OpenInvoices(props: Props) {
             loading={props.loading && { rows: 3 }}
             // A row opens its invoice by its address; with `onNavigate` beside `href` it would open in place.
             open={(row) => ({ href: `#${row.number}` })}
-            empty={{ icon: "receipt", text: "No open invoices." }}
+            empty={{ text: "No open invoices." }}
             // On the phone each invoice is a row of two lines that opens the invoice; six column widths never fit 390 px.
             phone={(row) => ({
               lines: [row.customer, `${row.number} · due ${row.due}${row.overdue ? " · overdue" : ""}`],

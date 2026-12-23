@@ -1592,34 +1592,7 @@ a.cp-rrow:hover {
 
 /* ── empty and failed states ── */
 .cp-empty {
-  padding: 56px 24px;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  max-width: 560px;
-}
-.cp-empty .cp-ic {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--k2-n100);
-  display: grid;
-  place-items: center;
-  font-size: 19px;
-  color: var(--cp-n700);
-}
-.cp-empty[data-tone="bad"] .cp-ic {
-  background: var(--k2-bad-tint);
-  color: var(--k2-bad);
-}
-.cp-empty .cp-t1 {
-  font-weight: 600;
-  font-size: 14px;
-  color: var(--k2-n950);
-}
-.cp-empty .cp-t2 {
-  color: var(--k2-n600);
+  padding: 24px;
 }
 .cp-sugg {
   display: flex;
@@ -2060,7 +2033,7 @@ a.cp-rrow:hover {
     padding-right: 10px;
   }
   .cp-empty {
-    padding: 40px 16px;
+    padding: 16px;
   }
   .cp-new {
     padding: 20px 16px;
