@@ -36,16 +36,14 @@ for (const [width, height] of [
       await page.keyboard.press("ArrowRight");
       await page.locator(".k2-lightbox").getByRole("img", { name: "Maker’s mark" }).waitFor();
       await button(page, "Previous file").tap();
-      await button(page, "2 / 3").tap();
-      const first = page.getByRole("menuitemcheckbox", { name: "Stoneware vase" });
-      await first.tap();
-      expect(await first.getAttribute("aria-checked")).toBe("true");
-      // The Lightbox file menu stays open so the viewer can compare several entries.
-      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: /2 \/ 3$/ }).tap();
+      // The list marks the shown picture. A choice shows its picture and closes the list.
+      expect(await page.locator('[role="menuitemradio"][aria-checked="true"]').innerText()).toBe("Glazed rim");
+      await page.getByRole("menuitemradio", { name: "Stoneware vase" }).tap();
       await page.getByRole("menu").waitFor({ state: "hidden" });
-      await button(page, "Zoom in").tap();
       await stage.locator("img[alt='Stoneware vase']").waitFor();
-      expect(await stage.getAttribute("data-zoomed")).toBe("");
+      await button(page, "Zoom in").tap();
+      await stage.locator(".k2-lightbox-sheet[data-larger]").waitFor();
       await page.keyboard.press("Escape");
       await stage.waitFor({ state: "detached" });
       expect(await trigger.evaluate((el) => el === document.activeElement)).toBe(true);

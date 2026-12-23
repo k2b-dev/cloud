@@ -598,7 +598,7 @@ export function AssistantChatSidebarContent(props: {
           new Intl.DateTimeFormat(locale(), { timeZone: snapshot().timeZone, day: "numeric", month: "short" }).format(new Date(iso));
         const [workingOpen, setWorkingOpen] = createSignal(false);
         const [lightbox, setLightbox] = createSignal<AssistantGallery | null>(null);
-        /** A chat file in the Lightbox; its Open pill closes it and opens the file as a tab, as the row's Open does. */
+        /** A chat file in the Lightbox; its Open button closes it and opens the file as a tab, as the row's Open does. */
         const lightboxItem = (file: { path: string; mediaType: string; size: number }, title = fileName(file.path)) =>
           assistantFileLightboxItem(
             { id: file.path, path: file.path, mediaType: file.mediaType, size: file.size, scope: "chat", source: files() },

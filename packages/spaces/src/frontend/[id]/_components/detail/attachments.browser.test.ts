@@ -103,7 +103,8 @@ test("an attachment is deleted from the Lightbox's deeds: the row leaves and the
     const row = tab.locator("[data-k2-part=List][aria-label=Attachments]").getByRole("button", { name: "clip.mp4", exact: true });
     await row.click();
     await tab.waitForSelector("dialog.k2-lightbox[open]");
-    await tab.locator(".k2-lightbox-actions").getByRole("button", { name: "Delete attachment", exact: true }).click();
+    await tab.locator(".k2-lightbox-actions").getByRole("button", { name: "More actions" }).click();
+    await tab.getByRole("menuitem", { name: "Delete attachment", exact: true }).click();
     await tab.getByRole("button", { name: "Delete", exact: true }).click();
     await tab.waitForSelector("dialog.k2-lightbox", { state: "detached" });
     expect(deleted).toEqual(["/api/spaces/Space1/items/Item01/attachments/Clip01"]);
