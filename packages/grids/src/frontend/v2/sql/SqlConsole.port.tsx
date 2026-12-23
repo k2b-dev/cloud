@@ -332,6 +332,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
         description: t().replaceText,
         confirm: t().replace,
         cancel: t().cancel,
+        danger: true,
       }))
     )
       return;
