@@ -12,7 +12,7 @@ import {
 } from "@k2b/cloud/cli";
 import { z } from "zod";
 import type { ApiType } from "./api";
-import { CliAddressError, parseAdminAddress } from "./cli-address";
+import { type AdminLocator, CliAddressError, parseAdminAddress } from "./cli-address";
 import { downloadFile } from "./cli-download";
 import {
   type AdminBrowseResult,
@@ -70,8 +70,8 @@ export function adminCommands(locale?: string) {
       de: "revision des angezeigten Eintrags, sofern vorhanden; lehnt ab, wenn er sich seither geändert hat",
     }),
   });
-  const shownStorage = (locator: { archiveId?: string }, value: string | undefined) => {
-    if (!value && !locator.archiveId)
+  const shownStorage = (locator: AdminLocator, value: string | undefined) => {
+    if (!value && !("archiveId" in locator))
       throw new Error(
         t({
           en: "Read the storage again with admin inventory or admin files ls and pass its locationKey with --location-key.",

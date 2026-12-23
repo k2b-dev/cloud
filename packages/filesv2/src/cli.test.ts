@@ -169,7 +169,7 @@ test("deleting for good by name requires the storage that was shown, and sends w
       },
     })) as CloudCliContext["createApiClient"];
   const shown = { entryId: "shown-entry", revision: "shown-revision" };
-  const commands = [
+  const commands: Pick<CloudCliContext, "args" | "flags">[] = [
     { args: ["admin", "directories", "delete", "cloud/users/alice"], flags: { "entry-id": shown.entryId, revision: shown.revision } },
     { args: ["admin", "files", "rm", "cloud/users/alice:/plan.txt"], flags: { "entry-id": shown.entryId, revision: shown.revision } },
     { args: ["admin", "versions", "delete", "cloud/users/alice:/plan.txt", "v1"], flags: {} },
