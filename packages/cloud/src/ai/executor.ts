@@ -1442,7 +1442,9 @@ export class AiTurnExecutor {
         policy.chat === "automatic" &&
         "sentence" in review
       ) {
-        return "automatic" as const;
+        // Text can join while the turn runs and restrict it, so the stored turn decides, not the copy this attempt holds.
+        const current = await aiConversations.getTurnRunConfig({ conversationId, turnId });
+        if (current && current.kind !== "compact" && !current.sourceRestricted) return "automatic" as const;
       }
     };
     for (const action of resolvedRecords) {

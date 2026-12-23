@@ -5110,7 +5110,7 @@ suiteFor(
     await migrateCloudAi();
   });
 
-  test.each(["ordinary", "involves_people", "sends", "deletes", "restricted", "no-scope", "no-opt-in"] as const)(
+  test.each(["ordinary", "involves_people", "sends", "deletes", "restricted", "joined", "no-scope", "no-opt-in"] as const)(
     "personal chat reviews every event before deciding whether to ask (%s)",
     async (mode) => {
       const userId = await insertUser();
@@ -5150,13 +5150,27 @@ suiteFor(
           manifest,
         },
       ]);
-      const review = spyOn(capabilityExecution, "reviewAiCapability").mockImplementation(async ({ context }) => ({
-        locale: "en",
-        sentence: { action: "Create {item}", running: "Creating {item}", done: "Created {item}", confirm: "Create", decline: "Cancel" },
-        slots: { item: { kind: "object", title: context.callId ?? "Event" } },
-        ...(mode === "no-scope" ? {} : { scope: "space:demo" }),
-        ...(mode === "involves_people" ? { ask: "involves_people" as const } : {}),
-      }));
+      const actor = { kind: "user" as const, user: actorUser(userId) };
+      let running = "";
+      const review = spyOn(capabilityExecution, "reviewAiCapability").mockImplementation(async ({ context }) => {
+        // A message from a client without a signed-in session joins the turn that is already running.
+        if (mode === "joined")
+          await aiConversations.enqueueTurnSteer({
+            conversationId: conversation.id,
+            turnId: running,
+            clientRequestId: "joined",
+            text: "And a sixth one",
+            signedInSession: false,
+            actor,
+          });
+        return {
+          locale: "en",
+          sentence: { action: "Create {item}", running: "Creating {item}", done: "Created {item}", confirm: "Create", decline: "Cancel" },
+          slots: { item: { kind: "object", title: context.callId ?? "Event" } },
+          ...(mode === "no-scope" ? {} : { scope: "space:demo" }),
+          ...(mode === "involves_people" ? { ask: "involves_people" as const } : {}),
+        };
+      });
       const execute = spyOn(capabilityDispatch, "dispatchCapability").mockImplementation(async () => Response.json({ data: {} }));
       try {
         const ids = ["one", "two", "three", "four", "five"];
@@ -5176,12 +5190,13 @@ suiteFor(
             signedInSession: true,
             ...(mode === "restricted" ? { sourceRestricted: true as const } : {}),
             turnTrigger: { kind: "person", id: userId },
-            actor: { kind: "user", user: actorUser(userId) },
+            actor,
             toolSource: { kind: "default", appTools: true },
             toolApprovalContext: { actorUserId: userId },
           },
           userMessage: userMessage("Create five events"),
         });
+        running = turn.id;
         const target = { conversationId: conversation.id, turnId: turn.id };
         const claim = await aiConversations.claimTurn({
           ...target,

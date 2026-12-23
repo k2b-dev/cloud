@@ -572,7 +572,8 @@ For automatic execution, Core saves the live review before each call. A
 pending or answered approval stays bound to its original decision process
 on resume. A missing scope or an explicit `ask` requires confirmation.
 Code, wakeups, delegated or restricted requests, and CLI turns gain no
-automatic approval from this setting.
+automatic approval from this setting. A message that joins a running turn from
+a client without a signed-in session ends automatic execution for that turn.
 
 Capability manifests describe objective Action properties such as `openWorld`,
 `destructive`, idempotency, and the optional availability of a review. AI Core
