@@ -722,7 +722,7 @@ test("the reader keeps its navigation in place and links to the current operatio
       } else {
         expect(await page.locator("[data-sidebar] details:not([open])").count()).toBe(0);
       }
-      expect((await page.locator(".fibel-topbar").boundingBox())?.height).toBe(60);
+      expect((await page.locator(".fibel-topbar").boundingBox())?.height).toBe(64);
       if (path === "/en/apps") {
         expect(await page.locator(".fibel-prose pre").first().getAttribute("tabindex")).toBe("0");
         expect(await page.locator(".fibel-table-scroll").first().getAttribute("tabindex")).toBe("0");
