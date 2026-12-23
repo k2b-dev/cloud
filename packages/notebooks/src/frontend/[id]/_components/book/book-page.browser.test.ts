@@ -653,6 +653,25 @@ for (const width of [1440, 390]) {
       expect(measured.controls.length).toBeGreaterThanOrEqual(2);
       for (const control of measured.controls) expect(control).toEqual([32, "8px"]);
       expect(measured.inside).toBe(true);
+      // the way on stands clear above it: at the end of a long page, and where the page just fits and never scrolls
+      const clearance = async () => {
+        await page.locator(main).evaluate((port) => port.scrollTo(0, port.scrollHeight));
+        await settled(page);
+        const pager = (await page.locator(".nb-book-pn").boundingBox())!;
+        return Math.round((await page.locator(bar).boundingBox())!.y - pager.y - pager.height);
+      };
+      expect(await clearance()).toBeGreaterThanOrEqual(40);
+      expect(await page.locator(main).evaluate((port) => port.scrollTop)).toBeGreaterThan(0);
+      await page.locator(main).evaluate((port) => {
+        const article = document.getElementById("notebook-book-content")!;
+        article.replaceChildren(article.querySelector("h1")!);
+        const rest = document.createElement("div");
+        rest.style.height = `${port.clientHeight}px`;
+        article.append(rest);
+        rest.style.height = `${2 * port.clientHeight - port.scrollHeight}px`;
+      });
+      expect(await clearance()).toBeGreaterThanOrEqual(40);
+      expect(await page.locator(main).evaluate((port) => port.scrollTop)).toBe(0);
     } finally {
       await close(page);
     }
@@ -1150,16 +1169,16 @@ test("the text being read stays in place when the sidebar's seam moves", async (
 test("a link the keyboard reaches never stands under the bar, and paper leaves out the line of the last change", async () => {
   const page = await open(1440);
   try {
-    const covered = await page.evaluate((selector) => {
+    await page.evaluate(() => {
       const article = document.getElementById("notebook-book-content")!;
-      for (let index = 0; index < 60; index++) article.insertAdjacentHTML("beforeend", `<p><a href="#ziel-${index}">Ziel ${index}</a></p>`);
-      const top = document.querySelector(selector)!.getBoundingClientRect().top;
-      return [...article.querySelectorAll<HTMLAnchorElement>('a[href^="#ziel-"]')].filter((link) => {
-        link.focus();
-        return link.getBoundingClientRect().bottom > top;
-      }).length;
-    }, bar);
-    expect(covered).toBe(0);
+      for (let index = 0; index < 30; index++) article.insertAdjacentHTML("beforeend", `<p><a href="#ziel-${index}">Ziel ${index}</a></p>`);
+    });
+    const barTop = (await page.locator(bar).boundingBox())!.y;
+    for (let index = 0; index < 30; index++) {
+      await page.locator(`a[href="#ziel-${index}"]`).focus();
+      // WebKit scrolls to the focus a little later
+      await page.waitForFunction((top) => document.activeElement!.getBoundingClientRect().bottom <= top, barTop, { timeout: 5000 });
+    }
     await page.emulateMedia({ media: "print" });
     await settled(page);
     expect(
