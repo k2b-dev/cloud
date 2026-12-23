@@ -1,6 +1,7 @@
-import { createMemo, createSignal, createUniqueId, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, createUniqueId, DEV, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Portal } from "solid-js/web";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
+import { watchMenuGroups } from "../internal/menu-groups";
 import { inheritUiScope } from "../internal/portal-scope";
 import { useUiMessages } from "../intl/messages";
 import { type DropdownItem, DropdownItems, type DropdownPosition, dropdownPosition } from "./Dropdown";
@@ -82,6 +83,7 @@ export function ContextMenuBase(
   };
   const hostClass = createMemo(() => (typeof props.class === "function" ? props.class(isOpen()) : props.class));
   const items = createMemo<readonly DropdownItem[]>(() => props.items);
+  if (DEV) watchMenuGroups(props, items);
 
   const dismiss = (event: PointerEvent) => {
     if (menu?.contains(event.target as Node)) return;

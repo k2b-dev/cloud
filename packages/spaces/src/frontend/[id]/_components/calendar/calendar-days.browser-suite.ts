@@ -818,10 +818,10 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       expect(labels.slice(from, from + 6)).toEqual([
         "Leerer Termin",
         "Leere Aufgabe mit Frist",
+        "Vorlage erstellen …",
         "Kundentermin",
         "Lieferantenbesuch",
         "Wochenbericht",
-        "Vorlage erstellen …",
       ]);
       await page.screenshot({ path: join(shots, "plus-toolbar-menu-1440.png") });
       await page.keyboard.press("Escape");

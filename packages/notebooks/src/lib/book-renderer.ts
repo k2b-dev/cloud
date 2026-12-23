@@ -16,7 +16,7 @@ import {
   scanMarkdownInfoBlock,
 } from "@k2b/ui";
 import katex from "katex";
-import { Marked, Renderer, type Tokens } from "marked";
+import { Marked, Renderer, type Token, type Tokens } from "marked";
 import sanitizeHtml from "sanitize-html";
 import type { NoteQueryResult } from "../service/note-query";
 import { bookRendererMessages, notebookBlockDiagnosticMessage } from "./book-renderer-messages";
@@ -32,6 +32,7 @@ import {
   type QueryField,
 } from "./query-blocks";
 import { notebookTableOptions } from "./table-options";
+import { tagTone } from "./tag-tone";
 
 export type BookImagePlacement = {
   token: string;
@@ -208,7 +209,7 @@ export const renderNotebookBook = (
     return url && !image ? bookHref(url, linkMode) : url;
   };
   const tag = (value: string) =>
-    `<a class="notebook-book-tag" href="/app/notebooks/${notebookId}/tags/${encodeURIComponent(value.toLowerCase())}?mode=${linkMode}">#${escape(value)}</a>`;
+    `<a class="notebook-book-tag" data-tone="${tagTone(value)}" href="/app/notebooks/${notebookId}/tags/${encodeURIComponent(value.toLowerCase())}?mode=${linkMode}">#${escape(value)}</a>`;
   const valueHtml = (value: NamedDataValue | null | undefined): string => {
     if (value === null || value === undefined) return "—";
     if (Array.isArray(value)) return value.map((item) => `<span class="md-data-chip">${escape(String(item))}</span>`).join(" ");
@@ -284,7 +285,26 @@ export const renderNotebookBook = (
 
   // Links to notes, headings and attachments are references; any other relative URL is a page or file of Cloud.
   const standaloneLinks = new WeakSet<Tokens.Link>();
-  const markStandalone = (token: Parameters<typeof markStandaloneLinks>[0]) => markStandaloneLinks(token, standaloneLinks);
+  // A tag stands at the start of a line or after a space, as in the editor and in the notebook's list of tags. Right after
+  // another sign, as in **#bold**, "#" is a sign of the text.
+  const plainHashes = new WeakSet<object>();
+  const markPlainHashes = (token: Token) => {
+    const lines =
+      token.type === "table"
+        ? [...(token as Tokens.Table).header, ...(token as Tokens.Table).rows.flat()].map((cell) => cell.tokens)
+        : [("tokens" in token && token.tokens) || []];
+    const insideMarks = ["strong", "em", "del", "bookInline"].includes(token.type);
+    for (const line of lines)
+      for (const [index, part] of line.entries()) {
+        if (part.type !== "bookInline" || !("hash" in part) || !part.hash || part.prefix) continue;
+        const before = line[index - 1];
+        if (before ? !/\s$/.test(before.raw) : insideMarks) plainHashes.add(part);
+      }
+  };
+  const markTokens = (token: Token) => {
+    markStandaloneLinks(token, standaloneLinks);
+    markPlainHashes(token);
+  };
   let insideHeading = false;
   const reference = (href: string, url: string): MarkdownReference | null => {
     const attachmentId = /^attach:\/\/([A-Za-z0-9]{6})$/.exec(href)?.[1];
@@ -399,6 +419,24 @@ export const renderNotebookBook = (
           : escape(code);
     return `<pre><code${language ? ` class="language-${escape(language)}"` : ""}>${colored}</code></pre>`;
   };
+  // Every line of a quote starts with its mark, as while the note is written: the stylesheet draws it before a paragraph
+  // and here after a line break. It is not part of the text.
+  let insideQuote = false;
+  renderer.blockquote = function ({ tokens }) {
+    const wasInsideQuote = insideQuote;
+    insideQuote = true;
+    const body = this.parser.parse(tokens);
+    insideQuote = wasInsideQuote;
+    return `<blockquote>\n${body}</blockquote>\n`;
+  };
+  renderer.br = () => (insideQuote ? '<br><span class="notebook-book-quote-line"></span>' : "<br>");
+  // The stylesheet draws a task and a finished one by their class: asking the entry for its box (`:has()`) would cost a
+  // pass over the page on every change.
+  const listItem = renderer.listitem;
+  renderer.listitem = function (item) {
+    const html = listItem.call(this, item);
+    return item.task ? html.replace("<li>", `<li class="notebook-book-task${item.checked ? " notebook-book-task-done" : ""}">`) : html;
+  };
   renderer.table = function ({ header, rows, align }) {
     // Preserve Marked's document-level reference links and the Book inline
     // extensions while the shared table renderer owns formula evaluation.
@@ -458,11 +496,13 @@ export const renderNotebookBook = (
               tag: formatting[1] ? "mark" : formatting[2] ? "sub" : "sup",
               tokens: this.lexer.inlineTokens(formatting[1] ?? formatting[2] ?? formatting[3]!),
             };
-          const hash = /^(\s*)#([A-Za-z][\w-]*(?:\/[\w-]+)*)/.exec(src);
+          // the end of the line before stays a line break
+          const hash = /^([^\S\n]*)#([A-Za-z][\w-]*(?:\/[\w-]+)*)/.exec(src);
           return hash ? { type: "bookInline", raw: hash[0], hash: hash[2], prefix: hash[1] } : undefined;
         },
         renderer(token) {
-          if (token.hash) return `${String(token.prefix)}${insideLink ? escape(`#${token.hash}`) : tag(String(token.hash))}`;
+          if (token.hash)
+            return `${String(token.prefix)}${insideLink || plainHashes.has(token) ? escape(`#${token.hash}`) : tag(String(token.hash))}`;
           return `<${token.tag}>${this.parser.parseInline(token.tokens ?? [])}</${token.tag}>`;
         },
       },
@@ -633,7 +673,7 @@ export const renderNotebookBook = (
         if (!notice) return "";
         // The body starts on the line after its opener; its own headings keep their source line.
         const bodyTokens = marked.lexer(body);
-        marked.walkTokens(bodyTokens, markStandalone);
+        marked.walkTokens(bodyTokens, markTokens);
         let bodyLine = start + 2;
         for (const token of bodyTokens) {
           if (token.type === "heading") headingSource.set(token, bodyLine);
@@ -646,7 +686,7 @@ export const renderNotebookBook = (
     );
   }
   const tokens = marked.lexer(prepared.join("\n"));
-  marked.walkTokens(tokens, markStandalone);
+  marked.walkTokens(tokens, markTokens);
   const frontMatter = frontMatterLength(markdown);
   for (let index = 0, position = 0; position < frontMatter && index < tokens.length; position += tokens[index]!.raw.length, index++) {
     marked.walkTokens([tokens[index]!], (token) => {

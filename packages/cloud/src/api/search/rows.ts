@@ -2,6 +2,7 @@ import { resolveCapabilityManifestPresentation } from "../../_internal/capabilit
 import type { CapabilityRegistryEntry } from "../../contracts";
 import { type CapabilityAskReason, type CloudResourceView, capabilityActionPolicy } from "../../contracts";
 import { logger } from "../../services";
+import { resolveAppIdentityPresentation } from "../../shared/app-presentation";
 import { actionAsk } from "../action-ask";
 import { type SearchItem, SearchItemSchema } from "./schemas";
 
@@ -10,7 +11,7 @@ const log = logger("search");
 type ResultActionInfo = { title: string; target: string; ask: CapabilityAskReason | undefined };
 
 /**
- * What one app's results need to become rows, in the reader's language: its type names ("Message"), its Actions on a
+ * What one app's results need to become rows, in the reader's language: its own name, its type names ("Message"), its Actions on a
  * result's type with the reason Cloud asks before it runs one for the person, and the types with a reader (a preview).
  */
 export type SearchRowContext = {
@@ -42,7 +43,10 @@ export const searchRowContext = (entry: CapabilityRegistryEntry, locale: string)
       });
   return {
     appId: entry.appId,
-    appName: entry.appName,
+    appName: resolveAppIdentityPresentation(
+      { name: entry.appName, description: entry.appDescription, presentation: entry.appPresentation },
+      locale,
+    ).name,
     appIcon: entry.appIcon,
     ...(entry.appAccent ? { appAccent: entry.appAccent } : {}),
     typeTitles,

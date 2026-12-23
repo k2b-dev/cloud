@@ -27,11 +27,12 @@ const fullSide = (entry: ActivityEntry): FullSide | null =>
 /**
  * The side of a change that still stands where Files' addresses reach it, or null (moved away, deleted, hidden). A
  * change of one's own also counts as a snapshot that names its storage: Activity gives an administrator their own
- * changes that way. The link and the preview check access when they are used, as every Files address does.
+ * changes that way. One whose place the reader found empty stays out: it was trashed or moved since, by whomever. The link
+ * and the preview check access when they are used, as every Files address does.
  */
 const reachableSide = (entry: ActivityEntry) => {
   const side = fullSide(entry);
-  return side && side.publicBaseId && typeof side.relativePath === "string" && entry.action !== "item.trash"
+  return side && !side.gone && side.publicBaseId && typeof side.relativePath === "string" && entry.action !== "item.trash"
     ? { side, baseId: side.publicBaseId, path: side.relativePath }
     : null;
 };

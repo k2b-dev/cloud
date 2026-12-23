@@ -103,14 +103,15 @@ test("menu: under the end of its button, entries of 32 px, at least 232 px, a li
     for (const height of await entries.evaluateAll((all) => all.map((el) => el.getBoundingClientRect().height))) {
       expect(height).toBe(heights.dense);
     }
-    // the line stands right before "Verwerfen", reaching the menu's edges
+    // air parts "Verwerfen" from the rest, no line
     const order = await page
       .locator(`${menu} > *`)
       .evaluateAll((all) => all.map((el) => (el.classList.contains("k2-msep") ? "—" : el.textContent?.trim())));
     expect(order.at(-2)).toBe("—");
     expect(order.at(-1)).toBe("Verwerfen");
-    const line = await box(page.locator(`${menu} > .k2-msep`));
-    expect([line.x, line.width, line.height]).toEqual([m.x + 1, m.width - 2, 1]);
+    const apart = page.locator(`${menu} > .k2-msep`);
+    expect((await box(apart)).height).toBe(8);
+    expect(await apart.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
     // the words of every entry start at the same x, with or without a symbol
     const starts = await page
       .locator(`${menu} .k2-mi-label`)
@@ -213,7 +214,7 @@ test("menu: sections with headings; a choice is one radio group, choosing closes
     await trigger.click();
     await page.locator(menu).waitFor();
     await settled(page);
-    // each section is a group named by its heading; a line stands between sections, none inside one
+    // each section is a group named by its heading; air stands between sections, none inside one
     const groups = await page
       .locator(`${menu} [role=group]`)
       .evaluateAll((all) => all.map((el) => document.getElementById(el.getAttribute("aria-labelledby") ?? "")?.textContent));
@@ -225,7 +226,7 @@ test("menu: sections with headings; a choice is one radio group, choosing closes
     const reply = page.getByRole("menuitemradio", { name: "Antworten", exact: true });
     expect(await reply.getAttribute("aria-checked")).toBe("true");
     expect(await reply.locator(".k2-mi-tick .k2-icon").count()).toBe(1);
-    // the heading: 28 px, its words on the words of the entries
+    // the heading: 28 px, its words on the edge of the entries' ticks
     const heading = await box(page.locator(`${menu} .k2-mh`).first());
     expect(heading.height).toBe(28);
     const words = await page
@@ -236,7 +237,7 @@ test("menu: sections with headings; a choice is one radio group, choosing closes
         range.selectNodeContents(el);
         return range.getBoundingClientRect().left;
       });
-    expect(Math.abs(words - (await box(reply.locator(".k2-mi-label"))).x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(words - (await box(reply)).x - 8)).toBeLessThanOrEqual(1);
     await page.getByRole("menuitemradio", { name: "Allen antworten" }).click();
     await closed(page, menu);
     expect(await deeds(page)).toEqual(["kind:all"]);

@@ -69,18 +69,24 @@ export const useCloudIdCopy = () => {
     void loadClipboard().catch(() => undefined);
   };
 
+  /** Place these actions beside sharing and links, before destructive actions. */
+  const items = (...targets: (CloudResourceRef | CloudIdTarget | null | undefined | false)[]) => {
+    if (!cloudOrigin()) return [];
+    return targets.flatMap((target) => {
+      if (!target) return [];
+      const { ref, label } = "ref" in target ? target : { ref: target, label: undefined };
+      return [{ label: label ?? t().copy, icon: "ti ti-id", immediate: true, action: () => copy(ref) }];
+    });
+  };
+
   return {
     available: () => Boolean(cloudOrigin()),
     copy,
-    /** The last section of a resource's "…" menu; empty without a resource or a configured Cloud URL. */
-    section: (...targets: readonly (CloudResourceRef | CloudIdTarget | null | undefined | false)[]): DropdownItem[] => {
-      if (!cloudOrigin()) return [];
-      const items = targets.flatMap((target) => {
-        if (!target) return [];
-        const { ref, label } = "ref" in target ? target : { ref: target, label: undefined };
-        return [{ label: label ?? t().copy, icon: "ti ti-id", immediate: true, action: () => copy(ref) }];
-      });
-      return items.length > 0 ? [{ items }] : [];
+    items,
+    /** Compatibility for menus that expect a separate section. */
+    section: (...targets: Parameters<typeof items>): DropdownItem[] => {
+      const entries = items(...targets);
+      return entries.length ? [{ items: entries }] : [];
     },
   };
 };

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { KindSchema } from "./contracts";
+import { type BaseKind, KindSchema } from "./contracts";
 
 /** Read contract is independent of the writer's staged action rollout. Unknown actions fail closed. */
 export const HistoryAction = z.enum([
@@ -73,6 +73,8 @@ export type MovementChainInput = z.input<typeof MovementChainInput>;
 export type ActivityObservation =
   | { state: "unavailable" }
   | { exists: boolean; directory?: boolean; id?: string; size?: number; revision?: string };
+/** The storage a side stands for, by its technical name: the group's own, or an account's that nobody should read. */
+export type ActivityStorage = { kind: BaseKind; name: string };
 export type ActivitySide =
   | { visibility: "hidden" }
   | {
@@ -83,6 +85,8 @@ export type ActivitySide =
       /** Display metadata only; disappearance never authorizes an item action. */
       publicBaseId: string | null;
       relativePath?: string | null;
+      storage?: ActivityStorage;
+      recordedBaseId?: string;
     }
   | {
       visibility: "full";
@@ -95,6 +99,15 @@ export type ActivitySide =
       publicBaseId: string | null;
       /** Base-relative display path approved with this side or its current binding. Never grants item access. */
       relativePath?: string | null;
+      /** Set where the side is a whole storage instead of an entry in it. Display metadata only. */
+      storage?: ActivityStorage;
+      /**
+       * The storage area the change was recorded in, where `publicBaseId` is null: only an administrator's rows have it.
+       * It names the place (the reader's own storage before it moved to another server) and never leads there.
+       */
+      recordedBaseId?: string;
+      /** The reader looked at this place just now and nothing is there: trashed, moved on or deleted. Snapshots only. */
+      gone?: true;
       itemId: string | null;
       directory: boolean;
       size: number | null;

@@ -1091,7 +1091,7 @@ decoration; where they say only when, it carries the name for screen readers); `
 takes a `mark` as well.
 
 `menu(row) => MenuEntry[]` gives each row its deeds (Files' "Rename",
-"Move to bin"), in groups with lines between them: a "…" at the
+"Move to bin"), in groups with air between them: a "…" at the
 row's end in a column of its own that keeps its room, shown only under the
 pointer, with the focus in the row or while its menu is open (the row then
 keeps the pointer's tint), no Tab stop; a right-click or a long press on the
@@ -1215,7 +1215,9 @@ out a little), `muted`, `tone` (`ok`, `warn`, `bad`, `ai`, `draft`, and
 `newTab` (with `href`: opens in a new tab, so a form beside the words keeps
 what was filled in, such as terms to accept), `icon` (a quiet symbol 6 px
 before the words, held to them on a wrapping line, such as the kind of a
-table in a list of names).
+table in a list of names), `wideOnly` (words the phone leaves out, such as
+a count beside a head's actions; never the only place of what a person
+needs).
 Every value that refers to a person, place, document or other destination
 uses `Text href`: it renders an `a`, keeps the surrounding ink and draws
 an underline with a 3 px offset. Do not add a blue tone. A leading `Mark`
@@ -2499,6 +2501,7 @@ For a button whose only deed is its menu, use `Menu` with words or an
   turns the `title` of a button or link without visible words into this tip. A `title`
   stays right only for the whole of words that a narrow place cuts.
 
+- Keep up to seven actions flat, group longer menus by task in sets of two to five with short localized titles after the untitled frequent actions, and put destructive actions last in red after a line.
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). `hosted` marks the page's own "…" in its head:
   a host that repeats it in a bar of its own on the phone
@@ -2566,8 +2569,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   (no heading); `choice: ""` when none is chosen yet. Options carry no
   `href`, `onNavigate`, `onClick`, `checked`, submenu or panel (the types
   refuse them): views that are pages are links in a plain section, the
-  open one with `page`. Lines around sections and before the
-  first `danger` entry come by themselves. `columns` (2 to 4) lays the sections side by
+  open one with `page`. Air around sections and before the
+  first `danger` entry comes by itself; a menu draws no line, and a
+  heading stands on the edge of the entries' signs. `columns` (2 to 4) lays the sections side by
   side, for a menu of three or more sections of a few entries each, such as
   an order's or an article's "…": give
   each section an `icon`, put a key in `meta`; a line runs over the whole

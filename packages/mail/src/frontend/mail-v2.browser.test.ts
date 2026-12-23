@@ -1474,8 +1474,8 @@ describe("Mail on the v2", () => {
     const page = await open(MAIL_V2_PATH);
     try {
       await row(page, "Holzwerk Brandt").click({ button: "right" });
-      // the writing part keeps its heading, as in the reader's "…"
-      await page.getByRole("menu").getByRole("group", { name: "Schreiben" }).getByRole("menuitem", { name: "Antworten" }).waitFor();
+      await page.getByRole("menu").getByRole("menuitem", { name: "Antworten" }).waitFor();
+      if (process.env.MAIL_V2_SCREENSHOTS) await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/mail-row-light-1440.png` });
       await page.getByRole("menuitem", { name: "Tags verwalten" }).waitFor();
       // the deed reaches the server for this row's conversation
       const acted = page.waitForRequest(
@@ -1745,6 +1745,9 @@ describe("Mail on the v2", () => {
         .last()
         .click();
       const folded = (await page.getByRole("menuitem").allTextContents()).map((label) => label.trim());
+      if (folded.length > 7) expect(await page.getByRole("menu").getByRole("group", { name: "Markieren" }).count()).toBe(1);
+      if (process.env.MAIL_V2_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/mail-selection-light-1440.png` });
       const offered = [...shown, ...folded].join(" | ");
       for (const label of [
         "Erledigt",
@@ -1787,8 +1790,10 @@ describe("Mail on the v2", () => {
         const menu = page.locator(width === 1440 ? ".k2-menu" : '.k2-menu[data-presentation="sheet"]');
         await menu.waitFor();
         await settled(page);
-        // the parts keep their headings, each a named group with its sign
-        for (const name of ["Schreiben", "Markieren", "Organisieren"]) expect(await menu.getByRole("group", { name }).count()).toBe(1);
+        if (process.env.MAIL_V2_SCREENSHOTS)
+          await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/mail-reader-light-${width}.png` });
+        expect(await menu.getByRole("group", { name: "Schreiben" }).count()).toBe(0);
+        for (const name of ["Markieren", "Organisieren"]) expect(await menu.getByRole("group", { name }).count()).toBe(1);
         // the rare parts are one entry each that opens beside the menu; every deed stays
         for (const name of ["Unterhaltung", "Verknüpfen", "Kopieren"])
           expect(await menu.getByRole("menuitem", { name, exact: true }).getAttribute("aria-haspopup")).toBe("menu");
@@ -1904,9 +1909,9 @@ describe("Mail on the v2", () => {
       const message = page.locator('[data-k2-part="Pane"][data-detail] article').first();
       await message.getByRole("button", { name: "Nachrichtenaktionen" }).click();
       await page.getByRole("menuitem", { name: "Technische Details" }).waitFor();
-      // the writing part keeps its heading, as in the conversation's "…"
-      const writing = page.getByRole("menu").getByRole("group", { name: "Schreiben" });
-      await writing.getByRole("menuitem", { name: "Antworten" }).waitFor();
+      if (process.env.MAIL_V2_SCREENSHOTS)
+        await page.screenshot({ path: `${process.env.MAIL_V2_SCREENSHOTS}/mail-message-light-1440.png` });
+      await page.getByRole("menu").getByRole("menuitem", { name: "Antworten" }).waitFor();
       await page.getByRole("menuitem", { name: "Als neue Nachricht verwenden" }).waitFor();
       await page.keyboard.press("Escape");
       // The head's "…": the open mailbox's rare deeds, led by pinning and hiding it (v1's mailbox menu).

@@ -206,7 +206,7 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
       variant: undefined, // not red: the same entry marks it again
       action: () => void favorites.toggleFavorite(node),
     };
-    const cloudIdItems = cloudId.section({ type: "notebooks.note", id: node.id });
+    const cloudIdItems = cloudId.items({ type: "notebooks.note", id: node.id });
     if (!canWrite) return [favoriteItem, ...cloudIdItems];
     const [newSubnote, ...rest] = noteActionItems(
       node,
@@ -215,7 +215,11 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
       canDeleteOrLockNotes(),
       level && orderable() ? { level, children: tree.level(node.id)?.items, homepageId: notebook().homepageNoteId } : undefined,
     );
-    return [newSubnote!, favoriteItem, ...rest, ...cloudIdItems];
+    const main = [newSubnote!, favoriteItem, ...cloudIdItems];
+    const groups = rest.filter((entry) => !("items" in entry) || entry.items.length);
+    const flat = groups.flatMap<DropdownItem>((entry) => ("items" in entry && entry.sectionLabel ? entry.items : [entry]));
+    const count = groups.reduce((sum, entry) => sum + ("items" in entry ? entry.items.length : 1), main.length);
+    return [...main, ...(count <= 7 ? flat : groups)];
   };
   const listMenu = (id: string) => {
     const note = listedNotes().find((candidate) => candidate.id === id);

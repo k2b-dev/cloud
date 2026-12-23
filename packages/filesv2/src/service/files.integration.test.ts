@@ -864,7 +864,7 @@ suite("Files service and durable bindings", () => {
       }
       const rows = await read(20);
       expect(rows).toHaveLength(20);
-      expect(rows.find((row) => row.title === "report-0.txt")).toMatchObject({ location: "alice / Reports", ref: refs[1] });
+      expect(rows.find((row) => row.title === "report-0.txt")).toMatchObject({ location: "Personal / Reports", ref: refs[1] });
       const folders = Array.from({ length: 10 }, (_, index) => `folder-${index}-${"x".repeat(30)}`);
       for (let count = 1; count <= folders.length; count++)
         directory("freeipa", `users/alice/Reports/${folders.slice(0, count).join("/")}`);

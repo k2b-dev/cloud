@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import type { MenuEntry } from "@k2b/ui/v2";
+import type { MenuItem } from "@k2b/ui/v2";
 import { createSignal, onCleanup, onMount, Show } from "solid-js";
 import { withPresentationMode } from "../../../../lib/presentation-url";
 import { buildVersionsUrl } from "../../../params";
@@ -49,7 +49,7 @@ export default function BookBar(props: BookBarProps) {
     );
   const openComments = () => (shown().selectedNoteId ? (shown().openComments ?? 0) : 0);
   const entry = () => comments().bookEntry({ count: openComments() });
-  const actions = (): MenuEntry[] => {
+  const actions = (): MenuItem[] => {
     const noteId = shown().selectedNoteId;
     return [
       ...(noteId ? [{ label: t().copyNoteLink, icon: "link", onClick: () => copyNoteLink(props.notebookId, noteId) }] : []),

@@ -9,6 +9,7 @@ import { readApiError } from "./api-response";
 import { useMailCloudId } from "./mail-cloud-id";
 import { isOutgoingMessage } from "./mail-conversation-history";
 import { mailConversationUiMessages } from "./mail-conversation-ui-messages";
+import { mailMenuGroups } from "./mail-menu-groups";
 import { resolveMailMessageActionVisibility } from "./mail-message-action-visibility";
 import { buildExactSenderSearchHref, buildMailingListHref, mailRouteUrl } from "./mail-navigation";
 import { mailReaderMessages } from "./mail-reader-messages";
@@ -35,7 +36,9 @@ export type MailMessageMenuProps = {
   onSplitMessage: (messageId: string) => void | Promise<void>;
   /** "Use as new"; a reader without it (the v2, until its reply is rebuilt) leaves the entry out. */
   onDeriveMessage?: (kind: DraftDerivationKind, message: MailWorkspaceMessage) => unknown;
-  /** More entries of the "Other" section, after Technical details (the v2's "Copy as text"). */
+  /** More to copy, beside the Cloud IDs (the v2's "Copy as text"). */
+  copyActions?: readonly DropdownAction[];
+  /** More about the message itself, before Technical details (the v2's "Download all"). */
   otherActions?: readonly DropdownAction[];
 };
 
@@ -139,57 +142,60 @@ export function createMailMessageMenu(props: MailMessageMenuProps) {
     });
   };
 
-  const items = (): DropdownItem[] => [
-    ...(props.primaryActions ?? []),
-    ...(actionVisibility().conversationRepair || (actionVisibility().editAsNew && props.onDeriveMessage)
-      ? [
+  const items = (): DropdownItem[] =>
+    mailMenuGroups([
+      ...(props.primaryActions ?? []),
+      ...(actionVisibility().editAsNew && props.onDeriveMessage
+        ? [{ label: t().useAsNew, icon: "ti ti-copy", action: () => props.onDeriveMessage?.("edit_as_new", props.message) }]
+        : []),
+      {
+        sectionLabel: t().copySection,
+        items: [
+          ...(props.copyActions ?? []),
+          ...cloudId.actions({ messageId: props.message.id, conversationId: props.selectedConversationId }),
+        ],
+      },
+      ...(actionVisibility().conversationRepair
+        ? [
+            {
+              sectionLabel: t().conversationSection,
+              items: [
+                {
+                  label: t().moveMessageConversation,
+                  icon: "ti ti-message-forward",
+                  action: () => props.onReassignMessage(props.message.id),
+                },
+                {
+                  label: t().splitFromMessage,
+                  icon: "ti ti-arrows-split-2",
+                  action: () => props.onSplitMessage(props.message.id),
+                },
+              ],
+            },
+          ]
+        : []),
+      {
+        sectionLabel: t().messageSection,
+        items: [
+          ...(props.otherActions ?? []),
+          ...(sender() && actionVisibility().reportPhishing
+            ? [
+                {
+                  label: t().reportPhishing,
+                  icon: "ti ti-shield-exclamation",
+                  action: () => void reportPhishing.mutate({ selectionKey: props.selectionKey }),
+                },
+              ]
+            : []),
           {
-            sectionLabel: t().conversationSection,
-            items: [
-              ...(actionVisibility().editAsNew && props.onDeriveMessage
-                ? [{ label: t().useAsNew, icon: "ti ti-copy", action: () => props.onDeriveMessage?.("edit_as_new", props.message) }]
-                : []),
-              ...(actionVisibility().conversationRepair
-                ? [
-                    {
-                      label: t().moveMessageConversation,
-                      icon: "ti ti-message-forward",
-                      action: () => props.onReassignMessage(props.message.id),
-                    },
-                    {
-                      label: t().splitFromMessage,
-                      icon: "ti ti-arrows-split-2",
-                      action: () => props.onSplitMessage(props.message.id),
-                    },
-                  ]
-                : []),
-            ],
+            label: mailReaderMessages.resolve([locale()]).t.technicalDetails,
+            icon: inspectorLoading() ? "ti ti-loader-2 animate-spin" : "ti ti-list-details",
+            disabled: inspectorLoading(),
+            action: () => void openTechnicalDetails(),
           },
-        ]
-      : []),
-    {
-      sectionLabel: t().other,
-      items: [
-        ...(sender() && actionVisibility().reportPhishing
-          ? [
-              {
-                label: t().reportPhishing,
-                icon: "ti ti-shield-exclamation",
-                action: () => void reportPhishing.mutate({ selectionKey: props.selectionKey }),
-              },
-            ]
-          : []),
-        {
-          label: mailReaderMessages.resolve([locale()]).t.technicalDetails,
-          icon: inspectorLoading() ? "ti ti-loader-2 animate-spin" : "ti ti-list-details",
-          disabled: inspectorLoading(),
-          action: () => void openTechnicalDetails(),
-        },
-        ...(props.otherActions ?? []),
-      ],
-    },
-    ...cloudId.section({ messageId: props.message.id, conversationId: props.selectedConversationId }),
-  ];
+        ],
+      },
+    ]);
 
   return { items, senderActions, pending, label: () => t().messageActions };
 }
