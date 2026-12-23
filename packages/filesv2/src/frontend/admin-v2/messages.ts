@@ -117,6 +117,7 @@ export const filesAdminMessages = i18n.define({
       restore: "Restore",
       archiveFoot: "Single deleted files are in the bin of their storage, not here.",
       archiveEmpty: "The archive is empty.",
+      noArchiveSearch: ({ search }: { search: string }) => `Nothing in the archive matches “${search}”`,
       // content
       trash: "Bin",
       name: "Name",
@@ -171,7 +172,6 @@ export const filesAdminMessages = i18n.define({
       areaOffAction: "switch it on in the settings",
       noConnection: "Filegate is not connected",
       noConnectionAction: "set up the connection",
-      openSettings: "Open settings",
       // shares
       shareAccessDenied: "You no longer have permission to manage shares.",
       publicLinks: "Public links",
@@ -468,6 +468,7 @@ export const filesAdminMessages = i18n.define({
       restore: "Wiederherstellen",
       archiveFoot: "Einzelne gelöschte Dateien liegen im Papierkorb ihrer Ablage, nicht hier.",
       archiveEmpty: "Das Archiv ist leer.",
+      noArchiveSearch: ({ search }) => `Im Archiv passt nichts zu „${search}“`,
       trash: "Papierkorb",
       name: "Name",
       size: "Größe",
@@ -518,7 +519,6 @@ export const filesAdminMessages = i18n.define({
       areaOffAction: "in den Einstellungen einschalten",
       noConnection: "Filegate ist nicht verbunden",
       noConnectionAction: "die Verbindung einrichten",
-      openSettings: "Einstellungen öffnen",
       shareAccessDenied: "Du hast keine Berechtigung mehr, Freigaben zu verwalten.",
       publicLinks: "Öffentliche Links",
       unresolvedUploads: "Ungeklärte Uploads",

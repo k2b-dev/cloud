@@ -40,9 +40,10 @@ import {
   visible,
 } from "./history-actions";
 import { useHistoryMessages } from "./history-messages";
-import { MoreFooter } from "./history-pages";
+import { MoreFooter, OlderState } from "./history-pages";
 import { HistoryRow, MoveRow, restoreFromTrash, SkeletonRows, useRowAction } from "./history-rows";
 import { Sentence } from "./history-text";
+import { useStateMessages } from "./state-messages";
 
 export type MissingItemViewProps = {
   query: string;
@@ -61,6 +62,9 @@ export type MissingItemViewProps = {
   loadChain: (entry: ActivityEntry, signal: AbortSignal) => Promise<ActivityChain>;
   loadBatch?: (entry: ActivityEntry, signal: AbortSignal) => Promise<ActivityBatchContext>;
   retentionDays: number;
+  /** Something besides the words narrows the search; taking it back keeps the words. */
+  filtered: boolean;
+  onResetFilters: () => void;
   onClearSearch: () => void;
   onChanged?: () => void;
 };
@@ -72,6 +76,7 @@ const name = (value: string): Part => ({ kind: "name", text: value });
 /** History search result: where a vanished item is now, how it got there, and the action that fits. */
 export default function MissingItemView(props: MissingItemViewProps) {
   const h = useHistoryMessages();
+  const s = useStateMessages();
   const hits = createMemo(() => searchHits(props.entries, props.query));
   const top = createMemo(() => {
     const first = hits()[0];
@@ -129,29 +134,28 @@ export default function MissingItemView(props: MissingItemViewProps) {
         <Match when={props.state === "error"}>
           <Placeholder
             state="error"
+            class="filesv2-history-state"
             title={h().searchFailedTitle}
-            description={h().searchFailedText}
+            description={props.filtered ? s().againFilters : s().againText}
             illustration={<Illustration name="error" />}
-            inlineAction={{ label: h().retry, onClick: props.onRetry }}
+            inlineAction={{ label: s().again, onClick: props.onRetry }}
           />
         </Match>
         <Match when={hits().length === 0 && (props.hasMore || props.moreFailed)}>
-          <p class="filesv2-history-scanned">{h().nothingVisibleYet}</p>
-          <MoreFooter
-            hasMore={props.hasMore}
-            loadingMore={props.loadingMore}
-            failed={props.moreFailed}
-            limitReached={props.limitReached}
-            onMore={props.onLoadMore}
-          />
+          <OlderState failed={props.moreFailed} hasMore={props.hasMore} loading={props.loadingMore} onMore={props.onLoadMore} />
         </Match>
         <Match when={hits().length === 0}>
           <Placeholder
             state="no-results"
-            title={h().noHitsTitle.replace("{query}", props.query)}
-            description={h().noHitsText.replace("{days}", String(props.retentionDays))}
-            illustration={<Illustration name="search" />}
-            inlineAction={{ label: h().clearSearch, onClick: props.onClearSearch }}
+            class="filesv2-history-state"
+            title={h().noHitsTitle.replace("{query}", () => props.query)}
+            description={props.filtered ? s().resetKeepsSearch : h().noHitsText.replace("{days}", String(props.retentionDays))}
+            illustration={<Illustration name={props.filtered ? "filter" : "search"} />}
+            inlineAction={
+              props.filtered
+                ? { label: s().resetFilters, onClick: props.onResetFilters }
+                : { label: s().clearSearch, onClick: props.onClearSearch }
+            }
           />
         </Match>
         <Match when={hits().length > 0}>

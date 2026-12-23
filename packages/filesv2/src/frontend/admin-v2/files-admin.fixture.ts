@@ -244,6 +244,13 @@ export const storageStates: Record<string, () => FilesAdminData> = {
     archives: { items: [], next: null },
     browse: null,
   }),
+  "archiv-kein-treffer": () => ({
+    view: "storages",
+    location: at({ view: "archive", q: "Lagerhalle" }),
+    result: result([]),
+    archives: { items: [], next: null },
+    browse: null,
+  }),
   "ablagen-inhalt": () => ({
     view: "storages",
     location: at({ name: "mira.sommer", path: "Projekte" }),

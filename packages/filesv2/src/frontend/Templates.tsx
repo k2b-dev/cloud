@@ -7,6 +7,7 @@ import { apiClient } from "../api/client";
 import type { FileTemplate } from "../template-contracts";
 import { useAssetMessages } from "./asset-messages";
 import { apiFailure } from "./file-preview";
+import { focusSearch } from "./search-focus";
 import { useStateMessages } from "./state-messages";
 import { entrySign } from "./v2/entry-sign";
 
@@ -15,6 +16,7 @@ export function TemplatePicker(props: { close: (value: FileTemplate | null) => v
   const t = useAssetMessages();
   const s = useStateMessages();
   const locale = useLocale();
+  let form: HTMLFormElement | undefined;
   const [search, setSearch] = createSignal("");
   const [request, setRequest] = createSignal<{ q: string; after?: string }>({ q: "" });
   // The folder mounts the picker only when someone chooses to create a file from a template.
@@ -72,6 +74,7 @@ export function TemplatePicker(props: { close: (value: FileTemplate | null) => v
     >
       <Text muted>{t().templateHint}</Text>
       <form
+        ref={form}
         role="search"
         aria-label={t().search}
         onSubmit={(event) => {
@@ -102,7 +105,13 @@ export function TemplatePicker(props: { close: (value: FileTemplate | null) => v
                   illustration={<Illustration name="search" />}
                   title={t().noMatches}
                   text={s().can}
-                  inlineAction={{ label: s().clearSearch, onClick: () => page("") }}
+                  inlineAction={{
+                    label: s().clearSearch,
+                    onClick: () => {
+                      page("");
+                      focusSearch(form);
+                    },
+                  }}
                 />
               ) : (
                 <Empty illustration={<Illustration name="folder" />} title={t().empty} text={t().emptyDetail} />

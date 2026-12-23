@@ -81,6 +81,7 @@ import {
   searchFiltered,
   searchState,
 } from "./search-state";
+import { useStateMessages } from "./state-messages";
 import { systemEntry, systemEntryLabel } from "./system-files";
 import { TemplatePicker } from "./Templates";
 import { UploadConflict, uploadFile } from "./uploads";
@@ -151,6 +152,7 @@ export default function Browser(props: {
   const t = useFilesMessages();
   const b = useBrowserMessages();
   const h = useHistoryMessages();
+  const s = useStateMessages();
   const locale = useLocale();
   const assets = useAssetMessages();
   const baseId = () => props.directory.base.id;
@@ -1540,16 +1542,7 @@ export default function Browser(props: {
               state="error"
               title={b().searchFailedTitle}
               description={code() === "search_busy" ? b().searchBusy : issueMessage(code(), t)}
-              inlineAction={props.onRetry ? { label: b().retry, onClick: props.onRetry } : undefined}
-              action={
-                <Show when={props.onSearch}>
-                  {(show) => (
-                    <Button size="sm" variant="text" onClick={() => show()(null)}>
-                      {b().showFolder}
-                    </Button>
-                  )}
-                </Show>
-              }
+              inlineAction={props.onRetry ? { label: code() === "search_busy" ? s().again : b().retry, onClick: props.onRetry } : undefined}
               illustration={<Illustration name="error" />}
             />
           }
@@ -1558,18 +1551,17 @@ export default function Browser(props: {
             class="flex-1"
             variant="panel"
             title={b().searchLimitedTitle}
-            description={props.directory.base.indexEnabled ? b().searchLimitedIndexed : b().searchLimitedScan}
-            action={
-              <div class="flex flex-wrap justify-center gap-2">
-                <Show when={props.directory.base.indexEnabled && !search()?.exact}>
-                  <Button size="sm" variant="secondary" onClick={() => changeSearch({ exact: true })}>
-                    {b().searchExactNames}
-                  </Button>
-                </Show>
-                <Button size="sm" variant="text" onClick={() => props.onSearch?.(null)}>
-                  {b().showFolder}
-                </Button>
-              </div>
+            description={
+              !props.directory.base.indexEnabled
+                ? b().searchLimitedScan
+                : search()?.exact
+                  ? b().searchLimitedExact
+                  : b().searchLimitedIndexed
+            }
+            inlineAction={
+              props.directory.base.indexEnabled && !search()?.exact
+                ? { label: b().searchExactNames, onClick: () => changeSearch({ exact: true }) }
+                : undefined
             }
             illustration={<Illustration name="search" />}
           />
@@ -2003,19 +1995,21 @@ export default function Browser(props: {
                   <Show when={search()} fallback={folderState()}>
                     {(current) => (
                       <Show
-                        when={current().q ? props.onSearchHistory : undefined}
+                        when={current().q && !searchFiltered(current()) ? props.onSearchHistory : undefined}
                         fallback={
                           <Placeholder
                             class="flex-1"
                             variant="panel"
                             state="no-results"
-                            title={b().noResultsTitle}
-                            description={searchFiltered(current()) ? b().noResultsFiltered : b().noResultsDescription}
+                            title={current().q ? h().emptySearchTitle(current().q) : b().noResultsTitle}
+                            description={
+                              !searchFiltered(current()) ? b().noResultsDescription : current().q ? s().resetKeepsSearch : s().can
+                            }
                             illustration={<Illustration name={searchFiltered(current()) ? "filter" : "search"} />}
                             inlineAction={
                               searchFiltered(current())
                                 ? {
-                                    label: b().resetFilters,
+                                    label: s().resetFilters,
                                     onClick: () => changeSearch({ kind: undefined, size: undefined, modified: undefined }),
                                   }
                                 : undefined
@@ -2025,26 +2019,12 @@ export default function Browser(props: {
                       >
                         {(searchHistory) => (
                           <Placeholder
+                            class="flex-1"
+                            variant="panel"
                             state="no-results"
                             title={h().emptySearchTitle(current().q)}
                             description={h().emptySearchText}
                             inlineAction={{ label: h().searchInHistory, onClick: () => searchHistory()(current().q) }}
-                            action={
-                              <div class="flex flex-wrap justify-center gap-2">
-                                <Show when={searchFiltered(current())}>
-                                  <Button
-                                    variant="secondary"
-                                    onClick={() => changeSearch({ kind: undefined, size: undefined, modified: undefined })}
-                                  >
-                                    {b().resetFilters}
-                                  </Button>
-                                </Show>
-                                <Button variant="text" onClick={() => props.onSearch?.(null)}>
-                                  <i class="ti ti-x" aria-hidden="true" />
-                                  {h().clearSearch}
-                                </Button>
-                              </div>
-                            }
                             illustration={<Illustration name="search" />}
                           />
                         )}

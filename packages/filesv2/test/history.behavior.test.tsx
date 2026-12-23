@@ -793,6 +793,8 @@ describe("Files history components", () => {
             })
           }
           retentionDays={365}
+          filtered={false}
+          onResetFilters={() => {}}
           onClearSearch={() => {}}
         />
         <ItemHistory
@@ -1426,6 +1428,48 @@ describe("Files history components", () => {
     expect(buttonNamed(dom.root, "Dorthin springen")).toBeDefined();
   });
 
+  test("a history search under a filter offers to take the filter back, and older entries say that they load", async () => {
+    const { default: MissingItemView } = await import("../src/frontend/MissingItemView");
+    const did: string[] = [];
+    const [state, setState] = createSignal<"ready" | "error">("ready");
+    const [older, setOlder] = createSignal({ hasMore: false, loadingMore: false });
+    const dom = await mount(() => (
+      <MissingItemView
+        query="Angebote"
+        entries={[]}
+        state={state()}
+        onRetry={() => did.push("retry")}
+        hasMore={older().hasMore}
+        loadingMore={older().loadingMore}
+        moreFailed={false}
+        onLoadMore={() => did.push("more")}
+        limitReached={false}
+        env={env}
+        loadChain={async () => chain({})}
+        retentionDays={365}
+        filtered
+        onResetFilters={() => did.push("reset")}
+        onClearSearch={() => did.push("clear")}
+      />
+    ));
+    const words = () => [...dom.root.querySelectorAll(".k2b-placeholder > :not(svg)")].map((element) => element.textContent);
+    expect(words()).toEqual(["Auch im Verlauf nichts zu „Angebote“", "Du kannst die Filter zurücksetzen und deine Suche behalten."]);
+    buttonNamed(dom.root, "die Filter zurücksetzen")!.click();
+    setOlder({ hasMore: true, loadingMore: false });
+    expect(words()).toEqual(["Bisher nichts Passendes", "Du kannst ältere Einträge laden."]);
+    const more = buttonNamed(dom.root, "ältere Einträge laden")!;
+    more.click();
+    setOlder({ hasMore: true, loadingMore: true });
+    expect(words()).toEqual(["Bisher nichts Passendes", "Ältere Einträge laden …"]);
+    // the same button, so the focus stays; a second press waits
+    expect(buttonNamed(dom.root, "Ältere Einträge laden …")).toBe(more);
+    more.click();
+    setState("error");
+    expect(words()).toEqual(["Der Verlauf konnte nicht durchsucht werden", "Du kannst es mit denselben Filtern erneut versuchen."]);
+    buttonNamed(dom.root, "erneut versuchen")!.click();
+    expect(did).toEqual(["reset", "more", "retry"]);
+  });
+
   test("missing-item batch context retries a failed read, marks a lower bound, and aborts on disposal", async () => {
     const { default: MissingItemView } = await import("../src/frontend/MissingItemView");
     const moved = entry({
@@ -1452,6 +1496,8 @@ describe("Files history components", () => {
           env={env}
           loadChain={async () => chain({})}
           retentionDays={365}
+          filtered={false}
+          onResetFilters={() => {}}
           onClearSearch={() => {}}
           loadBatch={(_entry, signal) => {
             const reply = deferred<ActivityBatchContext>();

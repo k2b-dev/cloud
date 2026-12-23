@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../ui/test/browser";
+import { statePlaces } from "../../test/state-place";
 import type { ActivityPage } from "../activity-contracts";
 import {
   historyActivity,
@@ -334,12 +335,51 @@ async function metrics(tab: Page) {
   });
 }
 
+for (const width of [1440, 390])
+  test(`a search of the history without a hit, with older entries and after a failure stands in the middle at ${width} px`, async () => {
+    const { context, tab, errors } = await open(width, "light");
+    let answer: { status?: number; json: unknown } = { json: historyPage([]) };
+    await tab.route("**/api/filesv2/activity?**", (route) => route.fulfill(answer));
+    const field = tab.getByRole("searchbox", { name: "Aktivität nach Name oder altem Pfad durchsuchen", exact: true });
+    const search = async (words: string) => {
+      await field.fill(words);
+      await field.press("Enter");
+      await tab.waitForURL((url) => url.searchParams.get("q") === words);
+    };
+    const place = async (motif: string, ...words: string[]) => {
+      await tab.locator(".k2b-placeholder").filter({ hasText: words[0]! }).waitFor();
+      expect(await statePlaces(tab)).toEqual([{ motifs: 1, motif, words, centred: true }]);
+    };
+    try {
+      await search("Entwurf $&");
+      await place("search", "Auch im Verlauf nichts zu „Entwurf $&“", "Der Verlauf reicht 365 Tage zurück, du kannst die Suche leeren.");
+      answer = { json: { ...historyPage([]), next: "older", exhausted: false } };
+      await search("Plan");
+      await place("search", "Bisher nichts Passendes", "Du kannst ältere Einträge laden.");
+      answer = { status: 503, json: { code: "unavailable", message: "Temporarily unavailable" } };
+      await tab.getByRole("button", { name: "ältere Einträge laden", exact: true }).click();
+      await place("error", "Ältere Einträge nicht geladen", "Du kannst es erneut versuchen.");
+      await search("Vertrag");
+      await place("error", "Der Verlauf konnte nicht durchsucht werden", "Du kannst es erneut versuchen.");
+      answer = { json: historyPage([]) };
+      await tab.getByRole("button", { name: "erneut versuchen", exact: true }).click();
+      // the words that emptied the search leave with it, and the field keeps the focus
+      await tab.getByRole("button", { name: "die Suche leeren", exact: true }).click();
+      await tab.waitForURL((url) => !url.searchParams.has("q"));
+      await focused(tab, field);
+      expect(await field.inputValue()).toBe("");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
 for (const language of [
   {
     locale: "en",
     search: "Search activity by name or old path",
     clear: "Clear search",
-    retry: "Try again",
+    retry: "try again",
     filter: "Filter",
     storage: "Storage",
     moveBack: "Move back",
@@ -351,7 +391,7 @@ for (const language of [
     locale: "de",
     search: "Aktivität nach Name oder altem Pfad durchsuchen",
     clear: "Suche leeren",
-    retry: "Erneut versuchen",
+    retry: "erneut versuchen",
     filter: "Filter",
     storage: "Ablage",
     moveBack: "Zurückverschieben",

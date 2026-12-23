@@ -338,7 +338,7 @@ describe("Files history in the workspace", () => {
     const main = () => dom.root.querySelector(".k2-ws-main")!;
     expect(main().textContent).toContain("No matches for “Angebote 2025”");
     const length = dom.window.history.length;
-    button(main(), "Search in history")!.click();
+    button(main(), "search in history")!.click();
     await flush();
     pending("bases").resolve(Response.json(bases));
     await flush();

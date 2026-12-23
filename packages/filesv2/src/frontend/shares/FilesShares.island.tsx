@@ -32,6 +32,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import type { ShareView } from "../../contracts";
 import { apiFailure } from "../file-preview";
+import { focusSearch } from "../search-focus";
 import { useStartMessages } from "../start/start-messages";
 import { useStateMessages } from "../state-messages";
 import { filesUrl } from "../urls";
@@ -416,10 +417,16 @@ export default function FilesShares(props: FilesSharesProps) {
                       illustration: <Illustration name="search" />,
                       title: t().noMatch(search()),
                       text: again().can,
-                      inlineAction: { label: again().clearSearch, onClick: () => find("") },
+                      inlineAction: {
+                        label: again().clearSearch,
+                        onClick: () => {
+                          find("");
+                          focusSearch(document);
+                        },
+                      },
                     }
                   : props.tab === "ended"
-                    ? { fill: true, illustration: <Illustration name="done" />, text: t().emptyEnded }
+                    ? { fill: true, illustration: <Illustration name="welcome" />, text: t().emptyEnded }
                     : { fill: true, illustration: <Illustration name="welcome" />, title: t().emptyActive, text: t().emptyActiveText }
               }
               // on the phone too, with its lock and its "…" (mockup v4, image 18 at 390)

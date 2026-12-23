@@ -54,6 +54,7 @@ import { actorOf, dayGroups, type HistoryEnvironment, type HistoryRowModel, hist
 import { loadActivity } from "../history-api";
 import { useHistoryMessages } from "../history-messages";
 import { type ActivityWhen, activityRequest } from "../history-requests";
+import { focusSearch } from "../search-focus";
 import { useStateMessages } from "../state-messages";
 import { read } from "./actions";
 import { lostAdminAccess } from "./admin-pages";
@@ -450,17 +451,22 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                   <Empty fill illustration={<Illustration name="missing" />} text={h().historyLocalOnly} />
                 </Match>
                 <Match when={!placeholders() && visiblePages().length === 0 && (pages.error() || initialFailed())}>
-                  <Failed title={h().errorTitle} text={s().againFilters} retryLabel={s().again} onRetry={retry} />
+                  <Failed
+                    title={h().errorTitle}
+                    text={filtered() || filters().q ? s().againFilters : s().againText}
+                    retryLabel={s().again}
+                    onRetry={retry}
+                  />
                 </Match>
                 <Match when={!placeholders() && rows().length === 0 && (pages.hasMore() || pages.error())}>
                   {/* one element through loading and a failure, so the underlined words keep the focus */}
                   <Empty
                     fill
                     illustration={<Illustration name={pages.error() ? "error" : "search"} />}
-                    title={pages.error() ? h().olderNotLoaded : h().nothingYet}
-                    text={pages.error() ? s().againText : s().can}
+                    title={!pages.error() ? h().nothingYet : pages.hasMore() ? h().olderNotLoaded : h().errorTitle}
+                    text={pages.loadingMore() ? "{action}" : pages.error() ? s().againText : s().can}
                     inlineAction={{
-                      label: pages.error() ? s().again : h().loadOlderInline,
+                      label: pages.loadingMore() ? h().loadingOlder : pages.error() ? s().again : h().loadOlderInline,
                       busy: pages.loadingMore(),
                       onClick: () => void (pages.hasMore() ? pages.loadMore() : retry()),
                     }}
@@ -476,7 +482,13 @@ export default function Activity(props: ActivityData & { nav: NavProps }) {
                       filtered()
                         ? { label: s().resetFilters, onClick: resetFilters }
                         : filters().q
-                          ? { label: s().clearSearch, onClick: () => change({ q: undefined }) }
+                          ? {
+                              label: s().clearSearch,
+                              onClick: () => {
+                                change({ q: undefined });
+                                focusSearch(document);
+                              },
+                            }
                           : undefined
                     }
                   />

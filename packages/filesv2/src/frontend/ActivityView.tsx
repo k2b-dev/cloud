@@ -33,6 +33,7 @@ import { type HistoryMessages, useHistoryMessages } from "./history-messages";
 import { type ActivityFilters, type ActivityRequest, type ActivityWhen, activityRequest } from "./history-requests";
 import { HistoryRow, HistoryRunRow, OpenedRow, SkeletonRows } from "./history-rows";
 import MissingItemView from "./MissingItemView";
+import { focusSearch } from "./search-focus";
 import { useStartMessages } from "./start/start-messages";
 import { useStateMessages } from "./state-messages";
 import { ActivityScope } from "./v2/activity-scope";
@@ -229,6 +230,7 @@ export default function ActivityView(props: ActivityViewProps) {
     if (pages.error()) throw new Error(h().olderFailed);
   };
 
+  let section: HTMLElement | undefined;
   const limited = () => visiblePages().some((page) => page.searchLimitReached);
   const [text, setText] = createSignal(props.filters.q ?? "");
   // Back and forward change the URL; the field follows it.
@@ -317,7 +319,7 @@ export default function ActivityView(props: ActivityViewProps) {
   };
 
   return (
-    <section class="filesv2-history" aria-label={h().activity}>
+    <section ref={section} class="filesv2-history" aria-label={h().activity}>
       <header class="filesv2-history-head">
         <h1 class="filesv2-history-head__title">{h().activity}</h1>
         <TextInput
@@ -462,9 +464,12 @@ export default function ActivityView(props: ActivityViewProps) {
               loadChain={props.loadChain}
               loadBatch={props.loadBatch}
               retentionDays={props.retentionDays}
+              filtered={filtered()}
+              onResetFilters={resetFilters}
               onClearSearch={() => {
                 setText("");
                 change({ q: undefined });
+                focusSearch(section);
               }}
               onChanged={() => void pages.refresh()}
             />
@@ -492,7 +497,7 @@ export default function ActivityView(props: ActivityViewProps) {
                   state="error"
                   class="filesv2-history-state"
                   title={h().errorTitle}
-                  description={s().againFilters}
+                  description={filtered() ? s().againFilters : s().againText}
                   illustration={<Illustration name="error" />}
                   inlineAction={{ label: s().again, onClick: () => void pages.refresh() }}
                 />
@@ -511,21 +516,12 @@ export default function ActivityView(props: ActivityViewProps) {
                 </div>
               </Match>
               <Match when={groups().length === 0 && (pages.hasMore() || pages.error())}>
-                {/* one element through loading and a failure, so the underlined words keep the focus */}
-                <Placeholder
-                  class="filesv2-history-state"
-                  title={pages.error() ? h().olderNotLoaded : h().nothingYet}
-                  description={pages.error() ? s().againText : s().can}
-                  illustration={<Illustration name={pages.error() ? "error" : "search"} />}
-                  inlineAction={{
-                    label: pages.error() ? s().again : h().loadOlderInline,
-                    busy: pages.loadingMore(),
-                    onClick: () => void (pages.hasMore() ? pages.loadMore() : pages.refresh()),
-                  }}
+                <OlderState
+                  failed={!!pages.error()}
+                  hasMore={pages.hasMore()}
+                  loading={pages.loadingMore()}
+                  onMore={() => void (pages.hasMore() ? pages.loadMore() : pages.refresh())}
                 />
-                <Show when={limited()}>
-                  <InlineGuidance tone="info">{h().searchLimit}</InlineGuidance>
-                </Show>
               </Match>
               {/* opened files that are not read yet may still fill the list */}
               <Match when={groups().length === 0 && mine() && !narrowed() && (recentFailed() || recent.loading())}>{null}</Match>

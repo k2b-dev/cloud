@@ -174,6 +174,7 @@ const places: Record<string, [motif: string, ...words: string[]]> = {
   leer: ["search", "Keine Ablage passt zu „Lagerhalle“", "Du kannst die Suche leeren."],
   "ablagen-gefiltert": ["filter", "Keine Ablage mit diesem Zustand", "Du kannst die Filter zurücksetzen."],
   "archiv-leer": ["folder", "Das Archiv ist leer."],
+  "archiv-kein-treffer": ["search", "Im Archiv passt nichts zu „Lagerhalle“", "Du kannst die Suche leeren."],
   "ordner-leer": ["folder", "Dieser Ordner ist leer."],
   "bereich-aus": ["offline", "Dieser Bereich ist ausgeschaltet", "Du kannst ihn in den Einstellungen einschalten."],
   fehler: ["error", "Filegate ist nicht erreichbar", "Du kannst es erneut versuchen."],
@@ -188,7 +189,7 @@ const places: Record<string, [motif: string, ...words: string[]]> = {
   ],
   "aktivitaet-leer": ["filter", "Keine Einträge für diese Filter", "Du kannst die Filter zurücksetzen."],
   "aktivitaet-weiter": ["search", "Bisher nichts Passendes", "Du kannst ältere Einträge laden."],
-  "aktivitaet-fehler": ["error", "Aktivität nicht geladen", "Du kannst es mit denselben Filtern erneut versuchen."],
+  "aktivitaet-fehler": ["error", "Aktivität nicht geladen", "Du kannst es erneut versuchen."],
 };
 
 for (const state of Object.keys(states))

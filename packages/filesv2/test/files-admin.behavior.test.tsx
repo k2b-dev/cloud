@@ -412,7 +412,7 @@ describe("Files administration on UI v2", () => {
 
   test.each(["s3:next", ""])("a filtered page without matches keeps its continuation %p instead of an empty answer", async (next) => {
     const dom = await storages({ items: [], next, location: { status: "orphaned" } });
-    expect(text(dom)).not.toContain("No storages match.");
+    expect(text(dom)).not.toContain("No storage in this state");
     expect(dom.root.querySelectorAll('[aria-rowcount="-1"], [aria-setsize="-1"]').length).toBeGreaterThan(0);
   });
 

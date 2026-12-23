@@ -456,7 +456,6 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
           illustration={<Illustration name="offline" />}
           title={t().areaOff}
           text={issue() === "freeipa_disabled" ? fm().freeipaDisabled : fm().linuxDisabled}
-          inlineAction={{ label: t().openSettings, href: settingsHref() }}
         />
       </Match>
       <Match when={issue() === "not_configured" || issue() === "configuration_unreadable"}>
@@ -872,7 +871,24 @@ export default function Storages(props: StoragesData & { nav: NavProps; clock: A
                     <>
                       <Show
                         when={archived().length > 0 || archivePages()?.paging.hasMore()}
-                        fallback={<Empty illustration={<Illustration name="folder" />} text={t().archiveEmpty} />}
+                        fallback={
+                          <Show
+                            when={location().q}
+                            fallback={<Empty illustration={<Illustration name="folder" />} text={t().archiveEmpty} />}
+                          >
+                            {(q) => (
+                              <Empty
+                                illustration={<Illustration name="search" />}
+                                title={t().noArchiveSearch({ search: q() })}
+                                text={s().can}
+                                inlineAction={{
+                                  label: s().clearSearch,
+                                  href: href({ q: undefined, after: undefined, open: undefined }),
+                                }}
+                              />
+                            )}
+                          </Show>
+                        }
                       >
                         <div>
                           <Table
