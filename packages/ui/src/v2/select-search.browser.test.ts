@@ -570,6 +570,20 @@ test("Picker opens on the value, keeps its list in place and returns focus", asy
     const box = await panel.boundingBox();
     expect(box!.width).toBe(360);
     expect(box!.x + box!.width).toBeLessThanOrEqual(1432);
+    // A shadow does not part two dark surfaces: there the panel draws the hairline of every menu, at the same width.
+    const edge = () =>
+      panel.evaluate((el) => {
+        const line = document.createElement("i");
+        line.style.color = "var(--k2-line)";
+        el.append(line);
+        const color = getComputedStyle(line).color;
+        line.remove();
+        return getComputedStyle(el).boxShadow.includes(`${color} 0px 0px 0px 1px`);
+      });
+    expect(await edge()).toBe(false);
+    await page.evaluate(() => document.documentElement.classList.add("dark"));
+    expect(await edge()).toBe(true);
+    expect((await panel.boundingBox())!.width).toBe(360);
     await page.mouse.click(10, 10);
     await panel.waitFor({ state: "hidden" });
   });

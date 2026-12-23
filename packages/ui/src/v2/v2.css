@@ -16883,6 +16883,16 @@
 .k2-ui .k2-picker[data-presentation="popover"] {
   width: 360px;
 }
+/* The field draws no line, its shadow parts it from the page. On a dark page a shadow cannot, so the hairline does. */
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-picker[data-presentation="popover"],
+  .k2-ui.dark .k2-picker[data-presentation="popover"],
+  .k2-ui[data-theme="dark"] .k2-picker[data-presentation="popover"] {
+    box-shadow:
+      0 0 0 1px var(--k2-line),
+      var(--k2-float);
+  }
+}
 .k2-ui .k2-picker-frame {
   flex: none;
   padding: 8px 4px;
