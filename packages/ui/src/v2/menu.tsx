@@ -15,6 +15,7 @@ import {
   untrack,
   useContext,
 } from "solid-js";
+import { watchMenuGroups } from "../internal/menu-groups";
 import { submenus } from "./bar-fold";
 import { BarFold } from "./bar-fold-context";
 import { type MenuLevelParts, useMenuLevels } from "./behavior/menu";
@@ -386,6 +387,7 @@ const hasLead = (entries: readonly MenuEntry[]): boolean =>
   );
 
 const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; lead?: boolean; columns?: number }) => {
+  if (DEV && props.lead === undefined) watchMenuGroups(props.level, () => props.entries);
   const lead = () => props.lead ?? hasLead(props.entries);
   // Keyed by kind and by its `value` or its place among the entries of its kind, not by object or words: new data for
   // an open menu (a tick that flipped, an entry that turned disabled or got new words, "Favorit" to "Favorit

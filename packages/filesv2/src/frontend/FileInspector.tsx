@@ -36,7 +36,7 @@ import { useFilesMessages } from "./messages";
 import { rowDates } from "./row-dates";
 import ShareHistory, { createShareAccess, type ShareAccessRequest } from "./ShareHistory";
 import { type Deed, DetailsClose, DetailsDeeds, DetailsTools } from "./v2/details-controls";
-import { menuEntries } from "./v2/menu-entries";
+import { fileMenu, menuEntries } from "./v2/menu-entries";
 
 export type InspectorProps = {
   base: BaseSummary;
@@ -58,6 +58,8 @@ export type InspectorProps = {
   canCreate?: boolean;
   onDownload: (entries: readonly FileEntry[]) => void;
   onRename: (entry: FileEntry) => void;
+  onMoveToNewFolder?: (entry: FileEntry) => void;
+  pdfActions?: (entry: FileEntry) => { label: string; icon: string; action: () => void }[];
   onDuplicate: (entry: FileEntry) => void;
   onMove: (entry: FileEntry) => void;
   onCopy: (entry: FileEntry) => void;
@@ -163,44 +165,59 @@ export function createInspector(props: InspectorProps): { tools: () => JSX.Eleme
   const dates = createMemo(() => rowDates(locale(), props.history?.env, t()));
   const metaLine = (item: FileEntry) =>
     item.directory ? t().kindFolder : `${fileKindLabel({ name: item.name }, locale())} · ${formatFileViewSize(item.size, locale())}`;
-  /** Rarer commands on the entry; the frequent ones stand as buttons under its name. */
-  const headerMenu = (item: FileEntry): DropdownItem[] => [
-    {
-      items: [
-        ...(!item.directory
-          ? [{ label: t().openInTab, icon: "ti ti-external-link", disabled: props.busy, action: () => void openInTab(item) }]
+  let facts: HTMLDListElement | undefined;
+  const headerMenu = (item: FileEntry): DropdownItem[] => {
+    const disabled = props.busy;
+    const fixed = disabled || item.actions?.move === false;
+    return fileMenu(
+      t(),
+      [
+        item.directory
+          ? { label: t().open, icon: "ti ti-folder-open", disabled, action: () => props.onOpen(item) }
+          : { label: t().openInTab, icon: "ti ti-external-link", disabled, action: () => void openInTab(item) },
+        { label: t().details, icon: "ti ti-info-circle", disabled, action: () => void requestAnimationFrame(() => facts?.focus()) },
+        { label: t().rename, icon: "ti ti-pencil", disabled: fixed, action: () => props.onRename(item) },
+        { label: t().duplicate, icon: "ti ti-copy", disabled, action: () => props.onDuplicate(item) },
+        {
+          label: item.directory ? t().downloadZip : f().download,
+          icon: "ti ti-download",
+          disabled,
+          action: () => props.onDownload([item]),
+        },
+      ],
+      [
+        ...(props.onShare && item.actions?.share !== false
+          ? [{ label: t().shareSelection, icon: "ti ti-world-share", disabled, action: () => props.onShare?.(item) }]
           : []),
-        {
-          label: t().rename,
-          icon: "ti ti-pencil",
-          disabled: props.busy || item.actions?.move === false,
-          action: () => props.onRename(item),
-        },
-        { label: t().duplicate, icon: "ti ti-copy", disabled: props.busy, action: () => props.onDuplicate(item) },
-        {
-          label: t().moveTo,
-          icon: "ti ti-arrow-move-right",
-          disabled: props.busy || item.actions?.move === false,
-          action: () => props.onMove(item),
-        },
-        { label: t().copyTo, icon: "ti ti-folder-symlink", disabled: props.busy, action: () => props.onCopy(item) },
+        ...cloudId.items(entryRef(item)),
         ...(props.onShareInbox && item.directory && !readOnly(item)
-          ? [{ label: t().shareInbox, icon: "ti ti-inbox", disabled: props.busy, action: () => props.onShareInbox?.(item) }]
+          ? [{ label: t().shareInbox, icon: "ti ti-inbox", disabled, action: () => props.onShareInbox?.(item) }]
           : []),
       ],
-    },
-    {
-      items: [
-        {
-          label: t().trashSelection,
-          icon: "ti ti-trash",
-          variant: "danger",
-          disabled: props.busy || item.actions?.move === false,
-          action: () => props.onTrash(item),
-        },
+      [
+        ...(props.onMoveToNewFolder
+          ? [
+              {
+                label: t().moveToNewFolder,
+                icon: "ti ti-folder-plus",
+                disabled: fixed || props.canCreate === false,
+                action: () => props.onMoveToNewFolder?.(item),
+              },
+            ]
+          : []),
+        { label: t().moveTo, icon: "ti ti-arrow-move-right", disabled: fixed, action: () => props.onMove(item) },
+        { label: t().copyTo, icon: "ti ti-copy", disabled, action: () => props.onCopy(item) },
       ],
-    },
-  ];
+      (props.pdfActions?.(item) ?? []).map((action) => ({ ...action, disabled })),
+      {
+        label: t().trashSelection,
+        icon: "ti ti-trash",
+        variant: "danger",
+        disabled: fixed,
+        action: () => props.onTrash(item),
+      },
+    );
+  };
   /** What to do with the entry, the most frequent first: a document edits, a file is shared, a folder opens. */
   const deeds = (item: FileEntry): Deed[] => {
     const disabled = props.busy;
@@ -247,7 +264,7 @@ export function createInspector(props: InspectorProps): { tools: () => JSX.Eleme
             disabled: !!props.busy || !!favoritePending(),
             onToggle: () => void toggleFavorite(item(), !favorite(item())),
           }}
-          menu={{ label: t().moreActions, items: menuEntries([...headerMenu(item()), ...cloudId.section(entryRef(item()))]) }}
+          menu={{ label: t().moreActions, items: menuEntries(headerMenu(item())) }}
         />
       )}
     </Show>
@@ -327,7 +344,7 @@ export function createInspector(props: InspectorProps): { tools: () => JSX.Eleme
                 <div class="filesv2-inspector__deeds k2-ui">
                   <DetailsDeeds deeds={deeds(item())} />
                 </div>
-                <dl class="filesv2-inspector-info">
+                <dl ref={facts} tabIndex={-1} class="filesv2-inspector-info">
                   <dt>{f().modified}</dt>
                   <dd>
                     <time datetime={item().modified} title={dates()(item().modified).exact}>

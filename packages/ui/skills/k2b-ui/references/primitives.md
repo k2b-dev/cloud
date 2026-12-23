@@ -2490,6 +2490,7 @@ For a button whose only deed is its menu, use `Menu` with words or an
   turns the `title` of a button or link without visible words into this tip. A `title`
   stays right only for the whole of words that a narrow place cuts.
 
+- Keep up to seven actions flat, group longer menus by task in sets of two to five with short localized titles after the untitled frequent actions, and put destructive actions last in red after a line.
 - `Menu`: `items`, the button's look like `Button` (`label`, `icon`,
   `variant`, `disabled`; children are the words). `hosted` marks the page's own "…" in its head:
   a host that repeats it in a bar of its own on the phone

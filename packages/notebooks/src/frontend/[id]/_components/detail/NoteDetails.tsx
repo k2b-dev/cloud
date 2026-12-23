@@ -876,29 +876,31 @@ export default function NoteDetails(props: NoteDetailsProps) {
         ? `/api/accounts/users/${encodeURIComponent(actor.id)}/avatar?rev=${encodeURIComponent(actor.avatarHash)}`
         : undefined,
   });
-  const moreMenu = (): MenuEntry[] => [
-    // The head keeps two actions (mockup B); editing with AI leads the menu, where it waits for a connection.
-    ...(canEditText()
+  const moreMenu = (): MenuEntry[] => {
+    const main = [
+      // The head keeps two actions (mockup B); editing with AI leads the menu, where it waits for a connection.
+      ...(canEditText()
+        ? [
+            {
+              label: t().editWithAi,
+              icon: "sparkles",
+              disabled: offline() || editWithAi.loading(),
+              onClick: () => void editWithAi.mutate(),
+            },
+          ]
+        : []),
+      // Immediate: on a phone the clipboard and a download accept the request only during the tap.
+      { label: t().copyContent, icon: "copy", onClick: copyContent },
+      { label: t().downloadAsMarkdown, icon: "download", onClick: downloadContent },
+      { label: t().exportAsPdf, icon: "file-type-pdf", onClick: downloadPdf },
+      ...cloudId.items({ type: "notebooks.note", id: noteId() }).map((item) => ({ label: item.label, icon: "id", onClick: item.action })),
+    ];
+    const view = [
+      ...(versionsHref() ? [{ label: t().versionHistory, icon: "history", href: versionsHref() }] : []),
+      { label: t().showInGraph, icon: "affiliate", href: buildGraphUrl(props.notebookId, noteId(), props.presentationMode) },
+    ];
+    const manage = props.canWrite
       ? [
-          {
-            label: t().editWithAi,
-            icon: "sparkles",
-            disabled: offline() || editWithAi.loading(),
-            onClick: () => void editWithAi.mutate(),
-          },
-          "separator" as const,
-        ]
-      : []),
-    // Immediate: on a phone the clipboard and a download accept the request only during the tap.
-    { label: t().copyContent, icon: "copy", onClick: copyContent },
-    { label: t().downloadAsMarkdown, icon: "download", onClick: downloadContent },
-    { label: t().exportAsPdf, icon: "file-type-pdf", onClick: downloadPdf },
-    "separator",
-    ...(versionsHref() ? [{ label: t().versionHistory, icon: "history", href: versionsHref() }] : []),
-    { label: t().showInGraph, icon: "affiliate", href: buildGraphUrl(props.notebookId, noteId(), props.presentationMode) },
-    ...(props.canWrite
-      ? [
-          "separator" as const,
           {
             label: t().duplicate,
             icon: "copy-plus",
@@ -906,14 +908,10 @@ export default function NoteDetails(props: NoteDetailsProps) {
           },
           { label: t().saveAsTemplate, icon: "template", onClick: () => void saveAsTemplate.save({ id: noteId(), title: noteTitle() }) },
         ]
-      : []),
-    ...cloudId
-      .section({ type: "notebooks.note", id: noteId() })
-      .flatMap((group): MenuEntry[] => [
-        "separator",
-        ...("items" in group ? group.items : [group]).map((item) => ({ label: item.label, icon: "id", onClick: () => item.action?.() })),
-      ]),
-  ];
+      : [];
+    if (main.length + view.length + manage.length <= 7) return [...main, ...view, ...manage];
+    return [...main, { title: t().view, items: view }, { title: t().manage, items: manage }];
+  };
   const presenceText = () => {
     if (presenceState() === "unavailable") return t().presenceKeepsSaving;
     if (presenceState() === "offline") {

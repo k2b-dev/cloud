@@ -34,10 +34,13 @@ const withCloudId = async <T,>(locale: string, run: (cloudId: ReturnType<typeof 
 
 if (isServer) test.skip("requires browser conditions and solid-dom-preload", () => {});
 else {
-  test("a resource's menu ends with one Copy Cloud ID section, named per target when a menu offers several", async () => {
+  test("Copy Cloud ID offers flat actions and a compatible section, named per target when a menu offers several", async () => {
     const dom = createDomTestHarness();
     try {
       shell({ cloudOrigin: "https://cloud.example" });
+      expect(await withCloudId("de", (id) => id.items(false, { type: "notebooks.note", id: "Nte001" }))).toMatchObject([
+        { label: "Cloud-ID kopieren", immediate: true, icon: "ti ti-id" },
+      ]);
       const single = await withCloudId("de", (cloudId) => cloudId.section({ type: "notebooks.note", id: "Nte001" }));
       expect(single).toHaveLength(1);
       const [item] = (single[0] as DropdownSection).items as DropdownAction[];

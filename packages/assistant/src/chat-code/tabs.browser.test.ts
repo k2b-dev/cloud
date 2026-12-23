@@ -205,6 +205,8 @@ describe(`Tabs beside the chat in ${browserName}`, () => {
       expect(type).toEqual({ title: "14/600", meta: "12/400", actions: 2 });
       await head.locator(".artifact-pane__more").click();
       const labels = await page.getByRole("menuitem").allTextContents();
+      expect(labels.at(-1)).toContain("Aus dem Chat löschen");
+      expect(await page.getByRole("group", { name: "Tabs", exact: true }).count()).toBe(1);
       for (const label of [
         "Gustav dazu fragen",
         "Link kopieren",

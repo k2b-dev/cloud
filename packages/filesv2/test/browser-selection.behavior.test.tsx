@@ -235,7 +235,16 @@ test("a folder lists its contents, files before images, and keeps rarer commands
   expect(opened).toEqual(["Fotos/Plan.pdf"]);
   // Rename, move, trash and the other rarer commands stay one click away in "More actions".
   const menu = await openMenu(dom.root, "More actions");
-  expect(menu.map((item) => item.textContent?.trim())).toEqual(["Rename", "Duplicate", "Move to…", "Copy to…", "Move to trash"]);
+  expect(menu.map((item) => item.textContent?.trim())).toEqual([
+    "Open",
+    "Details",
+    "Rename",
+    "Duplicate",
+    "Download as ZIP",
+    "Move to…",
+    "Copy to…",
+    "Move to trash",
+  ]);
   menu.at(-1)!.click();
   expect(trashed).toEqual(["Fotos"]);
   // What only a developer reads is not on the page; the Cloud ID stays in the menu of an entry that has one.
@@ -395,8 +404,11 @@ test("inspector commands retain their permissions and busy state beside history"
   await flush();
   expect((await commands()).map((item) => [item.textContent?.trim(), disabled(item)])).toEqual([
     ["Open in new tab", true],
+    ["Details", true],
     ["Rename", true],
     ["Duplicate", true],
+    ["Download", true],
+    ["Share publicly", true],
     ["Move to…", true],
     ["Copy to…", true],
     ["Move to trash", true],
